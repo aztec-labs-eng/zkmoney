@@ -238,3 +238,77 @@ describe("GET /domain/available — unauthenticated availability probe", () => {
     })
   })
 })
+
+describe("POST /domain/available — read-only grant probe", () => {
+  it("reflects revocation without spending the token", async () => {
+    const token = "grant-token"
+    const tokenHash = createHash("sha256").update(token).digest()
+    await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [
+      Buffer.from(NAME_HASH.slice(2), "hex"),
+    ])
+    await pool.query("INSERT INTO name_grants (token_hash, name_hash) VALUES ($1, $2)", [
+      tokenHash,
+      Buffer.from(NAME_HASH.slice(2), "hex"),
+    ])
+    await withServer(buildApp(), async (base) => {
+      const probe = (nameHash: Hex = NAME_HASH) =>
+        fetch(`${base}/domain/available`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ nameHash, grantToken: token }),
+        })
+
+      const valid = await probe()
+      expect(valid.status).toBe(200)
+      expect(await valid.json()).toMatchObject({
+        status: "blocked",
+        grantValid: true,
+        grantBound: false,
+      })
+      expect((await pool.query("SELECT used_at FROM name_grants")).rows[0].used_at).toBeNull()
+
+      await pool.query("UPDATE name_grants SET revoked_at = now() WHERE token_hash = $1", [
+        tokenHash,
+      ])
+      const revoked = await probe()
+      expect(await revoked.json()).toMatchObject({
+        status: "blocked",
+        grantValid: false,
+        grantBound: false,
+      })
+    })
+  })
+
+  it("validates a bound grant only for its original bootstrap key", async () => {
+    const token = "bound-token"
+    const tokenHash = createHash("sha256").update(token).digest()
+    await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [
+      Buffer.from(NAME_HASH.slice(2), "hex"),
+    ])
+    await pool.query(
+      `INSERT INTO name_grants (token_hash, name_hash, used_at, used_by)
+       VALUES ($1, $2, now(), $3)`,
+      [tokenHash, Buffer.from(NAME_HASH.slice(2), "hex"), `bootstrap-key:${SUBJECT}`],
+    )
+    await withServer(buildApp(), async (base) => {
+      const probe = (bootstrap?: string) =>
+        fetch(`${base}/domain/available`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ nameHash: NAME_HASH, grantToken: token, bootstrap }),
+        }).then((res) => res.json())
+
+      expect(await probe()).toMatchObject({ grantValid: false, grantBound: true })
+      expect(await probe(privateKeyToAccount(`0x${"43".repeat(32)}` as Hex).address)).toMatchObject(
+        {
+          grantValid: false,
+          grantBound: true,
+        },
+      )
+      expect(await probe(SUBJECT.toUpperCase().replace("0X", "0x"))).toMatchObject({
+        grantValid: true,
+        grantBound: true,
+      })
+    })
+  })
+})

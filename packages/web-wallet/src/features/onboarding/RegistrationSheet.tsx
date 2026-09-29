@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import type { Address } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
@@ -6,7 +6,17 @@ import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import type { PaylinkSignupQuote } from "../paylink/paylinkSignupQuote"
 import { OnboardingCard } from "./OnboardingCard"
-import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
+import {
+  DepositAddressRow,
+  DepositPayBlock,
+  registrationOverLimit,
+  useRegistrationFunding,
+} from "./steps/DepositAddress"
+import { ADDRESS_RECHECK_NOTE, AddressCapacityPanel } from "../deposit/AddressCapacity"
+import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
+import { sourceFromTarget } from "../limits/capacitySources"
+import { InfoButton } from "../limits/InfoButton"
+import type { LimitsTopic } from "../limits/aboutLimitsView"
 import {
   DepositTermsRows,
   formatDepositAmount,
@@ -41,6 +51,8 @@ export interface RegistrationSheetProps {
     tokenSymbol: string
     /** What the user may send: the settlement token and anything the sweep swaps into it. */
     fundingAssets: string
+    /** The funding tokens the sweep swaps into the settlement token; unset where none are. */
+    swapAssets?: string
     tokenDecimals: number
     /** The reserved address, once the claim has published one. */
     address?: Address
@@ -146,6 +158,14 @@ function RegistrationSheetPayment({
   const seen = received !== undefined && received > 0n ? received : undefined
   const remaining =
     seen !== undefined && total !== undefined && total > seen ? total - seen : undefined
+  const overLimit = registrationOverLimit({
+    token,
+    chainId,
+    decimals: tokenDecimals,
+    askAtomic: total,
+    scheduleFeeAtomic: terms.fee,
+    fpcCutAtomic: fpcCut,
+  })
 
   // Covered: the machine has what it needs, so the sheet stops asking and reports. A deposit at the
   // whole ask covers any floor the ask was priced to, so it reports while the floor is still unread;
@@ -153,6 +173,14 @@ function RegistrationSheetPayment({
   const covered =
     seen !== undefined &&
     ((floor !== undefined && seen >= floor) || (total !== undefined && seen >= total))
+  // Once nothing more is asked, the address's capacity is not read.
+  const registration = useRegistrationFunding({
+    address: funded || covered ? undefined : address,
+    askAtomic: total,
+    decimals: tokenDecimals,
+    tokenSymbol,
+  })
+  const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   if (funded || covered) {
     return (
       <div className="ww-deposit-panel ww-deposit-panel--funded">
@@ -218,9 +246,31 @@ function RegistrationSheetPayment({
       </p>
 
       <div className="ww-reg-sheet__details">
-        {address && <DepositAddressRow address={address} kind={kind} note={checkNote} />}
+        {address && (
+          <>
+            <DepositAddressRow
+              address={address}
+              kind={kind}
+              note={checkNote}
+              overLimit={overLimit}
+              capacityHold={registration.hold}
+              capacityWarning={registration.capacityWarning}
+            />
+            <AddressCapacityPanel
+              view={registration.view}
+              onRetry={registration.capacity.retry}
+              onAboutLimits={() => setAboutLimits("capacity")}
+            />
+          </>
+        )}
         <div className="ww-reg-sheet__amounts">
-          <DepositTermsRows {...terms} networkLabel={chainLabel} />
+          <DepositTermsRows
+            {...terms}
+            networkLabel={chainLabel}
+            limitInfo={
+              <InfoButton label="About the deposit limit" onClick={() => setAboutLimits("limit")} />
+            }
+          />
         </div>
         {/* The pay block encodes a figure to send: it waits for one rather than naming a guess. */}
         {address && token && chainId !== undefined && total !== undefined ? (
@@ -229,12 +279,26 @@ function RegistrationSheetPayment({
             token={token}
             chainId={chainId}
             total={remaining ?? total}
+            overLimit={overLimit}
+            funding={registration.funding}
             note={warning}
           />
         ) : (
           warning
         )}
       </div>
+      {aboutLimits && (
+        <WalletAboutLimitsSheet
+          topic={aboutLimits}
+          details={{
+            capacity: address && <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p>,
+          }}
+          // Before the claim: no account yet, and the address will come from the active deployment.
+          capacity={address ? sourceFromTarget(registration.capacity) : { kind: "active" }}
+          account={!!address}
+          onClose={() => setAboutLimits(undefined)}
+        />
+      )}
     </>
   )
 }
@@ -249,8 +313,8 @@ function PaylinkSettlementBlock({
       <p className="ww-reg-sheet__summary">
         <Icon name="coins" size={20} color="#fff" />
         <span>
-          This payment covers your account. Network fees come out of the link; the rest lands in
-          your wallet.
+          The fees come out of the payment to register your tag; the remainder stays in your wallet.
+          Registration can take up to 40 minutes.
         </span>
       </p>
       <div className="ww-reg-sheet__details">
@@ -261,14 +325,6 @@ function PaylinkSettlementBlock({
             tokenDecimals={tokenDecimals}
           />
         </div>
-        <p className="ww-reg-sheet__warn">
-          <Icon name="info-circle" size={16} color="var(--text-secondary)" />
-          <span>
-            What is left of the link opens your wallet at once, and the sweep returns a little more
-            once the name registers. The network fee covers the L1 sweep, both portal cuts and
-            processing; the proving fee buys faster withdrawal proving.
-          </span>
-        </p>
       </div>
     </>
   )

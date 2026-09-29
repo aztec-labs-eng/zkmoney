@@ -1,3 +1,4 @@
+import { leavePage } from "../../platform/storage/walletStorage"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Navigate } from "react-router-dom"
 import { useAccountContext, useAztecContext } from "@obsidion/front-core"
@@ -122,7 +123,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
     attemptRef.current?.userCancelled()
     void run(async () => {
       await signOut()
-      location.assign(
+      await leavePage(
         avoid ? `/enter?choose=1&avoid=${encodeURIComponent(avoid)}` : "/enter?choose=1",
       )
     }, "identity:choose-passkey")

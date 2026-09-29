@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { rollupKey } from "../src/platform/storage/rollupStorage"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 
 const getConfig = vi.fn()
 vi.mock("../src/config/env", () => ({ getConfig }))
@@ -90,7 +90,7 @@ describe("admission cache identity pin", () => {
 
   it("ignores a cache entry that carries no identity pin", () => {
     saveWalletIdentity({ address: L2_A, claimedAt: 1 })
-    localStorage.setItem(
+    walletStorage.setItem(
       "webwallet.admission",
       JSON.stringify({ address: EOA.toLowerCase(), grantedAt: 1 }),
     )
@@ -307,7 +307,7 @@ describe("observed campaign deposit grants pending entry independently of sweep 
     expect(recordDepositAdmission(record, 5n * DAI)).toBe(true)
   })
   it("holds the asked total as the bar while no schedule is signed", () => {
-    localStorage.removeItem(rollupKey("webwallet.registration.terms"))
+    walletStorage.removeItem("webwallet.registration.terms")
     saveWalletIdentity({ address: L2_A, handle: "taga", pending: true, claimedAt: 1 })
     expect(recordDepositAdmission(record, EARNED_FLOOR)).toBe(false)
     expect(recordDepositAdmission(record, 5n * DAI)).toBe(true)

@@ -15,6 +15,7 @@ import { fetchSessionUser } from "../auth"
 import { fetchClaimedRoles } from "../eligibility"
 import { prefetchInviteLinks, resetInviteLinks } from "../invites"
 import { deriveTagEarned } from "../registration/tagEarned"
+import { claimLinkTag, handOverClaimLink } from "../reminders"
 import {
   clearCompletionState,
   DEV_TOOLS_ENABLED,
@@ -32,6 +33,7 @@ import {
   type RoleId,
   type WaitlistUser,
 } from "../mocks"
+import { completeSignOut } from "../signedOut"
 import { useAdmission } from "./useAdmission"
 
 /** "verified" is the one-time full-page success after a past-user verification. */
@@ -72,6 +74,9 @@ interface AppState {
   /** Re-reads the session, so server-side changes (an awarded claim, a friend's sign-up) show
    * without a reload. A gone or unreachable session leaves the state as it is. */
   refreshUser: () => Promise<void>
+  /** Ends this account's session here, to sign up under another tag: the landing page paints at
+   * once, whatever the sign-out request ends as. */
+  signOut: () => Promise<void>
   setAdmissionStatus: (status: AdmissionStatus) => void
   toggleDevWindow: () => void
   /** Dev-tools-only: rewrites the joined user's handle and derived tag. */
@@ -95,7 +100,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Only dev screen jumps start on the placeholder identity; a real restored session starts
   // empty behind the boot splash and paints nothing until get-session answers.
   const [user, setUser] = useState<WaitlistUser | null>(devScreen ? mockUser : null)
-  const [booting, setBooting] = useState(() => !devScreen && initialScreen !== "landing")
+  // A reminder email's claim link also waits: without its tag's session it leaves for the wallet.
+  const [booting, setBooting] = useState(
+    () => !devScreen && (initialScreen !== "landing" || claimLinkTag() !== null),
+  )
   const [verifiedRoles, setVerified] = useState<RoleId[]>(getVerifiedRoles)
   const [tagShared, setShared] = useState<boolean>(isTagShared)
   const [flow, setFlow] = useState<Flow>(null)
@@ -186,11 +194,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (devScreen) return
     let cancelled = false
+    let leaving = false
+    const claimTag = claimLinkTag()
     void (async () => {
       try {
         const sessionUser = await fetchSessionUser()
         if (cancelled) return
-        if (sessionUser) {
+        // A claim link for another account's tag goes to the wallet as with no session, unadopted.
+        if (claimTag && sessionUser?.handle.toLowerCase() !== claimTag) {
+          leaving = true
+          handOverClaimLink(claimTag)
+        } else if (sessionUser) {
           if (isJoined()) {
             adoptSession(sessionUser)
             setUser(sessionUser)
@@ -207,10 +221,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // on the landing page (the joined flag survives for the next successful load).
         if (!cancelled) {
           if (DEV_TOOLS_ENABLED) setUser((prev) => prev ?? (isJoined() ? mockUser : null))
-          else if (isJoined()) setScreen("landing")
+          else if (claimTag) {
+            leaving = true
+            handOverClaimLink(claimTag)
+          } else if (isJoined()) setScreen("landing")
         }
       } finally {
-        if (!cancelled) {
+        if (!cancelled && !leaving) {
           setBooting(false)
         }
       }
@@ -258,6 +275,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Unreachable backend: keep what the last good session gave us.
     }
   }, [devScreen])
+
+  // Leaving on purpose. This page's state goes first, so nothing of the account paints again
+  // while the request runs; the local marker and the cookie follow.
+  const signOut = useCallback(async () => {
+    sessionHandle.current = null
+    setFlow(null)
+    setJustJoined(false)
+    setUser(null)
+    setVerified([])
+    setShared(false)
+    setScreen("landing")
+    resetInviteLinks()
+    void queryClient.resetQueries({ queryKey: ADMISSION_QUERY_KEY })
+    await completeSignOut()
+  }, [queryClient])
 
   // Invite sign-ups land while the tab sits in the background, so returning to it re-reads the
   // session instead of polling for the change.
@@ -316,6 +348,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       markRolesVerified,
       markTagShared,
       refreshUser,
+      signOut,
       setAdmissionStatus,
       toggleDevWindow,
       devSetHandle,
@@ -342,6 +375,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       markRolesVerified,
       markTagShared,
       refreshUser,
+      signOut,
       toggleDevWindow,
       devSetHandle,
       devSetInviteCounts,

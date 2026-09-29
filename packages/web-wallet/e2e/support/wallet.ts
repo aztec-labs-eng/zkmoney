@@ -2,9 +2,9 @@
  * Reads and walks over an onboarded wallet: what the home screen says the balance is, and the
  * deposit rail that puts a real one there.
  */
-import { expect, type Page } from "@playwright/test"
+import { expect, type Locator, type Page } from "@playwright/test"
 import { CHAIN_MINE_INTERVAL_MS, CHAIN_POLL, mineBlocks } from "./chain"
-import { readAccountStorage, walletKey } from "./browser"
+import { readAccountStorage, walletEntries } from "./browser"
 import { fundSipaAddress } from "./l1"
 
 // SIPADepositStore key, under the account-scoped namespace.
@@ -45,19 +45,26 @@ export async function waitForDepositAddress(page: Page) {
   return address
 }
 
-/** Dismiss the first-visit withdrawal privacy sheet, which mounts with the withdraw screen. */
-export async function dismissWithdrawDisclaimer(page: Page) {
-  // The field and the sheet mount in one commit, so wait for the screen before looking for the
-  // sheet — asking earlier finds nothing and leaves it standing over the form.
-  await expect(page.getByPlaceholder("Enter or paste address")).toBeVisible({ timeout: 60_000 })
-  const disclaimer = page.getByRole("dialog", {
-    name: "Withdraw to a fresh address",
-    includeHidden: true,
-  })
-  if (await disclaimer.count()) {
-    await disclaimer.getByRole("button", { name: "Got it!" }).click({ timeout: 15_000 })
-    await expect(disclaimer).toHaveCount(0)
-  }
+/** Take the existing-address branch of the withdraw flow and return its address sheet. */
+export async function startExistingWithdrawal(page: Page): Promise<Locator> {
+  await expect(page.getByText("Select withdrawal method")).toBeVisible({ timeout: 60_000 })
+  await page.getByRole("button", { name: /Withdraw to an existing address/ }).click()
+  const sheet = page.getByRole("dialog", { name: "Withdraw", exact: true })
+  await expect(sheet).toBeVisible({ timeout: 60_000 })
+  return sheet
+}
+
+/**
+ * Leave the address sheet for the amount by the typed address's row, which leaves once the address
+ * clears screening and has its history read; an address with history passes the privacy step first.
+ */
+export async function continueToAmount(page: Page, sheet: Locator): Promise<void> {
+  await sheet.getByRole("button", { name: "Use this address" }).click({ timeout: 60_000 })
+  const amount = page.getByRole("textbox", { name: "Amount" })
+  const anyway = page.getByRole("button", { name: "Continue without privacy" })
+  await expect(amount.or(anyway).first()).toBeVisible({ timeout: 60_000 })
+  if (await anyway.isVisible()) await anyway.click()
+  await expect(amount).toBeVisible({ timeout: 60_000 })
 }
 
 /** The home screen's balance, in whole dollars. Home is where it renders, so go there first. */
@@ -126,14 +133,9 @@ export async function waitForDepositPool(page: Page, depth = 1) {
           lastMined = Date.now()
           await mineBlocks(1)
         }
-        return page.evaluate(
-          ({ want, poolPrefix }) =>
-            Object.keys(localStorage)
-              .filter((k) => k.startsWith(poolPrefix) && k.endsWith(".pool"))
-              .some(
-                (k) => (JSON.parse(localStorage.getItem(k) ?? "[]") as unknown[]).length >= want,
-              ),
-          { want: depth, poolPrefix: await walletKey("webwallet.sipa.address.") },
+        const entries = await walletEntries(page, "webwallet.sipa.address.")
+        return Object.entries(entries).some(
+          ([k, v]) => k.endsWith(".pool") && (JSON.parse(v) as unknown[]).length >= depth,
         )
       },
       { timeout: 300_000, intervals: [1_000] },

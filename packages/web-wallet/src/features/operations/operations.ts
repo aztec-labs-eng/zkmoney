@@ -2,7 +2,7 @@
  * The web side of front-core's `OperationStore`: every user-started transaction runs through
  * {@link runOperation}, and everything that says whether the tab may close reads the store.
  */
-import { useSyncExternalStore } from "react"
+import { useCallback, useSyncExternalStore } from "react"
 import { OperationStore, TxInFlightError, type OperationRecord } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -170,7 +170,7 @@ export function useEndedOperations(): { ended: OperationRecord[]; loaded: boolea
 
 /**
  * A `local` operation this page is running: closing, reloading or logging out would lose it. A
- * `local` record no flow owns belongs to an earlier page and fails at boot.
+ * `local` record no flow owns belongs to a page that no longer runs the wallet, and fails at boot.
  */
 export function tabBoundOperation(records: OperationRecord[]): OperationRecord | undefined {
   const store = getOperationStore()
@@ -194,6 +194,34 @@ export function useTabBoundOperation(): OperationRecord | undefined {
 
 export function useLeavingLosesTransaction(): boolean {
   return !!useTabBoundOperation()
+}
+
+/** Whether the tab may close for one operation: `keep` while this page proves it, `safe` once sent. */
+export type TabLine = "keep" | "safe"
+
+export function tabLineOf(record: OperationRecord | null, live: boolean): TabLine | undefined {
+  if (record?.state === "sent") return "safe"
+  return record?.state === "local" && live ? "keep" : undefined
+}
+
+/** In any scope: a visitor's operation has none. */
+export function useTabLine(operationId: string | undefined): TabLine | undefined {
+  watchOperations()
+  const store = getOperationStore()
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      const offList = store.onListChanged(onChange)
+      const offLive = store.onLiveChanged(onChange)
+      return () => {
+        offList()
+        offLive()
+      }
+    },
+    [store],
+  )
+  return useSyncExternalStore(subscribe, () =>
+    operationId ? tabLineOf(store.get(operationId), store.isLive(operationId)) : undefined,
+  )
 }
 
 /**

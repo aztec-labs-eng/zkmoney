@@ -83,7 +83,7 @@ import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { rollupStorage } from "../../platform/storage/rollupStorage"
+import { walletStorage } from "../../platform/storage/walletStorage"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
@@ -94,7 +94,7 @@ import { RAIL_REGISTERED } from "../onboarding/rails"
 import { trackBackgroundProve, userFlowActive } from "../provingGate"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
-import { depositTokensFor } from "./loadDepositFacts"
+import { sipaFundingTokens } from "./loadDepositFacts"
 
 /** TestERC20 mint is minter-gated (sandbox faucet convenience; a real sender already holds funds). */
 const TEST_ERC20_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -118,7 +118,7 @@ export const DEPOSIT_STAGE_LABEL: Record<DepositStage, string> = {
   "minting": "Minting test tokens",
   "sending": "Sending from your wallet",
   "awaiting-browser": "Approve the transfer in your browser",
-  "confirming": "Waiting for L1 confirmation",
+  "confirming": "Waiting for Ethereum confirmation",
   "done": "Done",
 }
 
@@ -131,7 +131,8 @@ export interface DepositAddress {
    * Proves and sends the L2 broadcast that makes this address sweepable; settles once it landed.
    * Absent when the address is known published. Runs once: later calls share the first run. Funds
    * sent before it settles are not lost — they sit at the counterfactual address until the relayer
-   * is told about it — but they are not swept either.
+   * is told about it — but they are not swept either. Throws `RegistrationPendingError` while no
+   * rail can pay for the broadcast; the sync loop sends it once one can.
    */
   publish?: (opts?: SipaPublishOptions) => Promise<void>
 }
@@ -184,7 +185,7 @@ function isCachedSipa(v: unknown): v is CachedSipa {
  */
 export function readCachedSipa(key: string): CachedSipa | null {
   try {
-    const raw = rollupStorage.getItem(key)
+    const raw = walletStorage.getItem(key)
     if (!raw) return null
     const parsed = JSON.parse(raw)
     return isCachedSipa(parsed) ? parsed : null
@@ -201,12 +202,13 @@ function isPublished(cacheKey: string, entry: CachedSipa): boolean {
 /**
  * Only stamp the entry this publish actually broadcast. A slower publish finishing after a newer
  * derivation replaced it would otherwise mark the NEW address published without ever having told
- * the relayer about it.
+ * the relayer about it. Resolves once the stamp is saved: an address whose stamp is lost would be
+ * handed out again as unpublished, and two senders would share it.
  */
-function markPublished(cacheKey: string, entry: CachedSipa): void {
+async function markPublished(cacheKey: string, entry: CachedSipa): Promise<void> {
   const current = readCachedSipa(cacheKey)
   if (current?.day === entry.day && current?.nonce === entry.nonce) {
-    writeCachedSipa(cacheKey, { ...entry, published: true, broadcastTxHash: undefined })
+    await saveCachedSipa(cacheKey, { ...entry, published: true, broadcastTxHash: undefined })
   }
 }
 
@@ -244,12 +246,15 @@ const BROADCAST_WAIT: BroadcastWait = { intervalMs: 5_000, timeoutMs: 5 * 60_000
 export function makePublish(deps: {
   published: () => boolean
   send: (opts?: SipaPublishOptions) => Promise<void>
-  pending?: { state: () => Promise<BroadcastState>; markPublished: () => void }
+  pending?: { state: () => Promise<BroadcastState>; markPublished: () => void | Promise<void> }
   wait?: BroadcastWait
 }): (opts?: SipaPublishOptions) => Promise<void> {
   let run: Promise<void> | undefined
-  const { intervalMs, timeoutMs, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)) } =
-    deps.wait ?? BROADCAST_WAIT
+  const {
+    intervalMs,
+    timeoutMs,
+    sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)),
+  } = deps.wait ?? BROADCAST_WAIT
   const awaitPending = async (
     pending: NonNullable<typeof deps.pending>,
     opts?: SipaPublishOptions,
@@ -271,7 +276,12 @@ export function makePublish(deps: {
 }
 
 export function writeCachedSipa(key: string, entry: CachedSipa): void {
-  rollupStorage.setItem(key, JSON.stringify(entry))
+  walletStorage.setItem(key, JSON.stringify(entry))
+}
+
+/** A slot about to be handed out: saved first, so a later sync can still find and broadcast it. */
+export function saveCachedSipa(key: string, entry: CachedSipa): Promise<void> {
+  return walletStorage.commitItem(key, JSON.stringify(entry))
 }
 
 /** Identifies one derivation, so a publish can never be shared with the address that replaced it. */
@@ -297,7 +307,7 @@ const poolStorageKey = (cacheKey: string) => `${cacheKey}.pool`
  */
 export function readSipaPool(cacheKey: string): CachedSipa[] {
   try {
-    const raw = rollupStorage.getItem(poolStorageKey(cacheKey))
+    const raw = walletStorage.getItem(poolStorageKey(cacheKey))
     if (!raw) return []
     const parsed = JSON.parse(raw)
     return Array.isArray(parsed) ? parsed.filter((e) => isCachedSipa(e) && e.published) : []
@@ -307,19 +317,42 @@ export function readSipaPool(cacheKey: string): CachedSipa[] {
 }
 
 function writeSipaPool(cacheKey: string, entries: CachedSipa[]): void {
-  rollupStorage.setItem(poolStorageKey(cacheKey), JSON.stringify(entries))
+  walletStorage.setItem(poolStorageKey(cacheKey), JSON.stringify(entries))
 }
 
-/** Pop the oldest entry, removing it so it can never be handed out twice. */
-export function takeFromSipaPool(cacheKey: string): CachedSipa | null {
+/**
+ * Pop the oldest entry into the slot, as one transaction: the pool loses it as the slot gains it,
+ * so it is never handed out twice and never lost between the two. Resolves once saved: an address
+ * whose move failed must not be shown.
+ */
+export async function takeFromSipaPool(cacheKey: string): Promise<CachedSipa | null> {
   const [pick, ...rest] = readSipaPool(cacheKey)
-  if (pick) writeSipaPool(cacheKey, rest)
-  return pick ?? null
+  if (!pick) return null
+  await walletStorage.commitTransaction([
+    [poolStorageKey(cacheKey), JSON.stringify(rest)],
+    [cacheKey, JSON.stringify(pick)],
+  ])
+  return pick
 }
 
 /** Callers append only entries whose broadcast has landed (`published: true`). */
 export function appendToSipaPool(cacheKey: string, entry: CachedSipa): void {
   writeSipaPool(cacheKey, [...readSipaPool(cacheKey), entry])
+}
+
+/**
+ * Every slot under `prefix` (one per tag) whose address was handed out but never broadcast. The
+ * broadcast is the account's, not the tag's, so a slot left behind by a name lost after the
+ * hand-out still belongs here. Pool keys carry a `.pool` suffix and are not slots.
+ */
+export function readUnpublishedSlots(prefix: string): Array<{ key: string; entry: CachedSipa }> {
+  const slots: Array<{ key: string; entry: CachedSipa }> = []
+  for (const key of walletStorage.keys()) {
+    if (!key.startsWith(prefix) || key.slice(prefix.length).includes(".")) continue
+    const entry = readCachedSipa(key)
+    if (entry && !entry.published) slots.push({ key, entry })
+  }
+  return slots
 }
 
 /**
@@ -329,16 +362,17 @@ export function appendToSipaPool(cacheKey: string, entry: CachedSipa): void {
  * key per scope, reset when the day rolls. Scope is the account, not the view: every view derives
  * from the same stealth key, so they share one nonce space.
  */
-export function nextSelfSipaNonce(scope: string, day: number, floor = 0): number {
+export async function nextSelfSipaNonce(scope: string, day: number, floor = 0): Promise<number> {
   const key = `${scope}.slot`
   let slot = floor
   try {
-    const stored = JSON.parse(rollupStorage.getItem(key) ?? "null")
+    const stored = JSON.parse(walletStorage.getItem(key) ?? "null")
     if (stored?.day === day && Number.isInteger(stored.next)) slot = Math.max(slot, stored.next)
   } catch {
     // corrupt entry: the chain-derived floor still applies
   }
-  rollupStorage.setItem(key, JSON.stringify({ day, next: slot + 1 }))
+  // Saved before the nonce is used, so a reload never hands the same slot out again.
+  await walletStorage.commitItem(key, JSON.stringify({ day, next: slot + 1 }))
   return selfSipaNonce(slot)
 }
 
@@ -377,7 +411,7 @@ export function depositWindowError(
     return `Amount must exceed the deposit fee (${formatUnits(fee, decimals)} ${symbol})`
   const capDisplay = formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS)
   if (amount - fee > parseUnits(capDisplay, decimals)) {
-    return `Deposit up to ${capDisplay} ${symbol} at a time`
+    return "This amount is over the network's maximum per deposit"
   }
   return undefined
 }
@@ -406,6 +440,13 @@ export interface SipaDepositGateway {
     tag: string,
   ): Promise<DepositAddress | null>
   /**
+   * Whether the address handed out for `tag` has had its broadcast land — the deferred slot the
+   * sync loop finishes in the background. A screen holding a deferred address polls this to
+   * re-enable wallet funding in place, without re-deriving. Address-matched, so a replacement
+   * derivation never reads as this one published.
+   */
+  addressPublished(tag: string, address: Address): Promise<boolean>
+  /**
    * Full self-initiated deposit: transfer `amountDisplay` of the token from the connected L1 wallet
    * to `target` (optionally minting first on the sandbox faucet token), waiting for that address's
    * broadcast to land first so the relayer will sweep it. `from` pins the sending account to the
@@ -427,6 +468,18 @@ export interface SipaDepositGateway {
     onSubmitted?: (txHash: Hex) => void
     /** Desktop bridge only: receives the helper page's URL for display. */
     onBrowserSubmit?: (submitUrl: string) => void
+    /**
+     * The caller's last check, with the fee read for this send (display units of the manifest token). It runs right
+     * before the wallet prompt, and on the desktop before the hand-off and again each time the helper page is about to
+     * send. A throw stops the transfer.
+     */
+    preflight: (fresh: { feeDisplay: string }) => Promise<void>
+    /**
+     * Desktop only: runs when the helper is about to be approved to send, after the recheck passed in time, with the
+     * desktop submission id. It must resolve once it has durably recorded that a send may follow, or reject so the send
+     * is refused.
+     */
+    beforeApprove?: (submission: string) => Promise<void>
   }): Promise<{ txHash: Hex; address: Address; name: string }>
   /** Run discovery (once) + a claim sync pass. Returns null while locked. */
   sync(wallet: ObsidionWallet, tokenService: TokenService): Promise<SipaDepositSyncResult | null>
@@ -599,9 +652,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
    * proof and survives a front-core state reset, so `WebStorageAdapter.clear()` must not take it.
    */
   private addressCacheKey(tuple: OxideEnvTuple, tag: string): string {
+    return `${this.addressCachePrefix(tuple)}${tag}`
+  }
+
+  /** What every tag's slot for this account on this deployment starts with. */
+  private addressCachePrefix(tuple: OxideEnvTuple): string {
     const account = loadWalletIdentity()?.address ?? "unknown"
     const portal = requireTupleField(tuple, "portal")
-    return `webwallet.sipa.address.${this.config.network}.${portal}.${account}.${tag}`
+    return `webwallet.sipa.address.${this.config.network}.${portal}.${account}.`
   }
 
   async nextSelfNonce(wallet: ObsidionWallet, day: number): Promise<number> {
@@ -709,7 +767,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         const sent = cached.broadcastTxHash
         const state = sent ? await broadcastState(wallet, sent) : "dropped"
         if (state === "included") {
-          markPublished(cacheKey, cached)
+          await markPublished(cacheKey, cached)
           return { address: cached.address, name }
         }
         return {
@@ -722,9 +780,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       // Pool entries were broadcast in the background and never shown to anyone, so popping one is
       // as unlinkable as a fresh derivation and instantly sweepable — no proof. It becomes the
       // slot entry so the handed-out-once bookkeeping is shared with the derive path.
-      const pooled = takeFromSipaPool(cacheKey)
+      const pooled = await takeFromSipaPool(cacheKey)
       if (pooled) {
-        writeCachedSipa(cacheKey, pooled)
         await this.rearmDepositRecord(pooled.address)
         return { address: pooled.address, name }
       }
@@ -742,7 +799,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         await this.nextNonce(wallet, tuple, keys, day),
       )
       const entry: CachedSipa = { address, day, nonce, published: false }
-      writeCachedSipa(cacheKey, entry)
+      await saveCachedSipa(cacheKey, entry)
       // The address is fully determined by the derivation — the proof and broadcast only tell the
       // relayer it exists — so hand it back now and publish behind it. Funds sent before that
       // lands sit at the counterfactual address (not lost) but are not swept until the relayer is
@@ -761,12 +818,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     this.bind(wallet)
     const tuple = await getOxideTuple(this.config)
     const cacheKey = this.addressCacheKey(tuple, tag)
-    const entry = takeFromSipaPool(cacheKey)
+    const entry = await takeFromSipaPool(cacheKey)
     if (!entry) return null
-    writeCachedSipa(cacheKey, entry)
     await this.rearmDepositRecord(entry.address)
     void this.refillPool(wallet, contractService, tuple, cacheKey)
     return { address: entry.address, name: tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag }
+  }
+
+  async addressPublished(tag: string, address: Address): Promise<boolean> {
+    const cached = readCachedSipa(this.addressCacheKey(await getOxideTuple(this.config), tag))
+    return !!cached?.published && cached.address.toLowerCase() === address.toLowerCase()
   }
 
   /**
@@ -793,6 +854,48 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     }
   }
 
+  /**
+   * Ask the chain about every slot whose broadcast an earlier page sent (the hash is stamped at
+   * submit): included, the slot is marked. Resolves true while any is still pending.
+   */
+  private async settleSentSlots(
+    wallet: ObsidionWallet,
+    slots: Array<{ key: string; entry: CachedSipa }>,
+  ): Promise<boolean> {
+    let pending = false
+    for (const { key, entry } of slots) {
+      if (!entry.broadcastTxHash) continue
+      const state = await broadcastState(wallet, entry.broadcastTxHash)
+      if (state === "included") markPublished(key, entry)
+      if (state === "pending") pending = true
+    }
+    return pending
+  }
+
+  /**
+   * Broadcast a slot the screen handed out before the sponsored rail admitted the account, or one
+   * whose earlier broadcast the chain dropped.
+   */
+  private async finishSlot(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    tuple: OxideEnvTuple,
+    slot: { key: string; entry: CachedSipa },
+    sponsorFor: () => Promise<ClaimSponsorContext>,
+  ): Promise<void> {
+    const { key, entry } = slot
+    // Resolve the sponsor first — awaiting it yields, and a user send/withdraw that grabbed the
+    // single-flight prover meanwhile makes this publish THROW, not wait. Recheck here, atomic with
+    // the publish below, and leave the slot for a later tick when busy.
+    const sponsor = await sponsorFor()
+    if (this.publishing.size > 0 || userFlowActive()) return
+    await this.publish(wallet, contractService, tuple, entry, key, {
+      sponsor,
+      operationId: `deposit_slot_${crypto.randomUUID()}`,
+      saveHash: true,
+    })
+  }
+
   private refilling = false
   private refillBlockedUntil = 0
 
@@ -817,14 +920,30 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     try {
       const keys = await this.unlockedKeys(wallet)
       if (!keys) return
+      // The sponsor leg first: a registration the rollup has not imported yet throws here, before
+      // a slot is taken for an address that could not be broadcast. Built per broadcast, since a
+      // first subscribe consumes the gate witness it carries.
+      const sponsorFor = () =>
+        claimSponsorContext({ wallet, account: keys.account, contractService }, RAIL_REGISTERED)
+      const prefix = this.addressCachePrefix(tuple)
+      // Every sponsored tx spends the account's one SubscriptionNote, and the PXE cannot see a
+      // pending spend: any broadcast sent while one is pending is a nullifier conflict.
+      if (await this.settleSentSlots(wallet, readUnpublishedSlots(prefix))) return
+      // An address shown while the registration was still landing went out unbroadcast; the
+      // relayer learns of it here, ahead of any pool fill.
+      for (const slot of readUnpublishedSlots(prefix)) {
+        if (this.publishing.size > 0 || userFlowActive()) return
+        try {
+          await this.finishSlot(wallet, contractService, tuple, slot, sponsorFor)
+        } catch (err) {
+          if (err instanceof RegistrationPendingError) return
+          // One slot that cannot be broadcast must not hold the others, or the pool, behind it.
+          console.warn("[sipaGateway] could not finish the slot", slot.key, err)
+        }
+      }
       while (this.publishing.size === 0 && !userFlowActive()) {
         if (readSipaPool(cacheKey).length >= SIPA_POOL_TARGET) return
-        // The sponsor leg first: a registration the rollup has not imported yet throws here, before
-        // a slot is taken for an address that could not be broadcast.
-        const sponsor = await claimSponsorContext(
-          { wallet, account: keys.account, contractService },
-          RAIL_REGISTERED,
-        )
+        const sponsor = await sponsorFor()
         const day = await chainEpochDay(wallet)
         const { address, nonce } = await this.deriveSipa(
           wallet,
@@ -842,9 +961,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       }
     } catch (err) {
       // A registration message the rollup has not imported yet is the one error that resolves on
-      // its own, and the route gate already holds sponsored flows on it. Cooling down would make a
-      // freshly registered wallet sit out the whole window before its first address, so the next
-      // sync tick retries instead.
+      // its own. Cooling down would make a freshly registered wallet sit out the whole window
+      // before its first broadcast, so the next sync tick retries instead.
       if (err instanceof RegistrationPendingError) return
       // ponytail: flat 5-min cooldown; the sync loop retries after it. No backoff ladder.
       console.warn("[sipaGateway] SIPA pool refill failed", err)
@@ -998,7 +1116,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     } finally {
       await submission?.stop()
     }
-    markPublished(cacheKey, entry)
+    await markPublished(cacheKey, entry)
   }
 
   /**
@@ -1064,12 +1182,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
       depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
       chainId: BigInt(this.config.l1ChainId),
-      tokens: [
+      tokens: sipaFundingTokens(
+        this.config.network,
         requireTupleField(tuple, "token") as Address,
-        ...depositTokensFor(this.config.network).flatMap((token) =>
-          token.address ? [token.address] : [],
-        ),
-      ],
+      ).map((token) => token.address),
     })
     const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
       (payload) => payload.calls,
@@ -1172,9 +1288,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
           "Minting test tokens isn't available through the browser bridge — use a browser with an injected wallet",
         )
       }
+      await params.preflight({ feeDisplay })
       onStage("awaiting-browser")
       const txHash = await submitViaDesktopBridge({
         onHelperOpened: params.onBrowserSubmit,
+        // The helper page can stay open for minutes, so capacity is read again when it is about to send.
+        recheck: () => params.preflight({ feeDisplay }),
+        beforeApprove: params.beforeApprove,
         tx: {
           to: token,
           data: encodeFunctionData({
@@ -1191,6 +1311,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
             ["Deposit address", address],
             ["Token contract", token],
             ["Network", l1ChainFor(this.config.l1ChainId).name],
+            [
+              "Network capacity",
+              "Checked again when you click send. A check doesn't reserve capacity, so processing can still wait.",
+            ],
           ],
         },
       })
@@ -1225,6 +1349,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // Last stop before the wallet prompt — account may have moved since the form ceiling was read.
     const balance = await readL1DepositTokenBalance(account, token)
     if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
+    await params.preflight({ feeDisplay })
 
     onStage("sending")
     const txHash = await walletClient.writeContract({
@@ -1296,13 +1421,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         deriveBootstrapKey(keys.msk).address,
       ),
       token,
-      // The picker's non-manifest entries (mainnet USDC/USDT) fund the same SIPA in another ERC-20.
-      fundingTokens: [
-        token,
-        ...depositTokensFor(this.config.network)
-          .filter((t): t is typeof t & { address: Address } => !!t.address)
-          .map(({ address, symbol, decimals }) => ({ address, symbol, decimals })),
-      ],
+      fundingTokens: sipaFundingTokens(this.config.network, token),
       l1ChainId: this.config.l1ChainId,
       registrationScheduleFor: registrationScheduleForSipa,
       onFundingWalletDetected: upsertDepositL1WalletContact,

@@ -73,7 +73,7 @@ engineers who don't need the full harness context.
   iCloud reports zeros on iOS and Chromium zeros every roaming key's — so where a browser withholds
   the id the provider check is steering rather than a gate, and the backup, PRF and route gates
   carry the weight.
-- **At rest, the MSK is cached in the clear** in the wallet origin's `localStorage` and proved
+- **At rest, the MSK is cached in the clear** in the rollup's wallet database on OPFS and proved
   against the stored account before it is used again (see
   [Where the MSK lives at rest](#where-the-msk-lives-at-rest)).
 
@@ -347,7 +347,7 @@ what, if anything, it opens; the device's own answer is still refused. That same
 sign-in, unlock and signature that sees it keeps USB, NFC and smart card as the credential's
 transports and, where this browser's record for it carries no list from creation, writes them
 beside the record as a best-effort hint. Never `ble`: Chrome reads it as the phone route and opens
-its own chooser again. When adopted bridge material from a campaign hand-off includes the creation
+its own chooser again. When adopted material from a campaign hand-off includes the creation
 transports and this browser's record holds no creation list yet, the browser records that list as
 the credential's own, as it is, and needs no inference; a list already recorded stays. A signature
 sends a hardware key's transports so the browser's sheet opens on the key instead of asking where
@@ -437,6 +437,8 @@ version of this slot rule). When `pv` matches and `l2` names one candidate, that
 neither, or a browser that already holds its own record for the passkey, leaves the set whole, and a
 narrowed pass that anchors nothing is retried over both candidates. The hint orders and narrows; it
 never anchors on its own.
+
+A reminder email's claim link hands off with `choose=1` instead of `cred`, `pk` and the sealed fragment: the link names a tag, not a passkey, and the passkey the campaign last saw may be another account's. The wallet then asks as `/enter?choose=1` does: a discoverable prompt that names no credential, with no answer from the session's key, this browser's recorded root or hand-off material. The anchors decide which account the picked passkey opens, and the claim server decides whether that account may claim the tag.
 
 "Find my passkey by tag" (`/enter`) is the same contract with a public hint. A sign-in prompt that
 closed without a passkey, or a passkey no anchor names, offers the tag; the wallet reads the tag's
@@ -700,16 +702,20 @@ compares complete addresses, which tells them apart.
 ## Where the MSK lives at rest
 
 The PRF output is the **source of truth**. The web wallet caches the derived MSK **in the clear** in
-the wallet origin's `localStorage` (`webwallet.msk`, beside the session pointers, all inside the
-booted rollup's partition; logout removes the cache and the pointers from every partition), an
-accepted risk:
+the booted rollup's wallet database (`wallet_<rollupVersion>`, SQLite on OPFS; `webwallet.msk`,
+beside the session pointers). Logout removes the cache and the pointers from every rollup's database.
+Older builds kept them in `localStorage`. A logout deletes what they left there, or fails without
+finishing; each activation of a tab outside demo mode, once its databases are open, also tries to.
+A copy can outlive a failed boot or a still-open older tab until the next logout or activation.
+This is an accepted risk:
 re-deriving costs a ceremony — a Touch ID prompt on a laptop that holds a working synced copy, a QR
 scan or a security key otherwise — and a refresh, a later tab, or a pasted payment link would
-otherwise pay it each time (the PXE's storage lock admits one tab at a time, so tabs open in turn).
+otherwise pay it each time.
 What bounds it:
 
-- `commitSecret` writes the cache only with the passkey the session was entered with; a commit
-  without a passkey (the demo seed) caches nothing.
+- `commitSecret` writes the cache only with the passkey the session was entered with, in one
+  transaction with the pointers; a commit without a passkey (the demo seed) caches nothing. A
+  restore reads only saved values and stands down while a session write is in flight.
 - Before a cached key is handed out, `WebAlphaAuthService` proves it: the cache names the session
   this tab is bound to, the credential has a breadcrumb with an address, the key re-derives the
   storage id, and, through a deriver and an account reader the wallet injects, the derived address
@@ -720,7 +726,7 @@ What bounds it:
 - Logout, the wizard's log-out, and a failed proof remove it. There is no browser-wide forget
   action, and no per-tab binding: `WebStorageAdapter` reads the active pointer on every operation,
   and nothing reloads a tab when the pointers move. What keeps a key out of another account's
-  namespace is that the PXE's store admits one tab per origin, that a commit moves the pointers and
+  namespace is that only the active tab writes the session, that a commit moves the pointers and
   the key together or fails, and that the entry screen replaces the document as soon as recovery
   lands. It does this when the account changed while the screen was open, or when any commit on the
   page moved the session away from an active one or onto an account this browser already holds
@@ -734,7 +740,7 @@ What bounds it:
 
 ## Open risks and caveats
 
-- **The cached MSK is plain text in `localStorage`.** Anyone with the browser profile, a
+- **The cached MSK is plain text in the wallet database.** Anyone with the browser profile, a
   same-origin script, or a malicious extension reads the key and its L1 bootstrap key. Accepted by
   the owner over a passkey-wrapped or WebCrypto-wrapped cache. Logout clears the cached key, and the
   restore proves the key against the stored account before use. Logout no longer forces a phone:

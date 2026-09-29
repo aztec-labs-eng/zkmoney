@@ -51,6 +51,11 @@ export function boundTicketSignup(
   return markerFor(terms, fragment)
 }
 
+/** Fires as the open registrations change, when what a ticket-funded signup may do is read again. */
+export function onTicketRegistrationsChanged(listener: () => void): () => void {
+  return PendingRegistrationStore.get(webStorage).onListChanged(listener)
+}
+
 /** The open reservation on this browser is one a payment link funds: its pending step claims that link. */
 export function pendingTicketRegistration(): boolean {
   const record = PendingRegistrationStore.get(webStorage).current()
@@ -160,8 +165,18 @@ export function ticketSignupContinuation(
 ): TicketSignupContinuation | null {
   if (l2Address === undefined) return null
   const record = PendingRegistrationStore.get(webStorage).current(l2Address)
-  if (!record || record.phase !== "awaiting_deposit") return null
-  if (record.fundedAt !== undefined || record.sweptAt !== undefined) return null
+  if (!record) return null
+  // A registration this account's own burn funds keeps its continuation, submitted, until the
+  // name confirms: the review is where the claim and the registration report. One funded or swept
+  // by other means is not the link's.
+  const sipa = record.sipaAddress.toLowerCase()
+  const burnFunded = withdrawals.some(
+    (w) => w.recipient.toLowerCase() === sipa && w.phase !== "failed",
+  )
+  if (record.phase !== "awaiting_deposit" && !(burnFunded && record.phase === "funded")) {
+    return null
+  }
+  if ((record.fundedAt !== undefined || record.sweptAt !== undefined) && !burnFunded) return null
   const terms = loadRegistrationTerms(record.account, record.tag)
   const stash = terms && markerFor(terms, fragment)
   if (!stash) return null

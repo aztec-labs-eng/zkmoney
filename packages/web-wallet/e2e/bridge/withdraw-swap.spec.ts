@@ -14,8 +14,8 @@ import {
   type Hex,
 } from "viem"
 import { mineBlocks } from "../support/chain"
-import { dismissWithdrawDisclaimer } from "../support/wallet"
-import { addVirtualAuthenticator, forwardBrowserProblems, walletKey } from "../support/browser"
+import { continueToAmount, startExistingWithdrawal } from "../support/wallet"
+import { addVirtualAuthenticator, forwardBrowserProblems, walletEntries } from "../support/browser"
 import { L1_RPC, pinnedDeployment } from "../support/l1"
 import { onboard } from "../support/onboarding"
 
@@ -97,34 +97,28 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   await onboard(page, handle, FLOW_TIMEOUT)
 
   await page.getByRole("navigation").getByRole("button", { name: "Withdraw" }).click()
-  await dismissWithdrawDisclaimer(page)
-  await page.getByPlaceholder("Enter or paste address").fill(RECIPIENT)
-  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled({ timeout: 30_000 })
+  const sheet = await startExistingWithdrawal(page)
+  await sheet.getByPlaceholder("Search or paste an address").fill(RECIPIENT)
+  await continueToAmount(page, sheet)
 
+  const amountDialog = page.getByRole("dialog", { name: "Withdraw", exact: true })
   // The picker button is named by its "Receive as" label; its text is the selected asset.
-  const receiveAs = page.getByRole("button", { name: "Receive as" })
+  const receiveAs = amountDialog.getByRole("button", { name: "Receive as" })
   await expect(receiveAs).toHaveText(/DAI/, { timeout: 30_000 })
   await receiveAs.click()
-  await page.getByRole("option", { name: /USDC/ }).click()
-  // The route is priced as soon as it is picked: the fee row states the simulated floor, and the
-  // note states the L1 gas inside it.
-  await expect(page.getByText(/Includes .* DAI for L1 gas/)).toBeVisible({
+  await amountDialog.getByRole("option", { name: /USDC/ }).click()
+  await amountDialog.getByRole("textbox", { name: "Amount" }).fill(WITHDRAW_AMOUNT)
+  // The route is priced once an amount is in: the note states the L1 gas inside the fee.
+  await expect(amountDialog.getByText(/Includes .* DAI for L1 gas/)).toBeVisible({
     timeout: 60_000,
   })
-  await page.getByRole("button", { name: "Continue" }).click()
-
-  // WithdrawToWalletModal predates the shared Modal component and is a plain modal div.
-  const amountDialog = page.locator(".ww-modal.ww-deposit-warning")
-  const amountInput = amountDialog.getByRole("textbox")
-  await expect(amountInput).toBeVisible({ timeout: 30_000 })
-  await amountInput.fill(WITHDRAW_AMOUNT)
   await expect(amountDialog.locator('[data-quote-state="ready"]')).toBeVisible({ timeout: 60_000 })
   await expect(amountDialog.locator('[data-quote-state="ready"]')).toContainText("USDC")
 
   // The registration change is credited by event discovery after onboarding settles, so the
   // overspend gate can still be up when the amount goes in; under --no-ticker (CI) the credit only
   // ripens with mined L2 blocks, so drive between checks.
-  const withdrawMoney = amountDialog.getByRole("button", { name: "Withdraw funds" })
+  const withdrawMoney = amountDialog.getByRole("button", { name: "Review" })
   for (let i = 0; i < 12 && !(await withdrawMoney.isEnabled()); i++) {
     await mineBlocks(2)
     await page.waitForTimeout(30_000)
@@ -140,29 +134,28 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   // relayer's real L1 release — deliberately stronger than a UI toast. The proven tip only advances
   // with mined L2 blocks, so drive between checks. The record is also the documented recovery
   // handle: with the recipient it rebuilds the factory deploy args by hand.
-  const swapRecord = async () =>
-    page.evaluate((prefix) => {
-      const key = Object.keys(localStorage).find(
-        (k) => k.startsWith(prefix) && k.endsWith("@obsidion/withdrawals/records"),
-      )
-      const records = Object.values(
-        JSON.parse(localStorage.getItem(key!) ?? "{}") as Record<
-          string,
-          {
-            phase: string
-            swapOutput?: string
-            swapEscrow?: string
-            swapNonce?: string
-            swapRecoveryCommitment?: string
-            swapRelayerTip?: string
-            swapEstimatedOut?: string
-            swapExecuteTxHash?: string
-            recipient: string
-          }
-        >,
-      )
-      return records.find((r) => r.swapOutput) ?? null
-    }, await walletKey(""))
+  const swapRecord = async () => {
+    const [raw] = Object.entries(await walletEntries(page))
+      .filter(([k]) => k.endsWith("@obsidion/withdrawals/records"))
+      .map(([, v]) => v)
+    const records = Object.values(
+      JSON.parse(raw ?? "{}") as Record<
+        string,
+        {
+          phase: string
+          swapOutput?: string
+          swapEscrow?: string
+          swapNonce?: string
+          swapRecoveryCommitment?: string
+          swapRelayerTip?: string
+          swapEstimatedOut?: string
+          swapExecuteTxHash?: string
+          recipient: string
+        }
+      >,
+    )
+    return records.find((r) => r.swapOutput) ?? null
+  }
   // The release parks a swap record at `swapping` (the tracker now watches the escrow itself);
   // `done` means a relayer already ran the swap. Either proves the burn was released to the escrow.
   const released = (phase?: string) => phase === "swapping" || phase === "done"

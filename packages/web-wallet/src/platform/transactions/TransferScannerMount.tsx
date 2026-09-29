@@ -29,7 +29,9 @@ import {
   startRequestFulfillmentReconciler,
   useAssetContext,
   useAztecContext,
+  useContractServiceContext,
 } from "@obsidion/front-core"
+import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { rescanWithdrawals } from "../../features/withdraw/withdrawGateway"
@@ -41,6 +43,7 @@ const TRANSFER_SCAN_LOCK = "transfer-scan"
 export function TransferScannerMount(): null {
   const { tokenService } = useAssetContext()
   const { obsidionWallet, currentNetwork } = useAztecContext()
+  const { contractService } = useContractServiceContext()
 
   useEffect(() => {
     const identity = loadWalletIdentity()
@@ -70,6 +73,7 @@ export function TransferScannerMount(): null {
             wallet: obsidionWallet,
             tokenAddress: token.address,
             accountAddress: identity.address,
+            contractService: contractService ?? undefined,
           }),
           storage: webStorage,
           transactionStore,
@@ -93,6 +97,7 @@ export function TransferScannerMount(): null {
           // Nameless accounts still receive; the tag is display-only, so fall back to the address.
           accountTag: identity.handle ?? identity.address,
           networkId,
+          endpointScope: getConfig().nodeEndpointDigest,
         }
 
         // Lock leadership: request while visible, withdraw/release while hidden.
@@ -156,7 +161,7 @@ export function TransferScannerMount(): null {
       built?.release()
       stopReconciler()
     }
-  }, [tokenService, obsidionWallet, currentNetwork])
+  }, [tokenService, obsidionWallet, currentNetwork, contractService])
 
   return null
 }

@@ -3,7 +3,8 @@
  *
  * Polls the wallet's own private `Transfer` events from a persisted block cursor and writes a
  * verified row per event: a `receive` when the account is `to`, a `send` when it is `from` (the
- * token delivers every transfer to both parties, so a fresh client rebuilds what it sent too).
+ * token delivers every transfer to both parties, so a fresh client rebuilds what it sent too), and
+ * a paylink claim row when the source verified the event's payout lane.
  * Nothing arrives off-chain: the sender's tag (and memo / request id) ride the event's `meta`, and
  * the tag is display attribution only — it is kept when the name registry resolves it to the
  * on-chain `from`, else the row shows the raw address and no contact is auto-added. Sends keep the
@@ -49,6 +50,7 @@ import type {
 } from "../../../xmtp/receiverTypes"
 import { globalEventEmitter } from "../GlobalEventEmitter"
 import { logger } from "src/utils/logger"
+import { PaylinkActionEnum } from "@obsidion/core/constants"
 
 export type { ScannedTransferEvent, TransferEventSource }
 
@@ -69,8 +71,9 @@ const IDLE_TICKS_PER_FULL_PASS = 12
 
 type ScanScope = Pick<TransferScanContext, "accountAddress" | "networkId">
 
-function cursorKey(ctx: ScanScope): string {
-  return `${CURSOR_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
+function cursorKey(ctx: ScanScope & Pick<TransferScanContext, "endpointScope">): string {
+  const scope = ctx.endpointScope ? `/${ctx.endpointScope}` : ""
+  return `${CURSOR_STORAGE_KEY}/${ctx.networkId}${scope}/${ctx.accountAddress.toLowerCase()}`
 }
 
 function joinedKey(ctx: ScanScope): string {
@@ -113,6 +116,11 @@ export interface TransferScanContext {
   /** Display identity written to the row's `to`. */
   accountTag: string
   networkId: string
+  /**
+   * Keys the cursor to a non-default node endpoint, so its scans never move the cursor the
+   * default endpoint resumes from. Absent on the default endpoint.
+   */
+  endpointScope?: string
 }
 
 export interface TransferEventScannerOptions {
@@ -393,11 +401,39 @@ export class TransferEventScanner {
     action: "send" | "receive",
     degraded: boolean,
   ): Promise<void> {
+    // A verified payout lane: the escrow paid this account's claim. No sender to attribute, and no
+    // hash check: the write upgrades a plain receive filed before the lane was read and is a no-op
+    // on any other row, so a claim row is never duplicated.
+    if (
+      action === "receive" &&
+      event.paylinkPayout &&
+      this.opts.transactionStore.addRecoveredPaylinkPayout
+    ) {
+      const timestamp = await this.timestampOf(event)
+      if (!this.running || this.context !== ctx) return
+      const written = await this.opts.transactionStore.addRecoveredPaylinkPayout({
+        action: PaylinkActionEnum.CLAIM,
+        txHash: event.txHash,
+        flavor: event.paylinkPayout.flavor,
+        token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
+        timestamp,
+        blockNumber: event.blockNumber,
+        memo: event.memo,
+        networkId: ctx.networkId,
+      })
+      if (written) logger.log(`${LOG_PREFIX} paylink claim ${event.txHash}`)
+      return
+    }
+
     // Any row already carrying this hash, not just a send/receive: the paylink escrow pays the
     // claimant with the same token `transfer`, so a claim or refund arrives here as a `Transfer`
     // to us. Matching only send/receive would file it a second time as a stranger receive. It is
-    // also what keeps a send this client made itself from being filed twice.
-    if (await this.opts.transactionStore.hasTxHash(event.txHash)) return
+    // also what keeps a send this client made itself from being filed twice. The payout carries the
+    // creator's memo, which a claim or refund row written before the tx mined does not have yet.
+    if (await this.opts.transactionStore.hasTxHash(event.txHash)) {
+      if (event.memo) await this.opts.transactionStore.backfillMemo?.(event.txHash, event.memo)
+      return
+    }
 
     const counterparty =
       action === "receive"
@@ -406,13 +442,7 @@ export class TransferEventScanner {
     if (action === "send") {
       await this.bounded(this.adoptRecipient(event, ctx, degraded), "adoptRecipient")
     }
-    // PXE decrypted this block, so the node has it; a missing header is transient. The row's date
-    // is permanent (the store dedups by hash), so defer and retry rather than stamp the clock.
-    const timestamp = await this.bounded(
-      Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
-      "blockTimestampMs",
-    )
-    if (timestamp === undefined) throw new Error(`block ${event.blockNumber} time unavailable`)
+    const timestamp = await this.timestampOf(event)
     // The awaits above can outlive a stop/restart or network switch; never write under a stale ctx.
     if (!this.running || this.context !== ctx) return
     const { inserted } = await this.opts.transactionStore.addIncomingTokenTransaction({
@@ -430,6 +460,19 @@ export class TransferEventScanner {
       networkId: ctx.networkId,
     })
     if (inserted) logger.log(`${LOG_PREFIX} ${action} ${event.txHash} ${counterparty}`)
+  }
+
+  /**
+   * PXE decrypted this block, so the node has it; a missing header is transient. The row's date is
+   * permanent (the store dedups by hash), so defer and retry rather than stamp the clock.
+   */
+  private async timestampOf(event: ScannedTransferEvent): Promise<number> {
+    const timestamp = await this.bounded(
+      Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
+      "blockTimestampMs",
+    )
+    if (timestamp === undefined) throw new Error(`block ${event.blockNumber} time unavailable`)
+    return timestamp
   }
 
   /**

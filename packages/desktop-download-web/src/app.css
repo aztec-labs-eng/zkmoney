@@ -30,6 +30,8 @@ body {
 
 .dlw-page {
   position: relative;
+  display: flex;
+  flex-direction: column;
   min-height: 100vh;
   overflow: clip;
 }
@@ -44,10 +46,10 @@ body {
 .dlw-bg__glow {
   position: absolute;
   left: 50%;
-  top: -420px;
+  top: 50%;
   width: 1200px;
   height: 900px;
-  transform: translateX(-50%);
+  transform: translate(-50%, -50%);
   background: radial-gradient(
     50% 50% at 50% 50%,
     rgba(160, 0, 255, 0.32) 0%,
@@ -57,9 +59,17 @@ body {
   filter: blur(40px);
 }
 
+/* The download page is a short page: it sits in the middle of the window rather than at the top of
+   an empty one. `safe` keeps the top reachable when the content is taller than the viewport. */
+.dlw-main:not(.dlw-main--doc) {
+  flex: 1;
+  justify-content: safe center;
+  max-width: 820px;
+}
+
 .dlw-main {
   position: relative;
-  max-width: 640px;
+  max-width: 780px;
   margin: 0 auto;
   padding: 96px var(--space-24, 24px) 64px;
   display: flex;
@@ -77,9 +87,22 @@ body {
   margin: 0;
 }
 
+/* The hero's prose keeps the heading size and drops its weight: three 18px mediums under a 50px
+   title read as a stack of subheads rather than a paragraph. */
 .dlw-hero__pitch {
   margin: var(--space-16, 16px) auto 0;
+  text-wrap: balance;
   max-width: 34em;
+  font-weight: 400;
+  color: var(--text-primary, #fdfdfd);
+}
+
+/* What the first sentence claims; these two qualify it, and sit back a shade to say so. */
+.dlw-hero__detail {
+  margin: var(--space-16, 16px) auto 0;
+  text-wrap: balance;
+  max-width: 34em;
+  font-weight: 400;
   color: var(--text-secondary, #bfc2d7);
 }
 
@@ -96,15 +119,6 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--space-12, 12px);
-  width: 100%;
-  max-width: 380px;
-}
-
-.dlw-primary-group {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-8, 8px);
   width: 100%;
   max-width: 380px;
 }
@@ -131,36 +145,29 @@ body {
   transform: scale(0.98);
 }
 
-/* Sits under the button now, so it takes the secondary colour rather than the button's own. */
-.dlw-primary__meta {
-  margin: 0;
+/* One left-aligned column, centered as a block: every line below the button reads the same way. */
+.dlw-facts {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 380px;
+  font-size: 16px;
+  gap: var(--space-8, 8px);
+  margin: var(--space-8, 8px) 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
   color: var(--text-secondary, #bfc2d7);
 }
 
-.dlw-others {
+.dlw-facts li {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-8, 8px) var(--space-24, 24px);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.dlw-others li {
-  display: flex;
-  align-items: baseline;
   gap: var(--space-8, 8px);
 }
 
-.dlw-others__link {
-  color: var(--text-primary, #fdfdfd);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.dlw-others__meta {
-  color: var(--text-secondary, #bfc2d7);
+.dlw-facts li::before {
+  content: "-";
+  opacity: 0.5;
 }
 
 /* ---- Cards (loading / unavailable) ------------------------------------- */
@@ -239,11 +246,21 @@ body {
 
 .dlw-smallprint {
   text-align: center;
+  font-size: 16px;
   color: var(--text-secondary, #bfc2d7);
 }
 
 .dlw-smallprint p {
   margin: 0 0 var(--space-8, 8px);
+}
+
+.dlw-smallprint p:last-child {
+  margin-bottom: 0;
+}
+
+/* The guide link reads as one thing: it drops whole to the next line rather than breaking. */
+.dlw-smallprint .dlw-link {
+  white-space: nowrap;
 }
 
 .dlw-link {
@@ -329,13 +346,9 @@ body {
   color: var(--text-primary, #fdfdfd);
 }
 
-.dlw-doc-nav__home {
+/* The one sidebar link that leaves the docs says so. */
+.dlw-doc-nav__out {
   color: var(--text-tertiary, #8a8a8a);
-  text-decoration: none;
-}
-
-.dlw-doc-nav__home:hover {
-  color: var(--text-primary, #fdfdfd);
 }
 
 @media (max-width: 860px) {
@@ -445,7 +458,70 @@ body {
   padding-left: var(--space-16, 16px);
 }
 
-.dlw-releases-link {
-  margin: var(--space-8, 8px) 0 0;
-  color: var(--text-secondary, #bfc2d7);
+/* A wide table scrolls in place rather than dragging the column out of shape. */
+.dlw-table-scroll {
+  overflow-x: auto;
+  margin: var(--space-16, 16px) 0 var(--space-32, 32px);
+}
+
+/* A docs table reads like the enclave images table below it: left-aligned, one hairline a row. */
+.dlw-doc table {
+  width: auto;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.dlw-doc th,
+.dlw-doc td {
+  text-align: left;
+  vertical-align: top;
+  padding: var(--space-8, 8px) var(--space-16, 16px) var(--space-8, 8px) 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.dlw-doc th {
+  color: var(--text-primary, #fdfdfd);
+  font-weight: 500;
+}
+
+/* A flag or a mode is one token: it wraps the cell, never itself. */
+.dlw-doc td code {
+  white-space: nowrap;
+}
+
+.dlw-images {
+  overflow-x: auto;
+  margin: 0 0 1em;
+}
+
+.dlw-images table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.dlw-images th,
+.dlw-images td {
+  text-align: left;
+  vertical-align: top;
+  padding: var(--space-8, 8px) var(--space-12, 12px) var(--space-8, 8px) 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.dlw-images th {
+  color: var(--text-primary, #fdfdfd);
+  font-weight: 500;
+}
+
+.dlw-images code {
+  word-break: break-all;
+}
+
+.dlw-images__hash {
+  margin-top: var(--space-4, 4px);
+}
+
+.dlw-images__muted {
+  color: var(--text-tertiary, #8a8a8a);
 }

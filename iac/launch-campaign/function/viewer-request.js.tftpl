@@ -14,7 +14,7 @@ const kvs = cf.kvs()
 // "site", "preview" or "invite": which distribution this copy serves.
 const MODE = "${mode}"
 const BASIC_AUTH_REQUIRED = ${basic_auth_required}
-// The site host invite visits belong to; empty in site mode, where the viewer's Host is the site.
+// The canonical site host; empty in preview mode or without a custom domain.
 const SITE_HOST = "${site_host}"
 // Match the host-scoped WAF rate rule; the raw CloudFront hostname must not bypass it.
 const INVITE_HOST = "${invite_host}"
@@ -31,11 +31,15 @@ const INVITE_HOST_TAG = /^\/(?:@|%40)([a-z0-9][a-z0-9-]{1,28}[a-z0-9])$/i
 const REMEMBER_COOKIE = "__Host-basic-auth"
 
 // Keep this in step with isPublicBasicAuthPath in lib/basicAuth.ts. The wallet's admission check
-// posts cross-origin and cannot answer a challenge; card images must load for preview crawlers.
-function isPublicPath(uri) {
+// and claimed-tag report post cross-origin and cannot answer a challenge; card images must load
+// for preview crawlers; the reminder emails' unsubscribe link and one-click POST carry their own
+// token.
+function isPublicPath(uri, method) {
+  if (uri === "/api/reminders/unsubscribe") return method === "GET" || method === "POST"
   return (
     uri === "/og.png" ||
     uri === "/api/admission/verify" ||
+    uri === "/api/registration/claimed" ||
     uri.startsWith("/api/og-images/")
   )
 }
@@ -73,12 +77,53 @@ function remembered(request, expected) {
   return cookie.value === token
 }
 
+function isTwitterCardRequest(request) {
+  const host = request.headers.host && request.headers.host.value
+  const agent = request.headers["user-agent"]
+  return MODE === "site" && !!SITE_HOST && host === SITE_HOST && request.uri === "/" &&
+    (request.method === "GET" || request.method === "HEAD") &&
+    !!agent && /Twitterbot/i.test(agent.value)
+}
+
+function twitterCard(request) {
+  const origin = "https://" + SITE_HOST
+  const body = [
+    '<!doctype html><html lang="en"><head><meta charset="utf-8">',
+    '<title>zk.money</title>',
+    '<meta property="og:site_name" content="zk.money">',
+    '<meta property="og:type" content="website">',
+    '<meta property="og:title" content="zk.money">',
+    '<meta property="og:description" content="Join zk.money to send or receive crypto privately. Open source, self-custodial, built on Ethereum.">',
+    '<meta property="og:url" content="' + origin + '/">',
+    '<meta property="og:image" content="' + origin + '/og.png">',
+    '<meta name="twitter:card" content="summary_large_image">',
+    '<meta name="twitter:title" content="zk.money">',
+    '<meta name="twitter:description" content="Join zk.money to send or receive crypto privately. Open source, self-custodial, built on Ethereum.">',
+    '<meta name="twitter:image" content="' + origin + '/og.png">',
+    "</head><body></body></html>",
+  ].join("")
+  return {
+    statusCode: 200,
+    headers: { "content-type": { value: "text/html; charset=utf-8" } },
+    body: request.method === "HEAD" ? "" : body,
+  }
+}
+
+function robotsTxt(request) {
+  return {
+    statusCode: 200,
+    headers: { "content-type": { value: "text/plain; charset=utf-8" } },
+    body: request.method === "HEAD" ? "" : "User-agent: *\nAllow: /\n",
+  }
+}
+
 async function basicAuth(request, publicPath) {
   const expected = await readKey("basic-auth")
   if (!expected && BASIC_AUTH_REQUIRED) return unavailable()
   if (expected && !publicPath) {
     const authorization = request.headers.authorization
     if (!(authorization && authorization.value === expected) && !remembered(request, expected)) {
+      if (isTwitterCardRequest(request)) return twitterCard(request)
       return {
         statusCode: 401,
         statusDescription: "Unauthorized",
@@ -140,7 +185,12 @@ async function handler(event) {
     return { statusCode: 404, statusDescription: "Not Found" }
   }
 
-  const authResponse = await basicAuth(request, isPublicPath(request.uri))
+  if (MODE === "site" && SITE_HOST && request.headers.host && request.headers.host.value === SITE_HOST &&
+    request.uri === "/robots.txt" && (request.method === "GET" || request.method === "HEAD")) {
+    return robotsTxt(request)
+  }
+
+  const authResponse = await basicAuth(request, isPublicPath(request.uri, request.method))
   if (authResponse) return authResponse
 
   if (isApiPath(request.uri)) {

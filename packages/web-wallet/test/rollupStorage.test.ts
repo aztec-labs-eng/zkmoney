@@ -1,32 +1,46 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { Network } from "@obsidion/core/constants"
+import { PASSKEY_ENVIRONMENT_KEY } from "../src/platform/auth/passkeyEnvironmentKey"
 import {
   __resetActiveRollupForTests,
-  adoptLegacyKeys,
-  DEMO_ROLLUP,
   DEVICE_KEYS,
   deviceStorage,
-  MIGRATION_LOCK,
-  PRE_PARTITION_ROLLUP,
+  removeOldWalletKeys,
   rollupKey,
   rollupStorage,
   setActiveRollup,
 } from "../src/platform/storage/rollupStorage"
+import { closeWalletStore, walletStorage } from "../src/platform/storage/walletStorage"
 import { sandboxProfile } from "./fixtures/sandboxProfile"
 import { demoBootInput } from "../src/dev/demoProfile"
 
 const FIXTURE_VERSION = sandboxProfile().shared.rollupVersion
-const TESTNET_VERSION = PRE_PARTITION_ROLLUP[Network.TESTNET]!
 
-const seedLegacy = () => {
-  localStorage.setItem("webwallet.identity", "id")
-  localStorage.setItem("webwallet.storageId", "sid")
-  localStorage.setItem("webwallet.credentialId", "cred")
-  localStorage.setItem("webwallet.msk", "secret")
-  localStorage.setItem("obsidion.aaa.obsidion_contacts", "contacts")
-  localStorage.setItem("obsidion.obsidion_web_passkey_identity_map", "map")
-  localStorage.setItem("obsidion-google-callback:abc", "relay")
-}
+/** What builds before the wallet database left in `localStorage`, with the active rollup at 7. */
+const OLD_WALLET_KEYS = [
+  "webwallet.identity",
+  "webwallet.storageId",
+  "webwallet.msk",
+  "obsidion.aaa.obsidion_contacts",
+  "obsidion.obsidion_web_passkey_identity_map",
+  "obsidion-google-callback:abc",
+  "rollup.7.webwallet.msk",
+  "rollup.7.obsidion.sid.@obsidion/pending-registration/records",
+  "rollup.8.webwallet.storageId",
+  "rollup.8.obsidion-google-callback-alive:abc",
+  "zkm_wallet_imported.7",
+  "wagmi.store",
+]
+
+/** What must survive: device keys, third-party keys and the active partition's relay entries. */
+const KEPT_KEYS = [
+  ...DEVICE_KEYS,
+  "rk-recent",
+  "rollup.analytics.setting",
+  "rollup.7.other-library.state",
+  "rollup",
+  "rollup.7.obsidion-google-callback:abc",
+  "rollup.7.obsidion-google-callback-alive:abc",
+]
 
 const bootInput = () => ({
   env: {
@@ -98,8 +112,7 @@ describe("rollupStorage", () => {
     expect(() => rollupStorage.setItem("x", "1")).not.toThrow()
     expect(() => rollupStorage.removeItem("x")).not.toThrow()
     expect(rollupStorage.keys()).toEqual([])
-    expect(() => adoptLegacyKeys(Network.SANDBOX)).not.toThrow()
-    expect(() => rollupStorage.removeFromEveryPartition(["webwallet.msk"])).not.toThrow()
+    expect(() => removeOldWalletKeys()).not.toThrow()
   })
 
   describe("vitest setup", () => {
@@ -126,132 +139,53 @@ describe("rollupStorage", () => {
     })
   })
 
-  describe("removeFromEveryPartition", () => {
-    it("clears the named keys from other partitions and the top level, never the active one", () => {
-      localStorage.setItem("rollup.7.webwallet.msk", "mine")
-      localStorage.setItem("rollup.8.webwallet.msk", "theirs")
-      localStorage.setItem("rollup.8.webwallet.storageId", "sid")
-      localStorage.setItem("rollup.8.webwallet.identity", "id")
-      localStorage.setItem("webwallet.msk", "legacy")
-      rollupStorage.removeFromEveryPartition(["webwallet.msk", "webwallet.storageId"])
-      expect(localStorage.getItem("rollup.7.webwallet.msk")).toBe("mine")
-      expect(localStorage.getItem("rollup.8.webwallet.msk")).toBeNull()
-      expect(localStorage.getItem("rollup.8.webwallet.storageId")).toBeNull()
-      expect(localStorage.getItem("rollup.8.webwallet.identity")).toBe("id")
-      expect(localStorage.getItem("webwallet.msk")).toBeNull()
+  describe("removeOldWalletKeys", () => {
+    const seed = (keys: readonly string[]) => {
+      for (const key of keys) localStorage.setItem(key, "v")
+    }
+
+    it("deletes every old wallet key and keeps device, third-party and live relay keys", () => {
+      seed([...OLD_WALLET_KEYS, ...KEPT_KEYS])
+      removeOldWalletKeys()
+      expect(Object.keys(localStorage).sort()).toEqual([...KEPT_KEYS].sort())
     })
 
-    it("touches nothing from the demo partition", () => {
-      setActiveRollup(DEMO_ROLLUP)
-      localStorage.setItem("rollup.8.webwallet.msk", "theirs")
-      localStorage.setItem("webwallet.msk", "legacy")
-      rollupStorage.removeFromEveryPartition(["webwallet.msk"])
-      expect(localStorage.getItem("rollup.8.webwallet.msk")).toBe("theirs")
-      expect(localStorage.getItem("webwallet.msk")).toBe("legacy")
+    it("keeps the keys the wallet writes outside this module", () => {
+      expect(DEVICE_KEYS.has(PASSKEY_ENVIRONMENT_KEY)).toBe(true)
+      for (const key of ["zkm_bid", "zkm_sid", "zkm_rid"]) expect(DEVICE_KEYS.has(key)).toBe(true)
     })
-  })
 
-  describe("adoptLegacyKeys", () => {
-    it("moves the wallet families into the active partition on sandbox and drops the cached key", () => {
-      seedLegacy()
-      adoptLegacyKeys(Network.SANDBOX)
-      for (const key of [
-        "webwallet.identity",
+    it("with names, removes only those keys, at the top level and in every partition", () => {
+      seed([...OLD_WALLET_KEYS, ...KEPT_KEYS])
+      removeOldWalletKeys(["webwallet.msk", "webwallet.storageId"])
+      const gone = [
+        "webwallet.msk",
         "webwallet.storageId",
-        "webwallet.credentialId",
-        "obsidion.aaa.obsidion_contacts",
-        "obsidion.obsidion_web_passkey_identity_map",
-        "obsidion-google-callback:abc",
-      ]) {
-        expect(localStorage.getItem(key)).toBeNull()
-        expect(localStorage.getItem(`rollup.7.${key}`)).not.toBeNull()
-      }
-      expect(localStorage.getItem("webwallet.msk")).toBeNull()
-      expect(Object.keys(localStorage).some((k) => k.endsWith("webwallet.msk"))).toBe(false)
+        "rollup.7.webwallet.msk",
+        "rollup.8.webwallet.storageId",
+      ]
+      expect(Object.keys(localStorage).sort()).toEqual(
+        [...OLD_WALLET_KEYS, ...KEPT_KEYS].filter((key) => !gone.includes(key)).sort(),
+      )
     })
 
-    it("targets the pre-partition rollup on testnet, which is the active one today", () => {
-      setActiveRollup(TESTNET_VERSION)
-      seedLegacy()
-      adoptLegacyKeys(Network.TESTNET)
-      expect(localStorage.getItem(`rollup.${TESTNET_VERSION}.webwallet.identity`)).toBe("id")
-      expect(localStorage.getItem("webwallet.identity")).toBeNull()
-    })
-
-    it("leaves the active partition empty when the browser skipped a roll", () => {
-      setActiveRollup("9")
-      seedLegacy()
-      adoptLegacyKeys(Network.TESTNET)
-      expect(localStorage.getItem(`rollup.${TESTNET_VERSION}.webwallet.identity`)).toBe("id")
-      expect(rollupStorage.keys()).toEqual([])
-      expect(Object.keys(localStorage).every((k) => k.startsWith("rollup."))).toBe(true)
-    })
-
-    it("leaves device keys, foreign keys and other partitions alone", () => {
-      for (const key of DEVICE_KEYS) localStorage.setItem(key, "keep")
-      localStorage.setItem("rk-recent", "rainbow")
-      localStorage.setItem("rollup.8.webwallet.identity", "other")
-      adoptLegacyKeys(Network.SANDBOX)
-      for (const key of DEVICE_KEYS) expect(localStorage.getItem(key)).toBe("keep")
-      expect(localStorage.getItem("rk-recent")).toBe("rainbow")
-      expect(localStorage.getItem("rollup.8.webwallet.identity")).toBe("other")
-      expect(rollupStorage.keys()).toEqual([])
-    })
-
-    it("does not overwrite a key the partition already holds", () => {
-      localStorage.setItem("rollup.7.webwallet.identity", "partitioned")
-      localStorage.setItem("webwallet.identity", "legacy")
-      adoptLegacyKeys(Network.SANDBOX)
-      expect(localStorage.getItem("rollup.7.webwallet.identity")).toBe("partitioned")
-      expect(localStorage.getItem("webwallet.identity")).toBeNull()
-    })
-
-    it("removes the legacy wagmi store and is a no-op the second time", () => {
-      localStorage.setItem("wagmi.store", "{}")
-      seedLegacy()
-      adoptLegacyKeys(Network.SANDBOX)
+    it("changes nothing the second time", () => {
+      seed([...OLD_WALLET_KEYS, ...KEPT_KEYS])
+      removeOldWalletKeys()
       const after = Object.entries(localStorage)
-      expect(localStorage.getItem("wagmi.store")).toBeNull()
-      adoptLegacyKeys(Network.SANDBOX)
+      removeOldWalletKeys()
       expect(Object.entries(localStorage)).toEqual(after)
     })
 
-    it("stops at a failed write, keeps the rest at the top level, and resumes on retry", () => {
-      localStorage.setItem("webwallet.a", "1")
-      localStorage.setItem("webwallet.b", "2")
-      localStorage.setItem("webwallet.c", "3")
-      const original = Storage.prototype.setItem
-      const failing = vi
-        .spyOn(Storage.prototype, "setItem")
-        .mockImplementation(function (this: Storage, key: string, value: string) {
-          if (key === "rollup.7.webwallet.b") throw new Error("QuotaExceededError")
-          return original.call(this, key, value)
-        })
-      expect(() => adoptLegacyKeys(Network.SANDBOX)).toThrow(/webwallet\.b/)
-      expect(localStorage.getItem("rollup.7.webwallet.a")).toBe("1")
-      expect(localStorage.getItem("webwallet.a")).toBeNull()
-      expect(localStorage.getItem("webwallet.b")).toBe("2")
-      expect(localStorage.getItem("webwallet.c")).toBe("3")
-      failing.mockRestore()
-      adoptLegacyKeys(Network.SANDBOX)
-      expect(localStorage.getItem("rollup.7.webwallet.b")).toBe("2")
-      expect(localStorage.getItem("rollup.7.webwallet.c")).toBe("3")
-      expect(localStorage.getItem("webwallet.b")).toBeNull()
-    })
-
-    it("frees each key before writing it, so a store with no headroom still moves", () => {
-      localStorage.setItem("webwallet.a", "1")
-      const original = Storage.prototype.setItem
-      const full = vi
-        .spyOn(Storage.prototype, "setItem")
-        .mockImplementation(function (this: Storage, key: string, value: string) {
-          if (this.getItem("webwallet.a") !== null) throw new Error("QuotaExceededError")
-          return original.call(this, key, value)
-        })
-      adoptLegacyKeys(Network.SANDBOX)
-      full.mockRestore()
-      expect(localStorage.getItem("rollup.7.webwallet.a")).toBe("1")
-      expect(localStorage.getItem("webwallet.a")).toBeNull()
+    it("removes the rest when one removal fails, then throws that failure", () => {
+      seed(OLD_WALLET_KEYS)
+      const remove = Storage.prototype.removeItem
+      vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function (this: Storage, key) {
+        if (key === "webwallet.msk") throw new Error("SecurityError")
+        remove.call(this, key)
+      })
+      expect(() => removeOldWalletKeys()).toThrow("SecurityError")
+      expect(Object.keys(localStorage)).toEqual(["webwallet.msk"])
     })
   })
 
@@ -260,91 +194,38 @@ describe("rollupStorage", () => {
   const bootModules = async () => ({
     env: await import("../src/config/env"),
     storage: await import("../src/platform/storage/rollupStorage"),
+    wallet: await import("../src/platform/storage/walletStorage"),
   })
 
-  describe("resolveBootConfig", () => {
-    it("sets the partition from the profile and adopts a legacy key", async () => {
-      const { env, storage } = await bootModules()
-      localStorage.setItem("webwallet.identity", "legacy")
-      await env.resolveBootConfig(bootInput())
-      expect(storage.rollupKey("x")).toBe(`rollup.${FIXTURE_VERSION}.x`)
-      expect(localStorage.getItem(`rollup.${FIXTURE_VERSION}.webwallet.identity`)).toBe("legacy")
-      expect(localStorage.getItem("webwallet.identity")).toBeNull()
-    })
-
-    it("waits for the migration lock before adopting", async () => {
-      const { resolveBootConfig } = await import("../src/config/env")
-      localStorage.setItem("webwallet.identity", "legacy")
-      let release!: () => void
-      const held = navigator.locks.request(
-        MIGRATION_LOCK,
-        () => new Promise<void>((resolve) => (release = resolve)),
-      )
-      const booting = resolveBootConfig(bootInput())
-      await new Promise((resolve) => setTimeout(resolve, 20))
-      expect(localStorage.getItem("webwallet.identity")).toBe("legacy")
-      release()
-      await held
-      await booting
-      expect(localStorage.getItem("webwallet.identity")).toBeNull()
-    })
-
-    it("rejects when the sweep fails and seeds no config", async () => {
+  describe("boot and the wallet open", () => {
+    const freshModules = async () => {
       vi.resetModules()
-      const env = await import("../src/config/env")
-      const fresh = await import("../src/platform/storage/rollupStorage")
-      localStorage.setItem("webwallet.identity", "legacy")
-      const original = Storage.prototype.setItem
-      const failing = vi
-        .spyOn(Storage.prototype, "setItem")
-        .mockImplementation(function (this: Storage, key: string, value: string) {
-          if (key.startsWith("rollup.") && key.endsWith("webwallet.identity")) {
-            throw new Error("QuotaExceededError")
-          }
-          return original.call(this, key, value)
-        })
-      await expect(env.resolveBootConfig(bootInput())).rejects.toThrow(/webwallet\.identity/)
-      expect(() => env.getConfig()).toThrow()
-      expect(localStorage.getItem("webwallet.identity")).toBe("legacy")
-      failing.mockRestore()
-      await env.resolveBootConfig(bootInput())
-      expect(fresh.rollupStorage.getItem("webwallet.identity")).toBe("legacy")
+      await closeWalletStore()
+      return bootModules()
+    }
+
+    it("sets the partition from the profile without opening the wallet database", async () => {
+      const modules = await freshModules()
+      localStorage.setItem("webwallet.identity", "old")
+      await modules.env.resolveBootConfig(bootInput())
+      expect(modules.storage.rollupKey("x")).toBe(`rollup.${FIXTURE_VERSION}.x`)
+      expect(() => walletStorage.getItem("webwallet.identity")).toThrow(/wallet store is closed/)
+      expect(localStorage.getItem("webwallet.identity")).toBe("old")
     })
 
-    it("keeps a pending registration under adopted pointers reachable through its store", async () => {
-      vi.resetModules()
-      const env = await import("../src/config/env")
-      const account = "0x00000000000000000000000000000000000000aa"
-      const record = {
-        account,
-        tag: "alice",
-        nameHash: `0x${"77".repeat(32)}`,
-        l2Address: `0x${"cd".repeat(32)}`,
-        l1ChainId: 11155111,
-        sipaAddress: "0x00000000000000000000000000000000000000c3",
-        fee: "1",
-        beneficiary: "0x00000000000000000000000000000000000000b5",
-        depositToken: "0x00000000000000000000000000000000000000d4",
-        broadcast: true,
-        phase: "awaiting_deposit",
-        retries: 0,
-        startTime: Date.now(),
-      }
-      localStorage.setItem("webwallet.storageId", "sid")
-      localStorage.setItem("webwallet.credentialId", "cred")
-      localStorage.setItem(
-        "obsidion.sid.@obsidion/pending-registration/records",
-        JSON.stringify({ [account]: record }),
-      )
+    it("opens the wallet database without reading or removing old localStorage state", async () => {
+      const { env, storage, wallet } = await freshModules()
       await env.resolveBootConfig(bootInput())
-      const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
-      const store = getPendingStore()
-      await store.load()
-      expect(store.current()?.tag).toBe("alice")
-      expect(localStorage.getItem("obsidion.sid.@obsidion/pending-registration/records")).toBeNull()
+      const partitioned = storage.rollupKey("webwallet.identity")
+      localStorage.setItem("webwallet.identity", "top-level")
+      localStorage.setItem(partitioned, "partitioned")
+      await wallet.openWalletStore(storage.activeRollup(), { persistent: true })
+      expect(walletStorage.getItem("webwallet.identity")).toBeNull()
+      expect(localStorage.getItem("webwallet.identity")).toBe("top-level")
+      expect(localStorage.getItem(partitioned)).toBe("partitioned")
     })
 
-    it("gives a demo boot its own partition and adopts nothing", async () => {
+    it("gives a demo boot its own partition and touches no localStorage", async () => {
       const { env, storage } = await bootModules()
       localStorage.setItem("webwallet.identity", "real")
       localStorage.setItem("rollup.7.webwallet.msk", "other")

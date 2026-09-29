@@ -91,9 +91,9 @@ variable "invite_domain" {
 }
 
 variable "basic_auth_required" {
-  description = "The parallel front end answers 503 until its KeyValueStore basic-auth key exists (README). Set false only when intentional public access begins."
+  description = "Whether the front end answers 503 without its KeyValueStore basic-auth key. Null requires the key on dev and staging, but permits its removal on prod. A present key still gates every environment."
   type        = bool
-  default     = true
+  default     = null
 }
 
 variable "waf_count_mode" {
@@ -112,7 +112,7 @@ variable "waf_rate_limit_per_5min" {
 variable "rds_instance_class" {
   description = "Instance class for the staging/prod campaign database (rds.tf; dev has no RDS). One value for both so staging mirrors prod."
   type        = string
-  default     = "db.t4g.micro"
+  default     = "db.m7g.xlarge"
 }
 
 variable "rds_deletion_protection" {

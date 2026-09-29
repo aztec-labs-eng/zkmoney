@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network } from "@obsidion/core/constants"
-import { rollupStorage } from "../../platform/storage/rollupStorage"
+import { walletStorage } from "../../platform/storage/walletStorage"
 import type { WebWalletConfig } from "../../config/env"
 import { readDepositFee } from "@obsidion/sdk"
 import { registrationSipaImplementation, type NameClaimResponse } from "@obsidion/front-core"
@@ -83,7 +83,7 @@ function termsKey(account: string, tag: string): string {
 }
 
 function readTerms(key: string): RegistrationTerms | null {
-  const raw = rollupStorage.getItem(key)
+  const raw = walletStorage.getItem(key)
   if (!raw) return null
   try {
     return JSON.parse(raw) as RegistrationTerms
@@ -120,22 +120,27 @@ function ticketBinding(
   }
 }
 
-export function saveRegistrationTerms(terms: RegistrationTerms): void {
+/** Readable at once; resolves once saved, for a caller that must not move on before then. */
+export function saveRegistrationTerms(terms: RegistrationTerms): Promise<void> {
   const previous = loadRegistrationTerms(terms.account, terms.tag)
   const { paylinkFunded, paylinkId, paylinkBlocked, ...rest } = terms
   void paylinkFunded
   void paylinkId
   void paylinkBlocked
-  rollupStorage.setItem(
-    termsKey(terms.account, terms.tag),
-    JSON.stringify({
-      ...rest,
-      ...(previous?.earnedExpected || terms.earnedExpected ? { earnedExpected: true } : {}),
-      ...ticketBinding(previous, terms),
-    }),
-  )
-  if (legacyTerms(terms.account, terms.tag)) rollupStorage.removeItem(LEGACY_TERMS_KEY)
+  const saved = walletStorage.batch(() => {
+    walletStorage.setItem(
+      termsKey(terms.account, terms.tag),
+      JSON.stringify({
+        ...rest,
+        ...(previous?.earnedExpected || terms.earnedExpected ? { earnedExpected: true } : {}),
+        ...ticketBinding(previous, terms),
+      }),
+    )
+    if (legacyTerms(terms.account, terms.tag)) walletStorage.removeItem(LEGACY_TERMS_KEY)
+  })
+  saved.catch((e: unknown) => console.error("[registrationTerms] save failed:", e))
   listeners.forEach((fn) => fn())
+  return saved
 }
 
 /**
@@ -156,7 +161,7 @@ export function loadRegistrationTerms(
     return readTerms(termsKey(account, tag)) ?? legacyTerms(account, tag)
   }
   const prefix = `${TERMS_KEY_PREFIX}:${account.toLowerCase()}:`
-  for (const key of rollupStorage.keys()) {
+  for (const key of walletStorage.keys()) {
     if (key.startsWith(prefix)) return readTerms(key)
   }
   return legacyTerms(account)
@@ -214,8 +219,8 @@ export function recordRegistrationDeposit(account: string, tag: string, amount: 
 
 /** Drops one registration's stored quote, the legacy entry it may still live under included. */
 export function clearRegistrationTerms(account: string, tag: string): void {
-  rollupStorage.removeItem(termsKey(account, tag))
-  if (legacyTerms(account, tag)) rollupStorage.removeItem(LEGACY_TERMS_KEY)
+  walletStorage.removeItem(termsKey(account, tag))
+  if (legacyTerms(account, tag)) walletStorage.removeItem(LEGACY_TERMS_KEY)
   listeners.forEach((fn) => fn())
 }
 

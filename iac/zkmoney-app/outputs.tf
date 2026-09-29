@@ -126,3 +126,8 @@ output "web_wallet_prod_preview_auth_kvs_arn" {
   description = "KeyValueStore of the prod-backed preview host: write its preview-basic-auth key here (a credential distinct from the tier's). Null on prod."
   value       = module.app_tier.web_wallet_prod_preview_auth_kvs_arn
 }
+
+output "cloud_console_reader" {
+  description = "cloud-console reader role, parameter, key and console registry fields. Null while this tier has no reader."
+  value       = module.app_tier.cloud_console_reader
+}

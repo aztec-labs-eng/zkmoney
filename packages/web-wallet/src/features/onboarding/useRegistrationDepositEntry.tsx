@@ -78,6 +78,8 @@ export function registrationForFeed(): PendingRegistrationRecord | null {
 
 export interface RegistrationDepositEntry {
   ts: number
+  /** The registration's address, so the feed can tell a burn from this wallet funded it. */
+  sipaAddress: string
   node: ReactNode
   /** The detail the row opens; hosted with the feed's other modals. */
   modal: ReactNode
@@ -161,7 +163,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   if (!record) return null
   const gross = registrationDepositGross(
     live,
-    funding === undefined ? undefined : funding?.amount ?? 0n,
+    funding === undefined ? undefined : funding?.normalized ?? 0n,
     terms?.depositAmount ? BigInt(terms.depositAmount) : 0n,
   )
   const seen =
@@ -231,6 +233,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
       : undefined
   return {
     ts,
+    sipaAddress: record.sipaAddress,
     node: (
       <ActivityListRow
         key={`registration:${record.sipaAddress}`}
@@ -253,7 +256,9 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
         deductions={deductions}
         amount={amountLabel || "Deposit"}
         deposited={
-          gross !== undefined && gross > 0n
+          funding
+            ? formatTokenAmount(funding.amount, funding.token.decimals, funding.token.symbol)
+            : gross !== undefined && gross > 0n
             ? formatTokenAmount(gross, decimals, WALLET_TOKEN_SYMBOL)
             : undefined
         }

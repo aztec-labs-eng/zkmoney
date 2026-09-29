@@ -11,8 +11,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaylinkTransaction } from "@obsidion/front-core"
 import type { Hex } from "viem"
-import { DEMO_ROLLUP, rollupKey, setActiveRollup } from "../src/platform/storage/rollupStorage"
+import { DEMO_ROLLUP, setActiveRollup } from "../src/platform/storage/rollupStorage"
+import {
+  closeWalletStore,
+  openWalletStore,
+  walletStorage,
+} from "../src/platform/storage/walletStorage"
 import { sandboxProfile } from "./fixtures/sandboxProfile"
+import { testWalletDbs } from "./support/fakeWalletDb"
 
 // Every test re-imports the aztec + front-core graph; the first one pays the cold transform.
 vi.setConfig({ testTimeout: 30_000 })
@@ -235,6 +241,7 @@ describe("existing wallet guard", () => {
     expect(demoScenario()).toBe("recovery")
 
     setActiveRollup(DEMO_ROLLUP)
+    await openWalletStore(DEMO_ROLLUP, { persistent: false })
     const { saveWalletIdentity, loadWalletIdentity } = await import(
       "../src/features/identity/walletIdentity"
     )
@@ -252,14 +259,18 @@ describe("existing wallet guard", () => {
 
   it("seeds beside a real rollup's identity without reading or touching it", async () => {
     window.history.replaceState({}, "", "/?demo=recovery")
+    const rollup = sandboxProfile().shared.rollupVersion
+    await closeWalletStore()
+    await openWalletStore(rollup, { persistent: true })
     const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
     saveWalletIdentity({ handle: "alice", address: `0x${"a1".repeat(32)}`, claimedAt: 1 })
-    const realKey = rollupKey("webwallet.identity")
-    const real = localStorage.getItem(realKey)
+    await walletStorage.flush()
+    const real = testWalletDbs().db(rollup).state.get("webwallet.identity")
+    expect(real).toBeDefined()
 
     expect(await seed("recovery")).toBe(true)
 
-    expect(localStorage.getItem(realKey)).toBe(real)
+    expect(testWalletDbs().db(rollup).state.get("webwallet.identity")).toBe(real)
     const { loadWalletIdentity } = await import("../src/features/identity/walletIdentity")
     expect(loadWalletIdentity()?.handle).not.toBe("alice")
   })
@@ -701,9 +712,9 @@ describe("fake L1", () => {
   })
 
   /**
-   * What makes the exits' "Waiting for L1 confirmation" stage visible. viem re-reads a receipt only
-   * on a block number it has not seen, so the demo head has to advance too — a still head leaves
-   * the flow polling forever.
+   * What makes the exits' "Waiting for Ethereum confirmation" stage visible. viem re-reads a
+   * receipt only on a block number it has not seen, so the demo head has to advance too — a still
+   * head leaves the flow polling forever.
    */
   it("holds a submitted transaction pending until viem polls it up", async () => {
     await seed("recovery")

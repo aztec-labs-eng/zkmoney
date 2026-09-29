@@ -1166,9 +1166,13 @@ describe("syncSipaDeposits self-initiated records", () => {
 
     await syncSipaDeposits(deps)
 
+    expect(mocks.readDepositFee).toHaveBeenCalledWith(
+      deps.publicClient,
+      REGISTRATION_IMPLEMENTATION,
+    )
     expect(mocks.readSipaFundingStatus).toHaveBeenCalledWith(
       deps.publicClient,
-      expect.objectContaining({ sipa: SIPA_C, implementation: REGISTRATION_IMPLEMENTATION }),
+      expect.objectContaining({ sipa: SIPA_C }),
     )
     expect(store.records.get(SIPA_C)).toMatchObject({ intent: "registration" })
   })
@@ -1189,10 +1193,6 @@ describe("syncSipaDeposits self-initiated records", () => {
     expect(mocks.readDepositFee).toHaveBeenCalledWith(
       deps.publicClient,
       REGISTRATION_IMPLEMENTATION,
-    )
-    expect(mocks.readSipaFundingStatus).toHaveBeenCalledWith(
-      deps.publicClient,
-      expect.objectContaining({ implementation: REGISTRATION_IMPLEMENTATION }),
     )
   })
 
@@ -1809,6 +1809,33 @@ describe("syncSipaDeposits funding attribution", () => {
         walletProvider: undefined,
       }),
     )
+  })
+
+  it("dates a deposit this device handed out by its funding transfer's block", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "broadcast",
+      startTime: 1,
+      messageSecret: SECRET_A.toString(),
+    })
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readFundingTransfers.mockResolvedValue([transfer])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 1_000_000n,
+      scaledBalance: 1_000_000n,
+      fee: 100n,
+      fpcFundingCut: 40n,
+      sweepable: true,
+    })
+    mocks.readBlockTimeMs.mockImplementation(async (_client: unknown, block: bigint) =>
+      block === transfer.blockNumber ? 1_700_000_000_000 : undefined,
+    )
+
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({ startTime: 1_700_000_000_000 })
   })
 
   it("never re-reads transfers once attributed", async () => {

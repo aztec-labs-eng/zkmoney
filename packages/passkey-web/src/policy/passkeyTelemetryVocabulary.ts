@@ -179,9 +179,6 @@ export const PASSKEY_REPORT_ENV_KEYS = [
   "provider",
 ] as const
 
-/** The part of a report's `env` that leaves Postgres; majors stay behind. */
-export const PASSKEY_REPORT_EXPORT_KEYS = ["device_class", "os", "browser", "provider"] as const
-
 /**
  * The only `platform` values the event is stored under. `web` is the wallet with a consent answer
  * behind it; `web-signup` is the same wallet reporting a signup step, carrying no identifier.

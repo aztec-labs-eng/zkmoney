@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { rollupKey } from "../src/platform/storage/rollupStorage"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 import { keccak256, toBytes } from "viem"
 import {
   askedTotal,
@@ -23,7 +23,8 @@ import {
 import { stashTicketSignup } from "../src/features/paylink/claimStash"
 import { linkIdentity } from "../src/features/paylink/linkIdentity"
 import { boundTicketSignup } from "../src/features/paylink/ticketContinuation"
-import { signOutNow } from "../src/features/identity/signOut"
+import { signOut } from "../src/features/identity/signOut"
+import { testWalletDbs } from "./support/fakeWalletDb"
 
 // The real codec needs a node realm (see linkIdentity.test.ts); here a hash stands in for it,
 // with the one property the binding relies on: the identity carries nothing of the fragment.
@@ -51,6 +52,23 @@ const stale = () =>
 
 beforeEach(() => {
   localStorage.clear()
+})
+
+describe("saving registration terms", () => {
+  it("resolves once saved, and rejects with the terms unsaved when the save fails", async () => {
+    await stale()
+    const key = walletStorage.keys().find((k) => walletStorage.getItem(k)?.includes("oldtag"))
+    expect(key && walletStorage.getCommitted(key)).toBeTruthy()
+    const dbs = testWalletDbs()
+    dbs.onApply = () => {
+      throw new Error("disk")
+    }
+    try {
+      await expect(stale()).rejects.toThrow("disk")
+    } finally {
+      dbs.onApply = undefined
+    }
+  })
 })
 
 describe("registration terms are scoped to one account", () => {
@@ -104,9 +122,9 @@ describe("registration terms are scoped to one account", () => {
 })
 
 describe("terms written under the single legacy key", () => {
-  const LEGACY_KEY = rollupKey("webwallet.registration.terms")
+  const LEGACY_KEY = "webwallet.registration.terms"
   const legacy = (over: Partial<RegistrationTerms> = {}) =>
-    localStorage.setItem(
+    walletStorage.setItem(
       LEGACY_KEY,
       JSON.stringify({
         account: ACCOUNT_A,
@@ -133,7 +151,7 @@ describe("terms written under the single legacy key", () => {
   it("move to their own key on the next write", () => {
     legacy()
     saveRegistrationTerms({ account: ACCOUNT_A, tag: "oldtag", deadline: 200, fee: "5" })
-    expect(localStorage.getItem(LEGACY_KEY)).toBeNull()
+    expect(walletStorage.getItem(LEGACY_KEY)).toBeNull()
     expect(loadRegistrationTerms(ACCOUNT_A, "oldtag")?.deadline).toBe(200)
   })
 
@@ -386,7 +404,7 @@ describe("registrationDepositCredit", () => {
 })
 
 describe("a paylink-funded registration names its link without its secret", () => {
-  const TERMS_KEY = rollupKey(`webwallet.registration.terms:${ACCOUNT_A}:taga`)
+  const TERMS_KEY = `webwallet.registration.terms:${ACCOUNT_A}:taga`
   const funded = () =>
     saveRegistrationTerms({
       account: ACCOUNT_A,
@@ -410,12 +428,12 @@ describe("a paylink-funded registration names its link without its secret", () =
     sessionStorage.clear()
   })
 
-  it("survives sign-out and a closed tab in localStorage, with no bearer secret in it", () => {
+  it("survives sign-out and a closed tab in storage, with no bearer secret in it", async () => {
     stash()
     funded()
-    signOutNow()
+    await signOut()
     sessionStorage.clear()
-    const stored = localStorage.getItem(TERMS_KEY)!
+    const stored = walletStorage.getCommitted(TERMS_KEY)!
     expect(stored).not.toContain(PAYLINK_FRAGMENT)
     expect(stored).toContain(linkIdentity(PAYLINK_FRAGMENT))
     // The link reopened in the tab binds again by identity alone.

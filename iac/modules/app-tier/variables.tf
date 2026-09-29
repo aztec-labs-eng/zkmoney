@@ -45,6 +45,11 @@ variable "db_multi_az" {
   type        = bool
 }
 
+variable "db_apply_immediately" {
+  description = "Apply RDS instance changes at terraform apply instead of the next maintenance window."
+  type        = bool
+}
+
 variable "db_instance_class" {
   description = "RDS instance class."
   type        = string
@@ -179,6 +184,20 @@ variable "account_service_test_mode" {
   }
 }
 
+variable "account_service_cpu" {
+  description = "Fargate CPU units for account-service."
+  type        = number
+}
+
+variable "account_service_autoscale" {
+  description = "Replica bounds and CPU target for account-service."
+  type = object({
+    min        = number
+    max        = number
+    target_cpu = number
+  })
+}
+
 variable "account_service_origin_read_timeout" {
   description = "CloudFront origin read timeout for the account-service edge. null = cloudfront-origin module default (30). Prod raises it for long onboarding/proving requests (120 = the current per-origin quota; AWS max 180 by request)."
   type        = number
@@ -208,6 +227,25 @@ variable "zkmoney_api_image_tag" {
   default     = "latest"
 }
 
+variable "zkmoney_api_cpu" {
+  description = "Fargate CPU units for zkmoney-api."
+  type        = number
+}
+
+variable "zkmoney_api_memory" {
+  description = "Fargate memory in MiB for zkmoney-api."
+  type        = number
+}
+
+variable "zkmoney_api_autoscale" {
+  description = "Replica bounds and CPU target for zkmoney-api."
+  type = object({
+    min        = number
+    max        = number
+    target_cpu = number
+  })
+}
+
 variable "zkmoney_api_track_deployed_image" {
   description = "Reuse the live task-def image (true) or pin zkmoney_api_image_tag (false). Bring up a brand-new family with false, then flip to true so CI roll jobs own the image."
   type        = bool
@@ -225,12 +263,6 @@ variable "enable_web_wallet_previews" {
   description = "Serve per-PR wallet previews at wallet-pr-<n>.<zone> via one shared wildcard CloudFront distribution. Staging-only by intent — a preview host serves unreviewed PR bundles."
   type        = bool
   default     = false
-}
-
-variable "web_wallet_campaign_origin" {
-  description = "Origin of the launch campaign allowed to frame the wallet's /bridge.html (the hand-off key bridge). Must equal the origin of the VITE_CAMPAIGN_URL the wallet build bakes. Null = no bridge behavior."
-  type        = string
-  default     = null
 }
 
 variable "web_wallet_basic_auth_required" {
@@ -332,4 +364,15 @@ variable "web_wallet_prod_preview_campaign_api_domain" {
   description = "Hostname of the prod campaign API (e.g. `api.launch.zk.money`), the /api/* origin for the prod-backed campaign previews (launch-pr-<n>) on the prod-preview host. Required with web_wallet_prod_preview_zone."
   type        = string
   default     = null
+}
+
+variable "cloud_console_reader" {
+  description = "cloud-console reader access for this tier's report database. Null creates nothing. console_task_role_arn is the console's exact ECS task role; parameter_name is the SSM parameter an operator writes."
+  type = object({
+    console_task_role_arn     = string
+    parameter_name            = string
+    console_environment_id    = string
+    console_environment_label = string
+  })
+  default = null
 }

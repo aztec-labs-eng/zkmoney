@@ -8,7 +8,7 @@ import {
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   wipeBrowserData,
-  walletKey,
+  walletEntries,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
 import {
@@ -26,7 +26,7 @@ import {
  * broadcast today.
  *
  * "Second device" here is the same passkey with every byte of origin storage wiped (localStorage,
- * IndexedDB, the OPFS PXE): a credential imported into a second Chromium context keeps its key but
+ * IndexedDB, and the OPFS wallet database and PXE): a credential imported into a second Chromium context keeps its key but
  * loses its PRF, so no separate context can hold this wallet's master key.
  */
 
@@ -46,29 +46,18 @@ interface Derivation {
 
 /** Every derivation this origin holds: the handed-out slot entry plus the pre-broadcast pool. */
 async function derivations(page: import("@playwright/test").Page): Promise<Derivation[]> {
-  return page.evaluate(
-    (prefix) =>
-      Object.keys(localStorage)
-        .filter((k) => k.startsWith(prefix))
-        .flatMap((k) => {
-          const parsed = JSON.parse(localStorage.getItem(k) ?? "null")
-          return (Array.isArray(parsed) ? parsed : parsed ? [parsed] : []) as {
-            address: string
-            day: number
-            nonce: number
-            published: boolean
-          }[]
-        }),
-    await walletKey("webwallet.sipa.address."),
-  )
+  return Object.values(await walletEntries(page, "webwallet.sipa.address.")).flatMap((raw) => {
+    const parsed = JSON.parse(raw) as Derivation | Derivation[] | null
+    return Array.isArray(parsed) ? parsed : parsed ? [parsed] : []
+  })
 }
 
 /** The per-account slot counter, `{ day, next }`, or null on a device that never derived. */
 async function slotCounter(page: import("@playwright/test").Page) {
-  return page.evaluate((prefix) => {
-    const key = Object.keys(localStorage).find((k) => k.startsWith(prefix) && k.endsWith(".slot"))
-    return key ? (JSON.parse(localStorage.getItem(key)!) as { day: number; next: number }) : null
-  }, await walletKey("webwallet.sipa."))
+  const [raw] = Object.entries(await walletEntries(page, "webwallet.sipa."))
+    .filter(([k]) => k.endsWith(".slot"))
+    .map(([, v]) => v)
+  return raw ? (JSON.parse(raw) as { day: number; next: number }) : null
 }
 
 test("a fresh device skips every deposit slot this account already broadcast today", async ({
@@ -121,19 +110,15 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   await mineBlocks(2)
 
   // Device B: same passkey, nothing local. /enter settles the passkey key from the L1 account
-  // registration installed it on, then recovers the account from the L1 Registry.
+  // registration installed it on, recovers the account from the L1 Registry, and names it from
+  // the passkey's user handle.
   await wipeBrowserData(context, page)
   forwardBrowserProblems(page, "device B")
   await page.goto("/")
   await expect(page.getByTestId("unlock-access")).toBeVisible({ timeout: 180_000 })
   await page.goto("/enter")
   await continueSignIn(page, 180_000)
-  // The confirm step's field: the sign-in screen that precedes the prompt has one by the same name.
-  const accountFound = page.getByTestId("confirm-tag").getByRole("textbox", { name: "Your tag" })
-  await afterOnePrompt(page, accountFound, 180_000)
-  await accountFound.fill(handle)
-  await page.getByRole("button", { name: "Login" }).click()
-  await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: 180_000 })
+  await afterOnePrompt(page, page.getByText("Balance", { exact: true }), 180_000)
 
   // Generate straight away, while B's background refill is most likely mid-proof: a user flow
   // waits that proof out instead of dying on the proving single-flight.

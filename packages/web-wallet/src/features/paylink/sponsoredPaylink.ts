@@ -4,7 +4,7 @@ import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
  * The sponsored create/claim/view orchestration lives in the
  * shared `PaylinkService`; this module only supplies
  * the web-specific inputs: the ClaimFPC sponsor context (via
- * `claimSponsorContext`), the localStorage-parked
+ * `claimSponsorContext`), the parked
  * funding-deposit redemption, and the amount/link formatting. Screens build
  * `PaylinkService` from the shared front-core contexts and call these helpers.
  */
@@ -19,6 +19,7 @@ import {
   trackSubmission,
   trackWithdrawalSubmission,
   TxInFlightError,
+  type PaylinkRecovery,
   type SubmissionTracker,
 } from "@obsidion/front-core"
 import {
@@ -29,9 +30,8 @@ import {
   nextOperationId,
   PaylinkActionEnum,
   QueueStatus,
-  claimFpcSubscriptionUses,
-  hasClaimFpcSubscription,
   paylinkVoucherUses,
+  readClaimFpcAllowance,
   UnknownRailError,
   type ClaimSponsorContext,
   type ObsidionAccount,
@@ -61,12 +61,14 @@ import {
   type AddressScreener,
   type WithdrawalRecord,
   readPaylinkNote,
-  patchClaimRowMemo,
   paylinkWindows,
   withdrawalAmounts,
   withdrawalRecipients,
   PendingRegistrationStore,
   goldenTicketCoverage,
+  withRefundInFlight,
+  allowanceCovers,
+  deriveAllowanceState,
 } from "@obsidion/front-core"
 import {
   loadRegistrationTerms,
@@ -77,7 +79,7 @@ import {
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { rollupStorage } from "../../platform/storage/rollupStorage"
+import { walletStorage } from "../../platform/storage/walletStorage"
 import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
@@ -144,7 +146,6 @@ export interface ViewLinkDeps {
   contractService: ContractService
   /** When present, `sync_note` simulates from this account instead of the placeholder. */
   account?: ObsidionAccount
-  tokenService?: TokenService
 }
 
 interface PendingDeposit {
@@ -168,7 +169,7 @@ function service(deps: SponsoredPaylinkDeps): PaylinkService {
 /** Parked funding deposits, or [] when the key is absent or unparseable. */
 function readPendingDeposits(): PendingDeposit[] {
   try {
-    const parsed = JSON.parse(rollupStorage.getItem(PENDING_DEPOSITS_KEY) ?? "[]")
+    const parsed = JSON.parse(walletStorage.getItem(PENDING_DEPOSITS_KEY) ?? "[]")
     return Array.isArray(parsed) ? parsed : []
   } catch {
     return []
@@ -186,7 +187,7 @@ export function hasPendingDeposits(): boolean {
 }
 
 /**
- * Redeem funding deposits parked in localStorage by `pnpm sandbox:fund-oxide`
+ * Redeem funding deposits parked in wallet storage by the e2e funding helper
  * (STORE PARAMS): `store_deposit` is a free utility sim in this PXE;
  * the create tx then claims the deposit lazily.
  */
@@ -209,7 +210,7 @@ async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> 
       if (!/already|dedup/i.test(msg)) remaining.push(dep)
     }
   }
-  rollupStorage.setItem(PENDING_DEPOSITS_KEY, JSON.stringify(remaining))
+  walletStorage.setItem(PENDING_DEPOSITS_KEY, JSON.stringify(remaining))
 }
 
 /**
@@ -357,6 +358,7 @@ export async function markCreateRowRefunded(
   flavor: LinkFlavor,
   account: string,
   refundTxHash?: string,
+  refundKind?: PaylinkRecovery,
 ): Promise<void> {
   try {
     await TransactionStorage.get(webStorage).updateTransaction(
@@ -366,6 +368,7 @@ export async function markCreateRowRefunded(
         ptx.isRefunded = true
         ptx.paylink = undefined
         if (refundTxHash) ptx.refundTxHash = refundTxHash
+        if (refundKind) ptx.refundKind = refundKind
       },
     )
   } catch (e) {
@@ -379,11 +382,14 @@ export async function markCreateRowRefundSubmitted(
   flavor: LinkFlavor,
   account: string,
   refundTxHash: string,
+  refundKind: PaylinkRecovery,
 ): Promise<void> {
   await TransactionStorage.get(webStorage).updateTransaction(
     createRowMatcher(secret, flavor, account),
     (tx) => {
-      ;(tx as PaylinkTransaction).refundTxHash = refundTxHash
+      const ptx = tx as PaylinkTransaction
+      ptx.refundTxHash = refundTxHash
+      ptx.refundKind = refundKind
     },
   )
 }
@@ -499,10 +505,11 @@ async function linkVoucher(
 }
 
 /**
- * Whether a link created now can carry a voucher: the deployment offers the voucher rail and
- * the creator's allowance covers both the create and the gift it pops. A creator not yet subscribed
- * on the open rail subscribes in the create batch and holds the whole allowance. Never throws — a
- * link without a voucher is still a link.
+ * Whether a link created now can carry a voucher: the deployment offers the voucher rail and the
+ * creator's allowance covers both the create and the gift it pops. A creator not yet subscribed on
+ * the open rail subscribes in the create batch and holds the whole allowance. A stored zero counts as
+ * none, since the read cannot say whether the create renews it. Never throws — a link without a
+ * voucher is still a link.
  */
 export async function voucherAvailable(deps: SponsoredPaylinkDeps): Promise<boolean> {
   try {
@@ -511,25 +518,14 @@ export async function voucherAvailable(deps: SponsoredPaylinkDeps): Promise<bool
         // The deployment has to offer the rail at all — an older one has no voucher slot.
         await claimSponsorRail(deps, RAIL_VOUCHER)
         const { sponsor } = await claimSponsorRail(deps, RAIL_REGISTERED)
-        const user = deps.account.getAddress()
-        const uses = await claimFpcSubscriptionUses(
+        const allowance = await readClaimFpcAllowance(
           deps.wallet,
           sponsor.fpcAddress,
           sponsor.fpcArtifact,
-          user,
+          deps.account.getAddress(),
           sponsor.railId,
         )
-        if (uses >= 2) return true
-        // A stored 0 is either no subscription (the create subscribes, full allowance) or an
-        // allowance spent today; 1 covers the create alone.
-        if (uses === 1) return false
-        return !(await hasClaimFpcSubscription(
-          deps.wallet,
-          sponsor.fpcAddress,
-          sponsor.fpcArtifact,
-          user,
-          sponsor.railId,
-        ))
+        return allowanceCovers(deriveAllowanceState(allowance), 2)
       })(),
       VOUCHER_CHECK_TIMEOUT_MS,
     )
@@ -801,7 +797,6 @@ async function claimSponsoredLinkFlow(
       throw new TxInFlightError(broadcast, err)
     }
     await burn?.mined(txHash)
-    patchClaimRowMemo(svc, params, queueId)
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
@@ -1015,7 +1010,8 @@ async function seedRegistrationBurn(
     source: "paylink",
     intent: "registration",
     paylinkId: paylinkIdentity(params),
-    amount: formatUnits(slice.target, tokenDecimalsForNetwork(getConfig().network)),
+    // The gross the batch burns: what leaves the balance, and what the feed's row shows.
+    amount: formatUnits(slice.amount, tokenDecimalsForNetwork(getConfig().network)),
     rawAmount: slice.amount.toString(),
     relayerTip: slice.relayerTip.toString(),
     proverTip: slice.proverTip.toString(),
@@ -1296,7 +1292,11 @@ export function recoverSponsoredLink(
       flow: "paylink-reclaim",
       summary: linkSummary(null),
     },
-    (op) => recoverSponsoredLinkFlow(op, deps, fragment, onStage),
+    // The link reads as refunding from here: its row learns the refund's hash only at submit.
+    (op) =>
+      withRefundInFlight(decodePaylinkInline(fragment).secret.toString(), () =>
+        recoverSponsoredLinkFlow(op, deps, fragment, onStage),
+      ),
     (txHash) => txHash,
   )
 }
@@ -1345,6 +1345,7 @@ async function recoverSponsoredLinkFlow(
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
   const expired = row?.untilClaimable != null && now > row.untilClaimable
+  const refundKind: PaylinkRecovery = expired ? "reclaim" : "cancel"
   if (!expired && row?.refundableUntil != null && !canCancelAt(row.refundableUntil, now)) {
     throw new PaylinkWindowClosedError()
   }
@@ -1367,7 +1368,7 @@ async function recoverSponsoredLinkFlow(
   // otherwise read the spent note as a recipient's claim.
   const submission = trackSubmission(operationId, async (txHash) => {
     await saveRowTxHash(queueId)(txHash)
-    await markCreateRowRefundSubmitted(secret, flavor, account, txHash)
+    await markCreateRowRefundSubmitted(secret, flavor, account, txHash, refundKind)
   })
   let txHash: string
   try {
@@ -1378,7 +1379,7 @@ async function recoverSponsoredLinkFlow(
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     await finishPaylinkRow(queueId, txHash)
-    await markCreateRowRefunded(secret, flavor, account, txHash)
+    await markCreateRowRefunded(secret, flavor, account, txHash, refundKind)
   } catch (e) {
     throw await paylinkFailure(queueId, e, submission, deps.wallet.node)
   } finally {
@@ -1457,15 +1458,14 @@ export function emitLinkOpened(rollupAddress: string, fragment: string): void {
 }
 
 /**
- * `PaylinkService` requires an Account/TokenService in its constructor, but
- * `isPaylinkClaimed` only uses wallet.node + contractService. Placeholder keeps
- * the status path runnable before passkey unlock.
+ * `PaylinkService` requires an Account/TokenService in its constructor, but the status and note
+ * reads use neither: the memo comes off the token the escrow note names. Placeholders keep the
+ * status path runnable before passkey unlock.
  */
 function statusService(deps: ViewLinkDeps): PaylinkService {
   const sender =
     deps.account ?? ({ getAddress: () => AztecAddress.ZERO } as unknown as ObsidionAccount)
-  const tokenService = deps.tokenService ?? ({} as TokenService)
-  return new PaylinkService(deps.wallet, sender, tokenService, deps.contractService)
+  return new PaylinkService(deps.wallet, sender, {} as TokenService, deps.contractService)
 }
 
 /**
@@ -1493,6 +1493,7 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
       amount: formatUnits(resolved.note.amount, decimals),
       tokenAddress: resolved.note.tokenAddress.toString(),
       claimableFrom: resolved.note.claimableFrom,
+      claimableUntil: resolved.note.claimableUntil,
       memo: resolved.memo,
       email: resolved.email,
       commitment: resolved.commitment.toString(),

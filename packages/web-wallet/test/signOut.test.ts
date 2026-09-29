@@ -1,7 +1,7 @@
 /**
  * Signing out ends the in-memory session at the call, then removes the tuple under the session lock
  * and unbinds the tab only once the store has let it go; the wizard keeps its pointers. Every
- * user-initiated sign-out also clears the tuple out of other rollups' partitions and the top level.
+ * user-initiated sign-out also clears the tuple out of other rollups' databases.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -17,30 +17,39 @@ const {
   readCachedMsk,
   setActiveCredentialId,
   setActiveStorageId,
+  withSessionLock,
   writeCachedMsk,
 } = await import("../src/platform/storage/activeStorage")
-const { rollupKey } = await import("../src/platform/storage/rollupStorage")
+const { closeWalletStore, openWalletStore, walletStorage } = await import(
+  "../src/platform/storage/walletStorage"
+)
+const { activeRollup } = await import("../src/platform/storage/rollupStorage")
+const { testWalletDbs } = await import("./support/fakeWalletDb")
 
 const cache = { v: 1 as const, storageId: "s", credentialId: "c", msk: `0x${"11".repeat(32)}` }
 
+/** Another rollup's saved wallet state. */
+const other = () => testWalletDbs().db("other").state
+
 const seedOtherSessions = () => {
-  localStorage.setItem("rollup.other.webwallet.msk", "theirs")
-  localStorage.setItem("rollup.other.webwallet.storageId", "sid")
-  localStorage.setItem("rollup.other.webwallet.credentialId", "cred")
-  localStorage.setItem("rollup.other.webwallet.identity", "id")
-  localStorage.setItem("webwallet.msk", "legacy")
+  other().set("webwallet.msk", "theirs")
+  other().set("webwallet.storageId", "sid")
+  other().set("webwallet.credentialId", "cred")
+  other().set("webwallet.identity", "id")
 }
 
 const otherSessionsCleared = () =>
-  localStorage.getItem("rollup.other.webwallet.msk") === null &&
-  localStorage.getItem("rollup.other.webwallet.storageId") === null &&
-  localStorage.getItem("rollup.other.webwallet.credentialId") === null &&
-  localStorage.getItem("webwallet.msk") === null
+  !other().has("webwallet.msk") &&
+  !other().has("webwallet.storageId") &&
+  !other().has("webwallet.credentialId")
 
 describe("signOut", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     localStorage.clear()
     h.lockOut.mockClear()
+    // A persistent store: only one clears other rollups' sessions.
+    await closeWalletStore()
+    await openWalletStore(activeRollup(), { persistent: true })
     setActiveStorageId("s")
     setActiveCredentialId("c")
     writeCachedMsk(cache)
@@ -56,11 +65,11 @@ describe("signOut", () => {
     expect(getActiveCredentialId()).toBeNull()
   })
 
-  it("clears the tuple out of every other partition and the top level, and nothing else", async () => {
+  it("clears the tuple out of every other rollup's database, and nothing else", async () => {
     seedOtherSessions()
     await signOut()
     expect(otherSessionsCleared()).toBe(true)
-    expect(localStorage.getItem("rollup.other.webwallet.identity")).toBe("id")
+    expect(other().get("webwallet.identity")).toBe("id")
   })
 
   it("keeping the pointers keeps them; the cache still goes, here and elsewhere", async () => {
@@ -73,23 +82,18 @@ describe("signOut", () => {
     expect(h.lockOut).toHaveBeenCalledTimes(1)
   })
 
-  it("clears at once, then again under the session lock, so a commit landing in between goes too", async () => {
+  it("clears under the session lock, so a commit landing while it waits goes too", async () => {
     seedOtherSessions()
     let release!: () => void
-    const held = navigator.locks.request(
-      "webwallet.session",
-      () => new Promise<void>((resolve) => (release = resolve)),
-    )
+    const held = withSessionLock(() => new Promise<void>((resolve) => (release = resolve)))
     const pending = signOut()
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(h.lockOut).toHaveBeenCalledTimes(1)
-    expect(readCachedMsk()).toBeNull()
-    expect(getActiveStorageId()).toBeNull()
-    expect(localStorage.getItem("rollup.other.webwallet.msk")).toBe("theirs")
+    expect(other().get("webwallet.msk")).toBe("theirs")
     setActiveStorageId("s")
     setActiveCredentialId("c")
     writeCachedMsk({ ...cache, credentialId: "committed" })
-    localStorage.setItem("rollup.other.webwallet.credentialId", "committed")
+    other().set("webwallet.credentialId", "committed")
     release()
     await held
     await pending
@@ -99,36 +103,28 @@ describe("signOut", () => {
     expect(otherSessionsCleared()).toBe(true)
   })
 
-  it("a local-only sign-out leaves other partitions alone", async () => {
+  it("a local-only sign-out leaves other rollups' databases alone", async () => {
     seedOtherSessions()
     await signOut({ keepPointers: true, localOnly: true })
     expect(readCachedMsk()).toBeNull()
     expect(getActiveStorageId()).toBe("s")
-    expect(localStorage.getItem("rollup.other.webwallet.msk")).toBe("theirs")
-    expect(localStorage.getItem("webwallet.msk")).toBe("legacy")
+    expect(other().get("webwallet.msk")).toBe("theirs")
   })
 
-  it("a removal that fails half-way keeps the pointers, and a retry finishes the job", async () => {
-    const original = Storage.prototype.removeItem
+  it("a removal that fails keeps the whole session, and a retry finishes the job", async () => {
+    await walletStorage.flush()
     let refuseOnce = true
-    const blocked = vi
-      .spyOn(Storage.prototype, "removeItem")
-      .mockImplementation(function (this: Storage, key: string) {
-        if (refuseOnce && key === rollupKey("webwallet.msk")) {
-          refuseOnce = false
-          throw new Error("blocked")
-        }
-        return original.call(this, key)
-      })
-    try {
-      await expect(signOut()).rejects.toThrow(/blocked/)
-      expect(readCachedMsk()).not.toBeNull()
-      expect(getActiveStorageId()).toBe("s")
-      expect(getActiveCredentialId()).toBe("c")
-      await signOut()
-    } finally {
-      blocked.mockRestore()
+    testWalletDbs().onApply = () => {
+      if (refuseOnce) {
+        refuseOnce = false
+        throw new Error("blocked")
+      }
     }
+    await expect(signOut()).rejects.toThrow(/blocked/)
+    expect(readCachedMsk()).not.toBeNull()
+    expect(getActiveStorageId()).toBe("s")
+    expect(getActiveCredentialId()).toBe("c")
+    await signOut()
     expect(readCachedMsk()).toBeNull()
     expect(getActiveStorageId()).toBeNull()
     expect(getActiveCredentialId()).toBeNull()
@@ -136,14 +132,11 @@ describe("signOut", () => {
   })
 
   it("a store that refuses still ends the in-memory session, and leaves the pointers it kept", async () => {
-    const blocked = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+    await walletStorage.flush()
+    testWalletDbs().onApply = () => {
       throw new Error("blocked")
-    })
-    try {
-      await expect(signOut()).rejects.toThrow(/blocked/)
-    } finally {
-      blocked.mockRestore()
     }
+    await expect(signOut()).rejects.toThrow(/blocked/)
     expect(h.lockOut).toHaveBeenCalledTimes(1)
     expect(getActiveStorageId()).toBe("s")
     expect(getActiveCredentialId()).toBe("c")

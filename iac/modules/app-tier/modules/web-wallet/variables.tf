@@ -15,17 +15,6 @@ variable "preview_wildcard_alias" {
   default     = null
 }
 
-variable "campaign_origin" {
-  description = "Origin of the launch campaign allowed to frame /bridge.html (e.g. \"https://launch.staging.zk.money\"): adds a /bridge.html behavior whose frame-ancestors admits this origin and its *.<host> PR previews, and exempts that path from basic auth on the canonical host and on wallet-pr-<n> preview hosts. Needs exactly one alias. Null = no bridge behavior, everything DENY."
-  type        = string
-  default     = null
-
-  validation {
-    condition     = var.campaign_origin == null || can(regex("^https://[a-z0-9.-]+(:[0-9]+)?$", var.campaign_origin))
-    error_message = "campaign_origin must be a bare https origin (scheme + host, no path or trailing slash): it is written into a frame-ancestors directive verbatim."
-  }
-}
-
 variable "basic_auth_required" {
   description = "Answer 503 until the KeyValueStore basic-auth key exists. Set false only after review for intentional public access; an existing key continues to enforce auth. Preview hosts ignore this: they always require the preview-basic-auth key (basic-auth while that still exists)."
   type        = bool

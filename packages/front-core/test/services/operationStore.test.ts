@@ -68,6 +68,13 @@ it("fails every local record from an earlier page, whatever its scope", async ()
   expect(store.get("mine")?.state).toBe("local")
 })
 
+it("ends a record that started in the millisecond the tab became active", async () => {
+  await begin("same-ms", "acct", 2_000)
+  await store.markProving("same-ms", 2_000)
+  await store.failInterrupted(2_000, 6_000)
+  expect(store.get("same-ms")).toMatchObject({ state: "failed", cause: "interrupted" })
+})
+
 it("keeps the parent a child operation runs inside", async () => {
   await store.begin({ operationId: "child", flow: "deposit", summary: "x", scope: null, parent: "root" })
   expect(store.get("child")?.parent).toBe("root")

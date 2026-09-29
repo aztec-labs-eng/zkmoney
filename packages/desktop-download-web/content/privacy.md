@@ -1,20 +1,20 @@
 # Privacy
 
-This page describes what the system can and cannot see. For the legal document, see the
+This page describes the privacy model for zk.money. For more information, see the
 [Privacy Policy](/privacy-policy).
 
-What happens inside zk.money is private. What crosses the edge, into and out of Ethereum, is not.
-That is true of every Ethereum transaction, and is not particular to zk.money. Nor can anything hide
-what you tie together yourself.
+In general, what happens inside zk.money is private. Whatever crosses the edge of the system, into
+and out of Ethereum, is not private. That is true of every Ethereum transaction, and is not
+particular to zk.money.
 
 ## Who can see your funds
 
-**An enclave reads the details of an operation, and can never spend anything.** Your wallet
-encrypts each operation to the enclave, which opens it inside the sealed server only to co-sign it.
-It reads the amounts, the recipients and the withdrawal details, and it holds a key of yours that
-finds your notes, but it never receives a key that can spend your funds. The company running the
-machine around the enclave sees only encrypted bytes and their sizes: not your balance, and not
-your payments.
+**An enclave can never spend your funds, and nobody can read what it sees.** Your wallet encrypts
+each operation to the enclave, and the enclave opens it inside a sealed server only to co-sign it.
+Co-signing is what it checks the operation for; it never receives your
+[signing key](/docs/passkeys#two-keys).
+The company running the machine around the enclave sees only encrypted bytes and their sizes: not
+your balance, and not your payments.
 
 **A payment between two zk.money users is not public.** No amount and no name reaches a public
 chain.
@@ -56,6 +56,9 @@ tag and address, and the amount. Neither one sees your balance, and neither can 
 - **Do not use a deposit address twice.**
 
 ## What zk.money services keep
+
+zk.money's services see operational metadata — a deposit-address request, a tag claim, a
+rate-limit counter — and never your balance or what a payment inside zk.money says.
 
 The account service that signs your tag claim keeps a hash of the name, the account address it was
 issued to, a nonce, the signature it issued, and timestamps. It also keeps rate-limit counters keyed

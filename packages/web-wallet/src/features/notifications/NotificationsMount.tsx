@@ -5,11 +5,12 @@
 
 import { useEffect } from "react"
 import {
-  ActivityFeed,
   AppNotificationStore,
   BridgeNotificationProducer,
   NotificationProducerRegistry,
   PaylinkClaimedNotificationProducer,
+  PendingRegistrationStore,
+  RegistrationNotificationProducer,
   ReorgNotificationProducer,
   SIPADepositStore,
   TransactionStorage,
@@ -21,7 +22,9 @@ import {
 } from "@obsidion/front-core"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { loadWalletIdentity } from "../identity/walletIdentity"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
+import { bridgeActivityFeed, sipaProcessingObserver } from "../deposit/sipaProcessing"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 
 export function NotificationsMount(): null {
@@ -35,11 +38,7 @@ export function NotificationsMount(): null {
         .catch(() => null)
     const producers = NotificationProducerRegistry.get()
     producers.register(
-      BridgeNotificationProducer.get(
-        ActivityFeed.get(SIPADepositStore.get(webStorage), getWithdrawalStore()),
-        notificationStore,
-        { liveRows: true },
-      ),
+      BridgeNotificationProducer.get(bridgeActivityFeed(), notificationStore, { liveRows: true }),
     )
     const joined = async () => {
       const identity = loadWalletIdentity()
@@ -58,6 +57,16 @@ export function NotificationsMount(): null {
       PaylinkClaimedNotificationProducer.getOrCreate({ notificationStore, accountTransactions }),
     )
     producers.register(ReorgNotificationProducer.getOrCreate({ notificationStore }))
+    producers.register(
+      RegistrationNotificationProducer.getOrCreate({
+        notificationStore,
+        pendingStore: PendingRegistrationStore.get(webStorage),
+        sipaStore: SIPADepositStore.get(webStorage),
+        withdrawalStore: getWithdrawalStore(),
+        currentAccount: () => loadWalletIdentity()?.address ?? null,
+        processing: sipaProcessingObserver(),
+      }),
+    )
     producers.start()
     return () => producers.stop()
   }, [])

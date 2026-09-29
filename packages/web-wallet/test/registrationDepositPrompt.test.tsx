@@ -85,6 +85,18 @@ vi.mock("../src/config/oxideTuple", () => ({
   }),
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this suite is about surface + wiring.
+// The registration SIPA's recorded implementation names its portal; its bucket has room.
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  readSipaPortalTerms: async () =>
+    (await import("./recordedRegistration")).originalTerms(
+      "0x00000000000000000000000000000000000000d4",
+    ),
+}))
+const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
+vi.mock("../src/features/deposit/capacityStore", async () =>
+  (await import("./fakeCapacity")).fakeCapacityStore(capacity),
+)
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Icon: () => null,
@@ -140,6 +152,7 @@ const ask = (kind: "standard" | "earned_tag") => formatDepositDue(askedTotal(kin
 const ACCOUNT = "0x00000000000000000000000000000000000000f1"
 const L2_ADDRESS = `0x${"22".repeat(32)}` as Hex
 const SIPA = "0x00000000000000000000000000000000000000c3"
+const { seedRecordedRegistration } = await import("./recordedRegistration")
 const DAY = 86_400_000
 
 const record = (over: Partial<PendingRegistrationRecord> = {}) => ({
@@ -195,6 +208,12 @@ beforeEach(async () => {
   h.depositFee = 0n
   h.l1Account = null
   h.writeContract.mockReset().mockResolvedValue(`0x${"11".repeat(32)}`)
+  await seedRecordedRegistration({
+    sipaAddress: SIPA,
+    token: "0x00000000000000000000000000000000000000d4",
+    registrationFee: 10n * 10n ** 18n,
+    l1ChainId: 11155111,
+  })
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -787,6 +806,18 @@ describe("RegistrationDepositPrompt — a ticket-funded name", () => {
     })
     ticketTerms({ paylinkBlocked: false })
     await render()
+    await settleReads()
+    // On Home the hero carries a ticket-funded name; the sheet waits to be asked.
+    expect(container.textContent).toBe("")
+    await act(async () => openActivationPrompt())
+    await settleReads()
+    expect(container.textContent).toContain("Publishing your deposit address")
+    expect(button("Check registration")).toBeTruthy()
+
+    // Once nothing re-sends the address, the sheet says so.
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, { retries: 3 })
+    })
     await settleReads()
     expect(container.textContent).toContain("was not published")
     expect(button("Check registration")).toBeTruthy()

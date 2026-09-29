@@ -1,3 +1,4 @@
+import { reloadPage } from "../../platform/storage/walletStorage"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
   formatExpiryDuration,
@@ -203,7 +204,7 @@ export function NewRequestLinkScreen() {
 
           <div style={{ marginTop: 20, display: "flex", flexDirection: "column", gap: 16 }}>
             <TextField
-              label="Amount (optional)"
+              label="Amount"
               placeholder="Any amount"
               inputMode="decimal"
               autoFocus
@@ -283,7 +284,7 @@ export function NewRequestLinkScreen() {
                 awaitingActivation
                   ? openActivationPrompt()
                   : showRetry
-                    ? location.reload()
+                    ? void reloadPage()
                     : void create()
               }
             />

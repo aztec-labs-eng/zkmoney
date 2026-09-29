@@ -1,19 +1,15 @@
 /**
- * The rollup partition every wallet-state key lives under: `rollup.<version>.<key>`, where the
- * version is the booted profile's `rollupVersion`. A rollup roll therefore boots as a fresh wallet
- * and leaves the previous rollup's keys where they are. The partition is set once by
- * `resolveBootConfig`; a partitioned read before that is a boot-order bug and throws. Device keys
- * (this browser's, not a rollup's) stay unprefixed and are listed here. No-ops without
- * `localStorage`.
+ * The `localStorage` side of the wallet. Wallet state lives in the rollup's wallet database; what
+ * stays here: device keys (this browser's, not a rollup's), the partition accessors the Google
+ * sign-in relay uses (`rollup.<version>.<key>`), and the cleanup of the wallet state older builds
+ * kept here. The active rollup is set once by `resolveBootConfig`; a partitioned read before that
+ * is a boot-order bug and throws. No-ops without `localStorage`.
  */
-import { Network } from "@obsidion/core/constants"
-
 const PREFIX = "rollup."
-export const MIGRATION_LOCK = "webwallet.storage-migration"
 /** The demo boot's partition: no profile can carry it, and it reaches into no other. */
 export const DEMO_ROLLUP = "demo"
 
-/** Keys about this browser rather than a rollup: never prefixed, never adopted. */
+/** Keys about this browser rather than a rollup: never prefixed, never removed as old wallet state. */
 export const DEVICE_KEYS: ReadonlySet<string> = new Set([
   "zkm_bid",
   "zkm_sid",
@@ -24,22 +20,14 @@ export const DEVICE_KEYS: ReadonlySet<string> = new Set([
   "webwallet.hide-withdraw-privacy-disclaimer",
   "webwallet.passkeyEnv",
   "webwallet.handoff",
+  // Read before the profile names a rollup, and a user's node choice outlives a roll.
+  "webwallet.endpoints",
 ])
 
-/**
- * The rollup that was live when partitioning shipped: pre-partition keys carry no marker, so this
- * is where they belong. Absent for sandbox, which adopts into the active partition.
- */
-export const PRE_PARTITION_ROLLUP: Partial<Record<Network, string>> = {
-  [Network.MAINNET]: "4248422647",
-  [Network.TESTNET]: "1821665230",
-}
-
-const ADOPTED_FAMILIES = ["webwallet.", "obsidion.", "obsidion-google-callback"]
-/** The cached master key never crosses the upgrade: the browser unlocks once instead. */
-const DROPPED_ON_ADOPTION = new Set(["webwallet.msk"])
-/** Left by builds that let wagmi persist its store; the wallet's wagmi config has none. */
-const WAGMI_LEGACY_KEY = "wagmi.store"
+/** Families older builds kept wallet state under, at the top level and in partitions. */
+const OLD_WALLET_FAMILIES = ["webwallet.", "obsidion.", "obsidion-google-callback"]
+/** The Google sign-in relay's keys (`googleAuth.tsx`), kept in the active partition. */
+const RELAY_FAMILY = "obsidion-google-callback"
 
 /** One partition per page, shared by every instance of this module. */
 const PARTITION_STATE = Symbol.for("zk.money/rollup-partition")
@@ -72,13 +60,6 @@ export function rollupKey(key: string): string {
   return `${PREFIX}${activeRollup()}.${key}`
 }
 
-const versionOf = (physicalKey: string): string | undefined => {
-  if (!physicalKey.startsWith(PREFIX)) return undefined
-  const rest = physicalKey.slice(PREFIX.length)
-  const dot = rest.indexOf(".")
-  return dot === -1 ? undefined : rest.slice(0, dot)
-}
-
 export const rollupStorage = {
   getItem(key: string): string | null {
     const store = storage()
@@ -98,19 +79,6 @@ export const rollupStorage = {
     return Object.keys(store)
       .filter((key) => key.startsWith(prefix))
       .map((key) => key.slice(prefix.length))
-  },
-  /** Remove `keys` from every partition but the active one, and from the top level. */
-  removeFromEveryPartition(keys: readonly string[]): void {
-    const store = storage()
-    if (!store) return
-    const current = activeRollup()
-    if (current === DEMO_ROLLUP) return
-    for (const physical of Object.keys(store)) {
-      const version = versionOf(physical)
-      const name =
-        version === undefined ? physical : physical.slice(PREFIX.length + version.length + 1)
-      if (version !== current && keys.includes(name)) store.removeItem(physical)
-    }
   },
 }
 
@@ -135,33 +103,34 @@ export const deviceStorage = {
 }
 
 /**
- * Move the keys an earlier build wrote at the top level into the pre-partition rollup's partition.
- * A key already present there wins and the top-level copy goes. Idempotent, so it runs every boot.
- * Each key is removed before it is written under its new name, so a full store needs no headroom;
- * a write that still fails (quota) puts the key back with the bytes it just freed and throws with
- * the key's name, leaving it and the rest in place; the caller fails the boot and a retry resumes.
+ * Deletes the wallet state older builds kept here, cached master key included: the wallet families
+ * at the top level and in every partition (except the active partition's relay entries), their
+ * import markers and wagmi's old store; with `names`, only those keys, wherever they sit. Device
+ * and third-party keys stay. A key that cannot be removed does not stop the rest; the first failure
+ * is thrown once they have been tried.
  */
-export function adoptLegacyKeys(network: Network): void {
+export function removeOldWalletKeys(names?: readonly string[]): void {
   const store = storage()
   if (!store) return
-  const target = PRE_PARTITION_ROLLUP[network] ?? activeRollup()
+  const relay = rollupKey(RELAY_FAMILY)
+  let failed: { error: unknown } | undefined
   for (const key of Object.keys(store)) {
-    if (key.startsWith(PREFIX)) continue
-    if (key === WAGMI_LEGACY_KEY) {
-      store.removeItem(key)
-      continue
-    }
-    if (DEVICE_KEYS.has(key) || !ADOPTED_FAMILIES.some((family) => key.startsWith(family))) continue
-    const value = store.getItem(key)
-    store.removeItem(key)
-    if (DROPPED_ON_ADOPTION.has(key) || value === null) continue
-    const to = `${PREFIX}${target}.${key}`
-    if (store.getItem(to) !== null) continue
+    if (!isOldWalletKey(key, relay) || (names && !names.includes(nameOf(key)))) continue
     try {
-      store.setItem(to, value)
-    } catch (e) {
-      store.setItem(key, value)
-      throw new Error(`could not move ${key} into the rollup partition: ${String(e)}`)
+      store.removeItem(key)
+    } catch (error) {
+      failed ??= { error }
     }
   }
+  if (failed) throw failed.error
+}
+
+/** A key's name without its `rollup.<version>.` prefix. */
+const nameOf = (key: string) =>
+  key.startsWith(PREFIX) ? key.slice(key.indexOf(".", PREFIX.length) + 1) : key
+
+function isOldWalletKey(key: string, relay: string): boolean {
+  if (key.startsWith("zkm_wallet_imported.") || key === "wagmi.store") return true
+  if (key.startsWith(relay) || DEVICE_KEYS.has(key)) return false
+  return OLD_WALLET_FAMILIES.some((family) => nameOf(key).startsWith(family))
 }

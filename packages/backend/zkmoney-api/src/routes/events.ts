@@ -1,4 +1,5 @@
-import { Router, type Response } from "express"
+import { Router, type Request, type Response } from "express"
+import { VIEWER_IP_HEADER } from "@obsidion/core/constants"
 import rateLimit from "express-rate-limit"
 import { z } from "zod"
 
@@ -17,16 +18,15 @@ export const EventSchema = z.object({
 })
 
 /**
- * Outbound allowlist. Ingest stays lenient (unknown events land in Postgres, which we control and
- * can purge), but the PostHog copy is a third-party export: only known wallet events leave, and
- * only with properties fitting the per-key schema below — an address, tag, fragment, or free-text
- * blob POSTed by a buggy or hostile client never reaches PostHog. Mirrors the `AnalyticsEvent`
- * union in packages/web-wallet/src/lib/analytics.ts; a new wallet event must be added here to
- * forward.
+ * The events the wallet sends through its consent-gated `fireEvent` channel: the `AnalyticsEvent`
+ * union in packages/web-wallet/src/lib/analytics.ts, which the wallet's export contract test holds
+ * to this set. A new wallet event must be added here to forward.
  */
-export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
+export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "pxe_boot_completed",
   "pxe_boot_failed",
+  "node_identity_unverified",
+  "profile_rollup_skew",
   "tx_timing",
   "onboarding_started",
   "onboarding_handle_checked",
@@ -70,23 +70,11 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "address_resolve_failed",
   "address_published",
   "address_publish_failed",
+  "address_publish_deferred",
   "deposit_funded",
   "deposit_swept",
   "deposit_self_swept",
   "deposit_recovered",
-  // paylink-web's identifier-free landing beacon.
-  "paylink_landing_view",
-  // launch-campaign-web's identifier-free waitlist funnel (ULT-774).
-  "campaign_landing_view",
-  "campaign_name_checked",
-  "campaign_reserve_started",
-  "campaign_reserved",
-  "campaign_reserve_failed",
-  "campaign_queue_viewed",
-  "campaign_granted_seen",
-  "campaign_verified_seen",
-  "campaign_tag_claimed_seen",
-  "campaign_launch_app_clicked",
   // Campaign crossing + admission gate + registration deposit (ULT-777).
   "admission_checked",
   "registration_terms_accepted",
@@ -96,10 +84,44 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "registration_lapsed",
   // Find my passkey by tag: the L1 read found the tag's credential.
   "passkey_by_tag_lookup_resolved",
-  // Passkey request results from the wallet and the campaign; stored and forwarded only through
-  // the passkey projection, never FORWARDED_PROPS. Rows not from the wallet reach PostHog through
+  // Passkey results; stored and forwarded only through the passkey projection, never
+  // FORWARDED_PROPS. Campaign and signup results share the name and reach PostHog through
   // posthog/passkeyForward.ts.
   "passkey_ceremony",
+])
+
+/**
+ * Outbound allowlist. Ingest stays lenient (unknown events land in Postgres, which we control and
+ * can purge), but the PostHog copy is a third-party export: only known events leave, and only with
+ * properties fitting the per-key schema below — an address, tag, fragment, or free-text blob
+ * POSTed by a buggy or hostile client never reaches PostHog.
+ */
+export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
+  ...WALLET_USAGE_EVENTS,
+  // paylink-web's identifier-free landing beacon.
+  "paylink_landing_view",
+  // launch-campaign-web's identifier-free waitlist funnel (ULT-774).
+  "campaign_landing_view",
+  "campaign_name_checked",
+  "campaign_reserve_attempted",
+  "campaign_reserve_started",
+  "campaign_reserved",
+  "campaign_reserve_failed",
+  "campaign_queue_viewed",
+  "campaign_granted_seen",
+  "campaign_verified_seen",
+  "campaign_tag_claimed_seen",
+  "campaign_wallet_handoff",
+  // "Pick a different tag": an intentional restart, not a departure.
+  "campaign_tag_switch_clicked",
+  // Sent only by campaign builds from before campaign_wallet_handoff.
+  "campaign_launch_app_clicked",
+  // Reminder email clicks (ULT-1048).
+  "campaign_reminder_clicked",
+  // The wallet's identifier-free hand-off diagnostics: stored and forwarded only through their own
+  // projection and the hourly job, never FORWARDED_PROPS.
+  "handoff_received",
+  "handoff_adopted",
 ])
 
 type ForwardedPropSpec =
@@ -125,6 +147,9 @@ const INT: ForwardedPropSpec = { kind: "int" }
  * landing beacon.
  */
 export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
+  // campaign_wallet_handoff: `new` hands an unregistered tag to the claim wizard; `existing` is a
+  // sign-in or a tag already registered.
+  account: enumOf("new", "existing"),
   // Every useAsyncAction name and explicit action_failed action in the wallet source.
   action: enumOf(
     // ULT-777: the campaign admission verify.
@@ -168,7 +193,12 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "withdrawal:swap-recover",
   ),
   amount_bucket: enumOf("<5", "<10", "<50", "<100", "<500", "<1k", ">=1k", "any"),
+  // The campaign reservation attempt lifecycle: the page load's first attempt or a later one.
+  attempt: enumOf("1", "2+"),
+  attempts: INT,
   cached: BOOL,
+  // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
+  call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
   claim_status: enumOf("reserved", "claimed"),
   code: enumOf(
     "tag_taken",
@@ -222,7 +252,16 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "passkey_no_wallet",
     "passkey_unsupported_provider",
     "passkey_phone_unreachable",
+    "passkey_refused",
+    "preflight_cancelled",
+    "completion_failed",
     "retry",
+    // pxe_boot_failed (PxeBoot.tsx BootErrorKind).
+    "mismatch",
+    "profile-skew",
+    "l1-unavailable",
+    "unreachable",
+    "other",
   ),
   choice: enumOf("account", "ethereum"),
   custody_to_confirmed_ms: INT,
@@ -230,8 +269,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   deposit_intent: BOOL,
   email_locked: BOOL,
   enclave_ms: INT,
-  // onboarding_started and wallet_entered cohort crossing (Entry cohorts reads wallet_entered):
-  // the campaign hand-off's constant src=campaign label.
+  // onboarding_started and wallet_entered cohort crossing (Wallet entries by source reads
+  // wallet_entered): the campaign hand-off's constant src=campaign label.
   entry: enumOf("campaign", "link", "direct"),
   fee_waived: BOOL,
   flavor: enumOf("direct", "email", "zk"),
@@ -259,8 +298,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   funding: enumOf("wallet", "external"),
   has_claim_link: BOOL,
   kernel_witgen_ms: INT,
-  // registration_deposit_shown: which registration schedule the ask was quoted on.
+  // registration_deposit_shown: which registration schedule the ask was quoted on;
+  // campaign_wallet_handoff: which route the hand-off carries.
   kind: enumOf("standard", "earned_tag"),
+  // profile_rollup_skew: the portal's rollup version.
+  l1_version: INT,
   l1_wait_ms: INT,
   mode: enumOf("create", "enter"),
   // passkey_by_tag_lookup_resolved: the account holds more keys than the one pinned.
@@ -273,16 +315,30 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // campaign_landing_view: the plain landing vs the invite-redirect arrival.
   page: enumOf("landing", "invite"),
   path: enumOf("/claim", "/request"),
+  // campaign_wallet_handoff with transport=plain: why the link carries no sealed material.
+  plain_reason: enumOf(
+    "sign_in",
+    "no_material",
+    "seal_pending",
+    "seal_failed",
+    "no_shared_domain",
+    "error",
+  ),
   // registration_lapsed: how far the lapsed reservation got ("none" = no pending record).
   phase: enumOf("awaiting_deposit", "funded", "none"),
   pooled: BOOL,
   prev_stage_ms: INT,
+  // profile_rollup_skew: the profile's rollup version.
+  profile_version: INT,
   proving_ms: INT,
   // RecoveryReason (DepositExitModal) and SwapExitReason (SwapExitModal), plus the registration
   // self-sweep. `stuck` is shared; the two exits differ on whether the escrow can still fill.
   reason: enumOf("registration", "stuck", "unswappable", "unsweepable"),
+  // campaign_wallet_handoff: the campaign screen the user left from.
+  screen: enumOf("tag_reserved", "granted", "verified", "tag_claimed", "landing", "name_sheet"),
   simulation_ms: INT,
-  // Time from a withdrawal's L2 confirm to its L1 leg becoming finalizable (withdrawFunnel).
+  // Time from a withdrawal's start, before its proof, to its L1 leg becoming finalizable
+  // (withdrawFunnel).
   since_confirm_ms: INT,
   // request events (contact|link) + the campaign acquisition-channel taxonomy (ULT-775;
   // launch-campaign-web lib/traffic-source/constants.ts is the minting rule).
@@ -323,6 +379,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   time_to_claim: enumOf("<1h", "<1d", "<1w", ">=1w", "out_of_order"),
   total_duration_ms: INT,
   total_ms: INT,
+  // campaign_wallet_handoff: whether the link carries the sealed material.
+  transport: enumOf("sealed", "plain"),
+  // campaign_wallet_handoff: a click, or a departure nobody clicked.
+  trigger: enumOf("click", "auto"),
   user_witgen_ms: INT,
   viewport: enumOf("sm", "md", "lg"),
 }
@@ -403,6 +463,51 @@ export function forwardedEnvelope(
     ...(platform && FORWARDED_PLATFORMS.has(platform) ? { platform } : {}),
     ...(version ? { app_version: version } : {}),
   }
+}
+
+/**
+ * Set only by the wallet's /svc proxy, from CloudFront's viewer country and first-level region
+ * (iac/modules/app-tier/modules/web-wallet/lambda/index.mjs); only that proxy holds the ingest key.
+ */
+export const VIEWER_GEO_HEADER = "x-viewer-geo"
+
+/** Payload and PostHog keys only the server writes: `geo_country` is `CC`, `geo_region` `CC-RRR`. */
+export const VIEWER_GEO_PROPS: readonly string[] = ["geo_country", "geo_region"]
+
+const VIEWER_GEO = /^([A-Z]{2})(?:-[A-Z0-9]{1,3})?$/
+
+export function viewerGeo(header: string | undefined): Record<string, string> {
+  const match = header?.match(VIEWER_GEO)
+  if (!match) return {}
+  return match[0] === match[1]
+    ? { geo_country: match[1] }
+    : { geo_country: match[1], geo_region: match[0] }
+}
+
+/**
+ * The envelope the wallet's consent-gated `fireEvent` sends. The API cannot see consent; the
+ * wallet enforces it, and any client can send this shape.
+ */
+export function isConsentedWalletEvent(row: {
+  event: string
+  session_id: string | null
+  platform: string | null
+  app_version: string | null
+}): boolean {
+  return (
+    WALLET_USAGE_EVENTS.has(row.event) &&
+    row.platform === "web" &&
+    row.session_id !== null &&
+    FORWARDED_DISTINCT_ID.test(row.session_id) &&
+    row.app_version !== null &&
+    APP_VERSION_PATTERN.test(row.app_version)
+  )
+}
+
+function withoutViewerGeo(props: Record<string, unknown>): Record<string, unknown> {
+  const kept = { ...props }
+  for (const key of VIEWER_GEO_PROPS) delete kept[key]
+  return kept
 }
 
 export const PASSKEY_CEREMONY_EVENT = "passkey_ceremony"
@@ -582,6 +687,81 @@ export function projectPasskeyCeremony(body: z.infer<typeof PasskeyCeremonySchem
   }
 }
 
+/**
+ * The wallet's hand-off diagnostics and their allowed values, mirroring web-wallet
+ * `SIGNUP_HANDOFF_VOCABULARY` (src/lib/analytics.ts); its export contract test fails when the two
+ * drift. Sent on the signup platform before any consent answer, so they are kept like a signup
+ * passkey result: no identifier, no user agent, the UTC hour.
+ */
+export const HANDOFF_EVENT_PROPS: ReadonlyMap<
+  string,
+  ReadonlyMap<string, ReadonlySet<string>>
+> = new Map(
+  Object.entries({
+    // One per wallet page load a hand-off reached: sealed material taken, refused, or absent.
+    handoff_received: {
+      receipt: ["accepted", "rejected", "plain"],
+      rejection: [
+        "not_from_campaign",
+        "malformed",
+        "no_key",
+        "no_shared_domain",
+        "unreadable",
+        "invalid",
+        "error",
+      ],
+    },
+    // One per campaign hand-off whose account the wallet adopted: where the key came from.
+    handoff_adopted: {
+      key_source: ["handoff", "cache", "ceremony"],
+      material: ["accepted", "none"],
+    },
+  }).map(([event, props]) => [
+    event,
+    new Map(Object.entries(props).map(([key, values]) => [key, new Set(values)] as const)),
+  ]),
+)
+
+const HandoffEventSchema = EventSchema.extend({
+  session_id: z.unknown().optional(),
+  platform: z.unknown().optional(),
+  app_version: z.unknown().optional(),
+})
+
+export function projectHandoffProps(
+  event: string,
+  props: Record<string, unknown> | undefined,
+): Record<string, string> {
+  const vocabulary = HANDOFF_EVENT_PROPS.get(event)
+  const payload: Record<string, string> = {}
+  for (const [key, value] of Object.entries(props ?? {})) {
+    if (typeof value === "string" && vocabulary?.get(key)?.has(value)) payload[key] = value
+  }
+  return payload
+}
+
+/**
+ * The only form in which a hand-off diagnostic is stored: vocabulary props, no session id and no
+ * user agent whatever the envelope claims, the signup platform or none, and its build version.
+ */
+export function projectHandoffEvent(body: z.infer<typeof HandoffEventSchema>): StoredEvent {
+  const platform = body.platform === PASSKEY_SIGNUP_PLATFORM ? PASSKEY_SIGNUP_PLATFORM : null
+  const version =
+    platform !== null &&
+    typeof body.app_version === "string" &&
+    APP_VERSION_PATTERN.test(body.app_version)
+      ? body.app_version
+      : null
+  return {
+    event: body.event,
+    session_id: null,
+    platform,
+    app_version: version,
+    user_agent: null,
+    payload: projectHandoffProps(body.event, body.props),
+  }
+}
+
 export function utcHour(date: Date): string {
   const hour = new Date(date)
   hour.setUTCMinutes(0, 0, 0)
@@ -633,20 +813,26 @@ export function ipKey(ip: string): string {
   return [...h, ...Array(8 - h.length - t.length).fill("0"), ...t].slice(0, 4).join(":")
 }
 
-// One onboarding session emits ~15 events; 120/min/IP is generous headroom.
+/** Rate-limit key for a caller. Limited routes sit behind the metrics-key gate, which only the /svc proxy holds, so
+ * the viewer address its edge stamps is trusted; without it every caller behind one CloudFront hop shares a bucket. */
+export function viewerKey(req: Request): string {
+  return ipKey(req.header(VIEWER_IP_HEADER)?.trim() || req.ip || "unknown")
+}
+
+// One onboarding session emits ~15 events; this leaves room for a crowd behind one shared address.
 const eventsLimiter = rateLimit({
   windowMs: 60_000,
-  max: 120,
+  max: 300,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => ipKey(req.ip || "unknown"),
+  keyGenerator: viewerKey,
   message: { error: "Too many events" },
 })
 
 // Aggregate backstop: bounds total ingest even when per-IP buckets are rotated.
 const globalLimiter = rateLimit({
   windowMs: 60_000,
-  max: 3_000,
+  max: 10_000,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: () => "global",
@@ -682,6 +868,12 @@ export function createEventsRouter(
         // Kept at the UTC hour; posthog/passkeyForward.ts sends it once that hour has closed.
         row.hour_of = now?.().toISOString() ?? null
       }
+    } else if (HANDOFF_EVENT_PROPS.has(req.body?.event)) {
+      // Chosen by name alone: no envelope routes a hand-off diagnostic to the generic path.
+      const parsed = HandoffEventSchema.safeParse(req.body)
+      if (!parsed.success) return rejectInvalid(res, parsed.error)
+      row = projectHandoffEvent(parsed.data)
+      row.hour_of = now?.().toISOString() ?? null
     } else {
       const parsed = EventSchema.safeParse(req.body)
       if (!parsed.success) return rejectInvalid(res, parsed.error)
@@ -693,7 +885,7 @@ export function createEventsRouter(
         app_version: app_version ?? null,
         // Browser/OS breakdowns come from the User-Agent request header, not the client body.
         user_agent: req.headers["user-agent"]?.slice(0, 256) ?? null,
-        payload: props ?? {},
+        payload: withoutViewerGeo(props ?? {}),
       }
       capture = {
         event,
@@ -704,6 +896,10 @@ export function createEventsRouter(
         },
       }
     }
+    // The stored row and its PostHog copy carry the same country and region, or neither.
+    const geo = isConsentedWalletEvent(row) ? viewerGeo(req.get(VIEWER_GEO_HEADER)) : {}
+    row.payload = { ...row.payload, ...geo }
+    if (capture) capture.properties = { ...capture.properties, ...geo }
     try {
       await insertEvent(pool, row)
       // Dual-write AFTER the authoritative insert; capture() never throws, so the response and

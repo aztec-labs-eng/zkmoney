@@ -25,6 +25,7 @@ import {
   INVITE_COOKIE_NAME,
   OG_IMAGE_HEIGHT,
   OG_IMAGE_WIDTH,
+  SITE_CARD,
   inviteTagFromPath,
   ogImageKey,
 } from "../../lib/invite/constants"
@@ -54,7 +55,13 @@ import {
   savePushSubscription,
 } from "./push"
 import { setAccessGranted } from "./access"
-import { creditedReferrals, resolveCamp, subjectAddress } from "./campaignStatus"
+import {
+  creditedReferrals,
+  recordTagEarned,
+  resolveCamp,
+  subjectAddress,
+  tagEarnedRecorded,
+} from "./campaignStatus"
 import { createRateLimiter } from "./rateLimit"
 import { acceptedStamps, originStampMatches, stampsOverlap } from "./originStamp"
 import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
@@ -67,7 +74,15 @@ import {
   proxyReservationLookup,
   proxyReserveName,
 } from "./registration"
+import {
+  enableReminders,
+  reminderContactEmail,
+  remindersOnUrl,
+  unsubscribeReminders,
+  type ReminderDeps,
+} from "./reminders"
 import { recordReservation, reservedHandle } from "./reservations"
+import { parseTagClaimedRequest, verifyAndRecordTagClaimed } from "./tagClaimed"
 import { isBareTag } from "../tagShape"
 
 /** h3-shaped JSON error ({statusCode, statusMessage}), rendered as-is by the app's onError. */
@@ -80,8 +95,20 @@ function apiError(statusCode: 400 | 401 | 403 | 404 | 409, statusMessage: string
 const escapeHtml = (value: string) =>
   value.replace(
     /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!),
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
   )
+
+/** The unsubscribe route's pages. */
+const reminderPage = (heading: string, body: string) => `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>${heading}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" /></head>
+<body style="margin:0;padding:48px 24px;background:#111114;color:#fdfdfd;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;text-align:center">
+<h1 style="font-size:20px">${heading}</h1>
+${body}
+</body>
+</html>
+`
 
 // Exactly one path segment under og/, so the key can never traverse out of the store directory.
 const OG_KEY_RE = /^og\/[a-z0-9_.-]{1,64}\.png$/
@@ -175,6 +202,8 @@ const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
   rateLimitPepper: "launch-campaign-dev-pepper",
   entitlementsToken: "",
   entitlementsTimeoutMs: ENTITLEMENT_PUSH_TIMEOUT_MS,
+  reminderMailer: null,
+  serverEvents: null,
 }
 
 /**
@@ -236,8 +265,8 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * counted separately, so a flood on one route never spends another's allowance.
    */
   const limiter = createRateLimiter(db, ctx.rateLimitPepper, (c) => clientAddress(c, originTrust))
-  app.use("/api/auth/*", limiter.limit("auth", { limit: 15, windowMs: MINUTE }))
-  app.use("/api/eligibility/claim", limiter.limit("claim", { limit: 3, windowMs: 60 * MINUTE }))
+  app.use("/api/auth/*", limiter.limit("auth", { limit: 18, windowMs: MINUTE }))
+  app.use("/api/eligibility/claim", limiter.limit("claim", { limit: 5, windowMs: 60 * MINUTE }))
   app.use(
     "/api/registration/available",
     limiter.limit("available", { limit: 15, windowMs: MINUTE }),
@@ -251,6 +280,8 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   app.use("/api/registration/owner", limiter.limit("owner", { limit: 10, windowMs: MINUTE }))
   app.use("/api/eligibility/root", limiter.limit("root", { limit: 20, windowMs: MINUTE }))
   app.use("/api/og-images/*", limiter.limit("og-images", { limit: 60, windowMs: MINUTE }))
+  app.use("/api/reminders", limiter.limit("reminders", { limit: 10, windowMs: MINUTE }))
+  app.use("/api/reminders/*", limiter.limit("reminders", { limit: 10, windowMs: MINUTE }))
 
   /** The signed-in user's id, or a 401. */
   async function requireUserId(c: Context): Promise<string> {
@@ -260,20 +291,27 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   }
 
   /**
-   * Tells account-service what this user earned, so it prices their name accordingly. Called
-   * wherever a camp can be reached; idempotent on the far side, so a repeat is a no-op and a
-   * failure costs a retry on the user's next action rather than the tag.
+   * Tells account-service what this user earned, so it prices their name accordingly, and stamps
+   * the tag-earned milestone. Called wherever a camp can be reached; idempotent on the far side,
+   * so a repeat is a no-op and a failure costs a retry on the user's next action rather than the
+   * tag.
    */
   async function syncEntitlement(userId: string): Promise<void> {
-    if (!ctx.entitlementsToken) return
-    const pushed = await dbGet<{ camp: string | null }>(
-      db,
-      `select "entitlement_camp" as "camp" from "user" where "id" = ?`,
-      [userId],
-    )
-    if (pushed?.camp) return
+    const stampDue = !(await tagEarnedRecorded(db, userId))
+    let pushDue = false
+    if (ctx.entitlementsToken) {
+      const pushed = await dbGet<{ camp: string | null }>(
+        db,
+        `select "entitlement_camp" as "camp" from "user" where "id" = ?`,
+        [userId],
+      )
+      pushDue = !pushed?.camp
+    }
+    if (!stampDue && !pushDue) return
     const camp = await resolveCamp(db, userId)
     if (camp === null) return
+    if (stampDue) await recordTagEarned(db, userId, camp)
+    if (!pushDue) return
     const subject = await subjectAddress(db, userId)
     if (!subject) return
     const granted = await grantEntitlement(
@@ -714,6 +752,87 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     return c.json({ ok: true })
   })
 
+  const reminderDeps: ReminderDeps = {
+    mailer: ctx.reminderMailer,
+    events: ctx.serverEvents,
+    siteUrl: ctx.siteUrl,
+  }
+
+  /** The signed-in user's saved contact address, for the reminder sheet; get-session never carries
+   * it. */
+  app.get("/api/reminders", async (c) => {
+    const userId = await requireUserId(c)
+    return c.json({ contactEmail: await reminderContactEmail(db, userId) })
+  })
+
+  /** Turns reminder emails on for the signed-in user's reservation and sends the confirmation
+   * (ULT-1048). The browser's IANA zone rides along so the emails quote the deadline in the
+   * user's local time. */
+  app.post("/api/reminders", async (c) => {
+    const userId = await requireUserId(c)
+    const body = (await c.req.json().catch(() => null)) as { timezone?: unknown } | null
+    const timezone = typeof body?.timezone === "string" ? body.timezone : null
+    const result = await enableReminders(db, reminderDeps, userId, timezone)
+    if (result.kind === "no-email") {
+      throw apiError(409, "Add a contact email before turning on reminders")
+    }
+    if (result.kind === "no-reservation") throw apiError(409, "Reminders need a reserved tag")
+    return c.json({
+      enabled: true,
+      confirmationSent: result.kind === "enabled" ? result.confirmationSent : false,
+      alreadyOn: result.kind === "already-on",
+    })
+  })
+
+  /**
+   * Opt-out from the emails' footer link and List-Unsubscribe header. Sessionless — possession of
+   * the unguessable token is the authorization — and the answer never distinguishes recorded /
+   * repeat / unknown token, so the route is not a token oracle. Only POST opts out: the RFC 8058
+   * one-click form mail clients send, or the button on the page GET renders. A link scanner that
+   * follows the footer link changes nothing.
+   */
+  app.get("/api/reminders/unsubscribe", (c) => {
+    const token = encodeURIComponent(c.req.query("token") ?? "")
+    const action = escapeHtml(`/api/reminders/unsubscribe?token=${token}`)
+    return c.html(
+      reminderPage(
+        "Turn off reminder emails?",
+        `<p style="color:#9a9aa2">You will stop getting reminders about your reserved tag.</p>
+<form method="post" action="${action}"><button type="submit" style="padding:12px 24px;border:0;border-radius:999px;background:#fdfdfd;color:#111114;font:inherit;font-weight:600;cursor:pointer">Turn off reminders</button></form>`,
+      ),
+    )
+  })
+  app.post("/api/reminders/unsubscribe", async (c) => {
+    await unsubscribeReminders(db, c.req.query("token") ?? "")
+    const remindersOn = escapeHtml(remindersOnUrl(ctx.siteUrl))
+    return c.html(
+      reminderPage(
+        "Reminder emails are off",
+        `<p style="color:#9a9aa2">You can turn them back on any time from the CLAIM TAG BEFORE pill on your reservation, or <a href="${remindersOn}" style="color:#fdfdfd">turn them on now</a> in the browser you reserved your tag in.</p>`,
+      ),
+    )
+  })
+
+  /** The wallet reports a confirmed claim (core's `campaignTagClaimedPreimage`): signature-
+   * authenticated and cookie-free like /api/admission/verify, so it is CORS-open for the wallet
+   * origin and passes the curtain. Stamping tag_claimed_at stops the tag's expiry reminder. */
+  app.use("/api/registration/claimed", cors())
+  app.use(
+    "/api/registration/claimed",
+    limiter.limit("tag-claimed", { limit: 10, windowMs: MINUTE }),
+  )
+  app.post("/api/registration/claimed", async (c) => {
+    const req = parseTagClaimedRequest(await c.req.json().catch(() => null))
+    if (!req) throw apiError(400, "Invalid tag-claimed payload")
+    const result = await verifyAndRecordTagClaimed(db, req)
+    if (result.kind === "unauthorized") throw apiError(401, "Unauthorized")
+    if (result.kind === "unknown-address") throw apiError(404, "Unknown address")
+    if (result.kind === "handle-mismatch") {
+      throw apiError(409, "The handle does not match the reserved name")
+    }
+    return c.json({ ok: true })
+  })
+
   /**
    * The invite landing page: records the visit, drops the attribution cookie, and serves OG meta
    * tags (crawlers read these; the per-link card is the og:image, the static site card the
@@ -767,10 +886,17 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     // The ?invite param is the cross-host fallback: when the cookie above cannot span the invite
     // and app hosts, the app sets its own first-party cookie from it (src/invites.ts).
     const target = `${siteUrl}/?invite=${link.code}`
-    // The per-link card when it exists, the static site card (public/og.png, same 1200x630)
-    // otherwise; crawlers get a full large-image preview either way.
+    // The per-link card when it exists, the static site card otherwise; crawlers get a full
+    // large-image preview either way.
     const cardImageUrl = link.ogImageKey && ctx.og ? ctx.og.publicUrl(link.ogImageKey) : null
-    const ogImageUrl = cardImageUrl ?? `${siteUrl.replace(/\/$/, "")}/og.png`
+    const card = cardImageUrl
+      ? {
+          url: cardImageUrl,
+          width: OG_IMAGE_WIDTH,
+          height: OG_IMAGE_HEIGHT,
+          alt: "You’re invited to zk.money, private payments on Ethereum",
+        }
+      : { url: `${siteUrl.replace(/\/$/, "")}/og.png`, ...SITE_CARD }
     return c.html(`<!doctype html>
 <html lang="en">
 <head>
@@ -782,13 +908,13 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
 <meta property="og:description" content="Private payments with public tags. Reserve your zk.money tag." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="${escapeHtml(`${ctx.inviteBaseUrl}/${link.code}`)}" />
-<meta property="og:image" content="${escapeHtml(ogImageUrl)}" />
-<meta property="og:image:width" content="${OG_IMAGE_WIDTH}" />
-<meta property="og:image:height" content="${OG_IMAGE_HEIGHT}" />
+<meta property="og:image" content="${escapeHtml(card.url)}" />
+<meta property="og:image:width" content="${card.width}" />
+<meta property="og:image:height" content="${card.height}" />
 <meta property="og:image:type" content="image/png" />
-<meta property="og:image:alt" content="You&rsquo;re invited to zk.money, private payments on Ethereum" />
+<meta property="og:image:alt" content="${escapeHtml(card.alt)}" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:image" content="${escapeHtml(ogImageUrl)}" />
+<meta name="twitter:image" content="${escapeHtml(card.url)}" />
 <meta http-equiv="refresh" content="0;url=${escapeHtml(target)}" />
 </head>
 <body>

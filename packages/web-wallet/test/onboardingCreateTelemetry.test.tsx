@@ -34,6 +34,8 @@ const h = vi.hoisted(() => ({
   resolveHandoff: vi.fn(),
   adoptHandoff: vi.fn(),
   probePhoneReach: vi.fn(),
+  setObsidionAccount: vi.fn(),
+  reportHandoffAdopted: vi.fn(),
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -42,7 +44,10 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({ createAccount: h.createAccount, setObsidionAccount: vi.fn() }),
+  useAccountContext: () => ({
+    createAccount: h.createAccount,
+    setObsidionAccount: h.setObsidionAccount,
+  }),
   useAztecContext: () => ({ obsidionWallet: { wallet: true } }),
   useContractServiceContext: () => ({ contractService: { service: true } }),
   useConfigValue: () => ({ value: true, setValue: vi.fn() }),
@@ -63,6 +68,7 @@ vi.mock("../src/lib/analytics", () => ({
   lapTimer: () => () => 0,
   failureCode: () => "err",
 }))
+vi.mock("../src/lib/handoffHealth", () => ({ reportHandoffAdopted: h.reportHandoffAdopted }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // A saved identity only counts as onboarded beside this browser's root-passkey breadcrumb.
 vi.mock("../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
@@ -652,4 +658,115 @@ describe("signup hand-off — passkey telemetry", () => {
     await flush()
     expect(events()).toEqual([])
   })
+})
+
+describe("signup hand-off — health report", () => {
+  const CAMPAIGN_HANDOFF = `${HANDOFF}&src=campaign`
+  const resolvedFrom = (keySource: string) => ({ ...RESOLVED, keySource })
+  const open = async (path = CAMPAIGN_HANDOFF) => {
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await render(path)
+  }
+
+  beforeEach(() => {
+    h.adoptHandoff.mockResolvedValue(fakeKeys)
+  })
+
+  it("reports the key source of a campaign hand-off's adoption, once", async () => {
+    h.resolveHandoff.mockResolvedValueOnce(resolvedFrom("handoff"))
+    await open()
+    await leaveIntro()
+    expect(h.reportHandoffAdopted.mock.calls).toEqual([["handoff"]])
+  })
+
+  it("reports nothing for a passkey link the campaign did not send", async () => {
+    h.resolveHandoff.mockResolvedValueOnce(resolvedFrom("handoff"))
+    await open(HANDOFF)
+    expect(h.adoptHandoff).toHaveBeenCalledTimes(1)
+    expect(h.reportHandoffAdopted).not.toHaveBeenCalled()
+  })
+
+  it("reports nothing for a silent run that needs a prompt, then once for the tap's ceremony", async () => {
+    const { CeremonyRequiredError } = await import("../src/features/onboarding/oxideOnboarding")
+    h.resolveHandoff.mockRejectedValueOnce(new CeremonyRequiredError())
+    await open()
+    expect(h.reportHandoffAdopted).not.toHaveBeenCalled()
+    h.resolveHandoff.mockResolvedValueOnce(resolvedFrom("ceremony"))
+    await startHandoff()
+    expect(h.reportHandoffAdopted.mock.calls).toEqual([["ceremony"]])
+  })
+
+  it("an adoption that lands after its screen left still adopts, and reports nothing", async () => {
+    h.resolveHandoff.mockResolvedValueOnce(resolvedFrom("handoff"))
+    let land!: (keys: typeof fakeKeys) => void
+    h.adoptHandoff.mockImplementationOnce(
+      () => new Promise<typeof fakeKeys>((resolve) => (land = resolve)),
+    )
+    await open()
+    expect(h.adoptHandoff).toHaveBeenCalledTimes(1)
+    // The op goes stale while the adoption is past its point of no return.
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await act(async () => land(fakeKeys))
+    await flush()
+    expect(h.setObsidionAccount).toHaveBeenCalledWith(fakeKeys.account)
+    expect(h.reportHandoffAdopted).not.toHaveBeenCalled()
+  })
+
+  it("reports nothing for the op StrictMode's repeated effects ended, however it lands", async () => {
+    h.resolveHandoff.mockResolvedValue(resolvedFrom("cache"))
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <React.StrictMode>
+          <MemoryRouter initialEntries={[CAMPAIGN_HANDOFF]}>
+            <Routes>
+              <Route path="/claim/:handle?" element={<OnboardingScreen />} />
+            </Routes>
+          </MemoryRouter>
+        </React.StrictMode>,
+      )
+    })
+    await flush()
+    // The simulated unmount runs the screen's cleanup, which ends the silent op's scope; its
+    // adoption still lands, but for an op that is no longer the screen's.
+    expect(h.adoptHandoff).toHaveBeenCalledTimes(1)
+    expect(h.reportHandoffAdopted).not.toHaveBeenCalled()
+  })
+})
+
+/** Saving endpoints reloads the page, so the pill waits out "Unlock access" wherever it renders. */
+describe("the endpoints hold", () => {
+  const renderEmbedded = async () => {
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/claim/taga"]}>
+          <Routes>
+            <Route path="/claim/:handle?" element={<OnboardingScreen embedded />} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+    await flush()
+  }
+
+  it.each([false, true])(
+    "holds while Unlock access reads the claim status (embedded: %s)",
+    async (embedded) => {
+      if (embedded) await renderEmbedded()
+      const { endpointsHeld } = await import("../src/ui/endpointsHold")
+      let settle!: (status: string) => void
+      h.getClaimStatus.mockImplementationOnce(() => new Promise((resolve) => (settle = resolve)))
+      expect(endpointsHeld()).toBe(false)
+      await pressLabel("landing-signin")
+      expect(endpointsHeld()).toBe(true)
+      await act(async () => settle("claimed"))
+      await flush()
+      expect(endpointsHeld()).toBe(false)
+    },
+  )
 })

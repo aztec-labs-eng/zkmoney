@@ -99,10 +99,11 @@ jobs:
       - name: Run zkmoney-api view tests
         run: pnpm --filter @obsidion/zkmoney-api test:pg
 
+  # Web and campaign report submission through real zkmoney-api ingest on disposable Docker
+  # Postgres. Both suites use the same globalSetup container name, so they run in sequence.
   report-button:
-    name: Report button consent flow
+    name: Report submission (web wallet + campaign)
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -117,8 +118,12 @@ jobs:
           key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-
       - run: pnpm install --frozen-lockfile
-      # The wallet's passkey code imports the built leaf, so the report path needs it on disk.
-      - name: Build the passkey leaf
-        run: pnpm build:passkey-web
-      - name: Run Report-button integration tests
+      - name: Build declared workspace dependencies
+        run: pnpm --filter '@obsidion/zkmoney-api...' --filter '!@obsidion/zkmoney-api' -r --if-present run build
+      # The canonical campaign typecheck excludes this suite, which also compiles the ingest harness.
+      - name: Typecheck campaign report tests
+        run: pnpm --filter @obsidion/launch-campaign-web typecheck:reports
+      - name: Run web wallet report tests
         run: pnpm --filter @obsidion/web-wallet test:reports
+      - name: Run campaign report tests
+        run: pnpm --filter @obsidion/launch-campaign-web test:reports

@@ -17,14 +17,14 @@ The page's links are **fully static** — installers are GitHub release assets, 
 GitHub's stable permalinks (`src/releases.ts`):
 
 ```
-https://github.com/aztec-labs-eng/obsidion-wallet/releases/latest/download/<asset-name>
+https://github.com/aztec-labs-eng/zkmoney-public/releases/latest/download/<asset-name>
 ```
 
 `releases/latest` always resolves to the newest FULL release — GitHub excludes pre-releases (the
 staging channel) and drafts — so publishing a release updates every link with no redeploy here. This
 works because the artifact names carry no version (`zkmoney-desktop-mac-arm64.dmg`,
 `zkmoney-desktop-mac-x64.dmg`, `zkmoney-desktop-windows-setup.exe`,
-`zkmoney-desktop-linux-x64.AppImage` — see the desktop package.json's `build.*.artifactName`, and
+`zkmoney-desktop-linux-x86_64.AppImage` — see the desktop package.json's `build.*.artifactName`, and
 the explicit `--arm64`/`--x64` flags in the release workflow's matrix that pin the `${arch}` half).
 Renaming an artifact is a breaking change to this page: update `src/releases.ts` in the same PR.
 macOS ships two installers and the browser cannot tell Apple Silicon from Intel (Safari reports
@@ -180,7 +180,7 @@ path is not-found, which keeps the rule that no page exists unlisted. `test/faq.
 USER-GUIDE.md and HOW-IT-WORKS.md, imported here verbatim. They moved because this site was their
 only reader: the installer's `build.files` and `extraResources` never included them, and nothing in
 the app links to them. Keeping them there meant no user-facing copy could be edited without touching
-another package. Those two files are now pointers to the published pages.
+another package.
 
 The download-verification commands in `content/desktop.md` are pinned to `verifyCommand()` in
 `src/platform.ts` and must stay byte-identical; the page is the canonical copy.

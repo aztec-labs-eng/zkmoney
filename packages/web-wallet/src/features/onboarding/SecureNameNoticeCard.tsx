@@ -4,7 +4,9 @@ import {
   SIPADepositStore,
   formatDateLabel,
   formatTimeLabel,
+  SIPA_PROCESSING_COPY,
   sipaDepositInflightLabel,
+  sipaReasonShown,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
@@ -12,8 +14,12 @@ import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { openTicketClaimReview } from "../paylink/claimPrompt"
+import { peekClaimStash } from "../paylink/claimStash"
+import { useClaimRunning } from "../paylink/runningClaims"
 import { ticketActivation } from "../paylink/ticketContinuation"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
+import { sipaProcessingObserver } from "../deposit/sipaProcessing"
 import { useDepositAdmission } from "../identity/admission"
 import {
   getPendingStore,
@@ -47,13 +53,37 @@ function claimingRecord(): PendingRegistrationRecord | null {
 
 /**
  * Where the open registration's deposit is on the rail, as the bell's live row words it, or null
- * before the funds are seen and once they are credited.
+ * before the funds are seen and once they are credited. A deposit waiting for its sweep says why,
+ * by the shared `sipaReasonShown` rule.
  */
 function railStage(): string | null {
+  const { deposit, shown } = railReason()
+  if (!deposit) return null
+  return shown
+    ? SIPA_PROCESSING_COPY[shown.reason.kind].short
+    : sipaDepositInflightLabel(deposit) ?? null
+}
+
+/** A stated processing reason has no known end, so the hero promises no short wait. */
+function railReasonStated(): boolean {
+  return railReason().shown !== undefined
+}
+
+function railReason() {
   const open = getPendingStore().current()
-  if (!open) return null
-  const deposit = SIPADepositStore.get(webStorage).get(open.sipaAddress as never)
-  return deposit ? sipaDepositInflightLabel(deposit) ?? null : null
+  const deposit = open ? SIPADepositStore.get(webStorage).get(open.sipaAddress as never) : null
+  if (!deposit) return { deposit: null, shown: undefined }
+  const processing = sipaProcessingObserver()?.stateFor(deposit.sipaAddress)
+  return { deposit, shown: sipaReasonShown(processing, deposit) ? processing : undefined }
+}
+
+function subscribeRailStage(onChange: () => void): () => void {
+  const stopDeposits = SIPADepositStore.get(webStorage).onListChanged(onChange)
+  const stopProcessing = sipaProcessingObserver()?.subscribe(onChange)
+  return () => {
+    stopDeposits()
+    stopProcessing?.()
+  }
 }
 
 /** The active wallet's registration still waiting for its deposit, if any. */
@@ -92,15 +122,17 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     (onChange) => getPendingStore().onListChanged(onChange),
     awaitingDepositKey,
   )
-  const stage = useSyncExternalStore(
-    (onChange) => SIPADepositStore.get(webStorage).onListChanged(onChange),
-    railStage,
-  )
+  const stage = useSyncExternalStore(subscribeRailStage, railStage)
+  const moment = useSyncExternalStore(subscribeRailStage, railReasonStated)
+    ? ""
+    : " This only takes a moment."
   const account = key === null ? null : awaitingDepositRecord()?.account ?? null
   const record = account === null ? null : awaitingDepositRecord()
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
   const publishStalled = useRegistrationPublishStalled(record)
+  // Whether this page is claiming the stashed link, for a ticket-funded name.
+  const claimRunning = useClaimRunning(peekClaimStash())
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const unsignedFallback = signedWithoutSchedule(terms)
   const [readAttempt, setReadAttempt] = useState(0)
@@ -137,14 +169,14 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
         className="zkm-btn-reset ww-banner ww-banner--activate"
         data-testid="claiming-notice"
         aria-label={`Claiming @${identity.handle}`}
-        onClick={() => navigate(`/claim/${identity.handle}`)}
+        onClick={() => openTicketClaimReview() || navigate(`/claim/${identity.handle}`)}
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">Claiming @{identity.handle}</span>
           <span className="ww-banner__body">
             {escalated
               ? "This is taking longer than expected. Check on it."
-              : `${stage ?? "Securing your tag"}. This only takes a moment.`}
+              : `${stage ?? "Securing your tag"}.${moment}`}
           </span>
         </span>
         <img src={paylinkCoins} alt="" />
@@ -157,18 +189,26 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
 
   if (!record) return null
   // A paylink-funded registration is never asked for an L1 deposit: its link's claim funds the
-  // SIPA. What it needs is decided before any price: progress while the burn is on its way,
-  // the claim while the bound link is on this tab, else the way back to the link or the renewal.
+  // SIPA. What it needs is decided before any price: progress while the address publishes, this
+  // page claims or the burn is on its way; the claim while the bound link is on this tab; else the
+  // way back to the link or the renewal.
   const ticket = ticketActivation(record, terms, getWithdrawalStore().list(), nowMs)
   if (ticket) {
     const reservedUntil =
       terms?.deadline && terms.deadline > 0
         ? ` until ${formatDateLabel(terms.deadline * 1000)}`
         : ""
-    const submitted = ticket.state === "submitted"
+    // The burn's record is written before its batch signs, so `submitted` alone would read as sent
+    // too early: the page's own claim covers proving, the passkey and the send.
+    const claimingLink = claimRunning && (ticket.state === "ready" || ticket.state === "submitted")
+    // An address still on its way to the relayer, as opposed to one nothing re-sends.
+    const publishing = ticket.state === "unpublished" && !publishStalled
+    const submitted = claimingLink || publishing || ticket.state === "submitted"
     const title =
-      ticket.state === "submitted"
-        ? "Registration pending"
+      claimingLink || ticket.state === "submitted"
+        ? `Claiming @${record.tag}`
+        : publishing
+        ? `Setting up @${record.tag}`
         : ticket.state === "ready"
         ? "Claim your payment"
         : ticket.state === "blocked"
@@ -178,18 +218,23 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
         : ticket.state === "unpublished"
         ? "Activate account"
         : "Open your payment link"
-    const body =
-      ticket.state === "submitted"
-        ? `Payment claimed. @${record.tag} registers once the network sweeps the deposit. Nothing to send.`
-        : ticket.state === "ready"
-        ? `@${record.tag} is reserved${reservedUntil}. The payment you were sent funds it — claim it to finish.`
-        : ticket.state === "blocked"
-        ? "The renewed price is not one the payment covers. Check on the registration."
-        : ticket.state === "renew"
-        ? `The reservation for @${record.tag} needs a fresh quote. Open it to renew.`
-        : ticket.state === "unpublished"
-        ? "Your deposit address was not published. Check on it to try again."
-        : `@${record.tag} is reserved${reservedUntil}. Open the payment link you were sent again to claim it and fund the tag.`
+    const body = claimingLink
+      ? "Claiming your payment. Approve with your passkey when asked."
+      : ticket.state === "submitted"
+      ? stage
+        ? `${stage}. This only takes a moment.`
+        : `Payment claimed. @${record.tag} registers once the network sweeps the deposit. Nothing to send.`
+      : publishing
+      ? "Publishing your deposit address. The payment you were sent funds it next."
+      : ticket.state === "ready"
+      ? `@${record.tag} is reserved${reservedUntil}. The payment you were sent funds it. Claim it to finish.`
+      : ticket.state === "blocked"
+      ? "The renewed price is not one the payment covers. Check on the registration."
+      : ticket.state === "renew"
+      ? `The reservation for @${record.tag} needs a fresh quote. Open it to renew.`
+      : ticket.state === "unpublished"
+      ? "Your deposit address was not published. Check on it to try again."
+      : `@${record.tag} is reserved${reservedUntil}. Open the payment link you were sent again to claim it and fund the tag.`
     return (
       <button
         type="button"
@@ -197,7 +242,9 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
         data-testid="secure-name-notice"
         data-ticket-state={ticket.state}
         aria-label={`Activate @${record.tag}`}
-        onClick={() => (onActivate ? onActivate() : navigate(`/claim/${record.tag}`))}
+        onClick={() =>
+          openTicketClaimReview() || (onActivate ? onActivate() : navigate(`/claim/${record.tag}`))
+        }
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">{title}</span>
@@ -227,14 +274,14 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     return (
       <button
         type="button"
-        className="zkm-btn-reset ww-banner ww-banner--activate ww-banner--registration-pending"
+        className="zkm-btn-reset ww-banner ww-banner--activate"
         data-testid="registration-pending-notice"
         aria-label={`Check registration for @${record.tag}`}
         onClick={() => navigate(`/claim/${record.tag}?recovery=1`)}
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">
-            {needsRefund ? "Registration needs recovery" : "Deposit received"}
+            {needsRefund ? "Registration needs recovery" : `Claiming @${record.tag}`}
           </span>
           <span className="ww-banner__body">
             {needsRefund
@@ -269,10 +316,15 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   const stalled = !quoteStale && !paused && !swept && publishStalled
   /**
    * The deposit landed at the address, or was already swept from it, and no detection tick has
-   * promoted the record yet. The money is in: the hero says so and spins, rather than asking again
-   * for what was just sent.
+   * promoted the record yet. The money is in: the hero reads as claiming and spins, rather than
+   * asking again for what was just sent.
    */
-  const detected = !quoteStale && !paused && !stalled && (record.fundedAt !== undefined || swept)
+  // `stage` is the SIPA rail's own read of the deposit, which the bell shows too; it can see the
+  // funds land or the sweep begin before the record's detection tick stamps them. Reading it here
+  // keeps the hero in step with the bell: it spins and reads as claiming the moment either source
+  // shows money in, rather than asking for a deposit the bell already reports moving.
+  const detected =
+    !quoteStale && !paused && !stalled && (record.fundedAt !== undefined || swept || stage !== null)
   // A live quote's deadline is the headline. The amount it holds is the sheet's to name.
   const held =
     !quoteStale && terms !== null && terms.deadline > 0 ? terms.deadline * 1000 : undefined
@@ -301,7 +353,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
             : paused
             ? "Activation is paused"
             : detected
-            ? "Deposit received"
+            ? `Claiming @${record.tag}`
             : "Activate account"}
         </span>
         <span className="ww-banner__body">
@@ -314,9 +366,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
               heldLine ? `${heldLine} ` : ""
             }Your deposit address was not published. Check on it to try again.`
           ) : detected ? (
-            `${stage ? `${stage}. Registering` : "Confirming it and registering"} @${
-              record.tag
-            }. This only takes a moment.`
+            `${stage ?? "Deposit received"}.${moment}`
           ) : (
             <>
               {heldLine !== undefined && (

@@ -9,7 +9,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { rollupKey } from "../src/platform/storage/rollupStorage"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 import type { SignInStart } from "../src/features/onboarding/steps/ConfirmTagModal"
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -25,6 +25,13 @@ const h = vi.hoisted(() => ({
   fireEvent: vi.fn(),
   getConfig: vi.fn(),
   reservedNameHashes: vi.fn(),
+  nameGrantToken: vi.fn(),
+  boundNameGrantOwner: vi.fn(),
+  claimTag: vi.fn(),
+  collectOnboardingKeys: vi.fn(async () => ({})),
+  saveTerms: vi.fn(),
+  openActivationPrompt: vi.fn(),
+  bridge: null as unknown,
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -50,7 +57,15 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")
   return {
     enterWithPasskey: h.enterWithPasskey,
+    nameGrantToken: h.nameGrantToken,
     confirmTag: h.confirmTag,
+    claimTag: h.claimTag,
+    collectOnboardingKeys: h.collectOnboardingKeys,
+    checkpointRegistrationTerms: (account: string, tag: string, claim: { deadline: string }) => ({
+      account,
+      tag,
+      deadline: Number(claim.deadline),
+    }),
     isCommittedFailure: (err: unknown) =>
       typeof err === "object" && err !== null && (err as { committed?: boolean }).committed === true,
     // The real matching, without the module that drags the Aztec stack in.
@@ -67,6 +82,13 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async () => {
 })
 vi.mock("../src/features/onboarding/recoveryProbes", () => ({
   reservedNameHashes: h.reservedNameHashes,
+  boundNameGrantOwner: h.boundNameGrantOwner,
+}))
+vi.mock("../src/features/onboarding/registrationTerms", () => ({
+  saveRegistrationTerms: h.saveTerms,
+}))
+vi.mock("../src/features/onboarding/activationPrompt", () => ({
+  openActivationPrompt: h.openActivationPrompt,
 }))
 // The lookup is the only stand-in: the diagnosis and the code table are the real ones.
 vi.mock("../src/features/onboarding/findPasskeyByTag", async (importOriginal) => ({
@@ -93,6 +115,14 @@ vi.mock("../src/lib/analytics", async (importOriginal) => ({
 }))
 vi.mock("../src/features/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+}))
+vi.mock("../src/platform/desktopBridge", () => ({ getDesktopL1Bridge: () => h.bridge }))
+vi.mock("../src/ui/EndpointsModal", () => ({
+  EndpointsModal: ({ onClose }: { onClose: () => void }) => (
+    <div data-testid="endpoints-modal">
+      <button data-testid="endpoints-close" onClick={onClose} />
+    </div>
+  ),
 }))
 vi.mock("../src/features/onboarding/OnboardingCard", () => ({
   OnboardingSpinnerBody: ({
@@ -183,6 +213,9 @@ vi.mock("../src/features/onboarding/steps/ConfirmTagModal", () => ({
           onClick={onShowPasskeys}
         />
         <button type="button" data-testid="sign-in-close" onClick={onClose} />
+        {start.onEndpoints && (
+          <button type="button" data-testid="sign-in-endpoints" onClick={start.onEndpoints} />
+        )}
       </form>
     )
   },
@@ -311,10 +344,13 @@ const nameless = () => ({
   ensDomain: "zk.money",
 })
 
-const MAP_KEY = rollupKey("obsidion.obsidion_web_passkey_identity_map")
+const MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"
+/** The campaign claim notices owed on this browser (front-core CampaignClaimNotices). */
+const owedClaimNotices = () =>
+  JSON.parse(walletStorage.getItem("obsidion.obsidion_campaign_claim_notices") ?? "{}")
 /** This browser's root record for an account, with the tag it claimed. */
 function remember(credentialId: string, usertag: string, createdAt = 1) {
-  const raw = localStorage.getItem(MAP_KEY)
+  const raw = walletStorage.getItem(MAP_KEY)
   const map = raw ? JSON.parse(raw) : { version: 1, entries: {} }
   map.entries[credentialId] = {
     credentialId,
@@ -325,7 +361,7 @@ function remember(credentialId: string, usertag: string, createdAt = 1) {
     createdAt,
     usertag,
   }
-  localStorage.setItem(MAP_KEY, JSON.stringify(map))
+  walletStorage.setItem(MAP_KEY, JSON.stringify(map))
 }
 
 const IOS =
@@ -363,6 +399,17 @@ beforeEach(() => {
   h.showReportableError.mockClear()
   h.fireEvent.mockClear()
   h.reservedNameHashes.mockReset().mockResolvedValue([])
+  h.nameGrantToken.mockReset().mockReturnValue(undefined)
+  h.boundNameGrantOwner.mockReset().mockResolvedValue(false)
+  h.claimTag.mockReset().mockResolvedValue({
+    kind: "pending",
+    oxideAccount: "0xacc0000000000000000000000000000000000001",
+    claim: { deadline: "4102444800" },
+    startBroadcast: vi.fn(async () => true),
+  })
+  h.saveTerms.mockClear()
+  h.openActivationPrompt.mockClear()
+  h.bridge = null
   h.getConfig.mockReturnValue({
     rpId: "localhost",
     campaignUrl: "https://launch.test.invalid",
@@ -408,6 +455,15 @@ describe("the arrival", () => {
     expect(screen()).toBeNull()
     expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("an entry with a name owes the campaign its claim notice", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(named())
+    await render()
+    await flush()
+    expect(owedClaimNotices()).toEqual({
+      [L2]: { l2Address: L2, tag: "alice", owedAt: expect.any(Number), attempts: 0 },
+    })
   })
 
   it("the arrival handle seeds the field and resolves it once; Login is then one click", async () => {
@@ -831,6 +887,60 @@ describe("Show passkeys and the cancels", () => {
   })
 })
 
+describe("the endpoint editor", () => {
+  it("opens beside the screen; closing it keeps the screen, with no sign-in and no cancel", async () => {
+    await arrive()
+    await click("sign-in-endpoints")
+    expect(byTestId("endpoints-modal")).not.toBeNull()
+    expect(screen()).not.toBeNull()
+    expect(screen()!.contains(byTestId("endpoints-modal"))).toBe(false)
+    await click("endpoints-close")
+    expect(byTestId("endpoints-modal")).toBeNull()
+    expect(screen()).not.toBeNull()
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
+    expect(h.navigate).not.toHaveBeenCalled()
+    expect(leftForCampaign()).toBe(false)
+  })
+
+  it("is offered under the desktop bridge too", async () => {
+    h.bridge = { l1SubmitPath: "/desktop/l1-submit" }
+    await arrive()
+    await click("sign-in-endpoints")
+    expect(byTestId("endpoints-modal")).not.toBeNull()
+  })
+
+  it("a running sign-in holds the endpoints pill; the screen and a refusal card do not", async () => {
+    await reachFound()
+    const { endpointsHeld } = await import("../src/ui/endpointsHold")
+    expect(endpointsHeld()).toBe(false)
+    let refuse!: (err: unknown) => void
+    h.enterWithPasskey.mockImplementationOnce(
+      () => new Promise((_resolve, reject) => (refuse = reject)),
+    )
+    await click("sign-in-login")
+    expect(byTestId("spinner")).not.toBeNull()
+    expect(endpointsHeld()).toBe(true)
+    await act(async () => refuse(closed()))
+    await flush()
+    expect(refused()).not.toBeNull()
+    expect(endpointsHeld()).toBe(false)
+  })
+
+  it("the second prompt's approve step holds the endpoints pill too", async () => {
+    await reachFound()
+    const { endpointsHeld } = await import("../src/ui/endpointsHold")
+    h.enterWithPasskey.mockImplementationOnce(async (_w, _c, _h, options: EnterOptions) => {
+      const { signal } = await options.gate()
+      const again = options.gate as (o: { again: AbortSignal }) => Promise<unknown>
+      await again({ again: signal })
+      await new Promise(() => {})
+    })
+    await click("sign-in-login")
+    expect(byTestId("approve-again")).not.toBeNull()
+    expect(endpointsHeld()).toBe(true)
+  })
+})
+
 describe("the pinned sign-in", () => {
   it("a write that failed after the pinned answer committed shows the re-probe card, no Back", async () => {
     await reachFound()
@@ -857,7 +967,7 @@ describe("the pinned sign-in", () => {
     )
     expect(lastOptions().signal?.aborted).toBe(false)
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(JSON.parse(localStorage.getItem(rollupKey("webwallet.identity"))!)).toMatchObject({
+    expect(JSON.parse(walletStorage.getItem("webwallet.identity")!)).toMatchObject({
       handle: "alice",
       address: L2,
     })
@@ -873,8 +983,9 @@ describe("the pinned sign-in", () => {
     expect(h.enterWithPasskey.mock.calls.at(-1)![2]).toBe("bob")
   })
 
-  it("a reservation names the claim by the tag the pinned entry used, never the URL's", async () => {
+  it("a reservation the pinned entry's tag names is picked back up at once, never under the URL's", async () => {
     const { namehash } = await import("viem/ens")
+    const { loadWalletIdentity } = await import("../src/features/identity/walletIdentity")
     await arrive("/enter?handle=alice")
     resolvedLookup("bob")
     await type("bob")
@@ -886,10 +997,197 @@ describe("the pinned sign-in", () => {
       namehash("bob.zk.money"),
     ])
     await click("sign-in-login")
+    // The claim server replays the claim; the record, its terms and the pending identity are
+    // written here, and the wallet opens on the activation sheet.
+    expect(h.claimTag).toHaveBeenCalledTimes(1)
+    expect(h.claimTag.mock.calls[0]![0]).toBe("bob")
+    expect(h.saveTerms).toHaveBeenCalledWith(expect.objectContaining({ tag: "bob" }))
+    expect(h.openActivationPrompt).toHaveBeenCalled()
+    expect(loadWalletIdentity()).toMatchObject({ handle: "bob", address: L2, pending: true })
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(refused()).toBeNull()
+    expect(navigatedTo("/claim/alice?resume=1")).toBe(false)
+  })
+
+  it("a reservation the passkey's own name matches is picked back up with nothing typed", async () => {
+    const { namehash } = await import("viem/ens")
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), userHandle: "carol" })
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) })
+    h.reservedNameHashes.mockResolvedValueOnce([namehash("carol.zk.money")])
+    await click("sign-in-show-passkeys")
+    expect(byTestId("confirm-tag")).toBeNull()
+    expect(h.claimTag.mock.calls[0]![0]).toBe("carol")
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("a passkey name no reservation hashes to still asks for the tag", async () => {
+    const { namehash } = await import("viem/ens")
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), userHandle: "carol" })
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) })
+    h.reservedNameHashes.mockResolvedValueOnce([namehash("dave.zk.money")])
+    await click("sign-in-show-passkeys")
+    expect(h.claimTag).not.toHaveBeenCalled()
+    expect(byTestId("confirm-tag")).not.toBeNull()
+  })
+
+  it("the passkey's own name names the reservation when the arrival tag names none", async () => {
+    // The arrival tag rode a sign-in link (?handle), which names the tag the waitlist knew, not
+    // necessarily the one the user reserved. It hashes to no held reservation; the passkey's own
+    // name, which does, still names it, the way the registered path already falls through to it.
+    const { namehash } = await import("viem/ens")
+    await arrive("/enter?handle=alice")
+    h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), userHandle: "carol" })
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) })
+    h.reservedNameHashes.mockResolvedValueOnce([namehash("carol.zk.money")])
+    await click("sign-in-show-passkeys")
+    expect(byTestId("confirm-tag")).toBeNull()
+    expect(h.claimTag.mock.calls[0]?.[0]).toBe("carol")
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("a granted key resumes the reservation its passkey names rather than the granted card", async () => {
+    // A grant (the gate off answers granted too) is not a reason to send a passkey that already
+    // holds a reservation back to the signup: the name it carries reopens the wallet in place.
+    const { namehash } = await import("viem/ens")
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), userHandle: "carol" })
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: "granted" }),
+    })
+    h.reservedNameHashes.mockResolvedValueOnce([namehash("carol.zk.money")])
+    await click("sign-in-show-passkeys")
+    expect(byTestId("enter-refused")).toBeNull()
+    expect(byTestId("confirm-tag")).toBeNull()
+    expect(h.claimTag.mock.calls[0]?.[0]).toBe("carol")
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("a granted key with no reservation its passkey names still shows the granted card", async () => {
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), userHandle: "carol" })
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: "granted" }),
+    })
+    h.reservedNameHashes.mockResolvedValueOnce([])
+    await click("sign-in-show-passkeys")
+    expect(h.claimTag).not.toHaveBeenCalled()
+    expect(byTestId("enter-refused")).not.toBeNull()
+  })
+
+  it("a granted key whose reservation lookup fails yields to the granted card, not a network error", async () => {
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), userHandle: "carol" })
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: "granted" }),
+    })
+    h.reservedNameHashes.mockRejectedValueOnce(new Error("account-service down"))
+    await click("sign-in-show-passkeys")
+    expect(h.claimTag).not.toHaveBeenCalled()
+    expect(byTestId("enter-refused")).not.toBeNull()
+    // The granted card, not the committed network error (whose way on is the enter-continue pill).
+    expect(byTestId("enter-continue")).toBeNull()
+  })
+
+  it("a reserved recovery that commits reloads carrying the passkey's name", async () => {
+    // The unclaimed recovery adopts and switches the session, so the screen reloads to shed the
+    // stale record stores; the passkey's own name must ride that reload, or the re-entry (recovered
+    // from the cache, which carries no name) lands on the confirm-tag modal instead of the wallet.
+    const { setActiveStorageId } = await import("../src/platform/storage/activeStorage")
+    const { walletStorage } = await import("../src/platform/storage/walletStorage")
+    setActiveStorageId("storage-a")
+    await walletStorage.flush()
+    await arrive()
+    h.enterWithPasskey.mockImplementationOnce(async () => {
+      setActiveStorageId("storage-b")
+      await walletStorage.flush()
+      return { ...nameless(), userHandle: "carol" }
+    })
+    await click("sign-in-show-passkeys")
+    expect(leaveAssign).toHaveBeenCalled()
+    expect(leaveAssign.mock.calls.at(-1)?.[0]).toContain("handle=carol")
+  })
+
+  it("a reservation whose claim cannot be replayed keeps the card whose way on is the signup", async () => {
+    const { namehash } = await import("viem/ens")
+    await arrive("/enter?handle=alice")
+    resolvedLookup("bob")
+    await type("bob")
+    await blur()
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) })
+    h.reservedNameHashes.mockResolvedValueOnce([namehash("bob.zk.money")])
+    h.claimTag.mockRejectedValueOnce(new Error("claim ledger unavailable"))
+    await click("sign-in-login")
     expect(byTestId("enter-refused")?.textContent).toContain("@bob")
     await click("enter-continue")
     expect(h.navigate).toHaveBeenCalledWith("/claim/bob?resume=1", { replace: true })
+  })
+
+  it("returns the bound grant's passkey to its unfinished claim", async () => {
+    h.nameGrantToken.mockReturnValue("bound-token")
+    await reachFound("/enter?handle=alice&bound=1")
+    h.boundNameGrantOwner.mockResolvedValue(true)
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+
+    await click("sign-in-login")
+
+    expect(lastOptions()).toMatchObject({ grantToken: "bound-token" })
+    expect(h.boundNameGrantOwner).toHaveBeenCalledWith(
+      expect.any(String),
+      "bound-token",
+      expect.objectContaining({ address: nameless().bootstrap.address }),
+      expect.any(Object),
+    )
+    expect(h.navigate).toHaveBeenCalledWith("/claim/alice?resume=1", {
+      replace: true,
+      state: { boundGrantOwner: "alice" },
+    })
+    expect(h.reservedNameHashes).not.toHaveBeenCalled()
+  })
+
+  it("keeps a different passkey out of the bound grant's signup", async () => {
+    h.nameGrantToken.mockReturnValue("bound-token")
+    await reachFound("/enter?handle=alice&bound=1")
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+
+    await click("sign-in-login")
+
+    expect(refused()?.dataset.reason).toBe("DifferentPasskeyError")
+    expect(container.textContent).toContain("cannot continue @alice's grant")
     expect(navigatedTo("/claim/alice?resume=1")).toBe(false)
+    expect(h.reservedNameHashes).not.toHaveBeenCalled()
+  })
+
+  it("retries a bound grant owner-check outage without another passkey prompt", async () => {
+    h.nameGrantToken.mockReturnValue("bound-token")
+    await reachFound("/enter?handle=alice&bound=1")
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    h.boundNameGrantOwner.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(true)
+
+    await click("sign-in-login")
+
+    expect(refused()?.dataset.reason).toBe("error")
+    expect(byTestId("enter-retry")).not.toBeNull()
+    expect(byTestId("enter-passkey")).toBeNull()
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(navigatedTo("/claim/alice?resume=1")).toBe(false)
+
+    const attempts = h.enterWithPasskey.mock.calls.length
+    await click("enter-retry")
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(attempts)
+    expect(h.boundNameGrantOwner).toHaveBeenCalledTimes(2)
+    expect(h.navigate).toHaveBeenCalledWith("/claim/alice?resume=1", {
+      replace: true,
+      state: { boundGrantOwner: "alice" },
+    })
   })
 
   it("a pinned entry whose reservation lookup timed out is the network card, with Back", async () => {
@@ -1103,6 +1401,7 @@ describe("the pinned sign-in", () => {
     h.confirmTag.mockReturnValueOnce({ handle: "alice", address: L2 })
     await click("confirm-tag-submit")
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(owedClaimNotices()[L2]).toMatchObject({ tag: "alice" })
   })
 
   it("closing the confirm modal after a pinned entry cancels through the shared cancel", async () => {
@@ -1169,7 +1468,7 @@ describe("the completion writes", () => {
     )
     setActiveStorageId("storage-a")
     setActiveCredentialId(CREDENTIAL)
-    localStorage.setItem(
+    walletStorage.setItem(
       MAP_KEY,
       JSON.stringify({
         version: 1,
@@ -1200,7 +1499,7 @@ describe("the completion writes", () => {
     await flush()
     // The account it names is committed; the identity record, the passkey hint and the move into
     // the wallet were still the attempt's, and stop at its cancel.
-    expect(localStorage.getItem(rollupKey("webwallet.identity"))).toBeNull()
+    expect(walletStorage.getItem("webwallet.identity")).toBeNull()
     expect(usertagFor("localhost", CREDENTIAL)).toBeUndefined()
     expect(navigatedTo("/")).toBe(false)
   })
@@ -1218,10 +1517,11 @@ describe("the completion writes", () => {
       release({ ok: true, status: 200, json: async () => ({ status: "granted" }) }),
     )
     await flush()
-    expect(localStorage.getItem(rollupKey("webwallet.admission"))).toBeNull()
+    expect(walletStorage.getItem("webwallet.admission")).toBeNull()
     expect(h.fireEvent).not.toHaveBeenCalledWith("admission_checked", expect.anything())
     expect(refused()).toBeNull()
     expect(navigatedTo("/")).toBe(false)
+    expect(owedClaimNotices()).toEqual({})
   })
 
   it("a late verify failure after a cancel opens no error modal", async () => {
@@ -1244,14 +1544,14 @@ describe("the reload guard", () => {
   const assign = vi.fn()
   const switchesTo = (id: string, result: unknown) =>
     h.enterWithPasskey.mockImplementationOnce(async () => {
-      localStorage.setItem(rollupKey("webwallet.storageId"), id)
+      await walletStorage.commitItem("webwallet.storageId", id)
       return result
     })
 
-  beforeEach(() => {
+  beforeEach(async () => {
     assign.mockClear()
     vi.stubGlobal("location", { assign, origin: "https://wallet.test" })
-    localStorage.setItem(rollupKey("webwallet.storageId"), "storage-a")
+    await walletStorage.commitItem("webwallet.storageId", "storage-a")
   })
 
   it("a pinned entry that switched accounts reloads with the selected tag and strict=1, keeping next", async () => {
@@ -1266,7 +1566,7 @@ describe("the reload guard", () => {
   })
 
   it("the strict remount probes for a strict entry under a signal, and a wrong remembered tag confirms", async () => {
-    localStorage.setItem(rollupKey("webwallet.storageId"), "storage-b")
+    await walletStorage.commitItem("webwallet.storageId", "storage-b")
     h.enterWithPasskey.mockResolvedValueOnce({
       entered: false,
       reason: "confirm",
@@ -1291,7 +1591,7 @@ describe("the reload guard", () => {
     act(() => root.unmount())
     root = createRoot(container)
     assign.mockClear()
-    localStorage.setItem(rollupKey("webwallet.storageId"), "storage-a")
+    await walletStorage.commitItem("webwallet.storageId", "storage-a")
     await render("/enter?choose=1&avoid=cred-x")
     switchesTo("storage-b", named())
     await click("sign-in-show-passkeys")
@@ -1299,7 +1599,7 @@ describe("the reload guard", () => {
   })
 
   it("a cancel during the remounted probe aborts it, and an uncommitted answer after it shows nothing", async () => {
-    localStorage.setItem(rollupKey("webwallet.storageId"), "storage-b")
+    await walletStorage.commitItem("webwallet.storageId", "storage-b")
     let release!: (value: unknown) => void
     h.enterWithPasskey.mockReturnValueOnce(new Promise((r) => (release = r)))
     await render("/enter?handle=bob&strict=1")
@@ -1317,7 +1617,7 @@ describe("the reload guard", () => {
   it("a switch that landed before a cancel still replaces the document", async () => {
     let release!: (value: unknown) => void
     h.enterWithPasskey.mockImplementationOnce(async () => {
-      localStorage.setItem(rollupKey("webwallet.storageId"), "storage-b")
+      await walletStorage.commitItem("webwallet.storageId", "storage-b")
       return new Promise((r) => (release = r))
     })
     await render("/enter?handle=bob")
@@ -1329,7 +1629,7 @@ describe("the reload guard", () => {
   })
 
   it("under StrictMode only the replayed arrival enters", async () => {
-    localStorage.setItem(rollupKey("webwallet.storageId"), "storage-b")
+    await walletStorage.commitItem("webwallet.storageId", "storage-b")
     const { GateCancelledError } = await import("../src/features/identity/ceremonyGate")
     // Screen wiring only: the stand-in ends the first arrival the way the real gate does when the
     // replay starts its own attempt (the gate's own suite pins that).
@@ -1344,7 +1644,9 @@ describe("the reload guard", () => {
     expect(first.aborted).toBe(true)
     expect(second.aborted).toBe(false)
     expect(h.navigate.mock.calls.filter((c) => c[0] === "/")).toHaveLength(1)
-    expect(JSON.parse(localStorage.getItem(rollupKey("webwallet.identity"))!)).toMatchObject({ handle: "bob" })
+    expect(JSON.parse(walletStorage.getItem("webwallet.identity")!)).toMatchObject({
+      handle: "bob",
+    })
   })
 })
 
