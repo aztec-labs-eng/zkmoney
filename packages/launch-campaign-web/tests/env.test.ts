@@ -84,14 +84,8 @@ describe("loadServerEnv", () => {
       ...valid,
       OG_IMAGE_BUCKET: "bucket",
       OG_IMAGE_S3_REGION: "eu-west-2",
-      XAI_API_KEY: "xai-key",
     })
-    expect(env.og).toMatchObject({
-      bucket: "bucket",
-      region: "eu-west-2",
-      xaiApiKey: "xai-key",
-      xaiModel: "grok-imagine-image-2.0",
-    })
+    expect(env.og).toMatchObject({ bucket: "bucket", region: "eu-west-2" })
     // A configured bucket wins over the disk store, and deployed envs never get one.
     expect(env.og.localDir).toBeUndefined()
     const deployed = loadServerEnv({
