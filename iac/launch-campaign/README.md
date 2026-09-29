@@ -1,6 +1,6 @@
 # iac/launch-campaign
 
-Per-environment AWS resources for the launch campaign (see `packages/launch-campaign-web`): the campaign API (Lambda + API Gateway HTTP API + KMS key + Secrets Manager secret), the S3 bucket + writer IAM user for invite-link OG card images, the SQS queue (+ DLQ + IAM user) that fans out web push notification broadcasts, and the S3 + CloudFront hosts for the static front end and staging-backed PR previews (`frontend.tf`, `invite.tf`; see "The AWS front end" below). Vercel remains only for the dev hostname until its separate AWS slot is added.
+Per-environment AWS resources for the launch campaign (see `packages/launch-campaign-web`): the campaign API (Lambda + API Gateway HTTP API + KMS key + Secrets Manager secret), the S3 bucket + writer IAM user for invite-link OG card images, the SQS queue (+ DLQ + IAM user) that fans out web push notification broadcasts, and the S3 + CloudFront hosts for the static front end and staging-backed PR previews (`frontend.tf`, `invite.tf`; see "The AWS front end" below), plus the prod apex landing (`apex.tf`). Vercel remains only for the dev hostname until its separate AWS slot is added.
 
 One root, three environments (`dev`, `staging`, `prod`), each in its **own AWS account** with its own state. The account interlock in `main.tf` refuses a mismatched `-var environment` before anything is planned. Staging and prod run every regional resource in `us-east-1` (`aws_region`, validated to a US region): their database holds user emails and IPs, which must reside in the US. Dev stays in `eu-west-2`; its data lives in Neon. Terraform state buckets stay in `eu-west-2`.
 
@@ -40,7 +40,7 @@ Switching environments is just running the wrapper with the other environment na
 
 ## What it creates
 
-- A shared CloudFront WAF ACL for the site, preview and invite hosts: count mode by default, scoped rate limiting and 30-day redacted logs. Sampling is disabled; the OG CDN is excluded.
+- A shared CloudFront WAF ACL for the site, preview, invite and apex hosts: count mode by default, scoped rate limiting and 30-day redacted logs. Sampling is disabled; the OG CDN is excluded.
 - `launch-campaign-authorizer-<env>` Lambda (`authorizer.tf`): a 128 MB / 5 s origin-stamp checker from the API ZIP, outside the VPC. API Gateway requires a valid stamp before invoking the API; the app checks again before DB-backed rate limiting. Two stamps: `CAMPAIGN_ORIGIN_SECRET` (the canonical edges, any host) and, on prod, `CAMPAIGN_PREVIEW_ORIGIN_SECRET`, accepted only when `x-forwarded-host` is `launch-pr-<n>.preview.zk.money` — the prod-backed PR previews the staging account hosts (`iac/zkmoney-app`). The gateway keys its 300 s result cache on both headers, so every stamping edge must send `x-forwarded-host` (the CloudFront functions write it; Vercel adds it on proxied rewrites).
 - `launch-campaign-api-<env>` Lambda (`api.tf`): the whole campaign backend (`src/api/lambda.ts`, Node 22) behind an API Gateway HTTP API with payload v2 and a `$default` route/stage, access-logged to CloudWatch. Its role is least-privilege: its own log group, `kms:Encrypt`/`kms:Decrypt` on the campaign key, `GetSecretValue` on the campaign secret, OG-bucket read/write, and async self-invocation (off-request OG card generation). Plus the `alias/launch-campaign-api-<env>` KMS CMK (rotation enabled; encrypts the X OAuth tokens at rest) and the `launch-campaign-api-<env>` Secrets Manager secret.
 - `zkmoney-launch-campaign-og-<env>-<region>` bucket, BucketOwnerEnforced, ACLs blocked. Objects under `og/*` are public-read via bucket policy: link previews (Slack, iMessage, X) fetch `og:image` unauthenticated.
@@ -52,6 +52,7 @@ Switching environments is just running the wrapper with the other environment na
 - `launch-campaign-ci-plan-staging` IAM role (staging only; `plan-role.tf`): the read-only identity `ci-infra.yml`'s `plan-staging-campaign` job assumes on a pull request to `terraform plan` this root, trusted on subject `repo:<repo>:pull_request`. Enumerated reads plus the root's own state key; `secretsmanager:GetSecretValue` is deliberately absent, since an unmerged pull request can assume it. Point the `AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING` repo secret at the `ci_plan_role_arn` output. No apply job exists — applies stay operator-run.
 - `zkmoney-launch-campaign-frontend-<env>-<region>` bucket + `launch-campaign-frontend-<env>` CloudFront distribution (`frontend.tf`): the canonical host for the Vite bundle, private bucket behind Origin Access Control, `/api/*` and `/invite/*` proxied to the API on the same origin. Staging also creates one shared wildcard preview distribution for `pr-<number>.launch.staging.zk.money`; its viewer-request function maps each host to `previews/pr-<number>/` in the same bucket while keeping API traffic on staging. Both distributions share the basic-auth/origin-stamp KeyValueStore. Hostnames: prod `launch.zk.money`, staging `launch.staging.zk.money`, dev `launch-aws.dev.zk.money` until its cutover.
 - `launch-campaign-frontend-<env>` invite distribution (`invite.tf`; `invite_domain`, staging `invite.staging.zk.money`, prod `invite.zk.money`, dev `invite-aws.dev.zk.money`): the bare-domain invite flavor, API as its only origin, the same function in `invite` mode applying the site's KeyValueStore basic-auth curtain and turning `<host>/<code>` into the stamped `/invite/<code>` and `<host>/@<tag>` into `/invite/@<tag>`, while redirecting other paths to the gated site. Only the configured invite Host is accepted (case-insensitively); raw CloudFront and explicit-port Host values return 403. Shares the site certificate as a SAN.
+- The apex landing distribution (`apex.tf`; `apex_domains`, prod `zk.money` and `www.zk.money`, none elsewhere): a viewer-request function answers every request, so the distribution never contacts its origin. It has its own us-east-1 certificate. See "The apex landing" below.
 - `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Its secret contains `DATABASE_URL` and VAPID values; Terraform sets the database connection mode and proxy details.
 - `launch-campaign-facts-<env>` Lambda (`facts.tf`, staging/prod only): a five-minute Node 22 worker for the existing Postgres facts transaction. It reads the selected PostHog capture key, optional project ID, and tier-specific host override (falling back to the shared host) from the tier's zkmoney-api SSM tree, plus the facts UUID key from its own SSM parameter in `eu-west-2` on each invocation. Terraform supplies RDS Proxy IAM configuration; direct-mode rollback reads only `DATABASE_URL` from the API secret. Dev continues to use the API task. After creation, the normal backend publisher updates and waits for the facts ZIP; Terraform ignores subsequent ZIP changes.
 - One hourly EventBridge Scheduler schedule per hosted tier: staging is enabled after phase-one manual verification, while production remains `DISABLED` pending two healthy scheduled staging runs and a separate production release. The 14-day encrypted failure queue receives Scheduler delivery failures and accepted Lambda handler failures. Scheduler delivery retries are bounded at two; Lambda function-error retries are disabled. The `facts_lambda_name`, `facts_schedule_name`, and `facts_failure_queue_url` outputs are null on dev.
@@ -143,6 +144,10 @@ Route 53 -> CloudFront, invite distribution (bare-domain invite links)
 Route 53 -> CloudFront, shared staging preview distribution
   pr-<n>.launch.staging.zk.money -> previews/pr-<n>/ in the private site bucket
   /api/* and /invite/*           -> the deployed staging API
+Route 53 (iac/accounts/prod) -> CloudFront, apex landing distribution (prod)
+  /            -> one fixed HTML document with the site's card; its script redirects to the site
+  /robots.txt  -> allows every crawler
+  everything   -> 302 to /
 ```
 
 The API behaviors use `Managed-CachingDisabled` and `Managed-AllViewerExceptHostHeader`: every method, every viewer header except `Host` (API Gateway needs its own), all cookies and query strings, plus CloudFront's viewer-location headers, which the API reads for invite geo attribution. CloudFront removes a viewer's `x-real-ip` and only appends to `x-forwarded-for`, so the function deletes the viewer's `x-forwarded-for` and writes the address it saw into `x-campaign-viewer-ip`; the API believes that header only behind the stamp. It also writes the site host into `x-forwarded-host`, which the API matches against `BETTER_AUTH_URL` and the exact entries of `TRUSTED_ORIGINS` to keep an invite visitor on the host they arrived through, and drops `x-vercel-ip-*`, the API's geo fallback, so a viewer cannot supply them. The browser stays on one origin: no CORS is involved. `packages/launch-campaign-web/tests/cloudfront-function.test.ts` drives both function modes against the shared `lib/basicAuth.ts` and `lib/originTrust.ts` rules, so the edges cannot drift silently.
@@ -247,6 +252,60 @@ CERT="$(AWS_PROFILE=zkmoney-staging aws acm list-certificates --region us-east-1
 ```
 
 Then bake the new values as that environment's defaults (`default_site_domains`, `web_domain`), so the `-var`s disappear, and take the parallel name out of the API secret's `TRUSTED_ORIGINS`. `BETTER_AUTH_URL`, `VITE_SITE_ORIGIN`, cookies, passkeys and push subscriptions all keep working: the origin string never changed. Rollback is the reverse: put `web_domain` back and `site_domain` on the parallel name. Once the CNAME is gone, an apply without `site_certificate_arn` issues the root's own certificate again (the CAA climb now stops at the zone) and moves the distributions onto it.
+
+### The apex landing
+
+`zk.money` and `www.zk.money` serve the same document. It contains no application code: a title, the site's OG and Twitter `summary_large_image` tags, and a redirect for browsers.
+
+- `og:url` is the first `apex_domains` entry (`https://zk.money/`). `og:image` is the site's `/og.png` (`https://launch.zk.money/og.png`), the same `public/og.png` that `index.html` and the invite landing's fallback card name. The title, description, image alt and image size match `index.html`; `packages/launch-campaign-web/tests/apex-cloudfront-function.test.ts` fails when they drift and checks the size against the PNG header.
+- Crawlers read the tags from the HTML. None of them needs scripting.
+- A browser runs the page's script, which calls `location.replace` with the site root plus the page's query string, so `utm_source` and `invite` reach the site's attribution code. Without scripting, a `<noscript>` refresh opens the site root without the query string. The path and the fragment are dropped. The function writes nothing from the request into a response.
+- The site sees `https://zk.money/` as the referrer, not the page that linked to the apex. A post on X that links the apex is attributed to `x-post` only when the link carries `?utm_source=x-post`.
+- `/robots.txt` allows every crawler. Every other path returns 302 to `https://zk.money/`. The distribution accepts only `GET` and `HEAD`.
+- The campaign WAF ACL applies, so on prod a viewer in a blocked region gets the same 403 at the apex as at the site. There is no basic-auth curtain: the document shows only the public card, which the site already serves to Twitterbot, and a browser then reaches the site's curtain. The site distribution serves the image, so its geo rules also apply to the crawlers that fetch it: a crawler in a blocked region gets no image.
+
+#### Cutting the apex over (prod)
+
+`iac/accounts/prod/dns.tf` points `zk.money` and `www.zk.money` at `dbxgvn2ahohf9.cloudfront.net` and `df5s6hcxbm1xr.cloudfront.net`, which serve a redirect to the Aztec Connect ejector. This repository does not manage those distributions. Comments in `dns.tf` refer to an "old account", but these steps do not assume which AWS account holds the names: CloudFront refuses an alias that another distribution holds, and how a name moves depends on the account that holds it. Step 2 finds that account before anything moves.
+
+1. Apply this root on prod without flags, as in "Apply" above. The apply requests no aliases, so it does not depend on who holds the names. It creates the certificate, the function and the distribution, plus the TXT records `_.zk.money` and `_www.zk.money` that name the distribution's domain. CloudFront reads those records only for a move between accounts. From a region the WAF does not block, check the document through the distribution's own hostname:
+
+   ```shell
+   DIST="$(./iac/scripts/tf.sh prod launch-campaign output -raw apex_distribution_domain_name)"
+   curl -sS "https://$DIST/" | grep -E 'og:|twitter:'
+   curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "https://$DIST/x"   # 302 https://zk.money/
+   ```
+
+2. Prerequisite for the move: find the distribution and account that hold each name. The command runs with prod credentials and needs the distribution and certificate from step 1:
+
+   ```shell
+   ID="$(./iac/scripts/tf.sh prod launch-campaign output -raw apex_distribution_id)"
+   for NAME in zk.money www.zk.money; do
+     AWS_PROFILE=zkmoney-prod aws cloudfront list-conflicting-aliases --distribution-id "$ID" --alias "$NAME"
+   done
+   ```
+
+   Each item gives the holding distribution ID and account ID, partly masked. Compare the account ID with the prod account (`expected_account_ids.prod` in `variables.tf`). Record the result in the change that performs the move. Do not continue until the holder of each name is known.
+3. Move each name by the path that matches step 2. The moved name serves from this distribution once CloudFront deploys the change.
+   - Held by a prod-account distribution: run `associate-alias` with prod credentials. The source stays enabled, and the caller also needs `cloudfront:UpdateDistribution` on the source. The TXT records are not used.
+
+     ```shell
+     AWS_PROFILE=zkmoney-prod aws cloudfront associate-alias --alias "$NAME" --target-distribution-id "$ID"
+     ```
+
+   - Held by another account that you can use: disable the source distribution in that account and wait until it is deployed, then run the same `associate-alias` command with prod credentials. CloudFront checks the TXT record from step 1. The name does not serve between the disable and the move.
+   - Held by another account that you cannot use: open an AWS Support case from the prod account and ask them to move the name to `$ID`. The TXT record is the ownership proof.
+   - Not listed: no distribution holds the name, and there is nothing to move.
+4. Change the default of `apex_aliases_attached` to `true` and apply. The aliases are already attached, so the plan only removes the two TXT records.
+5. In `iac/accounts/prod/dns.tf`, point the `""` and `"www"` alias records at `apex_distribution_domain_name`, add `"www"` to `aaaa_alias_records`, and apply that root. Until then the records name the source distributions. CloudFront's documentation says it serves a name from the distribution that holds it as an alias, whichever CloudFront domain the request resolved through, so the moved names reach this distribution before this step. This step removes the dependency on the source distributions' domain names.
+6. Check the live hosts, including a link-preview validator for the card:
+
+   ```shell
+   curl -sS https://zk.money/ | grep -E 'og:|twitter:'
+   curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' https://www.zk.money/x   # 302 https://zk.money/
+   ```
+
+`old.zk.money` points at a third distribution, `d1duyizygu40we.cloudfront.net`, and is not part of this cutover. Over TLS it presents the same `zk.money` / `*.zk.money` certificate as the apex and `www` present before the move. `dns.tf` keeps an ACM validation CNAME that its comment attributes to the old account's certificate; leave it in place. Before step 3, `-var 'apex_domains=[]'` removes everything this section added. After step 3, moving a name back depends on the account that held it; changing the function is the faster fix.
 
 ### Retiring Vercel
 

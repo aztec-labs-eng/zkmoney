@@ -74,11 +74,12 @@ iac/
                               # tier, backend injected at init.
   launch-campaign/            # the campaign backend (API, OG bucket + CDN, push queue + worker,
                               # RDS), the parallel S3 + CloudFront front end (frontend.tf,
-                              # invite.tf), WAF + API origin authorizer, and DNS (dns.tf) in the
-                              # account root's zone; one root, `-var environment=dev|staging|prod`,
-                              # one AWS account + state per environment (see launch-campaign/
-                              # README.md). Not a tier: it hosts the campaign site and staging
-                              # PR previews on AWS; Vercel remains only for the dev tier).
+                              # invite.tf), the prod apex landing (apex.tf), WAF + API origin
+                              # authorizer, and DNS (dns.tf) in the account root's zone; one root,
+                              # `-var environment=dev|staging|prod`, one AWS account + state per
+                              # environment (see launch-campaign/README.md). Not a tier: it hosts
+                              # the campaign site and staging PR previews on AWS; Vercel remains
+                              # only for the dev tier).
 ```
 
 ### Module layering

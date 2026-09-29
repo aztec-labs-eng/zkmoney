@@ -83,6 +83,16 @@ output "invite_url" {
   value       = local.invite_enabled ? "https://${local.invite_domain}" : null
 }
 
+output "apex_distribution_id" {
+  description = "The apex landing distribution (apex.tf), the target of the alias move (README); null when the landing is off."
+  value       = one(aws_cloudfront_distribution.apex[*].id)
+}
+
+output "apex_distribution_domain_name" {
+  description = "Where iac/accounts/prod's apex and www alias records point once the aliases have moved; null when the landing is off."
+  value       = one(aws_cloudfront_distribution.apex[*].domain_name)
+}
+
 output "frontend_bucket_name" {
   description = "Private bucket the front-end bundle is published to (README's publish steps)."
   value       = aws_s3_bucket.frontend.id
@@ -133,7 +143,7 @@ output "authorizer_lambda_name" {
 }
 
 output "waf_web_acl_arn" {
-  description = "Campaign CloudFront WAF ACL attached to the site and any enabled preview and invite distributions."
+  description = "Campaign CloudFront WAF ACL attached to the site and any enabled preview, invite and apex distributions."
   value       = module.waf.web_acl_arn
 }
 

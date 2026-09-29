@@ -1,0 +1,62 @@
+// The apex landing (apex.tf). Crawlers read the campaign's generic card from one fixed document,
+// and its script redirects browsers to the campaign site. The function writes nothing from the
+// request into a response. The script appends the page's query string to the site URL, so the site
+// still receives utm_source and invite; the path and fragment are dropped.
+const CANONICAL_ORIGIN = "https://${canonical_host}"
+const SITE_ORIGIN = "https://${site_host}"
+// Same text as index.html in the web package; tests/apex-cloudfront-function.test.ts fails when
+// they drift.
+const TITLE = "zk.money"
+const DESCRIPTION = "zk.money &mdash; private payments on Ethereum."
+const IMAGE_ALT = "zk.money, private payments on Ethereum"
+
+const LANDING = [
+  '<!doctype html><html lang="en"><head><meta charset="utf-8">',
+  "<title>" + TITLE + "</title>",
+  '<meta name="viewport" content="width=device-width, initial-scale=1">',
+  '<meta name="description" content="' + DESCRIPTION + '">',
+  '<meta property="og:site_name" content="zk.money">',
+  '<meta property="og:type" content="website">',
+  '<meta property="og:title" content="' + TITLE + '">',
+  '<meta property="og:description" content="' + DESCRIPTION + '">',
+  '<meta property="og:url" content="' + CANONICAL_ORIGIN + '/">',
+  '<meta property="og:image" content="' + SITE_ORIGIN + '/og.png">',
+  '<meta property="og:image:width" content="1200">',
+  '<meta property="og:image:height" content="630">',
+  '<meta property="og:image:type" content="image/png">',
+  '<meta property="og:image:alt" content="' + IMAGE_ALT + '">',
+  '<meta name="twitter:card" content="summary_large_image">',
+  '<meta name="twitter:title" content="' + TITLE + '">',
+  '<meta name="twitter:description" content="' + DESCRIPTION + '">',
+  '<meta name="twitter:image" content="' + SITE_ORIGIN + '/og.png">',
+  '<meta name="twitter:image:alt" content="' + IMAGE_ALT + '">',
+  // Only without scripting, so a scripted browser follows the one redirect that keeps the query.
+  '<noscript><meta http-equiv="refresh" content="0;url=' + SITE_ORIGIN + '/"></noscript>',
+  "</head><body>",
+  '<p>Taking you to <a href="' + SITE_ORIGIN + '/">zk.money</a>&hellip;</p>',
+  '<script>location.replace("' + SITE_ORIGIN + '/" + location.search)</script>',
+  "</body></html>",
+].join("")
+
+const ROBOTS = "User-agent: *\nAllow: /\n"
+
+function serve(request, contentType, body) {
+  return {
+    statusCode: 200,
+    statusDescription: "OK",
+    headers: { "content-type": { value: contentType } },
+    body: request.method === "HEAD" ? "" : body,
+  }
+}
+
+function handler(event) {
+  const request = event.request
+  if (request.uri === "/") return serve(request, "text/html; charset=utf-8", LANDING)
+  if (request.uri === "/robots.txt") return serve(request, "text/plain; charset=utf-8", ROBOTS)
+  // Old deep links and every other path land on the one document.
+  return {
+    statusCode: 302,
+    statusDescription: "Found",
+    headers: { location: { value: CANONICAL_ORIGIN + "/" } },
+  }
+}

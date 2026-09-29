@@ -90,6 +90,28 @@ variable "invite_domain" {
   default     = null
 }
 
+variable "apex_domains" {
+  description = "Hostnames of the apex landing (apex.tf): one document with the site's OG and Twitter card that sends browsers on to the site. The first is the canonical og:url. Null uses the per-env default (prod: zk.money and www.zk.money; none elsewhere). An empty list skips it. Needs site_domain."
+  type        = list(string)
+  default     = null
+
+  validation {
+    condition     = var.apex_domains == null ? true : alltrue([for d in var.apex_domains : can(regex("^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$", d))])
+    error_message = "apex_domains must be lowercase hostnames: they are written into the landing's HTML."
+  }
+
+  validation {
+    condition     = var.apex_domains == null ? true : length(var.apex_domains) == 0 || var.site_domain != ""
+    error_message = "apex_domains needs site_domain: the landing redirects to the site and shows its card image."
+  }
+}
+
+variable "apex_aliases_attached" {
+  description = "Whether apex_domains are aliases of the apex landing distribution. Keep false until the names have moved from the distributions that hold them (README, \"Cutting the apex over\"); while false, the TXT records CloudFront checks for a move between accounts exist."
+  type        = bool
+  default     = false
+}
+
 variable "basic_auth_required" {
   description = "The parallel front end answers 503 until its KeyValueStore basic-auth key exists (README). Set false only when intentional public access begins."
   type        = bool
