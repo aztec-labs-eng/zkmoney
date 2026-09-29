@@ -28,6 +28,7 @@ import { getSipaDepositGateway, type DepositAddress, type DepositStage } from ".
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useL1TokenBalance } from "./useL1TokenBalance"
 import { FundingCapacityPanel } from "./FundingCapacityPanel"
+import type { UnknownCapacityPolicy } from "./fundingCapacity"
 import { FundingPreflightError, runFundingPreflight } from "./fundingPreflight"
 import { useFundingCapacity } from "./useFundingCapacity"
 import { UnresolvedSendHeldError, UnresolvedSendStorageError } from "./unresolvedSend"
@@ -47,6 +48,9 @@ const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "confirming": "Waiting for Ethereum confirmation",
   "done": "Done",
 }
+
+/** Only capacity known not to take the deposit holds it: an unread bucket or an unknown conversion credit does not. */
+const UNKNOWN_CAPACITY: UnknownCapacityPolicy = "proceed"
 
 /** Wallet-side amount: what the user wants to land plus the fee, decimal-safe. */
 export function chargedAmount(amount: string, fee: string, decimals: number): string | undefined {
@@ -183,6 +187,7 @@ export function DepositFromWalletModal({
     symbol: capacitySymbol,
     sentSymbol: token.symbol,
     minimumAtomic: parseUnits(String(minimum), token.decimals),
+    unknownCapacity: UNKNOWN_CAPACITY,
   })
   const canSubmit = gatesPass && capacity.view.canFund
   // A capacity hold is said once, by the capacity line.
@@ -216,12 +221,14 @@ export function DepositFromWalletModal({
           approving = submission
           return onApproving(submission)
         },
-        preflight: async (fresh) => {
-          if (!store) {
-            throw new FundingPreflightError("capacity", "Network capacity could not be checked.")
-          }
-          await runFundingPreflight({ store, required, shownFee: fee, freshFee: fresh.feeDisplay })
-        },
+        preflight: (fresh) =>
+          runFundingPreflight({
+            store,
+            required,
+            unknownCapacity: UNKNOWN_CAPACITY,
+            shownFee: fee,
+            freshFee: fresh.feeDisplay,
+          }),
         onSubmitted: (txHash) => {
           submitted = true
           onSent({
