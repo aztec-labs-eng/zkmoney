@@ -86,8 +86,8 @@ there, so update iOS if sign-up fails.
 
 ### <span id="leftover-passkey"></span>A passkey is left over
 
-A website cannot delete a passkey, so a refused sign-up leaves one behind. It opens nothing and is
-safe to delete: in your password manager, or with YubiKey Manager for a security key.
+A website cannot reliably delete a passkey, so a refused sign-up usually leaves one behind. It opens
+nothing and is safe to delete: in your password manager, or with YubiKey Manager for a security key.
 
 ## <span id="sign-in-problems"></span>Problems at sign-in
 
