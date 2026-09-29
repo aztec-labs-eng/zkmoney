@@ -65,8 +65,8 @@ module "zkmoney_api_cloudfront" {
   acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
   web_acl_arn         = module.waf_cloudfront.web_acl_arn
 
-  # x-metrics-key must be forwarded too, or the edge strips it before the service's ingest gate.
-  forward_headers = ["Host", "Authorization", "Origin", "User-Agent", "x-metrics-key"]
+  # x-metrics-key and the /svc proxy's viewer address must be forwarded, or the edge strips them.
+  forward_headers = ["Host", "Authorization", "Origin", "User-Agent", "x-metrics-key", "x-obsidion-viewer-ip"]
 
   origin_custom_headers = local.origin_verify_headers
 

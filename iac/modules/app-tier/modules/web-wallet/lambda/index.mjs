@@ -73,6 +73,9 @@ export const handler = async (event) => {
   // Preserve the caller for upstream per-IP rate limits (CloudFront put the real client IP in
   // x-forwarded-for; without this every request rate-limits as one Lambda).
   headers["x-forwarded-for"] = event.headers?.["x-forwarded-for"] ?? "";
+  // Stamped by the distribution's viewer-request function; this origin only answers that distribution.
+  const viewerIp = event.headers?.["x-obsidion-viewer-ip"];
+  if (viewerIp) headers["x-obsidion-viewer-ip"] = viewerIp;
 
   const body = event.isBase64Encoded
     ? Buffer.from(event.body ?? "", "base64").toString("utf8")

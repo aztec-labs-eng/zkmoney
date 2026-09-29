@@ -46,7 +46,7 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   const ingestGate = requireMetricsKey(resolveMetricsKey())
 
   const app: Express = express()
-  // Trust exactly one proxy hop (CloudFront) so express-rate-limit reads the real client IP.
+  // req.ip is the CloudFront hop in front of the ALB; limiters key on the /svc viewer header first (viewerKey).
   app.set("trust proxy", 1)
   app.use(cors())
   // text/plain is parsed as JSON too: the paylink-web landing beacon POSTs with a text/plain
