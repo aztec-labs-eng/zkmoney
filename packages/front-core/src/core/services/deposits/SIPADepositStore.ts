@@ -123,6 +123,8 @@ export interface SIPADepositRecord {
    */
   fundingTxHash?: Hash
   fundingFromAddress?: Address
+  /** Ticker of the token the funder sent. `tokenSymbol` is the credited token once swept. */
+  fundingTokenSymbol?: string
   /**
    * Sender-wallet display identity: the connected wallet on self-initiated
    * deposits, backfilled from `fundingFromAddress` on third-party ones once

@@ -454,6 +454,7 @@ async function attributeFunding(
   const patch: Partial<SIPADepositRecord> = {
     fundingTxHash: first.txHash,
     fundingFromAddress: first.from,
+    fundingTokenSymbol: fundedWith.symbol,
   }
   // Attribution can arrive after a sweep or claim; keep the credited token in that case.
   if (current?.netAmount == null) {
@@ -780,6 +781,7 @@ async function syncOneEvent(
       tokenAddress: fundedWith.address,
       tokenSymbol: fundedWith.symbol,
       tokenDecimals: fundedWith.decimals,
+      fundingTokenSymbol: fundedWith.symbol,
     }
     // Nothing to re-read: a listed sweep the reader returned no more is dropped here.
     const scanned = {
@@ -906,8 +908,8 @@ async function syncOneEvent(
         claimedInboxIndexes: Array.from(claimedIndexes),
         netAmount: sweep.amount.toString(),
         amount: formatUnits(sweep.amount, deps.token.decimals),
-        // The sweep swapped-and-credited in `deps.token`; a record funded with another token
-        // (mainnet USDC/USDT) now holds that, and the net amount is in its units.
+        // The sweep swapped-and-credited in `deps.token`, so the amounts are in its units; the
+        // token the funder sent stays in `fundingTokenSymbol`.
         tokenAddress: deps.token.address,
         tokenSymbol: deps.token.symbol,
         tokenDecimals: deps.token.decimals,

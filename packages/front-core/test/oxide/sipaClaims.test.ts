@@ -537,6 +537,7 @@ describe("syncSipaDeposits", () => {
         tokenDecimals: 18,
         fundingTxHash: "0xfund",
         fundingFromAddress: "0xfeed",
+        fundingTokenSymbol: "USDC",
       })
     },
   )
