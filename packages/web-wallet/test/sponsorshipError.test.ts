@@ -29,6 +29,18 @@ describe("sponsorshipErrorCopy", () => {
     expect(sponsorshipErrorCopy(exhausted, "onboarding:register")).toBeUndefined()
   })
 
+  it.each(["contact:send", "paylink:claim", "onboarding:register"])(
+    "explains a %s batch the drained FPC could not pay for",
+    (context) => {
+      const drained = new Error(
+        "Invalid tx: Insufficient fee payer balance (required=7484993534692000000, available=7303099756045634134)",
+      )
+      const copy = sponsorshipErrorCopy(drained, context)
+      expect(copy?.title).toBe("Sponsored transactions paused")
+      expect(copy?.message).toMatch(/was not sent/)
+    },
+  )
+
   it("leaves every other failure to the generic report", () => {
     expect(
       sponsorshipErrorCopy(new Error("No active subscription for this rail"), "contact:send"),

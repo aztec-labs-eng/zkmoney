@@ -12,18 +12,25 @@ const REGISTERED_RAIL_CONTEXTS = new Set([
 ])
 
 /**
- * Copy for a registered-rail batch the ClaimFPC refused because the note had no use left and did
- * not renew. The refusal happens while the transaction is built, so it was never sent. Undefined for
- * any other failure or flow.
+ * Copy for a batch the ClaimFPC could not sponsor: the account's registered allowance had no use left
+ * (registered rails only), or the FPC itself was out of fee juice (any flow). Both are refused before
+ * the transaction lands, so nothing was sent. Undefined for any other failure.
  */
 export function sponsorshipErrorCopy(
   error: unknown,
   context: string,
 ): { title: string; message: string } | undefined {
-  if (!REGISTERED_RAIL_CONTEXTS.has(context)) return undefined
   for (let cause = error, depth = 0; cause != null && depth < 5; depth++) {
     const text = cause instanceof Error ? cause.message : String(cause)
-    if (/allowance exhausted/i.test(text)) {
+    if (/insufficient fee payer balance/i.test(text)) {
+      return {
+        title: "Sponsored transactions paused",
+        message:
+          "This transaction was not sent: the network fee sponsor is out of funds right now. Nothing " +
+          "left your account. Please try again later.",
+      }
+    }
+    if (REGISTERED_RAIL_CONTEXTS.has(context) && /allowance exhausted/i.test(text)) {
       return {
         title: "No sponsored transactions left",
         message:
