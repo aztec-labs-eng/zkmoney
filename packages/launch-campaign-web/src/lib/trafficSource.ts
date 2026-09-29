@@ -5,11 +5,13 @@
  * row — beside referred_by_invite_code, the pattern this sits next to.
  */
 import {
+  REMINDER_UTM_MEDIUM,
   SOURCE_COOKIE_MAX_AGE_SECONDS,
   SOURCE_COOKIE_NAME,
   isTrafficSource,
   type TrafficSource,
 } from "../../lib/traffic-source/constants"
+import { pingOncePerVisit } from "./metrics"
 
 /** X hosts whose referrals count as x-post when the link carried no utm_source. */
 const X_REFERRER_HOSTS = new Set(["x.com", "www.x.com", "twitter.com", "www.twitter.com", "t.co"])
@@ -60,13 +62,19 @@ export function captureTrafficSource(): void {
     document.cookie = `${SOURCE_COOKIE_NAME}=${visitSource}; path=/; max-age=${SOURCE_COOKIE_MAX_AGE_SECONDS}; samesite=lax`
   }
   const url = new URL(window.location.href)
+  // A reminder email's claim link is counted here, whichever screen the session leads to. The
+  // utm_source it keys on is stripped below, so a reload is not another click.
+  const params = url.searchParams
+  if (params.get("utm_source") === "email" && params.get("utm_medium") === REMINDER_UTM_MEDIUM) {
+    pingOncePerVisit("campaign_reminder_clicked", { source: "email" })
+  }
   if (url.searchParams.has("utm_source")) {
     url.searchParams.delete("utm_source")
     window.history.replaceState(null, "", url)
   }
 }
 
-/** The visit's channel, for the landing-view ping. */
+/** The visit's acquisition channel. */
 export function trafficSource(): TrafficSource {
   return visitSource
 }

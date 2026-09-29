@@ -31,11 +31,15 @@ const INVITE_HOST_TAG = /^\/(?:@|%40)([a-z0-9][a-z0-9-]{1,28}[a-z0-9])$/i
 const REMEMBER_COOKIE = "__Host-basic-auth"
 
 // Keep this in step with isPublicBasicAuthPath in lib/basicAuth.ts. The wallet's admission check
-// posts cross-origin and cannot answer a challenge; card images must load for preview crawlers.
-function isPublicPath(uri) {
+// and claimed-tag report post cross-origin and cannot answer a challenge; card images must load
+// for preview crawlers; the reminder emails' unsubscribe link and one-click POST carry their own
+// token.
+function isPublicPath(uri, method) {
+  if (uri === "/api/reminders/unsubscribe") return method === "GET" || method === "POST"
   return (
     uri === "/og.png" ||
     uri === "/api/admission/verify" ||
+    uri === "/api/registration/claimed" ||
     uri.startsWith("/api/og-images/")
   )
 }
@@ -186,7 +190,7 @@ async function handler(event) {
     return robotsTxt(request)
   }
 
-  const authResponse = await basicAuth(request, isPublicPath(request.uri))
+  const authResponse = await basicAuth(request, isPublicPath(request.uri, request.method))
   if (authResponse) return authResponse
 
   if (isApiPath(request.uri)) {

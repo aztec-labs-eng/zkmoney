@@ -73,7 +73,15 @@ import {
   proxyReservationLookup,
   proxyReserveName,
 } from "./registration"
+import {
+  enableReminders,
+  reminderContactEmail,
+  remindersOnUrl,
+  unsubscribeReminders,
+  type ReminderDeps,
+} from "./reminders"
 import { recordReservation, reservedHandle } from "./reservations"
+import { parseTagClaimedRequest, verifyAndRecordTagClaimed } from "./tagClaimed"
 import { isBareTag } from "../tagShape"
 
 /** h3-shaped JSON error ({statusCode, statusMessage}), rendered as-is by the app's onError. */
@@ -86,8 +94,20 @@ function apiError(statusCode: 400 | 401 | 403 | 404 | 409, statusMessage: string
 const escapeHtml = (value: string) =>
   value.replace(
     /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!),
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
   )
+
+/** The unsubscribe route's pages. */
+const reminderPage = (heading: string, body: string) => `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>${heading}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" /></head>
+<body style="margin:0;padding:48px 24px;background:#111114;color:#fdfdfd;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;text-align:center">
+<h1 style="font-size:20px">${heading}</h1>
+${body}
+</body>
+</html>
+`
 
 // Exactly one path segment under og/, so the key can never traverse out of the store directory.
 const OG_KEY_RE = /^og\/[a-z0-9_.-]{1,64}\.png$/
@@ -181,6 +201,8 @@ const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
   rateLimitPepper: "launch-campaign-dev-pepper",
   entitlementsToken: "",
   entitlementsTimeoutMs: ENTITLEMENT_PUSH_TIMEOUT_MS,
+  reminderMailer: null,
+  serverEvents: null,
 }
 
 /**
@@ -257,6 +279,8 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   app.use("/api/registration/owner", limiter.limit("owner", { limit: 10, windowMs: MINUTE }))
   app.use("/api/eligibility/root", limiter.limit("root", { limit: 20, windowMs: MINUTE }))
   app.use("/api/og-images/*", limiter.limit("og-images", { limit: 60, windowMs: MINUTE }))
+  app.use("/api/reminders", limiter.limit("reminders", { limit: 10, windowMs: MINUTE }))
+  app.use("/api/reminders/*", limiter.limit("reminders", { limit: 10, windowMs: MINUTE }))
 
   /** The signed-in user's id, or a 401. */
   async function requireUserId(c: Context): Promise<string> {
@@ -724,6 +748,87 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       throw apiError(400, "Expected id and event (delivered | clicked | dismissed)")
     }
     await recordPushReceipt(db, id, event)
+    return c.json({ ok: true })
+  })
+
+  const reminderDeps: ReminderDeps = {
+    mailer: ctx.reminderMailer,
+    events: ctx.serverEvents,
+    siteUrl: ctx.siteUrl,
+  }
+
+  /** The signed-in user's saved contact address, for the reminder sheet; get-session never carries
+   * it. */
+  app.get("/api/reminders", async (c) => {
+    const userId = await requireUserId(c)
+    return c.json({ contactEmail: await reminderContactEmail(db, userId) })
+  })
+
+  /** Turns reminder emails on for the signed-in user's reservation and sends the confirmation
+   * (ULT-1048). The browser's IANA zone rides along so the emails quote the deadline in the
+   * user's local time. */
+  app.post("/api/reminders", async (c) => {
+    const userId = await requireUserId(c)
+    const body = (await c.req.json().catch(() => null)) as { timezone?: unknown } | null
+    const timezone = typeof body?.timezone === "string" ? body.timezone : null
+    const result = await enableReminders(db, reminderDeps, userId, timezone)
+    if (result.kind === "no-email") {
+      throw apiError(409, "Add a contact email before turning on reminders")
+    }
+    if (result.kind === "no-reservation") throw apiError(409, "Reminders need a reserved tag")
+    return c.json({
+      enabled: true,
+      confirmationSent: result.kind === "enabled" ? result.confirmationSent : false,
+      alreadyOn: result.kind === "already-on",
+    })
+  })
+
+  /**
+   * Opt-out from the emails' footer link and List-Unsubscribe header. Sessionless — possession of
+   * the unguessable token is the authorization — and the answer never distinguishes recorded /
+   * repeat / unknown token, so the route is not a token oracle. Only POST opts out: the RFC 8058
+   * one-click form mail clients send, or the button on the page GET renders. A link scanner that
+   * follows the footer link changes nothing.
+   */
+  app.get("/api/reminders/unsubscribe", (c) => {
+    const token = encodeURIComponent(c.req.query("token") ?? "")
+    const action = escapeHtml(`/api/reminders/unsubscribe?token=${token}`)
+    return c.html(
+      reminderPage(
+        "Turn off reminder emails?",
+        `<p style="color:#9a9aa2">You will stop getting reminders about your reserved tag.</p>
+<form method="post" action="${action}"><button type="submit" style="padding:12px 24px;border:0;border-radius:999px;background:#fdfdfd;color:#111114;font:inherit;font-weight:600;cursor:pointer">Turn off reminders</button></form>`,
+      ),
+    )
+  })
+  app.post("/api/reminders/unsubscribe", async (c) => {
+    await unsubscribeReminders(db, c.req.query("token") ?? "")
+    const remindersOn = escapeHtml(remindersOnUrl(ctx.siteUrl))
+    return c.html(
+      reminderPage(
+        "Reminder emails are off",
+        `<p style="color:#9a9aa2">You can turn them back on any time from the CLAIM TAG BEFORE pill on your reservation, or <a href="${remindersOn}" style="color:#fdfdfd">turn them on now</a> in the browser you reserved your tag in.</p>`,
+      ),
+    )
+  })
+
+  /** The wallet reports a confirmed claim (core's `campaignTagClaimedPreimage`): signature-
+   * authenticated and cookie-free like /api/admission/verify, so it is CORS-open for the wallet
+   * origin and passes the curtain. Stamping tag_claimed_at stops the tag's expiry reminder. */
+  app.use("/api/registration/claimed", cors())
+  app.use(
+    "/api/registration/claimed",
+    limiter.limit("tag-claimed", { limit: 10, windowMs: MINUTE }),
+  )
+  app.post("/api/registration/claimed", async (c) => {
+    const req = parseTagClaimedRequest(await c.req.json().catch(() => null))
+    if (!req) throw apiError(400, "Invalid tag-claimed payload")
+    const result = await verifyAndRecordTagClaimed(db, req)
+    if (result.kind === "unauthorized") throw apiError(401, "Unauthorized")
+    if (result.kind === "unknown-address") throw apiError(404, "Unknown address")
+    if (result.kind === "handle-mismatch") {
+      throw apiError(409, "The handle does not match the reserved name")
+    }
     return c.json({ ok: true })
   })
 

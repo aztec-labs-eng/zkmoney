@@ -95,6 +95,8 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "campaign_tag_switch_clicked",
   // Sent only by campaign builds from before campaign_wallet_handoff.
   "campaign_launch_app_clicked",
+  // Reminder email clicks (ULT-1048).
+  "campaign_reminder_clicked",
   // Campaign crossing + admission gate + registration deposit (ULT-777).
   "admission_checked",
   "registration_terms_accepted",

@@ -8,7 +8,9 @@ import { resolveCamp } from "./campaignStatus"
 import type { CryptoAdapter } from "./crypto"
 import type { Db } from "./db"
 import { createDb } from "./db"
+import { resolveEmailSender, type EmailSender } from "./email"
 import { loadServerEnv, type ServerEnv } from "./env"
+import { createPosthogEventSender, type EventCapture } from "./posthog"
 import {
   createInlineBackgroundTasks,
   handleSignUp,
@@ -324,6 +326,10 @@ export interface CampaignContext {
   entitlementsToken: string
   /** Bound on one entitlement push (src/api/registration.ts); the push runs inside user requests. */
   entitlementsTimeoutMs: number
+  /** Sender for the reminder emails (src/api/reminders.ts); null = email unconfigured. */
+  reminderMailer: EmailSender | null
+  /** Server-side PostHog capture (reminder_email_sent); null = PostHog unconfigured. */
+  serverEvents: EventCapture | null
   /** True only for the in-process vite dev server, which is what gates the dev-only routes. */
   localDev: boolean
 }
@@ -389,6 +395,8 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
     rateLimitPepper: env.authSecret,
     entitlementsToken: env.entitlementsToken,
     entitlementsTimeoutMs: ENTITLEMENT_PUSH_TIMEOUT_MS,
+    reminderMailer: resolveEmailSender() ?? null,
+    serverEvents: createPosthogEventSender(),
     localDev: !env.deployed,
   }
   return { auth, db, campaign }
