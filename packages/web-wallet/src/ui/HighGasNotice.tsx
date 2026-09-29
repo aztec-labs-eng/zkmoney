@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Network } from "@obsidion/sdk"
+import { Network } from "@obsidion/core/constants"
 import { Icon } from "@obsidion/web-ds"
 import { formatGwei, parseGwei } from "viem"
 import { getConfig } from "../config/env"
