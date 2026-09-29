@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import {
-  evaluateCapacityEligibility,
   type CapacityEligibility,
   type PortalCapacityKey,
   type PortalCapacityState,
@@ -11,6 +10,7 @@ import { SOURCE_OPERATION_CAP } from "@obsidion/sdk"
 import { activeCapacityKey, depositCapacityStore } from "./capacityStore"
 import {
   fundingCapacityView,
+  fundingEligibility,
   type FundingCapacityView,
   type FundingMode,
   type UnknownCapacityPolicy,
@@ -82,12 +82,13 @@ export function useFundingCapacity(input: {
 
   const eligibility: CapacityEligibility =
     store && state
-      ? evaluateCapacityEligibility({
+      ? fundingEligibility({
           state,
           required,
           operationCap: SOURCE_OPERATION_CAP,
           now: Date.now(),
           staleAfterMs: store.policy.staleAfterMs,
+          unknownCapacity: input.unknownCapacity,
         })
       : keyFailed
       ? { kind: "unavailable", error: new Error("capacity key unavailable") }

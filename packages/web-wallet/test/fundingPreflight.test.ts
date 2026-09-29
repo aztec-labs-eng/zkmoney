@@ -101,19 +101,60 @@ describe("runFundingPreflight under proceed", () => {
     expect(settled).toBe(true)
   })
 
-  describe("when its own read does not answer in time", () => {
-    /** Each read waits until the test answers it; `answer(i, …)` settles the i-th read. */
-    const controlled = () => {
-      const pending: {
-        resolve: (s: PortalCapacitySnapshot) => void
-        reject: (e: unknown) => void
-      }[] = []
-      const store = storeWith(
-        () => new Promise((resolve, reject) => pending.push({ resolve, reject })),
-      )
-      return { store, pending }
-    }
+  /** Each read waits until the test settles `pending[i]`. */
+  const controlled = () => {
+    const pending: {
+      resolve: (s: PortalCapacitySnapshot) => void
+      reject: (e: unknown) => void
+    }[] = []
+    const store = storeWith(
+      () => new Promise((resolve, reject) => pending.push({ resolve, reject })),
+    )
+    return { store, pending }
+  }
 
+  describe("when its own read fails after another read answered", () => {
+    it.each([
+      ["a known shortfall", known(10n), "exceeds-available"],
+      ["an empty bucket and a conversion credit", UNKNOWN, "amount-unknown"],
+    ] as const)("stops on %s that is still current", async (_case, required, kind) => {
+      const { store, pending } = controlled()
+      void store.refresh()
+      const check = refusal(proceed(store, required))
+      pending[0]!.resolve(snapshot(0n))
+      await Promise.resolve()
+      pending[1]!.reject(new Error("rpc down"))
+      expect(await check).toMatchObject({ reason: "capacity", eligibility: { kind } })
+      expect(store.getState()).toMatchObject({ status: "unavailable", lastWasFresh: true })
+    })
+
+    it("lets the deposit through after a fit, or after a shortfall whose head was not current", async () => {
+      for (const answer of [snapshot(50_000n * DAI), snapshot(0n, 3_600)]) {
+        const { store, pending } = controlled()
+        void store.refresh()
+        const check = proceed(store, known(10n))
+        pending[0]!.resolve(answer)
+        await Promise.resolve()
+        pending[1]!.reject(new Error("rpc down"))
+        await expect(check).resolves.toBeUndefined()
+        expect(store.getState()).toMatchObject({ status: "unavailable", lastSnapshot: answer })
+      }
+    })
+
+    it("lets the deposit through once that shortfall is no longer current", async () => {
+      vi.useFakeTimers()
+      const { store, pending } = controlled()
+      const first = store.refresh()
+      pending[0]!.resolve(snapshot(0n))
+      await first
+      await vi.advanceTimersByTimeAsync(store.policy.staleAfterMs)
+      const check = proceed(store, known(10n))
+      pending[1]!.reject(new Error("rpc down"))
+      await expect(check).resolves.toBeUndefined()
+    })
+  })
+
+  describe("when its own read does not answer in time", () => {
     it("stops on a current shortfall that another read published meanwhile", async () => {
       vi.useFakeTimers()
       const { store, pending } = controlled()

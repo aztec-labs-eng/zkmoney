@@ -856,6 +856,22 @@ describe.each([
     expect(deposit).not.toHaveBeenCalled()
   })
 
+  it("keeps holding an empty bucket when the next read fails", async () => {
+    capacity.availableAtomic = 0n
+    await render("0.5", pick)
+    await type("2")
+    expect(capacityReason()).toBe("No network capacity is available right now.")
+    capacity.fail = true
+    const before = capacity.attempts
+    await act(async () => void (capacity.store as PortalCapacityStore).retry())
+    expect(capacity.attempts).toBeGreaterThan(before)
+    expect((capacity.store as PortalCapacityStore).getState().status).toBe("unavailable")
+    expect(button("Deposit funds").disabled).toBe(true)
+    expect(capacityReason()).toBe("No network capacity is available right now.")
+    await act(async () => button("Deposit funds").click())
+    expect(deposit).not.toHaveBeenCalled()
+  })
+
   it("returns to the form, with no transfer, when the bucket empties before confirmation", async () => {
     await render("0.5", pick)
     await type("2")

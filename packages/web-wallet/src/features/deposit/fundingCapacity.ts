@@ -4,9 +4,11 @@
  */
 import { formatUnits } from "viem"
 import {
+  evaluateCapacityEligibility,
   floorToTypeable,
   PortalCapacityReferenceError,
   type CapacityEligibility,
+  type CapacityEligibilityInput,
   type PortalCapacityState,
 } from "@obsidion/front-core"
 
@@ -57,6 +59,37 @@ export function capacityAllowsFunding(
 ): boolean {
   const finding = capacityFinding(eligibility)
   return finding === "fits" || (finding === "unknown" && unknownCapacity === "proceed")
+}
+
+/**
+ * Eligibility for new funding. Under `proceed`, a failed read does not hide a shortfall or mismatch that the last
+ * fresh snapshot shows while that snapshot is still current.
+ */
+export function fundingEligibility(
+  input: CapacityEligibilityInput & { unknownCapacity?: UnknownCapacityPolicy },
+): CapacityEligibility {
+  const eligibility = evaluateCapacityEligibility(input)
+  const { state } = input
+  if (
+    input.unknownCapacity !== "proceed" ||
+    state.status !== "unavailable" ||
+    !state.lastWasFresh ||
+    !state.lastSnapshot ||
+    state.lastFetchedAt === undefined
+  ) {
+    return eligibility
+  }
+  const last = evaluateCapacityEligibility({
+    ...input,
+    state: {
+      status: "fresh",
+      key: state.key,
+      snapshot: state.lastSnapshot,
+      fetchedAt: state.lastFetchedAt,
+    },
+  })
+  const finding = capacityFinding(last)
+  return finding === "short" || finding === "unsupported" ? last : eligibility
 }
 
 export const CAPACITY_NOT_RESERVED_NOTE =

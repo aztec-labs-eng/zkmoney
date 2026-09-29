@@ -3,14 +3,17 @@
  * the fee the form showed. It reserves nothing; it only stops a transfer that is known not to fit right now.
  */
 import {
-  evaluateCapacityEligibility,
   type CapacityEligibility,
   type PortalCapacityState,
   type PortalCapacityStore,
   type RequiredCredit,
 } from "@obsidion/front-core"
 import { SOURCE_OPERATION_CAP } from "@obsidion/sdk"
-import { capacityAllowsFunding, type UnknownCapacityPolicy } from "./fundingCapacity"
+import {
+  capacityAllowsFunding,
+  fundingEligibility,
+  type UnknownCapacityPolicy,
+} from "./fundingCapacity"
 
 /**
  * Under `proceed`, how long the check waits for its read before it uses the store's current state instead. It stays
@@ -71,12 +74,13 @@ async function freshEligibility(
   now: () => number,
 ): Promise<CapacityEligibility> {
   const state = policy === "proceed" ? await readWithin(store) : await store.refreshForSubmit()
-  return evaluateCapacityEligibility({
+  return fundingEligibility({
     state,
     required,
     operationCap: SOURCE_OPERATION_CAP,
     now: now(),
     staleAfterMs: store.policy.staleAfterMs,
+    unknownCapacity: policy,
   })
 }
 
