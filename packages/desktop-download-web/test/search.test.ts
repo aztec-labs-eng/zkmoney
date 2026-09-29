@@ -54,3 +54,26 @@ describe("a query of several words", () => {
     expect(hit?.snippet).toContain("OXIDE_RELAYER_SDN_URL")
   })
 })
+
+describe("a page answers only for what its result can show", () => {
+  it("does not match a word that appears only in a link's URL", () => {
+    // Every page that links /docs/glossary#… used to answer "glossary" with an unrelated snippet.
+    const labels = searchDocs("glossary").map((hit) => hit.label)
+    expect(labels).toEqual(["Glossary", "Overview"])
+  })
+
+  it("finds a command inside a code block, and quotes it", () => {
+    const hit = searchDocs("describe-eif")[0]
+    expect(hit.label).toBe("How to run an enclave")
+    expect(hit.snippet).toContain("describe-eif")
+  })
+
+  it("quotes the query back in every result", () => {
+    for (const query of ["passkey", "relayer", "withdrawal"]) {
+      for (const hit of searchDocs(query)) {
+        const shown = `${hit.label} ${hit.snippet}`.toLowerCase()
+        expect(shown, `${query} → ${hit.label}`).toContain(query)
+      }
+    }
+  })
+})
