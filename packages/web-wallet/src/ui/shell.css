@@ -2189,26 +2189,19 @@
   box-sizing: content-box;
   padding-block: 8px;
   margin-block: -8px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: rgba(253, 253, 253, 0.25);
-  background-clip: content-box;
   cursor: pointer;
 }
 .ww-carousel__dot::after {
   content: "";
   position: absolute;
-  inset: 8px auto 8px 0;
-  width: 100%;
+  inset: 8px 0;
   border-radius: 999px;
-  background: #fdfdfd;
-  transform: scaleX(0);
-  transform-origin: left;
+  background: rgba(253, 253, 253, 0.25);
 }
 /* Position, not elapsed time: the slide you are on and the ones behind it are filled. */
 .ww-carousel__dot--active::after,
 .ww-carousel__dot--complete::after {
-  transform: scaleX(1);
+  background: #fdfdfd;
 }
 
 @media (max-width: 640px) {
