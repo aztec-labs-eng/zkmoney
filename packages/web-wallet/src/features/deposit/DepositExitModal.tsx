@@ -84,9 +84,9 @@ const SWEEP_GAS =
 const SWEEP_SHARED =
   "It draws on the same shared network capacity as any other deposit, so it can't go through while capacity is insufficient. If a relayer sweeps first, your transaction fails and the deposit is unaffected."
 
-const SWEEP_DETAIL = `Sweep now sends it on from your Ethereum wallet, the same transaction a relayer would send: the funds continue into your private balance and the deposit fee comes back to your wallet as the network tip. ${SWEEP_SHARED}`
+const SWEEP_DETAIL = `"Sweep now" sends it on from your Ethereum wallet, the same transaction a relayer would send: the funds continue into your private balance and the deposit fee comes back to your wallet as the network tip. ${SWEEP_SHARED}`
 
-const REGISTRATION_SWEEP_DETAIL = `Sweep now sends it on from your Ethereum wallet: it registers your name, what is left after the fee continues into your private balance, and the network tip comes back to your wallet. ${SWEEP_SHARED}`
+const REGISTRATION_SWEEP_DETAIL = `"Sweep now" sends it on from your Ethereum wallet: it registers your name, what is left after the fee continues into your private balance, and the network tip comes back to your wallet. ${SWEEP_SHARED}`
 
 const RECOVER_SECONDARY_COPY = "Or send the funds back out to an Ethereum address instead."
 
@@ -332,7 +332,7 @@ export function DepositExitModal({
           </p>
           {canSweep && (
             <details className="ww-exit-more" data-testid="sweep-details">
-              <summary>How Sweep now works</summary>
+              <summary>How "Sweep now" works</summary>
               <p>{registration ? REGISTRATION_SWEEP_DETAIL : SWEEP_DETAIL}</p>
             </details>
           )}

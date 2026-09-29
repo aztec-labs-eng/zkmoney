@@ -350,7 +350,7 @@ describe("DepositExitModal — network capacity", () => {
     expect(sweep.compareDocumentPosition(gas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const more = container.querySelector<HTMLDetailsElement>('[data-testid="sweep-details"]')!
     expect(more.open).toBe(false)
-    expect(more.querySelector("summary")?.textContent).toBe("How Sweep now works")
+    expect(more.querySelector("summary")?.textContent).toBe('How "Sweep now" works')
     expect(more.textContent).toContain("If a relayer sweeps first, your transaction fails")
   })
 
