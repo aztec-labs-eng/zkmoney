@@ -41,7 +41,11 @@ import {
   WithdrawalEstimate,
   withdrawalFeeDisplay,
 } from "./withdrawQuote"
-import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
+import {
+  withdrawalNetworkLabel,
+  withdrawalReceiveAsset,
+  type WithdrawalReceiveAsset,
+} from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import {
   LimitNotice,
@@ -265,7 +269,7 @@ export function WithdrawToWalletModal({
             <span>Network</span>
             <b>
               <img src={ethIcon} alt="" width={16} height={16} />
-              Ethereum (ERC20)
+              {withdrawalNetworkLabel(receiveAsset)}
             </b>
           </div>
         </>

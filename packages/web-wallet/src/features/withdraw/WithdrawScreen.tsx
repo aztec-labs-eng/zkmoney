@@ -23,7 +23,7 @@ import {
 } from "./withdrawQuote"
 import { useEthRecipientHasCode } from "./ethRecipientCheck"
 import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
-import type { WithdrawalReceiveAsset } from "./withdrawAssets"
+import { withdrawalNetworkLabel, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 
@@ -211,7 +211,7 @@ export function WithdrawScreen() {
               <span>Network</span>
               <b>
                 <img src={ethIcon} alt="" width={16} height={16} />
-                Ethereum (ERC20)
+                {withdrawalNetworkLabel(receiveAsset)}
               </b>
             </div>
             <hr className="ww-divider" />
