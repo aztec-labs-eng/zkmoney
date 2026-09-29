@@ -21,7 +21,13 @@ service_domain_zone = "staging.zk.money"
 #   vpc_id           = "vpc-..."
 #   route53_zone_id  = "Z..."
 #   host             = "..."
-#   reader_role_arns = [] # exact staging and prod obsidion-<tier>-cloud-console-reader ARNs once those roles exist
+#   reader_role_arns = []
+#   # Each tier's reader role after iac/zkmoney-app has created it; compare with role_arn in that tier's
+#   # `terraform output cloud_console_reader`. Keep the staging entry when adding prod (README.md, "Reader role ARNs").
+#   # reader_role_arns = [
+#   #   "arn:aws:iam::482881544723:role/obsidion-staging-cloud-console-reader",
+#   #   "arn:aws:iam::478111025638:role/obsidion-prod-cloud-console-reader",
+#   # ]
 #   # After the account owner's console bootstrap (README.md), from infra/console:
 #   # distribution_id     = "E..."
 #   # scalable_target_arn = "arn:aws:application-autoscaling:eu-west-2:<account-id>:scalable-target/..."
