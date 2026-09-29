@@ -89,16 +89,18 @@ describe("HomeActivationHero", () => {
     expect(container.querySelectorAll(".ww-home__hero-token img")).toHaveLength(3)
   })
 
-  it("pins the reservation's deadline under a bought tag", async () => {
-    const deadline = new Date(2026, 8, 9, 10, 47)
-    h.ask = { ...priced("standard", 15, 5), terms: { deadline: deadline.getTime() / 1000 } }
-    await render()
-    expect(text('[data-testid="home-reserved-until"]')).toBe("TAG RESERVED UNTILSep 9, 10:47")
-  })
+  it.each(["standard", "earned_tag"] as const)(
+    "pins the reservation's deadline under a %s registration",
+    async (kind) => {
+      const deadline = new Date(2026, 8, 9, 10, 47)
+      h.ask = { ...priced(kind, 15, 5), terms: { deadline: deadline.getTime() / 1000 } }
+      await render()
+      expect(text('[data-testid="home-reserved-until"]')).toBe("TAG RESERVED UNTILSep 9, 10:47")
+    },
+  )
 
   it("asks an earned registration only to activate, at the earned ask", async () => {
-    const deadline = new Date(2026, 8, 9, 10, 47)
-    h.ask = { ...priced("earned_tag", 5, 0.5), terms: { deadline: deadline.getTime() / 1000 } }
+    h.ask = priced("earned_tag", 5, 0.5)
     await render()
     expect(text(".ww-home__hero-title")).toBe("Activate account")
     expect(text(".ww-home__hero-body")).toBe(

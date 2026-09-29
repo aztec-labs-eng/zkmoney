@@ -40,9 +40,9 @@ function TokenList({ tokens }: { tokens: DepositTokenOption[] }) {
 
 /**
  * Home's wallet-card hero while the name waits for its deposit (Figma "Home variations"). A
- * standard registration is asked to buy the tag, under a pill with the reservation's deadline; an
- * earned one only to activate. Either opens the activation sheet, which holds the address and the
- * full terms.
+ * standard registration is asked to buy the tag, an earned one only to activate, with the
+ * reservation's deadline pinned under either. Both open the activation sheet, which holds the
+ * address and the full terms.
  */
 export function HomeActivationHero({ record }: { record: PendingRegistrationRecord }) {
   const config = getConfig()
@@ -88,7 +88,7 @@ export function HomeActivationHero({ record }: { record: PendingRegistrationReco
         />
         {!free && <p className="ww-home__hero-helper">{helper}</p>}
       </div>
-      {!free && deadline !== undefined && (
+      {deadline !== undefined && (
         <div className="ww-home__reserved" data-testid="home-reserved-until">
           <img src={bell} alt="" width={14} height={14} />
           <span className="ww-home__reserved-dot" />

@@ -477,8 +477,12 @@
   height: 14px;
   border-radius: 50%;
 }
+/* The bought-tag card runs tighter (Figma: 16px between its blocks, 12px above the helper). */
+.ww-home__hero[data-kind="standard"] {
+  gap: 16px;
+}
 .ww-home__hero-helper {
-  margin: -12px 0 0;
+  margin: -4px 0 0;
   font-size: 12px;
   line-height: normal;
   text-align: center;
