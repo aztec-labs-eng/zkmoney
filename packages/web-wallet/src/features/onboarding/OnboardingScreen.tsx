@@ -98,6 +98,7 @@ import {
 import { obtainEmailClaimProof } from "../paylink/emailClaim"
 import type { PaylinkKit } from "../paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
+import { belowTicketThresholdCopy, ticketEligibility } from "../paylink/ticketThreshold"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
@@ -146,6 +147,7 @@ import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passke
 import {
   formatDepositDue,
   formatDepositSeen,
+  formatTokenAmount,
   fundingAssetsLabel,
   swapAssetsLabel,
 } from "./steps/DepositTermsRows"
@@ -461,6 +463,8 @@ export function OnboardingScreen({
   // The tap that starts a creation came from the ticket signup's own passkey sheet, so the gate
   // holds no sheet of its own.
   const unheldGate = useRef(false)
+  // The ticket signup's passkey CTA is held; its actions read this, so a retry holds too.
+  const ticketHeldRef = useRef(false)
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
   const [inlineNotice, setInlineNotice] = useState<string>()
   // A policy refusal on the pending step's retry, rendered with its own retry.
@@ -874,6 +878,7 @@ export function OnboardingScreen({
       setCreateBusyPhase("claim")
       return mockAdvance("allset")
     }
+    if (ticketHeldRef.current) return
     const identity = loadWalletIdentity()
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     retryRef.current = createAccountStep
@@ -1307,6 +1312,7 @@ export function OnboardingScreen({
   }
 
   const leaveTerms = (wantsDeposit: boolean) => {
+    if (ticketHeldRef.current) return
     depositIntentRef.current = wantsDeposit
     setStep("create")
     if (mock) return
@@ -2532,6 +2538,17 @@ export function OnboardingScreen({
     !!ticketStash &&
     (paylinkQuote === undefined || paylinkQuote.tagWaived === undefined)
   const ticketUncovered = fromPaylink && !!ticketStash && paylinkQuote?.covers === false
+  // A new passkey spends the ticket next, so it needs the note at or above the threshold. A bound
+  // account resumes what it committed; its redeem checks the live threshold before spending.
+  const ticketThreshold =
+    fromPaylink && ticketStash && !resumingTicket
+      ? ticketEligibility(ticketStash.amount, ticketStash.threshold)
+      : undefined
+  const ticketHeld =
+    ticketUnpriced ||
+    ticketUncovered ||
+    (ticketThreshold !== undefined && ticketThreshold !== "eligible")
+  ticketHeldRef.current = ticketHeld
   const ticketSplit =
     fromPaylink && ticketStash ? (
       <>
@@ -2540,6 +2557,22 @@ export function OnboardingScreen({
           tokenSymbol={WALLET_TOKEN_SYMBOL}
           tokenDecimals={tokenDecimalsForNetwork(config.network)}
         />
+        {ticketThreshold === "below_threshold" && ticketStash.threshold && (
+          <p className="ww-invite-modal-error" role="alert">
+            {belowTicketThresholdCopy(
+              formatTokenAmount(
+                BigInt(ticketStash.threshold),
+                tokenDecimalsForNetwork(config.network),
+                WALLET_TOKEN_SYMBOL,
+              ),
+            )}
+          </p>
+        )}
+        {ticketThreshold === "unknown" && (
+          <p className="ww-invite-modal-error" role="alert">
+            Couldn&apos;t check this payment&apos;s amount. Go back to the payment and try again.
+          </p>
+        )}
         {ticketUncovered && (
           <p className="ww-invite-modal-error" role="alert">
             This payment cannot cover the account deposit.
@@ -2572,7 +2605,7 @@ export function OnboardingScreen({
         reach={sheetReach}
         handle={handle}
         details={ticketSplit}
-        disabled={!passkeysSupported() || ticketUnpriced || ticketUncovered}
+        disabled={!passkeysSupported() || ticketHeld}
         onChoose={() => {
           unheldGate.current = true
           leaveTerms(false)
@@ -2592,8 +2625,9 @@ export function OnboardingScreen({
               ? `Deposit ${termsTotalLabel}`
               : "Deposit to register"
           }
-          isDisabled={!passkeysSupported() || ticketUnpriced || ticketUncovered}
+          isDisabled={!passkeysSupported() || ticketHeld}
           onClick={() => {
+            if (ticketHeld) return
             if (ticketFragment && isTicketSignupCreating(ticketAttempt)) {
               try {
                 restartTicketSignupAccount(

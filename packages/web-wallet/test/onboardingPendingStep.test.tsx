@@ -487,7 +487,7 @@ const { GateCancelledError } = await import("../src/features/identity/ceremonyGa
 const { isActivationPromptOpen, resetActivationPrompt } = await import(
   "../src/features/onboarding/activationPrompt"
 )
-const { CLAIM_STASH_KEY, TICKET_STASH_KEY, stashTicketSignup } = await import(
+const { CLAIM_STASH_KEY, TICKET_STASH_KEY, stashTicketSignup, updateTicketSignup } = await import(
   "../src/features/paylink/claimStash"
 )
 const { firstWalletEntry } = await import("../src/features/onboarding/walletEntry")
@@ -4422,13 +4422,16 @@ describe("deposit terms step — before any passkey prompt", () => {
     beforeEach(() => {
       screenProps = { ticketSignup: true }
     })
-    const ticketStash = (over: { fragment?: string; amount?: bigint } = {}) =>
+    /** The visitor page stashes the note's amount with every new ticket signup; `null` omits it. */
+    const ticketStash = (
+      over: { fragment?: string; amount?: bigint | null; threshold?: bigint } = {},
+    ) =>
       stashTicketSignup({
         fragment: over.fragment ?? "paylink-frag",
-        threshold: (2n * ONE).toString(),
+        threshold: (over.threshold ?? 2n * ONE).toString(),
         schedule: { fee: (ONE / 2n).toString(), minDeposit: "0" },
         memo: "Pizza dinner",
-        ...(over.amount !== undefined ? { amount: over.amount.toString() } : {}),
+        ...(over.amount !== null ? { amount: (over.amount ?? 20n * ONE).toString() } : {}),
       })
     const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!
       .set!
@@ -4483,6 +4486,162 @@ describe("deposit terms step — before any passkey prompt", () => {
       } finally {
         h.skim = skim
       }
+    })
+
+    describe("the threshold, before any passkey", () => {
+      /** The CTA on either posture: a laptop's creation sheet, a phone's card. */
+      const passkeyCta = () =>
+        button("Sign up with passkey") ??
+        button("Create account with passkey") ??
+        button("Create another passkey")
+      const walkToWelcome = async () => {
+        await render("/claim")
+        await typeTag("taga")
+        await click("Claim tag")
+        await settleReads()
+        expect(container.textContent).toContain("Welcome taga!")
+      }
+      const PHONE_UA =
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+
+      it.each(["laptop", "phone"])(
+        "a note below the threshold that covers the deposit opens no passkey (%s)",
+        async (posture) => {
+          const ua =
+            posture === "phone"
+              ? vi.spyOn(navigator, "userAgent", "get").mockReturnValue(PHONE_UA)
+              : undefined
+          try {
+            // 4 covers the 2.61 burn at the 0.5 cut; the threshold asks for 5.
+            ticketStash({ amount: 4n * ONE, threshold: 5n * ONE })
+            pendingClaim(TICKET_CLAIM)
+            await walkToWelcome()
+            expect(container.querySelector('[data-testid="phone-steps"]') !== null).toBe(
+              posture === "laptop",
+            )
+            expect(container.textContent).toContain(
+              "This payment is below the 5 DAI minimum for a new account.",
+            )
+            expect(container.textContent).not.toContain("cannot cover the account deposit")
+            expect(passkeyCta()?.disabled).toBe(true)
+            await act(async () => passkeyCta()!.click())
+            expect(h.createAccount).not.toHaveBeenCalled()
+            expect(h.claimTag).not.toHaveBeenCalled()
+            expect(loadTicketSignupAttempt("localhost", "id:paylink-frag")).toBeNull()
+          } finally {
+            ua?.mockRestore()
+          }
+        },
+      )
+
+      it("a note exactly at the threshold opens the passkey", async () => {
+        ticketStash({ amount: 5n * ONE, threshold: 5n * ONE })
+        pendingClaim(TICKET_CLAIM)
+        await walkToWelcome()
+        expect(container.textContent).not.toContain("minimum for a new account")
+        expect(passkeyCta()?.disabled).toBe(false)
+        await act(async () => passkeyCta()!.click())
+        expect(h.createAccount).toHaveBeenCalledTimes(1)
+        expect(h.claimTag).toHaveBeenCalledTimes(1)
+      })
+
+      it("an unread amount opens no passkey", async () => {
+        ticketStash({ amount: null })
+        await walkToWelcome()
+        expect(container.textContent).toContain("Couldn't check this payment's amount")
+        expect(passkeyCta()?.disabled).toBe(true)
+        await act(async () => passkeyCta()!.click())
+        expect(h.createAccount).not.toHaveBeenCalled()
+      })
+
+      it("a retry checks the threshold again instead of trusting the button it came from", async () => {
+        const { PhoneRequiredError } = await import("@obsidion/passkey-web")
+        // The first attempt is refused at the gate, before any attempt is saved, and the note
+        // read since then no longer clears the threshold.
+        const gate = vi.fn(async () => {
+          updateTicketSignup({ amount: ONE.toString() })
+          throw new PhoneRequiredError()
+        })
+        h.gateHook = () => ({ gate, state: { kind: "idle" }, cancel: () => {}, dismiss: () => {} })
+        ticketStash({ amount: 20n * ONE })
+        await walkToWelcome()
+        await act(async () => passkeyCta()!.click())
+        expect(gate).toHaveBeenCalledTimes(1)
+        expect(container.querySelector('[data-testid="create-refused"]')).not.toBeNull()
+        expect(container.textContent).toContain("below the 2 DAI minimum")
+        await act(async () =>
+          container.querySelector<HTMLButtonElement>('[data-testid="create-retry"]')!.click(),
+        )
+        expect(gate).toHaveBeenCalledTimes(1)
+        expect(h.createAccount).not.toHaveBeenCalled()
+        expect(loadTicketSignupAttempt("localhost", "id:paylink-frag")).toBeNull()
+      })
+
+      it("an interrupted attempt below the threshold is not restarted", async () => {
+        ticketStash({ amount: 4n * ONE, threshold: 5n * ONE })
+        const first = await beginTicketSignupAccount("localhost", "id:paylink-frag", "taga")
+        await render("/claim")
+        await settleReads()
+        expect(button("Create another passkey")?.disabled).toBe(true)
+        await click("Create another passkey")
+        expect(loadTicketSignupAttempt("localhost", "id:paylink-frag")).toEqual(first)
+        expect(h.createAccount).not.toHaveBeenCalled()
+      })
+
+      it("an account the ticket already bound resumes after the threshold rose past the note", async () => {
+        ticketStash({ amount: 4n * ONE, threshold: 5n * ONE })
+        saveTicketSignupAccount("localhost", "id:paylink-frag", {
+          credentialId: "ticket-a",
+          l2Address: L2_ADDRESS,
+          tag: "taga",
+        })
+        pendingClaim(TICKET_CLAIM)
+        await render("/claim")
+        await settleReads()
+        expect(container.textContent).not.toContain("minimum for a new account")
+        expect(button("Continue with your passkey")?.disabled).toBe(false)
+        await click("Continue with your passkey")
+        expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+          h.aztec.obsidionWallet,
+          L2_ADDRESS,
+          { credentialId: "ticket-a" },
+          expect.any(Function),
+          expect.any(AbortSignal),
+          expect.any(Function),
+        )
+        expect(h.createAccount).not.toHaveBeenCalled()
+      })
+
+      it("a registration the ticket already bought resumes after the threshold rose past the note", async () => {
+        ticketStash({ amount: ONE, threshold: 5n * ONE })
+        await seedRecord({ tag: "taga" })
+        saveRegistrationTerms({
+          account: ACCOUNT,
+          tag: "taga",
+          deadline: Math.floor(Date.now() / 1000) + 7200,
+          fee: String(ONE / 2n),
+          minDeposit: "0",
+          feeWaived: true,
+          paylinkFunded: true,
+          paylinkId: "id:paylink-frag",
+        })
+        await render("/claim")
+        await settleReads()
+        expect(container.textContent).toContain("@taga")
+        expect(container.textContent).not.toContain("minimum for a new account")
+        expect(h.createAccount).not.toHaveBeenCalled()
+      })
+
+      it("an ordinary signup ignores a below-threshold marker left in the tab", async () => {
+        screenProps = {}
+        ticketStash({ amount: ONE, threshold: 5n * ONE })
+        await render("/claim/taga")
+        await click("landing-signin")
+        await settleReads()
+        expect(container.textContent).not.toContain("minimum for a new account")
+        await clickDeposit()
+        expect(h.createAccount).toHaveBeenCalledTimes(1)
+      })
     })
 
     it("recovers the saved ticket account after key collection fails", async () => {
@@ -5475,11 +5634,11 @@ describe("deposit terms step — before any passkey prompt", () => {
       }
       beforeEach(resetStore)
       afterEach(resetStore)
-      const renderVisitor = () =>
+      const renderVisitor = (link = LINK) =>
         act(async () => {
           root.render(
             <MemoryRouter initialEntries={["/link"]}>
-              <PaylinkVisitorScreen link={LINK} onRetryStatus={vi.fn()} />
+              <PaylinkVisitorScreen link={link} onRetryStatus={vi.fn()} />
             </MemoryRouter>,
           )
         })
@@ -5510,6 +5669,19 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(isClaimRunning("paylink-frag")).toBe(false)
         expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
         expect(sessionStorage.getItem(TICKET_STASH_KEY)).not.toBeNull()
+      })
+
+      it("a link one wei below the threshold keeps the account option shut", async () => {
+        await renderVisitor({ ...(LINK as object), amount: "1.999999999999999999" } as never)
+        const account = buttons().find((b) => b.textContent?.includes("Receive to zk.money"))!
+        expect(account.disabled).toBe(true)
+        expect(account.textContent).toContain(
+          "This payment is below the $2 minimum for a new account.",
+        )
+        await clickContaining("Receive to zk.money")
+        expect(container.textContent).not.toContain("Choose your")
+        expect(sessionStorage.getItem(TICKET_STASH_KEY)).toBeNull()
+        expect(h.createAccount).not.toHaveBeenCalled()
       })
 
       it("an ordinary cash-out of the link still shows its withdrawal page", async () => {

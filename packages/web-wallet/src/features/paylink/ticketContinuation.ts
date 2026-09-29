@@ -11,9 +11,11 @@ import {
   signedSchedule,
   type RegistrationTerms,
 } from "../onboarding/registrationTerms"
+import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
 import { linkIdentity } from "./linkIdentity"
+import { isTicketSignupCreating, loadTicketSignupAttempt } from "./ticketSignupAccount"
 
 /** `linkIdentity` for a fragment that may not decode: null names nothing. */
 function identityOf(fragment: string): string | null {
@@ -85,6 +87,22 @@ export function ticketSignupRegistration(
 /** The loaded account has a registration whose terms name this link. */
 export function ticketSignupCommitted(fragment: string): boolean {
   return ticketSignupRegistration(fragment) !== null
+}
+
+/**
+ * This link's ticket signup already has a registration or a saved account, so reopening it resumes
+ * that signup rather than starting one: the offer's threshold now does not gate it.
+ */
+export function ticketSignupResumable(fragment: string): boolean {
+  if (ticketSignupCommitted(fragment)) return true
+  const paylinkId = identityOf(fragment)
+  if (!paylinkId) return false
+  try {
+    const attempt = loadTicketSignupAttempt(getConfig().rpId, paylinkId)
+    return attempt !== null && !isTicketSignupCreating(attempt)
+  } catch {
+    return false
+  }
 }
 
 /**

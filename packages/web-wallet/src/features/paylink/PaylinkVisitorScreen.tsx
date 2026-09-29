@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
-import { parseUnits } from "viem"
+import { formatUnits } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { canSelfFinalizeWithdrawal, useAztecContext, withdrawalAmounts } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
@@ -21,7 +21,8 @@ import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { clearTicketSignup, stashClaimLink, stashTicketSignup } from "./claimStash"
 import { useGoldenTicketOffer } from "./goldenTicketOffer"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
-import { ticketSignupCommitted } from "./ticketContinuation"
+import { ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
+import { belowTicketThresholdCopy, linkBaseUnits, ticketEligibility } from "./ticketThreshold"
 import { ClaimProgressModal, hasClaimReceipt } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
 import { usePolledChainSeconds } from "./chainTime"
@@ -139,10 +140,34 @@ export function PaylinkVisitorScreen({
   const choosing = !tracking && (ticketSignup || (!signup && !voucherless))
   // With a ticket on offer the account option promises it only once the voucher read has answered.
   const ticketUnread = !!offer && !known
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  // The note's amount as this page read it: it decides whether a new ticket signup may start, and
+  // prices the signup's split at once.
+  const amount = linkBaseUnits(link.amount, decimals)
+  const eligibility =
+    offer && canCashOut && !ticketSignupResumable(link.fragment)
+      ? ticketEligibility(amount, offer.threshold)
+      : undefined
+  // The status reads stopped without the note: their re-read is the retry.
+  const amountFailed = eligibility === "unknown" && statusSettled
+  const thresholdNote =
+    offer && eligibility === "below_threshold"
+      ? belowTicketThresholdCopy(`$${formatUnits(BigInt(offer.threshold), decimals)}`)
+      : undefined
+  const accountRetry = offerFailed
+    ? retryOffer
+    : ticketUnread && error
+    ? retry
+    : amountFailed
+    ? onRetryStatus
+    : undefined
+  const accountChecking =
+    !accountRetry && (offer === undefined || ticketUnread || eligibility === "unknown")
 
   const startSignup = () => {
     if (offer === undefined || ticketUnread) return
     const ticket = !!offer && canCashOut
+    if (eligibility !== undefined && eligibility !== "eligible") return
     fireEvent("paylink_visitor_chose", { choice: "account", ticket })
     if (ticket) {
       stashTicketSignup({
@@ -150,15 +175,7 @@ export function PaylinkVisitorScreen({
         threshold: offer.threshold,
         schedule: offer.schedule,
         ...(link.memo ? { memo: link.memo } : {}),
-        // The note's amount, read for this page's own figure, prices the signup's split at once.
-        ...(link.amount
-          ? {
-              amount: parseUnits(
-                link.amount,
-                tokenDecimalsForNetwork(getConfig().network),
-              ).toString(),
-            }
-          : {}),
+        amount,
       })
     } else clearTicketSignup()
     setTicketSignup(ticket)
@@ -265,14 +282,14 @@ export function PaylinkVisitorScreen({
           {summary}
           <p className="ww-paylink-summary__caption">Choose how to receive payment</p>
           <div className="ww-paymethods">
-            {/* Until the offer is read the button promises nothing: a click here would have to
-                pick the paid signup for a visitor the link may be about to pay for. A read that
-                failed is not a confirmed absence, so the click retries it. */}
+            {/* Until the offer, voucher and amount are read the button promises nothing: a click
+                here would have to pick the paid signup for a visitor the link may be about to pay
+                for. A read that failed is not a confirmed absence, so the click retries it. */}
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
-              disabled={signup || (offer === undefined && !offerFailed) || (ticketUnread && !error)}
-              onClick={offerFailed ? retryOffer : ticketUnread ? retry : startSignup}
+              disabled={signup || accountChecking || thresholdNote !== undefined}
+              onClick={accountRetry ?? startSignup}
             >
               {offer !== undefined && (
                 <span className="ww-paymethod__flag">
@@ -285,16 +302,18 @@ export function PaylinkVisitorScreen({
               <span className="ww-deposit__connect-text">
                 <b>Receive to zk.money</b>
                 <span>
-                  {offerFailed || (ticketUnread && error)
+                  {accountRetry
                     ? "Couldn't check what this link pays for. Tap to try again."
-                    : offer === undefined || ticketUnread
+                    : accountChecking
                     ? "Checking what this link pays for…"
+                    : thresholdNote
+                    ? thresholdNote
                     : offer === null
                     ? "Create an account to receive it. Your balance stays private."
                     : "Instant. Your balance stays private."}
                 </span>
               </span>
-              {(offer === undefined && !offerFailed) || (ticketUnread && !error) ? (
+              {accountChecking ? (
                 <Spinner size={16} />
               ) : (
                 <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
@@ -383,7 +402,7 @@ export function PaylinkVisitorScreen({
             planSwap={(recipient, receiveAsset, quote, amount) =>
               planCashOutSwap(deps, link.fragment, amount, recipient, receiveAsset, quote)
             }
-            onClaimInstead={startSignup}
+            onClaimInstead={thresholdNote ? undefined : startSignup}
           />
         )}
       </InvitationChrome>
