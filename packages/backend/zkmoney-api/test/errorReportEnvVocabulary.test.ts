@@ -18,6 +18,7 @@ const FAMILIES = {
   provider: PASSKEY_PROVIDERS,
 }
 const MAJORS = ["os_major", "browser_major"] as const
+const IDS = ["aaguid"] as const
 
 const env = {
   device_class: "laptop",
@@ -32,7 +33,7 @@ describe("error report env against the passkey-web vocabulary", () => {
   it("lists exactly the vocabulary's env keys and family values", () => {
     const shape = ReportEnvSchema.shape
     expect(Object.keys(shape).sort()).toEqual([...PASSKEY_REPORT_ENV_KEYS].sort())
-    expect([...Object.keys(FAMILIES), ...MAJORS].sort()).toEqual(
+    expect([...Object.keys(FAMILIES), ...MAJORS, ...IDS].sort()).toEqual(
       [...PASSKEY_REPORT_ENV_KEYS].sort(),
     )
     for (const [key, values] of Object.entries(FAMILIES)) {
@@ -54,5 +55,11 @@ describe("error report env against the passkey-web vocabulary", () => {
         expect(ReportEnvSchema.safeParse({ ...env, [key]: value }).success).toBe(false)
       }
     }
+  })
+
+  it("takes an AAGUID in the lowercase form the client prints, whatever its UUID version", () => {
+    const withId = (aaguid: unknown) => ReportEnvSchema.safeParse({ ...env, aaguid }).success
+    expect(withId("0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f")).toBe(true)
+    expect(withId("0F0F0F0F-0F0F-0F0F-0F0F-0F0F0F0F0F0F")).toBe(false)
   })
 })
