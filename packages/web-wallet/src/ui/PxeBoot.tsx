@@ -346,7 +346,11 @@ export function BootSplash({ inShell = false }: { inShell?: boolean }) {
         alignItems: "center",
         justifyContent: "center",
         gap: 16,
-        ...(inShell ? {} : { minHeight: "100dvh", background: "var(--surface-dark)" }),
+        // In the shell the outlet is a plain block, so `flex: 1` gives no height: pin the spinner to
+        // the viewport centre instead, where the full-page splash before it sat.
+        ...(inShell
+          ? { position: "fixed", inset: 0, pointerEvents: "none" }
+          : { minHeight: "100dvh", background: "var(--surface-dark)" }),
       }}
     >
       <Spinner size={28} />
