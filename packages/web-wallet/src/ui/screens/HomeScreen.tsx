@@ -235,7 +235,6 @@ export function HomeScreen() {
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
   const feedEntries = entries.filter((entry) => !entry.incomingRequest)
 
-  // ponytail: placeholder until the referral programme ships its real link format
   const inviteLink = `invite.zk.money/?${identity?.handle ?? ""}`
   const inviteUrl = `https://${inviteLink}`
   const { copied: inviteCopied, copy: copyInvite } = useCopy()

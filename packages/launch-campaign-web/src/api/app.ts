@@ -27,6 +27,7 @@ import {
   OG_IMAGE_WIDTH,
   SITE_CARD,
   inviteTagFromPath,
+  inviteTagUrl,
   ogImageKey,
 } from "../../lib/invite/constants"
 import { EDGE_VIEWER_IP_HEADER, ORIGIN_VERIFY_HEADER } from "../../lib/originTrust"
@@ -843,9 +844,10 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    */
   const inviteVisit = async (c: Context) => {
     const segment = c.req.param("code") ?? ""
-    // The public form of the link is invite.zk.money/@{tag}: the prefix decides the lookup, so a
-    // tag that spells a code (or a code that spells a tag) never credits the other owner. A tag
-    // resolves to its owner's general-invite link, so attribution still rides the coded cookie.
+    // Both edges hand the tag forms (invite.zk.money/?{tag} and /@{tag}) over as @{tag}: the prefix
+    // decides the lookup, so a tag that spells a code (or a code that spells a tag) never credits
+    // the other owner. A tag resolves to its owner's general-invite link, so attribution still
+    // rides the coded cookie.
     const tag = inviteTagFromPath(segment)
     const link = tag
       ? await findInviteByHandle(db, tag)
@@ -888,6 +890,9 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     const target = `${siteUrl}/?invite=${link.code}`
     // The per-link card when it exists, the static site card otherwise; crawlers get a full
     // large-image preview either way.
+    const canonicalUrl = tag
+      ? inviteTagUrl(ctx.inviteBaseUrl, tag)
+      : `${ctx.inviteBaseUrl}/${link.code}`
     const cardImageUrl = link.ogImageKey && ctx.og ? ctx.og.publicUrl(link.ogImageKey) : null
     const card = cardImageUrl
       ? {
@@ -907,7 +912,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
 <meta property="og:title" content="You&rsquo;re invited to zk.money" />
 <meta property="og:description" content="Private payments with public tags. Reserve your zk.money tag." />
 <meta property="og:type" content="website" />
-<meta property="og:url" content="${escapeHtml(`${ctx.inviteBaseUrl}/${link.code}`)}" />
+<meta property="og:url" content="${escapeHtml(canonicalUrl)}" />
 <meta property="og:image" content="${escapeHtml(card.url)}" />
 <meta property="og:image:width" content="${card.width}" />
 <meta property="og:image:height" content="${card.height}" />

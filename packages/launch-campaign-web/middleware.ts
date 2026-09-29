@@ -20,6 +20,7 @@ import {
   INVITE_CODE_RE,
   INVITE_TAG_PATH_PREFIX,
   inviteTagFromPath,
+  inviteTagFromQuery,
 } from "./lib/invite/constants.js"
 
 export const config = {
@@ -30,7 +31,8 @@ export const config = {
 
 /**
  * When INVITE_LINK_BASE_URL is a bare domain (https://invite.zk.money) and this request is for
- * <that domain>/<code> (a shared coded link) or <that domain>/@<tag> (the public tag form), rewrite
+ * <that domain>/<code> (a shared coded link), <that domain>/?<tag> (the public tag form) or
+ * <that domain>/@<tag> (the path tag form), rewrite
  * it straight to the AWS API's invite landing page (CAMPAIGN_API_ORIGIN, the same origin the
  * vercel.ts rewrites target). The path flavor (a base URL ending in /invite, used in dev) needs no
  * middleware: the vercel.ts /invite/:code rewrite covers it on the app origin.
@@ -51,7 +53,7 @@ export function inviteDomainRewrite(
   const url = new URL(request.url)
   if (url.host !== base.host) return undefined
   const segment = url.pathname.slice(1)
-  const tag = inviteTagFromPath(segment)
+  const tag = segment ? inviteTagFromPath(segment) : inviteTagFromQuery(url.search)
   if (!tag && !INVITE_CODE_RE.test(segment)) return undefined
   const landing = tag ? `${INVITE_TAG_PATH_PREFIX}${tag}` : segment
   const dest = `${apiOrigin.replace(/\/$/, "")}/invite/${landing}`

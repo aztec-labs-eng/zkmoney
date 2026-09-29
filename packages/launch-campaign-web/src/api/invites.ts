@@ -47,7 +47,7 @@ export async function findInviteByCode(db: Db, code: string): Promise<InviteLink
   return dbGet<InviteLinkRow>(db, `${SELECT_LINK} where "code" = ?`, [code])
 }
 
-/** The general-invite link behind the public invite.zk.money/@{tag} form of the URL. */
+/** The general-invite link behind the tag forms of the URL (invite.zk.money/?{tag} and /@{tag}). */
 export async function findInviteByHandle(db: Db, handle: string): Promise<InviteLinkRow | null> {
   if (!INVITE_TAG_RE.test(handle)) return null
   return dbGet<InviteLinkRow>(
