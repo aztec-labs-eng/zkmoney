@@ -468,7 +468,7 @@ export class TransferEventScanner {
    */
   private async timestampOf(event: ScannedTransferEvent): Promise<number> {
     const timestamp = await this.bounded(
-      Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
+      this.opts.source.blockTimestampMs(event.blockNumber),
       "blockTimestampMs",
     )
     if (timestamp === undefined) throw new Error(`block ${event.blockNumber} time unavailable`)
