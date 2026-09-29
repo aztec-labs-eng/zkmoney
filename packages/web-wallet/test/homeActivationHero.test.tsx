@@ -82,29 +82,38 @@ describe("HomeActivationHero", () => {
     await render()
     expect(text(".ww-home__hero-title")).toBe("Buy your tag")
     expect(text(".ww-home__hero-body")).toBe(
-      "Send $15.00 or more in DAI, USDC, or USDT. Anything above lands in your wallet.",
+      "Send $15 or more in DAI, USDC, or USDT. Anything above lands in your wallet.",
     )
-    expect(text('[data-testid="home-activation-cta"]')).toBe("Buy tag & deposit")
-    expect(text(".ww-home__hero-helper")).toBe(
-      "$15.00 total · $4.50 tag + $0.75 network funding + $9.75 opening balance",
-    )
+    expect(text('[data-testid="home-activation-cta"]')).toBe("Send $15")
+    expect(text(".ww-home__hero-helper")).toBe("$15 total · $5.25 tag + $9.75 opening balance")
     expect(container.querySelectorAll(".ww-home__hero-token img")).toHaveLength(3)
   })
 
+  it("pins the reservation's deadline under a bought tag", async () => {
+    const deadline = new Date(2026, 8, 9, 10, 47)
+    h.ask = { ...priced("standard", 15, 5), terms: { deadline: deadline.getTime() / 1000 } }
+    await render()
+    expect(text('[data-testid="home-reserved-until"]')).toBe("TAG RESERVED UNTILSep 9, 10:47")
+  })
+
   it("asks an earned registration only to activate, at the earned ask", async () => {
-    h.ask = priced("earned_tag", 5, 0.5)
+    const deadline = new Date(2026, 8, 9, 10, 47)
+    h.ask = { ...priced("earned_tag", 5, 0.5), terms: { deadline: deadline.getTime() / 1000 } }
     await render()
     expect(text(".ww-home__hero-title")).toBe("Activate account")
-    expect(text(".ww-home__hero-body")).toContain("Send $5.00 or more in")
-    expect(text('[data-testid="home-activation-cta"]')).toBe("Deposit $5.00")
+    expect(text(".ww-home__hero-body")).toBe(
+      "Send $5 or more in DAI, USDC, or USDT. Then start using private payments.",
+    )
+    expect(text('[data-testid="home-activation-cta"]')).toBe("Deposit $5")
     expect(container.querySelector(".ww-home__hero-helper")).toBeNull()
+    expect(container.querySelector('[data-testid="home-reserved-until"]')).toBeNull()
   })
 
   it("names the build's ask alone while the schedule behind it is unread", async () => {
     h.ask = { kind: "standard", quote: undefined, scheduleUnavailable: false }
     await render()
-    expect(text(".ww-home__hero-body")).toContain("Send $15.00 or more in")
-    expect(text(".ww-home__hero-helper")).toBe("$15.00 total")
+    expect(text(".ww-home__hero-body")).toContain("Send $15 or more in")
+    expect(text(".ww-home__hero-helper")).toBe("$15 total")
   })
 
   it("opens the activation sheet from the CTA", async () => {

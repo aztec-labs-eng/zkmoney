@@ -484,6 +484,35 @@
   text-align: center;
   color: var(--text-secondary);
 }
+/* Reservation pill under the hero, Figma "Status": bell with a green dot, label and deadline. */
+.ww-home__reserved {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: normal;
+}
+.ww-home__reserved-dot {
+  position: absolute;
+  left: 14px;
+  top: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-green);
+}
+.ww-home__reserved-label {
+  color: var(--text-secondary);
+}
+.ww-home__reserved-value {
+  color: #fff;
+}
 .ww-home__deposit-art {
   display: flex;
   flex-direction: column;
