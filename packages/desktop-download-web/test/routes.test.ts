@@ -87,7 +87,7 @@ describe("the route table", () => {
 })
 
 const PRODUCTION = { showDrafts: false }
-const PREVIEW = { showDrafts: true }
+const LOCAL_DEV = { showDrafts: true }
 
 describe("the FAQ route on a production build", () => {
   it("does not exist while no entry is published", () => {
@@ -113,22 +113,22 @@ describe("the FAQ route on a production build", () => {
   })
 })
 
-describe("the FAQ route on a preview build", () => {
+describe("the FAQ route in local development", () => {
   it("exists with a sidebar link while any entry exists, even all drafts", () => {
-    const pages = buildDocPages([DRAFT], PREVIEW)
+    const pages = buildDocPages([DRAFT], LOCAL_DEV)
     expect(Object.keys(pages)).toContain("/docs/faq")
     expect(labels(pages)).toContain("FAQ")
   })
 
   it("renders drafts under a label and published entries without one", () => {
-    const md = buildDocPages([DRAFT, PUBLISHED], PREVIEW)["/docs/faq"].markdown
+    const md = buildDocPages([DRAFT, PUBLISHED], LOCAL_DEV)["/docs/faq"].markdown
     expect(md).toContain('## Draft? <span class="dlw-doc-draft">Draft</span>')
     expect(md).toContain("Hidden.")
     expect(md).toContain("## Live?\n")
   })
 
   it("does not exist when there are no entries at all", () => {
-    expect(Object.keys(buildDocPages([], PREVIEW))).not.toContain("/docs/faq")
+    expect(Object.keys(buildDocPages([], LOCAL_DEV))).not.toContain("/docs/faq")
   })
 })
 

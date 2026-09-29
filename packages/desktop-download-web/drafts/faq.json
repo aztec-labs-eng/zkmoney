@@ -1,0 +1,8 @@
+[
+  {
+    "id": "browser-cannot-find-passkey",
+    "status": "draft",
+    "question": "Why doesn't this browser find my passkey?",
+    "answer": "A browser can only offer a [passkey](/docs/glossary#passkey) it can reach. When it cannot reach yours, it usually offers a QR code: scan it with the phone that holds your passkey. A passkey in Google Password Manager also needs Chrome signed in to the same Google account. [Problems at sign-in](/docs/passkeys#sign-in-problems) covers each case."
+  }
+]

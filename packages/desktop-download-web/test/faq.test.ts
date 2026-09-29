@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
 import faqJson from "../content/faq.json?raw"
-import { faqMarkdown, parseFaq, publishedFaq, visibleFaq } from "../src/faq"
+import { assertNoDraftFaq, faqMarkdown, parseFaq, publishedFaq, visibleFaq } from "../src/faq"
 
 const PRODUCTION = { showDrafts: false }
-const PREVIEW = { showDrafts: true }
+const LOCAL_DEV = { showDrafts: true }
 
 describe("content/faq.json", () => {
   const entries = parseFaq(faqJson)
@@ -75,6 +75,20 @@ describe("parseFaq", () => {
   })
 })
 
+describe("assertNoDraftFaq", () => {
+  it("accepts published content", () => {
+    expect(() => assertNoDraftFaq(faqJson)).not.toThrow()
+  })
+
+  it("rejects draft content before it reaches a hosted bundle", () => {
+    expect(() =>
+      assertNoDraftFaq(
+        JSON.stringify([{ id: "unsigned-copy", status: "draft", question: "Q?", answer: "A." }]),
+      ),
+    ).toThrow(/draft FAQ entries in content\/faq\.json: unsigned-copy/)
+  })
+})
+
 describe("publishedFaq", () => {
   it("keeps published entries, in order, and drops drafts", () => {
     const entries = [
@@ -96,8 +110,8 @@ describe("visibleFaq", () => {
     expect(visibleFaq([...entries], PRODUCTION).map((e) => e.id)).toEqual(["two"])
   })
 
-  it("is every entry on a preview build", () => {
-    expect(visibleFaq([...entries], PREVIEW).map((e) => e.id)).toEqual(["one", "two"])
+  it("is every entry in local development", () => {
+    expect(visibleFaq([...entries], LOCAL_DEV).map((e) => e.id)).toEqual(["one", "two"])
   })
 })
 
@@ -138,14 +152,14 @@ describe("faqMarkdown on a production build", () => {
   })
 })
 
-describe("faqMarkdown on a preview build", () => {
+describe("faqMarkdown in local development", () => {
   it("labels each draft heading and opens with a note", () => {
     const md = faqMarkdown(
       [
         { id: "one", status: "draft", question: "One?", answer: "First." },
         { id: "two", status: "published", question: "Two?", answer: "Second." },
       ],
-      PREVIEW,
+      LOCAL_DEV,
     )
     expect(md).toBe(
       "# FAQ\n\n" +
@@ -158,14 +172,14 @@ describe("faqMarkdown on a preview build", () => {
   it("carries no note when nothing is a draft", () => {
     const md = faqMarkdown(
       [{ id: "two", status: "published", question: "Two?", answer: "Second." }],
-      PREVIEW,
+      LOCAL_DEV,
     )
     expect(md).toBe("# FAQ\n\n## Two?\n\nSecond.\n")
   })
 
   it("renders the committed FAQ with one heading per entry", () => {
     const entries = parseFaq(faqJson)
-    const md = faqMarkdown(entries, PREVIEW)
+    const md = faqMarkdown(entries, LOCAL_DEV)
     const headings = [...md.matchAll(/^## (.+?)(?: <span.*)?$/gm)].map((m) => m[1])
     expect(headings).toEqual(entries.map((e) => e.question))
   })

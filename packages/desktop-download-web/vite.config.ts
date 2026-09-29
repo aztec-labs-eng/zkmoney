@@ -2,6 +2,7 @@ import react from "@vitejs/plugin-react-swc"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { defineConfig, type Plugin } from "vite"
+import { assertNoDraftFaq } from "./src/faq"
 import { prerender } from "./src/prerenderPlugin"
 import { findReviewComments, reviewGuardApplies, reviewGuardMessage } from "./src/reviewComments"
 
@@ -26,8 +27,18 @@ function reviewCommentGuard(): Plugin {
   }
 }
 
+function faqDraftGuard(): Plugin {
+  return {
+    name: "docs-faq-draft-guard",
+    apply: "build",
+    config() {
+      assertNoDraftFaq(readFileSync(join(__dirname, "content/faq.json"), "utf8"))
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), reviewCommentGuard(), prerender()],
+  plugins: [react(), reviewCommentGuard(), faqDraftGuard(), prerender()],
   define: {
     // The network the enclave-images table reads (src/enclaveImages.ts). Same signal as the review
     // guard: only the production slot's `vercel build --target=production` reads mainnet.

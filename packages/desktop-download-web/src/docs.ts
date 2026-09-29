@@ -29,7 +29,9 @@ export type DocPage = {
 }
 
 export type Route =
-  { kind: "download" } | { kind: "doc"; path: string; page: DocPage } | { kind: "not-found" }
+  | { kind: "download" }
+  | { kind: "doc"; path: string; page: DocPage }
+  | { kind: "not-found" }
 
 export type NavItem = {
   path: string
@@ -45,11 +47,14 @@ export type NavGroup = { group: string; items: NavItem[] }
  * this package; content/ is the only source.
  *
  * The FAQ is structured entries in content/faq.json, rendered to markdown by src/faq.ts. Its route
- * exists only while at least one entry renders — every entry on a preview build, `published` ones
- * otherwise. With none, the page is not-found and the sidebar has no link, which keeps the rule
+ * exists only while at least one entry renders — every entry in local development, `published` ones
+ * in hosted builds. With none, the page is not-found and the sidebar has no link, which keeps the rule
  * that no page can exist unlisted.
  */
-export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Record<string, DocPage> {
+export function buildDocPages(
+  faq: FaqEntry[],
+  faqOptions: FaqRenderOptions,
+): Record<string, DocPage> {
   return {
     "/docs": {
       title: "zk.money documentation",

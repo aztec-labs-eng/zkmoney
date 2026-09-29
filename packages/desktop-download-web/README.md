@@ -53,7 +53,7 @@ code-signed).
 in CI and `vercel deploy --prebuilt` uploads the result, so Vercel's build container never runs. The
 Vercel project has no connected Git repository, making this workflow the only deploy path: anyone
 who can push or PR to this repo (including bots) triggers deploys without being a Vercel team
-member. A push to `main` hits the project's production slot; a push to `next` deploys to the
+member. A protected `vX.Y.Z` tag hits the project's production slot; a push to `next` deploys to the
 `staging` custom environment; PRs touching this package get a preview from ready-for-review (drafts
 and fork PRs deploy nothing). The `vercel-deploy` label opts a draft PR into previews, and removing
 and re-adding it re-triggers a deploy on any PR (the path filter still applies). Build/output
@@ -103,8 +103,8 @@ download link leaves for the `download.` host beside it (`docs.zk.money` for `do
 previews, localhost) the root is the download page. The build writes one HTML file per entry in that
 table (see Prerendering below), so the filesystem answers every real route. `vercel.json` hands what
 is left — except `/assets/`, which keeps its own 404 so a missing hashed file cannot be cached as
-HTML for a year — to `not-found.html`. The CDN still decides nothing about routes: both the files and
-the fallback come from the same table, so it cannot drift out of step with the deployment. The
+HTML for a year — to `not-found.html`. The CDN still decides nothing about routes: both the files
+and the fallback come from the same table, so it cannot drift out of step with the deployment. The
 prerender has no hostname, so its snapshot of a docs host's root is the download page and its
 download link is `/`; React replaces both on mount with the host-aware route and link.
 
@@ -151,28 +151,31 @@ Product documentation lives in `content/` as plain markdown and is bundled at bu
 `marked` runs with no sanitizer because every source document is committed to this repository.
 Anything bundled here must stay repository-committed for that to hold.
 
-`scripts/ci-plan.mjs` names these paths as bundled documentation, so a content-only change still resolves to this package and runs its declared checks; ordinary markdown remains documentation-only and schedules no package task.
+`scripts/ci-plan.mjs` names these paths as bundled documentation, so a content-only change still
+resolves to this package and runs its declared checks; ordinary markdown remains documentation-only
+and schedules no package task.
 
 Review notes live in the content as HTML comments (`<!-- CONFLICT: ... -->`, `TODO`, `NAMING`, and
 so on). They do not show on the page but they ship in its source, so the production build refuses
 while any remain: the `docs-review-comment-guard` plugin in `vite.config.ts` fails `vite build` when
-`VERCEL_ENV=production` (set only by the `main` deploy's `vercel build --target=production`) and any
-file under `content/` contains `<!--`, listing every site. PR previews, the staging slot, CI's own
-build check and local builds are unaffected. `src/reviewComments.ts` holds the logic;
+`VERCEL_ENV=production` (set only by the release-tag deploy's `vercel build --target=production`)
+and any file under `content/` contains `<!--`, listing every site. PR previews, the staging slot,
+CI's own build check and local builds are unaffected. `src/reviewComments.ts` holds the logic;
 `test/reviewComments.test.ts` pins it.
 
 The FAQ is the one page that is not a markdown file. `content/faq.json` is a list of
-`{ id, status, question, answer }` entries; `src/faq.ts` checks the shape (non-empty list, kebab-case
-unique ids, `status` of `draft` or `published`, no blank question or answer) and renders the list as one markdown document, so the page goes
-through the same pipeline, sidebar and link check as every other doc. Adding, removing or reordering
-a question is an edit to one entry. Answers are markdown, and review flags live in them as HTML
-comments, as in the other pages. A production build renders `published` entries only. A build with
-`VITE_DOCS_SHOW_DRAFTS=true` — the PR-preview build in `ci-vercel-pages.yml`, and `vite dev` — renders
-drafts too, each heading labelled "Draft" and the page opening with a note; production and staging
-build inside `vercel build`, which never sets the flag, so a missing flag hides drafts (`src/env.ts`).
-The `/docs/faq` route and its sidebar link exist only while at least one entry renders; with none, the
-path is not-found, which keeps the rule that no page exists unlisted. `test/faq.test.ts` and
-`test/routes.test.ts` pin the shape check and both sides of the gate.
+`{ id, status, question, answer }` entries; `src/faq.ts` checks the shape (non-empty list,
+kebab-case unique ids, `status` of `draft` or `published`, no blank question or answer) and renders
+the list as one markdown document, so the page goes through the same pipeline, sidebar and link
+check as every other doc. Adding, removing or reordering a question is an edit to one entry. Answers
+are markdown, and review flags live in them as HTML comments, as in the other pages. Pending entries
+live in `drafts/faq.json`, which the site does not import. Every hosted build, including a PR
+preview, refuses a `draft` entry in `content/faq.json` before bundling (`vite.config.ts`). Local
+`vite dev` can render drafts under a label while editing them. This prevents draft text from
+entering the JS bundle even when the page would hide it. The `/docs/faq` route and its sidebar link
+exist only while at least one entry renders; with none, the path is not-found, which keeps the rule
+that no page exists unlisted. `test/faq.test.ts` and `test/routes.test.ts` pin the shape check and
+both sides of the gate.
 
 ## The desktop app pages
 

@@ -12,8 +12,8 @@ export type FaqEntry = {
   id: string
   /**
    * Editorial state. `draft` is copy that has not had its final sign-off; `published` has. A
-   * production build renders `published` only, and the page and its sidebar link exist only while
-   * something renders. A preview build (see src/env.ts) renders drafts too, each under a label.
+   * hosted build renders `published` only, and the page and its sidebar link exist only while
+   * something renders. Local development can render drafts under a label.
    */
   status: FaqStatus
   /** Plain text, shown as the section heading. */
@@ -55,7 +55,7 @@ export function parseFaq(raw: string): FaqEntry[] {
 }
 
 export type FaqRenderOptions = {
-  /** Render `draft` entries too, each labelled. Preview builds only; see src/env.ts. */
+  /** Render `draft` entries too, each labeled. Local development only; see src/env.ts. */
   showDrafts: boolean
 }
 
@@ -64,7 +64,17 @@ export function publishedFaq(entries: FaqEntry[]): FaqEntry[] {
   return entries.filter((entry) => entry.status === "published")
 }
 
-/** The entries a build renders: every entry on a preview, published ones otherwise. */
+/** Refuses hosted builds that would bundle unsigned FAQ copy. */
+export function assertNoDraftFaq(raw: string): void {
+  const drafts = parseFaq(raw)
+    .filter((entry) => entry.status === "draft")
+    .map((entry) => entry.id)
+  if (drafts.length > 0) {
+    throw new Error(`Build refused: draft FAQ entries in content/faq.json: ${drafts.join(", ")}`)
+  }
+}
+
+/** The entries a page renders: every entry in local development, published ones otherwise. */
 export function visibleFaq(entries: FaqEntry[], { showDrafts }: FaqRenderOptions): FaqEntry[] {
   return showDrafts ? entries : publishedFaq(entries)
 }
@@ -76,7 +86,7 @@ const DRAFT_NOTE =
 
 /**
  * One markdown document: the page title, then each visible question as a section. Drafts are
- * filtered here, so no caller can render one on a production build by accident; on a preview each
+ * filtered here, so no caller can render one on a hosted build by accident; in local development each
  * draft heading carries a label and the page opens with a note saying so.
  */
 export function faqMarkdown(entries: FaqEntry[], options: FaqRenderOptions): string {

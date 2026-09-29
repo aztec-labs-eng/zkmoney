@@ -76,10 +76,6 @@ jobs:
         run: pnpm --filter "${{ matrix.pkg }}" typecheck
 
       - name: Build
-        env:
-          # Render draft FAQ entries with a label on PR previews only. The production/staging
-          # builds run under `vercel build` in the deploy workflow without it.
-          VITE_DOCS_SHOW_DRAFTS: "true"
         run: pnpm --filter "${{ matrix.pkg }}" build
 
       - name: Upload bundle

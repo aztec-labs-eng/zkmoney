@@ -12,7 +12,9 @@ describe("findReviewComments", () => {
   })
 
   it("finds nothing in clean files", () => {
-    expect(findReviewComments([{ path: "content/a.md", text: "# A\n\nNo notes here.\n" }])).toEqual([])
+    expect(findReviewComments([{ path: "content/a.md", text: "# A\n\nNo notes here.\n" }])).toEqual(
+      [],
+    )
   })
 })
 
@@ -26,7 +28,6 @@ describe("reviewGuardApplies", () => {
     expect(reviewGuardApplies({ VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "staging" })).toBe(false)
     expect(reviewGuardApplies({ VERCEL_ENV: "development" })).toBe(false)
     expect(reviewGuardApplies({})).toBe(false)
-    expect(reviewGuardApplies({ VITE_DOCS_SHOW_DRAFTS: "true" })).toBe(false)
   })
 })
 

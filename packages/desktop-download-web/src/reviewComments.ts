@@ -19,7 +19,7 @@ export function findReviewComments(files: ContentFile[]): string[] {
 }
 
 /**
- * The guard applies to production builds only. `vercel build --target=production` (the `main`
+ * The guard applies to production builds only. `vercel build --target=production` (the release-tag
  * deploy) sets VERCEL_ENV=production; PR previews build in CI without it, and the staging slot's
  * `vercel build` reports `preview`. So preview, staging, CI checks and local builds all pass with
  * comments in place, and only the production build refuses.
