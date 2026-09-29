@@ -808,11 +808,12 @@ describe.each([
     )
   })
 
-  it("does not hold an amount above a low, nonzero bucket", async () => {
+  it("says nothing and holds nothing for an amount above a low, nonzero bucket", async () => {
     capacity.availableAtomic = 500n * DAI
     await render("0.5", pick)
     await type("2000")
-    expect(capacityReason()).toBe("Network capacity is low.")
+    expect(capacityReason()).toBe("")
+    expect(container.textContent).not.toContain("Network capacity is low")
     expect(byTestId("funding-capacity-use-available")).toBeNull()
     expect(byTestId("funding-capacity-retry")).toBeNull()
     expect(button("Deposit funds").disabled).toBe(false)

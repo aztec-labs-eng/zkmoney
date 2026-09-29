@@ -108,9 +108,6 @@ const unsupported: PortalCapacityState = {
   reason: "chain-mismatch",
   detail: "x",
 }
-/** Words that would warn about capacity the wallet could not establish, or claim a fit it did not see. */
-const UNCERTAIN =
-  /can't be checked|could not be checked|out of date|not changed|older data|Checking|Fits/
 
 describe("fundingCapacityView", () => {
   it("blocks 2,000 against 500 available, names both, and offers the available amount", () => {
@@ -262,7 +259,7 @@ describe("fundingCapacityView under the proceed policy", () => {
     },
   )
 
-  it("does not treat a low, nonzero bucket as proof that a conversion credit cannot fit", () => {
+  it("says nothing and holds nothing for a conversion credit with a low, nonzero bucket", () => {
     const v = view(
       fresh({ availableAtomic: 1n }),
       { status: "unknown" },
@@ -270,7 +267,22 @@ describe("fundingCapacityView under the proceed policy", () => {
       false,
       "proceed",
     )
-    expect(v).toEqual({ tone: "warn", detailText: CAPACITY_LOW, canFund: true, offerRetry: false })
+    expect(v).toEqual({ tone: "ok", canFund: true, offerRetry: false })
+  })
+
+  it("says nothing and holds nothing when the portal has no capacity getters", () => {
+    const noGetters: PortalCapacityState = {
+      status: "unsupported",
+      key,
+      reason: "no-capacity-getters",
+      detail: "x",
+    }
+    expect(view(noGetters, known(10n), "editable", true, "proceed")).toEqual({
+      tone: "ok",
+      canFund: true,
+      offerRetry: false,
+    })
+    expect(view(noGetters, known(10n))).toMatchObject({ canFund: false, tone: "blocked" })
   })
 
   it("holds a conversion credit against an empty bucket, and says so", () => {
@@ -325,22 +337,23 @@ describe("fundingCapacityView under the proceed policy", () => {
     })
   })
 
-  it("keeps a deployment whose capacity cannot be read at all held", () => {
-    expect(view(unsupported, known(10n), "editable", true, "proceed")).toMatchObject({
-      canFund: false,
-      offerRetry: false,
-    })
-    const mismatch = view(
-      fresh(),
+  it("keeps a chain, portal, token or decimals mismatch held", () => {
+    for (const reason of ["chain-mismatch", "portal-mismatch", "token-mismatch"] as const) {
+      const state: PortalCapacityState = { status: "unsupported", key, reason, detail: "x" }
+      expect(view(state, known(10n), "editable", true, "proceed")).toMatchObject({
+        canFund: false,
+        offerRetry: false,
+      })
+    }
+    for (const required of [
       { ...known(10n), token: "0x3333333333333333333333333333333333333333" },
-      "editable",
-      true,
-      "proceed",
-    )
-    expect(mismatch.canFund).toBe(false)
+      { ...known(10n), decimals: 6 },
+    ]) {
+      expect(view(fresh(), required, "editable", true, "proceed").canFund).toBe(false)
+    }
   })
 
-  it("never claims a fit or warns about capacity it could not establish", () => {
+  it("says nothing at all about capacity it could not establish", () => {
     for (const state of [
       loading,
       aged,
@@ -352,9 +365,7 @@ describe("fundingCapacityView under the proceed policy", () => {
       for (const required of [{ status: "unknown" } as const, known(10n)]) {
         const v = view(state, required, "editable", required.status === "known", "proceed")
         if (capacityFinding(eligibilityFor(state, required)) !== "unknown") continue
-        expect(`${v.statusText ?? ""} ${v.detailText ?? ""}`).not.toMatch(UNCERTAIN)
-        expect(v.offerRetry).toBe(false)
-        expect(v.tone).not.toBe("checking")
+        expect(v).toEqual({ tone: "ok", canFund: true, offerRetry: false })
       }
     }
   })
@@ -387,7 +398,19 @@ describe("capacityFinding and capacityAllowsFunding", () => {
       known(2_000n),
       "short",
     ],
-    ["an unsupported deployment", unsupported, known(10n), "unsupported"],
+    ["a chain mismatch", unsupported, known(10n), "unsupported"],
+    [
+      "a portal without capacity getters",
+      { status: "unsupported", key, reason: "no-capacity-getters", detail: "x" },
+      known(10n),
+      "unknown",
+    ],
+    [
+      "an amount in another token",
+      fresh(),
+      { ...known(10n), token: "0x3333333333333333333333333333333333333333" },
+      "unsupported",
+    ],
   ]
 
   it.each(cases)("classifies %s", (_case, state, required, finding) => {

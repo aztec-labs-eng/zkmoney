@@ -13,10 +13,10 @@ import { SOURCE_OPERATION_CAP } from "@obsidion/sdk"
 import { capacityAllowsFunding, type UnknownCapacityPolicy } from "./fundingCapacity"
 
 /**
- * Under `proceed`, a read still pending after this counts as unknown. It stays inside the desktop helper's recheck
- * budget, so a slow read cannot refuse a send by running out of time.
+ * Under `proceed`, how long the check waits for its read before it uses the store's current state instead. It stays
+ * inside the desktop helper's recheck budget, so a slow read cannot refuse a send by running out of time.
  */
-export const UNKNOWN_CAPACITY_AFTER_MS = 8_000
+export const PROCEED_READ_WAIT_MS = 8_000
 
 /** Nothing was sent: the form should show the new state and let the user decide again. */
 export class FundingPreflightError extends Error {
@@ -70,8 +70,7 @@ async function freshEligibility(
   policy: UnknownCapacityPolicy,
   now: () => number,
 ): Promise<CapacityEligibility> {
-  const state = policy === "proceed" ? await readOrGiveUp(store) : await store.refreshForSubmit()
-  if (!state) return { kind: "checking" }
+  const state = policy === "proceed" ? await readWithin(store) : await store.refreshForSubmit()
   return evaluateCapacityEligibility({
     state,
     required,
@@ -81,14 +80,17 @@ async function freshEligibility(
   })
 }
 
-/** A new read, or `undefined` once `UNKNOWN_CAPACITY_AFTER_MS` passes first. */
-async function readOrGiveUp(store: PortalCapacityStore): Promise<PortalCapacityState | undefined> {
+/**
+ * A new read, or the store's state once `PROCEED_READ_WAIT_MS` passes first. Another read may have published a
+ * current shortfall or mismatch in the meantime, and that still holds the deposit.
+ */
+async function readWithin(store: PortalCapacityStore): Promise<PortalCapacityState> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
       store.refreshForSubmit(),
-      new Promise<undefined>((resolve) => {
-        timer = setTimeout(() => resolve(undefined), UNKNOWN_CAPACITY_AFTER_MS)
+      new Promise<PortalCapacityState>((resolve) => {
+        timer = setTimeout(() => resolve(store.getState()), PROCEED_READ_WAIT_MS)
       }),
     ])
   } finally {

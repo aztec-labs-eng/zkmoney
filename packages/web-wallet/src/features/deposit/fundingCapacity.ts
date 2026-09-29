@@ -13,9 +13,9 @@ import {
 export type FundingMode = "editable" | "fixed" | "address"
 
 /**
- * What capacity establishes about new funding. `unknown`: no current read, or a credit the route cannot compute.
- * `short`: known capacity cannot take the deposit, now or ever; an empty bucket takes no positive deposit.
- * `unsupported`: capacity cannot be read for this deployment or amount, and a retry does not change that.
+ * What capacity establishes about new funding. `unknown`: no current read, a portal without capacity getters, or a
+ * credit the route cannot compute. `short`: known capacity cannot take the deposit, now or ever; an empty bucket takes
+ * no positive deposit. `unsupported`: the chain, portal, token or decimals do not match the bucket.
  */
 export type CapacityFinding = "fits" | "unknown" | "short" | "unsupported"
 
@@ -40,7 +40,7 @@ export function capacityFinding(eligibility: CapacityEligibility): CapacityFindi
     case "exceeds-available":
       return "short"
     case "unsupported":
-      return "unsupported"
+      return eligibility.reason === "no-capacity-getters" ? "unknown" : "unsupported"
   }
 }
 
@@ -140,11 +140,8 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
     offerRetry,
   })
 
-  // Only a bucket known to be low is said; nothing claims the amount fits.
   if (input.unknownCapacity === "proceed" && capacityFinding(eligibility) === "unknown") {
-    return eligibility.kind === "amount-unknown" && eligibility.low
-      ? { tone: "warn", detailText: CAPACITY_LOW, canFund: true, offerRetry: false }
-      : { tone: "ok", canFund: true, offerRetry: false }
+    return { tone: "ok", canFund: true, offerRetry: false }
   }
 
   switch (eligibility.kind) {

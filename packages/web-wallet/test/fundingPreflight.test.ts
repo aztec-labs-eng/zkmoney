@@ -13,7 +13,7 @@ import { PortalCapacityUnsupportedError, type PortalCapacitySnapshot } from "@ob
 import {
   FundingPreflightError,
   runFundingPreflight,
-  UNKNOWN_CAPACITY_AFTER_MS,
+  PROCEED_READ_WAIT_MS,
 } from "../src/features/deposit/fundingPreflight"
 import { RECHECK_BUDGET_MS } from "../src/platform/desktopBridge"
 
@@ -94,15 +94,79 @@ describe("runFundingPreflight under proceed", () => {
     const check = proceed(hung, known(10n)).then(() => {
       settled = true
     })
-    await vi.advanceTimersByTimeAsync(UNKNOWN_CAPACITY_AFTER_MS - 1)
+    await vi.advanceTimersByTimeAsync(PROCEED_READ_WAIT_MS - 1)
     expect(settled).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
     await check
     expect(settled).toBe(true)
   })
 
+  describe("when its own read does not answer in time", () => {
+    /** Each read waits until the test answers it; `answer(i, …)` settles the i-th read. */
+    const controlled = () => {
+      const pending: {
+        resolve: (s: PortalCapacitySnapshot) => void
+        reject: (e: unknown) => void
+      }[] = []
+      const store = storeWith(
+        () => new Promise((resolve, reject) => pending.push({ resolve, reject })),
+      )
+      return { store, pending }
+    }
+
+    it("stops on a current shortfall that another read published meanwhile", async () => {
+      vi.useFakeTimers()
+      const { store, pending } = controlled()
+      void store.refresh()
+      const check = refusal(proceed(store, known(10n)))
+      await vi.advanceTimersByTimeAsync(1_000)
+      pending[0]!.resolve(snapshot(0n))
+      await vi.advanceTimersByTimeAsync(PROCEED_READ_WAIT_MS)
+      expect(pending).toHaveLength(2)
+      expect(await check).toMatchObject({
+        reason: "capacity",
+        eligibility: { kind: "exceeds-available" },
+      })
+    })
+
+    it("stops on a mismatch that another read published meanwhile", async () => {
+      vi.useFakeTimers()
+      const { store, pending } = controlled()
+      void store.refresh()
+      const check = refusal(proceed(store, UNKNOWN))
+      pending[0]!.reject(
+        new PortalCapacityUnsupportedError("chain-mismatch", "RPC serves chain 5, not 1"),
+      )
+      await vi.advanceTimersByTimeAsync(PROCEED_READ_WAIT_MS)
+      expect(await check).toMatchObject({
+        reason: "capacity",
+        eligibility: { kind: "unsupported" },
+      })
+    })
+
+    it("lets the deposit through on a shortfall that is no longer current", async () => {
+      vi.useFakeTimers()
+      const { store, pending } = controlled()
+      const first = store.refresh()
+      pending[0]!.resolve(snapshot(0n))
+      await first
+      await vi.advanceTimersByTimeAsync(store.policy.staleAfterMs)
+      const check = proceed(store, known(10n))
+      await vi.advanceTimersByTimeAsync(PROCEED_READ_WAIT_MS)
+      await expect(check).resolves.toBeUndefined()
+    })
+  })
+
+  it("lets the deposit through when the portal has no capacity getters", async () => {
+    const noGetters = storeWith(async () => {
+      throw new PortalCapacityUnsupportedError("no-capacity-getters", "portal returned no data")
+    })
+    await expect(proceed(noGetters, known(10n))).resolves.toBeUndefined()
+    await expect(proceed(noGetters, UNKNOWN)).resolves.toBeUndefined()
+  })
+
   it("gives up well inside the desktop helper's recheck budget", () => {
-    expect(UNKNOWN_CAPACITY_AFTER_MS).toBeLessThan(RECHECK_BUDGET_MS)
+    expect(PROCEED_READ_WAIT_MS).toBeLessThan(RECHECK_BUDGET_MS)
   })
 
   it.each([
@@ -128,7 +192,7 @@ describe("runFundingPreflight under proceed", () => {
     }
   })
 
-  it("stops a deployment whose capacity cannot be read at all", async () => {
+  it("stops a chain mismatch", async () => {
     const wrongChain = storeWith(async () => {
       throw new PortalCapacityUnsupportedError("chain-mismatch", "RPC serves chain 5, not 1")
     })
