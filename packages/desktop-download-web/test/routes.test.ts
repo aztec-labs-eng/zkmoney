@@ -26,6 +26,7 @@ const EXPECTED_ROUTES = [
   "/docs",
   ...(FAQ_LIVE ? ["/docs/faq"] : []),
   "/docs/get-started",
+  "/docs/passkeys",
   "/docs/deposit",
   "/docs/receive-and-send",
   "/docs/withdraw",
@@ -46,7 +47,7 @@ const EXPECTED_NAV = [
   { group: "Overview", labels: ["Overview", ...(FAQ_LIVE ? ["FAQ"] : [])] },
   {
     group: "Using zk.money",
-    labels: ["Get started", "Deposit", "Receive and send", "Withdraw"],
+    labels: ["Get started", "Passkeys", "Deposit", "Receive and send", "Withdraw"],
   },
   {
     group: "About the system",

@@ -9,8 +9,8 @@ your fingerprint, a PIN, or a security key. It is what proves the wallet is your
 never be given out.
 
 zk.money works with a passkey saved in iCloud Keychain, Google Password Manager or 1Password, or
-kept on a YubiKey 5 security key. It refuses others, such as Bitwarden, Proton Pass or Windows
-Hello, because it has not tested that they can open your wallet again on another device.
+kept on a YubiKey 5 security key. [Passkeys](/docs/passkeys) explains how to reach yours on each
+device and what to do when it does not work.
 
 If you lose every device and credential that can produce your passkey, you lose the wallet. There is
 no escrow and no reset. Read [Trust model](/docs/trust) before you put funds into zk.money.
@@ -39,7 +39,7 @@ Reserved names are the only exception. Every other tag is first come, first serv
 ## What you need to get started
 
 - A phone that keeps passkeys in iCloud Keychain, Google Password Manager or 1Password, or a YubiKey
-  5 security key. On a Mac, Safari must be version 18 or later, and Firefox version 139 or later.
+  5 security key. See [Which passkeys work](/docs/passkeys#which-passkeys-work).
 - A first deposit of at least $15 in USDC, USDT or DAI. Claiming a tag costs $4.90, and an
   additional $0.10 goes to the fee-paying contract, so $15 in DAI leaves you with $10. USDC and
   USDT are swapped to DAI on the way in, so the opening balance also moves with the swap rate; see
@@ -73,14 +73,9 @@ If a sign-up does not finish, one of these is usually the cause:
 - **You used a different passkey than the one that started the claim.** The claim is bound to the
   passkey that opened it, so zk.money refuses the new one. Start again with the original passkey.
 - **Your claim is still in flight.** Deposit addresses become available once it settles.
+- **zk.money refused your passkey.** See [Problems at sign-up](/docs/passkeys#sign-up-problems).
 
-<span id="mac-wrong-key"></span>
-## Troubleshooting sign-in
-
-- **Your Mac's passkey does not open your wallet.** On macOS 26.0 to 26.3, or 15.6.1 to 15.7.4, a
-  Mac's copy of a passkey made on an iPhone can give the wrong key. This is an Apple bug, fixed in
-  macOS 26.4 and 15.7.5. zk.money refuses the wrong key, so nothing is lost. Choose **Show
-  passkeys** and use your iPhone (scan the QR code) or a security key, or update macOS.
+For problems signing in, see [Problems at sign-in](/docs/passkeys#sign-in-problems).
 
 ## Keeping access to your wallet
 
@@ -94,4 +89,5 @@ Do these things today:
 - Keep your passkey provider account safe. That account is now the root of your wallet.
 
 The same passkey will give you access to the same wallet, and your payment history, on a different
-computer. Until your tag is active, a different browser may not find your wallet.
+computer. Until your tag is active, a different browser may not find your wallet; see
+["No wallet for this passkey"](/docs/passkeys#no-wallet-found).

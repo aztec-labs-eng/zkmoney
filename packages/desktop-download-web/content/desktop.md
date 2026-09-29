@@ -41,24 +41,25 @@ brings back your accounts, balances and payment history.
 
 ## Reaching your passkey
 
-Your passkey has to be reachable from this computer, but it does not have to be stored on it. Pick
-the option that matches where yours lives.
+Your passkey has to be reachable from this computer, but it does not have to be stored on it. The
+app's Chrome starts signed out of Google and without extensions. Pick the option that matches where
+your passkey lives.
 
 - **iCloud Keychain.** On a Mac it is offered automatically: allow Chrome to use iCloud Keychain the
   first time it asks, then confirm with Touch ID. On any other computer, choose the QR code option
   and scan it with your iPhone. If Touch ID does not open your wallet, see
-  [Troubleshooting sign-in](/docs/get-started#mac-wrong-key).
+  [Your Mac's passkey does not open your wallet](/docs/passkeys#mac-wrong-key).
 - **Google Password Manager.** On a Mac, sign the app's Chrome in to the Google account that holds
-  the passkey, as described under Troubleshooting below. The QR code option may also need the
-  app's Chrome signed in to that account.
+  the passkey, as described under Troubleshooting below. See also
+  [Your Google Password Manager passkey does not appear](/docs/passkeys#google-password-manager).
 - **1Password.** Choose the QR code option and scan it with your phone, where the 1Password app
-  holds your passkey. The app's Chrome starts without extensions, but on a Mac, signing it in to
-  your Google account can bring your 1Password extension with it; unlock it, and it can offer your
-  passkey.
-- **A hardware security key.** Plug it in. This works on every platform.
+  holds your passkey. On a Mac, signing the app's Chrome in to Google can bring your 1Password
+  extension with it; unlock it, and it can offer your passkey. If it gives no key, see
+  [The 1Password extension gives no key](/docs/passkeys#1password-extension).
+- **A hardware security key.** Plug it in.
 
 The phone and security-key options work everywhere. On Linux, which has no built-in passkey storage,
-use one of them or Google Password Manager.
+use one of them or Google Password Manager. [Passkeys](/docs/passkeys) covers the rest.
 
 ## Verifying your download
 
@@ -139,22 +140,17 @@ If the app does not work, one of these is usually the cause:
 - **Nothing opens, or the app cannot find Chrome.** Install Google Chrome and open the app again.
   Edge, Firefox and Safari do not work, because they cannot offer your zk.money passkey the way
   Chrome does.
-- **Chrome opens but does not ask for your passkey.** The prompt can only offer passkeys it can
-  reach. For a passkey on your phone, choose the QR code option, and check that the phone is signed
-  in to the account holding the passkey, that Bluetooth is on for both devices, and that both are
-  online. If no QR code appears, look for "More options" or "Use a different device". For Touch ID,
-  check that Chrome is allowed to use iCloud Keychain in **System Settings > Privacy & Security >
-  Passkeys Access for Web Browsers**. If none of the options appear at all, update Chrome, because
-  the passkey features the wallet relies on need a recent version.
+- **Chrome opens but does not ask for your passkey.** See
+  [The browser does not offer your passkey](/docs/passkeys#not-offered).
 - **A passkey saved in Google Password Manager does not appear.** The app's Chrome starts signed
   out of Google, so it cannot see it. On a Mac, sign the app's Chrome in: click the wallet window,
   choose **Chrome > Settings** in the menu bar, then **You and Google**, and sign in to the account
-  that holds the passkey. Enter your sync passphrase or Google Password Manager PIN if Chrome asks,
-  and allow a few minutes for the passkey to arrive. The QR code option may not help until the
-  app's Chrome is signed in to that account.
-- **Your passkey works, but your accounts do not appear.** Either you used a different passkey than
-  the one your wallet was created with, or this copy of the app targets a different network than
-  your wallet does. Check that the release you installed matches your wallet and is up to date. On
-  a Mac, see [Troubleshooting sign-in](/docs/get-started#mac-wrong-key).
+  that holds the passkey. See
+  [Your Google Password Manager passkey does not appear](/docs/passkeys#google-password-manager)
+  for what Chrome may ask next.
+- **Your passkey works, but your accounts do not appear.** This copy of the app may target a
+  different network than your wallet does. Check that the release you installed matches your wallet
+  and is up to date. Otherwise, see ["No wallet for this passkey"](/docs/passkeys#no-wallet-found)
+  and, on a Mac, [Your Mac's passkey does not open your wallet](/docs/passkeys#mac-wrong-key).
 - **The page shows an error or never finishes loading.** Close the Chrome window, quit the app, and
   open it again. If it still fails, restart your computer and try once more.

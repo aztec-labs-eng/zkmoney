@@ -56,7 +56,7 @@ withdrawal on Ethereum. Both jobs are open to anyone.
 **Passkey.** Besides signing you in, your passkey can make a secret value that only it can produce,
 using the [WebAuthn PRF extension](https://www.w3.org/TR/webauthn-3/#prf-extension). zk.money turns
 that value into your master secret key, which reads your balance and decrypts your notes on your own
-device. Every payment is signed by the passkey itself.
+device. Every payment is signed by the passkey itself. See [Passkeys](/docs/passkeys).
 
 <span id="payment-link"></span>
 **Payment link.** A web link that carries a payment.

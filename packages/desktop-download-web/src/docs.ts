@@ -6,6 +6,7 @@ import docsGlossaryMd from "../content/glossary.md?raw"
 import docsHowItWorksMd from "../content/how-it-works.md?raw"
 import docsIndexMd from "../content/index.md?raw"
 import docsLimitsMd from "../content/limits.md?raw"
+import docsPasskeysMd from "../content/passkeys.md?raw"
 import docsPrivacyMd from "../content/privacy.md?raw"
 import docsPrivacyPolicyMd from "../content/privacy-policy.md?raw"
 import docsReceiveAndSendMd from "../content/receive-and-send.md?raw"
@@ -68,6 +69,11 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       title: "Get started — zk.money",
       markdown: docsGetStartedMd,
       nav: { group: "Using zk.money", label: "Get started" },
+    },
+    "/docs/passkeys": {
+      title: "Passkeys — zk.money",
+      markdown: docsPasskeysMd,
+      nav: { group: "Using zk.money", label: "Passkeys" },
     },
     "/docs/deposit": {
       title: "Deposit — zk.money",
