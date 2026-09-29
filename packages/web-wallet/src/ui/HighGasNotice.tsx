@@ -41,7 +41,7 @@ export function HighGasNotice() {
       <Icon name="alert-circle" size={18} color="var(--accent-gold)" />
       <span className="ww-tee-notice__text">
         Ethereum gas prices are high right now ({Number(formatGwei(gasPrice)).toFixed(1)} gwei).
-        Deposits, withdrawals and fees may cost more than usual.
+        Deposits, withdrawals may take longer than usual and fees may be higher.
       </span>
     </div>
   )
