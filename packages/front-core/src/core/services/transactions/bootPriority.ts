@@ -42,6 +42,7 @@ export class BootPriority {
   private balanceSettled = false
   private syncing = false
   private syncClosed = false
+  private progress: number | null = null
   private endCatchUp: (() => void) | null = null
   private readonly listeners = new Set<() => void>()
   private readonly waitMs: number
@@ -93,6 +94,13 @@ export class BootPriority {
     this.notes.resolve()
   }
 
+  /** The first SIPA pass's items checked so far; ignored unless the boot sync is open. */
+  depositProgress(done: number, total: number): void {
+    if (!this.syncing || total === 0) return
+    this.progress = done / total
+    this.notify()
+  }
+
   /** The first SIPA pass ended, claims included. */
   depositsReplayed(): void {
     this.deposits.resolve()
@@ -112,6 +120,11 @@ export class BootPriority {
     return this.syncing
   }
 
+  /** Share of the boot replay checked, 0–1; null until its total is known. */
+  balanceSyncProgress(): number | null {
+    return this.progress
+  }
+
   onChange(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
@@ -121,6 +134,7 @@ export class BootPriority {
     if (this.syncClosed) return
     this.syncClosed = true
     this.syncing = false
+    this.progress = null
     this.endCatchUp?.()
     this.endCatchUp = null
     this.notify()

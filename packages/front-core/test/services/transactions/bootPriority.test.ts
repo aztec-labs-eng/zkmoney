@@ -100,6 +100,23 @@ describe("BootPriority", () => {
     expect(boot.isBalanceSyncing()).toBe(false)
   })
 
+  it("reports replay progress only while the boot sync is open", async () => {
+    const catchUp = catchUpSource()
+    const boot = new BootPriority({ catchUp })
+    boot.depositProgress(1, 4)
+    expect(boot.balanceSyncProgress()).toBeNull() // no sync open yet
+    catchUp.set(true)
+    expect(boot.balanceSyncProgress()).toBeNull() // total not known yet
+    boot.depositProgress(1, 4)
+    expect(boot.balanceSyncProgress()).toBe(0.25)
+    boot.notesSynced()
+    boot.depositsReplayed()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(boot.balanceSyncProgress()).toBeNull()
+    boot.depositProgress(3, 4)
+    expect(boot.balanceSyncProgress()).toBeNull()
+  })
+
   it("never holds a warm start whose catch-up begins after settle", async () => {
     const catchUp = catchUpSource()
     const boot = new BootPriority({ catchUp })

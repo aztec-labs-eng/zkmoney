@@ -4,6 +4,7 @@ import {
   Icon,
   LiquidGlassPill,
   PrimaryGradientButton,
+  ProgressSpinner,
   Spinner,
 } from "@obsidion/web-ds"
 import { useBalance } from "@obsidion/front-core"
@@ -208,7 +209,7 @@ export function HomeScreen() {
   const identity = loadWalletIdentity()
   // Until the boot detection settles a pending registration, the tag renders as
   // claiming-in-progress — never as settled ownership of a name that may be lost.
-  const { walletBalance, balanceKnown, balanceSyncing } = useBalance()
+  const { walletBalance, balanceKnown, balanceSyncing, balanceSyncProgress } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const balanceText = hideBal ? "$••••••" : usdBalance(walletBalance)
   const [inviteOpen, setInviteOpen] = useState(true)
@@ -275,8 +276,22 @@ export function HomeScreen() {
               <span style={{ marginLeft: "auto", display: "inline-flex", gap: 8 }}>
                 {balanceKnown && balanceSyncing && (
                   <LiquidGlassPill
-                    label="Syncing deposits"
-                    customIcon={<Spinner size={12} color="currentColor" />}
+                    label={
+                      balanceSyncProgress === null
+                        ? "Syncing deposits"
+                        : `Syncing deposits - ${Math.round(balanceSyncProgress * 100)}%`
+                    }
+                    customIcon={
+                      balanceSyncProgress === null ? (
+                        <Spinner size={12} color="currentColor" />
+                      ) : (
+                        <ProgressSpinner
+                          progress={balanceSyncProgress}
+                          size={12}
+                          color="currentColor"
+                        />
+                      )
+                    }
                     iconLeading
                     labelFontSize={12}
                   />

@@ -9,7 +9,7 @@ import { useBalanceSyncing } from "./useBalanceSyncing"
  */
 export function useBalance() {
   const { assets, liveAssetsLoaded, activeTokenAddress } = useAssetContext()
-  const syncing = useBalanceSyncing()
+  const { syncing, progress } = useBalanceSyncing()
 
   return useMemo(() => {
     const walletAsset = selectWalletAsset(assets, activeTokenAddress)
@@ -35,6 +35,8 @@ export function useBalance() {
       // A fresh device's first balance can still be short of deposits the boot replay has not
       // claimed yet (see `bootPriority`).
       balanceSyncing: syncing,
+      // Share of that replay checked, 0–1; null until its total is known.
+      balanceSyncProgress: progress,
     }
-  }, [assets, liveAssetsLoaded, activeTokenAddress, syncing])
+  }, [assets, liveAssetsLoaded, activeTokenAddress, syncing, progress])
 }

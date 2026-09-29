@@ -123,7 +123,9 @@ export function useSipaDeposits(): void {
       try {
         await bootPriority.whenNotesSynced()
         if (cancelled) return
-        const result = await gateway.sync(obsidionWallet, tokenService)
+        const result = await gateway.sync(obsidionWallet, tokenService, {
+          onProgress: (done, total) => bootPriority.depositProgress(done, total),
+        })
         // Locked sessions return null; a healthy tick logs its counts so
         // silence always means "not running", never "ran and found nothing".
         if (result) console.debug("[sipaDeposits] sync:", result)
