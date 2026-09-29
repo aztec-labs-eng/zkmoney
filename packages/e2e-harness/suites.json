@@ -73,6 +73,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "payments-takeover",
+    "runner": "playwright",
+    "path": "payments/takeover.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "bridge-deposit",
     "runner": "playwright",
     "path": "bridge/deposit.spec.ts",

@@ -9,14 +9,7 @@ import {
   type ResolveWalletProfileInput,
 } from "@obsidion/config-client"
 import { setWebClassArtifactResolver } from "./classArtifacts"
-import {
-  adoptLegacyKeys,
-  DEMO_ROLLUP,
-  MIGRATION_LOCK,
-  setActiveRollup,
-} from "../platform/storage/rollupStorage"
-import { withWebLock } from "../platform/storage/webLock"
-import { opfsAvailable } from "../platform/storage/createPxeStore"
+import { DEMO_ROLLUP, setActiveRollup } from "../platform/storage/rollupStorage"
 import { openWalletStore } from "../platform/storage/walletStorage"
 import {
   DEFAULT_FPC_REFUEL_THRESHOLD,
@@ -459,21 +452,11 @@ export async function resolveBootConfig(
     now: input.now,
   })
 
-  // The rollup first, before anything reads storage. The sweep, the wallet store's open and its
-  // one-time import run under one lock, so no tab's sweep adds keys to a partition another tab is
-  // importing, and a logout (which takes the same lock) never races a database coming into being.
+  // The rollup first, before anything reads storage. A wallet's database opens only once its tab is
+  // the active tab; demo mode's opens here.
   const rollup = input.demoStorage ? DEMO_ROLLUP : boot.profile.shared.rollupVersion
   setActiveRollup(rollup)
-  if (input.demoStorage) {
-    await openWalletStore(rollup, { persistent: false })
-  } else {
-    const persistent = await opfsAvailable()
-    await withWebLock(MIGRATION_LOCK, async () => {
-      // An in-memory store leaves localStorage alone: an OPFS-capable boot imports it later.
-      if (persistent) adoptLegacyKeys(network)
-      await openWalletStore(rollup, { persistent })
-    })
-  }
+  if (input.demoStorage) await openWalletStore(rollup, { persistent: false })
 
   if (boot.zkJwtVkeySkew) {
     console.error(

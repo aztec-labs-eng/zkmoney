@@ -9,6 +9,8 @@ import docsLimitsMd from "../content/limits.md?raw"
 import docsPrivacyMd from "../content/privacy.md?raw"
 import docsPrivacyPolicyMd from "../content/privacy-policy.md?raw"
 import docsReceiveAndSendMd from "../content/receive-and-send.md?raw"
+import docsRunAnEnclaveMd from "../content/run-an-enclave.md?raw"
+import docsRunARelayerMd from "../content/run-a-relayer.md?raw"
 import docsTermsMd from "../content/terms.md?raw"
 import docsTrustMd from "../content/trust.md?raw"
 import docsExitMd from "../content/exit.md?raw"
@@ -28,7 +30,13 @@ export type DocPage = {
 export type Route =
   { kind: "download" } | { kind: "doc"; path: string; page: DocPage } | { kind: "not-found" }
 
-export type NavItem = { path: string; group: string; label: string }
+export type NavItem = {
+  path: string
+  group: string
+  label: string
+  /** Leaves the docs: the download page is served from its own host, and has no sidebar. */
+  external?: true
+}
 export type NavGroup = { group: string; items: NavItem[] }
 
 /**
@@ -102,14 +110,24 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       nav: { group: "About the system", label: "Glossary" },
     },
     "/docs/desktop": {
-      title: "Using the desktop app — zk.money",
+      title: "How to run the desktop app — zk.money",
       markdown: docsDesktopMd,
-      nav: { group: "Run zk.money locally", label: "Using the desktop app" },
+      nav: { group: "Run zk.money locally", label: "How to run the desktop app" },
     },
     "/docs/how-it-works": {
-      title: "How the local app works — zk.money",
+      title: "How the desktop app works — zk.money",
       markdown: docsHowItWorksMd,
-      nav: { group: "Run zk.money locally", label: "How the local app works" },
+      nav: { group: "Run zk.money locally", label: "How the desktop app works" },
+    },
+    "/docs/run-an-enclave": {
+      title: "How to run an enclave — zk.money",
+      markdown: docsRunAnEnclaveMd,
+      nav: { group: "Run zk.money locally", label: "How to run an enclave" },
+    },
+    "/docs/run-a-relayer": {
+      title: "How to run a relayer — zk.money",
+      markdown: docsRunARelayerMd,
+      nav: { group: "Run zk.money locally", label: "How to run a relayer" },
     },
     // Top level, not under /docs: the Privacy Policy's own text sends readers to
     // docs.zk.money/terms, and a later move to zk.money/terms needs no path change.
@@ -149,7 +167,8 @@ export const DOC_PAGES: Record<string, DocPage> = buildDocPages(parseFaq(docsFaq
  * its root.
  */
 export function resolveRoute(pathname: string, hostname: string): Route {
-  const requested = pathname.replace(/\/+$/, "") || "/"
+  // A fragment names a place inside a page, so it never takes part in choosing one.
+  const requested = pathname.replace(/#.*$/, "").replace(/\/+$/, "") || "/"
   const path = requested === "/" && isDocsHost(hostname) ? "/docs" : requested
   if (path === "/") return { kind: "download" }
   if (!Object.hasOwn(DOC_PAGES, path)) return { kind: "not-found" }
@@ -163,13 +182,27 @@ export function downloadPageHref(hostname: string): string {
     : "/"
 }
 
-/** The sidebar, derived from the route table, so the two can never disagree. */
-export function docNav(): NavGroup[] {
+/** The group the download page joins: it is the first thing you do to run zk.money yourself. */
+const DOWNLOAD_NAV_GROUP = "Run zk.money locally"
+
+/**
+ * The sidebar, derived from the route table, so the two can never disagree — plus the download
+ * page, which is a page of this deploy served from the other host rather than a docs route.
+ */
+export function docNav(hostname: string): NavGroup[] {
   const items: NavItem[] = Object.entries(DOC_PAGES).map(([path, page]) => ({
     path,
     group: page.nav.group,
     label: page.nav.label,
   }))
+  // First in its group, and only there: the group's position comes from the pages around it.
+  const at = items.findIndex((item) => item.group === DOWNLOAD_NAV_GROUP)
+  items.splice(at < 0 ? items.length : at, 0, {
+    path: downloadPageHref(hostname),
+    group: DOWNLOAD_NAV_GROUP,
+    label: "Download the desktop app",
+    external: true,
+  })
   return [...new Set(items.map((item) => item.group))].map((group) => ({
     group,
     items: items.filter((item) => item.group === group),

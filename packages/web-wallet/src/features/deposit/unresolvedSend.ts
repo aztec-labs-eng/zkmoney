@@ -1,13 +1,15 @@
 /**
  * A desktop deposit whose send was approved but has no known hash. The browser wallet may still send it, so the
  * deposit screen holds new funding until funds reach that address or the user chooses to start again. The marker is
- * written and read back before each approval, so an approval never happens without it, and an approval never
- * replaces the hold of another send. It is wallet state: it lives in the active rollup's wallet database, one per account,
- * and is read when the deposit screen mounts, so it survives a reload and reaches a tab opened later. A screen
- * already open in another tab does not see a change until it mounts again or approves a send.
+ * saved to the wallet database before each approval, so an approval never happens without it, and an approval never
+ * replaces the hold of another send. It is wallet state: it lives in the active rollup's wallet database, one per
+ * account, and is read when the deposit screen mounts, so it survives a reload. A wallet database kept only in memory
+ * (no OPFS) would lose it, so no hold is saved there outside a demo. Reads see only saved values, and holds and
+ * removals run one at a time, so each one checks what the ones before it saved.
  */
 import type { Address } from "viem"
-import { walletStorage } from "../../platform/storage/walletStorage"
+import { isDemoMode } from "../../dev/demoFlag"
+import { walletStorage, walletStoreIsPersistent } from "../../platform/storage/walletStorage"
 
 export interface UnresolvedSend {
   address: Address
@@ -42,10 +44,18 @@ export class UnresolvedSendStorageError extends Error {
 const key = (network: string, account: string) =>
   `webwallet.deposit.unresolved-send.${network}.${account.toLowerCase()}`
 
+let queue: Promise<unknown> = Promise.resolve()
+
+function serially<T>(task: () => Promise<T>): Promise<T> {
+  const run = queue.then(task)
+  queue = run.catch(() => {})
+  return run
+}
+
 export function readUnresolvedSend(network: string, account: string): UnresolvedSendState {
   let raw: string | null
   try {
-    raw = walletStorage.getItem(key(network, account))
+    raw = walletStorage.getCommitted(key(network, account))
   } catch {
     return { status: "unreadable" }
   }
@@ -64,34 +74,62 @@ export function readUnresolvedSend(network: string, account: string): Unresolved
 }
 
 /**
- * Writes the marker and reads it back. Throws `UnresolvedSendHeldError` rather than replace another submission's
- * marker, and `UnresolvedSendStorageError` unless this one is kept.
+ * Resolves once the marker is saved. Rejects with `UnresolvedSendHeldError` rather than replace another submission's
+ * marker, and with `UnresolvedSendStorageError` unless this one is saved.
  */
-export function holdUnresolvedSend(network: string, account: string, send: UnresolvedSend): void {
-  const saved = readUnresolvedSend(network, account)
-  if (
-    saved.status === "unreadable" ||
-    (saved.status === "held" && (!send.submission || saved.send.submission !== send.submission))
-  ) {
-    throw new UnresolvedSendHeldError()
-  }
-  const value = JSON.stringify(send)
-  try {
-    walletStorage.setItem(key(network, account), value)
-    if (walletStorage.getItem(key(network, account)) === value) return
-  } catch (err) {
-    throw new UnresolvedSendStorageError(err)
-  }
-  throw new UnresolvedSendStorageError()
+export function holdUnresolvedSend(
+  network: string,
+  account: string,
+  send: UnresolvedSend,
+): Promise<void> {
+  return serially(async () => {
+    const saved = readUnresolvedSend(network, account)
+    if (
+      saved.status === "unreadable" ||
+      (saved.status === "held" && (!send.submission || saved.send.submission !== send.submission))
+    ) {
+      throw new UnresolvedSendHeldError()
+    }
+    if (!walletStoreIsPersistent() && !(import.meta.env.DEV && isDemoMode())) {
+      throw new UnresolvedSendStorageError()
+    }
+    const value = JSON.stringify(send)
+    try {
+      await walletStorage.commitItem(key(network, account), value)
+      if (walletStorage.getCommitted(key(network, account)) === value) return
+    } catch (err) {
+      throw new UnresolvedSendStorageError(err)
+    }
+    throw new UnresolvedSendStorageError()
+  })
 }
 
-/** Removes the marker. Throws `UnresolvedSendStorageError` if it is still there. */
-export function clearUnresolvedSend(network: string, account: string): void {
-  try {
-    walletStorage.removeItem(key(network, account))
-    if (walletStorage.getItem(key(network, account)) === null) return
-  } catch (err) {
-    throw new UnresolvedSendStorageError(err)
-  }
-  throw new UnresolvedSendStorageError()
+/**
+ * Resolves once the marker is removed from the database; rejects with `UnresolvedSendStorageError` otherwise. With
+ * `only`, a marker is removed only if it matches every field given.
+ */
+export function clearUnresolvedSend(
+  network: string,
+  account: string,
+  only?: { address?: Address; submission?: string },
+): Promise<void> {
+  return serially(async () => {
+    if (only) {
+      const saved = readUnresolvedSend(network, account)
+      if (
+        saved.status !== "held" ||
+        (only.address && saved.send.address.toLowerCase() !== only.address.toLowerCase()) ||
+        (only.submission && saved.send.submission !== only.submission)
+      ) {
+        return
+      }
+    }
+    try {
+      await walletStorage.commitRemove(key(network, account))
+      if (walletStorage.getCommitted(key(network, account)) === null) return
+    } catch (err) {
+      throw new UnresolvedSendStorageError(err)
+    }
+    throw new UnresolvedSendStorageError()
+  })
 }

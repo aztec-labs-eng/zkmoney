@@ -1,4 +1,4 @@
-# How the local app works
+# How the desktop app works
 
 **zk.money Desktop** is a locally-running version of zk.money. The **zk.money website** is the
 hosted wallet you reach in a browser at the `zk.money` domain.

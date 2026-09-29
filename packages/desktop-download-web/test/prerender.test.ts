@@ -81,7 +81,7 @@ describe("the prerender entry", () => {
     )
     const routes = prerenderRoutes()
     expect(routes.map((r) => r.path)).toEqual(Object.keys(DOC_PAGES))
-    for (const route of routes) expect(route.html).toContain("dlw-doc-nav__home")
+    for (const route of routes) expect(route.html).toContain("dlw-doc-nav__link")
     expect(prerenderHome()).toContain("dlw-main")
     expect(prerenderNotFound()).toContain("Page not found")
   })

@@ -614,7 +614,7 @@ describe("ReorgMonitor.runPass", () => {
   })
 
   it("withdrawal and SIPA records reconcile through their own demote paths", async () => {
-    const { chain, deps } = setup()
+    const { chain, outcomes, deps } = setup()
     const adapter = new InMemoryStorageAdapter()
     const withdrawals = WithdrawalStorage.get(adapter)
     await withdrawals.create({
@@ -671,6 +671,12 @@ describe("ReorgMonitor.runPass", () => {
 
     expect(withdrawals.get("wdraw_1")?.phase).toBe("failed")
     expect(second?.failed).toBe(1) // the burn
+    expect(outcomes).toContainEqual({
+      type: "failed",
+      txHash: TX,
+      reorgEpoch: 1,
+      source: "withdrawal",
+    })
   })
 })
 
@@ -750,7 +756,9 @@ describe("ReorgMonitor withdrawal burns", () => {
         error: DROPPED_ERROR,
       })
       expect(summary?.failed).toBe(1)
-      expect(outcomes).toEqual([{ type: "failed", txHash: BURN, reorgEpoch: 1, withdrawal: true }])
+      expect(outcomes).toEqual([
+        { type: "failed", txHash: BURN, reorgEpoch: 1, source: "withdrawal" },
+      ])
     },
   )
 
@@ -824,7 +832,9 @@ describe("ReorgMonitor withdrawal burns", () => {
 
     expect(record()).toMatchObject({ phase: "failed", droppedBurn: true, error: DROPPED_ERROR })
     expect(summary?.failed).toBe(1)
-    expect(outcomes).toEqual([{ type: "failed", txHash: BURN, reorgEpoch: 1, withdrawal: true }])
+    expect(outcomes).toEqual([
+      { type: "failed", txHash: BURN, reorgEpoch: 1, source: "withdrawal" },
+    ])
   })
 
   it.each(["proposed", "checkpointed", "proven", "finalized"] as const)(
@@ -846,7 +856,13 @@ describe("ReorgMonitor withdrawal burns", () => {
       expect(summary?.reConfirmed).toBe(1)
       // the corrective carries the failure's epoch, pairing it with the alert it answers
       expect(outcomes).toEqual([
-        { type: "re-confirmed", txHash: BURN, hadAlerted: true, reorgEpoch: 1, withdrawal: true },
+        {
+          type: "re-confirmed",
+          txHash: BURN,
+          hadAlerted: true,
+          reorgEpoch: 1,
+          source: "withdrawal",
+        },
       ])
     },
   )

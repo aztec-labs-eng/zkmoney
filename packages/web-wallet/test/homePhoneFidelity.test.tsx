@@ -128,7 +128,10 @@ vi.mock("../src/errors/errorModal", () => ({
 }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 vi.mock("../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
-vi.mock("../src/ui/hooks", () => ({ writeClipboard: vi.fn() }))
+vi.mock("../src/ui/hooks", async (original) => ({
+  ...(await original<typeof import("../src/ui/hooks")>()),
+  writeClipboard: vi.fn(),
+}))
 vi.mock("../src/ui/screens/useActivityEntries", () => ({
   useActivityEntries: () => ({
     entries: [
@@ -211,6 +214,23 @@ describe("phone Home rail alternatives", () => {
       expect(host.querySelector(".ww-home__rail") !== null).toBe(!phone)
     },
   )
+
+  it("the invite card confirms a copied link, and Share falls back to the clipboard", async () => {
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
+    const press = (label: string) =>
+      act(async () => {
+        ;[...host.querySelectorAll("button")].find((b) => b.textContent === label)!.click()
+      })
+    await renderHome(false)
+    await press("Copy link")
+    expect(writeText).toHaveBeenCalledWith("https://invite.zk.money/?alice")
+    expect(host.textContent).toContain("Copied!")
+
+    await press("Share")
+    expect(writeText).toHaveBeenCalledTimes(2)
+    expect(host.textContent).toContain("Link copied!")
+  })
 
   it.each([true, false])(
     "dismisses the real claim modal without a rail reminder with phone=%s",

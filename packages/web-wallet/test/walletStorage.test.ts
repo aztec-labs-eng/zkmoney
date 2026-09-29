@@ -237,7 +237,7 @@ describe("walletStorage writes", () => {
 
   it("refuses reads before the store opens", async () => {
     await closeWalletStore()
-    expect(() => walletStorage.getItem("k")).toThrow(/before the wallet store opened/)
+    expect(() => walletStorage.getItem("k")).toThrow(/wallet store is closed/)
   })
 })
 
@@ -370,7 +370,7 @@ describe("openWalletStore", () => {
     await opening
     await closing
     expect(dbs.db(ROLLUP).held).toBe(false)
-    expect(() => walletStorage.getItem("k")).toThrow(/before the wallet store opened/)
+    expect(() => walletStorage.getItem("k")).toThrow(/wallet store is closed/)
   })
 
   it("opens the rollup's own database, which another rollup's tab does not block", async () => {

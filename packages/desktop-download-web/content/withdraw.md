@@ -11,7 +11,8 @@ and that amount, less the fees below, arrives at that address on Ethereum.
 2. **Confirm with your passkey.** The Oxide enclave co-signs, your device computes a zero-knowledge
    proof of the withdrawal, and the amount leaves your balance on the Aztec Network.
 3. **The funds are released to your address on Ethereum.** The Aztec Network proves the block on
-   Ethereum, and a relayer sends the transaction that releases the funds and takes the tip. The
+   Ethereum, and a relayer sends the transaction that releases the funds and takes the
+   [tip](/docs/glossary#tip). The
    address you entered is fixed when you confirm, so nobody can send the funds anywhere else.
 
 A withdrawal usually takes about an hour from that proof. zk.money tells you when a stage is
@@ -43,3 +44,6 @@ still yours.
 - **Nobody took the release job.** Your funds have left your zk.money balance and are waiting on
   Ethereum. After one hour, zk.money offers to let you send that last transaction yourself, with
   your own gas, and you keep the tip.
+
+If none of these is it, Settings in the web wallet has Report a bug, and a
+place to send feedback.

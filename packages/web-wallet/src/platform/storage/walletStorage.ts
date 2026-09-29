@@ -5,9 +5,9 @@
  * on, `commit*` resolve once the write is saved and reject when it fails. A failed write is dropped,
  * so reads never show a value the database will not hold.
  *
- * The database takes an exclusive per-directory lock for the page's lifetime, so a second document
- * on the same rollup fails to open it and stops at boot. Without OPFS (Safari Private Browsing) and
- * in demo mode the database is in memory and nothing persistent is touched.
+ * The database takes an exclusive per-directory lock while it is open, so it opens in one document
+ * at a time: the active tab's. Without OPFS (Safari Private Browsing) and in demo mode the database
+ * is in memory and nothing persistent is touched.
  */
 import { createLogger } from "@aztec/foundation/log"
 import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
@@ -17,7 +17,10 @@ import {
   listStores,
   storePoolDirectory,
 } from "@aztec/kv-store/sqlite-opfs"
+import type { Network } from "@obsidion/core/constants"
 import {
+  activeRollup,
+  adoptLegacyKeys,
   clearImportMarker,
   importMarker,
   partitionEntries,
@@ -90,14 +93,6 @@ export class WalletOpenElsewhereError extends Error {
   }
 }
 
-/** A logout found another rollup's database held by another tab and removed nothing. */
-export class OtherTabsOpenError extends Error {
-  constructor() {
-    super("Close your other zk.money tabs, then log out again.")
-    this.name = "OtherTabsOpenError"
-  }
-}
-
 export function isWalletOpenElsewhere(e: unknown): boolean {
   return (
     e instanceof Error &&
@@ -140,8 +135,8 @@ const store: StoreState = ((globalThis as { [STORE_STATE]?: StoreState })[STORE_
 
 const bootOrderError = () =>
   new Error(
-    "wallet storage used before the wallet store opened — it opens in resolveBootConfig(), once the " +
-      "profile names the rollup.",
+    "wallet storage used while the wallet store is closed — it opens once this tab is the active " +
+      "tab, and closes when another tab takes over.",
   )
 
 function openDb(): WalletDb {
@@ -150,10 +145,22 @@ function openDb(): WalletDb {
 }
 
 /**
+ * Opens the active rollup's wallet database. A persistent one first moves the keys an earlier build
+ * left at the top level of `localStorage` into the rollup's partition, which the open then imports.
+ * One in memory leaves `localStorage` alone, so a later persistent open imports it.
+ */
+export async function openActiveRollupWalletStore(
+  network: Network,
+  { persistent }: { persistent: boolean },
+): Promise<void> {
+  if (persistent) adoptLegacyKeys(network)
+  await openWalletStore(activeRollup(), { persistent })
+}
+
+/**
  * Opens `wallet_<version>`; a call for the database already open or opening joins it, and a call
  * for another one waits its turn. It resolves once the store is fully ready. A persistent store
- * also imports the rollup's `localStorage` partition; the caller holds the migration lock around
- * it.
+ * also imports the rollup's `localStorage` partition.
  */
 export function openWalletStore(
   version: string,
@@ -195,7 +202,7 @@ const OPEN_BACKOFF_S = [1, 1, 2]
 /**
  * A document that was just left can still hold its OPFS handles for a moment after its lock is
  * gone, so an open that fails for any reason but a held database is tried again, briefly. A held
- * database fails at once: that is another tab, and it will not go away.
+ * database fails at once: another tab holds it until that tab closes or is taken over.
  */
 async function openDatabase(version: string, persistent: boolean): Promise<WalletDb> {
   try {
@@ -486,23 +493,16 @@ async function olderBuildHoldsPoolLock(version: string): Promise<boolean> {
 }
 
 /**
- * Removes `keys` from every other rollup's database. Acquires all of them before touching any: a
- * database another tab holds rejects the whole call with nothing removed. A failure after that
- * keeps the removals already committed; a retry finishes the rest.
+ * Removes `keys` from every other rollup's database. Opens all of them before touching any, so a
+ * failed open removes nothing. A failure after that keeps the removals already committed; a retry
+ * finishes the rest.
  */
 export async function removeFromOtherDatabases(keys: readonly string[]): Promise<void> {
   if (!walletStoreIsPersistent()) return
   const others = (await store.backend.list()).filter((version) => version !== store.version)
   const opened: WalletDb[] = []
   try {
-    for (const version of others) {
-      try {
-        opened.push(await store.backend.open(version, true))
-      } catch (e) {
-        if (isWalletOpenElsewhere(e)) throw new OtherTabsOpenError()
-        throw e
-      }
-    }
+    for (const version of others) opened.push(await store.backend.open(version, true))
     const ops = keys.map((key): WalletOp => [key, null])
     for (const db of opened) await db.apply(ops)
   } finally {
@@ -567,11 +567,9 @@ type TestWindow = {
     remove(key: string): Promise<void>
     flush(): Promise<void>
     drop(): Promise<void>
-    /** Another rollup's database: write entries into it, read it back, or hold it open. */
+    /** Another rollup's database: write entries into it, or read it back. */
     seedOther(version: string, entries: Record<string, string>): Promise<void>
     readOther(version: string): Promise<Record<string, string>>
-    holdOther(version: string): Promise<void>
-    releaseOther(version: string): Promise<void>
   }
   __zkmWalletSeed?: Record<string, string | null>
   __zkmWalletWrite?: (key: string, value: string | null) => string | null | undefined
@@ -584,8 +582,6 @@ const testHook =
   import.meta.env.VITE_E2E_WALLET_HOOK === "true" || import.meta.env.MODE === "ui-capture"
     ? installTestHook()
     : undefined
-
-const held = new Map<string, WalletDb>()
 
 async function withOther<T>(version: string, use: (db: WalletDb) => Promise<T>): Promise<T> {
   const db = await store.backend.open(version, true)
@@ -618,13 +614,6 @@ function installTestHook(): { opened(): void } | undefined {
     seedOther: (version, entries) => withOther(version, (db) => db.apply(Object.entries(entries))),
     readOther: (version) =>
       withOther(version, async (db) => Object.fromEntries((await db.load()).state)),
-    holdOther: async (version) => {
-      held.set(version, await store.backend.open(version, true))
-    },
-    releaseOther: async (version) => {
-      await held.get(version)?.close()
-      held.delete(version)
-    },
   }
   return { opened: () => opened() }
 }

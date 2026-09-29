@@ -504,7 +504,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   /**
    * Drop a cache that failed its proof. When the failed tuple names the active session
    * the whole session goes (the account it points at is not this key's); otherwise only the blob
-   * goes. One tab per rollup's database, so a plain removal is enough — no cross-tab compare-and-remove.
+   * goes. Only the active tab opens the wallet database, so a plain removal is enough — no
+   * cross-tab compare-and-remove.
    */
   private dropInvalidCache(
     cache: CachedMsk,
@@ -698,8 +699,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /** `stillOwns` lets a ceremony that outlived its session (a commit or clear landed while its
-   * prompt was open) write nothing. The tuple is written under the session lock, so a sign-out
-   * scanning the origin from another tab sees all of it or none of it. */
+   * prompt was open) write nothing. The tuple is written under the session lock, so no other
+   * commit or sign-out on this page runs between reading the session it replaces and saving. */
   private async commit(input: CommitSecretInput, stillOwns?: () => boolean): Promise<boolean> {
     // Read before the first await: a sign-out during the derivation or the lock wait fences it.
     const fence = this.fence

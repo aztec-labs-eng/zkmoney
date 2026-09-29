@@ -2,8 +2,6 @@ import { BootGate } from "./BootGate"
 import bakedProfile from "virtual:baked-config-profile"
 import { resolveBootConfig, type WebBootConfig } from "./config/env"
 import { demoScenario } from "./dev/demoFlag"
-import { discardIncompatiblePasskeyState } from "./platform/auth/discardIncompatiblePasskeyState"
-import { closeWalletStore } from "./platform/storage/walletStorage"
 import {
   isCampaignClaimArrival,
   receiveHandoffFragment,
@@ -48,22 +46,10 @@ function receiveHandoff(rpId: string): Promise<void> {
  * behind it.
  */
 async function resolveAndSeed(): Promise<WebBootConfig> {
-  try {
-    return await bootSteps()
-  } catch (e) {
-    // The wallet store's lock outlives a failed boot unless it is released here, and Retry would
-    // then find its own database busy.
-    await closeWalletStore().catch(() => {})
-    throw e
-  }
-}
-
-async function bootSteps(): Promise<WebBootConfig> {
   const scenario = import.meta.env.DEV ? demoScenario() : null
   const resolved = scenario
     ? await resolveBootConfig((await import("./dev/demoProfile")).demoBootInput())
     : await resolveBootConfig({ bakedProfile })
-  await discardIncompatiblePasskeyState(resolved.config.rpId)
   await receiveHandoff(resolved.config.rpId)
   if (!scenario) return resolved
   const { seedDemo } = await import("./dev/seedDemo")

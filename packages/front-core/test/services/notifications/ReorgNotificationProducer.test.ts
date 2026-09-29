@@ -70,6 +70,15 @@ describe("reorgNotificationInput", () => {
     expect(failed?.target).toEqual({ type: "reorg.txDetail", txHash: TX })
   })
 
+  it("stays silent on a withdrawal's failed burn (the bridge producer reports it)", () => {
+    expect(
+      reorgNotificationInput(
+        { type: "failed", txHash: TX, reorgEpoch: 1, source: "withdrawal" },
+        NOW,
+      ),
+    ).toBeNull()
+  })
+
   it("keys failure and corrective ids by reorgEpoch", () => {
     expect(reorgNotificationInput({ type: "failed", txHash: TX, reorgEpoch: 2 }, NOW)?.id).toBe(
       "reorg:failed:0xabc1:2",
@@ -94,13 +103,9 @@ describe("reorgNotificationInput", () => {
     expect(corrective?.severity).toBe("success")
   })
 
-  it('a dropped withdrawal mints no "Payment failed"', () => {
-    expect(reorgNotificationInput({ type: "failed", txHash: TX, withdrawal: true }, NOW)).toBeNull()
-  })
-
   it('a recovered withdrawal is announced as "Withdrawal resumed"', () => {
     const recovered = { type: "re-confirmed", txHash: TX, hadAlerted: true } as const
-    expect(reorgNotificationInput({ ...recovered, withdrawal: true }, NOW)).toMatchObject({
+    expect(reorgNotificationInput({ ...recovered, source: "withdrawal" }, NOW)).toMatchObject({
       id: "reorg:reconfirmed:0xabc1:0",
       title: "Withdrawal resumed",
       description: "A withdrawal we reported as failed is on its way again",

@@ -267,8 +267,6 @@ type WalletStorageHook = {
   drop(): Promise<void>
   seedOther(version: string, entries: Record<string, string>): Promise<void>
   readOther(version: string): Promise<Record<string, string>>
-  holdOther(version: string): Promise<void>
-  releaseOther(version: string): Promise<void>
 }
 
 declare global {

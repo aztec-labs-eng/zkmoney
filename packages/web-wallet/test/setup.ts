@@ -1,6 +1,7 @@
 // Vitest setup (vitest.config.ts `setupFiles`): the React 19 act() environment flag,
 // previously re-declared per test file.
 import { beforeEach } from "vitest"
+import { activateTab } from "../src/platform/storage/activeTab"
 import { setActiveRollup } from "../src/platform/storage/rollupStorage"
 import {
   __setWalletDbBackendForTests,
@@ -25,6 +26,9 @@ beforeEach(async () => {
   walletDbs.reset()
   await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: false })
 })
+
+// Suites run as the active tab; takeover suites change this.
+activateTab()
 
 // jsdom ships no WebAuthn and no Web Locks, so the onboarding capability check would read every
 // jsdom test as an unsupported browser and disable the flow. Suites that opt into the node

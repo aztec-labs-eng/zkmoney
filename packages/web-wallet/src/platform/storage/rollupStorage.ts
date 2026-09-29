@@ -10,7 +10,6 @@
 import { Network } from "@obsidion/core/constants"
 
 const PREFIX = "rollup."
-export const MIGRATION_LOCK = "webwallet.storage-migration"
 /** The demo boot's partition: no profile can carry it, and it reaches into no other. */
 export const DEMO_ROLLUP = "demo"
 

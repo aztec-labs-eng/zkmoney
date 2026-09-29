@@ -29,6 +29,7 @@ import { getWithdrawalStore } from "../features/withdraw/withdrawGateway"
 import { loadWalletIdentity, saveWalletIdentity } from "../features/identity/walletIdentity"
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
+import { activateTab } from "../platform/storage/activeTab"
 import { contactsWriteLock, requestsWriteLock } from "../platform/storage/contactsLock"
 import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { deviceStorage } from "../platform/storage/rollupStorage"
@@ -213,6 +214,8 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
     return false
   }
 
+  // Demo mode runs no active-tab lifecycle, so the seed marks this page as the active tab.
+  activateTab()
   const now = Date.now()
   console.info(`[demo] seeding scenario "${scenario}" — this origin's wallet state is replaced`)
   console.info(demoHelp())

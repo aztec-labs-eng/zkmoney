@@ -27,7 +27,7 @@ import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
 import { useFreshAddressAvailable } from "../../features/withdraw/freshAddressAvailability"
 import { usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
-import { writeClipboard } from "../hooks"
+import { useCopy, useLinkSharing } from "../hooks"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
@@ -203,6 +203,10 @@ export function HomeScreen() {
 
   // ponytail: placeholder until the referral programme ships its real link format
   const inviteLink = `invite.zk.money/?${identity?.handle ?? ""}`
+  const inviteUrl = `https://${inviteLink}`
+  const { copied: inviteCopied, copy: copyInvite } = useCopy()
+  // Share falls back to the clipboard where the Web Share API is absent, and says so.
+  const { copied: inviteShared, share: shareInvite } = useLinkSharing(inviteUrl, "Invite friends")
 
   return (
     <>
@@ -328,22 +332,29 @@ export function HomeScreen() {
                 <div className="ww-invite-card__field">
                   <span>Referral link</span>
                   <code>{inviteLink}</code>
-                  <Icon name="copy" size={16} />
+                  <button
+                    type="button"
+                    className="zkm-btn-reset"
+                    aria-label={inviteCopied ? "Copied" : "Copy referral link"}
+                    onClick={() => void copyInvite(inviteUrl)}
+                  >
+                    <Icon name={inviteCopied ? "check" : "copy"} size={16} />
+                  </button>
                 </div>
                 <div className="ww-invite-card__buttons">
                   <button
                     type="button"
                     className="zkm-btn-reset"
-                    onClick={() => void writeClipboard(`https://${inviteLink}`)}
+                    onClick={() => void copyInvite(inviteUrl)}
                   >
-                    Copy link
+                    {inviteCopied ? "Copied!" : "Copy link"}
                   </button>
                   <button
                     type="button"
                     className="zkm-btn-reset"
-                    onClick={() => void navigator.share?.({ url: `https://${inviteLink}` })}
+                    onClick={() => void shareInvite()}
                   >
-                    Share
+                    {inviteShared ? "Link copied!" : "Share"}
                     <Icon name="share-box" size={20} color="#fff" />
                   </button>
                 </div>
