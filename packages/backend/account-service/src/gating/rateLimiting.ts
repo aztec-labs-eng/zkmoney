@@ -32,11 +32,11 @@ import type { PgRateLimitStore } from "./PgRateLimitStore.js"
 const ONBOARDING_WINDOW_MS = 10 * 60 * 1000
 
 /** Distinct names one viewer may sign for per window. Retries of a charged name are free. */
-export const ONBOARDING_GATED_MAX = 2
+export const ONBOARDING_GATED_MAX = 6
 
 /** Requests one viewer may make per window whatever names they name. Generous next to the name
  * budget, because its job is only to bound the work a free retry can repeat. */
-export const ONBOARDING_REQUEST_MAX = 40
+export const ONBOARDING_REQUEST_MAX = 100
 
 /** Availability probes one viewer may make per minute. Typing a tag probes per keystroke pause, so this is loose; it
  * bounds the L1 clock and ledger-pool reads each probe costs. */

@@ -167,8 +167,8 @@ Counters live in Postgres (`rate_limit_counters`, migration 007), shared by ever
 scaling the service out does not multiply the budget by the replica count.
 
 Two ceilings on `/domain/sign`, both keyed on the viewer address (pre-gate — the device keyId is
-caller-supplied and untrusted until the gate verifies it): `onboarding-gated`, 2 names / 10min, and
-`onboarding-requests`, 40 requests / 10min. `/domain/reservation` counts against the second only.
+caller-supplied and untrusted until the gate verifies it): `onboarding-gated`, 6 names / 10min, and
+`onboarding-requests`, 100 requests / 10min. `/domain/reservation` counts against the second only.
 
 The name budget buys distinct names, not requests. A viewer coming back for a name it was already
 charged for — a re-issued claim, a reload, a resumed ceremony — is waved through, so no client can
