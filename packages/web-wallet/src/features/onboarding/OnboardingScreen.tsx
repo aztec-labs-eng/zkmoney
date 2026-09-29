@@ -198,6 +198,11 @@ import {
   reportRegistrationDepositSwept,
 } from "./registrationFunnel"
 
+function warnQuietCheck(err: unknown): undefined {
+  console.warn("[onboarding] status check failed; the next one retries:", err)
+  return undefined
+}
+
 type Step = "invite" | "tag" | "terms" | "create" | "claim" | "allset" | "carousel" | "pending"
 
 // Age past which a funded-but-unconfirmed claim warrants the retry lead and the urgency copy.
@@ -1889,7 +1894,7 @@ export function OnboardingScreen({
   const chainReadPending = useRef(false)
   const retryReads = useCallback(() => setReadAttempt((attempt) => attempt + 1), [])
 
-  const checkPendingStatus = () => {
+  const checkPendingStatus = (quiet = false) => {
     if (chainReadPending.current) setReadAttempt((attempt) => attempt + 1)
     // The pin is captured at click time — deps construction awaits network work, and a record
     // that became current meanwhile must not be driven by this stale click.
@@ -1897,11 +1902,14 @@ export function OnboardingScreen({
     if (!rec) return
     return run(
       async () => {
-        const outcome = await runDetectionTick(await buildWebDetectionDeps(config), {
-          force: true,
-          expectedRecord: { account: rec.account, nameHash: rec.nameHash },
-        })
-        if (routeSettledOutcome(outcome, rec)) return
+        const tick = buildWebDetectionDeps(config).then((deps) =>
+          runDetectionTick(deps, {
+            force: true,
+            expectedRecord: { account: rec.account, nameHash: rec.nameHash },
+          }),
+        )
+        const outcome = await (quiet ? tick.catch(warnQuietCheck) : tick)
+        if (!outcome || routeSettledOutcome(outcome, rec)) return
         const latest = getPendingStore().get(rec.account)
         // Deposit landed: the wizard can end — a reloaded tab enters on the record's identity.
         if (latest && hasCustody(latest) && !shouldStayInRecovery(latest)) {
@@ -2216,7 +2224,7 @@ export function OnboardingScreen({
     recordRegistrationDeposit(record.account, record.tag, depositSeen)
     if (nudgedRef.current || busy) return
     nudgedRef.current = true
-    void checkPendingStatus()
+    void checkPendingStatus(true)
   }, [depositSeenAny, depositSeen, record, busy, mock])
   // A deposit covering the campaign's promised total buys pending access even if the signer
   // returned a higher quote. Keep the original terms and phase for sweep/recovery inside the app.
@@ -2249,7 +2257,7 @@ export function OnboardingScreen({
     if (step !== "pending" || !openPending || wrongChain || mock) return
     const timer = setInterval(() => {
       if (busyRef.current) return
-      void checkPendingStatus()
+      void checkPendingStatus(true)
     }, AUTO_CHECK_MS)
     return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- checkPendingStatus reads live state
@@ -2369,7 +2377,7 @@ export function OnboardingScreen({
           type="button"
           className="zkm-btn-reset ww-send-to__link"
           aria-label="Check again"
-          onClick={checkPendingStatus}
+          onClick={() => checkPendingStatus()}
           disabled={busy}
         >
           {busy ? "Checking…" : "Check again"}
