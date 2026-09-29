@@ -1,4 +1,9 @@
-import { refusalFor as sharedRefusalFor, type RefusalRow, type RefusalState } from "@obsidion/passkey-web"
+import {
+  REFUSAL_ROWS,
+  refusalFor as sharedRefusalFor,
+  type RefusalRow,
+  type RefusalState,
+} from "@obsidion/passkey-web"
 import { GlassPill, GradientButton } from "./Chrome"
 import { ReportErrorLink } from "./ReportError"
 
@@ -23,6 +28,14 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
     message:
       "If you opened this link inside another app, open it in your phone's browser instead. " +
       "Otherwise, check that this phone has a screen lock, update the browser, and try again.",
+  },
+  PhoneRequiredError: {
+    ...REFUSAL_ROWS.PhoneRequiredError!,
+    message:
+      "To create your account, use your phone or a security key, not this computer or a password " +
+      "manager's browser extension on it. Select Try again. If a password manager on this computer " +
+      "offers to save the passkey, decline it. Then choose your browser's option for a phone or " +
+      "another device and scan the QR code, or use your security key.",
   },
 }
 
