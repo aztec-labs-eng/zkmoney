@@ -8,6 +8,7 @@ import {
   INVITE_CODE_RE,
   INVITE_COOKIE_NAME,
   INVITE_LINK_SOURCE_TYPE,
+  ogImageKey,
 } from "../lib/invite/constants"
 import middleware, { inviteDomainRewrite } from "../middleware"
 import { attributeSignUp, generateInviteCode } from "../src/api/invites"
@@ -493,9 +494,19 @@ describe("sign-up attribution", () => {
   })
 })
 
+const storedCardKeys = (backend: TestBackend) =>
+  (
+    backend.db.database.prepare('SELECT og_image_key FROM "invite_link"').all() as {
+      og_image_key: string | null
+    }[]
+  ).map((row) => row.og_image_key)
+
+const landingPage = async (backend: TestBackend, path: string) =>
+  (await backend.handler(new Request(`${backend.baseURL}/invite/${path}`))).text()
+
 describe("OG card wiring", () => {
   it("stamps the generated card on the links and serves it in the landing page", async () => {
-    const ensure = vi.fn(async (handle: string) => `og/${handle.toLowerCase()}.png`)
+    const ensure = vi.fn(async (handle: string) => ogImageKey(handle))
     const og: OgImageService = {
       ensure,
       publicUrl: (key) => `https://cards.example/${key}`,
@@ -509,23 +520,68 @@ describe("OG card wiring", () => {
 
     // Generation runs off-request; wait for the key to land on the links.
     await vi.waitFor(() => {
-      const row = backend.db.database
-        .prepare('SELECT og_image_key FROM "invite_link" LIMIT 1')
-        .get() as { og_image_key: string | null }
-      expect(row.og_image_key).toBe("og/goosetavo.png")
+      expect(storedCardKeys(backend)).toEqual(["og/v2/goosetavo.png", "og/v2/goosetavo.png"])
     })
     expect(ensure).toHaveBeenCalledTimes(1)
 
     const links = await myLinks(backend, cookie)
     for (const link of links) {
-      expect(link.ogImageUrl).toBe("https://cards.example/og/goosetavo.png")
+      expect(link.ogImageUrl).toBe("https://cards.example/og/v2/goosetavo.png")
     }
 
-    const page = await backend.handler(new Request(`${backend.baseURL}/invite/${links[0].code}`))
-    const html = await page.text()
-    expect(html).toContain('property="og:image" content="https://cards.example/og/goosetavo.png"')
+    const html = await landingPage(backend, links[0].code)
+    expect(html).toContain(
+      'property="og:image" content="https://cards.example/og/v2/goosetavo.png"',
+    )
+    expect(html).toContain(
+      'name="twitter:image" content="https://cards.example/og/v2/goosetavo.png"',
+    )
     expect(html).toContain('property="og:image:height" content="630"')
     expect(html).toContain("summary_large_image")
+    expect(ensure).toHaveBeenCalledTimes(1)
+  })
+
+  it("replaces an outdated card from a public visit, without the owner signing in", async () => {
+    const ensure = vi.fn(async (handle: string) => ogImageKey(handle))
+    const og: OgImageService = { ensure, publicUrl: (key) => `https://cards.example/${key}` }
+    const backend = await createTestBackend("http://localhost:3000", { og })
+    const cookie = await signInAndPickName(backend, "goosetavo")
+    await myLinks(backend, cookie)
+    await vi.waitFor(() => expect(storedCardKeys(backend)[0]).toBe("og/v2/goosetavo.png"))
+    // A card from before the versioned keys.
+    backend.db.database.prepare('UPDATE "invite_link" SET og_image_key = ?').run("og/goosetavo.png")
+    ensure.mockClear()
+
+    const html = await landingPage(backend, "@goosetavo")
+    expect(ensure).toHaveBeenCalledWith("goosetavo")
+    expect(html).toContain(
+      'property="og:image" content="https://cards.example/og/v2/goosetavo.png"',
+    )
+    expect(html).toContain(
+      'name="twitter:image" content="https://cards.example/og/v2/goosetavo.png"',
+    )
+    expect(html).not.toContain("og/goosetavo.png")
+    expect(storedCardKeys(backend)).toEqual(["og/v2/goosetavo.png", "og/v2/goosetavo.png"])
+  })
+
+  it("serves the site card while an outdated card is still rendering elsewhere", async () => {
+    // Another instance holds the generation lease: ensure answers null.
+    const ensure = vi.fn(async () => null)
+    const og: OgImageService = { ensure, publicUrl: (key) => `https://cards.example/${key}` }
+    const backend = await createTestBackend("http://localhost:3000", { og })
+    const cookie = await signInAndPickName(backend, "goosetavo")
+    backend.db.database.prepare('UPDATE "invite_link" SET og_image_key = ?').run("og/goosetavo.png")
+
+    const [link] = await myLinks(backend, cookie)
+    expect(link.ogImageUrl).toBe("https://cards.example/og/v2/goosetavo.png")
+    expect(await cardStillGenerating(backend, cookie)).toBe(true)
+
+    const html = await landingPage(backend, link.code)
+    expect(ensure).toHaveBeenCalledWith("goosetavo")
+    expect(html).toContain('property="og:image" content="http://localhost:3000/og.png"')
+    expect(html).toContain('property="og:image:height" content="600"')
+    expect(html).not.toContain("cards.example")
+    expect(storedCardKeys(backend)).toEqual(["og/goosetavo.png", "og/goosetavo.png"])
   })
 })
 
@@ -534,8 +590,6 @@ describe("dev disk store", () => {
     const dir = await mkdtemp(join(tmpdir(), "og-serve-"))
     const og = createOgImageService(
       {
-        xaiApiKey: "unused",
-        xaiModel: "unused",
         bucket: undefined,
         region: undefined,
         accessKeyId: undefined,
@@ -554,12 +608,12 @@ describe("dev disk store", () => {
 
     await vi.waitFor(async () => {
       const links = await myLinks(backend, cookie)
-      expect(links[0].ogImageUrl).toBe("/api/og-images/og/goosetavo.png")
+      expect(links[0].ogImageUrl).toBe("/api/og-images/og/v2/goosetavo.png")
       expect(await cardStillGenerating(backend, cookie)).toBe(false)
     })
 
     const served = await backend.handler(
-      new Request(`${backend.baseURL}/api/og-images/og/goosetavo.png`),
+      new Request(`${backend.baseURL}/api/og-images/og/v2/goosetavo.png`),
     )
     expect(served.status).toBe(200)
     expect(served.headers.get("content-type")).toBe("image/png")
@@ -568,7 +622,12 @@ describe("dev disk store", () => {
     )
 
     // Traversal-shaped and unknown keys 404.
-    for (const path of ["/api/og-images/og/../secrets.png", "/api/og-images/og/missing.png"]) {
+    for (const path of [
+      "/api/og-images/og/../secrets.png",
+      "/api/og-images/og/v2/../../secrets.png",
+      "/api/og-images/og/v2/x/goosetavo.png",
+      "/api/og-images/og/missing.png",
+    ]) {
       const res = await backend.handler(new Request(`${backend.baseURL}${path}`))
       expect(res.status).toBe(404)
     }
