@@ -4,7 +4,8 @@ const { open } = vi.hoisted(() => ({ open: vi.fn(async (..._args: unknown[]) => 
 vi.mock("@aztec/kv-store/sqlite-opfs", () => ({ AztecSQLiteOPFSStore: { open } }))
 vi.mock("@aztec/foundation/log", () => ({ createLogger: () => ({ warn: vi.fn() }) }))
 
-import { createPxeStore, pxeStoreNames } from "../src/platform/storage/createPxeStore"
+vi.resetModules()
+const { createPxeStore, pxeStoreNames } = await import("../src/platform/storage/createPxeStore")
 
 const ROLLUP = "0x" + "a".repeat(40)
 const DIGEST = "0123456789abcdef0123456789abcdef"

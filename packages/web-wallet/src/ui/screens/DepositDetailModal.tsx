@@ -7,6 +7,7 @@
 import {
   depositAmounts,
   depositPhaseCopy,
+  isNativeEth,
   type SIPADepositPhase,
   type SIPADepositRecord,
 } from "@obsidion/front-core"
@@ -27,7 +28,12 @@ import { PendingLimitsLink } from "../../features/limits/AboutLimitsSheet"
 import { l2TxUrl } from "../../lib/explorer"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
 import { shortAddr, usdFigure } from "../format"
-import { depositAttribution, depositHeadline, neverCreditsL2 } from "./activityView"
+import {
+  depositAttribution,
+  depositGrossFigure,
+  depositHeadline,
+  neverCreditsL2,
+} from "./activityView"
 import { DepositFact } from "./DepositFact"
 import { DepositHashFact } from "./DepositHashFact"
 import { DepositStatusValue } from "./DepositStatusValue"
@@ -76,7 +82,7 @@ export function DepositDetailModal({
   const status = depositStatus(record)
   const { fundingTxHash } = depositAttribution(record)
   const { title, address } = depositHeadline(record)
-  const sentFigure = amounts.grossAtomic > 0n ? usdFigure(amounts.grossDisplay) : "--"
+  const sentFigure = amounts.grossAtomic > 0n ? depositGrossFigure(record) : "--"
   // The sheet leads with what lands on L2; the gross the wallet was charged is the Sent row. A
   // deposit that never credits L2 has no net anyone is owed, so it leads with that gross instead.
   const headline =
@@ -163,7 +169,7 @@ export function DepositDetailModal({
         <DepositFact label="Network">
           <b>
             <img src={ethIcon} alt="" width={16} height={16} />
-            Ethereum (ERC20)
+            {isNativeEth(record.tokenAddress) ? "Ethereum" : "Ethereum (ERC20)"}
           </b>
         </DepositFact>
         <DepositFact label="Sent">

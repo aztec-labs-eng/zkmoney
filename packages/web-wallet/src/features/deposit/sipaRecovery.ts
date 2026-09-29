@@ -1,7 +1,7 @@
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 /**
- * The `recoverERC20` exit in the browser: pulls a SIPA deposit the sweep path can never move back
- * out to an L1 address the user controls. front-core's `runSipaRecovery` owns the key derivation,
+ * The `recoverERC20` / `recoverETH` exit in the browser: pulls a SIPA deposit the sweep path can
+ * never move back out to an L1 address the user controls. front-core's `runSipaRecovery` owns the key derivation,
  * the signature and the store write; this file supplies the browser collaborators — an L1
  * submission channel and the pre-submit balance read that stops a recovery from settling a record
  * it never moved.
@@ -28,6 +28,8 @@ import {
   type SipaRecoverCandidate,
   type SipaRecoveryDeps,
   readSipaHolding,
+  isNativeEth,
+  NATIVE_ETH,
   type SipaFunding,
   type SipaFundingToken,
 } from "@obsidion/front-core"
@@ -97,6 +99,7 @@ export interface RecoveryDeps {
     sipa: Address,
     tokens: [SipaFundingToken, ...SipaFundingToken[]],
   ) => Promise<SipaFunding>
+  readEthBalance: (sipa: Address) => Promise<bigint>
   /** A confirmed recovery's receipt, for what it moved. */
   readReceipt: (hash: Hex) => Promise<TransactionReceipt>
   /** Deploy capability for an undeployed SIPA (see `SipaRecoveryDeps.deployment`). */
@@ -122,6 +125,11 @@ export async function recoverSipaDeposit(
     throw new Error(
       "This wallet is still looking up this deposit's details. Recovery becomes available once it has them.",
     )
+  }
+  if (isNativeEth(record.tokenAddress)) {
+    if ((await deps.readEthBalance(record.sipaAddress)) === 0n)
+      throw new Error("This deposit address holds no ETH. It may already have been recovered.")
+    return await runRecovery(record, NATIVE_ETH.address, deps)
   }
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   // Every accepted token is read, the manifest token first so the others scale into its units: a
@@ -159,19 +167,7 @@ export async function recoverSipaDeposit(
           tokenSymbol: token.symbol,
           tokenDecimals: token.decimals,
         }
-  const hash = await (deps.run ?? runSipaRecovery)({
-    record: moved,
-    stealthKey: await deps.stealthKey(),
-    signAccount: deps.signAccount,
-    accountInitCode: deps.accountInitCode,
-    target: deps.channel.target,
-    token: token.address,
-    chainId: deps.chainId,
-    deployment: deps.deployment,
-    sendTransaction: deps.channel.sendTransaction,
-    waitForReceipt: deps.channel.waitForReceipt,
-    store: deps.store,
-  })
+  const hash = await runRecovery(moved, token.address, deps)
   await registrationRefundConfirmed(
     record.sipaAddress,
     token.address,
@@ -180,6 +176,22 @@ export async function recoverSipaDeposit(
     deps.readReceipt,
   ).catch(() => {})
   return hash
+}
+
+async function runRecovery(record: SIPADepositRecord, token: Address, deps: RecoveryDeps) {
+  return await (deps.run ?? runSipaRecovery)({
+    record,
+    stealthKey: await deps.stealthKey(),
+    signAccount: deps.signAccount,
+    accountInitCode: deps.accountInitCode,
+    target: deps.channel.target,
+    token,
+    chainId: deps.chainId,
+    deployment: deps.deployment,
+    sendTransaction: deps.channel.sendTransaction,
+    waitForReceipt: deps.channel.waitForReceipt,
+    store: deps.store,
+  })
 }
 
 /**
@@ -342,6 +354,7 @@ export async function recoverDeposit(
     chainId: config.l1ChainId,
     tokens: sipaFundingTokens(config.network, token),
     readHolding: (sipa, tokens) => readSipaHolding(publicClient, sipa, tokens),
+    readEthBalance: (address) => publicClient.getBalance({ address }),
     readReceipt: (hash) => publicClient.getTransactionReceipt({ hash }),
     deployment: await recoveryDeployment(publicClient, record, tuple),
     store: SIPADepositStore.get(new WebStorageAdapter()),

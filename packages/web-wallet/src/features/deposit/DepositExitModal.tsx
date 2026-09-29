@@ -2,7 +2,7 @@ import { Modal } from "../../ui/Modal"
 /**
  * The two exits from a deposit the relayer has not moved, behind one surface: finish the sweep
  * yourself (funds continue into the private balance, the deposit fee comes back) or recover
- * (`recoverERC20` sends them back out to an L1 address). A stuck deposit offers both, sweep first;
+ * (`recoverERC20` / `recoverETH` sends them back out to an L1 address). A stuck deposit offers both, sweep first;
  * one no sweep can ever move offers recovery alone.
  *
  * In a browser the connected wallet both pays and is paid; in the desktop launcher there is no
