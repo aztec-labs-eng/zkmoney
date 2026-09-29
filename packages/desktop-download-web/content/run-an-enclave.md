@@ -41,10 +41,12 @@ bytes. Every request is sealed to the enclave's own key, so the proxy cannot rea
 
 `nitro-cli` is the AWS Nitro Enclaves command-line tool. It reads an enclave image file (EIF) and
 shows its measurements, and it starts, lists and stops enclaves on the instance. Install it before
-step 1, together with `socat`, Node.js 24 and git for the proxy:
+step 1, together with `socat`, Node.js 24 and git for the proxy, and `jq` for reading a
+measurement:
 
 ```text
-sudo dnf install -y aws-nitro-enclaves-cli aws-nitro-enclaves-cli-devel socat nodejs24 nodejs24-npm git
+sudo dnf install -y aws-nitro-enclaves-cli aws-nitro-enclaves-cli-devel socat \
+  nodejs24 nodejs24-npm git jq
 sudo usermod -aG ne "$USER"          # then log out and in again
 
 # Give the enclave 2 vCPUs and 5 GiB, then start the allocator.
