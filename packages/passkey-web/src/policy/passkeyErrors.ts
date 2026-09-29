@@ -172,9 +172,12 @@ export class AmbiguousPasskeyError extends PasskeyPolicyError {
 }
 
 export class RelatedOriginPasskeyError extends PasskeyPolicyError {
-  constructor(rpId: string) {
+  constructor(cause?: unknown) {
     super(
-      `This browser could not authorize passkeys for ${rpId} on this site. Update your browser and try again. If it still fails, contact support.`,
+      "A browser extension, such as a password manager, may have blocked the passkey request on this site. " +
+        "Turn off the extension's passkey option for this site, or use another browser, then try again. " +
+        "If it still fails, contact support.",
+      { cause },
     )
     this.name = "RelatedOriginPasskeyError"
   }
