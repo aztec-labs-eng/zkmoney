@@ -4,6 +4,7 @@ import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { showReportableError, subscribeErrorModal, type ErrorModalPayload } from "./errorModal"
 import { copyErrorReport, sendErrorReport } from "./shareErrorReport"
 import { isExtensionError } from "./extensionError"
+import { isWalletConnectChainSwitchError } from "./walletConnectError"
 
 const WALLETCONNECT_PROPOSAL_EXPIRED = "Proposal expired"
 const MUTED_CROSS_ORIGIN_ERROR = "Script error."
@@ -52,6 +53,7 @@ export function ErrorModalHost() {
       if (isExtensionError(undefined, e.reason)) return
       e.preventDefault() // handled: keep the default console spam down
       if (e.reason instanceof Error && e.reason.message === WALLETCONNECT_PROPOSAL_EXPIRED) return
+      if (isWalletConnectChainSwitchError(e.reason)) return
       surfaceUncaught(e.reason)
     }
     window.addEventListener("error", onError)
