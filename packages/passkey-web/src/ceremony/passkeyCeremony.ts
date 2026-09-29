@@ -565,7 +565,7 @@ async function withRpError<T>(rpId: string, request: () => Promise<T>): Promise<
       typeof location !== "undefined" &&
       !isRpDomainSuffix(location.hostname, rpId)
     ) {
-      throw new RelatedOriginPasskeyError(rpId)
+      throw new RelatedOriginPasskeyError(error)
     }
     throw error
   }
