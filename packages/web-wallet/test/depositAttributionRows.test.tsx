@@ -124,6 +124,15 @@ describe("DepositDetailModal", () => {
     expect(subtitle()).not.toBe("--")
   })
 
+  it("names the token the funder sent over the one the sweep credited", async () => {
+    await show(
+      record({ fundingTokenSymbol: "USDC", fundingFromAddress: FUNDER, fundingTxHash: FUNDING_TX }),
+    )
+
+    expect(valueOf("Token")).toBe("USDC")
+    expect(container.textContent).not.toContain("DAI")
+  })
+
   it("shows dollar amounts and Completed once the deposit has credited", async () => {
     await show(record({ fundingFromAddress: FUNDER, fundingTxHash: FUNDING_TX }))
 

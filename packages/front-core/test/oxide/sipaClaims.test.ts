@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { Address } from "viem"
+import { encodeEventTopics, erc20Abi, pad, toHex, type Address } from "viem"
 import { keccak256 } from "@aztec/foundation/crypto/keccak"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
@@ -513,6 +513,21 @@ describe("syncSipaDeposits", () => {
         token: { ...deps.token, decimals: 18 },
         fundingTokens: [deps.token, usdc],
       }
+      ;(deps.publicClient as { getTransactionReceipt: unknown }).getTransactionReceipt = vi.fn(
+        async () => ({
+          logs: [
+            {
+              address: usdc.address,
+              topics: encodeEventTopics({
+                abi: erc20Abi,
+                eventName: "Transfer",
+                args: { from: SIPA_A, to: "0x000000000000000000000000000000000000dead" },
+              }),
+              data: pad(toHex(5_000_000n)),
+            },
+          ],
+        }),
+      )
       mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
       mocks.readSweepEvents.mockResolvedValue([
         { index: 7n, amount: 4n * 10n ** 18n, blockNumber: HEAD, txHash: TX_HASH },
@@ -537,9 +552,102 @@ describe("syncSipaDeposits", () => {
         tokenDecimals: 18,
         fundingTxHash: "0xfund",
         fundingFromAddress: "0xfeed",
+        fundingTokenSymbol: "USDC",
       })
     },
   )
+
+  it("names the token a sweep took from a re-used address, over its first funding's", async () => {
+    const store = makeStore()
+    const usdc = {
+      address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address,
+      symbol: "USDC",
+      decimals: 6,
+    }
+    // Funded in USDC once, swept and claimed; then funded again in DAI and swept before any tick.
+    store.records.set(SIPA_A, {
+      phase: "claimed",
+      claimedInboxIndexes: ["7"],
+      messageSecret: SECRET_A.toString(),
+      netAmount: "990000",
+      amount: "0.99",
+      fundingTxHash: "0xusdc",
+      fundingFromAddress: "0xfeed",
+      fundingTokenSymbol: "USDC",
+      startTime: Date.now() - 86_400_000,
+      lastScanAt: 0,
+    })
+    const { deps } = makeDeps(store)
+    const getTransactionReceipt = vi.fn(async () => ({
+      logs: [
+        {
+          address: deps.token.address,
+          topics: encodeEventTopics({
+            abi: erc20Abi,
+            eventName: "Transfer",
+            args: { from: SIPA_A, to: "0x000000000000000000000000000000000000dead" },
+          }),
+          data: pad(toHex(4n * 10n ** 18n)),
+        },
+      ],
+    }))
+    ;(deps.publicClient as { getTransactionReceipt: unknown }).getTransactionReceipt =
+      getTransactionReceipt
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 8n, amount: 4n * 10n ** 18n, blockNumber: HEAD, txHash: "0xresweep" },
+    ])
+    const syncDeps = {
+      ...deps,
+      token: { ...deps.token, decimals: 18 },
+      fundingTokens: [deps.token, usdc],
+    }
+
+    // A failed receipt read leaves the sweep for the next tick rather than claiming it under the
+    // first funding's token.
+    getTransactionReceipt.mockRejectedValueOnce(new Error("rpc down"))
+    expect(await syncSipaDeposits(syncDeps)).toMatchObject({ claimed: 0, failed: 1 })
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      claimedInboxIndexes: ["7"],
+      fundingTokenSymbol: "USDC",
+    })
+
+    store.records.get(SIPA_A)!.lastScanAt = 0
+    await syncSipaDeposits(syncDeps)
+
+    expect(getTransactionReceipt).toHaveBeenCalledWith({ hash: "0xresweep" })
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "claimed",
+      claimedInboxIndexes: ["7", "8"],
+      sweepTxHash: "0xresweep",
+      tokenSymbol: "DAI",
+      fundingTokenSymbol: "DAI",
+    })
+
+    // A batched tx that moved two accepted tokens out of the SIPA names neither.
+    getTransactionReceipt.mockResolvedValueOnce({
+      logs: [usdc.address, deps.token.address].map((address) => ({
+        address,
+        topics: encodeEventTopics({
+          abi: erc20Abi,
+          eventName: "Transfer",
+          args: { from: SIPA_A, to: "0x000000000000000000000000000000000000dead" },
+        }),
+        data: pad(toHex(1n)),
+      })),
+    })
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 9n, amount: 1n, blockNumber: HEAD, txHash: "0xbatch" },
+    ])
+    store.records.get(SIPA_A)!.lastScanAt = 0
+    await syncSipaDeposits(syncDeps)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      claimedInboxIndexes: ["7", "8", "9"],
+      sweepTxHash: "0xbatch",
+      fundingTokenSymbol: "DAI",
+    })
+  })
 
   it("stamps the larger of the deposit fee and the seeded registration fee, plus the portal's cut", async () => {
     const store = makeStore()
