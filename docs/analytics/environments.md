@@ -153,7 +153,7 @@ Consented wallet events carry a country and region only when three parts are liv
 
 1. Apply the app-tier Terraform for the tier. This adds the WAF log redaction and the API edge forward list.
 2. Roll zkmoney-api.
-3. Publish the wallet. The publish script rolls the proxy Lambda code and the bundle with the updated consent text together.
+3. Publish the wallet. The publish script rolls the proxy Lambda code.
 4. Run the acceptance checks below on staging, then seed the dashboards ([Dashboards](#dashboards)).
 
 To roll back, restore the previous proxy code first; remove the redaction only after the proxy has stopped sending the header.

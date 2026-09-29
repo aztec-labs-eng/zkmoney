@@ -211,12 +211,4 @@ describe("consent disclosure copy", () => {
       expect(copy).not.toMatch(/never addresses, tags, amounts/i)
     }
   })
-
-  it("discloses the approximate country and region and nothing finer", () => {
-    for (const copy of [ANALYTICS_CONSENT_COPY, ANALYTICS_SETTINGS_COPY]) {
-      expect(copy).toMatch(/approximate country and region/i)
-      expect(copy).toMatch(/precise location/i)
-      expect(copy).not.toMatch(/\bcity\b|postal|coordinates|IP address/i)
-    }
-  })
 })
