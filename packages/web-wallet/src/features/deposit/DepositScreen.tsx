@@ -762,8 +762,8 @@ export function DepositScreen() {
             // The address was spent; the next visit derives a fresh one.
             setDeposit(undefined)
             // A known hash replaces the hold; if the marker cannot be removed, the funded record ends it.
-            clearUnresolvedSend(network, unresolvedScope, next.address).catch((err: unknown) =>
-              console.warn("[deposit] could not remove the unresolved send", err),
+            clearUnresolvedSend(network, unresolvedScope, { address: next.address }).catch(
+              (err: unknown) => console.warn("[deposit] could not remove the unresolved send", err),
             )
           }}
           onSendFailed={() => setSent(undefined)}
@@ -783,6 +783,12 @@ export function DepositScreen() {
               throw err
             }
           }}
+          onNotApproved={(submission) =>
+            // Its hold can land after the refusal; nothing was sent, so it goes.
+            clearUnresolvedSend(network, unresolvedScope, { submission }).catch((err: unknown) =>
+              console.warn("[deposit] could not remove the unresolved send", err),
+            )
+          }
           onSendUnresolved={() => {
             // The marker was saved before the approval; this page holds even if it is gone now.
             const saved = readUnresolvedSend(network, unresolvedScope)

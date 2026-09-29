@@ -127,8 +127,9 @@ export interface DesktopL1SubmitParams {
   /**
    * Runs once `recheck` passed in time, inside the same budget, so a caller can durably record that
    * a send may follow; the approval is posted only after it resolves. It gets the submission id, the
-   * same for every approval of this transfer. Rejecting refuses that send. A send refused after it
-   * started, because the budget or the clock ran out, keeps whatever it recorded.
+   * same for every approval of this transfer. Rejecting refuses that send. It can still finish after
+   * the budget or the clock refused the send; if this call then rejects with anything but
+   * `DesktopSendUnresolvedError`, nothing was approved and the caller may drop what it recorded.
    */
   beforeApprove?: (submission: string) => Promise<void>
 }

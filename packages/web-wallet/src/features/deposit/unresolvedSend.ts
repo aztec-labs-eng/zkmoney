@@ -3,11 +3,13 @@
  * deposit screen holds new funding until funds reach that address or the user chooses to start again. The marker is
  * saved to the wallet database before each approval, so an approval never happens without it, and an approval never
  * replaces the hold of another send. It is wallet state: it lives in the active rollup's wallet database, one per
- * account, and is read when the deposit screen mounts, so it survives a reload. Reads see only saved values, and holds
- * and removals run one at a time, so each one checks what the ones before it saved.
+ * account, and is read when the deposit screen mounts, so it survives a reload. A wallet database kept only in memory
+ * (no OPFS) would lose it, so no hold is saved there outside a demo. Reads see only saved values, and holds and
+ * removals run one at a time, so each one checks what the ones before it saved.
  */
 import type { Address } from "viem"
-import { walletStorage } from "../../platform/storage/walletStorage"
+import { isDemoMode } from "../../dev/demoFlag"
+import { walletStorage, walletStoreIsPersistent } from "../../platform/storage/walletStorage"
 
 export interface UnresolvedSend {
   address: Address
@@ -88,6 +90,9 @@ export function holdUnresolvedSend(
     ) {
       throw new UnresolvedSendHeldError()
     }
+    if (!walletStoreIsPersistent() && !(import.meta.env.DEV && isDemoMode())) {
+      throw new UnresolvedSendStorageError()
+    }
     const value = JSON.stringify(send)
     try {
       await walletStorage.commitItem(key(network, account), value)
@@ -101,17 +106,21 @@ export function holdUnresolvedSend(
 
 /**
  * Resolves once the marker is removed from the database; rejects with `UnresolvedSendStorageError` otherwise. With
- * `address`, only a marker for that address is removed.
+ * `only`, a marker is removed only if it matches every field given.
  */
 export function clearUnresolvedSend(
   network: string,
   account: string,
-  address?: Address,
+  only?: { address?: Address; submission?: string },
 ): Promise<void> {
   return serially(async () => {
-    if (address) {
+    if (only) {
       const saved = readUnresolvedSend(network, account)
-      if (saved.status !== "held" || saved.send.address.toLowerCase() !== address.toLowerCase()) {
+      if (
+        saved.status !== "held" ||
+        (only.address && saved.send.address.toLowerCase() !== only.address.toLowerCase()) ||
+        (only.submission && saved.send.submission !== only.submission)
+      ) {
         return
       }
     }

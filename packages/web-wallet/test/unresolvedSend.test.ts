@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { Address } from "viem"
+import { resetDemoFlagForTests } from "../src/dev/demoFlag"
 import { setActiveRollup } from "../src/platform/storage/rollupStorage"
 import {
   closeWalletStore,
@@ -220,9 +221,51 @@ describe("unresolved send marker", () => {
 
   it("removes only the named address's marker when given one", async () => {
     await holdUnresolvedSend("testnet", ALICE, send)
-    await clearUnresolvedSend("testnet", ALICE, OTHER_SIPA)
+    await clearUnresolvedSend("testnet", ALICE, { address: OTHER_SIPA })
     expect(readUnresolvedSend("testnet", ALICE).status).toBe("held")
-    await clearUnresolvedSend("testnet", ALICE, SIPA.toUpperCase().replace("0X", "0x") as Address)
+    await clearUnresolvedSend("testnet", ALICE, {
+      address: SIPA.toUpperCase().replace("0X", "0x") as Address,
+    })
     expect(saved()).toBeUndefined()
+  })
+
+  it("removes only the named submission's marker, once a hold still being saved lands", async () => {
+    await holdUnresolvedSend("testnet", ALICE, send)
+    await clearUnresolvedSend("testnet", ALICE, { submission: "s1" })
+    expect(JSON.parse(saved()!)).toEqual(send)
+    await clearUnresolvedSend("testnet", ALICE)
+
+    const gate = deferred()
+    dbs.onApply = () => gate.promise
+    const held = holdUnresolvedSend("testnet", ALICE, { ...send, submission: "s1" })
+    const cleared = clearUnresolvedSend("testnet", ALICE, { submission: "s1" })
+    gate.resolve()
+    await held
+    await cleared
+    expect(saved()).toBeUndefined()
+  })
+
+  it("saves no hold while the wallet database lasts only as long as the page", async () => {
+    await closeWalletStore()
+    await openWalletStore(ROLLUP, { persistent: false })
+    await expect(holdUnresolvedSend("testnet", ALICE, send)).rejects.toBeInstanceOf(
+      UnresolvedSendStorageError,
+    )
+    expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "none" })
+  })
+
+  it("keeps a demo's hold in its in-memory database", async () => {
+    await closeWalletStore()
+    await openWalletStore(ROLLUP, { persistent: false })
+    window.history.replaceState({}, "", "/?demo=activity")
+    resetDemoFlagForTests()
+    try {
+      await holdUnresolvedSend("testnet", ALICE, send)
+      expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "held", send })
+    } finally {
+      window.history.replaceState({}, "", "/")
+      sessionStorage.removeItem("webwallet.demo")
+      resetDemoFlagForTests()
+    }
   })
 })

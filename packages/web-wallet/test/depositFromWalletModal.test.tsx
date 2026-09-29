@@ -158,6 +158,7 @@ const onSendFailed = vi.fn()
 const onSendUnresolved = vi.fn()
 const onFeeChanged = vi.fn()
 const onApproving = vi.fn()
+const onNotApproved = vi.fn()
 
 async function render(
   fee?: string,
@@ -179,6 +180,7 @@ async function render(
         onSendUnresolved={onSendUnresolved}
         onFeeChanged={onFeeChanged}
         onApproving={onApproving}
+        onNotApproved={onNotApproved}
       />,
     )
   })
@@ -219,6 +221,7 @@ beforeEach(() => {
   onSendUnresolved.mockClear()
   onFeeChanged.mockClear()
   onApproving.mockReset()
+  onNotApproved.mockClear()
   capacity.availableAtomic = 50_000n * DAI
   capacity.fail = false
   capacity.keyFails = false
@@ -584,6 +587,39 @@ describe("DepositFromWalletModal shared capacity", () => {
       expect(reason()).toBe(note)
     },
   )
+
+  it.each([
+    ["the recheck budget ran out", true, "DesktopRecheckTimeoutError"],
+    ["the send was approved without a hash", false, "DesktopSendUnresolvedError"],
+  ] as const)(
+    "when %s, reports the submission as never approved: %s",
+    async (_case, notApproved, name) => {
+      const desktop = await import("../src/platform/desktopBridge")
+      onApproving.mockResolvedValue(undefined)
+      await render("0.5")
+      await type("2")
+      await act(async () => button("Deposit funds").click())
+      deposit.mockImplementationOnce(async (params) => {
+        await params.beforeApprove?.("submission-1")
+        throw name === "DesktopSendUnresolvedError"
+          ? new desktop.DesktopSendUnresolvedError(new Error("no hash"))
+          : new desktop.DesktopRecheckTimeoutError()
+      })
+      await act(async () => button("Confirm deposit").click())
+      if (notApproved) expect(onNotApproved).toHaveBeenCalledWith("submission-1")
+      else expect(onNotApproved).not.toHaveBeenCalled()
+    },
+  )
+
+  it("reports nothing unapproved when the send never reached an approval", async () => {
+    await render("0.5")
+    await type("2")
+    await act(async () => button("Deposit funds").click())
+    capacity.availableAtomic = DAI
+    checkedDeposit("0.5", true)
+    await act(async () => button("Confirm deposit").click())
+    expect(onNotApproved).not.toHaveBeenCalled()
+  })
 
   it("does not save a hold when capacity refuses the approval", async () => {
     await render("0.5")

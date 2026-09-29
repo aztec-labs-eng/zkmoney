@@ -76,6 +76,7 @@ vi.mock("../src/features/deposit/DepositFromWalletModal", () => ({
     deposit: { address: string }
     onSendUnresolved: () => void
     onApproving: (submission: string) => Promise<void>
+    onNotApproved: (submission: string) => void
     onSent: (sent: { address: string; txHash: string; amount: string; tokenSymbol: string }) => void
     onFeeChanged?: () => void
   }) => (
@@ -105,6 +106,9 @@ vi.mock("../src/features/deposit/DepositFromWalletModal", () => ({
       </button>
       <button type="button" onClick={props.onSendUnresolved}>
         unresolved
+      </button>
+      <button type="button" onClick={() => props.onNotApproved(approvals.submission)}>
+        not-approved
       </button>
       <button type="button" onClick={props.onFeeChanged}>
         fee-changed
@@ -341,6 +345,37 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(approvals.errors[0]).toBeInstanceOf(UnresolvedSendHeldError)
     expect(JSON.parse(dbs.db(ROLLUP).state.get(await markerKey())!)).toEqual(other)
     expect(byTestId("deposit-send-unresolved")!.textContent).toContain(shortAddr(SECOND))
+  })
+
+  it("drops a hold saved after its send was refused, so the next send is not held", async () => {
+    await render()
+    await openSheet()
+    let save = () => {}
+    dbs.onApply = () => new Promise<void>((resolve) => (save = resolve))
+    await act(async () => buttonContaining("approve")!.click())
+    const late = approvals.pending
+    await act(async () => buttonContaining("not-approved")!.click())
+    dbs.onApply = undefined
+    save()
+    await act(async () => late)
+    for (let i = 0; i < 3; i++) await act(async () => {})
+    expect(dbs.db(ROLLUP).state.has(await markerKey())).toBe(false)
+
+    approvals.submission = "submission-2"
+    await click("approve")
+    expect(approvals.errors).toEqual([])
+    expect(JSON.parse(dbs.db(ROLLUP).state.get(await markerKey())!).submission).toBe("submission-2")
+  })
+
+  it("keeps another send's hold when a send it refused ends", async () => {
+    await render()
+    await openSheet()
+    const other = { address: SECOND, at: 1, submission: "other-send" }
+    await walletStorage.commitItem(await markerKey(), JSON.stringify(other))
+    await click("approve")
+    await click("not-approved")
+    for (let i = 0; i < 3; i++) await act(async () => {})
+    expect(JSON.parse(dbs.db(ROLLUP).state.get(await markerKey())!)).toEqual(other)
   })
 
   it("lets each approval of the same send refresh its hold", async () => {
