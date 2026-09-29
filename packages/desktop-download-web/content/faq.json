@@ -45,7 +45,13 @@
     "id": "seed-phrase-and-lost-passkey",
     "status": "published",
     "question": "Is there a seed phrase? What if I lose my passkey?",
-    "answer": "No seed phrase, and no separate key to write down. Your account key is derived from your [passkey](/docs/glossary#passkey) when you sign in, and the wallet then keeps it in your browser's storage for that session, so a refresh or a new tab does not ask for your passkey again. Signing out removes it. Backing up your passkey (iCloud Keychain, Google Password Manager or 1Password) is what backs up your account. If you lose a device, signing in with the same passkey on a supported setup restores your funds. If the passkey is gone everywhere, no one can reconstruct it."
+    "answer": "No seed phrase, and no separate key to write down. Both your [keys](/docs/passkeys#two-keys) come from your passkey. When you sign in, the wallet works out your secret key and keeps it, unencrypted, in your browser's storage until you sign out, so a refresh, a new tab or closing the browser does not ask for your passkey again. The secret key shows your balance and history, but it cannot move your funds; see [Trust model](/docs/trust). Backing up your passkey (iCloud Keychain, Google Password Manager or 1Password) is what backs up your account. A passkey on a security key has no backup: lose the key and you lose the wallet. If you lose a device, signing in with the same passkey on a [supported setup](/docs/passkeys#which-passkeys-work) restores your funds. If the passkey is gone everywhere, no one can reconstruct it."
+  },
+  {
+    "id": "browser-cannot-find-passkey",
+    "status": "draft",
+    "question": "Why doesn't this browser find my passkey?",
+    "answer": "A browser can only offer a [passkey](/docs/glossary#passkey) it can reach. When it cannot reach yours, it usually offers a QR code: scan it with the phone that holds your passkey. A passkey in Google Password Manager also needs Chrome signed in to the same Google account. [Problems at sign-in](/docs/passkeys#sign-in-problems) covers each case."
   },
   {
     "id": "what-is-a-payment-link",
