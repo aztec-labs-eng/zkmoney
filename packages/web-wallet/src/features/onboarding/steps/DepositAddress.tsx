@@ -29,7 +29,7 @@ import {
   useTargetCapacity,
   type CapacityHold,
   type TargetCapacity,
-} from "../../deposit/addressCapacity"
+} from "../../deposit/targetCapacity"
 import { capacityShareWarning } from "../../deposit/AddressCapacity"
 import { fundingCapacityView, type FundingCapacityView } from "../../deposit/fundingCapacity"
 import { FundingPreflightError, runFundingPreflight } from "../../deposit/fundingPreflight"
