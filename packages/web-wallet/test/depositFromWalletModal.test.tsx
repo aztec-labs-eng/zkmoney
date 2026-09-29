@@ -27,7 +27,7 @@ type DepositParams = {
   token?: { address: Hex; decimals: number }
   onSubmitted?: (h: Hex) => void
   preflight: (fresh: { feeDisplay: string }) => Promise<void>
-  beforeApprove?: (submission: string) => void
+  beforeApprove?: (submission: string) => Promise<void>
 }
 const deposit = vi.fn(async (_params: DepositParams) => ({
   txHash: "0x01",
@@ -158,6 +158,7 @@ const onSendFailed = vi.fn()
 const onSendUnresolved = vi.fn()
 const onFeeChanged = vi.fn()
 const onApproving = vi.fn()
+const onNotApproved = vi.fn()
 
 async function render(
   fee?: string,
@@ -179,6 +180,7 @@ async function render(
         onSendUnresolved={onSendUnresolved}
         onFeeChanged={onFeeChanged}
         onApproving={onApproving}
+        onNotApproved={onNotApproved}
       />,
     )
   })
@@ -219,6 +221,7 @@ beforeEach(() => {
   onSendUnresolved.mockClear()
   onFeeChanged.mockClear()
   onApproving.mockReset()
+  onNotApproved.mockClear()
   capacity.availableAtomic = 50_000n * DAI
   capacity.fail = false
   capacity.keyFails = false
@@ -472,7 +475,7 @@ describe("DepositFromWalletModal shared capacity", () => {
     deposit.mockImplementationOnce(async (params) => {
       await params.preflight({ feeDisplay })
       // The desktop bridge records the approval only once the recheck passed in time.
-      if (approval) params.beforeApprove?.("submission-1")
+      if (approval) await params.beforeApprove?.("submission-1")
       transfer(params.amountDisplay)
       params.onSubmitted?.("0xabc")
       return { txHash: "0xabc", address: "0xdeadbeef", name: "alice" }
@@ -570,7 +573,7 @@ describe("DepositFromWalletModal shared capacity", () => {
     "approves nothing when the hold %s, and returns to the form",
     async (_case, name, note) => {
       const errors = await import("../src/features/deposit/unresolvedSend")
-      onApproving.mockImplementation(() => {
+      onApproving.mockImplementation(async () => {
         throw new errors[name]()
       })
       await render("0.5")
@@ -584,6 +587,39 @@ describe("DepositFromWalletModal shared capacity", () => {
       expect(reason()).toBe(note)
     },
   )
+
+  it.each([
+    ["the recheck budget ran out", true, "DesktopRecheckTimeoutError"],
+    ["the send was approved without a hash", false, "DesktopSendUnresolvedError"],
+  ] as const)(
+    "when %s, reports the submission as never approved: %s",
+    async (_case, notApproved, name) => {
+      const desktop = await import("../src/platform/desktopBridge")
+      onApproving.mockResolvedValue(undefined)
+      await render("0.5")
+      await type("2")
+      await act(async () => button("Deposit funds").click())
+      deposit.mockImplementationOnce(async (params) => {
+        await params.beforeApprove?.("submission-1")
+        throw name === "DesktopSendUnresolvedError"
+          ? new desktop.DesktopSendUnresolvedError(new Error("no hash"))
+          : new desktop.DesktopRecheckTimeoutError()
+      })
+      await act(async () => button("Confirm deposit").click())
+      if (notApproved) expect(onNotApproved).toHaveBeenCalledWith("submission-1")
+      else expect(onNotApproved).not.toHaveBeenCalled()
+    },
+  )
+
+  it("reports nothing unapproved when the send never reached an approval", async () => {
+    await render("0.5")
+    await type("2")
+    await act(async () => button("Deposit funds").click())
+    capacity.availableAtomic = DAI
+    checkedDeposit("0.5", true)
+    await act(async () => button("Confirm deposit").click())
+    expect(onNotApproved).not.toHaveBeenCalled()
+  })
 
   it("does not save a hold when capacity refuses the approval", async () => {
     await render("0.5")

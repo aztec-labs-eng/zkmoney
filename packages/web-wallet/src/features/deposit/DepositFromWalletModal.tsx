@@ -84,6 +84,7 @@ export function DepositFromWalletModal({
   onSendFailed,
   onSendUnresolved,
   onApproving,
+  onNotApproved,
   onFeeChanged,
 }: {
   l1: ReturnType<typeof useL1Wallet>
@@ -103,10 +104,12 @@ export function DepositFromWalletModal({
    */
   onSendUnresolved: () => void
   /**
-   * Runs before the desktop helper is approved to send, with the desktop submission id; it must durably record that a
-   * send may follow, or throw so nothing is approved.
+   * Runs before the desktop helper is approved to send, with the desktop submission id; it must resolve once it has
+   * durably recorded that a send may follow, or reject so nothing is approved.
    */
-  onApproving: (submission: string) => void
+  onApproving: (submission: string) => Promise<void>
+  /** The desktop submission `onApproving` ran for ended before any approval: nothing was sent under it. */
+  onNotApproved: (submission: string) => void
   /** The fee read for a send differed from `fee`; the caller reloads it. */
   onFeeChanged?: () => void
 }) {
@@ -196,6 +199,7 @@ export function DepositFromWalletModal({
     const elapsed = lapTimer()
     // Once the transfer is broadcast the caller owns the UI; this modal is gone.
     let submitted = false
+    let approving: string | undefined
     const { store, required } = capacity
     try {
       await getSipaDepositGateway().deposit({
@@ -208,7 +212,10 @@ export function DepositFromWalletModal({
         mint: isSandbox && !bridgeMode,
         onStage: setStage,
         onBrowserSubmit: setSubmitUrl,
-        beforeApprove: onApproving,
+        beforeApprove: (submission) => {
+          approving = submission
+          return onApproving(submission)
+        },
         preflight: async (fresh) => {
           if (!store) {
             throw new FundingPreflightError("capacity", "Network capacity could not be checked.")
@@ -233,6 +240,9 @@ export function DepositFromWalletModal({
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
     } catch (e) {
+      if (approving && !submitted && !(e instanceof DesktopSendUnresolvedError)) {
+        onNotApproved(approving)
+      }
       if (!submitted && isWalletRejection(e)) {
         setPhase("confirm")
         return
