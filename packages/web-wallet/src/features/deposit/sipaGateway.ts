@@ -75,6 +75,7 @@ import {
   trackSubmission,
   upsertDepositL1WalletContact,
   WalletSyncCoordinator,
+  bootPriority,
   type SIPADepositRecord,
   type SipaDepositSyncResult,
 } from "@obsidion/front-core"
@@ -482,7 +483,11 @@ export interface SipaDepositGateway {
     beforeApprove?: (submission: string) => Promise<void>
   }): Promise<{ txHash: Hex; address: Address; name: string }>
   /** Run discovery (once) + a claim sync pass. Returns null while locked. */
-  sync(wallet: ObsidionWallet, tokenService: TokenService): Promise<SipaDepositSyncResult | null>
+  sync(
+    wallet: ObsidionWallet,
+    tokenService: TokenService,
+    opts?: { onProgress?: (done: number, total: number) => void },
+  ): Promise<SipaDepositSyncResult | null>
   /** Token display metadata (read once off L1). */
   tokenMeta(): Promise<{ address: Address; symbol: string; decimals: number }>
   /** The quoted deposit fee in display units of the manifest token (e.g. "0.5"). */
@@ -1388,6 +1393,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   async sync(
     wallet: ObsidionWallet,
     tokenService: TokenService,
+    opts: { onProgress?: (done: number, total: number) => void } = {},
   ): Promise<SipaDepositSyncResult | null> {
     this.bind(wallet)
     // Discovery needs no key, but the claim path derives the stealth key and
@@ -1410,7 +1416,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       node: wallet.node as never,
       wallet,
       tokenService,
-      refreshBalance: () => WalletSyncCoordinator.refresh(),
+      refreshBalance: () => WalletSyncCoordinator.refreshBalance(),
+      onProgress: opts.onProgress,
       store: this.store,
       tuple,
       recipient: keys.account.getAddress(),
@@ -1430,15 +1437,20 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     await drainFundingTxStash(this.store, this.pendingFundingTx)
 
     // The sync loop is the pool's heartbeat: fills it before the first Receive of a session and
-    // retries failed fills. No-ops while full, locked, or pre-claim (no handle yet).
+    // retries failed fills. No-ops while full, locked, or pre-claim (no handle yet). A fill is a
+    // proof, so it waits for the boot balance.
     const tag = loadWalletIdentity()?.handle
     if (tag) {
-      void this.refillPool(
-        wallet,
-        ContractService.getInstance(),
-        tuple,
-        this.addressCacheKey(tuple, tag),
-      )
+      void bootPriority
+        .whenBalanceSettled()
+        .then(() =>
+          this.refillPool(
+            wallet,
+            ContractService.getInstance(),
+            tuple,
+            this.addressCacheKey(tuple, tag),
+          ),
+        )
     }
     return result
   }

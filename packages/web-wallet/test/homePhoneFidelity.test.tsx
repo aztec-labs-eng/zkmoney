@@ -233,7 +233,7 @@ describe("phone Home rail alternatives", () => {
       })
     await renderHome(false)
     await press("Copy link")
-    expect(writeText).toHaveBeenCalledWith("https://invite.zk.money/?alice")
+    expect(writeText).toHaveBeenCalledWith("https://invite.zk.money/@alice")
     expect(host.textContent).toContain("Copied!")
 
     await press("Share")

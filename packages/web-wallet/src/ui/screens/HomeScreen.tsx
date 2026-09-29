@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react"
-import { HomeQuickActionsRow, Icon, LiquidGlassPill, PrimaryGradientButton } from "@obsidion/web-ds"
+import {
+  HomeQuickActionsRow,
+  Icon,
+  LiquidGlassPill,
+  PrimaryGradientButton,
+  ProgressSpinner,
+  Spinner,
+} from "@obsidion/web-ds"
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
 import { DepositArt } from "../DepositArt"
@@ -179,7 +186,7 @@ function CustomEndpointsPill({
     <button
       type="button"
       className="zkm-btn-reset"
-      style={{ marginLeft: "auto", textDecoration: "none" }}
+      style={{ textDecoration: "none" }}
       onClick={onOpenSettings}
     >
       <LiquidGlassPill label={label} icon="settings" iconLeading labelFontSize={12} />
@@ -202,7 +209,7 @@ export function HomeScreen() {
   const identity = loadWalletIdentity()
   // Until the boot detection settles a pending registration, the tag renders as
   // claiming-in-progress — never as settled ownership of a name that may be lost.
-  const { walletBalance, balanceKnown } = useBalance()
+  const { walletBalance, balanceKnown, balanceSyncing, balanceSyncProgress } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const balanceText = hideBal ? "$••••••" : usdBalance(walletBalance)
   const [inviteOpen, setInviteOpen] = useState(true)
@@ -235,8 +242,7 @@ export function HomeScreen() {
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
   const feedEntries = entries.filter((entry) => !entry.incomingRequest)
 
-  // ponytail: placeholder until the referral programme ships its real link format
-  const inviteLink = `invite.zk.money/?${identity?.handle ?? ""}`
+  const inviteLink = `invite.zk.money/@${identity?.handle ?? ""}`
   const inviteUrl = `https://${inviteLink}`
   const { copied: inviteCopied, copy: copyInvite } = useCopy()
   // Share falls back to the clipboard where the Web Share API is absent, and says so.
@@ -266,12 +272,36 @@ export function HomeScreen() {
                   <Icon name={hideBal ? "eye-off" : "eye"} size={18} />
                 )}
               </button>
-              {customEndpoints && (
-                <CustomEndpointsPill
-                  label={customEndpoints}
-                  onOpenSettings={() => navigate("/settings")}
-                />
-              )}
+              <span style={{ marginLeft: "auto", display: "inline-flex", gap: 8 }}>
+                {balanceKnown && balanceSyncing && (
+                  <LiquidGlassPill
+                    label={
+                      balanceSyncProgress === null
+                        ? "Syncing deposits"
+                        : `Syncing deposits - ${Math.round(balanceSyncProgress * 100)}%`
+                    }
+                    customIcon={
+                      balanceSyncProgress === null ? (
+                        <Spinner size={12} color="currentColor" />
+                      ) : (
+                        <ProgressSpinner
+                          progress={balanceSyncProgress}
+                          size={12}
+                          color="currentColor"
+                        />
+                      )
+                    }
+                    iconLeading
+                    labelFontSize={12}
+                  />
+                )}
+                {customEndpoints && (
+                  <CustomEndpointsPill
+                    label={customEndpoints}
+                    onOpenSettings={() => navigate("/settings")}
+                  />
+                )}
+              </span>
             </div>
             {!hideBal && !balanceKnown ? (
               <BalanceSkeleton />

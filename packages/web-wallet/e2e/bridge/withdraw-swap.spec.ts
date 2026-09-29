@@ -109,7 +109,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   await amountDialog.getByRole("option", { name: /USDC/ }).click()
   await amountDialog.getByRole("textbox", { name: "Amount" }).fill(WITHDRAW_AMOUNT)
   // The route is priced once an amount is in: the note states the L1 gas inside the fee.
-  await expect(amountDialog.getByText(/Includes .* DAI for L1 gas/)).toBeVisible({
+  await expect(amountDialog.getByText(/Includes \$.* for L1 gas at .* gwei\./)).toBeVisible({
     timeout: 60_000,
   })
   await expect(amountDialog.locator('[data-quote-state="ready"]')).toBeVisible({ timeout: 60_000 })

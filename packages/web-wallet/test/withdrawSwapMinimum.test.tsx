@@ -186,6 +186,6 @@ describe("WithdrawToWalletModal — swap floor", () => {
       (f) => f.querySelector("span")?.textContent === "Withdrawal fee",
     )
     expect(fee?.querySelector("b")?.textContent).toBe(usdFigure(formatUnits(FLOOR, 18)))
-    expect(container.textContent).toContain("Includes 3 DAI for L1 gas")
+    expect(container.textContent).toContain("Includes $3 for L1 gas at 1 gwei.")
   })
 })
