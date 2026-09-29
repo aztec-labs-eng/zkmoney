@@ -22,8 +22,8 @@
 // the card fetches the path alone with no way to answer a challenge. Wallet apps fetch the
 // WalletConnect icon the same way. GET and HEAD of exactly /link, /request, the card image /og.png
 // and /favicon.png are public on the wallet alias and its previews. The pages are the SPA's
-// index.html, whose scripts stay gated; /claim, everything under the four paths, other methods, the
-// bare CloudFront hostname and unknown aliases keep the gate.
+// link.html and request.html, whose scripts stay gated; /claim, everything under the four paths,
+// other methods, the bare CloudFront hostname and unknown aliases keep the gate.
 //
 // Metrics ingestion: only POST /svc/usage/events and /svc/usage/error-reports on the exact wallet
 // alias are public. Campaign and paylink requests omit credentials; campaign previews also send
@@ -37,9 +37,11 @@
 // host the wildcard alias catches (a typo, a stray subdomain, one whose left-most label happens to
 // be "wallet") 404s rather than mirror the wallet on an arbitrary origin under the passkey RP.
 //
-// SPA rewrite: extension-less paths outside /svc/ and /assets/ rewrite to index.html. Paths
-// that look like files must 404 when missing, never serve index.html — index.html where
-// sqlite3.wasm was expected hangs the PXE boot (docs/deploy-runbook.md §3.1).
+// SPA rewrite: extension-less paths outside /svc/ and /assets/ rewrite to index.html, except
+// exactly /link and /request, which rewrite to link.html and request.html: copies of index.html
+// whose card describes a shared link (packages/web-wallet/socialPreview.ts). Paths that look like
+// files must 404 when missing, never serve index.html — index.html where sqlite3.wasm was expected
+// hangs the PXE boot (docs/deploy-runbook.md §3.1).
 import crypto from 'crypto';
 import cf from 'cloudfront';
 
@@ -81,6 +83,10 @@ function isLinkPreview(request) {
     (uri === '/og.png' || uri === '/favicon.png' || uri === '/link' || uri === '/request');
 }
 
+function spaPage(uri) {
+  return uri === '/link' || uri === '/request' ? uri + '.html' : '/index.html';
+}
+
 function isTwitterCardRequest(request, host) {
   const agent = request.headers['user-agent'];
   return host === WALLET_HOSTNAME && request.uri === '/' &&
@@ -96,12 +102,12 @@ function twitterCard(request) {
     '<meta property="og:site_name" content="zk.money">',
     '<meta property="og:type" content="website">',
     '<meta property="og:title" content="zk.money">',
-    '<meta property="og:description" content="zk.money — private payments on Ethereum.">',
+    '<meta property="og:description" content="Join zk.money to send or receive crypto privately. Open source, self-custodial, built on Ethereum.">',
     '<meta property="og:url" content="' + origin + '/">',
     '<meta property="og:image" content="' + origin + '/og.png">',
     '<meta name="twitter:card" content="summary_large_image">',
     '<meta name="twitter:title" content="zk.money">',
-    '<meta name="twitter:description" content="zk.money — private payments on Ethereum.">',
+    '<meta name="twitter:description" content="Join zk.money to send or receive crypto privately. Open source, self-custodial, built on Ethereum.">',
     '<meta name="twitter:image" content="' + origin + '/og.png">',
     '</head><body></body></html>',
   ].join('');
@@ -174,7 +180,7 @@ async function handler(event) {
   if (!uri.startsWith('/svc/')) {
     const lastSegment = uri.split('/').pop();
     const spa = !uri.startsWith('/assets/') && !lastSegment.includes('.');
-    request.uri = prefix + (spa ? '/index.html' : uri);
+    request.uri = prefix + (spa ? spaPage(uri) : uri);
   }
   return request;
 }
