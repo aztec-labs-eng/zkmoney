@@ -4,12 +4,19 @@
  */
 import {
   evaluateCapacityEligibility,
-  isCapacityAffirmative,
   type CapacityEligibility,
+  type PortalCapacityState,
   type PortalCapacityStore,
   type RequiredCredit,
 } from "@obsidion/front-core"
 import { SOURCE_OPERATION_CAP } from "@obsidion/sdk"
+import { capacityAllowsFunding, type UnknownCapacityPolicy } from "./fundingCapacity"
+
+/**
+ * Under `proceed`, a read still pending after this counts as unknown. It stays inside the desktop helper's recheck
+ * budget, so a slow read cannot refuse a send by running out of time.
+ */
+export const UNKNOWN_CAPACITY_AFTER_MS = 8_000
 
 /** Nothing was sent: the form should show the new state and let the user decide again. */
 export class FundingPreflightError extends Error {
@@ -24,8 +31,11 @@ export class FundingPreflightError extends Error {
 }
 
 export async function runFundingPreflight(input: {
-  store: PortalCapacityStore
+  /** Unset: the deployment's bucket is not known, so neither is its capacity. */
+  store?: PortalCapacityStore
   required: RequiredCredit
+  /** Defaults to `hold`. */
+  unknownCapacity?: UnknownCapacityPolicy
   /** The fee the form showed and the one read for this send, compared as display strings of one token. */
   shownFee?: string
   freshFee?: string
@@ -41,19 +51,47 @@ export async function runFundingPreflight(input: {
       "The deposit fee changed. Review the new amount before sending.",
     )
   }
-  const state = await input.store.refreshForSubmit()
-  const eligibility = evaluateCapacityEligibility({
-    state,
-    required: input.required,
-    operationCap: SOURCE_OPERATION_CAP,
-    now: (input.now ?? Date.now)(),
-    staleAfterMs: input.store.policy.staleAfterMs,
-  })
-  if (!isCapacityAffirmative(eligibility)) {
+  const policy = input.unknownCapacity ?? "hold"
+  const eligibility: CapacityEligibility = input.store
+    ? await freshEligibility(input.store, input.required, policy, input.now ?? Date.now)
+    : { kind: "unavailable", error: new Error("capacity bucket not known") }
+  if (!capacityAllowsFunding(eligibility, policy)) {
     throw new FundingPreflightError(
       "capacity",
       "Network capacity changed. Review your deposit.",
       eligibility,
     )
+  }
+}
+
+async function freshEligibility(
+  store: PortalCapacityStore,
+  required: RequiredCredit,
+  policy: UnknownCapacityPolicy,
+  now: () => number,
+): Promise<CapacityEligibility> {
+  const state = policy === "proceed" ? await readOrGiveUp(store) : await store.refreshForSubmit()
+  if (!state) return { kind: "checking" }
+  return evaluateCapacityEligibility({
+    state,
+    required,
+    operationCap: SOURCE_OPERATION_CAP,
+    now: now(),
+    staleAfterMs: store.policy.staleAfterMs,
+  })
+}
+
+/** A new read, or `undefined` once `UNKNOWN_CAPACITY_AFTER_MS` passes first. */
+async function readOrGiveUp(store: PortalCapacityStore): Promise<PortalCapacityState | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      store.refreshForSubmit(),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), UNKNOWN_CAPACITY_AFTER_MS)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
   }
 }

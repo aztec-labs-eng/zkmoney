@@ -9,7 +9,12 @@ import {
 } from "@obsidion/front-core"
 import { SOURCE_OPERATION_CAP } from "@obsidion/sdk"
 import { activeCapacityKey, depositCapacityStore } from "./capacityStore"
-import { fundingCapacityView, type FundingCapacityView, type FundingMode } from "./fundingCapacity"
+import {
+  fundingCapacityView,
+  type FundingCapacityView,
+  type FundingMode,
+  type UnknownCapacityPolicy,
+} from "./fundingCapacity"
 
 const noSubscribe = () => () => {}
 const noState = () => undefined
@@ -37,6 +42,7 @@ export function useFundingCapacity(input: {
   symbol: string
   sentSymbol: string
   minimumAtomic?: bigint
+  unknownCapacity?: UnknownCapacityPolicy
 }): FundingCapacity {
   const [key, setKey] = useState<PortalCapacityKey>()
   const [keyFailed, setKeyFailed] = useState(false)

@@ -12,6 +12,47 @@ import {
 /** `editable`: the user types the amount. `fixed`: a request fixes it. `address`: no amount; never gates sharing. */
 export type FundingMode = "editable" | "fixed" | "address"
 
+/**
+ * What capacity establishes about new funding. `unknown`: no current read, or a credit the route cannot compute.
+ * `short`: known capacity cannot take the deposit, now or ever; an empty bucket takes no positive deposit.
+ * `unsupported`: capacity cannot be read for this deployment or amount, and a retry does not change that.
+ */
+export type CapacityFinding = "fits" | "unknown" | "short" | "unsupported"
+
+/**
+ * How new funding treats an `unknown` finding. `hold`: it waits, and the capacity line says why. `proceed`: it goes
+ * ahead and nothing is said.
+ */
+export type UnknownCapacityPolicy = "hold" | "proceed"
+
+export function capacityFinding(eligibility: CapacityEligibility): CapacityFinding {
+  switch (eligibility.kind) {
+    case "fits":
+      return "fits"
+    case "checking":
+    case "stale":
+    case "unavailable":
+      return "unknown"
+    case "amount-unknown":
+      return eligibility.zero ? "short" : "unknown"
+    case "exceeds-operation-cap":
+    case "exceeds-ceiling":
+    case "exceeds-available":
+      return "short"
+    case "unsupported":
+      return "unsupported"
+  }
+}
+
+/** Capacity alone allows new funding. The form and the last check before a transfer both ask this. */
+export function capacityAllowsFunding(
+  eligibility: CapacityEligibility,
+  unknownCapacity: UnknownCapacityPolicy,
+): boolean {
+  const finding = capacityFinding(eligibility)
+  return finding === "fits" || (finding === "unknown" && unknownCapacity === "proceed")
+}
+
 export const CAPACITY_NOT_RESERVED_NOTE =
   "Sending doesn't reserve capacity. If it runs out first, processing waits and your funds stay at the deposit address."
 export const CAPACITY_CHECKING = "Checking capacity…"
@@ -31,6 +72,8 @@ export interface FundingCapacityInput {
   exactCredit: boolean
   /** Smallest amount the form accepts; "Use available amount" is not offered below it. */
   minimumAtomic?: bigint
+  /** Defaults to `hold`. */
+  unknownCapacity?: UnknownCapacityPolicy
 }
 
 export interface FundingCapacityView {
@@ -97,6 +140,13 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
     offerRetry,
   })
 
+  // Only a bucket known to be low is said; nothing claims the amount fits.
+  if (input.unknownCapacity === "proceed" && capacityFinding(eligibility) === "unknown") {
+    return eligibility.kind === "amount-unknown" && eligibility.low
+      ? { tone: "warn", detailText: CAPACITY_LOW, canFund: true, offerRetry: false }
+      : { tone: "ok", canFund: true, offerRetry: false }
+  }
+
   switch (eligibility.kind) {
     case "checking":
       return { tone: "checking", canFund: false, offerRetry: false }
@@ -122,13 +172,6 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
       // The amount form names this limit; refill cannot help, so nothing is added here.
       return { tone: "blocked", canFund: false, offerRetry: false }
     case "amount-unknown": {
-      if (mode !== "address" && !input.exactCredit) {
-        return blocked(
-          `Capacity can't be checked for ${input.sentSymbol} deposits right now.`,
-          undefined,
-          false,
-        )
-      }
       if (eligibility.zero) {
         return {
           tone: "warn",
@@ -136,6 +179,13 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
           canFund: false,
           offerRetry: true,
         }
+      }
+      if (mode !== "address" && !input.exactCredit) {
+        return blocked(
+          `Capacity can't be checked for ${input.sentSymbol} deposits right now.`,
+          undefined,
+          false,
+        )
       }
       return eligibility.low
         ? { tone: "warn", statusText: CAPACITY_LOW, canFund: false, offerRetry: false }

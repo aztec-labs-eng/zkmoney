@@ -80,7 +80,7 @@ export class DesktopSendUnresolvedError extends Error {
 /** The helper shows the refusal reason; the launcher accepts at most this many characters. */
 const REFUSAL_MESSAGE_MAX = 500
 /** Below the helper's 20 s wait, so an approval can still reach it. */
-const RECHECK_BUDGET_MS = 15_000
+export const RECHECK_BUDGET_MS = 15_000
 const POLL_INTERVAL_MS = 2_000
 /** Time that must remain when an approval is posted, so at least one status read follows it. */
 const APPROVAL_MIN_WATCH_MS = 2 * POLL_INTERVAL_MS

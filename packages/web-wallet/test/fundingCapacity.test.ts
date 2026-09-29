@@ -13,11 +13,15 @@ import {
   CAPACITY_CHECKING,
   CAPACITY_FITS,
   CAPACITY_LOW,
+  CAPACITY_NONE,
   CAPACITY_UNAVAILABLE,
+  capacityAllowsFunding,
   capacityAmount,
+  capacityFinding,
   capacityStateLabel,
   fundingCapacityView,
   type FundingMode,
+  type UnknownCapacityPolicy,
 } from "../src/features/deposit/fundingCapacity"
 
 const DAI = 10n ** 18n
@@ -45,34 +49,68 @@ const fresh = (over: Partial<PortalCapacitySnapshot> = {}): PortalCapacityState 
   snapshot: snapshot(over),
   fetchedAt: NOW - 1_000,
 })
-const known = (whole: bigint, extra = 0n): RequiredCredit => ({
+const known = (whole: bigint, extra = 0n): Extract<RequiredCredit, { status: "known" }> => ({
   status: "known",
   atomic: whole * DAI + extra,
   token: key.token,
   decimals: 18,
 })
 
+const eligibilityFor = (state: PortalCapacityState, required: RequiredCredit) =>
+  evaluateCapacityEligibility({ state, required, operationCap: SOURCE_OPERATION_CAP, now: NOW })
+
 function view(
   state: PortalCapacityState,
   required: RequiredCredit,
   mode: FundingMode = "editable",
   exactCredit = true,
+  unknownCapacity?: UnknownCapacityPolicy,
+  sentSymbol = exactCredit ? "DAI" : "USDC",
 ) {
-  const eligibility = evaluateCapacityEligibility({
-    state,
-    required,
-    operationCap: SOURCE_OPERATION_CAP,
-    now: NOW,
-  })
   return fundingCapacityView({
-    eligibility,
+    eligibility: eligibilityFor(state, required),
     mode,
     symbol: "DAI",
-    sentSymbol: exactCredit ? "DAI" : "USDC",
+    sentSymbol,
     exactCredit,
     minimumAtomic: DAI,
+    unknownCapacity,
   })
 }
+
+const loading: PortalCapacityState = { status: "loading", key }
+const aged: PortalCapacityState = {
+  status: "stale",
+  key,
+  reason: "age",
+  snapshot: snapshot({ availableAtomic: 0n }),
+  fetchedAt: NOW - 40_000,
+}
+const clockAhead: PortalCapacityState = {
+  status: "stale",
+  key,
+  reason: "head",
+  head: { cause: "old", blockAgeMs: 3_600_000 },
+  snapshot: snapshot({ availableAtomic: 0n }),
+  fetchedAt: NOW - 1_000,
+}
+const failed: PortalCapacityState = {
+  status: "unavailable",
+  key,
+  error: new Error("rpc"),
+  failedAt: NOW,
+  lastSnapshot: snapshot({ availableAtomic: 0n }),
+  lastFetchedAt: NOW - 50_000,
+}
+const unsupported: PortalCapacityState = {
+  status: "unsupported",
+  key,
+  reason: "chain-mismatch",
+  detail: "x",
+}
+/** Words that would warn about capacity the wallet could not establish, or claim a fit it did not see. */
+const UNCERTAIN =
+  /can't be checked|could not be checked|out of date|not changed|older data|Checking|Fits/
 
 describe("fundingCapacityView", () => {
   it("blocks 2,000 against 500 available, names both, and offers the available amount", () => {
@@ -127,7 +165,7 @@ describe("fundingCapacityView", () => {
     expect(view(low, { status: "unknown" }, "address").statusText).toBe(CAPACITY_LOW)
   })
 
-  it("blocks a conversion route whose credit is unknown, even with a full bucket", () => {
+  it("under hold, blocks a conversion route whose credit is unknown, even with a full bucket", () => {
     const v = view(
       fresh({ availableAtomic: 50_000n * DAI }),
       { status: "unknown" },
@@ -206,6 +244,167 @@ describe("fundingCapacityView", () => {
     )
     expect(v).toMatchObject({ canFund: false, offerRetry: false })
   })
+})
+
+describe("fundingCapacityView under the proceed policy", () => {
+  it.each(["USDC", "USDT"])(
+    "says nothing and holds nothing for a %s conversion credit with a full bucket",
+    (sent) => {
+      const v = view(
+        fresh({ availableAtomic: 50_000n * DAI }),
+        { status: "unknown" },
+        "editable",
+        false,
+        "proceed",
+        sent,
+      )
+      expect(v).toEqual({ tone: "ok", canFund: true, offerRetry: false })
+    },
+  )
+
+  it("does not treat a low, nonzero bucket as proof that a conversion credit cannot fit", () => {
+    const v = view(
+      fresh({ availableAtomic: 1n }),
+      { status: "unknown" },
+      "editable",
+      false,
+      "proceed",
+    )
+    expect(v).toEqual({ tone: "warn", detailText: CAPACITY_LOW, canFund: true, offerRetry: false })
+  })
+
+  it("holds a conversion credit against an empty bucket, and says so", () => {
+    const v = view(
+      fresh({ availableAtomic: 0n }),
+      { status: "unknown" },
+      "editable",
+      false,
+      "proceed",
+    )
+    expect(v).toMatchObject({ canFund: false, statusText: CAPACITY_NONE, offerRetry: true })
+  })
+
+  it.each([
+    ["loading", loading],
+    ["out of date by age", aged],
+    ["out of date by the device clock", clockAhead],
+    ["failed", failed],
+  ] as const)("says nothing and holds nothing while the read is %s", (_case, state) => {
+    for (const [required, exactCredit] of [
+      [known(10n), true],
+      [{ status: "unknown" } as const, false],
+    ] as const) {
+      const v = view(state, required, "editable", exactCredit, "proceed")
+      expect(v).toEqual({ tone: "ok", canFund: true, offerRetry: false })
+    }
+  })
+
+  it("keeps every known shortfall and impossible amount", () => {
+    expect(view(fresh(), known(2_000n), "editable", true, "proceed")).toMatchObject({
+      canFund: false,
+      statusText: "This deposit needs 2,000 DAI; 500 DAI is available now.",
+      availableAmount: "500",
+    })
+    expect(
+      view(fresh({ globalLimitAtomic: 1_000n * DAI }), known(2_000n), "editable", true, "proceed"),
+    ).toMatchObject({ canFund: false, tone: "blocked" })
+    expect(
+      view(
+        fresh(),
+        { ...known(0n), atomic: SOURCE_OPERATION_CAP.sourceAtomic + 1n },
+        "editable",
+        true,
+        "proceed",
+      ).canFund,
+    ).toBe(false)
+    expect(
+      view(fresh({ availableAtomic: 0n }), known(10n), "editable", true, "proceed"),
+    ).toMatchObject({
+      canFund: false,
+      statusText: "This deposit needs 10 DAI; 0 DAI is available now.",
+    })
+  })
+
+  it("keeps a deployment whose capacity cannot be read at all held", () => {
+    expect(view(unsupported, known(10n), "editable", true, "proceed")).toMatchObject({
+      canFund: false,
+      offerRetry: false,
+    })
+    const mismatch = view(
+      fresh(),
+      { ...known(10n), token: "0x3333333333333333333333333333333333333333" },
+      "editable",
+      true,
+      "proceed",
+    )
+    expect(mismatch.canFund).toBe(false)
+  })
+
+  it("never claims a fit or warns about capacity it could not establish", () => {
+    for (const state of [
+      loading,
+      aged,
+      clockAhead,
+      failed,
+      fresh(),
+      fresh({ availableAtomic: 1n }),
+    ]) {
+      for (const required of [{ status: "unknown" } as const, known(10n)]) {
+        const v = view(state, required, "editable", required.status === "known", "proceed")
+        if (capacityFinding(eligibilityFor(state, required)) !== "unknown") continue
+        expect(`${v.statusText ?? ""} ${v.detailText ?? ""}`).not.toMatch(UNCERTAIN)
+        expect(v.offerRetry).toBe(false)
+        expect(v.tone).not.toBe("checking")
+      }
+    }
+  })
+})
+
+describe("capacityFinding and capacityAllowsFunding", () => {
+  const cases: [string, PortalCapacityState, RequiredCredit, string][] = [
+    ["a fit", fresh(), known(10n), "fits"],
+    ["a loading read", loading, known(10n), "unknown"],
+    ["an aged read", aged, known(10n), "unknown"],
+    ["a clock-ahead read", clockAhead, known(10n), "unknown"],
+    ["a failed read", failed, known(10n), "unknown"],
+    ["an unknown credit", fresh(), { status: "unknown" }, "unknown"],
+    [
+      "an unknown credit and a low bucket",
+      fresh({ availableAtomic: 1n }),
+      { status: "unknown" },
+      "unknown",
+    ],
+    [
+      "an unknown credit and an empty bucket",
+      fresh({ availableAtomic: 0n }),
+      { status: "unknown" },
+      "short",
+    ],
+    ["a shortfall", fresh(), known(2_000n), "short"],
+    [
+      "an amount above the ceiling",
+      fresh({ globalLimitAtomic: 1_000n * DAI }),
+      known(2_000n),
+      "short",
+    ],
+    ["an unsupported deployment", unsupported, known(10n), "unsupported"],
+  ]
+
+  it.each(cases)("classifies %s", (_case, state, required, finding) => {
+    expect(capacityFinding(eligibilityFor(state, required))).toBe(finding)
+  })
+
+  it.each(cases)(
+    "the view's gate for %s is the gate the last check applies, under both policies",
+    (_case, state, required) => {
+      const eligibility = eligibilityFor(state, required)
+      for (const policy of ["hold", "proceed"] as const) {
+        const v = view(state, required, "editable", required.status === "known", policy)
+        expect(v.canFund).toBe(capacityAllowsFunding(eligibility, policy))
+      }
+      expect(capacityAllowsFunding(eligibility, "hold")).toBe(eligibility.kind === "fits")
+    },
+  )
 })
 
 describe("capacity figures", () => {
