@@ -70,11 +70,6 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       markdown: docsGetStartedMd,
       nav: { group: "Using zk.money", label: "Get started" },
     },
-    "/docs/passkeys": {
-      title: "Passkeys — zk.money",
-      markdown: docsPasskeysMd,
-      nav: { group: "Using zk.money", label: "Passkeys" },
-    },
     "/docs/deposit": {
       title: "Deposit — zk.money",
       markdown: docsDepositMd,
@@ -99,6 +94,11 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       title: "Trust model — zk.money",
       markdown: docsTrustMd,
       nav: { group: "About the system", label: "Trust model" },
+    },
+    "/docs/passkeys": {
+      title: "Passkeys — zk.money",
+      markdown: docsPasskeysMd,
+      nav: { group: "About the system", label: "Passkeys" },
     },
     "/docs/privacy": {
       title: "Privacy — zk.money",
