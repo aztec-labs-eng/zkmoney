@@ -42,8 +42,8 @@ Aztec Network, the enclaves that co-sign every token operation, and the relayer 
 around them. Anyone can run any of these roles.
 
 <span id="oxide-portal"></span>
-**Oxide portal on Ethereum.** Holds the real DAI while the Aztec side holds your private claim on
-it.
+**Oxide portal on Ethereum.** Holds the DAI on Ethereum while the Aztec side holds your private
+claim on it.
 
 <span id="oxide-relayer"></span>
 **Oxide relayer.** Moves a deposit from its arrival address into the network, and finishes a
@@ -78,7 +78,7 @@ relayer takes it; do that job yourself and you keep it.
 
 <span id="xmtp"></span>
 **XMTP.** The messaging network zk.money uses for payment requests and for finding a contact. It
-does not carry payments: a transfer's tag and memo travel on the Aztec Network, inside the
+does not carry payments. A transfer's tag and memo travel on the Aztec Network, inside the
 transaction.
 
 <span id="zkmoney"></span>

@@ -1,6 +1,6 @@
 # Trust model
 
-This page tells you what zk.money protects and what it does not. For who can see what, see
+What each party in the system can and cannot do to your funds. For who can see what, see
 [Privacy](/docs/privacy). For how you get your funds out if a service stops, see
 [Exiting zk.money](/docs/exit).
 
@@ -39,15 +39,15 @@ browser.
 
 **Oxide enclaves.** An enclave is a program running in a sealed server, and it co-signs every token
 operation, so each send and each withdrawal needs a signature from one. There is no single enclave
-and no privileged operator: the portal on Ethereum registers any enclave that proves it runs the
+and no privileged operator. The portal on Ethereum registers any enclave that proves it runs the
 approved software on AWS Nitro hardware, any number may register, and nobody can stop you
 registering yours. You need an AWS account, an Ethereum account with gas, and command-line work, so
 it is not a button in the app, and AWS must still attest honestly. zk.money Desktop then points your
 wallet at your own enclave.
 
 **Every exit from the Aztec Network needs a signature from a live enclave registered on the
-portal.** That is true for a normal withdrawal, and for all three refund routes that exist after a
-freeze. If no registered enclave is running, nobody exits until one runs again.
+portal.** A normal withdrawal needs one, and so does each of the three refund routes that exist
+after a freeze. If no registered enclave is running, nobody exits until one runs again.
 
 **The fee-paying contract.** You do not pay network fees inside zk.money. A contract on the network
 pays them for you. If that contract runs empty, your transactions stop until it is topped up again,
@@ -113,4 +113,4 @@ else. No copy is held anywhere, there is no escrow, and no one can restore your 
 
 zk.money works that key out from your passkey each time you sign in, and holds it in your browser
 until you sign out. The key reads your balance and decrypts your notes.
-It cannot spend: every payment needs your passkey again.
+It cannot spend. Every payment needs your passkey again.

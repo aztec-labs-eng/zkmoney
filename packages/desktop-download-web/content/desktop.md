@@ -44,8 +44,8 @@ restores everything.
 Your passkey has to be reachable from this computer, but it does not have to be stored on it. Pick
 the option that matches where yours lives.
 
-- **iCloud Keychain.** On a Mac it is offered automatically: allow Chrome to use iCloud Keychain the
-  first time it asks, then confirm with Touch ID. On any other computer, choose the QR code option
+- **iCloud Keychain.** On a Mac it is offered automatically. Allow Chrome to use iCloud Keychain
+  the first time it asks, then confirm with Touch ID. On any other computer, choose the QR code option
   and scan it with your iPhone.
 - **Google Password Manager**, for a passkey you created in Chrome. Choose the QR code option and
   scan it with a phone signed in to the same Google account, which syncs the passkey to it.
