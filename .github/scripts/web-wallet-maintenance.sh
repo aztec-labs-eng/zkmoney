@@ -37,10 +37,10 @@ exists() {
 
 current="$(mktemp)"
 trap 'rm -f "${current}"' EXIT
-# Whether an existing page is the under-load page itself.
+# Whether an existing page is an under-load page, from any revision: they all carry this tag.
 shows_notice() {
   aws s3 cp --region "${REGION}" "s3://${BUCKET}/$1" "${current}" --no-progress >/dev/null
-  cmp -s "${current}" "${PAGE}"
+  grep -q '<meta name="zk-money-under-load"' "${current}"
 }
 
 case "${MODE}" in
