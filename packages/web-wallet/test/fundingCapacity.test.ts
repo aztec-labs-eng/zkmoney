@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest"
 import {
   evaluateCapacityEligibility,
+  PortalCapacityReferenceError,
   type PortalCapacityState,
   type RequiredCredit,
 } from "@obsidion/front-core"
@@ -102,6 +103,15 @@ const failed: PortalCapacityState = {
   lastSnapshot: snapshot({ availableAtomic: 0n }),
   lastFetchedAt: NOW - 50_000,
 }
+/** A read whose reference L1 time failed for `reason`. */
+const referenceFailed = (
+  reason: ConstructorParameters<typeof PortalCapacityReferenceError>[0],
+): PortalCapacityState => ({
+  status: "unavailable",
+  key,
+  error: new PortalCapacityReferenceError(reason, "reference"),
+  failedAt: NOW,
+})
 const unsupported: PortalCapacityState = {
   status: "unsupported",
   key,
@@ -399,6 +409,14 @@ describe("capacityFinding and capacityAllowsFunding", () => {
       "short",
     ],
     ["a chain mismatch", unsupported, known(10n), "unsupported"],
+    [
+      "a node that follows another chain",
+      referenceFailed("chain-mismatch"),
+      known(10n),
+      "unsupported",
+    ],
+    ["a node that has not synced L1", referenceFailed("unsynced"), known(10n), "unknown"],
+    ["a failed reference read", referenceFailed("failed"), known(10n), "unknown"],
     [
       "a portal without capacity getters",
       { status: "unsupported", key, reason: "no-capacity-getters", detail: "x" },

@@ -5,6 +5,7 @@
 import { formatUnits } from "viem"
 import {
   floorToTypeable,
+  PortalCapacityReferenceError,
   type CapacityEligibility,
   type PortalCapacityState,
 } from "@obsidion/front-core"
@@ -15,7 +16,8 @@ export type FundingMode = "editable" | "fixed" | "address"
 /**
  * What capacity establishes about new funding. `unknown`: no current read, a portal without capacity getters, or a
  * credit the route cannot compute. `short`: known capacity cannot take the deposit, now or ever; an empty bucket takes
- * no positive deposit. `unsupported`: the chain, portal, token or decimals do not match the bucket.
+ * no positive deposit. `unsupported`: the chain, portal, token or decimals do not match the bucket, including a node
+ * that follows another chain.
  */
 export type CapacityFinding = "fits" | "unknown" | "short" | "unsupported"
 
@@ -31,8 +33,12 @@ export function capacityFinding(eligibility: CapacityEligibility): CapacityFindi
       return "fits"
     case "checking":
     case "stale":
-    case "unavailable":
       return "unknown"
+    case "unavailable":
+      return eligibility.error instanceof PortalCapacityReferenceError &&
+        eligibility.error.reason === "chain-mismatch"
+        ? "unsupported"
+        : "unknown"
     case "amount-unknown":
       return eligibility.zero ? "short" : "unknown"
     case "exceeds-operation-cap":

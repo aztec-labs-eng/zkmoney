@@ -192,6 +192,22 @@ describe("runFundingPreflight under proceed", () => {
     }
   })
 
+  it("stops a node that follows another chain, but not a node that has not synced", async () => {
+    const withReference = (l1ChainId: number, synced = true) =>
+      createPortalCapacityStore(KEY, {
+        read: async () => snapshot(50_000n * DAI),
+        reference: async () => ({
+          l1ChainId,
+          l1Timestamp: synced ? BigInt(Math.floor(Date.now() / 1000)) : undefined,
+        }),
+        visibility: { isVisible: () => true, onResume: () => () => {} },
+      })
+    const error = await refusal(proceed(withReference(11155111), UNKNOWN))
+    expect(error).toMatchObject({ reason: "capacity", eligibility: { kind: "unavailable" } })
+    await expect(proceed(withReference(KEY.chainId, false), UNKNOWN)).resolves.toBeUndefined()
+    await expect(proceed(withReference(KEY.chainId), UNKNOWN)).resolves.toBeUndefined()
+  })
+
   it("stops a chain mismatch", async () => {
     const wrongChain = storeWith(async () => {
       throw new PortalCapacityUnsupportedError("chain-mismatch", "RPC serves chain 5, not 1")
