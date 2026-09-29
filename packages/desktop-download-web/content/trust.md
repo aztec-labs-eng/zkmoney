@@ -117,6 +117,6 @@ zk.money works that key out from your passkey each time you sign in, and holds i
 until you sign out. The key reads your balance and decrypts your notes.
 It cannot spend: every payment needs your passkey again.
 
-The key is stored unencrypted. Anyone who can read your browser's data, such as a harmful browser
-extension or someone else using your computer, can read it and see your balance and history. Sign
-out when you finish on a computer you share.
+The key is stored unencrypted. Someone who gets it, for example through a harmful browser extension
+or by using your computer, still cannot move your funds. They can see your balance and history, and
+read or send messages as you. Sign out when you finish on a computer you share.
