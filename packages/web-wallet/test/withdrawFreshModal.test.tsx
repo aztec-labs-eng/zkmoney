@@ -237,6 +237,7 @@ describe("WithdrawFreshModal", () => {
     await pick("USDC")
     await type("20")
     expect(row("Withdrawal fee")).toBe("$--")
+    expect(container.textContent).not.toContain("for L1 gas")
     expect(button("Review").disabled).toBe(true)
     expect(container.textContent).toContain(copy)
   })

@@ -377,8 +377,9 @@ export function WithdrawFreshModal({
               <DepositFact label="Withdrawal fee">
                 <b>{dollars(feeAtomic)}</b>
               </DepositFact>
-              {/* The gas leg always swaps, so its tip is the bulk of the fee: say what it was priced on. */}
-              {!resuming && ethQuote.fee !== undefined && <SwapFeeNote state={ethQuote} />}
+              {/* The gas leg always swaps, so its tip is the bulk of the fee: say what it was priced on,
+                  once the whole fee above it is. */}
+              {!resuming && feeAtomic !== undefined && <SwapFeeNote state={ethQuote} />}
               {unavailable && (
                 <p className="ww-withdraw__warning" role="status">
                   {networkHasSwapStack(network) ? FEE_UNAVAILABLE_COPY : NO_SWAP_STACK_COPY}
