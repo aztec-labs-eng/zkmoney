@@ -167,7 +167,7 @@ function heldMailer() {
 describe("enabling reminders", () => {
   it("sends the confirmation email with the pinned copy and records the opt-in", async () => {
     const { backend, sent, captured } = await backendWithMailer()
-    const endsAt = new Date("2026-09-28T14:05:00.000Z")
+    const endsAt = new Date("2099-09-28T14:05:00.000Z")
     const { jar, userId } = await reservedUser(backend, { endsAt })
 
     const res = await enable(backend, jar.header())
@@ -182,7 +182,7 @@ describe("enabling reminders", () => {
       "Your reminders for @taga are on. We'll email you one day before your reservation ends so you don't lose the tag you picked.",
     )
     expect(email.text).toContain(
-      "Your tag is reserved until September 28, 2026 at 10:05 EDT. If you'd rather not wait, you can claim it now and make it yours.",
+      "Your tag is reserved until September 28, 2099 at 10:05 EDT. If you'd rather not wait, you can claim it now and make it yours.",
     )
     expect(email.text).toContain(
       "Claim @taga: http://localhost:3000/?claim=taga&utm_source=email&utm_medium=reminder&utm_campaign=reserve-claim",
@@ -275,7 +275,7 @@ describe("the 24h expiry sweep", () => {
   }
 
   it("sends the reminder inside the window, once, with the pinned copy", async () => {
-    const endsAt = new Date("2026-09-28T14:05:00.000Z")
+    const endsAt = new Date("2099-09-28T14:05:00.000Z")
     const now = new Date(endsAt.getTime() - 23 * HOUR)
     const { db, sent, captured, deps } = await sweepFixture(endsAt)
 
@@ -283,7 +283,7 @@ describe("the 24h expiry sweep", () => {
     expect(sent).toHaveLength(1)
     expect(sent[0].subject).toBe("@taga expires tomorrow")
     expect(sent[0].text).toContain(
-      "Your reservation for @taga ends on September 28, 2026 at 10:05 EDT. After that, the tag goes back to the pool and anyone can take it.",
+      "Your reservation for @taga ends on September 28, 2099 at 10:05 EDT. After that, the tag goes back to the pool and anyone can take it.",
     )
     expect(sent[0].text).toContain(
       "Claiming takes about a minute. Sign in, pick how you want to claim, and the tag is yours.",
