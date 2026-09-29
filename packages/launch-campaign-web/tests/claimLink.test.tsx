@@ -292,7 +292,12 @@ describe("a reminder email's claim link", () => {
       await prepareWalletHandoff()
       // Bob's own hand-off names his passkey and seals his keys into the fragment.
       const own: string[] = []
-      openWalletHandoff("bob", false, (url) => void own.push(url))
+      openWalletHandoff(
+        "bob",
+        false,
+        { trigger: "click", account: "new", screen: "tag_reserved", kind: "standard" },
+        (url) => void own.push(url),
+      )
       expect(own[0].startsWith(`${walletHandoffUrl("bob")}#h=`)).toBe(true)
       expect(new URL(own[0]).searchParams.get("cred")).toBe(bob.passkey.credentialId)
       expect(handoffKeysWritten()).toHaveLength(1)
