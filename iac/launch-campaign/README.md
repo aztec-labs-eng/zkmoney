@@ -161,7 +161,7 @@ Every environment defaults all four hostnames, so an ordinary prod apply enables
 
 ### Edge secrets (KeyValueStore)
 
-Both keys must exist before the hosts serve anything useful: the site and valid invite-host links answer `503` until `basic-auth` exists (while `basic_auth_required` holds), and `/api/*`, `/invite/*` and valid invite-host links answer `503` until `origin-secret` exists. Neither enters Terraform state.
+The site and valid invite-host links answer `503` without `basic-auth` while `basic_auth_required` holds. `/api/*`, `/invite/*` and valid invite-host links answer `503` without `origin-secret` in every environment. Neither key enters Terraform state.
 
 `basic-auth` holds the full expected `Authorization` value. A header login is remembered: the `launch-campaign-frontend-<env>-viewer-response` function (default behavior of the site, preview and invite distributions) sets a one-year `__Host-basic-auth` cookie holding a SHA-256 of that value, and the viewer-request function accepts it in place of the header. Rewriting the key revokes those cookies; with the key deleted and `basic_auth_required = false` the cookie is never read. All invite landing-page flavors follow the curtain until launch; only their static OG images stay public so preview crawlers can fetch them directly.
 
@@ -178,7 +178,7 @@ AWS_PROFILE="zkmoney-$ENV" aws cloudfront-keyvaluestore put-key --region us-east
 unset AUTH_USER AUTH_PASS AUTH_VALUE
 ```
 
-Set `basic_auth_required = false` only when intentional public access begins; deleting the key while it holds fails closed. Delete an obsolete key with `delete-key --key basic-auth` and a fresh ETag.
+The default requires the key on dev and staging and permits its removal on prod. A present key still gates prod after this configuration is applied. Delete the prod key only after the new site and invite viewer-request functions are live; use `delete-key --key basic-auth` and a fresh ETag. An explicit `basic_auth_required` value overrides the per-environment default.
 
 `origin-secret` holds the same value as `CAMPAIGN_ORIGIN_SECRET` in the API secret. The function stamps every API-bound request and returns 503 if its key is missing. API Gateway rejects missing/incorrect stamps before invoking the API; the application also rejects before DB-backed rate limiting. Only matching stamps authenticate forwarded viewer addresses.
 
