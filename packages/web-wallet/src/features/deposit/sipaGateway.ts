@@ -475,10 +475,11 @@ export interface SipaDepositGateway {
      */
     preflight: (fresh: { feeDisplay: string }) => Promise<void>
     /**
-     * Desktop only: runs synchronously when the helper is approved to send, after the recheck passed in time, with the
-     * desktop submission id. It must durably record that a send may follow, or throw so the send is refused.
+     * Desktop only: runs when the helper is about to be approved to send, after the recheck passed in time, with the
+     * desktop submission id. It must resolve once it has durably recorded that a send may follow, or reject so the send
+     * is refused.
      */
-    beforeApprove?: (submission: string) => void
+    beforeApprove?: (submission: string) => Promise<void>
   }): Promise<{ txHash: Hex; address: Address; name: string }>
   /** Run discovery (once) + a claim sync pass. Returns null while locked. */
   sync(wallet: ObsidionWallet, tokenService: TokenService): Promise<SipaDepositSyncResult | null>

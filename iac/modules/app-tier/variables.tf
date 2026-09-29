@@ -45,6 +45,11 @@ variable "db_multi_az" {
   type        = bool
 }
 
+variable "db_apply_immediately" {
+  description = "Apply RDS instance changes at terraform apply instead of the next maintenance window."
+  type        = bool
+}
+
 variable "db_instance_class" {
   description = "RDS instance class."
   type        = string

@@ -70,7 +70,7 @@ beforeEach(() => {
 
 const send = (
   preflight: (fresh: { feeDisplay: string }) => Promise<void>,
-  beforeApprove?: () => void,
+  beforeApprove?: () => Promise<void>,
 ) =>
   gateway.deposit({
     target: { address: SIPA, name: "alice.oxide.eth" },

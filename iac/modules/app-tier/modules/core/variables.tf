@@ -102,6 +102,12 @@ variable "db_multi_az" {
   default     = false
 }
 
+variable "db_apply_immediately" {
+  description = "Apply instance changes at terraform apply instead of the next maintenance window."
+  type        = bool
+  default     = false
+}
+
 variable "db_master_username" {
   type    = string
   default = "obsidion_admin"
