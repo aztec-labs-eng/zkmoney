@@ -179,7 +179,7 @@ function CustomEndpointsPill({
     <button
       type="button"
       className="zkm-btn-reset"
-      style={{ marginLeft: "auto", textDecoration: "none" }}
+      style={{ textDecoration: "none" }}
       onClick={onOpenSettings}
     >
       <LiquidGlassPill label={label} icon="settings" iconLeading labelFontSize={12} />
@@ -202,7 +202,7 @@ export function HomeScreen() {
   const identity = loadWalletIdentity()
   // Until the boot detection settles a pending registration, the tag renders as
   // claiming-in-progress — never as settled ownership of a name that may be lost.
-  const { walletBalance, balanceKnown } = useBalance()
+  const { walletBalance, balanceKnown, balanceSyncing } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const balanceText = hideBal ? "$••••••" : usdBalance(walletBalance)
   const [inviteOpen, setInviteOpen] = useState(true)
@@ -266,12 +266,22 @@ export function HomeScreen() {
                   <Icon name={hideBal ? "eye-off" : "eye"} size={18} />
                 )}
               </button>
-              {customEndpoints && (
-                <CustomEndpointsPill
-                  label={customEndpoints}
-                  onOpenSettings={() => navigate("/settings")}
-                />
-              )}
+              <span style={{ marginLeft: "auto", display: "inline-flex", gap: 8 }}>
+                {balanceKnown && balanceSyncing && (
+                  <LiquidGlassPill
+                    label="Syncing deposits"
+                    icon="clock"
+                    iconLeading
+                    labelFontSize={12}
+                  />
+                )}
+                {customEndpoints && (
+                  <CustomEndpointsPill
+                    label={customEndpoints}
+                    onOpenSettings={() => navigate("/settings")}
+                  />
+                )}
+              </span>
             </div>
             {!hideBal && !balanceKnown ? (
               <BalanceSkeleton />

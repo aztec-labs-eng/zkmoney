@@ -619,6 +619,22 @@ describe("TransferEventScanner", () => {
     h.scanner.stop()
   })
 
+  it("syncs a snapshot pass on its first chunk only", async () => {
+    const h = harness({ head: 25_000, events: [] })
+    const readSnapshot = vi.fn(async () => ({ events: [], balance: 1n, anchorBlock: 25_000 }))
+    const src = h.scanner as unknown as { opts: { source: Record<string, unknown> } }
+    src.opts.source.readSnapshot = readSnapshot
+    await h.scanner.start(h.ctx)
+    expect(readSnapshot.mock.calls).toEqual([
+      [1, 10_001, undefined],
+      [10_001, 20_001, { assumeSynced: true }],
+      [20_001, 25_001, { assumeSynced: true }],
+    ])
+    await h.scanner.tickNow()
+    expect(readSnapshot.mock.calls[3][2]).toBeUndefined()
+    h.scanner.stop()
+  })
+
   it("keeps completed-chunk progress when a later chunk fails", async () => {
     const h = harness({
       head: 15_000,

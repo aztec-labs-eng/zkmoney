@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react"
 import {
   SIPADepositStore,
   RequestStorage,
+  bootPriority,
   reconcileSipaRequestFulfillments,
   useAssetContext,
   useAztecContext,
@@ -76,7 +77,8 @@ export function createSyncFailureReporter(): (failed: number) => boolean {
  * the result.
  * Sync is a no-op while the wallet is locked (the claim path needs the
  * unlocked key), so a refreshed session starts crediting deposits as soon as
- * it unlocks.
+ * it unlocks. The first pass runs right after the boot balance's note sync, and
+ * its end settles the boot balance.
  */
 export function useSipaDeposits(): void {
   const { obsidionWallet } = useAztecContext()
@@ -119,6 +121,8 @@ export function useSipaDeposits(): void {
       // nothing at all, so it stays fast.
       let nextDelay = SYNC_INTERVAL_MS
       try {
+        await bootPriority.whenNotesSynced()
+        if (cancelled) return
         const result = await gateway.sync(obsidionWallet, tokenService)
         // Locked sessions return null; a healthy tick logs its counts so
         // silence always means "not running", never "ran and found nothing".
@@ -137,6 +141,7 @@ export function useSipaDeposits(): void {
         nextDelay = SYNC_INTERVAL_MS
       } finally {
         if (!cancelled) {
+          bootPriority.depositsReplayed()
           timer = setTimeout(runOnce, nextDelay)
         }
       }
