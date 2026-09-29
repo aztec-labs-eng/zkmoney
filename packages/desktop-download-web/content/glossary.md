@@ -53,8 +53,10 @@ withdrawal on Ethereum. Both jobs are open to anyone.
 **Oxide resolver.** Derives a deposit address for someone who pays your tag from outside zk.money.
 
 <span id="passkey"></span>
-**Passkey.** Your passkey produces your master secret key, which derives your addresses and
-decrypts your notes on your own device. Spending is authorized by the passkey itself.
+**Passkey.** Besides signing you in, your passkey can make a secret value that only it can produce,
+using the [WebAuthn PRF extension](https://www.w3.org/TR/webauthn-3/#prf-extension). zk.money turns
+that value into your master secret key, which reads your balance and decrypts your notes on your own
+device. Every payment is signed by the passkey itself.
 
 <span id="payment-link"></span>
 **Payment link.** A web link that carries a payment.
