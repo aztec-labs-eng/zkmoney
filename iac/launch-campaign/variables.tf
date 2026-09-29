@@ -107,13 +107,19 @@ variable "apex_domains" {
 }
 
 variable "apex_held_domains" {
-  description = "apex_domains names that another CloudFront distribution holds. They are left off the apex landing distribution when it is created, get CloudFront's ownership TXT record for a move between accounts, and move in through CloudFront's alias operations (README, \"Cutting the apex over\"). Terraform sets the distribution's aliases only at creation, so after that this list controls only the TXT records. Null uses the per-env default (prod: every apex_domains name; none elsewhere)."
+  description = "apex_domains names that another CloudFront distribution holds. They are left off the apex landing distribution when it is created, get CloudFront's ownership TXT record for a move between accounts, and move in through CloudFront's alias operations (README, \"Cutting the apex over\"). Terraform sets the distribution's aliases only at creation, so after that this list controls only the TXT records. An update of the distribution still sends the aliases read at plan time, so a plan must not be applied across a move. Null uses the per-env default (prod: every apex_domains name; none elsewhere)."
+  type        = list(string)
+  default     = null
+}
+
+variable "apex_shared_validation_domains" {
+  description = "apex_domains names whose ACM validation record another root in this account already writes. ACM uses one validation record per name per account, and *.<zone> shares it with <zone>. This root validates the certificate against those records but never writes or deletes them; the certificate's renewal then depends on the other root keeping its record. Null uses the per-env default: on staging and prod, the zone's own name, whose record the app tier's *.<zone> certificates write (iac/modules/app-tier/dns.tf); none elsewhere."
   type        = list(string)
   default     = null
 }
 
 variable "apex_certificate_arn" {
-  description = "us-east-1 ACM certificate for the apex landing distribution, covering every apex_domains name. Null issues one in this root. Set it when the account already holds a certificate for these names: a certificate issued here would need the same ACM validation record, which another root manages, and the apply would fail creating it (README, \"Cutting the apex over\")."
+  description = "us-east-1 ACM certificate for the apex landing distribution, covering every apex_domains name. Null issues one in this root. Set it to reuse a certificate this account already holds for every apex_domains name; this root then issues no certificate and writes no validation record (README, \"Cutting the apex over\")."
   type        = string
   default     = null
 }

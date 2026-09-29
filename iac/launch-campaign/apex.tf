@@ -4,8 +4,9 @@
 #
 # CloudFront refuses an alias that another distribution holds. A held name (apex_held_domains) is
 # left off this distribution and moves in through CloudFront's alias operations, one name at a time
-# (README). Terraform sets the aliases only when it creates the distribution, so no apply of this
-# root adds or removes a name afterwards. The apex and www DNS records stay in iac/accounts/prod.
+# (README). Terraform sets the aliases only when it creates the distribution, so configuration never
+# adds or removes a name afterwards; an update still sends the aliases read at plan time, so a plan
+# must not be applied across a move. The apex and www DNS records stay in iac/accounts/prod.
 
 locals {
   apex_domains = var.apex_domains != null ? var.apex_domains : (
@@ -14,6 +15,11 @@ locals {
   apex_held_domains = var.apex_held_domains != null ? var.apex_held_domains : (
     var.environment == "prod" ? local.apex_domains : []
   )
+  # On staging and prod the app tier (iac/modules/app-tier/dns.tf) issues *.<zone> in this account,
+  # and ACM gives *.<zone> and <zone> the same validation record, which that root writes.
+  apex_shared_validation_domains = var.apex_shared_validation_domains != null ? var.apex_shared_validation_domains : [
+    for d in local.apex_domains : d if contains(["staging", "prod"], var.environment) && d == local.zone_names[var.environment]
+  ]
   # The landing redirects to the site and shows its card image.
   apex_enabled = local.site_domain != null && length(local.apex_domains) > 0
   apex_zone    = local.zone_names[var.environment]
@@ -42,13 +48,14 @@ resource "aws_acm_certificate" "apex" {
   }
 }
 
+# Another root's record is never written here, so destroying this root cannot remove it.
 resource "aws_route53_record" "apex_validation" {
   for_each = local.issue_apex_certificate ? {
     for dvo in aws_acm_certificate.apex[0].domain_validation_options : dvo.domain_name => {
       name   = dvo.resource_record_name
       type   = dvo.resource_record_type
       record = dvo.resource_record_value
-    }
+    } if !contains(local.apex_shared_validation_domains, dvo.domain_name)
   } : {}
 
   zone_id = local.zone_id
@@ -56,15 +63,18 @@ resource "aws_route53_record" "apex_validation" {
   type    = each.value.type
   ttl     = 60
   records = [each.value.record]
-  # A clash is a record iac/accounts/prod owns; apex_certificate_arn avoids it (README).
+  # A clash is a record another root owns: list its name in apex_shared_validation_domains.
   allow_overwrite = false
 }
 
 resource "aws_acm_certificate_validation" "apex" {
-  count                   = local.issue_apex_certificate ? 1 : 0
-  provider                = aws.us_east_1
-  certificate_arn         = aws_acm_certificate.apex[0].arn
-  validation_record_fqdns = [for r in aws_route53_record.apex_validation : r.fqdn]
+  count           = local.issue_apex_certificate ? 1 : 0
+  provider        = aws.us_east_1
+  certificate_arn = aws_acm_certificate.apex[0].arn
+  # Every name's record, shared ones included: the provider rejects a list that misses one.
+  validation_record_fqdns = [for dvo in aws_acm_certificate.apex[0].domain_validation_options : dvo.resource_record_name]
+
+  depends_on = [aws_route53_record.apex_validation]
 }
 
 resource "aws_cloudfront_function" "apex_viewer_request" {
@@ -128,7 +138,7 @@ resource "aws_cloudfront_distribution" "apex" {
   }
 
   lifecycle {
-    # A moved name is attached outside Terraform; an apply must never detach it.
+    # A moved name is attached outside Terraform; configuration must never detach it.
     ignore_changes = [aliases]
 
     precondition {
@@ -138,6 +148,10 @@ resource "aws_cloudfront_distribution" "apex" {
     precondition {
       condition     = alltrue([for d in local.apex_held_domains : contains(local.apex_domains, d)])
       error_message = "apex_held_domains must be a subset of apex_domains."
+    }
+    precondition {
+      condition     = alltrue([for d in local.apex_shared_validation_domains : contains(local.apex_domains, d)])
+      error_message = "apex_shared_validation_domains must be a subset of apex_domains."
     }
     precondition {
       condition     = alltrue([for name in values(local.apex_move_records) : endswith(name, ".${local.apex_zone}")])

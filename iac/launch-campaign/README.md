@@ -269,17 +269,20 @@ Then bake the new values as that environment's defaults (`default_site_domains`,
 
 `iac/accounts/prod/dns.tf` points `zk.money` and `www.zk.money` at `dbxgvn2ahohf9.cloudfront.net` and `df5s6hcxbm1xr.cloudfront.net`, which serve a redirect to the Aztec Connect ejector. This repository does not manage those distributions. Both names answer through CloudFront, so a distribution holds each of them, and CloudFront refuses an alias that another distribution holds. Comments in `dns.tf` refer to an "old account", but these steps do not assume which AWS account holds the names; how a name moves depends on that account, and step 3 finds it.
 
-On prod both names are in `apex_held_domains`, so the distribution is created without them. Terraform sets its aliases only at creation (`ignore_changes`), and a held name is attached only by CloudFront's alias operations. No apply of this root, from any checkout, adds or removes a name after that, so the names can move one at a time and days apart.
+On prod both names are in `apex_held_domains`, so the distribution is created without them. Terraform sets its aliases only at creation (`ignore_changes`), and a held name is attached only by CloudFront's alias operations. A configuration change, from any checkout, never adds or removes a name after that, so the names can move one at a time and days apart. An apply that updates the distribution for another reason still sends the aliases it read when it planned, and a move that lands between that plan and the update is undone. So while a move can land (a Support case is open, or a move is under way), do not apply a plan that changes `aws_cloudfront_distribution.apex`, and plan again after every move before applying.
 
-1. Check the prod account for a certificate that covers the names (read-only, prod credentials):
+1. Check the prod account's certificates for these names (read-only, prod credentials):
 
    ```shell
    AWS_PROFILE=zkmoney-prod aws acm list-certificates --region us-east-1 \
-     --query "CertificateSummaryList[?contains(SubjectAlternativeNameSummaries, 'zk.money')].[CertificateArn,SubjectAlternativeNameSummaries,InUse]"
+     --query "CertificateSummaryList[?DomainName=='*.zk.money' || contains(SubjectAlternativeNameSummaries, 'zk.money')].[CertificateArn,DomainName,SubjectAlternativeNameSummaries,Status]"
    ```
 
-   ACM uses one validation record for every certificate of a name in one account. If the prod account already holds a `zk.money` certificate, a certificate issued by this root would need that certificate's record. When that record is `_a6b33809c62f57ca34adcc309f7a7c80.zk.money`, which `iac/accounts/prod/dns.tf` manages, the apply fails creating it. If a listed certificate covers both `zk.money` and `www.zk.money` (for example `zk.money` plus `*.zk.money`), pass its ARN as `apex_certificate_arn` in step 2. This root then issues no certificate and writes no validation record, and `iac/accounts/prod` keeps sole ownership of that record. Pass it on every later prod apply until the code sets it for prod; an apply without it fails on the same record before the distribution changes. A match also suggests that the prod account holds the names; step 3 confirms it. If nothing is listed, leave `apex_certificate_arn` unset.
-2. Apply this root on prod, as in "Apply" above. It creates the function and the distribution without aliases, the certificate unless `apex_certificate_arn` is set, and the TXT records `_.zk.money` and `_www.zk.money` that name the distribution's domain. CloudFront reads those records only for a move between accounts. From a region the WAF does not block, check the document through the distribution's own hostname:
+   ACM uses one validation record per name per account, and `*.zk.money` shares its record with `zk.money`. The prod app tier issues `*.zk.money` in this account (`iac/modules/app-tier/dns.tf`), so it already writes the record a `zk.money` certificate needs. `apex_shared_validation_domains` therefore defaults to `zk.money` on prod: this root validates its certificate against that record but never writes or deletes it, so disabling the landing or changing its certificate cannot remove the record the app tier's renewals use. This root writes only the `www.zk.money` record.
+   - An `ISSUED` certificate for `*.zk.money` or `zk.money` is listed: keep the default. The new certificate reuses that certificate's validation record; check that the record resolves (`aws acm describe-certificate --region us-east-1 --certificate-arn <arn> --query 'Certificate.DomainValidationOptions[].ResourceRecord'` gives its name).
+   - Neither is listed: no certificate in this account uses the record, so probably no root writes it. Pass `-var 'apex_shared_validation_domains=[]'` in step 2 and on later applies until the code sets it. With the default, the certificate stays pending and the apply fails when ACM validation times out, before the distribution exists.
+   - A listed certificate covers both `zk.money` and `www.zk.money`: you can pass its ARN as `apex_certificate_arn` instead. This root then issues no certificate and writes no validation record. Keep passing it until the code sets it for prod.
+2. Apply this root on prod, as in "Apply" above. It creates the function and the distribution without aliases, the certificate and its `www.zk.money` validation record unless `apex_certificate_arn` is set, and the TXT records `_.zk.money` and `_www.zk.money` that name the distribution's domain. CloudFront reads those records only for a move between accounts. From a region the WAF does not block, check the document through the distribution's own hostname:
 
    ```shell
    DIST="$(./iac/scripts/tf.sh prod launch-campaign output -raw apex_distribution_domain_name)"
@@ -306,9 +309,9 @@ On prod both names are in `apex_held_domains`, so the distribution is created wi
 
    - Held by another account that you can use: disable the source distribution in that account and wait until it is deployed, then run the same `associate-alias` command with prod credentials. CloudFront checks the name's TXT record. The name does not serve between the disable and the move.
    - Held by another account that you cannot use: open an AWS Support case from the prod account and ask them to move the name to `$ID`. The name's TXT record is the ownership proof; keep the name in `apex_held_domains` until the move completes.
-   - Not listed: nothing holds the name. `associate-alias` only moves a held name, so add it with `aws cloudfront update-distribution`.
+   - Not listed: nothing holds the name. `associate-alias` is documented for moving a held name; add a free name with `aws cloudfront update-distribution`.
 
-   After each move, confirm the alias is on the distribution before changing its DNS record:
+   After each move, confirm the alias is on the distribution before changing its DNS record, and plan again before any apply of this root:
 
    ```shell
    AWS_PROFILE=zkmoney-prod aws cloudfront get-distribution --id "$ID" --query 'Distribution.DistributionConfig.Aliases.Items'
