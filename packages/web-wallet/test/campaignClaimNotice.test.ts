@@ -3,7 +3,8 @@
  * is owed the moment the detection tick confirms the name on chain, whether or not the session is
  * unlocked, and the delivery loop sends it with the bootstrap key of the unlocked account that owns
  * it, retrying a failed send across reloads. Only a confirmed outcome owes it, and nothing about it
- * can fail the registration.
+ * can fail the registration. The notices live in the rollup's wallet database, in the owing
+ * account's namespace, which only the active tab holds open.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { recoverMessageAddress, zeroAddress, type Address, type Hex } from "viem"
@@ -44,8 +45,17 @@ vi.mock("../src/features/onboarding/oxideOnboarding", () => ({ buildRetrySignDep
 
 import { runDetectionTick, type WebDetectionDeps } from "../src/features/onboarding/webRegistration"
 import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
+import { setActiveStorageId } from "../src/platform/storage/activeStorage"
 import { rollupKey } from "../src/platform/storage/rollupStorage"
+import {
+  closeWalletStore,
+  openWalletStore,
+  walletStorage,
+} from "../src/platform/storage/walletStorage"
 import { loadWalletIdentity, saveWalletIdentity } from "../src/features/identity/walletIdentity"
+import { sandboxProfile } from "./fixtures/sandboxProfile"
+import { resetModulesAsActiveTab } from "./support/activeTab"
+import { testWalletDbs } from "./support/fakeWalletDb"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
 const OTHER = "0x00000000000000000000000000000000000000bb" as Address
@@ -55,6 +65,8 @@ const MSK = { toString: () => `0x${"0a".repeat(32)}` }
 const BOOTSTRAP = deriveBootstrapKey(MSK).address
 const T0 = 1_790_000_000_000
 const RECHECK_MS = 30_000
+const dbs = testWalletDbs()
+const openSaved = () => openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: true })
 
 /** The wallet as the delivery loop sees it: it derives the unlocked account's address. */
 const wallet = {
@@ -131,21 +143,29 @@ async function mountLoop() {
   stops.push(startCampaignClaimNoticeLoop(campaignClaimSigner(wallet as never)))
 }
 
+/** The page goes away, closing its wallet database, and the next one opens what it saved. */
 async function reload() {
   for (const stop of stops.splice(0)) stop()
-  vi.resetModules()
+  await closeWalletStore()
+  await resetModulesAsActiveTab()
+  await openSaved()
   await mountLoop()
 }
 
-const owed = () =>
+/** The notices owed in `storageId`'s namespace (none: before any account). */
+const owed = (storageId?: string) =>
   JSON.parse(
-    localStorage.getItem(rollupKey(`obsidion.${CAMPAIGN_CLAIM_NOTICE_STORAGE_KEY}`)) ?? "{}",
+    walletStorage.getItem(
+      `obsidion.${storageId ? `${storageId}.` : ""}${CAMPAIGN_CLAIM_NOTICE_STORAGE_KEY}`,
+    ) ?? "{}",
   )
 const settle = () => vi.advanceTimersByTimeAsync(0)
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.useFakeTimers({ now: T0, toFake: ["setTimeout", "clearTimeout", "Date"] })
   localStorage.clear()
+  await closeWalletStore()
+  await openSaved()
   h.config = { l1ChainId: 11155111, campaignUrl: "https://launch.test" }
   h.secretKey = MSK
   h.sessionAddress = L2_ADDRESS
@@ -257,7 +277,9 @@ describe("the campaign claim notice", () => {
       pending: { readUserAddress: vi.fn(async () => zeroAddress) },
     }
     for (const [expected, l1] of Object.entries(outcomes)) {
-      localStorage.clear()
+      await closeWalletStore()
+      dbs.reset()
+      await openSaved()
       const store = await openRecord()
       await mountLoop()
       expect(await tick(store, l1)).toBe(expected)
@@ -265,6 +287,90 @@ describe("the campaign claim notice", () => {
       expect(owed(), expected).toEqual({})
     }
     expect(posts).toEqual([])
+  })
+
+  it("an account's notice is neither read nor sent while another account's namespace is active", async () => {
+    h.secretKey = undefined
+    setActiveStorageId("account-a")
+    await walletStorage.flush()
+    const store = await openRecord()
+    expect(await tick(store)).toBe("confirmed")
+    await settle()
+    expect(owed("account-a")[L2_ADDRESS]).toMatchObject({ tag: "alice" })
+
+    setActiveStorageId("account-b")
+    await walletStorage.flush()
+    h.secretKey = MSK
+    await mountLoop()
+    await vi.advanceTimersByTimeAsync(RECHECK_MS)
+    expect(posts).toEqual([])
+    expect(owed("account-b")).toEqual({})
+
+    setActiveStorageId("account-a")
+    await walletStorage.flush()
+    await reload()
+    await settle()
+    expect(posts.map((p) => p.body.address)).toEqual([BOOTSTRAP])
+    expect(owed("account-a")).toEqual({})
+  })
+
+  it("a notice an earlier build owed in localStorage is imported with the database and sent", async () => {
+    await closeWalletStore()
+    dbs.reset()
+    // No import marker: this browser's first boot of the database.
+    localStorage.clear()
+    localStorage.setItem(
+      rollupKey(`obsidion.${CAMPAIGN_CLAIM_NOTICE_STORAGE_KEY}`),
+      JSON.stringify({
+        [L2_ADDRESS]: { l2Address: L2_ADDRESS, tag: "alice", owedAt: T0, attempts: 0 },
+      }),
+    )
+    await openSaved()
+    await mountLoop()
+    await settle()
+    expect(posts.map((p) => p.body)).toMatchObject([{ address: BOOTSTRAP, handle: "alice" }])
+    expect(owed()).toEqual({})
+  })
+
+  it("a notice that fails to save leaves the registration confirmed and owes nothing", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    dbs.onApply = (_, ops) => {
+      if (ops.some(([key]) => key.endsWith(CAMPAIGN_CLAIM_NOTICE_STORAGE_KEY))) {
+        throw new Error("disk full")
+      }
+    }
+    const store = await openRecord()
+    await mountLoop()
+    expect(await tick(store)).toBe("confirmed")
+    await vi.advanceTimersByTimeAsync(RECHECK_MS)
+    expect(warn).toHaveBeenCalledWith(
+      "[campaignClaimNotice] owing the claim notice failed:",
+      expect.objectContaining({ message: "disk full" }),
+    )
+    expect(owed()).toEqual({})
+    expect(posts).toEqual([])
+    expect(store.get(ACCOUNT)?.phase).toBe("confirmed")
+    warn.mockRestore()
+  })
+
+  it("a tab whose database closed on a takeover sends nothing; the next active tab sends it", async () => {
+    h.secretKey = undefined
+    const store = await openRecord()
+    await mountLoop()
+    expect(await tick(store)).toBe("confirmed")
+    await settle()
+    expect(owed()[L2_ADDRESS]).toMatchObject({ attempts: 0 })
+
+    // Taken over: the page closes its wallet database, and its loop runs until the page goes.
+    await closeWalletStore()
+    h.secretKey = MSK
+    await vi.advanceTimersByTimeAsync(3 * RECHECK_MS)
+    expect(posts).toEqual([])
+
+    await reload()
+    await settle()
+    expect(posts.map((p) => p.body.address)).toEqual([BOOTSTRAP])
+    expect(owed()).toEqual({})
   })
 
   it("a campaign that refuses the report is not asked again", async () => {

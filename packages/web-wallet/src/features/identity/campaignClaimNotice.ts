@@ -5,7 +5,6 @@
  * registration that owed the notice.
  */
 import {
-  CAMPAIGN_CLAIM_NOTICE_STORAGE_KEY,
   CampaignClaimNoticeStore,
   deliverCampaignClaimNotices,
   type CampaignClaimSigner,
@@ -35,10 +34,11 @@ export async function oweCampaignClaimNotice(subject: {
 }
 
 /**
- * Delivers owed notices while the tab is visible: at start, when one is owed here or in another
- * tab, on return to the tab, and every {@link RECHECK_MS} while any is owed, which is how a locked
- * session's notice goes out after the unlock. Passes are single-flight. `signerFor` answers with the
- * bootstrap key of an unlocked session that owns the account.
+ * Delivers owed notices while the tab is visible: at start, when one is owed, on return to the tab,
+ * and every {@link RECHECK_MS} while any is owed, which is how a locked session's notice goes out
+ * after the unlock. Only the active tab mounts it, and it holds the wallet database, so no other
+ * tab owes one meanwhile. Passes are single-flight. `signerFor` answers with the bootstrap key of
+ * an unlocked session that owns the account.
  */
 export function startCampaignClaimNoticeLoop(
   signerFor: (l2Address: string) => Promise<CampaignClaimSigner | null>,
@@ -80,7 +80,6 @@ export function startCampaignClaimNoticeLoop(
     else kick()
   }
   window.addEventListener(OWED_EVENT, kick)
-  const unsubscribe = webStorage.subscribe(CAMPAIGN_CLAIM_NOTICE_STORAGE_KEY, kick)
   document.addEventListener("visibilitychange", onVisibility)
   kick()
 
@@ -88,7 +87,6 @@ export function startCampaignClaimNoticeLoop(
     disposed = true
     clearTimeout(timer)
     window.removeEventListener(OWED_EVENT, kick)
-    unsubscribe()
     document.removeEventListener("visibilitychange", onVisibility)
   }
 }
