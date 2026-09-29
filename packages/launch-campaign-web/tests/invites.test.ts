@@ -251,6 +251,10 @@ describe("GET /invite/:code", () => {
     expect(html).toContain(`?invite=${link.code}`)
     // No OG service configured: the static site card stands in for the per-link card.
     expect(html).toContain('property="og:image" content="http://localhost:3000/og.png"')
+    expect(html).toContain('property="og:image:height" content="600"')
+    expect(html).toContain(
+      'property="og:image:alt" content="zk.money, your money is your business"',
+    )
 
     const visits = backend.db.database
       .prepare(
@@ -520,6 +524,7 @@ describe("OG card wiring", () => {
     const page = await backend.handler(new Request(`${backend.baseURL}/invite/${links[0].code}`))
     const html = await page.text()
     expect(html).toContain('property="og:image" content="https://cards.example/og/goosetavo.png"')
+    expect(html).toContain('property="og:image:height" content="630"')
     expect(html).toContain("summary_large_image")
   })
 })

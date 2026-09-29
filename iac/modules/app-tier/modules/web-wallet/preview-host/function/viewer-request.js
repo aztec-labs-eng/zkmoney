@@ -3,7 +3,8 @@
 // hosts mirror iac/launch-campaign's edge (admission/card/unsubscribe paths ungated, API requests stamped with
 // "origin-secret"); wallet hosts exempt GET/HEAD of exactly /og.png, /favicon.png, /link and /request
 // for the crawler behind a shared link's chat card and the wallet app fetching the WalletConnect icon
-// (same list as the canonical wallet function). Cross-app paths 404.
+// (same list as the canonical wallet function). Wallet /link and /request serve link.html and
+// request.html, as on the canonical host. Cross-app paths 404.
 // The cookie viewer-response.js issues after a header login passes the gate in place of the header.
 import crypto from 'crypto';
 import cf from 'cloudfront';
@@ -85,6 +86,10 @@ function spaRewrite(prefix, uri) {
   return prefix + (spa ? '/index.html' : uri);
 }
 
+function walletRewrite(prefix, uri) {
+  return uri === '/link' || uri === '/request' ? prefix + uri + '.html' : spaRewrite(prefix, uri);
+}
+
 async function wallet(request, label) {
   const uri = request.uri;
   if (isCampaignApiPath(uri)) return notFound();
@@ -92,7 +97,7 @@ async function wallet(request, label) {
     const denied = await challenge(request, 'zk.money wallet');
     if (denied) return denied;
   }
-  if (!uri.startsWith('/svc/')) request.uri = spaRewrite('/previews/' + label, uri);
+  if (!uri.startsWith('/svc/')) request.uri = walletRewrite('/previews/' + label, uri);
   return request;
 }
 
