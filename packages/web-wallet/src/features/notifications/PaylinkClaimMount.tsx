@@ -10,6 +10,7 @@ import { useEffect } from "react"
 import {
   PaylinkClaimReconciler,
   TransactionStorage,
+  bootPriority,
   checkSpentViaPaylinkService,
   createTransferEventSource,
   getActiveNetworkId,
@@ -54,6 +55,7 @@ export function PaylinkClaimMount(): null {
     })
     active = reconciler
     const rescan = async () => {
+      await bootPriority.whenBalanceSettled()
       if (controller.signal.aborted) return
       // Cached once the account is unlocked; a locked wallet skips this pass.
       const masterSecret = await getSecretKey()
