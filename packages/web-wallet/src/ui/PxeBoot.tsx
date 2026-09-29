@@ -21,6 +21,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { getConfig, type WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
 import { showReportableError } from "../errors/errorModal"
+import { isOutOfMemory } from "../errors/outOfMemory"
 import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
 import { fireEvent } from "../lib/analytics"
 import { isActiveTab } from "../platform/storage/activeTab"
@@ -259,6 +260,14 @@ export function describeBootError(e: unknown): BootError {
       message: "Check the URL and your connection, then retry.",
     }
   }
+  if (isOutOfMemory(e)) {
+    return {
+      kind: "other",
+      title: "Not enough memory",
+      message:
+        "The browser could not give zk.money the memory it needs to start. Tap Retry to reload the page.",
+    }
+  }
   return {
     kind: "other",
     title: "zk.money failed to start",
@@ -274,7 +283,7 @@ export function reportBootFailure(
   e: unknown,
   { bootStartedAt, attempts }: { bootStartedAt: number | undefined; attempts: number },
 ): void {
-  const { kind, title } = describeBootError(e)
+  const { kind, title, message } = describeBootError(e)
   fireEvent("pxe_boot_failed", {
     duration_ms:
       bootStartedAt === undefined ? undefined : Math.round(performance.now() - bootStartedAt),
@@ -284,7 +293,12 @@ export function reportBootFailure(
   // The inline copy names no cause; devtools keeps the transport error.
   if (e instanceof NodeUnreachableError) console.error(e.message, e.cause)
   // The identity refusals render in place with their exits.
-  if (kind === "other") showReportableError(e, "pxe:boot", { title })
+  if (kind === "other")
+    showReportableError(e, "pxe:boot", {
+      title,
+      message,
+      retry: { label: "Retry", run: () => void reloadPage() },
+    })
 }
 
 /** The store the active tab opened for the PXE, or none in demo mode, which boots no PXE. */
