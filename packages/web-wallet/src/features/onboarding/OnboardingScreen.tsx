@@ -53,6 +53,7 @@ import {
   type PasskeyAttemptContext,
   type PasskeyAttemptHandle,
   type PasskeyRequestScope,
+  type PhoneReach,
 } from "@obsidion/passkey-web"
 import { statusForAttempt } from "../../platform/auth/passkeyAttemptScope"
 import {
@@ -2494,15 +2495,44 @@ export function OnboardingScreen({
     !resumingTicket &&
     !isTicketSignupCreating(ticketAttempt) &&
     currentDevicePosture() === "laptop"
+  // The sheet names the device the passkey can live on from the browser's own answer, the one
+  // the gate will probe again before the ceremony.
+  const [sheetReach, setSheetReach] = useState<PhoneReach>("unknown")
+  useEffect(() => {
+    if (!ticketSheet) return
+    let live = true
+    getAuthService()
+      ?.probePhoneReach?.()
+      .then((reach) => {
+        if (live && reach) setSheetReach(reach)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [ticketSheet])
   // What the payment link's signup keeps and what the account costs, before the passkey is made:
-  // the claim on Home commits to this split with no review of its own.
+  // the claim on Home commits to this split with no review of its own, so the signup waits for
+  // the split to be priced and refuses a payment that cannot cover the account.
+  const ticketUnpriced =
+    fromPaylink &&
+    !!ticketStash &&
+    (paylinkQuote === undefined || paylinkQuote.tagWaived === undefined)
+  const ticketUncovered = fromPaylink && !!ticketStash && paylinkQuote?.covers === false
   const ticketSplit =
     fromPaylink && ticketStash ? (
-      <PaylinkSignupRows
-        quote={paylinkQuote}
-        tokenSymbol={WALLET_TOKEN_SYMBOL}
-        tokenDecimals={tokenDecimalsForNetwork(config.network)}
-      />
+      <>
+        <PaylinkSignupRows
+          quote={paylinkQuote}
+          tokenSymbol={WALLET_TOKEN_SYMBOL}
+          tokenDecimals={tokenDecimalsForNetwork(config.network)}
+        />
+        {ticketUncovered && (
+          <p className="ww-invite-modal-error" role="alert">
+            This payment cannot cover the account deposit.
+          </p>
+        )}
+      </>
     ) : undefined
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
@@ -2526,9 +2556,10 @@ export function OnboardingScreen({
     ) : modalRefusal && !refusalFor(modalRefusal).retry ? null : ticketSheet ? (
       // A refusal another attempt cannot fix leaves only its exit.
       <PhoneSteps
-        reach="unknown"
+        reach={sheetReach}
         handle={handle}
         details={ticketSplit}
+        disabled={!passkeysSupported() || ticketUnpriced || ticketUncovered}
         onChoose={() => {
           unheldGate.current = true
           leaveTerms(false)
@@ -2548,7 +2579,7 @@ export function OnboardingScreen({
               ? `Deposit ${termsTotalLabel}`
               : "Deposit to register"
           }
-          isDisabled={!passkeysSupported()}
+          isDisabled={!passkeysSupported() || ticketUnpriced || ticketUncovered}
           onClick={() => {
             if (ticketFragment && isTicketSignupCreating(ticketAttempt)) {
               try {

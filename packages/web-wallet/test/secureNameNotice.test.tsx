@@ -112,6 +112,7 @@ const { REGISTRATIONS_PAUSED_NOTICE } = await import(
   "../src/features/onboarding/onboardingErrorCopy"
 )
 const { stashClaimLink, stashTicketSignup } = await import("../src/features/paylink/claimStash")
+const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPrompt")
 const { startClaim, endClaim } = await import("../src/features/paylink/runningClaims")
 
 /** The ask, figure-free: the sheet the banner opens names the amount. */
@@ -1084,7 +1085,7 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
     expect(container.textContent).toContain("was not published")
   })
 
-  it("leads to the activation prompt when one is offered, else to the pending step", async () => {
+  it("opens the link's review when the link is on this tab, else the activation prompt", async () => {
     await pendingName()
     ticketTerms()
     stash()
@@ -1100,6 +1101,17 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="secure-name-notice"]')!.click()
     })
+    // The review with the claim's step and status, in the one place that owns the claim.
+    expect(takeClaimPromptRequest()).toBe("paylink-frag")
+    expect(onActivate).not.toHaveBeenCalled()
+    expect(h.navigate).not.toHaveBeenCalled()
+
+    // Without the link on this tab, the activation prompt says how to get it back.
+    sessionStorage.clear()
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="secure-name-notice"]')!.click()
+    })
+    expect(takeClaimPromptRequest()).toBeNull()
     expect(onActivate).toHaveBeenCalledOnce()
     expect(h.navigate).not.toHaveBeenCalled()
   })

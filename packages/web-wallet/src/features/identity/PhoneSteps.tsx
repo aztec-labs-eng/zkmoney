@@ -82,6 +82,7 @@ export function PhoneSteps({
   reach,
   handle,
   details,
+  disabled,
 }: {
   onChoose: (hints: readonly PasskeyHint[]) => void
   onCancel?: () => void
@@ -91,6 +92,8 @@ export function PhoneSteps({
   handle?: string
   /** What the signup commits to, between the points and the button: a payment's split. */
   details?: ReactNode
+  /** The button waits: what it would commit to is not priced yet, or cannot be afforded. */
+  disabled?: boolean
 }) {
   const hints = stepsCopyFor(reach).routes.map((route) => route.hint)
   const phone = hints.includes("hybrid")
@@ -124,6 +127,7 @@ export function PhoneSteps({
       <PrimaryGradientButton
         title={handle ? "Sign up with passkey" : "Continue with passkey"}
         testId="phone-steps-continue"
+        isDisabled={disabled}
         onClick={() => onChoose(hints)}
       />
       <p className="ww-phone-steps__hint">

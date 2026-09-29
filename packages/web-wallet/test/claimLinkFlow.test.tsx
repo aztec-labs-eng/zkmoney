@@ -121,6 +121,8 @@ vi.mock("../src/features/paylink/claimStash", () => ({
 }))
 /** The ticket signup this account left at its review, or null for an ordinary claim. */
 const continuation: { value: unknown } = { value: null }
+/** A registration whose terms name the link exists, whatever its phase. */
+const committed = { value: false }
 const ticketSignupContinuation = vi.fn(
   (_fragment: string, _l2: string | undefined, _withdrawals: unknown) => continuation.value,
 )
@@ -129,6 +131,7 @@ const registrationListeners = new Set<() => void>()
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupContinuation: (f: string, l2: string | undefined, w: unknown) =>
     ticketSignupContinuation(f, l2, w),
+  ticketSignupCommitted: () => committed.value,
   onTicketRegistrationsChanged: (listener: () => void) => {
     registrationListeners.add(listener)
     return () => registrationListeners.delete(listener)
@@ -161,6 +164,8 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     error,
     notices,
     claimable = true,
+    busy = false,
+    status,
     onClaim,
     onClose,
   }: {
@@ -169,18 +174,27 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     error?: string
     notices?: React.ReactNode
     claimable?: boolean
+    busy?: boolean
+    status?: string
     onClaim: () => void
     onClose: () => void
   }) => (
     <div data-testid="claim-review">
       <span>{`paylink ${quote.paylink} receive ${quote.youReceive} slice ${quote.slice}`}</span>
       {memo && <span>{memo}</span>}
+      {status && <span>{status}</span>}
       {error && <span role="alert">{error}</span>}
       {notices}
-      <button onClick={onClose}>Close</button>
-      <button disabled={!claimable} onClick={onClaim}>
-        Claim
-      </button>
+      {busy ? (
+        <span>working</span>
+      ) : (
+        <>
+          <button onClick={onClose}>Close</button>
+          <button disabled={!claimable} onClick={onClaim}>
+            Claim
+          </button>
+        </>
+      )}
     </div>
   ),
 }))
@@ -240,8 +254,16 @@ const emailLock = {
   commitment: "0x2a",
 }
 
-function Harness({ fragment, onDone }: { fragment: string | null; onDone: () => void }) {
-  return <div>{useClaimLinkFlow(fragment, onDone).modal}</div>
+function Harness({
+  fragment,
+  onDone,
+  requested = false,
+}: {
+  fragment: string | null
+  onDone: () => void
+  requested?: boolean
+}) {
+  return <div>{useClaimLinkFlow(fragment, onDone, requested).modal}</div>
 }
 
 describe("useClaimLinkFlow", () => {
@@ -702,8 +724,51 @@ describe("useClaimLinkFlow", () => {
       )
       expect(onDone).toHaveBeenCalledOnce()
       await settle()
-      expect(clearClaimStash).toHaveBeenCalledWith("frag")
+      // The link stays stashed: its review reports the claim and the registration from here.
+      expect(clearClaimStash).not.toHaveBeenCalled()
       expect(takeClaimPromptRequest()).toBeNull()
+    })
+
+    it("opens the review on request whatever the claim's state, working while a claim runs", async () => {
+      entered()
+      claimSponsoredLink.mockReturnValueOnce(new Promise(() => {}))
+      await render(null)
+      await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
+      await settle()
+      // Home's own try went out and handed off; the asked-for review reports it at work.
+      expect(claimSponsoredLink).toHaveBeenCalledOnce()
+      expect(review()).not.toBeNull()
+      expect(container.textContent).toContain("Claiming")
+      expect(button("Claim")).toBeUndefined()
+    })
+
+    it("lets the link go once its registration has moved past the claim", async () => {
+      entered()
+      continuation.value = null
+      committed.value = true
+      try {
+        await render()
+        expect(clearClaimStash).toHaveBeenCalledWith("frag")
+        expect(onDone).toHaveBeenCalled()
+        expect(claimSponsoredLink).not.toHaveBeenCalled()
+      } finally {
+        committed.value = false
+      }
+    })
+
+    it("shows the review, not a claim, for a link that closed before Home's first try", async () => {
+      for (const status of ["claimed", "expired"] as const) {
+        // `decodeLink` knows neither the window nor the close: the escrow read brings both.
+        entered({ ...directLink, status, claimableFrom: 0 })
+        decodeLink.mockReturnValue({ ...directLink, claimableFrom: undefined })
+        await render()
+        await settle()
+        expect(claimSponsoredLink).not.toHaveBeenCalled()
+        // The closed link is said where the payment is reviewed, with nothing to claim.
+        expect(review()).not.toBeNull()
+        expect(takeClaimPromptRequest()).toBeNull()
+        await render(null)
+      }
     })
 
     it("waits for the escrow read and the claim window before its one try", async () => {

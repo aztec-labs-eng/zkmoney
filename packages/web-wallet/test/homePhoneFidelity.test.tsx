@@ -99,6 +99,8 @@ vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () 
 // The ticket signup's review continuation is out of scope here: Home's phone layout is the subject.
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupContinuation: () => null,
+  ticketSignupCommitted: () => false,
+  pendingTicketRegistration: () => false,
   onTicketRegistrationsChanged: () => () => {},
   ticketHoldNotice: () => undefined,
 }))

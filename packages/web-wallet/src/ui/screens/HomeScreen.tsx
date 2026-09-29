@@ -106,12 +106,23 @@ export function HomeScreen() {
   const [shareTagOpen, setShareTagOpen] = useState(false)
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)
-  // An activation surface asked for the claim of a link that funds the pending name.
+  // An activation surface asked for the claim of a link that funds the pending name: its review
+  // opens whatever the claim's state, as the place that reports it.
   const requestedClaim = useClaimPromptRequest()
+  const [claimAsked, setClaimAsked] = useState(false)
   useEffect(() => {
-    if (requestedClaim) setClaimFragment(takeClaimPromptRequest())
+    if (!requestedClaim) return
+    setClaimFragment(takeClaimPromptRequest())
+    setClaimAsked(true)
   }, [requestedClaim])
-  const claim = useClaimLinkFlow(claimFragment, () => setClaimFragment(null))
+  const claim = useClaimLinkFlow(
+    claimFragment,
+    () => {
+      setClaimFragment(null)
+      setClaimAsked(false)
+    },
+    claimAsked,
+  )
   const { entries, hydrated, detailModals } = useActivityEntries()
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
   const feedEntries = entries.filter((entry) => !entry.incomingRequest)

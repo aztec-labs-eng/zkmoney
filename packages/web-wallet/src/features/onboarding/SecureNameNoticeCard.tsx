@@ -14,6 +14,7 @@ import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { openTicketClaimReview } from "../paylink/claimPrompt"
 import { peekClaimStash } from "../paylink/claimStash"
 import { useClaimRunning } from "../paylink/runningClaims"
 import { ticketActivation } from "../paylink/ticketContinuation"
@@ -168,7 +169,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
         className="zkm-btn-reset ww-banner ww-banner--activate"
         data-testid="claiming-notice"
         aria-label={`Claiming @${identity.handle}`}
-        onClick={() => navigate(`/claim/${identity.handle}`)}
+        onClick={() => openTicketClaimReview() || navigate(`/claim/${identity.handle}`)}
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">Claiming @{identity.handle}</span>
@@ -241,7 +242,9 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
         data-testid="secure-name-notice"
         data-ticket-state={ticket.state}
         aria-label={`Activate @${record.tag}`}
-        onClick={() => (onActivate ? onActivate() : navigate(`/claim/${record.tag}`))}
+        onClick={() =>
+          openTicketClaimReview() || (onActivate ? onActivate() : navigate(`/claim/${record.tag}`))
+        }
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">{title}</span>
@@ -321,10 +324,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   // keeps the hero in step with the bell: it spins and reads as claiming the moment either source
   // shows money in, rather than asking for a deposit the bell already reports moving.
   const detected =
-    !quoteStale &&
-    !paused &&
-    !stalled &&
-    (record.fundedAt !== undefined || swept || stage !== null)
+    !quoteStale && !paused && !stalled && (record.fundedAt !== undefined || swept || stage !== null)
   // A live quote's deadline is the headline. The amount it holds is the sheet's to name.
   const held =
     !quoteStale && terms !== null && terms.deadline > 0 ? terms.deadline * 1000 : undefined

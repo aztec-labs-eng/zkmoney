@@ -34,7 +34,13 @@ import {
 } from "./claimWindow"
 import { openClaimPrompt } from "./claimPrompt"
 import { clearClaimStash } from "./claimStash"
-import { endClaim, isClaimRunning, resetRunningClaims, startClaim } from "./runningClaims"
+import {
+  endClaim,
+  isClaimRunning,
+  resetRunningClaims,
+  startClaim,
+  useClaimRunning,
+} from "./runningClaims"
 import { obtainEmailClaimProof } from "./emailClaim"
 import { GoogleSignInCancelled } from "./googleAuth"
 import { watchLink } from "./linkStatus"
@@ -51,6 +57,7 @@ import {
 import {
   onTicketRegistrationsChanged,
   ticketHoldNotice,
+  ticketSignupCommitted,
   ticketSignupContinuation,
 } from "./ticketContinuation"
 import type { PaymentLink } from "./types"
@@ -119,7 +126,9 @@ async function runClaim(
     const txHash = fundRegistration
       ? await claimSponsoredLink(deps, fragment, onStage, zkProof, { fundRegistration: true })
       : await claimSponsoredLink(deps, fragment, onStage, zkProof)
-    clearClaimStash(fragment)
+    // A link that funds the name stays stashed: its review reports the claim and the registration
+    // until the funds land, and the continuation it names claims nothing twice.
+    if (!fundRegistration) clearClaimStash(fragment)
     return txHash
   } catch (e) {
     if (e instanceof TxInFlightError) {
@@ -139,7 +148,15 @@ async function runClaim(
   }
 }
 
-export function useClaimLinkFlow(fragment: string | null, onDone: () => void): ClaimLinkFlow {
+/**
+ * `requested`: an activation surface asked for this link's review, so it opens whatever the claim's
+ * state, as the place that reports it, rather than only once Home's own try has been made.
+ */
+export function useClaimLinkFlow(
+  fragment: string | null,
+  onDone: () => void,
+  requested = false,
+): ClaimLinkFlow {
   const { obsidionWallet, rollupAddress } = useAztecContext()
   const { contractService } = useContractServiceContext()
   const claimDeps = usePaylinkDeps()
@@ -180,6 +197,17 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       offBurns()
     }
   }, [fragment])
+  // A claim of this link at work, from this mount or an earlier one.
+  const running = useClaimRunning(fragment)
+  // The link's registration moved past the claim, its funds seen and the name confirmed: the link
+  // is done with, and so is its review.
+  useEffect(() => {
+    if (!fragment || !claimDeps || continuation !== null) return
+    if (!ticketSignupCommitted(fragment)) return
+    clearClaimStash(fragment)
+    onDone()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fragment, claimDeps, continuation === null])
   const navigate = useNavigate()
   const config = getConfig()
   const deductions = useSweepDeductions(config, undefined, continuation !== null)
@@ -218,8 +246,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       onDone()
       return
     }
-    // Already claiming: nothing to prompt for — the notification row owns it.
-    if (isClaimRunning(fragment)) {
+    // Already claiming: nothing to prompt for, the notification row owns it, unless the review was
+    // asked for, which then reports the claim at work.
+    if (isClaimRunning(fragment) && !requested) {
       setLink(null)
       onDone()
       return
@@ -429,12 +458,17 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     onDone()
     navigate(`/claim/${continuation.record.tag}`)
   }
-  // A direct link's signup shows its review only once Home's own claim has been tried, or when the
-  // reads stopped without the claim window and the review's re-read is the way on; until then the
-  // hero reports the wait and the claim starts by itself.
+  // A direct link's signup shows its review only once Home's own claim has been tried, when the
+  // reads stopped without the claim window and the review's re-read is the way on, or when the
+  // link closed before that try (cancelled, expired, spent) and the review is where that is said;
+  // until then the hero reports the wait and the claim starts by itself.
   const reviewing =
     continuation !== null &&
-    (link?.flavor === "email" || unreadable || (fragment !== null && autoClaimed.has(fragment)))
+    (requested ||
+      link?.flavor === "email" ||
+      unreadable ||
+      (link !== null && link.status !== "unclaimed") ||
+      (fragment !== null && autoClaimed.has(fragment)))
 
   const modal =
     !fragment || !link ? null : l1Open ? (
@@ -450,13 +484,14 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
             : Promise.reject(new Error("The wallet is still loading — try again in a moment"))
         }
       />
-    ) : claiming ? (
+    ) : claiming && !(continuation && requested) ? (
       <ClaimProvingModal
         beat={beat}
         onCancel={beat === "signing-in" ? () => signInAbort.current?.abort() : undefined}
         onLeave={handOff}
       />
     ) : continuation && !reviewing ? null : continuation ? (
+      // A signup's claim keeps its own step: the review, working while an asked-for claim runs.
       <ClaimReviewStep
         quote={
           deductions === undefined
@@ -478,8 +513,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         tokenSymbol={WALLET_TOKEN_SYMBOL}
         tokenDecimals={tokenDecimalsForNetwork(config.network)}
         memo={continuation.stash.memo ?? link.memo}
-        busy={false}
-        status={LINK_STATUS_LABEL[link.status]}
+        busy={claiming || (requested && running)}
+        onHandOff={handOff}
+        status={claiming || running ? "Claiming" : LINK_STATUS_LABEL[link.status]}
         error={
           // This account's own claim spent the link: the sweep notice says what happens next.
           continuation.activation.state === "submitted"
@@ -512,7 +548,8 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         claimable={
           continuation.activation.state === "ready" &&
           link.status === "unclaimed" &&
-          claimWait === 0
+          claimWait === 0 &&
+          !running
         }
         onClaim={claim}
         onClose={onDone}
