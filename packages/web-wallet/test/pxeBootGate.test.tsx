@@ -751,6 +751,40 @@ describe("PxeBootProvider chain check", () => {
     expect(current()?.bootError?.message).toContain(NODE_URL)
     expect(bootFailedCode()).toBe("l1-unavailable")
   })
+
+  it("an L1 read that stalls past the node's deadline still lets the default node boot unchecked", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    h.readObservation.mockImplementation(
+      () =>
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new TypeError("Failed to fetch")), 61_000),
+        ),
+    )
+    const mounted = mountBoot()
+    await untilSettled(() => h.readObservation.mock.calls.length >= 1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(61_000)
+    })
+    await mounted
+    await untilSettled(() => latest?.bootStatus !== "booting")
+    expect(latest?.bootStatus).toBe("ready")
+    expect(chainEvents()).toEqual(["boot:l1_unavailable"])
+  })
+
+  it("a node whose chain tips never answer is unreachable once the node read's deadline passes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    h.getChainTips.mockReturnValue(new Promise(() => {}))
+    const mounted = mountBoot()
+    await untilSettled(() => h.getChainTips.mock.calls.length >= 1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    await mounted
+    await untilSettled(() => latest?.bootStatus !== "booting")
+    expect(latest?.bootError?.kind).toBe("unreachable")
+    expect(h.createPxeStore).not.toHaveBeenCalled()
+    expect(chainEvents()).toEqual(["boot:node_unreachable"])
+  })
 })
 
 /** Every case here fails the boot, which clears the shared promise, so one module serves them all. */

@@ -28,6 +28,7 @@ import {
   ChainMismatchError,
   FINALITY_PASS_MS,
   NODE_LAG_CHECKPOINTS,
+  NODE_READ_TIMEOUT_MS,
   SLOT_SECONDS_MAX,
   judgeChainTips,
   rawLag,
@@ -110,6 +111,7 @@ export interface NodeChainMonitorDeps {
   retries?: number
   retryDelayMs?: number
   finalityIntervalMs?: number
+  nodeReadTimeoutMs?: number
   now?: () => number
   wait?: (ms: number) => Promise<void>
   onEvent?: (phase: ChainCheckPhase, outcome: ChainCheckOutcome) => void
@@ -129,6 +131,14 @@ type Attempt =
   | { kind: "unknown"; source: "l1" | "node"; cause: unknown }
 
 const defaultWait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/** Rejects once `ms` pass; the read's own late answer is then ignored. */
+function withinTimeout<T>(read: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${what} did not answer in ${ms} ms`)), ms)
+    read.then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+}
 
 /** What the anchor verifies; the proofs re-run when any of it changes. */
 function anchorKey(tips: L2Tips, observation: RollupObservation): string {
@@ -154,6 +164,7 @@ export class NodeChainMonitor {
   private readonly retries: number
   private readonly retryDelayMs: number
   private readonly finalityIntervalMs: number
+  private readonly nodeReadTimeoutMs: number
   private readonly now: () => number
   private readonly wait: (ms: number) => Promise<void>
   private readonly listeners = new Set<NodeChainListener>()
@@ -173,6 +184,7 @@ export class NodeChainMonitor {
     this.retries = deps.retries ?? L1_OBSERVATION_RETRIES
     this.retryDelayMs = deps.retryDelayMs ?? L1_OBSERVATION_RETRY_MS
     this.finalityIntervalMs = deps.finalityIntervalMs ?? FINALITY_PASS_MS
+    this.nodeReadTimeoutMs = deps.nodeReadTimeoutMs ?? NODE_READ_TIMEOUT_MS
     this.now = deps.now ?? Date.now
     this.wait = deps.wait ?? defaultWait
   }
@@ -349,9 +361,15 @@ export class NodeChainMonitor {
     return { kind: attempt.kind, pass }
   }
 
+  /** A node read that never answers must not hold the pass, and every caller that joins it, forever. */
+  private nodeRead<T>(read: Promise<T>, what: string): Promise<T> {
+    return withinTimeout(read, this.nodeReadTimeoutMs, what)
+  }
+
   private async readSlotSeconds(): Promise<number> {
     if (this.slotSeconds !== undefined) return this.slotSeconds
-    const slot = (await this.deps.node.getL1Constants()).ethereumSlotDuration
+    const slot = (await this.nodeRead(this.deps.node.getL1Constants(), "getL1Constants"))
+      .ethereumSlotDuration
     if (!Number.isInteger(slot)) {
       throw new Error(`ethereumSlotDuration ${String(slot)} is not an integer`)
     }
@@ -360,7 +378,10 @@ export class NodeChainMonitor {
   }
 
   private async observe(): Promise<Attempt> {
-    const nodeReads = Promise.all([this.deps.node.getChainTips(), this.readSlotSeconds()])
+    const nodeReads = Promise.all([
+      this.nodeRead(this.deps.node.getChainTips(), "getChainTips"),
+      this.readSlotSeconds(),
+    ])
     const blockRead = this.deps.readL1Block("latest")
     const [nodeResult, blockResult] = await Promise.allSettled([nodeReads, blockRead])
     if (nodeResult.status === "rejected")
@@ -393,7 +414,10 @@ export class NodeChainMonitor {
     if (!anchor) {
       let result
       try {
-        result = await verifyChainAnchor({ node: this.deps.node, tips, observation })
+        result = await this.nodeRead(
+          verifyChainAnchor({ node: this.deps.node, tips, observation }),
+          "the anchor proof",
+        )
       } catch (cause) {
         return { kind: "unknown", source: "node", cause }
       }
@@ -418,20 +442,29 @@ export class NodeChainMonitor {
     l1Block: L1BlockRef,
   ): Promise<BlockBinding | undefined> {
     if (!isValidLeafIndex(block.number)) return undefined
-    const data = await this.deps.node.getBlockData(BlockNumber(block.number))
+    const data = await this.nodeRead(
+      this.deps.node.getBlockData(BlockNumber(block.number)),
+      "getBlockData",
+    )
     if (!data || data.blockHash.toString() !== block.hash.toLowerCase()) return undefined
     const number = data.checkpointNumber
-    const checkpoint = await this.deps.node.getCheckpoint(CheckpointNumber(number))
+    const checkpoint = await this.nodeRead(
+      this.deps.node.getCheckpoint(CheckpointNumber(number)),
+      "getCheckpoint",
+    )
     if (!checkpoint) return undefined
     const last = checkpoint.startBlock + checkpoint.blockCount - 1
     const archive = await this.deps.readArchiveAt(number, { l1Block })
     if (!archive) return undefined
-    const proof = await proveBlockUnderArchive({
-      node: this.deps.node,
-      referenceBlock: last + 1,
-      block,
-      root: archive,
-    })
+    const proof = await this.nodeRead(
+      proveBlockUnderArchive({
+        node: this.deps.node,
+        referenceBlock: last + 1,
+        block,
+        root: archive,
+      }),
+      "the block proof",
+    )
     return proof === "verified" ? { number, archive } : undefined
   }
 
@@ -439,12 +472,15 @@ export class NodeChainMonitor {
     block: BlockRef,
     anchor: ChainAnchor,
   ): Promise<BlockBinding | undefined> {
-    const proof = await proveBlockUnderArchive({
-      node: this.deps.node,
-      referenceBlock: anchor.lastLeaf + 1,
-      block,
-      root: anchor.root,
-    })
+    const proof = await this.nodeRead(
+      proveBlockUnderArchive({
+        node: this.deps.node,
+        referenceBlock: anchor.lastLeaf + 1,
+        block,
+        root: anchor.root,
+      }),
+      "the block proof",
+    )
     return proof === "verified" ? { number: anchor.checkpoint, archive: anchor.root } : undefined
   }
 }

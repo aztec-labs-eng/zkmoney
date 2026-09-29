@@ -254,11 +254,9 @@ async function verifiedChain(
     onEvent: (phase, outcome) =>
       fireEvent("node_chain_check", { check_phase: phase, check_outcome: outcome }),
   })
-  const result = await withinDeadline(monitor.runPass({ phase: "boot" }), "the chain check").catch(
-    (cause: unknown) => {
-      throw new NodeUnreachableError(cause, "its chain reads")
-    },
-  )
+  // The pass always settles: the monitor bounds its node reads and the L1 transport its own, so a
+  // stalled L1 still reaches the default node's fallback below instead of blaming the node.
+  const result = await monitor.runPass({ phase: "boot" })
   if (result.kind === "disagrees") throw result.reason
   if (result.kind === "unknown") {
     if (result.source === "node") throw new NodeUnreachableError(result.cause, "its chain reads")

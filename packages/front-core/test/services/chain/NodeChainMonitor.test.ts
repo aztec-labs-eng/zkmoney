@@ -378,6 +378,43 @@ describe("NodeChainMonitor passes", () => {
     expect((await running).kind).toBe("ok")
   })
 
+  it("a node read that never answers ends the pass as a node failure, and the next pass reads afresh", async () => {
+    vi.useFakeTimers()
+    try {
+      const h = harness()
+      ;(h.node.getChainTips as ReturnType<typeof vi.fn>).mockImplementationOnce(
+        () => new Promise<L2Tips>(() => {}),
+      )
+      const stuck = h.run()
+      const joined = h.run("reorg")
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(await stuck).toMatchObject({ kind: "unknown", source: "node" })
+      expect(await joined).toBe(await stuck)
+      expect(passOf(await h.run("periodic")).verdict).toBe("ok")
+      expect(h.node.getChainTips).toHaveBeenCalledTimes(2)
+      expect(h.events).toEqual(["boot:node_unreachable"])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("a binding read that never answers rejects instead of hanging the walk", async () => {
+    vi.useFakeTimers()
+    try {
+      const h = harness({ archiveAt: new Map([[2, archive.root]]) })
+      const pass = passOf(await h.run())
+      ;(h.node.getBlockData as ReturnType<typeof vi.fn>).mockImplementationOnce(
+        () => new Promise(() => {}),
+      )
+      const binding = pass.bindAtOwnCheckpoint({ number: 5, hash: archive.hashes[5]! })
+      const settled = expect(binding).rejects.toThrow("getBlockData did not answer")
+      await vi.advanceTimersByTimeAsync(30_000)
+      await settled
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("re-proves the anchor only when the tips, an L1 number or an L1 archive root changed", async () => {
     const h = harness()
     await h.run()

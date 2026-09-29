@@ -9,6 +9,8 @@ export const NODE_LAG_CHECKPOINTS = 3
 export const NODE_CHAIN_POLL_MS = 300_000
 /** A disagreement is confirmed by a second pass this long after the first. */
 export const CHAIN_AHEAD_CONFIRM_MS = 20_000
+/** The node client has no request deadline, so a node read that runs past this counts as a failure. */
+export const NODE_READ_TIMEOUT_MS = 30_000
 /** The node-supplied L1 slot duration is clamped to this before it reaches the prune prediction. */
 export const SLOT_SECONDS_MAX = 60
 export const FINALITY_PASS_MS = 600_000
