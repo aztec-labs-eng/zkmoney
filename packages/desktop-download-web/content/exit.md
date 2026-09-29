@@ -3,8 +3,7 @@
 None of the services from the [Trust model](/docs/trust) can take your funds, but each one can stop
 being available on its own accord. Your way out of the zk.money system does not depend on any
 individual service staying operational, since the published code, the local copy of your wallet in
-zk.money Desktop, and the open registries on Ethereum exist. The one exception is `auth.zk.money`,
-which your passkey needs; see route 3.
+zk.money Desktop, and the open registries on Ethereum exist.
 
 Below are the four routes out, easiest first. You only need the next one down if the one above it is
 unavailable to you.
@@ -24,10 +23,6 @@ failed deposits" on [Deposit](/docs/deposit) and "Troubleshooting failed withdra
 
 Use zk.money Desktop. It runs the wallet from your own computer, and it uses the same passkey. It
 needs Google Chrome. See [How to run the desktop app](/docs/desktop).
-
-zk.money Desktop still needs `auth.zk.money` to be online, because Chrome checks there before it
-offers your passkey. If the whole zk.money domain is gone, this route does not work either. See
-[How the desktop app works](/docs/how-it-works).
 
 In zk.money Desktop you can point the wallet at a different Ethereum RPC, a different Aztec node,
 and a different enclave, from the wallet's settings or the app's own settings page. It is the local

@@ -4,8 +4,7 @@
 hosted wallet you reach in a browser at the `zk.money` domain.
 
 zk.money Desktop runs the same wallet on your own computer, using the passkey you already created
-on the website, so your funds stay reachable while the website is down. It still needs
-`auth.zk.money` to be online; see below.
+on the website, so your funds stay reachable while the website is down.
 
 Nothing zk.money Desktop sets up is permanent. Launching the app starts a local web server and a
 dedicated Chrome profile, and closing the wallet window shuts both down. There is nothing to
@@ -29,8 +28,7 @@ make that work:
 All of this is scoped to the Chrome profile zk.money Desktop opens. Your DNS, your operating system
 and your everyday browser are untouched, and the zk.money website is unchanged.
 
-Chrome still reads the list from the real `auth.zk.money`, over the internet. If it cannot reach
-`auth.zk.money`, Chrome will not offer your passkey, and you cannot sign in or confirm a payment.
+Chrome still reads the list from the real `auth.zk.money`, over the internet.
 
 ## What zk.money Desktop does at launch
 

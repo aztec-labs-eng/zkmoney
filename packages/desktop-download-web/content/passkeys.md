@@ -139,6 +139,6 @@ The passkey you used did not open a wallet zk.money can find.
 ### <span id="auth-unreachable"></span>"Passkeys unavailable on this site"
 
 Your passkey belongs to `auth.zk.money`, which lists the zk.money sites allowed to use it. The
-browser reads that list before it offers your passkey, on the website and in zk.money Desktop. If it
-cannot, because `auth.zk.money` is down or the browser is too old, you cannot sign in or approve a
-payment. Update your browser, or try again later.
+browser reads that list before it offers your passkey, on the website and in zk.money Desktop. This
+message means it could not, most often because the browser is too old. Update your browser. If that
+does not help, `auth.zk.money` may be briefly unreachable, so try again later.
