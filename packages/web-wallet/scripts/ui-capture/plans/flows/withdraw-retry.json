@@ -2,6 +2,16 @@
   "scenario": "activity",
   "steps": [
     {
+      "action": "waitFor",
+      "selector": ".ww-deposit-disclaimer"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Got it!",
+      "exact": false
+    },
+    {
       "action": "fill",
       "placeholder": "Enter or paste address",
       "value": "0x7777777777777777777777777777777777777777"

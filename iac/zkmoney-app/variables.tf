@@ -115,3 +115,16 @@ variable "config_service_bucket_name" {
   default     = null
   nullable    = true
 }
+
+# ─── cloud-console reader ────────────────────────────────────────────────────
+
+variable "cloud_console_reader" {
+  description = "Reader access for the cloud-console to this tier's report database (modules/app-tier/modules/cloud-console-reader). Null creates nothing."
+  type = object({
+    console_task_role_arn     = string
+    parameter_name            = string
+    console_environment_id    = string
+    console_environment_label = string
+  })
+  default = null
+}

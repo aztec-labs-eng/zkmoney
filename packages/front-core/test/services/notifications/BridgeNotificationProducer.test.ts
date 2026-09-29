@@ -3,12 +3,14 @@ import type {
   ActivityItem,
   BridgeActivityItem,
   SIPADepositRecord,
+  SipaProcessingState,
   WithdrawalRecord,
 } from "../../../src/index.js"
 import {
   AppNotificationStore,
   BridgeNotificationProducer,
   NotificationProducerRegistry,
+  STUCK_SWEEP_MS,
 } from "../../../src/index.js"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
@@ -301,9 +303,13 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       const sipa = SIPADepositStore.get(new InMemoryStorageAdapter())
       const withdrawals = WithdrawalStorage.get(new InMemoryStorageAdapter())
       await Promise.all([sipa.load(), withdrawals.load()])
-      const real = new BridgeNotificationProducer(ActivityFeed.get(sipa, withdrawals), notifications, {
-        liveRows: true,
-      })
+      const real = new BridgeNotificationProducer(
+        ActivityFeed.get(sipa, withdrawals),
+        notifications,
+        {
+          liveRows: true,
+        },
+      )
       const pending = () =>
         notifications
           .list()
@@ -389,6 +395,81 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
   })
 
+  it("says why a deposit waits for its sweep and updates the same row in place", async () => {
+    producer.start()
+    const waiting = (processing: SipaProcessingState): BridgeActivityItem => ({
+      kind: "bridge.sipaDeposit",
+      record: sipaDeposit({ phase: "sweeping", endTime: undefined }).record as SIPADepositRecord,
+      processing,
+    })
+    const short: SipaProcessingState = {
+      reason: {
+        kind: "capacity",
+        requiredAtomic: 2n,
+        availableAtomic: 1n,
+        refill: { status: "unknown" },
+        decimals: 18,
+        observedAt: 1,
+      },
+      blocker: { kind: "capacity", observedAt: 1 },
+    }
+
+    // A confirmed blocker is said at once, even on a fresh deposit.
+    feed.emit([waiting(short)])
+    await producer.flush()
+    const [row] = notifications.list()
+    expect(row).toMatchObject({ description: "$10 · Waiting for capacity", pending: true })
+
+    // Past the stuck clock, enough capacity reads as processing: the same live row changes, and
+    // nothing announces success.
+    vi.setSystemTime(900 + STUCK_SWEEP_MS)
+    feed.emit([
+      waiting({ reason: { kind: "processing", availableAtomic: 5n, decimals: 18, observedAt: 2 } }),
+    ])
+    await producer.flush()
+    expect(notifications.list()).toMatchObject([
+      { id: row.id, description: "$10 · Waiting for processing", pending: true },
+    ])
+
+    for (const [reason, label] of [
+      [{ kind: "checking" }, "Checking status"],
+      [{ kind: "unavailable", cause: "capacity-unread" }, "Reason unavailable"],
+    ] as const) {
+      feed.emit([waiting({ reason })])
+      await producer.flush()
+      expect(notifications.list()).toMatchObject([{ id: row.id, description: `$10 · ${label}` }])
+    }
+  })
+
+  it("keeps a fresh healthy deposit's phase wording rather than a delay reason", async () => {
+    producer.start()
+    for (const reason of [
+      { kind: "processing", availableAtomic: 5n, decimals: 18, observedAt: 1 },
+      {
+        kind: "unavailable",
+        cause: "amount-unknown",
+        availableAtomic: 5n,
+        decimals: 18,
+        observedAt: 1,
+      },
+      { kind: "unavailable", cause: "capacity-unread" },
+      { kind: "checking" },
+    ] as const) {
+      feed.emit([
+        {
+          kind: "bridge.sipaDeposit",
+          record: sipaDeposit({ phase: "sweeping", endTime: undefined })
+            .record as SIPADepositRecord,
+          processing: { reason },
+        },
+      ])
+      await producer.flush()
+      expect(notifications.list()).toMatchObject([
+        { description: "$10 · Receiving", pending: true },
+      ])
+    }
+  })
+
   it("retires the live row when its record disappears from a loaded feed", async () => {
     producer.start()
 
@@ -442,6 +523,37 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     reloaded.stop()
 
     expect(notifications.list().filter((e) => e.pending && !e.dismissedAt)).toEqual([])
+  })
+
+  it("retires a stored deposit row once the feed carries only a registration deposit", async () => {
+    // A live row minted for the registration deposit before RegistrationNotificationProducer took
+    // it over. This producer now excludes that deposit, so nothing else would retire the row.
+    const staleId = `bridge:sipaDeposit:${SIPA_ADDRESS.toLowerCase()}:inflight`
+    await notifications.upsert({
+      id: staleId,
+      producer: "bridge",
+      domain: "bridge",
+      sourceId: staleId,
+      title: "Deposit in progress",
+      description: "$10.00 · Sweeping",
+      timestampMs: 900,
+      systemIcon: "arrow.down.left",
+      severity: "info",
+      pending: true,
+      target: {
+        type: "bridge.txDetail",
+        bridgeKind: "deposit",
+        sourceId: SIPA_ADDRESS.toLowerCase(),
+      },
+    })
+
+    producer.start()
+    feed.emit([sipaDeposit({ intent: "registration", phase: "claimed" })])
+    await producer.flush()
+
+    expect(notifications.list().find((e) => e.id === staleId)?.dismissedAt).toBeDefined()
+    // The registration deposit's own story is the other producer's; this one adds nothing for it.
+    expect(notifications.list().filter((e) => !e.dismissedAt)).toEqual([])
   })
 
   it("mints no live row unless the client opts in", async () => {

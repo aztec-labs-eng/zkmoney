@@ -19,6 +19,7 @@ export function ClaimReviewStep({
   tokenDecimals,
   memo,
   busy,
+  status = "Unclaimed",
   onHandOff,
   error,
   notices,
@@ -33,6 +34,7 @@ export function ClaimReviewStep({
   memo?: string
   /** The claim runs: its working beat, until it is sent. */
   busy: boolean
+  status?: string
   onHandOff?: () => void
   error?: string
   notices?: ReactNode
@@ -73,7 +75,7 @@ export function ClaimReviewStep({
       </div>
       <span className="ww-claim-review__status">
         <Icon name="clock" size={14} color="var(--accent-yellow, #f5c542)" />
-        Unclaimed
+        {status}
       </span>
       {error && (
         <p className="ww-invite-modal-error" role="alert">

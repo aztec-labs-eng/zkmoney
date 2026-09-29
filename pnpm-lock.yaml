@@ -264,6 +264,9 @@ importers:
       '@obsidion/account-service':
         specifier: workspace:*
         version: link:../../backend/account-service
+      '@obsidion/launch-campaign-web':
+        specifier: workspace:*
+        version: link:../../launch-campaign-web
       '@obsidion/web-wallet':
         specifier: workspace:*
         version: link:../../web-wallet
@@ -841,12 +844,18 @@ importers:
       '@obsidion/metrics-policy':
         specifier: workspace:*
         version: link:../metrics-policy
+      '@obsidion/zkmoney-api':
+        specifier: workspace:*
+        version: link:../backend/zkmoney-api
       '@playwright/test':
         specifier: ^1.61.1
         version: 1.61.1
       '@types/debug':
         specifier: ^4.1.13
         version: 4.1.13
+      '@types/jsdom':
+        specifier: ^21.1.7
+        version: 21.1.7
       '@types/node':
         specifier: ^22.19.20
         version: 22.19.20

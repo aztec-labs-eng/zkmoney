@@ -1,12 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
-import {
-  isPaylinkWindowRevert,
-  useAztecContext,
-  useContractServiceContext,
-  TxInFlightError,
-} from "@obsidion/front-core"
+import { useAztecContext, useContractServiceContext, TxInFlightError } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { EmailMismatchError } from "@obsidion/sdk"
 import {
@@ -29,9 +24,13 @@ import {
 } from "./ClaimLinkModal"
 import { ClaimToL1Modal, type ClaimToL1Choice } from "./ClaimToL1Modal"
 import {
-  isPaylinkNotYetClaimable,
-  PAYLINK_CLAIM_MARGIN_SECONDS,
+  claimWaitSeconds,
+  claimWindowRevertCopy,
+  closedLinkMessage,
+  LINK_STATUS_LABEL,
+  withExpiry,
   PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
+  useClaimCountdown,
 } from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
 import { endClaim, isClaimRunning, resetRunningClaims, startClaim } from "./runningClaims"
@@ -144,7 +143,8 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     emitLinkOpened(rollupAddress, fragment)
   }, [fragment, rollupAddress])
 
-  const [link, setLink] = useState<PaymentLink | null>(null)
+  const [read, setLink] = useState<PaymentLink | null>(null)
+  const link = read && withExpiry(read, chainNow)
   const [claiming, setClaiming] = useState(false)
   // The signup this link paid for, when this account still owes it the claim's burn. Read again at
   // the click: the terms can lapse, and the burn can go out elsewhere, after the render.
@@ -206,39 +206,52 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   }, [fragment])
 
   // The account, when unlocked, lets `sync_note` run under a real scope so `claimableFrom` is
-  // read reliably; before that the placeholder sender serves. The token service names the
-  // contract whose Transfer event carries the creator's memo — without it the memo read fails.
+  // read reliably; before that the placeholder sender serves.
   const account = claimDeps?.account
-  const tokenService = claimDeps?.tokenService
   const statusDeps: ViewLinkDeps | undefined = useMemo(
     () =>
       obsidionWallet && contractService
-        ? { wallet: obsidionWallet, contractService, account, tokenService }
+        ? { wallet: obsidionWallet, contractService, account }
         : undefined,
-    [obsidionWallet, contractService, account, tokenService],
+    [obsidionWallet, contractService, account],
   )
 
-  // Grace window: the claim's timestamp check runs at inclusion, so offer nothing the chain would
-  // reject. Unknown timing fails open — the contract still gates, and the revert has its own copy.
-  const claimableInSec =
-    link && isPaylinkNotYetClaimable(link.claimableFrom, chainNow)
-      ? link.claimableFrom! + PAYLINK_CLAIM_MARGIN_SECONDS - chainNow!
-      : undefined
-  // Fail closed while the clock is unknown: an Accept taken then reverted at inclusion, and the row
-  // read "Failed" with no reason.
-  const timingPending = link?.claimableFrom != null && chainNow === undefined
-
+  const [readSettled, setReadSettled] = useState(false)
+  const [readAttempt, setReadAttempt] = useState(0)
   useEffect(() => {
+    setReadSettled(false)
     if (!statusDeps || !fragment) return
-    return watchLink(statusDeps, fragment, setLink, (e) =>
-      showReportableError(e, "paylink:status", {
-        message: `Could not check the link's status: ${e instanceof Error ? e.message : String(e)}`,
-      }),
+    return watchLink(
+      statusDeps,
+      fragment,
+      setLink,
+      (e) =>
+        showReportableError(e, "paylink:status", {
+          message: `Could not check the link's status: ${
+            e instanceof Error ? e.message : String(e)
+          }`,
+        }),
+      () => setReadSettled(true),
     )
-  }, [statusDeps, fragment])
+  }, [statusDeps, fragment, readAttempt])
+
+  const loading = !readSettled && link?.status === "unclaimed" && link.amount === undefined
+  // Grace window: the claim's timestamp check runs at inclusion, so offer a claim only once the
+  // window is known to be open.
+  const claimWait = claimWaitSeconds(link?.claimableFrom, chainNow)
+  const countdown = useClaimCountdown(claimWait, chainNow, obsidionWallet?.node)
+  // The reads stopped without the note, so the window stays unknown until the link is read again.
+  const unreadable = readSettled && link?.status === "unclaimed" && link.claimableFrom == null
+  const retryRead = () => setReadAttempt((n) => n + 1)
 
   const claim = () => {
-    if (!fragment || !link || isClaimRunning(fragment) || claimableInSec != null || timingPending)
+    if (
+      !fragment ||
+      !link ||
+      link.status !== "unclaimed" ||
+      isClaimRunning(fragment) ||
+      claimWait !== 0
+    )
       return
     if (continuation) {
       const live = readContinuation()
@@ -291,14 +304,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         // Failed before the hand-off: the reopened prompt is the retry, and the sheet says why.
         if (!live()) return
         setClaiming(false)
+        const windowCopy = claimWindowRevertCopy(e)
         if (e instanceof EmailMismatchError) {
           showErrorModal({ title: "Email mismatch", message: e.message, context: "paylink:claim" })
-        } else if (isPaylinkWindowRevert(e)) {
-          showErrorModal({
-            title: "Not claimable yet",
-            message: PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
-            context: "paylink:claim",
-          })
+        } else if (windowCopy) {
+          showErrorModal({ ...windowCopy, context: "paylink:claim" })
         } else {
           showReportableError(e, "paylink:claim", {
             title: "Claim failed",
@@ -317,7 +327,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
     if (!fragment || !link || isClaimRunning(fragment)) return Promise.resolve()
-    if (link.status !== "unclaimed" || claimableInSec != null || timingPending) {
+    if (link.status !== "unclaimed" || claimWait !== 0) {
       return Promise.reject(new Error("This link is not currently claimable"))
     }
     if (!claimDeps) {
@@ -405,7 +415,21 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         tokenDecimals={tokenDecimalsForNetwork(config.network)}
         memo={continuation.stash.memo ?? link.memo}
         busy={false}
-        error={hold ?? (claimableInSec != null ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE : undefined)}
+        status={LINK_STATUS_LABEL[link.status]}
+        error={
+          // This account's own claim spent the link: the sweep notice says what happens next.
+          continuation.activation.state === "submitted"
+            ? hold
+            : closedLinkMessage(link.status) ??
+              hold ??
+              (claimWait
+                ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
+                : unreadable
+                ? "Couldn't check when this link can be claimed."
+                : claimWait === undefined
+                ? "Checking when this link can be claimed…"
+                : undefined)
+        }
         notices={
           hold && continuation.activation.state !== "submitted" ? (
             <button
@@ -415,17 +439,27 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
             >
               Check registration
             </button>
+          ) : !hold && unreadable ? (
+            <button type="button" className="zkm-btn-reset ww-send-to__link" onClick={retryRead}>
+              Try again
+            </button>
           ) : undefined
         }
-        claimable={continuation.activation.state === "ready"}
+        claimable={
+          continuation.activation.state === "ready" &&
+          link.status === "unclaimed" &&
+          claimWait === 0
+        }
         onClaim={claim}
         onClose={onDone}
       />
     ) : (
       <ClaimLinkModal
         link={link}
-        claimableInSec={claimableInSec}
-        timingPending={timingPending}
+        claimWait={claimWait}
+        countdown={countdown}
+        loading={loading}
+        onRetryRead={unreadable ? retryRead : undefined}
         onClose={dismiss}
         onClaim={claim}
         onClaimToL1={() => setL1Open(true)}

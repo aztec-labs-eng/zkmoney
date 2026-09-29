@@ -45,6 +45,11 @@ variable "db_multi_az" {
   type        = bool
 }
 
+variable "db_apply_immediately" {
+  description = "Apply RDS instance changes at terraform apply instead of the next maintenance window."
+  type        = bool
+}
+
 variable "db_instance_class" {
   description = "RDS instance class."
   type        = string
@@ -326,4 +331,15 @@ variable "web_wallet_prod_preview_campaign_api_domain" {
   description = "Hostname of the prod campaign API (e.g. `api.launch.zk.money`), the /api/* origin for the prod-backed campaign previews (launch-pr-<n>) on the prod-preview host. Required with web_wallet_prod_preview_zone."
   type        = string
   default     = null
+}
+
+variable "cloud_console_reader" {
+  description = "cloud-console reader access for this tier's report database. Null creates nothing. console_task_role_arn is the console's exact ECS task role; parameter_name is the SSM parameter an operator writes."
+  type = object({
+    console_task_role_arn     = string
+    parameter_name            = string
+    console_environment_id    = string
+    console_environment_label = string
+  })
+  default = null
 }

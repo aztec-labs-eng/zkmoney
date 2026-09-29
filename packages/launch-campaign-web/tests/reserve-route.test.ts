@@ -109,7 +109,7 @@ const userRow = (backend: TestBackend, address: string) =>
   backend.db.database
     .prepare(
       `SELECT u.handle, u.reserved_at, u.reservation_ends_at, u.invite_count_general,
-              u.entitlement_camp
+              u.entitlement_camp, u.tag_earned_at, u.tag_earned_camp
        FROM "user" u JOIN "walletAddress" w ON w.user_id = u.id
        WHERE lower(w.address) = ?`,
     )
@@ -119,6 +119,8 @@ const userRow = (backend: TestBackend, address: string) =>
     reservation_ends_at: string | null
     invite_count_general: number
     entitlement_camp: string | null
+    tag_earned_at: string | null
+    tag_earned_camp: string | null
   }
 
 const counts = (backend: TestBackend) =>
@@ -155,7 +157,11 @@ describe("POST /api/registration/reserve", () => {
     expect(grant.method).toBe("POST")
     expect(grant.headers.authorization).toBe(`Bearer ${ENTITLEMENTS_TOKEN}`)
     expect(grant.body).toEqual({ subject: host.signer.address.toLowerCase(), camp: "invites" })
-    expect(userRow(backend, host.signer.address).entitlement_camp).toBe("invites")
+    expect(userRow(backend, host.signer.address)).toMatchObject({
+      entitlement_camp: "invites",
+      tag_earned_at: expect.any(String),
+      tag_earned_camp: "invites",
+    })
   })
 
   it("stamps the reservation end from the claim server's hold when it reports one", async () => {
@@ -260,10 +266,14 @@ describe("POST /api/registration/reserve", () => {
       expect((await reserveViaProxy(backend, friend, `friend${n}`)).status).toBe(200)
     }
     expect(grants()).toHaveLength(1)
+    // The milestone does not wait on account-service.
     expect(userRow(backend, host.signer.address)).toMatchObject({
       invite_count_general: FRIENDS_FOR_FREE_TAG,
       entitlement_camp: null,
+      tag_earned_camp: "invites",
     })
+    const earnedAt = userRow(backend, host.signer.address).tag_earned_at
+    expect(earnedAt).toEqual(expect.any(String))
 
     // The claim server is back; the inviter's own admission poll re-sends the grant.
     delete replies["/domain/entitlements"]
@@ -276,7 +286,11 @@ describe("POST /api/registration/reserve", () => {
       friendsReserved: FRIENDS_FOR_FREE_TAG,
     })
     expect(grants()).toHaveLength(2)
-    expect(userRow(backend, host.signer.address).entitlement_camp).toBe("invites")
+    // The poll leaves the milestone where it was first stamped.
+    expect(userRow(backend, host.signer.address)).toMatchObject({
+      entitlement_camp: "invites",
+      tag_earned_at: earnedAt,
+    })
   })
 
   it("relays the 200 with the credit kept when the entitlement push never answers", async () => {
@@ -336,6 +350,7 @@ describe("POST /api/registration/reserve", () => {
     expect(userRow(backend, host.signer.address)).toMatchObject({
       invite_count_general: FRIENDS_FOR_FREE_TAG,
       entitlement_camp: null,
+      tag_earned_camp: "invites",
     })
   })
 })

@@ -4,7 +4,9 @@ import {
   SIPADepositStore,
   formatDateLabel,
   formatTimeLabel,
+  SIPA_PROCESSING_COPY,
   sipaDepositInflightLabel,
+  sipaReasonShown,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
@@ -14,6 +16,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { ticketActivation } from "../paylink/ticketContinuation"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
+import { sipaProcessingObserver } from "../deposit/sipaProcessing"
 import { useDepositAdmission } from "../identity/admission"
 import {
   getPendingStore,
@@ -47,13 +50,37 @@ function claimingRecord(): PendingRegistrationRecord | null {
 
 /**
  * Where the open registration's deposit is on the rail, as the bell's live row words it, or null
- * before the funds are seen and once they are credited.
+ * before the funds are seen and once they are credited. A deposit waiting for its sweep says why,
+ * by the shared `sipaReasonShown` rule.
  */
 function railStage(): string | null {
+  const { deposit, shown } = railReason()
+  if (!deposit) return null
+  return shown
+    ? SIPA_PROCESSING_COPY[shown.reason.kind].short
+    : sipaDepositInflightLabel(deposit) ?? null
+}
+
+/** A stated processing reason has no known end, so the hero promises no short wait. */
+function railReasonStated(): boolean {
+  return railReason().shown !== undefined
+}
+
+function railReason() {
   const open = getPendingStore().current()
-  if (!open) return null
-  const deposit = SIPADepositStore.get(webStorage).get(open.sipaAddress as never)
-  return deposit ? sipaDepositInflightLabel(deposit) ?? null : null
+  const deposit = open ? SIPADepositStore.get(webStorage).get(open.sipaAddress as never) : null
+  if (!deposit) return { deposit: null, shown: undefined }
+  const processing = sipaProcessingObserver()?.stateFor(deposit.sipaAddress)
+  return { deposit, shown: sipaReasonShown(processing, deposit) ? processing : undefined }
+}
+
+function subscribeRailStage(onChange: () => void): () => void {
+  const stopDeposits = SIPADepositStore.get(webStorage).onListChanged(onChange)
+  const stopProcessing = sipaProcessingObserver()?.subscribe(onChange)
+  return () => {
+    stopDeposits()
+    stopProcessing?.()
+  }
 }
 
 /** The active wallet's registration still waiting for its deposit, if any. */
@@ -92,10 +119,10 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     (onChange) => getPendingStore().onListChanged(onChange),
     awaitingDepositKey,
   )
-  const stage = useSyncExternalStore(
-    (onChange) => SIPADepositStore.get(webStorage).onListChanged(onChange),
-    railStage,
-  )
+  const stage = useSyncExternalStore(subscribeRailStage, railStage)
+  const moment = useSyncExternalStore(subscribeRailStage, railReasonStated)
+    ? ""
+    : " This only takes a moment."
   const account = key === null ? null : awaitingDepositRecord()?.account ?? null
   const record = account === null ? null : awaitingDepositRecord()
   const depositAdmitted = useDepositAdmission(record)
@@ -144,7 +171,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
           <span className="ww-banner__body">
             {escalated
               ? "This is taking longer than expected. Check on it."
-              : `${stage ?? "Securing your tag"}. This only takes a moment.`}
+              : `${stage ?? "Securing your tag"}.${moment}`}
           </span>
         </span>
         <img src={paylinkCoins} alt="" />
@@ -227,14 +254,14 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     return (
       <button
         type="button"
-        className="zkm-btn-reset ww-banner ww-banner--activate ww-banner--registration-pending"
+        className="zkm-btn-reset ww-banner ww-banner--activate"
         data-testid="registration-pending-notice"
         aria-label={`Check registration for @${record.tag}`}
         onClick={() => navigate(`/claim/${record.tag}?recovery=1`)}
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">
-            {needsRefund ? "Registration needs recovery" : "Deposit received"}
+            {needsRefund ? "Registration needs recovery" : `Claiming @${record.tag}`}
           </span>
           <span className="ww-banner__body">
             {needsRefund
@@ -269,10 +296,18 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   const stalled = !quoteStale && !paused && !swept && publishStalled
   /**
    * The deposit landed at the address, or was already swept from it, and no detection tick has
-   * promoted the record yet. The money is in: the hero says so and spins, rather than asking again
-   * for what was just sent.
+   * promoted the record yet. The money is in: the hero reads as claiming and spins, rather than
+   * asking again for what was just sent.
    */
-  const detected = !quoteStale && !paused && !stalled && (record.fundedAt !== undefined || swept)
+  // `stage` is the SIPA rail's own read of the deposit, which the bell shows too; it can see the
+  // funds land or the sweep begin before the record's detection tick stamps them. Reading it here
+  // keeps the hero in step with the bell: it spins and reads as claiming the moment either source
+  // shows money in, rather than asking for a deposit the bell already reports moving.
+  const detected =
+    !quoteStale &&
+    !paused &&
+    !stalled &&
+    (record.fundedAt !== undefined || swept || stage !== null)
   // A live quote's deadline is the headline. The amount it holds is the sheet's to name.
   const held =
     !quoteStale && terms !== null && terms.deadline > 0 ? terms.deadline * 1000 : undefined
@@ -301,7 +336,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
             : paused
             ? "Activation is paused"
             : detected
-            ? "Deposit received"
+            ? `Claiming @${record.tag}`
             : "Activate account"}
         </span>
         <span className="ww-banner__body">
@@ -314,9 +349,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
               heldLine ? `${heldLine} ` : ""
             }Your deposit address was not published. Check on it to try again.`
           ) : detected ? (
-            `${stage ? `${stage}. Registering` : "Confirming it and registering"} @${
-              record.tag
-            }. This only takes a moment.`
+            `${stage ?? "Deposit received"}.${moment}`
           ) : (
             <>
               {heldLine !== undefined && (

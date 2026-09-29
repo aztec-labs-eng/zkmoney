@@ -89,6 +89,13 @@ describe("notification target -> activity detail", () => {
     expect(notificationRoute(entry({ type: "migration.residuals" }))).toEqual({ to: "/activity" })
   })
 
+  it("opens the claim screen for a registration in flight", () => {
+    expect(notificationRoute(entry({ type: "registration.pending", tag: "alice" }))).toEqual({
+      to: "/claim/alice",
+    })
+    expect(notificationRoute(entry({ type: "registration.pending" }))).toBeNull()
+  })
+
   it("finds the bridge row, matching SIPA addresses case-insensitively", () => {
     expect(findBridgeItem(items, { openWithdrawalId: "w1" })?.kind).toBe("bridge.withdrawal")
     expect(findBridgeItem(items, { openDepositAddress: SIPA.toLowerCase() })?.kind).toBe(

@@ -14,7 +14,7 @@ const kvs = cf.kvs()
 // "site", "preview" or "invite": which distribution this copy serves.
 const MODE = "${mode}"
 const BASIC_AUTH_REQUIRED = ${basic_auth_required}
-// The site host invite visits belong to; empty in site mode, where the viewer's Host is the site.
+// The canonical site host; empty in preview mode or without a custom domain.
 const SITE_HOST = "${site_host}"
 // Match the host-scoped WAF rate rule; the raw CloudFront hostname must not bypass it.
 const INVITE_HOST = "${invite_host}"
@@ -73,12 +73,53 @@ function remembered(request, expected) {
   return cookie.value === token
 }
 
+function isTwitterCardRequest(request) {
+  const host = request.headers.host && request.headers.host.value
+  const agent = request.headers["user-agent"]
+  return MODE === "site" && !!SITE_HOST && host === SITE_HOST && request.uri === "/" &&
+    (request.method === "GET" || request.method === "HEAD") &&
+    !!agent && /Twitterbot/i.test(agent.value)
+}
+
+function twitterCard(request) {
+  const origin = "https://" + SITE_HOST
+  const body = [
+    '<!doctype html><html lang="en"><head><meta charset="utf-8">',
+    '<title>zk.money</title>',
+    '<meta property="og:site_name" content="zk.money">',
+    '<meta property="og:type" content="website">',
+    '<meta property="og:title" content="zk.money">',
+    '<meta property="og:description" content="zk.money — private payments on Ethereum.">',
+    '<meta property="og:url" content="' + origin + '/">',
+    '<meta property="og:image" content="' + origin + '/og.png">',
+    '<meta name="twitter:card" content="summary_large_image">',
+    '<meta name="twitter:title" content="zk.money">',
+    '<meta name="twitter:description" content="zk.money — private payments on Ethereum.">',
+    '<meta name="twitter:image" content="' + origin + '/og.png">',
+    "</head><body></body></html>",
+  ].join("")
+  return {
+    statusCode: 200,
+    headers: { "content-type": { value: "text/html; charset=utf-8" } },
+    body: request.method === "HEAD" ? "" : body,
+  }
+}
+
+function robotsTxt(request) {
+  return {
+    statusCode: 200,
+    headers: { "content-type": { value: "text/plain; charset=utf-8" } },
+    body: request.method === "HEAD" ? "" : "User-agent: *\nAllow: /\n",
+  }
+}
+
 async function basicAuth(request, publicPath) {
   const expected = await readKey("basic-auth")
   if (!expected && BASIC_AUTH_REQUIRED) return unavailable()
   if (expected && !publicPath) {
     const authorization = request.headers.authorization
     if (!(authorization && authorization.value === expected) && !remembered(request, expected)) {
+      if (isTwitterCardRequest(request)) return twitterCard(request)
       return {
         statusCode: 401,
         statusDescription: "Unauthorized",
@@ -138,6 +179,11 @@ async function handler(event) {
   const prefix = MODE === "preview" ? previewPrefix(request) : ""
   if (MODE === "preview" && !prefix) {
     return { statusCode: 404, statusDescription: "Not Found" }
+  }
+
+  if (MODE === "site" && SITE_HOST && request.headers.host && request.headers.host.value === SITE_HOST &&
+    request.uri === "/robots.txt" && (request.method === "GET" || request.method === "HEAD")) {
+    return robotsTxt(request)
   }
 
   const authResponse = await basicAuth(request, isPublicPath(request.uri))

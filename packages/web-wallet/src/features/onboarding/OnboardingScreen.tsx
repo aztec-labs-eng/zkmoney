@@ -1,3 +1,4 @@
+import { leavePage } from "../../platform/storage/walletStorage"
 import { ModalFrame } from "../../ui/Modal"
 import {
   useCallback,
@@ -30,6 +31,7 @@ import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { reportHandoffAdopted } from "../../lib/handoffHealth"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import {
@@ -76,7 +78,7 @@ import {
   restartTicketSignupAccount,
   saveTicketSignupAccount,
 } from "../paylink/ticketSignupAccount"
-import { reloadIfSessionSwitched } from "./sessionReload"
+import { reloadIfSessionSwitched, takeOnboardingResume } from "./sessionReload"
 import {
   boundTicketSignup,
   ticketActivation,
@@ -110,6 +112,8 @@ import {
   type OnboardingKeys,
   type PasskeyHints,
 } from "./oxideOnboarding"
+import { clearNameGrant, scopeNameGrant } from "./nameGrant"
+import { routeGrantIsCurrent } from "./nameAvailability"
 import {
   abandonPendingRegistration,
   buildWebDetectionDeps,
@@ -134,7 +138,12 @@ import {
   REGISTRATIONS_PAUSED_NOTICE,
 } from "./onboardingErrorCopy"
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
-import { formatDepositDue, formatDepositSeen, fundingAssetsLabel } from "./steps/DepositTermsRows"
+import {
+  formatDepositDue,
+  formatDepositSeen,
+  fundingAssetsLabel,
+  swapAssetsLabel,
+} from "./steps/DepositTermsRows"
 import { RegistrationSheet } from "./RegistrationSheet"
 import {
   assertRegistrationUnfunded,
@@ -143,6 +152,8 @@ import {
 } from "./registrationQuoteRecovery"
 import { RegistrationRefundAction } from "./RegistrationRefundAction"
 import { ManualSweepAction } from "./RegistrationDepositDetailModal"
+import { useSipaProcessing } from "../deposit/sipaProcessing"
+import { heldDepositLine } from "../deposit/processingCopy"
 import { canManualRegistrationSweep } from "./registrationSweep"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
@@ -269,20 +280,35 @@ export function OnboardingScreen({
   // falls back to asking for one.
   const { handle: routeParam } = useParams()
   const routeHandle = (routeParam === undefined ? null : normalizeTag(routeParam)) ?? undefined
-  const { pathname } = useLocation()
+  const [, refreshGrant] = useState(0)
+  const { pathname, state } = useLocation()
   const [params] = useSearchParams()
-  // A route-bound grant may pass a blocklisted name, but the open availability probe still checks
-  // for a live reservation before the authenticated /domain/sign request validates the grant.
-  const hasRouteGrant = Boolean(routeHandle && nameGrantToken())
+  // A route grant keeps the link here; the availability probe validates it before passing the blocklist.
+  const routeGrantToken = routeHandle ? nameGrantToken(routeHandle) : undefined
+  const hasRouteGrant = Boolean(routeGrantToken)
+  const routeGrant =
+    routeHandle && routeGrantToken ? { handle: routeHandle, token: routeGrantToken } : undefined
   // The campaign hand-off (`/claim/:handle?entry=passkey`, launch-campaign-web handoff.ts): the
   // user already holds the shared passkey, so the wizard opens on the create step with entering
   // as the lead instead of asking them to "unlock access" and create.
   const handoffRpMatches = params.get("rp") === getConfig().rpId
   const passkeyEntry = params.get("entry") === "passkey" && Boolean(routeHandle) && handoffRpMatches
+  // A session-switch reload landed back on the wizard. The intro already ran before the switch, so
+  // a passkey-entry run shows its setup spinner and enters, rather than replaying the slides. The
+  // mark is consumed here on any wizard mount (a non-passkey reload takes it too) so it never
+  // lingers to mislead a later hand-off in the same tab. Read once.
+  const resumedRef = useRef<boolean | undefined>(undefined)
+  if (resumedRef.current === undefined) resumedRef.current = takeOnboardingResume() && passkeyEntry
+  const resumed = resumedRef.current ?? false
+  // Only a resume onto a NEW account enters from the spinner: the onboarded identity, if any, names
+  // a different tag. A resume onto the account this browser already holds takes the fast path below.
+  const resumeNewAccount = resumed && loadOnboardedIdentity()?.handle !== routeHandle
   // `?resume=1`: arrived from a signup already begun (the queue card's exit), so the tag they are
   // about to type may be their own reservation. It proves nothing on its own — the claim server
   // still decides — it only stops the anonymous availability probe from refusing them first.
   const resuming = params.get("resume") === "1"
+  const boundGrantOwner =
+    resuming && (state as { boundGrantOwner?: string } | null)?.boundGrantOwner === routeHandle
   const recoveryVisit = params.get("recovery") === "1"
   // The rest of the hand-off contract, all optional: `fee=waived` (the campaign's reservation
   // carried a fee waiver; a hint for the terms step, the claim after the passkey decides),
@@ -413,10 +439,10 @@ export function OnboardingScreen({
   )
   const [inviteBusy, setInviteBusy] = useState(false)
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
-  const [modalBusy, setModalBusy] = useState(mock?.busy ?? false)
-  const [createBusyPhase, setCreateBusyPhase] = useState<"passkey" | "claim" | "broadcast">(
-    "passkey",
-  )
+  const [modalBusy, setModalBusy] = useState(mock?.busy ?? resumeNewAccount)
+  const [createBusyPhase, setCreateBusyPhase] = useState<
+    "passkey" | "claim" | "broadcast" | "paylink"
+  >("passkey")
   // A hand-off past its point of no return: the account is being adopted and storage is about to
   // switch, so Cancel is withdrawn until it lands. The ref is what the handlers read.
   const [adopting, setAdopting] = useState(false)
@@ -435,6 +461,10 @@ export function OnboardingScreen({
   // A policy refusal on the pending step's retry, rendered with its own retry.
   const [pendingRefusal, setPendingRefusal] = useState<RefusalState>()
   const [queuedNote, setQueuedNote] = useState<string>()
+  // An identity save that failed, kept as the entry to try again once storage answers. The effects
+  // that enter on their own stand down from then on: only the retry enters, once.
+  const [identityRetry, setIdentityRetry] = useState<() => Promise<void>>()
+  const entryRetryRef = useRef(false)
   const [lastCheckedAt, setLastCheckedAt] = useState<number>()
   const [broadcastInFlight, setBroadcastInFlight] = useState(false)
   const autoRebroadcastRef = useRef(false)
@@ -607,33 +637,51 @@ export function OnboardingScreen({
     intoWallet()
   }
 
-  /**
-   * Signup lives on the campaign, so the wallet keeps no invitation to land on. A visit that is
-   * not the campaign's hand-off and has no reservation in flight leaves for the campaign's landing
-   * rather than offering a signup of its own, which is where closing a sheet used to strand people.
-   * An account already entered here stays: a nameless one registers its name on this step
-   * (RegisterNameCard), asserting the passkey it owns, and the campaign cannot sign that passkey
-   * in. A build with no campaign (a local pair, a self-hosted wallet, the e2e) has nowhere to send
-   * them, so it keeps the step.
-   */
+  /** Fresh signup starts on the campaign; grants, active registrations and entered accounts stay here. */
   const leaveForCampaign = (): boolean => {
-    if (mock || embedded || !config.campaignUrl) return false
+    if (mock || embedded || hasRouteGrant || !config.campaignUrl) return false
     try {
-      window.location.assign(config.campaignUrl)
+      void leavePage(config.campaignUrl)
     } catch {
       return false
     }
     return true
   }
   useEffect(() => {
-    // A name in the path is not an invitation to sign up: only the campaign's hand-off is, so a
-    // link typed, shared or kept from an older build goes back there. A signup already in flight
-    // stays — its record, its recovery and its resume are the wallet's own to finish.
     if (passkeyEntry || openRecord || recoveryVisit || resuming) return
     if (loadWalletIdentity()) return
     leaveForCampaign()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- a bare visit is decided at mount
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- retry only when the route grant is cleared
+  }, [hasRouteGrant])
+  const checkRouteGrant = Boolean(
+    routeHandle &&
+      routeGrantToken &&
+      !mock &&
+      !embedded &&
+      !passkeyEntry &&
+      !openRecord &&
+      !recoveryVisit &&
+      !resuming &&
+      !loadWalletIdentity() &&
+      config.campaignUrl,
+  )
+  useEffect(() => {
+    if (!checkRouteGrant || !routeHandle || !routeGrantToken) return
+    let active = true
+    void routeGrantIsCurrent(routeHandle, routeGrantToken)
+      .then((current) => {
+        if (!active) return
+        if (current) scopeNameGrant(routeHandle, routeGrantToken)
+        else {
+          clearNameGrant(routeHandle, routeGrantToken)
+          refreshGrant((revision) => revision + 1)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [checkRouteGrant, routeHandle, routeGrantToken])
 
   const logIn = () => {
     const taken = inviteNotice?.kind === "taken" ? inviteNotice.handle : undefined
@@ -919,15 +967,16 @@ export function OnboardingScreen({
       }
       const account = await passkeyAttempt(CREATE_PASSKEY, gen, async (own) => {
         const { route } = await gate({ purpose: "create" })
-        const ticket = ticketId ? beginTicketSignupAccount(config.rpId, ticketId, handle) : null
+        const ticket = ticketId
+          ? await beginTicketSignupAccount(config.rpId, ticketId, handle)
+          : null
         if (ticket) setTicketAttempt(ticket)
         return createAccount(false, AUTH_TYPE.WEB_AUTHN, statusForAttempt(own), handle, undefined, {
           route,
           ...(ticket && ticketId
             ? {
-                onAccountCreated: (created: { credentialId: string; l2Address: string }) => {
-                  completeTicketSignupAccount(config.rpId, ticketId, ticket.attemptId, created)
-                },
+                onAccountCreated: (created: { credentialId: string; l2Address: string }) =>
+                  completeTicketSignupAccount(config.rpId, ticketId, ticket.attemptId, created),
               }
             : {}),
         })
@@ -985,6 +1034,16 @@ export function OnboardingScreen({
           }
         })
         setObsidionAccount(keys.account)
+        // Counted only for the attempt still current once the adoption lands, and only for a
+        // campaign hand-off: another `entry=passkey` link is not one.
+        if (
+          gen === opGen.current &&
+          !signal.aborted &&
+          passkeyEntry &&
+          entryCohort === "campaign"
+        ) {
+          reportHandoffAdopted(resolved.keySource)
+        }
         return keys
       } finally {
         markAdopting(false)
@@ -1033,7 +1092,7 @@ export function OnboardingScreen({
    * The handle is a parameter rather than the `handle` state so that what gets persisted is the
    * tag this completion actually claimed, not whatever the field happened to hold.
    */
-  const completeSignup = (effectiveHandle: string) => {
+  const completeSignup = async (effectiveHandle: string) => {
     const rec = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
     const stillPending = rec !== null && rec.phase !== "confirmed"
     // The persisted terms are the waiver authority; a custody/nameless completion has none.
@@ -1043,12 +1102,25 @@ export function OnboardingScreen({
       named: !!effectiveHandle,
       fee_waived: completedTerms ? completedTerms.feeWaived === true : undefined,
     })
-    saveWalletIdentity({
-      handle: effectiveHandle,
-      address: addressRef.current!,
-      claimedAt: Date.now(),
-      ...(stillPending ? { pending: true } : {}),
-    })
+    // Nothing advances until the identity is saved; a failure keeps this screen.
+    try {
+      await saveWalletIdentity({
+        handle: effectiveHandle,
+        address: addressRef.current!,
+        claimedAt: Date.now(),
+        ...(stillPending ? { pending: true } : {}),
+      })
+    } catch (e) {
+      entryRetryRef.current = true
+      const retry = () => completeSignup(effectiveHandle)
+      setIdentityRetry(() => retry)
+      showReportableError(e, "onboarding:identity", {
+        retry: { label: "Retry entering wallet", run: () => void retry() },
+      })
+      return
+    }
+    setIdentityRetry(undefined)
+    if (rec?.phase === "confirmed") clearNameGrant(effectiveHandle)
     // The intro is waiting, or gave up on this very claim: its wait enters once the broadcast has
     // settled too, however late this completion lands.
     if (enterWhenReady.current) {
@@ -1112,7 +1184,8 @@ export function OnboardingScreen({
    * run yet, so the tap is not spent and the last slide asks again — `handoffDone` says whether an
    * account exists. A refusal falls back to the terms sheet, which carries the retry.
    */
-  const handoffDone = () => loadOnboardedIdentity()?.handle === handle
+  // A saved identity: an intro that enters on one still being written could land with none.
+  const handoffDone = () => loadOnboardedIdentity({ saved: true })?.handle === handle
   /**
    * The hand-off material needs no tap. It is taken as soon as the wallet can use it, while the
    * first slide is read, so a hand-off that has it is done before the last slide. Only one that
@@ -1145,8 +1218,11 @@ export function OnboardingScreen({
    * or to the refusal or claim error the work itself asked for while the wait was up. A wait that
    * gives up on work still running keeps `enterWhenReady`: that work's completion enters late.
    */
-  const enterWhenReady = useRef(false)
-  const [awaitingEntry, setAwaitingEntry] = useState(false)
+  // A hand-off resume onto a new account enters from the setup spinner (started below), not the
+  // intro slides it already ran before the switch. modalBusy is seeded to match, so the entry
+  // effect waits for that work rather than falling to the terms sheet on the first tick.
+  const enterWhenReady = useRef(resumeNewAccount)
+  const [awaitingEntry, setAwaitingEntry] = useState(resumeNewAccount)
   const [holdExpired, setHoldExpired] = useState(false)
   /**
    * Everything the intro waits on: work in flight, a tap still owed, or a wallet that has not
@@ -1302,7 +1378,7 @@ export function OnboardingScreen({
   const applyClaimOutcome = async (outcome: ClaimTagOutcome) => {
     oxideAccountRef.current = outcome.oxideAccount
     if (outcome.kind === "custody") {
-      completeSignup(handle)
+      await completeSignup(handle)
       return
     }
     let ticket = fromPaylink ? peekTicketSignup() : null
@@ -1473,13 +1549,25 @@ export function OnboardingScreen({
   }
 
   /** Reloaded-tab completion: the record carries the identity and no wizard step remains. */
-  const enterWithRecordIdentity = (rec: PendingRegistrationRecord) => {
-    saveWalletIdentity({
-      handle: rec.tag,
-      address: rec.l2Address,
-      claimedAt: Date.now(),
-      ...(rec.phase !== "confirmed" ? { pending: true } : {}),
-    })
+  const enterWithRecordIdentity = async (rec: PendingRegistrationRecord) => {
+    try {
+      await saveWalletIdentity({
+        handle: rec.tag,
+        address: rec.l2Address,
+        claimedAt: Date.now(),
+        ...(rec.phase !== "confirmed" ? { pending: true } : {}),
+      })
+    } catch (e) {
+      entryRetryRef.current = true
+      const retry = () => enterWithRecordIdentity(rec)
+      setIdentityRetry(() => retry)
+      showReportableError(e, "onboarding:identity", {
+        retry: { label: "Retry entering wallet", run: () => void retry() },
+      })
+      return
+    }
+    setIdentityRetry(undefined)
+    if (rec.phase === "confirmed") clearNameGrant(rec.tag)
     // All navigations in this screen replace: onboarding panes must never be back targets once in
     // the wallet (useBack pops history), and a pushed /enter hop would keep /claim behind it.
     // A deposit grants access, but cannot recreate missing passkey metadata. Recover the
@@ -1488,7 +1576,7 @@ export function OnboardingScreen({
     else enterWallet()
   }
 
-  /** Back to the invitation page, dropping a `/claim/:handle` pin so the input is editable. */
+  /** Back to the invitation page, retaining the name on a grant link. */
   const steerToInvite = (notice?: InviteNotice) => {
     // Every way back to the invitation ends what the sheet was running: no gate waiting behind it,
     // no adoption still short of its keys, and no refusal from the last attempt hiding the next
@@ -1498,12 +1586,17 @@ export function OnboardingScreen({
     setModalBusy(false)
     setCreateBusyPhase("passkey")
     setModalRefusal(undefined)
-    // Nothing to say and nothing to show: the campaign owns signup. A notice has to land
-    // somewhere, so the step stays to carry it.
+    // A notice and a grant link stay here; other fresh signups return to the campaign.
     if (!notice && leaveForCampaign()) return
     setInviteNotice(notice)
     setStep(fromPaylink ? "tag" : "invite")
-    if (pathname.startsWith("/claim")) go(resuming ? "/claim?resume=1" : "/claim")
+    if (pathname.startsWith("/claim")) {
+      let invitePath = resuming ? "/claim?resume=1" : "/claim"
+      if (hasRouteGrant && routeHandle) {
+        invitePath = `/claim/${encodeURIComponent(routeHandle)}${resuming ? "?resume=1" : ""}`
+      }
+      go(invitePath)
+    }
   }
   /** The user's own close of a sheet: back to the invitation, the running attempt cancelled. */
   const closeToInvite = () => {
@@ -1539,12 +1632,16 @@ export function OnboardingScreen({
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
-    void signOut({ keepPointers: true, localOnly: true }).catch((e) =>
-      showReportableError(e, "onboarding:sign-out"),
-    )
     const account = oxideAccountRef.current
-    if (account && !registrationTermsAreInUse(account, tag)) clearRegistrationTerms(account, tag)
-    steerToInvite(takenNotice(tag))
+    // Steering can leave for the campaign, so it waits until the sign-out is saved.
+    void signOut({ keepPointers: true, localOnly: true }).then(
+      () => {
+        if (account && !registrationTermsAreInUse(account, tag))
+          clearRegistrationTerms(account, tag)
+        steerToInvite(takenNotice(tag))
+      },
+      (e) => showReportableError(e, "onboarding:sign-out"),
+    )
   }
   const failedNotice: InviteNotice = {
     kind: "error",
@@ -1868,7 +1965,7 @@ export function OnboardingScreen({
   // deposit above the minimum activates the moment it's seen, without waiting for the relayer's
   // sweep. Skipped in a dev preview (`mock`), which must never navigate the screen it demonstrates.
   useEffect(() => {
-    if (step !== "pending" || !record || mock) return
+    if (step !== "pending" || !record || mock || entryRetryRef.current) return
     if (record.sweptAt !== undefined) {
       reportRegistrationDepositSwept(
         record.account,
@@ -1948,6 +2045,9 @@ export function OnboardingScreen({
   const openPending =
     record !== null && (record.phase === "awaiting_deposit" || record.phase === "funded")
   const custodyHeld = openPending && hasCustody(record)
+  // A capacity blocker on the address outranks "being processed", in the words its stated reason uses.
+  const { shown: sweepHold } = useSipaProcessing(record?.sipaAddress)
+  const sweepBlocker = sweepHold?.blocker
   const awaitingDeposit = openPending && record.phase === "awaiting_deposit"
   const pendingUrgent =
     openPending &&
@@ -2165,7 +2265,7 @@ export function OnboardingScreen({
       !recordDepositAdmission(record, depositSeen, sweepDeductions?.fpcCut)
     )
       return
-    if (recoveryVisit) return
+    if (recoveryVisit || entryRetryRef.current) return
     if (keysRef.current && !recoveredRef.current) completeSignup(record.tag)
     else enterWithRecordIdentity(record)
   }, [
@@ -2345,10 +2445,15 @@ export function OnboardingScreen({
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
-    void signOut({ keepPointers: true }).catch((e) => showReportableError(e, "onboarding:sign-out"))
-    if (record && !registrationTermsAreInUse(record.account, record.tag))
-      clearRegistrationTerms(record.account, record.tag)
-    steerToInvite()
+    // Steering can leave for the campaign, so it waits until the sign-out is saved.
+    void signOut({ keepPointers: true }).then(
+      () => {
+        if (record && !registrationTermsAreInUse(record.account, record.tag))
+          clearRegistrationTerms(record.account, record.tag)
+        steerToInvite()
+      },
+      (e) => showReportableError(e, "onboarding:sign-out"),
+    )
   }
   // Rendered beside every terminal step, including the carousel, which returns early.
   const consentModal = consentPending ? (
@@ -2541,6 +2646,7 @@ export function OnboardingScreen({
                     kind: termsKind ?? registrationKind(termsFree),
                     tokenSymbol: mock?.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
                     fundingAssets: fundingAssetsLabel(config.network),
+                    swapAssets: swapAssetsLabel(config.network),
                     tokenDecimals: tokenDecimalsForNetwork(config.network),
                   }
             }
@@ -2554,7 +2660,9 @@ export function OnboardingScreen({
           busy={inviteBusy}
           notice={inviteNotice}
           resuming={resuming || leftoverTag !== undefined}
-          allowBlocked={hasRouteGrant}
+          grant={routeGrant}
+          boundGrantOwner={boundGrantOwner}
+          onBoundGrant={(tag) => go(`/enter?handle=${encodeURIComponent(tag)}&bound=1`)}
           onClaim={(h) => void unlockAccess(h)}
           onLogIn={logIn}
           onCancel={cancelUnlock}
@@ -2626,6 +2734,7 @@ export function OnboardingScreen({
                   kind: quotedKind ?? registrationKind(feeWaived),
                   tokenSymbol: mock?.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
                   fundingAssets: fundingAssetsLabel(config.network),
+                  swapAssets: swapAssetsLabel(config.network),
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
                   received: depositSeenAny ? depositSeen : undefined,
                   funded: record.phase === "funded",
@@ -2673,7 +2782,9 @@ export function OnboardingScreen({
                         {formatDepositSeen(depositSeen, tokenDecimalsForNetwork(config.network))}
                       </p>
                     )}
-                    {custodyHeld && <p>Your deposit is being processed.</p>}
+                    {custodyHeld && (
+                      <p>{heldDepositLine(sweepHold) ?? "Your deposit is being processed."}</p>
+                    )}
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
                       {checkNote}
                     </div>
@@ -2690,7 +2801,11 @@ export function OnboardingScreen({
               {broadcastSpent && record && !wrongChain && canManualRegistrationSweep(record) && (
                 <section aria-label="Complete earned registration">
                   <p>
-                    {custodyHeld || depositReceived || depositAdmitted
+                    {(custodyHeld || depositReceived || depositAdmitted) && sweepBlocker
+                      ? sweepBlocker.kind === "capacity"
+                        ? "The new address has received your deposit. Sweep manually finishes registration once network capacity is available."
+                        : "The new address has received your deposit, but it is too large to sweep."
+                      : custodyHeld || depositReceived || depositAdmitted
                       ? "The new address has received your deposit. Choose Sweep manually to finish registration."
                       : `${
                           refundedFrom ? "The original deposit was refunded. " : ""
@@ -2732,6 +2847,13 @@ export function OnboardingScreen({
           }
           actions={
             <div className="ww-deposit-actions">
+              {identityRetry && (
+                <PrimaryGradientButton
+                  title="Retry entering wallet"
+                  isDisabled={busy}
+                  onClick={() => void identityRetry()}
+                />
+              )}
               {openPending && !wrongChain && (
                 <>
                   {quoteExpired && !replaceUnfunded && (
@@ -2816,8 +2938,10 @@ export function OnboardingScreen({
         header={inviteHeader}
         notice={step === "invite" ? inviteNotice : undefined}
         checkAvailability={step === "invite" && !passkeyEntry}
-        allowBlocked={hasRouteGrant}
+        grant={routeGrant}
         resuming={resuming}
+        boundGrantOwner={boundGrantOwner}
+        onBoundGrant={(tag) => go(`/enter?handle=${encodeURIComponent(tag)}&bound=1`)}
         onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}
         onCancelSignIn={cancelUnlock}

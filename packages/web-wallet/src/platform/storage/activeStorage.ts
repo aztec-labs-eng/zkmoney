@@ -5,13 +5,14 @@
  * master secret, so it is stable across rollup migration (new address). The pointers name the
  * account whose namespace `WebStorageAdapter` writes under and the passkey the session was entered
  * with. The cache holds the master key itself, in the clear (an accepted risk), so a reload or a
- * later tab opens without a passkey ceremony. The keys sit outside the account namespace, inside
- * the rollup partition. No-ops without `localStorage`.
+ * later tab opens without a passkey ceremony. The keys sit outside the account namespace, in the
+ * rollup's wallet database.
  *
- * Readers take the pointers per call. The PXE's OPFS store admits one tab per origin, so writes
- * here do not race another tab.
+ * Readers take the pointers per call. The wallet database admits one tab per rollup, so writes
+ * here do not race another tab on it.
  */
 import { rollupStorage } from "./rollupStorage"
+import { removeFromOtherDatabases, walletStorage, walletStoreIsPersistent } from "./walletStorage"
 import { withWebLock } from "./webLock"
 
 const ID_KEY = "webwallet.storageId"
@@ -23,8 +24,12 @@ const DOMAIN = new TextEncoder().encode("zk.money/storage-id")
 /** The whole tuple, for a caller that has to treat the session as one thing. */
 export const SESSION_TUPLE_KEYS: readonly string[] = [ID_KEY, CREDENTIAL_KEY, MSK_KEY]
 
+/**
+ * The saved pointer, never one still being written: the namespace moves only once the session that
+ * owns it is saved, together with the key the commit then installs.
+ */
 export function getActiveStorageId(): string | null {
-  return rollupStorage.getItem(ID_KEY)
+  return walletStorage.getCommitted(ID_KEY)
 }
 
 const scopeListeners = new Set<() => void>()
@@ -39,22 +44,25 @@ const notifyScope = () => {
   for (const listener of [...scopeListeners]) listener()
 }
 
+walletStorage.onCommit((ops) => {
+  if (ops.some(([key]) => key === ID_KEY)) notifyScope()
+})
+
 export function setActiveStorageId(id: string): void {
-  rollupStorage.setItem(ID_KEY, id)
-  notifyScope()
+  walletStorage.setItem(ID_KEY, id)
 }
 
 /** The passkey the active session was entered with — refresh-unlock asserts against it. */
 export function getActiveCredentialId(): string | null {
-  return rollupStorage.getItem(CREDENTIAL_KEY)
+  return walletStorage.getCommitted(CREDENTIAL_KEY)
 }
 
 export function setActiveCredentialId(id: string): void {
-  rollupStorage.setItem(CREDENTIAL_KEY, id)
+  walletStorage.setItem(CREDENTIAL_KEY, id)
 }
 
 export function clearActiveCredentialId(): void {
-  rollupStorage.removeItem(CREDENTIAL_KEY)
+  walletStorage.removeItem(CREDENTIAL_KEY)
 }
 
 /** The tuple's writers and its compare-and-remove cleanups take turns across tabs. */
@@ -62,17 +70,46 @@ export function withSessionLock<T>(fn: () => Promise<T>): Promise<T> {
   return withWebLock(SESSION_LOCK, fn)
 }
 
-/** "This browser has no session": both pointers and the cached key go together. */
-export function clearActiveStorage(): void {
-  rollupStorage.removeItem(ID_KEY)
-  rollupStorage.removeItem(CREDENTIAL_KEY)
-  rollupStorage.removeItem(MSK_KEY)
-  notifyScope()
+/** The stored tuple, raw, so a switch that does not go through can put it back as it was. */
+export function readSessionTuple(): Array<[string, string | null]> {
+  return SESSION_TUPLE_KEYS.map((key) => [key, walletStorage.getItem(key)])
 }
 
-/** The tuple out of every other rollup's partition and the top level; this partition is the caller's. */
-export function clearSessionEverywhere(): void {
+export function writeSessionTuple(tuple: ReadonlyArray<readonly [string, string | null]>): void {
+  for (const [key, value] of tuple) {
+    if (value === null) walletStorage.removeItem(key)
+    else walletStorage.setItem(key, value)
+  }
+}
+
+/** "This browser has no session": both pointers and the cached key go together. */
+export function clearActiveStorage(): void {
+  walletStorage.removeItem(ID_KEY)
+  walletStorage.removeItem(CREDENTIAL_KEY)
+  walletStorage.removeItem(MSK_KEY)
+}
+
+/**
+ * The tuple out of every other rollup's database and every `localStorage` partition, including
+ * this rollup's (an older-build tab may have written it there). This database is the caller's.
+ */
+export async function clearSessionEverywhere(): Promise<void> {
+  if (!walletStoreIsPersistent()) return
+  await removeFromOtherDatabases(SESSION_TUPLE_KEYS)
   rollupStorage.removeFromEveryPartition(SESSION_TUPLE_KEYS)
+}
+
+/** The session as saved, ignoring writes still in flight: what a cache restore may trust. */
+export function readCommittedSession(): {
+  storageId: string | null
+  credentialId: string | null
+  cache: CachedMsk | null
+} {
+  return {
+    storageId: walletStorage.getCommitted(ID_KEY),
+    credentialId: walletStorage.getCommitted(CREDENTIAL_KEY),
+    cache: parseCachedMsk(walletStorage.getCommitted(MSK_KEY)),
+  }
 }
 
 export async function storageIdFromSecret(msk: Uint8Array): Promise<string> {
@@ -93,7 +130,10 @@ const isHex32 = (value: unknown): value is string =>
  * race another tab's write to get rid of it.
  */
 export function readCachedMsk(): CachedMsk | null {
-  const raw = rollupStorage.getItem(MSK_KEY)
+  return parseCachedMsk(walletStorage.getItem(MSK_KEY))
+}
+
+function parseCachedMsk(raw: string | null): CachedMsk | null {
   if (!raw) return null
   try {
     const parsed = JSON.parse(raw) as Partial<CachedMsk>
@@ -117,9 +157,9 @@ export function readCachedMsk(): CachedMsk | null {
 }
 
 export function writeCachedMsk(cache: CachedMsk): void {
-  rollupStorage.setItem(MSK_KEY, JSON.stringify(cache))
+  walletStorage.setItem(MSK_KEY, JSON.stringify(cache))
 }
 
 export function clearCachedMsk(): void {
-  rollupStorage.removeItem(MSK_KEY)
+  walletStorage.removeItem(MSK_KEY)
 }

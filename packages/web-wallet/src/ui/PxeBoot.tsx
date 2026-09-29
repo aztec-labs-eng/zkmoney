@@ -2,14 +2,27 @@ import { useAztecContext, type InitializePXEOptions } from "@obsidion/front-core
 import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
+import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { showErrorModal, showReportableError } from "../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../lib/analytics"
 import { createPxeStore } from "../platform/storage/createPxeStore"
+import { activeRollup } from "../platform/storage/rollupStorage"
 
 type BootStatus = "booting" | "ready" | "error"
+
+/** The node serves another rollup than the one the profile, and so the wallet database, names. */
+export class RollupMismatchError extends Error {
+  constructor(nodeRollup: string, profileRollup: string) {
+    super(
+      `The node is on rollup ${nodeRollup}, but this wallet is configured for rollup ${profileRollup}. ` +
+        "Check the node address in your settings.",
+    )
+    this.name = "RollupMismatchError"
+  }
+}
 
 interface PxeBootState {
   bootStatus: BootStatus
@@ -35,28 +48,50 @@ export function usePxeBoot() {
  */
 let bootPromise: Promise<void> | undefined
 
+/**
+ * WebKit releases the previous page's OPFS sync access handles lazily, so right after a reload
+ * Safari can fail to open the store even though the Web Lock is free — a second attempt moments
+ * later succeeds. Seconds between attempts; a busy pool lock (another tab) is never retried.
+ */
+const BOOT_BACKOFF_S = [1, 1, 2]
+
 function bootOnce(
   initializePXE: (opts: InitializePXEOptions) => Promise<unknown>,
   node: AztecNode,
 ) {
   bootPromise ??= (async () => {
     const elapsed = lapTimer()
+    let attempts = 0
     let store: Awaited<ReturnType<typeof createPxeStore>> | undefined
     try {
       const config = getConfig()
       // An unreachable node rejects here (after the client's built-in retries) and surfaces as a
       // boot error with a retry, before the OPFS pool lock is taken.
-      const { rollupAddress } = await node.getL1ContractAddresses()
-      store = await createPxeStore(rollupAddress.toString())
+      const info = await node.getNodeInfo()
+      // The wallet database is named after the profile's rollup; the PXE's store after the node's.
+      // Both must be the same rollup, or one rollup's notes pair with another's wallet state.
+      const nodeRollup = String(info.rollupVersion)
+      if (nodeRollup !== activeRollup()) throw new RollupMismatchError(nodeRollup, activeRollup())
+      const rollupAddress = info.l1ContractAddresses.rollupAddress.toString()
+      store = await retry(
+        () => {
+          attempts++
+          return createPxeStore(rollupAddress).catch((e: unknown) => {
+            throw isPoolBusy(e) ? new NoRetryError(e.message, { cause: e }) : e
+          })
+        },
+        "pxe store open",
+        makeBackoff(BOOT_BACKOFF_S),
+      )
       // The same client the pre-boot read used, so the wallet does not build a second one.
       await initializePXE({ node, proverEnabled: config.proverEnabled, store })
-      fireEvent("pxe_boot_completed", { duration_ms: elapsed() })
+      fireEvent("pxe_boot_completed", { duration_ms: elapsed(), attempts })
     } catch (e) {
       // Release the OPFS pool lock, or every retry after a post-open failure
       // collides with our own leaked store.
       await store?.close().catch(() => {})
       bootPromise = undefined
-      fireEvent("pxe_boot_failed", { duration_ms: elapsed(), code: failureCode(e) })
+      fireEvent("pxe_boot_failed", { duration_ms: elapsed(), code: failureCode(e), attempts })
       throw e
     }
   })()
@@ -68,8 +103,8 @@ function bootOnce(
  * open in another tab. Name check instead of instanceof — the bundle may
  * carry more than one @aztec/kv-store instance.
  */
-function isPoolBusy(e: unknown): boolean {
-  return e instanceof Error && e.name === "SqlitePoolBusyError"
+function isPoolBusy(e: unknown): e is Error {
+  return e instanceof Error && (e.name === "SqlitePoolBusyError" || isPoolBusy(e.cause))
 }
 
 /**

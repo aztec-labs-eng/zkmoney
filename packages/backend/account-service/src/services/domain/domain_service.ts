@@ -165,14 +165,25 @@ export class DomainService {
   }
 
   /**
-   * Read-only availability probe for the unauthenticated GET /domain/available: the same global
-   * blocklist + live-reservation state /domain/sign gates on, but issues nothing and reserves
-   * nothing. Liveness uses the chain clock, so the answer matches what a sign would decide.
+   * Read-only availability probe for /domain/available. The grant-bearing POST also checks whether
+   * the token is active for this name and whether it is already bound. Liveness uses the chain clock.
    */
-  async checkAvailability(nameHash: Hex): Promise<AvailabilityResult> {
+  async checkAvailability(
+    nameHash: Hex,
+    grantToken?: string,
+    bootstrap?: string,
+  ): Promise<AvailabilityResult> {
     const nowSeconds = await this.nowSeconds()
     try {
-      return await this.policy.checkAvailability(nameHash, nowSeconds)
+      const tokenHash = grantToken
+        ? createHash("sha256").update(grantToken, "utf8").digest()
+        : undefined
+      return await this.policy.checkAvailability(
+        nameHash,
+        nowSeconds,
+        tokenHash,
+        bootstrap ? `bootstrap-key:${bootstrap.toLowerCase()}` : undefined,
+      )
     } catch {
       throw new HttpError(503, "name policy store unavailable")
     }

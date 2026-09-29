@@ -8,6 +8,7 @@ import {
   readCachedMsk,
   withSessionLock,
 } from "../storage/activeStorage"
+import { walletStorage } from "../storage/walletStorage"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
 
 /** Run before mounting account consumers, including when there is no cached key. */
@@ -17,12 +18,17 @@ export async function discardIncompatiblePasskeyState(rpId: string): Promise<voi
     const credentialId = getActiveCredentialId()
     const record = credentialId ? await identities.get(credentialId) : undefined
     if (!record || !getActiveStorageId()) {
-      clearActiveStorage()
-      clearWalletIdentity()
+      await walletStorage.batch(() => {
+        clearActiveStorage()
+        clearWalletIdentity()
+      })
     } else {
       const cache = readCachedMsk()
-      if (cache && (cache.credentialId !== credentialId || cache.storageId !== getActiveStorageId())) {
-        clearCachedMsk()
+      if (
+        cache &&
+        (cache.credentialId !== credentialId || cache.storageId !== getActiveStorageId())
+      ) {
+        await walletStorage.batch(() => clearCachedMsk())
       }
     }
     await identities.discardOtherRps()

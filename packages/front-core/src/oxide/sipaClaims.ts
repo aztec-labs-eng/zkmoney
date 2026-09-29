@@ -732,7 +732,8 @@ async function syncOneEvent(
     const accepted = (balance: bigint) =>
       !unsweepable && (!schedule || balance >= registrationFloor(schedule, cut))
     // `sweepable` covers the per-transaction window alone. The portal meters a global rate-limited
-    // cap besides, which nothing here reads, so a balance inside the window can still be refused.
+    // cap besides, which this sync does not read (`createSipaProcessingObserver` explains it), so a
+    // balance inside the window can still be refused.
     const { token: fundedWith, status: funding } = await readSipaFunding(deps.publicClient, {
       sipa: sipaAddress,
       feeToken: deps.token,

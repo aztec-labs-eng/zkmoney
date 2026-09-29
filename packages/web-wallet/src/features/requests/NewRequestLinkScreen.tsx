@@ -1,3 +1,4 @@
+import { reloadPage } from "../../platform/storage/walletStorage"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
   formatExpiryDuration,
@@ -283,7 +284,7 @@ export function NewRequestLinkScreen() {
                 awaitingActivation
                   ? openActivationPrompt()
                   : showRetry
-                    ? location.reload()
+                    ? void reloadPage()
                     : void create()
               }
             />

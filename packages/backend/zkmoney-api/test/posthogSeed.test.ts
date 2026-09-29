@@ -4,11 +4,12 @@ import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_TELEMETRY_PLATFORMS,
 } from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
-import { FORWARDED_EVENTS, FORWARDED_PROPS } from "../src/routes/events.js"
+import { FORWARDED_EVENTS, FORWARDED_PROPS, HANDOFF_EVENT_PROPS } from "../src/routes/events.js"
 import { PAYLINK_AMOUNT_BUCKETS, PaylinkEventSchema } from "../src/routes/paylinkEvents.js"
 import { isSubset, planReset, runSeed, type SeedTarget } from "../src/posthog/seed.js"
 import {
-  ERROR_REPORT_DASHBOARD,
+  CAMPAIGN_EVENT_PROPS,
+  CAMPAIGN_VALUES,
   DASHBOARDS,
   INSIGHT_DESCRIPTION_MAX_LENGTH,
   KNOWN_EVENTS,
@@ -16,6 +17,7 @@ import {
   KNOWN_VALUES,
   LABEL_SEPARATORS,
   SEED_TAG,
+  trends,
 } from "../src/posthog/seedSpec.js"
 
 // ---------- spec integrity ----------
@@ -37,7 +39,10 @@ const unknownLiterals = (query: string): string[] =>
     .map(([, token]) => token)
     .filter(
       (token) =>
-        !KNOWN_EVENTS.has(token) && !KNOWN_VALUES.has(token) && !LABEL_SEPARATORS.has(token),
+        !KNOWN_EVENTS.has(token) &&
+        !KNOWN_VALUES.has(token) &&
+        !CAMPAIGN_VALUES.has(token) &&
+        !LABEL_SEPARATORS.has(token),
     )
 
 const hogqlText = (query: Json): string => (query.source as Json).query as string
@@ -50,8 +55,21 @@ describe("seed spec", () => {
     expect(new Set(insightNames).size).toBe(insightNames.length)
   })
 
+  it("keeps former names apart from each other and from current names", () => {
+    const groups: { name: string; formerNames?: string[] }[][] = [
+      DASHBOARDS,
+      DASHBOARDS.flatMap((d) => d.insights),
+    ]
+    for (const objects of groups) {
+      const current = new Set(objects.map((o) => o.name))
+      const former = objects.flatMap((o) => o.formerNames ?? [])
+      expect(new Set(former).size).toBe(former.length)
+      expect(former.filter((name) => current.has(name))).toEqual([])
+    }
+  })
+
   it("keeps every insight description within PostHog's limit", () => {
-    for (const dashboard of [...DASHBOARDS, ERROR_REPORT_DASHBOARD]) {
+    for (const dashboard of DASHBOARDS) {
       for (const insight of dashboard.insights) {
         expect(
           insight.description?.length ?? 0,
@@ -116,6 +134,22 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
     }
   })
 
+  // The seeder upserts by name, so a definition here would recreate retired report panels.
+  it("defines no error-report panels", () => {
+    const names = DASHBOARDS.flatMap((d) => [d.name, ...d.insights.map((i) => i.name)])
+    for (const name of [
+      "Error reports",
+      "Latest error reports",
+      "Error reports per day",
+      "Common reported error categories",
+      "Error reports by provider and browser",
+    ]) {
+      expect(names).not.toContain(name)
+    }
+    expect(JSON.stringify(DASHBOARDS)).not.toContain("error_reported")
+    expect(JSON.stringify(DASHBOARDS).toLowerCase()).not.toContain("error report")
+  })
+
   it("names every exported event on some panel, or says why it has none", () => {
     // An event exported for ad-hoc queries only goes here, with the reason no panel reads it.
     const unpanelled = new Map<string, string>([
@@ -145,9 +179,9 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
 
   it("knows only events the export sends, plus the server-made streams", () => {
     const serverMade = new Set([
-      "error_reported",
       "paylink_funnel",
       "campaign_signup",
+      "campaign_tag_earned",
       "campaign_access_granted",
       "campaign_reward_awarded",
       "campaign_eligibility_claimed",
@@ -163,7 +197,10 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
   })
 
   it("filters and breaks down exported events only on values the export keeps", () => {
-    const kept = (key: string, value: unknown) => {
+    const kept = (event: string, key: string, value: unknown) => {
+      // The hand-off diagnostics leave through their own projection, not FORWARDED_PROPS.
+      const handoff = HANDOFF_EVENT_PROPS.get(event)
+      if (handoff) return typeof value === "string" && (handoff.get(key)?.has(value) ?? false)
       const spec = FORWARDED_PROPS[key]
       if (!spec) return false
       if (spec.kind === "bool") return typeof value === "boolean"
@@ -179,7 +216,10 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
           if (!FORWARDED_EVENTS.has(String(obj.event))) return
           for (const filter of (obj.properties ?? []) as { key: string; value: unknown[] }[]) {
             for (const value of filter.value) {
-              expect(kept(filter.key, value), `${insight.name}: ${filter.key}=${value}`).toBe(true)
+              expect(
+                kept(String(obj.event), filter.key, value),
+                `${insight.name}: ${filter.key}=${value}`,
+              ).toBe(true)
             }
           }
           if (typeof obj.math_property === "string") {
@@ -194,7 +234,10 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
             for (const b of obj.breakdowns as { property: string }[]) props.push(b.property)
           }
           for (const prop of props) {
-            expect(FORWARDED_PROPS[prop], `${insight.name}: ${prop}`).toBeDefined()
+            const exported =
+              prop in FORWARDED_PROPS ||
+              events.every((event) => HANDOFF_EVENT_PROPS.get(event)?.has(prop))
+            expect(exported, `${insight.name}: ${prop}`).toBe(true)
           }
         })
       }
@@ -242,6 +285,117 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
       }
     }
     expect(checked).toBeGreaterThan(0)
+  })
+
+  it("names every series", () => {
+    for (const dashboard of DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        walk(insight.query, (obj) => {
+          if (obj.kind === "EventsNode")
+            expect(obj.custom_name, insight.name).toEqual(expect.any(String))
+        })
+      }
+    }
+  })
+
+  it("applies dashboard filters to every HogQL panel, with no fixed window", () => {
+    for (const dashboard of DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        walk(insight.query, (obj) => {
+          if (obj.kind !== "HogQLQuery") return
+          expect(String(obj.query), insight.name).toContain("{filters}")
+          expect(String(obj.query), insight.name).not.toMatch(/now\(\) - interval/)
+          expect(obj.filters, insight.name).toMatchObject({ dateRange: { date_to: null } })
+        })
+      }
+    }
+  })
+
+  it("looks up first observed events over all history", () => {
+    // Dashboard filters choose the reported rows. On a first-event lookup they would turn "first
+    // observed" into "first in the selected range".
+    const allHistory: Record<string, string[]> = {
+      "First observed send share": ["send_submitted"],
+      "First observed swept deposit share": ["deposit_swept"],
+      "Time to first observed funding": ["deposit_funded", "deposit_swept", "wallet_entered"],
+    }
+    const insights = DASHBOARDS.flatMap((d) => d.insights)
+    for (const [name, events] of Object.entries(allHistory)) {
+      const query = hogqlText(insights.find((i) => i.name === name)!.query)
+      const lookups = [
+        ...query.matchAll(
+          /min\(timestamp\)\)? as \w+\s+from events\s+where event = '(\w+)'( and \{filters\})?\s+group by distinct_id/g,
+        ),
+      ]
+      const unfiltered = lookups.filter(([, , filtered]) => !filtered).map(([, event]) => event)
+      expect(unfiltered.sort(), name).toEqual(events)
+      expect(query, name).toContain("{filters}")
+    }
+  })
+
+  it("keeps the retention panel long enough to show day 30", () => {
+    const filters: Json[] = []
+    for (const dashboard of DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        walk(insight.query, (obj) => {
+          if (obj.kind === "RetentionQuery") filters.push(obj.retentionFilter as Json)
+        })
+      }
+    }
+    expect(filters.length).toBeGreaterThan(0)
+    for (const filter of filters) {
+      expect(filter.period).toBe("Day")
+      // Interval 0 is the cohort's own day.
+      expect(filter.totalIntervals).toBeGreaterThanOrEqual(31)
+    }
+  })
+
+  it("breaks down by viewport only over events that carry one", () => {
+    const viewport = FORWARDED_PROPS.viewport
+    if (viewport.kind !== "enum") throw new Error("viewport is not an enum")
+    let checked = 0
+    for (const dashboard of DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        if (!JSON.stringify(insight.query).includes('"property":"viewport"')) continue
+        walk(insight.query, (obj) => {
+          if (obj.kind !== "EventsNode" || obj.event !== null) return
+          checked++
+          expect(obj.properties, insight.name).toEqual([
+            { key: "viewport", value: [...viewport.values], operator: "exact", type: "event" },
+          ])
+        })
+      }
+    }
+    expect(checked).toBeGreaterThan(0)
+  })
+
+  it("starts every running total at the first event", () => {
+    // A running total that starts inside the range leaves out everything before it.
+    let checked = 0
+    for (const dashboard of DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        walk(insight.query, (obj) => {
+          const display = (obj.trendsFilter as Json | undefined)?.display
+          if (obj.kind !== "TrendsQuery" || display !== "ActionsLineGraphCumulative") return
+          checked++
+          expect(obj.dateRange, insight.name).toMatchObject({ date_from: "all" })
+        })
+      }
+    }
+    expect(checked).toBeGreaterThan(0)
+  })
+
+  it("keeps a formula and a running total together in one trends filter", () => {
+    const series = [{ kind: "EventsNode", event: "x" }]
+    const filterOf = (opts: Parameters<typeof trends>[1]) =>
+      (trends(series, opts).source as Json).trendsFilter
+    expect(filterOf({ cumulative: true, formula: "A / B" })).toEqual({
+      display: "ActionsLineGraphCumulative",
+      formula: "A / B",
+    })
+    expect(filterOf({ formula: "A / B" })).toEqual({ formula: "A / B" })
+    expect(filterOf({ cumulative: true })).toEqual({ display: "ActionsLineGraphCumulative" })
+    expect(filterOf({})).toBeUndefined()
   })
 
   it("gives every funnel at least two steps", () => {
@@ -618,6 +772,146 @@ describe("runSeed", () => {
   })
 })
 
+const RENAMED_SPEC = [
+  {
+    name: "Dash A",
+    formerNames: ["Old dash"],
+    description: "dash a",
+    insights: [
+      {
+        name: "Insight 1",
+        formerNames: ["Oldest 1", "Old 1"],
+        description: "one",
+        query: { kind: "X", a: 1 },
+      },
+      { name: "Insight 2", description: "two", query: { kind: "Y", b: [1, 2] } },
+    ],
+  },
+]
+
+const legacyProject = (): ServerState => ({
+  dashboards: [{ id: 1, name: "Old dash", description: "old", tags: [SEED_TAG] }],
+  insights: [
+    {
+      id: 2,
+      name: "Oldest 1",
+      description: "old",
+      query: { kind: "X", a: 0 },
+      tags: [SEED_TAG, "analyst"],
+      dashboards: [1, 7],
+    },
+    {
+      id: 3,
+      name: "Insight 2",
+      description: "two",
+      query: { kind: "Y", b: [1, 2] },
+      tags: [SEED_TAG],
+      dashboards: [1],
+    },
+  ],
+})
+
+describe("runSeed former names", () => {
+  it("renames seeded objects in place, keeping IDs, tags and placements", async () => {
+    const server = fakeServer(legacyProject())
+    const summary = await runSeed(target(server.fetchFn), { dashboards: RENAMED_SPEC })
+    expect(summary.actions).toEqual([
+      { kind: "rename", type: "dashboard", name: "Dash A", from: "Old dash" },
+      { kind: "rename", type: "insight", name: "Insight 1", from: "Oldest 1" },
+      { kind: "unchanged", type: "insight", name: "Insight 2" },
+    ])
+    expect(server.calls.some((c) => c.method === "POST")).toBe(false)
+    expect(server.state.dashboards).toEqual([
+      { id: 1, name: "Dash A", description: "dash a", tags: [SEED_TAG] },
+    ])
+    expect(server.state.insights.find((i) => i.id === 2)).toEqual({
+      id: 2,
+      name: "Insight 1",
+      description: "one",
+      query: { kind: "X", a: 1 },
+      tags: [SEED_TAG, "analyst"],
+      dashboards: [1, 7],
+    })
+  })
+
+  it("changes nothing on a second run", async () => {
+    const server = fakeServer(legacyProject())
+    await runSeed(target(server.fetchFn), { dashboards: RENAMED_SPEC })
+    const before = server.calls.length
+    const again = await runSeed(target(server.fetchFn), { dashboards: RENAMED_SPEC })
+    expect(again.actions.every((a) => a.kind === "unchanged")).toBe(true)
+    expect(server.calls.slice(before).map((c) => c.method)).toEqual(["GET", "GET"])
+  })
+
+  it("reports the same renames under --dry without writing", async () => {
+    const dry = fakeServer(legacyProject())
+    const planned = await runSeed(target(dry.fetchFn), { dashboards: RENAMED_SPEC, dry: true })
+    expect(dry.calls.every((c) => c.method === "GET")).toBe(true)
+    expect(dry.state).toEqual(legacyProject())
+    const real = fakeServer(legacyProject())
+    const applied = await runSeed(target(real.fetchFn), { dashboards: RENAMED_SPEC })
+    expect(planned.actions).toEqual(applied.actions)
+  })
+
+  it("leaves a leftover under a former name alone, even with --prune", async () => {
+    const leftover = { id: 4, name: "Old 1", query: {}, tags: [SEED_TAG], dashboards: [2] }
+    const server = fakeServer({
+      dashboards: [
+        { id: 1, name: "Dash A", description: "dash a", tags: [SEED_TAG] },
+        { id: 2, name: "Old dash", tags: [SEED_TAG] },
+      ],
+      insights: [
+        {
+          id: 3,
+          name: "Insight 1",
+          description: "one",
+          query: { kind: "X", a: 1 },
+          tags: [SEED_TAG],
+          dashboards: [1],
+        },
+        { ...leftover },
+      ],
+    })
+    const summary = await runSeed(target(server.fetchFn), { dashboards: RENAMED_SPEC, prune: true })
+    expect(summary.actions.filter((a) => a.kind === "conflict")).toEqual([
+      { kind: "conflict", type: "dashboard", name: "Dash A", from: "Old dash" },
+      { kind: "conflict", type: "insight", name: "Insight 1", from: "Old 1" },
+    ])
+    expect(summary.actions.some((a) => a.kind === "prune" || a.kind === "rename")).toBe(false)
+    expect(server.state.insights.find((i) => i.id === 4)).toEqual(leftover)
+    expect(server.state.dashboards.find((d) => d.id === 2)).toEqual({
+      id: 2,
+      name: "Old dash",
+      tags: [SEED_TAG],
+    })
+  })
+
+  it("never takes over an untagged object under a former name", async () => {
+    const analyst = { id: 5, name: "Old 1", description: "mine", query: {}, tags: [] }
+    const server = fakeServer({ insights: [{ ...analyst }] })
+    const summary = await runSeed(target(server.fetchFn), { dashboards: RENAMED_SPEC })
+    expect(summary.actions.find((a) => a.name === "Insight 1")?.kind).toBe("create")
+    expect(summary.actions.some((a) => a.kind === "conflict" || a.kind === "orphan")).toBe(false)
+    expect(server.state.insights.find((i) => i.id === 5)).toEqual(analyst)
+  })
+
+  it.each([false, true])(
+    "stops before any write when several objects carry former names of one (dry: %s)",
+    async (dry) => {
+      const server = fakeServer({
+        insights: [
+          { id: 5, name: "Oldest 1", query: {}, tags: [SEED_TAG] },
+          { id: 6, name: "Old 1", query: {}, tags: [SEED_TAG] },
+        ],
+      })
+      await expect(
+        runSeed(target(server.fetchFn), { dashboards: RENAMED_SPEC, dry }),
+      ).rejects.toThrow(/#5 "Oldest 1", #6 "Old 1"/)
+      expect(server.calls.every((c) => c.method === "GET")).toBe(true)
+    },
+  )
+})
+
 describe("isSubset", () => {
   it("passes on extra stored keys, fails on drift", () => {
     expect(isSubset({ a: 1 }, { a: 1, b: 2 })).toBe(true)
@@ -626,54 +920,6 @@ describe("isSubset", () => {
     expect(isSubset({ a: [1, 2] }, { a: [1, 2, 3] })).toBe(false)
     expect(isSubset({ a: { b: 1 } }, { a: { b: 1, c: 3 } })).toBe(true)
     expect(isSubset({ a: 1 }, undefined)).toBe(false)
-  })
-})
-
-describe("error report dashboard", () => {
-  it("seeds independently and idempotently in both projects and prints bookmark URLs", async () => {
-    for (const projectId of ["101", "202"]) {
-      const server = fakeServer()
-      const destination = { ...target(server.fetchFn), projectId }
-      const first = await runSeed(destination, { dashboards: [ERROR_REPORT_DASHBOARD] })
-      expect(first.actions.filter((a) => a.kind === "create")).toHaveLength(4)
-      expect(first.dashboardUrls[0]).toMatchObject({ name: "Error reports" })
-      expect(first.dashboardUrls[0].url).toContain(`/project/${projectId}/dashboard/`)
-      const again = await runSeed(destination, { dashboards: [ERROR_REPORT_DASHBOARD] })
-      expect(again.actions.every((a) => a.kind === "unchanged")).toBe(true)
-      expect(again.dashboardUrls).toEqual(first.dashboardUrls)
-      expect(server.calls.every((c) => c.url.includes(`/projects/${projectId}/`))).toBe(true)
-    }
-  })
-  it("plots deduplicated report counts by day", () => {
-    const insight = ERROR_REPORT_DASHBOARD.insights.find(
-      (item) => item.name === "Error reports per day",
-    )!
-    expect(insight.query).toMatchObject({
-      kind: "DataVisualizationNode",
-      display: "ActionsLineGraph",
-      chartSettings: { xAxis: { column: "day" }, yAxis: [{ column: "reports" }] },
-    })
-    expect((insight.query.source as Json).query).toContain("count(distinct properties.report_id)")
-  })
-  it("applies dashboard filters and avoids counting delivery retries twice", () => {
-    for (const insight of ERROR_REPORT_DASHBOARD.insights) {
-      const source = insight.query.source as Json
-      expect(source.filters).toMatchObject({ dateRange: { date_to: null } })
-      expect(source.query).toContain("and {filters}")
-      expect(source.query).toContain("distinct")
-    }
-    const query = (ERROR_REPORT_DASHBOARD.insights[0].query.source as Json).query as string
-    expect(query).toContain("order by timestamp desc, report_id desc")
-    for (const prop of [
-      "platform",
-      "app_version",
-      "context",
-      "diagnostic_detail",
-      "message",
-      "title",
-    ]) {
-      expect(query).toContain(`properties.${prop}`)
-    }
   })
 })
 
@@ -693,10 +939,9 @@ describe("passkeys dashboard", () => {
 
   it("hides a rate panel's groups under 5 events after aggregating them", () => {
     const countPanels = new Set([
-      "Passkey attempts, last 7 days",
-      "Credentials created, last 7 days",
+      "Passkey attempts",
+      "Credentials created",
       "Refusals by reason and provider",
-      "Error reports by provider and browser",
     ])
     for (const insight of dashboard.insights) {
       if (countPanels.has(insight.name)) continue
@@ -761,10 +1006,364 @@ describe("passkeys dashboard", () => {
     expect(query).toContain("group by week, front, provider")
     expect(query).toContain("where week_front_creations >= 5")
   })
+})
 
-  it("counts error reports once per report among reports with device fields", () => {
-    const query = queryOf("Error reports by provider and browser")
-    expect(query).toContain("count(distinct properties.report_id)")
-    expect(query).toContain("toInt(properties.export_version) = 2")
+// ---------- campaign dashboards ----------
+
+const CAMPAIGN_DASHBOARDS = DASHBOARDS.filter((d) => d.name.startsWith("Campaign — "))
+
+/**
+ * The text of each `from events` scope of a HogQL query that does not apply `{filters}`: the scope
+ * runs to its own query's end, an unmatched closing parenthesis or a group/order/limit clause.
+ */
+function scopesWithoutFilters(query: string): string[] {
+  const missing: string[] = []
+  for (const match of query.matchAll(/\bfrom events\b/g)) {
+    let depth = 0
+    let end = query.length
+    for (let i = match.index! + match[0].length; i < query.length; i++) {
+      if (query[i] === "(") depth++
+      else if (query[i] === ")" && --depth < 0) {
+        end = i
+        break
+      } else if (depth === 0 && /^(group by|order by|limit)\b/.test(query.slice(i))) {
+        end = i
+        break
+      }
+    }
+    const scope = query.slice(match.index!, end)
+    if (!scope.includes("{filters}")) missing.push(scope.trim())
+  }
+  return missing
+}
+
+/** The events a HogQL query counts per column alias, and its `round(a / nullIf(b, 0))` ratios. */
+function ratiosOf(query: string): { num: string; den: string }[] {
+  const columns = new Map<string, string>()
+  for (const [, event, alias] of query.matchAll(/countIf\(event = '([a-z_]+)'[^)]*\) as (\w+)/g)) {
+    columns.set(alias, event)
+  }
+  return [...query.matchAll(/round\((\w+) \/ nullIf\((\w+), 0\)/g)].map(([, num, den]) => {
+    expect(columns.has(num) && columns.has(den), `${num} / ${den}`).toBe(true)
+    return { num: columns.get(num)!, den: columns.get(den)! }
+  })
+}
+
+const isPing = (event: string) => CAMPAIGN_EVENT_PROPS[event]?.includes("platform") ?? false
+
+/**
+ * Why a ratio would mislead under a property filter, if it would: the numerator must carry every
+ * property the denominator carries, and both must come from the same stream.
+ */
+function ratioProblem(num: string, den: string): string | null {
+  const numProps = CAMPAIGN_EVENT_PROPS[num]
+  const denProps = CAMPAIGN_EVENT_PROPS[den]
+  if (!numProps || !denProps) return `${num} / ${den}: unknown campaign event`
+  if (isPing(num) !== isPing(den)) return `${num} / ${den}: mixes pings and facts`
+  const lacking = denProps.filter((prop) => !numProps.includes(prop))
+  return lacking.length ? `${num} / ${den}: numerator lacks ${lacking.join(", ")}` : null
+}
+
+const RENAMED_AT_2012: Record<string, string> = {
+  "Signups/day vs targets": "Daily campaign signups by source",
+  "Referred share": "Signups by referral status",
+  "Referral conversion": "Invite visits and signups by day",
+  "K-factor": "Referred signup ratio, weekly",
+  "Push funnel": "Push deliveries and clicks by day",
+}
+
+/** Campaign insights published by earlier seeds, keyed by the commit whose spec seeded them. */
+const LEGACY_CAMPAIGN_SEEDS = [
+  {
+    commit: "bc14ef8b6",
+    names: {
+      "Campaign — waitlist funnel": [
+        "Waitlist funnel",
+        "Landing views by channel",
+        "Reserve failures",
+        "Name-check verdicts",
+        "Free-window share",
+        "Queue → granted → launch",
+        "Earned entries seen",
+      ],
+      "Campaign — queue mechanics": [
+        "Signups/day vs targets",
+        "Referred share",
+        "Referral conversion",
+        "Referral credit",
+        "K-factor",
+        "Admits by lane",
+        "Verification split",
+        "Reward mix",
+        "Push funnel",
+        "Reserve → granted → launch",
+      ],
+    },
+    renamed: {
+      "Free-window share": "Fee quote at reservation",
+      ...RENAMED_AT_2012,
+      "Admits by lane": "Operator grants by lane",
+    },
+    replaced: ["Queue → granted → launch", "Earned entries seen", "Reserve → granted → launch"],
+    created: [
+      "Tag screens seen",
+      "Claim hand-offs by screen",
+      "Claim hand-offs by route",
+      "Sign-ins and automatic departures",
+      "Hand-off health",
+      "Plain hand-off reasons",
+      "Hand-off receipt rejections",
+      "Tag switches by screen",
+      "Campaign signups, running total",
+      "Tags earned by route",
+      "Entry routes per day",
+    ],
+  },
+  {
+    commit: "a212cef13",
+    names: {
+      "Campaign — waitlist funnel": [
+        "Waitlist funnel",
+        "Landing views by channel",
+        "Reserve failures",
+        "Name-check verdicts",
+        "Fee quote at reservation",
+        "Tag screens seen",
+        "Claim hand-offs by screen",
+        "Claim hand-offs by route",
+        "Sign-ins and automatic departures",
+        "Hand-off health",
+        "Plain hand-off reasons",
+        "Hand-off receipt rejections",
+        "Tag switches by screen",
+      ],
+      "Campaign — queue mechanics": [
+        "Signups/day vs targets",
+        "Referred share",
+        "Referral conversion",
+        "Referral credit",
+        "K-factor",
+        "Tags earned by route",
+        "Operator grants by lane",
+        "Verification split",
+        "Reward mix",
+        "Push funnel",
+        "Entry routes per day",
+      ],
+    },
+    renamed: RENAMED_AT_2012,
+    replaced: [],
+    created: ["Campaign signups, running total"],
+  },
+]
+
+describe("campaign dashboards", () => {
+  it("apply the dashboard filters in every events scope, with an explicit default window", () => {
+    let hogqlPanels = 0
+    for (const dashboard of CAMPAIGN_DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        const source = insight.query.source as Json
+        if (source.kind === "HogQLQuery") {
+          hogqlPanels++
+          const query = source.query as string
+          expect(scopesWithoutFilters(query), insight.name).toEqual([])
+          expect((source.filters as Json | undefined)?.dateRange, insight.name).toMatchObject({
+            date_from: expect.any(String),
+            date_to: null,
+          })
+          // A hard-coded window would override the dashboard's date range.
+          expect(query, insight.name).not.toMatch(/now\(\)|interval/i)
+        } else {
+          expect(source.dateRange, insight.name).toMatchObject({ date_from: expect.any(String) })
+        }
+      }
+    }
+    expect(hogqlPanels).toBeGreaterThanOrEqual(5)
+  })
+
+  it("flags an events scope that skips the filters, a subquery included", () => {
+    const referral = CAMPAIGN_DASHBOARDS.flatMap((d) => d.insights).find(
+      (i) => i.name === "Invite visits and signups by day",
+    )!
+    const query = hogqlText(referral.query)
+    expect(scopesWithoutFilters(query)).toEqual([])
+    expect(scopesWithoutFilters(query.replace(" and {filters}", ""))).toHaveLength(1)
+    expect(
+      scopesWithoutFilters(
+        "select a from (select b from events where event in ('x', 'y') and {filters}) " +
+          "join (select c from events where event = 'z') using c",
+      ),
+    ).toHaveLength(1)
+  })
+
+  it("keep every ratio's properties on its numerator, within one stream", () => {
+    let checked = 0
+    for (const dashboard of CAMPAIGN_DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        const source = insight.query.source as Json
+        if (source.kind === "HogQLQuery") {
+          for (const { num, den } of ratiosOf(source.query as string)) {
+            checked++
+            expect(ratioProblem(num, den), insight.name).toBeNull()
+          }
+        }
+        const formula = (source.trendsFilter as Json | undefined)?.formula
+        if (formula) {
+          // A formula's series share the dashboard filter, so each must carry the same props.
+          const events = (source.series as Json[]).map((s) => String(s.event))
+          for (const event of events) {
+            checked++
+            expect(CAMPAIGN_EVENT_PROPS[event], insight.name).toEqual(
+              CAMPAIGN_EVENT_PROPS[events[0]],
+            )
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThanOrEqual(6)
+  })
+
+  it("rejects a ratio whose numerator lacks a denominator property", () => {
+    expect(ratioProblem("campaign_invite_converted", "campaign_signup")).toMatch(
+      "numerator lacks source, referred",
+    )
+    expect(ratioProblem("campaign_reserved", "campaign_access_granted")).toMatch("mixes")
+    expect(ratioProblem("campaign_reserved", "campaign_reserve_attempted")).toBeNull()
+  })
+
+  it("names the properties of every campaign event, within the export's vocabulary", () => {
+    const campaignEvents = [...KNOWN_EVENTS].filter((e) => e.startsWith("campaign_"))
+    expect(Object.keys(CAMPAIGN_EVENT_PROPS).sort()).toEqual(campaignEvents.sort())
+    const envelope = ["platform", "app_version", "metrics_environment"]
+    for (const [event, props] of Object.entries(CAMPAIGN_EVENT_PROPS)) {
+      if (!isPing(event)) continue
+      expect(FORWARDED_EVENTS.has(event), event).toBe(true)
+      for (const prop of props) {
+        expect(envelope.includes(prop) || prop in FORWARDED_PROPS, `${event}.${prop}`).toBe(true)
+      }
+    }
+  })
+
+  it("quotes only campaign values the export or the facts forwarder can send", () => {
+    // The facts forwarder's camps (launch-campaign-web src/api/campaignStatus.ts CAMP).
+    const camps = new Set(["zkmoney", "invites"])
+    const enums = [
+      ...Object.values(FORWARDED_PROPS).flatMap((spec) =>
+        spec.kind === "enum" ? [...spec.values] : [],
+      ),
+      ...[...HANDOFF_EVENT_PROPS.values()].flatMap((props) =>
+        [...props.values()].flatMap((values) => [...values]),
+      ),
+    ]
+    for (const value of CAMPAIGN_VALUES) {
+      expect(camps.has(value) || enums.includes(value), value).toBe(true)
+    }
+  })
+
+  it("puts every campaign event on a campaign panel", () => {
+    const referenced = new Set<string>()
+    for (const dashboard of CAMPAIGN_DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        walk(insight.query, (obj) => {
+          if (obj.kind === "EventsNode") referenced.add(String(obj.event))
+          if (obj.kind === "HogQLQuery") {
+            for (const [, token] of String(obj.query).matchAll(/'([^']+)'/g)) referenced.add(token)
+          }
+        })
+      }
+    }
+    const missing = Object.keys(CAMPAIGN_EVENT_PROPS).filter((e) => !referenced.has(e))
+    expect(missing).toEqual([])
+  })
+
+  it("filters campaign pings only on values the export keeps", () => {
+    for (const dashboard of CAMPAIGN_DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        walk(insight.query, (obj) => {
+          if (obj.kind !== "EventsNode" || !isPing(String(obj.event))) return
+          for (const filter of (obj.properties ?? []) as { key: string; value: unknown[] }[]) {
+            const spec = FORWARDED_PROPS[filter.key]
+            for (const value of filter.value) {
+              const kept =
+                spec?.kind === "bool"
+                  ? typeof value === "boolean"
+                  : spec?.kind === "enum" && typeof value === "string" && spec.values.has(value)
+              expect(kept, `${insight.name}: ${filter.key}=${String(value)}`).toBe(true)
+            }
+          }
+        })
+      }
+    }
+  })
+
+  it("keeps the hand-off stages apart and names the signup outcome", () => {
+    const insights = CAMPAIGN_DASHBOARDS.flatMap((d) => d.insights)
+    const health = insights.find((i) => i.name === "Hand-off health")!
+    const query = hogqlText(health.query)
+    for (const event of ["campaign_wallet_handoff", "handoff_received", "handoff_adopted"]) {
+      expect(query).toContain(`'${event}'`)
+    }
+    // Counts side by side, never a ratio across the two apps.
+    expect(query).not.toMatch(/round\(/)
+    expect(health.description).toMatch(/None is a signup/)
+    expect(health.description).toMatch(/no passkey_ceremony success/)
+    expect(health.description).toMatch(/wallet_entered, entry=campaign/)
+    const names = insights.map((i) => i.name)
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "Plain hand-off reasons",
+        "Hand-off receipt rejections",
+        "Tag switches by screen",
+      ]),
+    )
+    // The launch panels were replaced, not renamed: no panel takes one over as a former name.
+    const claimed = insights.flatMap((i) => [i.name, ...(i.formerNames ?? [])])
+    for (const replaced of [
+      "Earned entries seen",
+      "Queue → granted → launch",
+      "Queue views, grant views and launch clicks",
+      "Reserve → granted → launch",
+    ]) {
+      expect(claimed).not.toContain(replaced)
+    }
+  })
+
+  it.each(LEGACY_CAMPAIGN_SEEDS)(
+    "migrates the campaign panels seeded at $commit in place",
+    async ({ names, renamed, replaced, created }) => {
+      let id = 1
+      const dashboards: Json[] = []
+      const insights: Json[] = []
+      for (const [dashboard, insightNames] of Object.entries(names)) {
+        const dashboardId = id++
+        dashboards.push({ id: dashboardId, name: dashboard, tags: [SEED_TAG] })
+        for (const name of insightNames) {
+          insights.push({ id: id++, name, query: {}, tags: [SEED_TAG], dashboards: [dashboardId] })
+        }
+      }
+      const server = fakeServer({ dashboards, insights })
+      const summary = await runSeed(target(server.fetchFn), { dashboards: CAMPAIGN_DASHBOARDS })
+      const of = (kind: string) => summary.actions.filter((a) => a.kind === kind)
+      expect(Object.fromEntries(of("rename").map((a) => [a.from, a.name]))).toEqual(renamed)
+      expect(of("orphan").map((a) => a.name)).toEqual(replaced)
+      expect(of("create").map((a) => a.name)).toEqual(created)
+      expect(of("conflict")).toEqual([])
+      // Every seeded insight keeps its ID and dashboard; the replaced ones wait for --prune.
+      for (const row of insights) {
+        const live = server.state.insights.find((r) => r.id === row.id)!
+        expect(live.deleted).toBeUndefined()
+        expect(live.dashboards).toEqual(row.dashboards)
+      }
+      const again = await runSeed(target(server.fetchFn), { dashboards: CAMPAIGN_DASHBOARDS })
+      expect(again.actions.filter((a) => a.kind !== "unchanged" && a.kind !== "orphan")).toEqual([])
+    },
+  )
+
+  it("never describes an aggregate count as a per-person conversion window", () => {
+    for (const dashboard of CAMPAIGN_DASHBOARDS) {
+      for (const text of [dashboard.description, ...dashboard.insights.map((i) => i.description)]) {
+        expect(text).not.toMatch(/within \d+ days?/i)
+      }
+    }
   })
 })

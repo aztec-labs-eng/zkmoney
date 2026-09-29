@@ -72,6 +72,7 @@ resource "aws_db_instance" "this" {
   parameter_group_name   = aws_db_parameter_group.this.name
 
   multi_az                = var.db_multi_az
+  apply_immediately       = var.db_apply_immediately
   backup_retention_period = var.db_backup_retention_days
   backup_window           = "03:00-04:00"
   maintenance_window      = "sun:04:00-sun:05:00"

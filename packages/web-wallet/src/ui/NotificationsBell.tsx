@@ -37,6 +37,10 @@ export function NotificationsBell({
   // Every unfinished operation, including a sent one this page no longer runs.
   const running = useOperationsInProgress().some(inScope)
   const tabBound = inScope(useTabBoundOperation())
+  // A live notification (a registration sweeping, a deposit in flight) spins the bell too, so its
+  // progress reads off the icon the same way a running operation does.
+  const hasPending = entries.some((e) => e.pending)
+  const spinning = running || hasPending
   const wasOpen = useRef(open)
   useEffect(() => {
     if (wasOpen.current && !open) void markAllRead()
@@ -99,16 +103,18 @@ export function NotificationsBell({
         type="button"
         className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
         aria-label={
-          running
-            ? `Notifications, ${
-                tabBound ? `keep this ${place} open` : "a transaction is finishing"
-              }`
+          spinning
+            ? running
+              ? `Notifications, ${
+                  tabBound ? `keep this ${place} open` : "a transaction is finishing"
+                }`
+              : "Notifications, something is in progress"
             : "Notifications"
         }
         aria-expanded={open}
         onClick={() => (open ? close() : setOpen(true))}
       >
-        {running && (
+        {spinning && (
           <span
             className={`ww-notifications__bell-ring ${tabBound ? "is-tab-bound" : "is-safe"}`}
           />

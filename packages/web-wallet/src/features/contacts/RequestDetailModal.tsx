@@ -6,7 +6,7 @@ import {
   GradientText,
   Icon,
 } from "@obsidion/web-ds"
-import cancelArt from "../../assets/contacts/cancel-request.png"
+import cancelArt from "../../assets/contacts/cancel-request.webp"
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"

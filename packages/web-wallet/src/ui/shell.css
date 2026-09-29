@@ -40,24 +40,34 @@
  * frame moves the desktop sidebar's own layout enough to break the laptop sign-out walk.
  */
 /* Rasterized from glow.svg, which stays as the source. The vector's four feGaussianBlurs over a
-   2374x1323 filter region cost ~100ms of rasterization per paint, again on every repaint over it —
-   opening the drawer, or landing on Home, where the old object-fit:none tripled the area. Nothing
-   in it is sharper than a 66px blur, so a quarter-size file upscales with no visible loss. Both
-   sizes below are CSS pixels, which is what frees the file to be small. */
+   2374x1323 filter region cost ~100ms of rasterization per paint, again on every repaint over it.
+   Nothing in it is sharper than a 66px blur, so a quarter-size file upscales with no visible loss.
+   Figma "Background Variations" (11613:37763): the field is a 1280:749 frame covering the viewport
+   width, so the two glows keep their relative positions on any desktop. Below 1280px it stays at
+   1280px and is cropped, centred, which is the Mobile frame. One rule for every screen. */
 .ww-shell__glow {
   position: fixed;
   top: 0;
   left: 50%;
-  width: 1280px;
-  height: 749px;
+  width: max(100%, 1280px);
+  aspect-ratio: 1280 / 749;
   transform: translateX(-50%) scaleY(-1);
   opacity: 0.5;
+  overflow: hidden;
   pointer-events: none;
   z-index: -1;
   will-change: transform;
-  background-image: url("../assets/home/glow.webp");
-  background-repeat: no-repeat;
-  background-size: 100% 100%;
+}
+/* The raster is the blurred group with its filter margins, 2374x1323, which the frame places at
+   (-506, 71) and clips. Percentages of the frame keep that placement at every scale. */
+.ww-shell__glow::before {
+  content: "";
+  position: absolute;
+  left: -39.54%;
+  top: 9.53%;
+  width: 185.46%;
+  height: 176.58%;
+  background: url("../assets/home/glow.webp") 0 0 / 100% 100% no-repeat;
 }
 
 .ww-brand {
@@ -828,8 +838,10 @@
   min-height: 92px;
   padding-right: 268px;
 }
+/* The headline names the tag: one unbreakable word of up to 32 characters. */
 .ww-shell .ww-banner--activate .ww-banner__title {
   font-size: 20px;
+  overflow-wrap: anywhere;
 }
 .ww-shell .ww-banner--activate .ww-banner__body {
   font-size: 14px;
@@ -851,16 +863,13 @@
   transform: translateY(-50%);
   z-index: 1;
 }
-/* The art is decoration: below 640 the copy needs the whole width. */
+/* The art is decoration: below 640 the copy gets the width, up to the pinned chevron's lane. */
 @media (max-width: 640px) {
   .ww-shell .ww-banner--activate {
-    padding-right: 16px;
+    padding-right: 48px;
   }
   .ww-shell .ww-banner--activate img {
     display: none;
-  }
-  .ww-shell .ww-banner--registration-pending {
-    padding-right: 48px;
   }
 }
 .ww-shell .ww-banner--row img {
@@ -1334,10 +1343,6 @@
     flex: 1 1 auto;
     min-width: 0;
     max-width: none;
-  }
-  .ww-shell--home > .ww-shell__glow {
-    background-size: 2373.95px 1322.55px;
-    background-position: calc(50% + 41.12px) 71.36px;
   }
   .ww-shell--home .ww-content {
     gap: 39px;
@@ -2581,6 +2586,9 @@
   color: var(--text-secondary);
   text-decoration: underline;
 }
+.ww-shell .ww-claim-modal__alt:disabled {
+  opacity: 0.4;
+}
 .ww-claim-modal__brand-actions {
   display: flex;
   flex-direction: column;
@@ -2801,6 +2809,13 @@
   line-height: 1.5;
   color: var(--text-primary);
 }
+.ww-bubble__memo {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .ww-bubble__time {
   display: inline-flex;
   align-items: center;
@@ -2831,6 +2846,12 @@
 }
 .ww-shell .ww-bubble__btn[data-primary] {
   background: var(--gradient-brand);
+}
+/* Stacked request cards hold bare inputs, so the card carries the focus ring. */
+.ww-request-card:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--purple-400),
+    0 0 22.4px rgba(0, 0, 0, 0.05);
 }
 .ww-chat__foot {
   display: flex;
@@ -3470,6 +3491,192 @@
   font-size: 12px;
   color: var(--text-secondary);
 }
+.ww-limits__note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+/* Shared deposit capacity when it affects the action; healthy capacity is quiet. */
+.ww-capacity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.08));
+  background: rgba(255, 255, 255, 0.03);
+}
+.ww-capacity--warn,
+.ww-capacity--blocked {
+  border-color: rgba(255, 176, 32, 0.35);
+  background: rgba(255, 176, 32, 0.08);
+}
+.ww-capacity--checking {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* Healthy capacity takes no space; the empty live region stays mounted to announce a change. */
+.ww-capacity--quiet {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  border: 0;
+}
+/* The status and its info button share these metrics. */
+.ww-capacity__line {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.ww-capacity__status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-primary);
+}
+.ww-capacity__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  font-size: 13px;
+}
+/* A desktop deposit may still be sent: funding waits until it lands or the user starts again. */
+.ww-deposit__unresolved {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 176, 32, 0.35);
+  background: rgba(255, 176, 32, 0.08);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.ww-deposit__unresolved b {
+  color: var(--text-primary);
+}
+.ww-deposit__unresolved p {
+  margin: 0;
+}
+.ww-deposit__unresolved-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.ww-capacity__reason {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--text-secondary);
+}
+/* Why a funded deposit is still waiting; neutral, since a wait is not a failure. */
+.ww-pending-reason {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+}
+.ww-pending-reason b {
+  color: var(--text-primary);
+}
+/* A deposit exit's longer explanation, opened on request. */
+.ww-exit-more {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ww-exit-more summary {
+  cursor: pointer;
+  color: var(--accent-green);
+  font-weight: 600;
+}
+.ww-exit-more summary:focus-visible {
+  outline: 2px solid var(--accent-green);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.ww-exit-more p {
+  margin: 8px 0 0;
+}
+/* Why Sweep now is held, and the ETH cost it incurs, said beside it. */
+.ww-exit-held {
+  margin: -8px 0 0;
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+}
+.ww-exit-gas {
+  margin: -8px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+}
+/* The headline and its info button share these metrics. */
+.ww-pending-reason__head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+.ww-pending-reason p {
+  margin: 0;
+}
+/* An address that cannot be copied stays readable but no longer reads as a copy action. */
+.zkm-btn-reset.ww-send-to__copy:disabled,
+.zkm-btn-reset.ww-deposit__addr:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+/* In a centered sheet a capacity reason stays left-aligned and never shrinks. */
+.ww-deposit-warning .ww-capacity:not(.ww-capacity--quiet) {
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+}
+/* Said before an address is shared while capacity is zero or unconfirmed; never hidden. */
+.ww-deposit-warning__capacity {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 176, 32, 0.35);
+  background: rgba(255, 176, 32, 0.08);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+}
+.ww-deposit-warning__capacity p {
+  margin: 0;
+}
+.ww-deposit-warning__capacity p:first-child {
+  color: var(--text-primary);
+}
 .ww-fund__amount {
   height: 56px;
   gap: 12px;
@@ -3563,11 +3770,12 @@
   background: rgba(255, 255, 255, 0.3);
   color: rgba(255, 255, 255, 0.8);
 }
-/* The balance sits alone on this row; the field below it is the amount. */
+/* The field's label on the left, the balance on the right. */
 .ww-withdraw__amount-label {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 8px;
 }
 .ww-withdraw__amount-label b {
   color: var(--text-primary);
@@ -4171,6 +4379,13 @@
 .ww-settings__version {
   color: var(--text-secondary);
   font-size: 12px;
+}
+.ww-settings__trailing {
+  white-space: nowrap;
+}
+/* A row value never squeezes the chevron beside it. */
+.ww-panel--settings .zkm-settings-row > svg {
+  flex: none;
 }
 .ww-settings__domain {
   font-size: 16px;
@@ -4805,12 +5020,6 @@
     padding: var(--ww-safe-area-top) calc(24px + var(--ww-safe-area-right))
       calc(24px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
   }
-  /* Web Figma 10231:67228: draw the glow at its full 2374×1323 inside the 1280×749 frame. */
-  .ww-shell:has(.ww-contacts) .ww-shell__glow {
-    top: 0;
-    background-size: 2373.95px 1322.55px;
-    background-position: calc(50% + 41.12px) 71.36px;
-  }
   .ww-panel.ww-contacts .ww-contacts__head {
     display: grid;
     grid-template-columns: 44px minmax(0, 1fr) 44px;
@@ -5038,4 +5247,10 @@
   font-family: var(--font-display);
   font-size: 18px;
   font-weight: 600;
+}
+
+.ww-allowance-notice {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--accent-pink);
 }

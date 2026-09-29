@@ -14,9 +14,27 @@ variable "repo" {
   type        = string
 }
 
+variable "sub_claim_prefix" {
+  description = "The `sub_claim_prefix` GitHub reports for the repository (`GET /repos/<owner>/<name>/actions/oidc/customization/sub`), copied unchanged. Null uses `repo:<repo>`, the name-only prefix. A repository with immutable subjects (the default for repositories created after 2026-07-15) reports `repo:<owner>@<owner-id>/<name>@<repo-id>`, which the name-only prefix never matches. When set, subjects match exactly, so allowed_refs cannot contain wildcards."
+  type        = string
+  default     = null
+
+  validation {
+    condition = var.sub_claim_prefix == null || var.sub_claim_prefix == "repo:${var.repo}" || contains([
+      for m in try(regexall("^repo:([^/@:]+)@[1-9][0-9]*/([^/@:]+)@[1-9][0-9]*$", var.sub_claim_prefix), []) : "${m[0]}/${m[1]}"
+    ], var.repo)
+    error_message = "sub_claim_prefix must be repo:<owner>/<name> or repo:<owner>@<owner-id>/<name>@<repo-id>, with the same owner and name as repo."
+  }
+}
+
 variable "allowed_refs" {
-  description = "GitHub OIDC sub-claim suffixes allowed to assume this role. Each entry is appended to `repo:<owner>/<name>:`. Branch/tag refs use `refs/heads/<branch>` or `refs/tags/<pattern>` and get a `:ref:` infix automatically. Environment-scoped workflows use `environment:<name>` (no `:ref:` infix). Mix both forms freely. Examples: [\"refs/heads/next\"], [\"refs/tags/v*\"], [\"environment:dev\"]."
+  description = "GitHub OIDC sub-claim suffixes allowed to assume this role. Each entry is appended to the subject prefix (`repo:<owner>/<name>:` unless sub_claim_prefix is set). Branch/tag refs use `refs/heads/<branch>` or `refs/tags/<pattern>` and get a `:ref:` infix automatically. Environment-scoped workflows use `environment:<name>` (no `:ref:` infix). Mix both forms freely. Examples: [\"refs/heads/next\"], [\"refs/tags/v*\"], [\"environment:dev\"]."
   type        = list(string)
+
+  validation {
+    condition     = var.sub_claim_prefix == null || alltrue([for ref in var.allowed_refs : !strcontains(ref, "*") && !strcontains(ref, "?")])
+    error_message = "allowed_refs cannot contain * or ? when sub_claim_prefix is set: those subjects match exactly."
+  }
 }
 
 variable "create_oidc_provider" {

@@ -1,6 +1,7 @@
 import { Icon } from "@obsidion/web-ds"
 import { useState } from "react"
 import { useLeavingLosesTransaction } from "../features/operations/operations"
+import { reloadPage } from "../platform/storage/walletStorage"
 import "./configNotice.css"
 
 interface NoticeStripProps {
@@ -68,7 +69,7 @@ export function BakedProfileNotice({
   forced = false,
   expired = false,
   settingsPath,
-  reload = () => window.location.reload(),
+  reload = () => void reloadPage(),
 }: BakedProfileNoticeProps) {
   // A reload would end a running proof.
   const losesTransaction = useLeavingLosesTransaction()
