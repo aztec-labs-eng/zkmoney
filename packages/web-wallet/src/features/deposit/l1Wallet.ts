@@ -4,6 +4,7 @@
  */
 import {
   BaseError,
+  ProviderDisconnectedError,
   UserRejectedRequestError,
   createWalletClient,
   custom,
@@ -44,6 +45,21 @@ export function isWalletRejection(err: unknown): boolean {
   return (
     code === UserRejectedRequestError.code ||
     (typeof message === "string" && REJECTION_MESSAGE.test(message))
+  )
+}
+
+const WALLETCONNECT_USER_DISCONNECTED = 6000
+const DISCONNECT_MESSAGE = /^user disconnected\.?$/i
+
+export function isWalletDisconnect(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false
+  const { code, details, message, cause } = err as Record<string, unknown>
+  const text = details ?? message
+  return (
+    code === ProviderDisconnectedError.code ||
+    code === WALLETCONNECT_USER_DISCONNECTED ||
+    (typeof text === "string" && DISCONNECT_MESSAGE.test(text)) ||
+    isWalletDisconnect(cause)
   )
 }
 

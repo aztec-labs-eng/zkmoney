@@ -12,11 +12,16 @@ import {
 import { Icon } from "@obsidion/web-ds"
 import { getConfig } from "../../../config/env"
 import { l1PublicClient } from "../../../config/oxideTuple"
-import { showReportableError } from "../../../errors/errorModal"
+import { showErrorModal, showReportableError } from "../../../errors/errorModal"
 import { shortAddr } from "../../../ui/format"
 import { useCopy } from "../../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
-import { getL1Clients, isWalletRejection, useL1Wallet } from "../../deposit/l1Wallet"
+import {
+  getL1Clients,
+  isWalletDisconnect,
+  isWalletRejection,
+  useL1Wallet,
+} from "../../deposit/l1Wallet"
 import {
   capacityHold,
   registrationRequiredCredit,
@@ -309,7 +314,13 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
       // An RPC error or timeout does not prove failure: recheck the same hash, never resend it.
       setPayment(key, hash && !failed ? { state: "check", hash } : undefined)
       if (e instanceof FundingPreflightError) setRefusal(e.message)
-      else if (!isWalletRejection(e)) showReportableError(e, "registration:fund")
+      else if (isWalletDisconnect(e)) {
+        l1.disconnect()
+        showErrorModal({
+          title: "Wallet disconnected",
+          message: "Your wallet disconnected during the payment. Connect it again to pay.",
+        })
+      } else if (!isWalletRejection(e)) showReportableError(e, "registration:fund")
     }
   }
 

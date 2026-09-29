@@ -6,14 +6,20 @@ const h = vi.hoisted(() => ({
   receipt: vi.fn(),
   cleared: true,
   report: vi.fn(),
+  modal: vi.fn(),
+  account: null as string | null,
+  connect: vi.fn(),
+  disconnect: vi.fn(),
 }))
+const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 vi.mock("../src/features/deposit/l1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
+  isWalletDisconnect: (e: { code?: number }) => e?.code === 6000,
   useL1Wallet: () => ({
-    account: "0x00000000000000000000000000000000000000aa",
+    account: h.account,
     walletName: "Rainbow",
-    disconnect: vi.fn(),
-    connect: vi.fn(),
+    disconnect: h.disconnect,
+    connect: h.connect,
   }),
   getL1Clients: async () => ({
     walletClient: { writeContract: h.writeContract },
@@ -25,7 +31,10 @@ vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => ({ cleared: h.cleared, verdict: null, rescreen: vi.fn() }),
   ScreeningNotice: () => null,
 }))
-vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.report }))
+vi.mock("../src/errors/errorModal", () => ({
+  showReportableError: h.report,
+  showErrorModal: h.modal,
+}))
 vi.mock("../src/ui/hooks", () => ({ useCopy: () => ({ copied: false, copy: vi.fn() }) }))
 vi.mock("../src/features/onboarding/registrationFunnel", () => ({
   reportRegistrationDepositShown: vi.fn(),
@@ -79,6 +88,10 @@ beforeEach(() => {
   h.writeContract.mockReset().mockResolvedValue(`0x${"11".repeat(32)}`)
   h.receipt.mockReset().mockResolvedValue({ status: "success" })
   h.report.mockReset()
+  h.modal.mockReset()
+  h.account = ACCOUNT
+  h.connect.mockReset()
+  h.disconnect.mockReset().mockImplementation(() => (h.account = null))
   target.address = `0x${(++sequence).toString(16).padStart(40, "0")}`
   bucket.availableAtomic = 1_000n * DAI
   bucket.reads = 0
@@ -185,6 +198,26 @@ it("allows retry after a rejected wallet prompt, and reports nothing", async () 
   expect(h.report).not.toHaveBeenCalled()
   expect(button().disabled).toBe(false)
   expect(h.receipt).not.toHaveBeenCalled()
+  await pay()
+  expect(el.textContent).toContain("Payment sent")
+})
+it("asks to connect again when the wallet disconnects during the payment, and reports nothing", async () => {
+  h.writeContract.mockRejectedValueOnce(
+    Object.assign(new Error("User disconnected."), { code: 6000 }),
+  )
+  await pay()
+  expect(h.report).not.toHaveBeenCalled()
+  expect(h.modal).toHaveBeenCalledWith({
+    title: "Wallet disconnected",
+    message: "Your wallet disconnected during the payment. Connect it again to pay.",
+  })
+  expect(h.disconnect).toHaveBeenCalledTimes(1)
+  expect(el.textContent).toContain("Connect your wallet")
+  await pay()
+  expect(h.connect).toHaveBeenCalledTimes(1)
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+  h.account = ACCOUNT
+  act(() => root.render(<DepositPayBlock {...target} />))
   await pay()
   expect(el.textContent).toContain("Payment sent")
 })
