@@ -122,16 +122,16 @@ button {
   z-index: 6;
 }
 
-/* Static confetti on the success frames, anchored top-centre-right behind the content. */
+/* Static confetti on the success frames: a 636px square centered at the top (Figma 322px into
+   the 1280 frame), rendered first so the glow and the content paint over it. */
 .lcw-confetti-static {
   position: absolute;
-  left: calc(12.5% + 162px);
+  left: calc(50% - 318px);
   top: 0;
   width: 636px;
   height: 636px;
   max-width: none;
   pointer-events: none;
-  z-index: 1;
 }
 
 /* ---- Header ------------------------------------------------------------ */

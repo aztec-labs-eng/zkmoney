@@ -132,6 +132,12 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
     expect(container.textContent).not.toContain("14.5")
   })
 
+  it("names the tokens the deposit may be sent in beside the network", async () => {
+    await render({})
+    expect(termsValue("network")).toBe("Sepolia")
+    expect(termsValue("tokens")).toBe("DAI, USDC or USDT")
+  })
+
   it("keeps asking for the quoted figure while the deposit is short", async () => {
     await render({ received: dai(5) })
     expect(container.textContent).toContain(`${seen(dai(5))} of ${due(dai(15))} received`)

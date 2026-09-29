@@ -52,8 +52,8 @@ export function TagClaimed() {
 
   return (
     <div className="lcw-screen lcw-verified">
-      <Backdrop dim />
       <ConfettiBackdrop />
+      <Backdrop dim />
       <VerifiedHeader user={user} />
       <main className="lcw-verified__content">
         <p className="lcw-claimed__status">

@@ -267,6 +267,7 @@ function RegistrationSheetPayment({
           <DepositTermsRows
             {...terms}
             networkLabel={chainLabel}
+            fundingAssets={fundingAssets}
             limitInfo={
               <InfoButton label="About the deposit limit" onClick={() => setAboutLimits("limit")} />
             }

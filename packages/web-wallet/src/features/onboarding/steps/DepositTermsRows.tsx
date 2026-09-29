@@ -106,11 +106,14 @@ export function DepositLimitRows({ info }: { info?: ReactNode }) {
  */
 export function DepositTermsRows({
   networkLabel,
+  fundingAssets,
   limitInfo,
   ...terms
 }: DepositTerms & {
   /** The chain the deposit is sent on, e.g. "Ethereum (ERC20)". */
   networkLabel?: string
+  /** What may be sent, e.g. "DAI, USDC or USDT": the one place the box names the tokens. */
+  fundingAssets?: string
   /** Opens the limit's details. */
   limitInfo?: ReactNode
 }) {
@@ -176,6 +179,7 @@ export function DepositTermsRows({
         </p>
       )}
       {networkLabel && <TermsRow id="network" label="Network" value={networkLabel} />}
+      {fundingAssets && <TermsRow id="tokens" label="Tokens" value={fundingAssets} />}
       <DepositLimitRows info={limitInfo} />
     </div>
   )
