@@ -6,7 +6,8 @@ You can think of your account as consisting of a passkey and a tag name, like `b
 
 A passkey is a credential that your device or password manager holds. You unlock it with your face,
 your fingerprint, a PIN, or a security key. It is what proves the wallet is yours, and it should
-never be given out.
+never be given out. It gives you two keys, one for your funds and one for your privacy; see
+[Your two keys](/docs/passkeys#two-keys).
 
 zk.money works with a passkey saved in iCloud Keychain, Google Password Manager or 1Password, or
 kept on a YubiKey 5 security key. [Passkeys](/docs/passkeys) explains how to reach yours on each

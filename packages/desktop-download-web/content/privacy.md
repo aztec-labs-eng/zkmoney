@@ -11,7 +11,8 @@ particular to zk.money.
 
 **An enclave can never spend your funds, and nobody can read what it sees.** Your wallet encrypts
 each operation to the enclave, and the enclave opens it inside a sealed server only to co-sign it.
-Co-signing is what it checks the operation for; it never receives a key that can spend anything.
+Co-signing is what it checks the operation for; it never receives your
+[spending key](/docs/passkeys#two-keys).
 The company running the machine around the enclave sees only encrypted bytes and their sizes: not
 your balance, and not your payments.
 

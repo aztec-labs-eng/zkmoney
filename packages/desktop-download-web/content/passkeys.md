@@ -1,7 +1,18 @@
 # Passkeys
 
-Your passkey signs you in to zk.money and approves every payment. This page lists which passkeys
+Your passkey is your zk.money account. This page explains the two keys it gives you, which passkeys
 work, how to reach yours from each device, and what to do when something goes wrong.
+
+## <span id="two-keys"></span>Your two keys
+
+Your passkey gives zk.money two keys: one for your funds and one for your privacy.
+
+- **Spending key.** Approves every payment. It is the passkey's own key, and it never leaves your
+  passkey. Your account accepts only this key, and it is built into your account's address.
+- **Privacy key.** Reads your balance and your payment history. Your passkey makes it with the
+  [WebAuthn PRF extension](https://www.w3.org/TR/webauthn-3/#prf-extension), which gives a secret
+  value that only this passkey can produce. zk.money keeps it in your browser until you sign out;
+  see [Trust model](/docs/trust) for what that means.
 
 ## <span id="which-passkeys-work"></span>Which passkeys work
 
@@ -13,8 +24,8 @@ zk.money works with a passkey saved in:
 - a YubiKey 5 security key
 
 It refuses other passkey managers, such as Bitwarden, Proton Pass, LastPass or Windows Hello.
-zk.money has not tested that they give the same key on every device, and a key that changes would
-lock you out of your wallet.
+zk.money has not tested that they give the same privacy key on every device, and a privacy key that
+changes would lock you out of your wallet.
 
 A password manager syncs your passkey to your other devices, and that sync is your backup. A
 security key holds the only copy: lose the key and you lose the wallet.
@@ -58,12 +69,12 @@ the wallet. Use a password manager that syncs, or a security key.
 
 ### <span id="no-key"></span>"Try a different passkey manager"
 
-Your passkey manager did not give zk.money the key it needs. Use another one from
+Your passkey manager did not give zk.money your privacy key. Use another one from
 [Which passkeys work](#which-passkeys-work).
 
 ### <span id="security-key-no-key"></span>"This device can't use that security key"
 
-The security key gave no key on this device. Known causes: an iPhone older than iOS 26.4, a YubiKey
+The security key gave no privacy key on this device. Known causes: an iPhone older than iOS 26.4, a YubiKey
 Bio, or an Android phone with out-of-date Google Play services. Update the device, or use a YubiKey 5
 on another device.
 
@@ -103,17 +114,17 @@ to that account.
 
 iCloud Keychain passkeys do not depend on Google.
 
-### <span id="1password-extension"></span>The 1Password extension gives no key
+### <span id="1password-extension"></span>The 1Password extension gives no privacy key
 
-Some versions of the 1Password browser extension answer without the key zk.money needs, and
-zk.money shows "Try a different passkey manager". Update the extension, or choose the QR code option
+Some versions of the 1Password browser extension answer without your privacy key, and zk.money
+shows "Try a different passkey manager". Update the extension, or choose the QR code option
 and use the 1Password app on your phone.
 
 ### <span id="mac-wrong-key"></span>Your Mac's passkey does not open your wallet
 
 On macOS 26.0 to 26.3, or 15.6.1 to 15.7.4, a Mac's copy of a passkey made on an iPhone can give the
-wrong key. This is an Apple bug, fixed in macOS 26.4 and 15.7.5. zk.money refuses the wrong key, so
-nothing is lost, and may say "This computer is returning the wrong key". Choose **Show passkeys**
+wrong privacy key. This is an Apple bug, fixed in macOS 26.4 and 15.7.5. zk.money refuses the wrong
+privacy key, so nothing is lost, and may say "This computer is returning the wrong key". Choose **Show passkeys**
 and use your iPhone (scan the QR code) or a security key, or update macOS.
 
 ### <span id="no-wallet-found"></span>"No wallet for this passkey"

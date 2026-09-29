@@ -17,7 +17,7 @@ This page tells you what zk.money protects and what it does not. For who can see
 
 ## What zk.money protects against
 
-No zk.money or Oxide service holds your signing key. Every service in the system can refuse to
+No zk.money or Oxide service holds your [spending key](/docs/passkeys#two-keys). Every service in the system can refuse to
 participate in your transaction, but no service can move your funds for you.
 
 The contracts on Ethereum cannot be changed once they are deployed. There is no upgrade function.
@@ -97,26 +97,25 @@ their rules.
 
 **The software can change.** Whoever controls how zk.money reaches you — the code repository, the
 web deployment, or the domain — could push a version that asks you to sign
-something harmful. A bad version cannot take your key, but you would be signing the transaction
-yourself, so fixed contracts do not help. Read what you sign.
+something harmful. A bad version cannot take your spending key, but you would be signing the
+transaction yourself, so fixed contracts do not help. Read what you sign.
 
 **You can run it yourself.** zk.money Desktop serves the wallet from your own computer and points it
 at any Aztec node, Ethereum endpoint or enclave you name. Every Ethereum step is open to you too:
 register your own enclave, sweep your own deposit, finish your own withdrawal.
 
 **A theft would need two failures at once.** A hostile enclave operator on its own cannot spend your
-funds, because your spending key never leaves your device. Taking funds out of the portal needs a
+funds, because your spending key never leaves your passkey. Taking funds out of the portal needs a
 soundness fault in the Aztec Network *and* a compromised enclave at the same time.
 
 ## Losing your passkey
 
-**If you lose your passkey, you lose the wallet.** Your key comes from the passkey and from nothing
-else. zk.money holds no copy, there is no escrow, and no one can restore your account.
+**If you lose your passkey, you lose the wallet.** Both your [keys](/docs/passkeys#two-keys) come
+from the passkey and from nothing else. zk.money holds no copy, there is no escrow, and no one can
+restore your account.
 
-zk.money works that key out from your passkey each time you sign in, and holds it in your browser
-until you sign out. The key reads your balance and decrypts your notes.
-It cannot spend: every payment needs your passkey again.
-
-The key is stored unencrypted. Someone who gets it, for example through a harmful browser extension
-or by using your computer, still cannot move your funds. They can see your balance and history, and
-read or send messages as you. Sign out when you finish on a computer you share.
+zk.money works out your privacy key from your passkey each time you sign in, and holds it in your
+browser, unencrypted, until you sign out. Someone who gets it, for example through a harmful browser
+extension or by using your computer, can see your balance and history, and read or send messages as
+you. They still cannot move your funds: that needs your spending key, which never leaves your
+passkey. Sign out when you finish on a computer you share.

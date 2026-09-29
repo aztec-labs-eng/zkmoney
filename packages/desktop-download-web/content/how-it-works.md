@@ -66,4 +66,6 @@ reads the passkey list from `auth.zk.money`, and that has no bundled copy.
 
 Your passkey never leaves where it is kept, whether that is iCloud Keychain, Google Password
 Manager, 1Password or a security key. The wallet asks your authenticator for the same operation the
-zk.money website asks for, and your authenticator applies the same checks it always does.
+zk.money website asks for, and your authenticator applies the same checks it always does. Like the
+website, the app keeps your [privacy key](/docs/passkeys#two-keys) in its own browser storage until
+you sign out.
