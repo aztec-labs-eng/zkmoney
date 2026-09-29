@@ -51,11 +51,6 @@ The passkey was saved in a manager zk.money does not accept. Pick one from
 You are on a computer, and the passkey was saved on the computer itself. Sign up again and choose
 the QR code option, or use a security key.
 
-### <span id="passkey-on-another-device"></span>"Use this phone or a security key"
-
-You are on a phone, and you picked another device in the browser's prompt. Save the passkey on this
-phone, or use a security key.
-
 ### <span id="no-backup"></span>"This passkey can't be backed up"
 
 The passkey was saved somewhere that keeps it on one device only, so losing that device would lose
@@ -72,20 +67,11 @@ The security key gave no key on this device. Known causes: an iPhone older than 
 Bio, or an Android phone with out-of-date Google Play services. Update the device, or use a YubiKey 5
 on another device.
 
-### <span id="same-security-key"></span>"Keep using the same security key"
-
-Sign-up asks for your security key twice: once to make the passkey and once to read it. Use the same
-key both times.
-
-### <span id="browser-could-not-finish"></span>"This browser couldn't finish"
-
-The browser did not return everything zk.money needs from the new passkey. This happens with Safari
-on some Macs. Sign up again in Chrome.
-
 ### <span id="old-browser"></span>"Update this browser to continue"
 
-On a Mac, signing up needs Safari 18 or later, or Firefox 139 or later. On an iPhone older than iOS
-18.4, zk.money shows a warning instead: passkeys had a bug there, so update iOS if sign-up fails.
+On a Mac, signing up needs Safari 26 or later, or Firefox 139 or later. Older versions can still
+sign in. On an iPhone older than iOS 18.4, zk.money shows a warning instead: passkeys had a bug
+there, so update iOS if sign-up fails.
 
 ### <span id="leftover-passkey"></span>A passkey is left over
 
