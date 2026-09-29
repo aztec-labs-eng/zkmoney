@@ -26,8 +26,7 @@ export function sponsorshipErrorCopy(
       return {
         title: "Sponsored transactions paused",
         message:
-          "This transaction was not sent: the network fee sponsor is out of funds right now. Nothing " +
-          "left your account. Please try again later.",
+          "This transaction was not sent. Please try again later.",
       }
     }
     if (REGISTERED_RAIL_CONTEXTS.has(context) && /allowance exhausted/i.test(text)) {
