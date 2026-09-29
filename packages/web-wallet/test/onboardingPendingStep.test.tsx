@@ -473,6 +473,8 @@ const { applyIdentityOutcome, getPendingStore } = await import(
 const { NameTakenError, PasskeyMismatchError } = await import(
   "../src/features/onboarding/oxideOnboarding"
 )
+// Bound before a test resets modules, so it is the class the screen's refusal check knows.
+const { PhoneRequiredError: ScreenPhoneRequiredError } = await import("@obsidion/passkey-web")
 const realOxideOnboarding = await vi.importActual<
   typeof import("../src/features/onboarding/oxideOnboarding")
 >("../src/features/onboarding/oxideOnboarding")
@@ -4555,20 +4557,21 @@ describe("deposit terms step — before any passkey prompt", () => {
       })
 
       it("a retry checks the threshold again instead of trusting the button it came from", async () => {
-        const { PhoneRequiredError } = await import("@obsidion/passkey-web")
         // The first attempt is refused at the gate, before any attempt is saved, and the note
         // read since then no longer clears the threshold.
         const gate = vi.fn(async () => {
-          updateTicketSignup({ amount: ONE.toString() })
-          throw new PhoneRequiredError()
+          updateTicketSignup({ amount: (4n * ONE).toString() })
+          throw new ScreenPhoneRequiredError()
         })
         h.gateHook = () => ({ gate, state: { kind: "idle" }, cancel: () => {}, dismiss: () => {} })
-        ticketStash({ amount: 20n * ONE })
+        ticketStash({ amount: 20n * ONE, threshold: 5n * ONE })
         await walkToWelcome()
         await act(async () => passkeyCta()!.click())
+        await settleReads()
         expect(gate).toHaveBeenCalledTimes(1)
         expect(container.querySelector('[data-testid="create-refused"]')).not.toBeNull()
-        expect(container.textContent).toContain("below the 2 DAI minimum")
+        expect(container.textContent).toContain("below the 5 DAI minimum")
+        expect(container.textContent).not.toContain("cannot cover the account deposit")
         await act(async () =>
           container.querySelector<HTMLButtonElement>('[data-testid="create-retry"]')!.click(),
         )
