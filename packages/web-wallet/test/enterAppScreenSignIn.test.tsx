@@ -1257,10 +1257,13 @@ describe("the pinned sign-in", () => {
     expect(failures().at(-1)).toEqual(["enter:by-tag", "passkey_key_mismatch"])
   })
 
-  it("a pinned prompt that closed names the device with no retry; Back returns to a blank screen", async () => {
+  it.each([
+    ["that closed", closed],
+    ["with no credential", () => new Error("Passkey assertion returned no credential")],
+  ])("a pinned prompt %s names the device with no retry; Back returns to a blank screen", async (_name, missing) => {
     onPhone()
     await reachFound()
-    h.enterWithPasskey.mockRejectedValueOnce(closed())
+    h.enterWithPasskey.mockRejectedValueOnce(missing())
     await click("sign-in-login")
     expect(refused()?.dataset.reason).toBe("PasskeyNotOnDeviceError")
     expect(container.textContent).toContain("asked for @alice's passkey")
@@ -1273,6 +1276,7 @@ describe("the pinned sign-in", () => {
     expect(byTestId("enter-back")).not.toBeNull()
     expect(byTestId("enter-cancel")).not.toBeNull()
     expect(failures().at(-1)).toEqual(["enter:by-tag", "passkey_not_on_device"])
+    expect(h.showReportableError).not.toHaveBeenCalled()
 
     await click("enter-back")
     expect(refused()).toBeNull()
