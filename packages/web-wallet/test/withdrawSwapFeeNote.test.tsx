@@ -7,7 +7,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { formatUnits, parseUnits } from "viem"
+import { parseUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { SWAP_UNAVAILABLE_COPY } from "../src/features/withdraw/withdrawQuote"
@@ -184,7 +184,7 @@ describe("WithdrawToWalletModal — swap fee note", () => {
   it("commits the simulated tip and estimate the confirm step showed", async () => {
     await mount()
     await type("50")
-    expect(container.textContent).toContain(`Includes ${formatUnits(3n * 10n ** 18n, 18)} DAI`)
+    expect(container.textContent).toContain("Includes $3 for L1 gas")
     await act(async () => button("Review")!.click())
     // 50 less the 3.35 fee, and what the fake pays for it.
     expect(row("Send")).toBe("$46.65 ≈ 46.1835 USDC")
