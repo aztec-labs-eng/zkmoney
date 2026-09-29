@@ -1,13 +1,19 @@
 import {
   REFUSAL_ROWS,
+  currentOpenInBrowserHref,
   refusalFor as sharedRefusalFor,
   type RefusalRow,
   type RefusalState,
 } from "@obsidion/passkey-web"
+import { currentBrowserEscapeUrl } from "../lib/browserEscapeUrl"
 import { GlassPill, GradientButton } from "./Chrome"
+import { OpenInBrowser } from "./OpenInBrowser"
 import { ReportErrorLink } from "./ReportError"
 
 export type { RefusalState }
+
+/** An iOS app's built-in browser rejected the passkey the way a closed sheet does. */
+export const IN_APP_BROWSER_REFUSAL = "InAppBrowser"
 
 /**
  * The campaign's own refusal rows beside the shared ones: a wallet-created passkey the campaign has
@@ -25,6 +31,7 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
   NotSupportedError: {
     title: "This browser couldn't use a passkey",
     retry: true,
+    openInBrowser: true,
     message:
       "If you opened this link inside another app, open it in your phone's browser instead. " +
       "Otherwise, check that this phone has a screen lock, update the browser, and try again.",
@@ -61,16 +68,24 @@ export function PasskeyRefusal({
   busy?: boolean
   cause?: unknown
 }) {
-  const row = refusalFor(error)
+  // An iOS in-app browser gets the in-app row with no retry: it never answers a passkey request.
+  const row =
+    error.name === IN_APP_BROWSER_REFUSAL
+      ? { ...refusalFor({ name: "NotSupportedError" }), retry: false }
+      : refusalFor(error)
   const message = row.message ?? error.message
+  const escapeUrl = row.openInBrowser ? currentBrowserEscapeUrl() : undefined
+  const escapeHref = escapeUrl ? currentOpenInBrowserHref(escapeUrl) : undefined
+  const RetryButton = escapeHref ? GlassPill : GradientButton
   return (
     <div className="lcw-result" data-testid="passkey-refused" data-reason={error.name}>
       <h2>{row.title}</h2>
       <p role="alert">{message}</p>
+      {escapeUrl && escapeHref && <OpenInBrowser href={escapeHref} url={escapeUrl} />}
       {row.retry && (
-        <GradientButton onClick={onRetry} disabled={busy}>
+        <RetryButton onClick={onRetry} disabled={busy}>
           Try again
-        </GradientButton>
+        </RetryButton>
       )}
       <GlassPill onClick={onBack}>Back</GlassPill>
       <ReportErrorLink
