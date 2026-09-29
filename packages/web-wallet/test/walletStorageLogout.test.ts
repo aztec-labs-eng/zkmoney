@@ -68,6 +68,23 @@ describe("signOut across rollups", () => {
     expect(walletStorage.getItem("webwallet.msk")).toBeNull()
   })
 
+  it("is not held up by an old key outside the session it cannot remove", async () => {
+    localStorage.setItem("wagmi.store", "{}")
+    const remove = Storage.prototype.removeItem
+    const refuse = vi
+      .spyOn(Storage.prototype, "removeItem")
+      .mockImplementation(function (this: Storage, key) {
+        if (key === "wagmi.store") throw new Error("SecurityError")
+        remove.call(this, key)
+      })
+    try {
+      await signOut()
+      expect(walletStorage.getItem("webwallet.msk")).toBeNull()
+    } finally {
+      refuse.mockRestore()
+    }
+  })
+
   it("removes nothing anywhere when a rollup's database cannot open", async () => {
     const tab7 = await dbs.open("7", true)
     try {

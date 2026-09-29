@@ -155,6 +155,20 @@ describe("rollupStorage", () => {
       for (const key of ["zkm_bid", "zkm_sid", "zkm_rid"]) expect(DEVICE_KEYS.has(key)).toBe(true)
     })
 
+    it("with names, removes only those keys, at the top level and in every partition", () => {
+      seed([...OLD_WALLET_KEYS, ...KEPT_KEYS])
+      removeOldWalletKeys(["webwallet.msk", "webwallet.storageId"])
+      const gone = [
+        "webwallet.msk",
+        "webwallet.storageId",
+        "rollup.7.webwallet.msk",
+        "rollup.8.webwallet.storageId",
+      ]
+      expect(Object.keys(localStorage).sort()).toEqual(
+        [...OLD_WALLET_KEYS, ...KEPT_KEYS].filter((key) => !gone.includes(key)).sort(),
+      )
+    })
+
     it("changes nothing the second time", () => {
       seed([...OLD_WALLET_KEYS, ...KEPT_KEYS])
       removeOldWalletKeys()

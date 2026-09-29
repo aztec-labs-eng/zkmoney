@@ -95,14 +95,14 @@ export function clearActiveStorage(): void {
 }
 
 /**
- * The tuple out of every other rollup's database, and any copy an older build left in
+ * The tuple out of every other rollup's database, and any copy of it an older build left in
  * `localStorage` (an older-build tab may write one after this tab's boot); rejects if a copy
  * cannot be removed. This database is the caller's.
  */
 export async function clearSessionEverywhere(): Promise<void> {
   if (!walletStoreIsPersistent()) return
   await removeFromOtherDatabases(SESSION_TUPLE_KEYS)
-  removeOldWalletKeys()
+  removeOldWalletKeys(SESSION_TUPLE_KEYS)
 }
 
 /** The session as saved, ignoring writes still in flight: what a cache restore may trust. */

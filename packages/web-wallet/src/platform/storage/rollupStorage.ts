@@ -105,16 +105,17 @@ export const deviceStorage = {
 /**
  * Deletes the wallet state older builds kept here, cached master key included: the wallet families
  * at the top level and in every partition (except the active partition's relay entries), their
- * import markers and wagmi's old store. Device and third-party keys stay. A key that cannot be
- * removed does not stop the rest; the first failure is thrown once they have been tried.
+ * import markers and wagmi's old store; with `names`, only those keys, wherever they sit. Device
+ * and third-party keys stay. A key that cannot be removed does not stop the rest; the first failure
+ * is thrown once they have been tried.
  */
-export function removeOldWalletKeys(): void {
+export function removeOldWalletKeys(names?: readonly string[]): void {
   const store = storage()
   if (!store) return
   const relay = rollupKey(RELAY_FAMILY)
   let failed: { error: unknown } | undefined
   for (const key of Object.keys(store)) {
-    if (!isOldWalletKey(key, relay)) continue
+    if (!isOldWalletKey(key, relay) || (names && !names.includes(nameOf(key)))) continue
     try {
       store.removeItem(key)
     } catch (error) {
@@ -124,10 +125,12 @@ export function removeOldWalletKeys(): void {
   if (failed) throw failed.error
 }
 
+/** A key's name without its `rollup.<version>.` prefix. */
+const nameOf = (key: string) =>
+  key.startsWith(PREFIX) ? key.slice(key.indexOf(".", PREFIX.length) + 1) : key
+
 function isOldWalletKey(key: string, relay: string): boolean {
   if (key.startsWith("zkm_wallet_imported.") || key === "wagmi.store") return true
   if (key.startsWith(relay) || DEVICE_KEYS.has(key)) return false
-  // `rollup.<version>.<name>` is judged by its name.
-  const name = key.startsWith(PREFIX) ? key.slice(key.indexOf(".", PREFIX.length) + 1) : key
-  return OLD_WALLET_FAMILIES.some((family) => name.startsWith(family))
+  return OLD_WALLET_FAMILIES.some((family) => nameOf(key).startsWith(family))
 }
