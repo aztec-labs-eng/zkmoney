@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
-import { erc20Abi, type Address, type Hex } from "viem"
+import { erc20Abi, formatUnits, type Address, type Hex } from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
 import {
   addressShareDecision,
@@ -33,6 +33,7 @@ import {
 import { capacityShareWarning } from "../../deposit/AddressCapacity"
 import { fundingCapacityView, type FundingCapacityView } from "../../deposit/fundingCapacity"
 import { FundingPreflightError, runFundingPreflight } from "../../deposit/fundingPreflight"
+import { readL1DepositTokenBalance } from "../../deposit/l1DepositTokenBalance"
 import { OneTimeAddressWarning } from "../../deposit/OneTimeAddressWarning"
 import { formatPublicLimit } from "../../limits/publicLimit"
 import { reportRegistrationDepositShown } from "../registrationFunnel"
@@ -285,6 +286,19 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
       if (config.l1ChainId !== chainId) throw new Error("Switch to the registration network first.")
       const publicClient = l1PublicClient(config)
       if (!hash) {
+        const balance = await readL1DepositTokenBalance(l1.account!, token)
+        if (balance.raw < total) {
+          setPayment(key, undefined)
+          setRefusal(
+            `This wallet holds ${balance.display}, and this payment needs ${formatUnits(
+              total,
+              balance.decimals,
+            )} ${balance.symbol}. Add ${
+              balance.symbol
+            } to it, or send from another wallet to the address above.`,
+          )
+          return
+        }
         // A new read of the address's own bucket right before the wallet prompt. It reserves nothing.
         if (!funding.store) throw new FundingPreflightError("capacity", CAPACITY_UNCONFIRMED)
         await runFundingPreflight({ store: funding.store, required: funding.required })

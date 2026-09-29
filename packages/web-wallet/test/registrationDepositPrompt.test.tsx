@@ -52,6 +52,9 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({
     chain: { id: 11155111 },
   }),
 }))
+vi.mock("../src/features/deposit/l1DepositTokenBalance", () => ({
+  readL1DepositTokenBalance: async () => ({ raw: 10n ** 30n }),
+}))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({
     network: "testnet",

@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   account: null as string | null,
   connect: vi.fn(),
   disconnect: vi.fn(),
+  balance: vi.fn(),
 }))
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 vi.mock("../src/features/deposit/l1Wallet", () => ({
@@ -26,6 +27,9 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({
     account: "0x00000000000000000000000000000000000000aa",
     chain: { id: 11155111 },
   }),
+}))
+vi.mock("../src/features/deposit/l1DepositTokenBalance", () => ({
+  readL1DepositTokenBalance: h.balance,
 }))
 vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => ({ cleared: h.cleared, verdict: null, rescreen: vi.fn() }),
@@ -92,6 +96,7 @@ beforeEach(() => {
   h.account = ACCOUNT
   h.connect.mockReset()
   h.disconnect.mockReset()
+  h.balance.mockReset().mockResolvedValue({ raw: 1_000n * DAI, display: "1000 DAI", symbol: "DAI" })
   target.address = `0x${(++sequence).toString(16).padStart(40, "0")}`
   bucket.availableAtomic = 1_000n * DAI
   bucket.reads = 0
@@ -189,6 +194,7 @@ it("rechecks the same hash after an RPC failure instead of resending", async () 
   expect(el.textContent).toContain("Check payment status")
   await pay()
   expect(h.writeContract).toHaveBeenCalledTimes(1)
+  expect(h.balance).toHaveBeenCalledTimes(1)
   expect(h.receipt.mock.calls[1][0].hash).toBe(h.receipt.mock.calls[0][0].hash)
   expect(el.textContent).toContain("Payment sent")
 })
@@ -288,4 +294,29 @@ it("rechecks a sent payment without a capacity read, even once capacity is uncon
   expect(bucket.reads).toBe(reads)
   expect(h.writeContract).toHaveBeenCalledTimes(1)
   expect(el.textContent).toContain("Payment sent")
+})
+it("sends nothing to a wallet short of the amount, says what it holds, and reports nothing", async () => {
+  h.balance.mockResolvedValueOnce({
+    raw: 10n,
+    display: "0.00000000000000001 DAI",
+    symbol: "DAI",
+    decimals: 18,
+  })
+  await pay()
+  expect(h.balance).toHaveBeenCalledWith(ACCOUNT, target.token)
+  expect(h.writeContract).not.toHaveBeenCalled()
+  expect(h.report).not.toHaveBeenCalled()
+  expect(el.querySelector("[data-testid='registration-pay-reason']")?.textContent).toBe(
+    "This wallet holds 0.00000000000000001 DAI, and this payment needs 0.000000000000000011 DAI. Add DAI to it, or send from another wallet to the address above.",
+  )
+  expect(button().disabled).toBe(false)
+  await pay()
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+})
+it("reports a failed balance read, sends nothing, and allows retry", async () => {
+  h.balance.mockRejectedValueOnce(new Error("RPC down"))
+  await pay()
+  expect(h.writeContract).not.toHaveBeenCalled()
+  expect(h.report).toHaveBeenCalledTimes(1)
+  expect(button().disabled).toBe(false)
 })
