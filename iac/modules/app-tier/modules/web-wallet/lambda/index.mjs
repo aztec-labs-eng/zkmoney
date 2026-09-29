@@ -95,6 +95,9 @@ export const handler = async (event) => {
     const geo = viewerGeo(event.headers);
     if (geo) headers["x-viewer-geo"] = geo;
   }
+  // Stamped by the distribution's viewer-request function; this origin only answers that distribution.
+  const viewerIp = event.headers?.["x-obsidion-viewer-ip"];
+  if (viewerIp) headers["x-obsidion-viewer-ip"] = viewerIp;
 
   const body = event.isBase64Encoded
     ? Buffer.from(event.body ?? "", "base64").toString("utf8")

@@ -48,6 +48,7 @@ describe.each([
       expect(req.headers.authorization).toBeUndefined()
       expect(req.headers.cookie).toBeUndefined()
       expect(req.headers["content-type"]).toBe("application/json")
+      expect(req.headers["x-obsidion-viewer-ip"]).toBe("203.0.113.7")
       let body = ""
       for await (const chunk of req) body += chunk
       received.push({ path: req.url!, body: JSON.parse(body) })
@@ -101,6 +102,7 @@ describe.each([
       },
     )
     const request = (path: string, method = "POST", host = hostname) => ({
+      viewer: { ip: "203.0.113.7" },
       request: {
         uri: path,
         method,
@@ -144,7 +146,11 @@ describe.each([
         expect(forwarded.statusCode).toBeUndefined()
         const response = await proxy({
           rawPath: forwarded.uri,
-          headers: { "x-origin-verify": "cloudfront-only", "x-forwarded-for": "192.0.2.1" },
+          headers: {
+            "x-origin-verify": "cloudfront-only",
+            "x-forwarded-for": "192.0.2.1",
+            "x-obsidion-viewer-ip": forwarded.headers["x-obsidion-viewer-ip"].value,
+          },
           requestContext: { http: { method: forwarded.method } },
           body: init.body,
         })

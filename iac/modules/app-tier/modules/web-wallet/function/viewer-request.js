@@ -177,7 +177,10 @@ async function handler(event) {
     }
   }
 
-  if (!uri.startsWith('/svc/')) {
+  if (uri.startsWith('/svc/')) {
+    // Overwrites any client copy: upstream rate limits key on the address the edge saw.
+    request.headers['x-obsidion-viewer-ip'] = { value: event.viewer.ip };
+  } else {
     const lastSegment = uri.split('/').pop();
     const spa = !uri.startsWith('/assets/') && !lastSegment.includes('.');
     request.uri = prefix + (spa ? spaPage(uri) : uri);

@@ -4,7 +4,7 @@ import { z } from "zod"
 
 import type { Pool } from "../db/pool.js"
 import { metricsEnvironment } from "../environment.js"
-import { ipKey, PASSKEY_CEREMONY_ENUM_PROPS } from "./events.js"
+import { PASSKEY_CEREMONY_ENUM_PROPS, viewerKey } from "./events.js"
 
 const listed = (prop: string) => z.enum([...PASSKEY_CEREMONY_ENUM_PROPS.get(prop)!])
 const major = z.int().min(1).max(999)
@@ -39,7 +39,7 @@ const reportsLimiter = rateLimit({
   max: 5,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => ipKey(req.ip || "unknown"),
+  keyGenerator: viewerKey,
   message: { error: "Too many reports" },
 })
 
