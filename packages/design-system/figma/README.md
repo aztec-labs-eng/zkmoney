@@ -29,61 +29,70 @@ component moves here.
 
 | Component                       | Source                                    | Figma URL                                                                        |
 | ------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------- |
-| `ActivityListRow`               | `src/components/ActivityListRow.tsx`      |                                                                                  |
-| `AmountChipRow`                 | `src/components/Buttons.tsx`              |                                                                                  |
-| `AmountSourceCard`              | `src/components/AmountSourceCard.tsx`     |                                                                                  |
-| `AuroraBackground`              | `src/components/Backgrounds.tsx`          |                                                                                  |
+| `ActivityListRow`               | `src/components/ActivityListRow.tsx`      | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=50-117 |
+| `AmountChipRow`                 | `src/components/Buttons.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=44-33  |
+| `AmountSourceCard`              | `src/components/AmountSourceCard.tsx`     | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=49-6   |
+| `AuroraBackground`              | `src/components/Backgrounds.tsx`          | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=55-6   |
 | `CancelConfirmSheet`            | docs only                                 |                                                                                  |
 | `Card`                          | `src/components/Card.tsx`                 | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=41-6   |
 | `ComingSoonPill`                | `src/components/Rows.tsx`                 | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=34-6   |
-| `ConfirmationSheetDetailRow`    | `src/components/Sheets.tsx`               |                                                                                  |
-| `ConfirmationSheetHeader`       | `src/components/Sheets.tsx`               |                                                                                  |
-| `ConfirmationSheetPartyCard`    | `src/components/Sheets.tsx`               |                                                                                  |
-| `ConfirmationSheetSectionLabel` | `src/components/Sheets.tsx`               |                                                                                  |
-| `ConfirmationSheetShell`        | `src/components/Sheets.tsx`               |                                                                                  |
+| `ConfirmationSheetDetailRow`    | `src/components/Sheets.tsx`               | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=47-24  |
+| `ConfirmationSheetHeader`       | `src/components/Sheets.tsx`               | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=47-15  |
+| `ConfirmationSheetPartyCard`    | `src/components/Sheets.tsx`               | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=47-27  |
+| `ConfirmationSheetSectionLabel` | `src/components/Sheets.tsx`               | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=47-22  |
+| `ConfirmationSheetShell`        | `src/components/Sheets.tsx`               | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=47-40  |
 | `ContactRow`                    | `src/components/Rows.tsx`                 | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=34-29  |
-| `DestructiveActionButton`       | `src/components/Buttons.tsx`              |                                                                                  |
-| `DoubleCheckIcon`               | `src/components/Effects.tsx`              |                                                                                  |
+| `DestructiveActionButton`       | `src/components/Buttons.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=44-7   |
+| `DoubleCheckIcon`               | `src/components/Effects.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=54-10  |
 | `GlassCircleButton`             | `src/components/GlassCircle.tsx`          | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=31-7   |
-| `GlassRowCard`                  | `src/components/Effects.tsx`              |                                                                                  |
+| `GlassRowCard`                  | `src/components/Effects.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=54-17  |
 | `GradientInitialAvatar`         | `src/components/Avatars.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=33-19  |
-| `GradientSpinner`               | `src/components/Effects.tsx`              |                                                                                  |
-| `GradientText`                  | `src/components/GradientText.tsx`         |                                                                                  |
-| `GradientToggle`                | `src/components/Buttons.tsx`              |                                                                                  |
-| `HomeQuickActionsRow`           | `src/components/Buttons.tsx`              |                                                                                  |
+| `GradientSpinner`               | `src/components/Effects.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=54-8   |
+| `GradientText`                  | `src/components/GradientText.tsx`         | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=57-10  |
+| `GradientToggle`                | `src/components/Buttons.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=44-15  |
+| `HomeQuickActionsRow`           | `src/components/Buttons.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=45-31  |
 | `Icon`                          | `src/components/Icon.tsx`                 | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=19-2   |
 | `IconCircle`                    | `src/components/GlassCircle.tsx`          | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=31-10  |
-| `LiquidGlassPill`               | `src/components/LiquidGlassPill.tsx`      |                                                                                  |
+| `LiquidGlassPill`               | `src/components/LiquidGlassPill.tsx`      | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=46-15  |
 | `ListRow`                       | `src/components/Rows.tsx`                 | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=35-86  |
-| `ModalBackground`               | `src/components/Backgrounds.tsx`          |                                                                                  |
-| `OnchainPrivacyBanner`          | `src/components/OnchainPrivacyBanner.tsx` |                                                                                  |
-| `PaymentMethodGrid`             | `src/components/PaymentMethodGrid.tsx`    |                                                                                  |
+| `ModalBackground`               | `src/components/Backgrounds.tsx`          | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=55-18  |
+| `OnchainPrivacyBanner`          | `src/components/OnchainPrivacyBanner.tsx` | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=48-42  |
+| `PaymentMethodGrid`             | `src/components/PaymentMethodGrid.tsx`    | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=48-60  |
 | `PrimaryGradientButton`         | `src/components/Buttons.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=24-92  |
-| `ProfileBackground`             | `src/components/Backgrounds.tsx`          |                                                                                  |
-| `PromoBanner`                   | `src/components/PromoBanner.tsx`          |                                                                                  |
-| `PurpleBlueGradientBackground`  | `src/components/Backgrounds.tsx`          |                                                                                  |
-| `RadialPurpleBackground`        | `src/components/Backgrounds.tsx`          |                                                                                  |
+| `ProfileBackground`             | `src/components/Backgrounds.tsx`          | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=55-14  |
+| `PromoBanner`                   | `src/components/PromoBanner.tsx`          | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=48-30  |
+| `PurpleBlueGradientBackground`  | `src/components/Backgrounds.tsx`          | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=55-12  |
+| `RadialPurpleBackground`        | `src/components/Backgrounds.tsx`          | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=55-11  |
 | `RowChevron`                    | `src/components/GlassCircle.tsx`          | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=31-13  |
 | `ScreenNavBar`                  | `src/components/NavBars.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=39-59  |
 | `SearchResultRow`               | `src/components/Rows.tsx`                 | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=35-87  |
 | `SettingsRow`                   | `src/components/Rows.tsx`                 | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=34-28  |
-| `SheetDragHandle`               | `src/components/Sheets.tsx`               |                                                                                  |
-| `SheetSurface`                  | `src/components/Sheets.tsx`               |                                                                                  |
-| `Shimmer`                       | `src/components/Effects.tsx`              |                                                                                  |
-| `Spinner`                       | `src/components/Effects.tsx`              |                                                                                  |
+| `SheetDragHandle`               | `src/components/Sheets.tsx`               | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=47-9   |
+| `SheetSurface`                  | `src/components/Sheets.tsx`               | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=47-14  |
+| `Shimmer`                       | `src/components/Effects.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=54-14  |
+| `Spinner`                       | `src/components/Effects.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=54-6   |
 | `StatusBadge`                   | `src/components/StatusPill.tsx`           | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=27-31  |
 | `StatusPill`                    | `src/components/StatusPill.tsx`           | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=26-7   |
 | `StoryRingAvatar`               | `src/components/Avatars.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=33-36  |
 | `TabBar`                        | `src/components/TabBar.tsx`               | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=29-179 |
 | `TabBarShell`                   | `src/components/TabBar.tsx`               | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=30-119 |
-| `TitleGradientText`             | `src/components/GradientText.tsx`         |                                                                                  |
-| `TitledGlassRowCard`            | `src/components/Effects.tsx`              |                                                                                  |
-| `Toast`                         | `src/components/Toast.tsx`                |                                                                                  |
+| `TitleGradientText`             | `src/components/GradientText.tsx`         | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=57-10  |
+| `TitledGlassRowCard`            | `src/components/Effects.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=54-42  |
+| `Toast`                         | `src/components/Toast.tsx`                | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=48-29  |
 | `TopNavBar`                     | `src/components/NavBars.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=38-9   |
 | `TopNavBarStackedTitle`         | `src/components/NavBars.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=38-6   |
 | `TopNavIconButton`              | `src/components/NavBars.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=31-7   |
-| `TransactionKindChip`           | `src/components/TransactionKindChip.tsx`  |                                                                                  |
-| `TransferAmountCard`            | `src/components/AmountSourceCard.tsx`     |                                                                                  |
-| `TwoPartyAmountCard`            | `src/components/TwoPartyAmountCard.tsx`   |                                                                                  |
+| `TransactionKindChip`           | `src/components/TransactionKindChip.tsx`  | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=46-60  |
+| `TransferAmountCard`            | `src/components/AmountSourceCard.tsx`     | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=49-132 |
+| `TwoPartyAmountCard`            | `src/components/TwoPartyAmountCard.tsx`   | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=49-362 |
 | `TxRaceTerminalPill`            | docs only                                 |                                                                                  |
 | `ZkMoneyRoot`                   | `src/components/ZkMoneyRoot.tsx`          |                                                                                  |
+| `TextField`                     | `src/components/TextField.tsx`            | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=58-47  |
+| `NumberedStepRow`               | `src/components/NumberedStepRow.tsx`      | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=59-17  |
+| `ActivityAction`                | `src/components/ActivityListRow.tsx`      | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=50-14  |
+| `AmountChip`                    | `src/components/Buttons.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=44-32  |
+| `CopyableLinkRow`               | `src/components/Effects.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=54-82  |
+| `GradientHeroCard`              | `src/components/GradientHeroCard.tsx`     | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=49-363 |
+| `HomeQuickAction`               | `src/components/Buttons.tsx`              | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=45-30  |
+| `PaymentMethodTile`             | `src/components/PaymentMethodGrid.tsx`    | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=48-59  |
+| `TabBarItem`                    | `src/components/TabBar.tsx`               | https://www.figma.com/design/pKKv849V8HOa9TCGaJ19Jh/Design-System?node-id=28-19  |

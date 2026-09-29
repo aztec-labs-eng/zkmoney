@@ -34,6 +34,8 @@ When implementing a Figma frame:
 4. **Tokens, not literals.** Pull `get_variable_defs` and map to the design-system CSS variables. A value with no token is a question for the user, not a hardcoded color, size, or shadow.
 5. **New component?** It goes in `packages/design-system` with a story, a doc, and a Code Connect file, never inline in a screen.
 
+When the ticket is a component sync ("sync TabBar from Figma"), the Figma component page is the spec and the code follows it: diff the Figma component against the React one and the CSS, post the delta table (variants, properties, tokens, geometry), then change the component in `packages/design-system` with its story, its doc, and any CSS variable whose value moved. Keep the React prop names aligned with the Figma property names in both directions.
+
 ## Workflow rule: package graph and CI ownership
 
 The root pnpm manifests are the authority for dependency and CI selection. Do not add product-package groups or source-domain routing rules to `scripts/ci-plan.mjs`; ordinary package relationships belong in `package.json`, and environment-suite relationships belong in graph-only `@obsidion/ci-*` packages. See `docs/conventions/package-graph.md` for the complete model and planner behaviour contract.
