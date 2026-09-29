@@ -1,25 +1,19 @@
-// OpenGraph card images for invite links: the base template edited by xAI Imagine to carry the
-// user's payment tag, generated once per handle and stored in S3 under a public-read key. The
-// service is null when the env is not configured (local dev without S3/xAI), and invite links
-// simply carry no card then.
+// OpenGraph card images for invite links: the reserved-tag card (./og-card.ts), rendered once per
+// handle and design version and stored in S3 under a public-read key. The service is null when no
+// store is configured, and invite links simply carry no card then.
 
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, rm, stat, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
 import {
   DeleteObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3"
-import {
-  OG_IMAGE_PROMPT,
-  OG_TEMPLATE_PATH,
-  XAI_IMAGE_EDIT_URL,
-  ogImageKey,
-} from "../../lib/invite/constants"
+import { ogImageKey } from "../../lib/invite/constants"
 import type { OgImageEnv } from "./env"
 import { debugLog } from "./log"
+import { renderOgCard } from "./og-card"
 
 export interface OgObjectStore {
   exists(key: string): Promise<boolean>
@@ -32,10 +26,16 @@ export interface OgObjectStore {
   publicUrl(key: string): string
 }
 
+export interface OgEnsureOptions {
+  /** Claim the lease even while it looks live: its holder may be the invocation that handed this
+   * work off and froze after responding. */
+  takeover?: boolean
+}
+
 export interface OgImageService {
   /** S3 key of the handle's card; generates and uploads it when absent. Null when another
    * instance holds the generation lease (that instance stamps the links when it finishes). */
-  ensure(handle: string): Promise<string | null>
+  ensure(handle: string, options?: OgEnsureOptions): Promise<string | null>
   publicUrl(key: string): string
 }
 
@@ -150,75 +150,8 @@ export function createFsStore(dir: string): OgObjectStore {
   }
 }
 
-// The template ships beside the code; candidates cover the source layout (tests, the vite dev
-// server, import.meta-relative) and the Lambda bundle (cwd-relative: the build script copies the
-// template to <bundle>/lib/invite, and import.meta may not survive bundling, hence the guard).
-export async function loadOgTemplate(): Promise<Uint8Array> {
-  const candidates = [
-    join(process.cwd(), OG_TEMPLATE_PATH),
-    join(process.cwd(), "packages/launch-campaign-web", OG_TEMPLATE_PATH),
-  ]
-  try {
-    candidates.unshift(fileURLToPath(new URL("../../lib/invite/og-template.png", import.meta.url)))
-  } catch {
-    // bundled runtime without import.meta.url; the cwd candidates cover it
-  }
-  for (const path of candidates) {
-    try {
-      const template = await readFile(path)
-      debugLog("og template loaded from %s (%d bytes)", path, template.length)
-      return template
-    } catch {
-      // try the next layout
-    }
-  }
-  throw new Error(`OG template not found; looked in: ${candidates.join(", ")}`)
-}
-
-/** One xAI Imagine edit call: template in, finished card PNG out. */
-export async function generateCardImage(env: OgImageEnv, handle: string): Promise<Uint8Array> {
-  const template = await loadOgTemplate()
-  debugLog("xAI edit request for @%s (model %s)", handle, env.xaiModel)
-  const started = Date.now()
-  const res = await fetch(XAI_IMAGE_EDIT_URL, {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${env.xaiApiKey}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      model: env.xaiModel,
-      prompt: OG_IMAGE_PROMPT.replaceAll("{handle}", handle),
-      image: {
-        type: "image_url",
-        url: `data:image/png;base64,${Buffer.from(template).toString("base64")}`,
-      },
-      response_format: "b64_json",
-    }),
-  })
-  debugLog("xAI edit answered %d in %dms", res.status, Date.now() - started)
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "")
-    throw new Error(`xAI image edit failed: ${res.status} ${detail.slice(0, 300)}`)
-  }
-  const payload = (await res.json()) as { data?: { b64_json?: string; url?: string }[] }
-  const image = payload.data?.[0]
-  if (image?.b64_json) {
-    const bytes = Buffer.from(image.b64_json, "base64")
-    debugLog("xAI returned inline image (%d bytes)", bytes.length)
-    return bytes
-  }
-  if (image?.url) {
-    debugLog("xAI returned an image url, downloading")
-    const download = await fetch(image.url)
-    if (!download.ok) throw new Error(`xAI image download failed: ${download.status}`)
-    return new Uint8Array(await download.arrayBuffer())
-  }
-  throw new Error("xAI image edit returned no image")
-}
-
 // How long a generation lease is honored before a crashed holder's lock is stolen; comfortably
-// above a slow xAI edit plus the upload.
+// above a slow render plus the upload.
 const OG_LOCK_TTL_MS = 3 * 60_000
 
 export interface OgImageDeps {
@@ -226,8 +159,7 @@ export interface OgImageDeps {
   generate?: (handle: string) => Promise<Uint8Array>
 }
 
-/** Null when the store (S3, or local disk in dev) or xAI is unconfigured (overridable per piece
- * for tests). */
+/** Null when no store (S3, or local disk in dev) is configured (overridable per piece for tests). */
 export function createOgImageService(env: OgImageEnv, deps: OgImageDeps = {}): OgImageService | null {
   const store =
     deps.store ??
@@ -236,17 +168,16 @@ export function createOgImageService(env: OgImageEnv, deps: OgImageDeps = {}): O
       : env.localDir
         ? createFsStore(env.localDir)
         : null)
-  const generate =
-    deps.generate ?? (env.xaiApiKey ? (handle: string) => generateCardImage(env, handle) : null)
-  if (!store || !generate) {
-    debugLog("og cards disabled: %s", !store ? "no image store configured" : "no XAI_API_KEY")
+  const generate = deps.generate ?? renderOgCard
+  if (!store) {
+    debugLog("og cards disabled: no image store configured")
     return null
   }
   // The client polls while a card generates, and every poll re-ensures; collapsing concurrent
-  // ensures of one key into one task keeps one process from fanning out duplicate xAI calls.
+  // ensures of one key into one task keeps one process from fanning out duplicate renders.
   const inFlight = new Map<string, Promise<string | null>>()
   return {
-    ensure(handle) {
+    ensure(handle, options = {}) {
       const key = ogImageKey(handle)
       const running = inFlight.get(key)
       if (running) return running
@@ -256,19 +187,19 @@ export function createOgImageService(env: OgImageEnv, deps: OgImageDeps = {}): O
           return key
         }
         // Cross-instance lease on the store itself: /api/invites/mine dispatches a Lambda per
-        // poll, so the in-memory map alone cannot stop concurrent instances from each paying for
-        // an xAI generation. Only the conditional-put winner generates; losers return null and
+        // poll, so the in-memory map alone cannot stop concurrent instances from each rendering
+        // the same card. Only the conditional-put winner generates; losers return null and
         // the winner stamps the links. A crashed winner's lock is stolen once it outlives the
         // TTL (two stealers can still race, but that needs a dead holder plus a same-instant
         // tie, and costs one duplicate generation at worst).
         const lockKey = `${key}.lock`
         if (!(await store.putIfAbsent(lockKey, new Uint8Array(0), "text/plain"))) {
-          const heldSince = await store.modifiedAt(lockKey)
+          const heldSince = options.takeover ? null : await store.modifiedAt(lockKey)
           if (heldSince && Date.now() - heldSince.getTime() < OG_LOCK_TTL_MS) {
             debugLog("og card %s is being generated by another instance", key)
             return null
           }
-          debugLog("og card %s lock is stale, taking over", key)
+          debugLog("og card %s lock is stale or handed over, taking over", key)
           await store.put(lockKey, new Uint8Array(0), "text/plain")
         }
         try {

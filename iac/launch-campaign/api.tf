@@ -31,7 +31,7 @@ resource "aws_kms_alias" "api_crypto" {
 }
 
 # Static production secrets as one JSON document (BETTER_AUTH_SECRET, X_CLIENT_ID/SECRET,
-# DATABASE_URL, BETTER_AUTH_URL, invite settings, XAI_API_KEY,
+# DATABASE_URL, BETTER_AUTH_URL, invite settings,
 # VAPID_PUBLIC_KEY, BASIC_AUTH_*, CAMPAIGN_ORIGIN_SECRET, ...). The Lambda merges it into process.env on cold start
 # (src/api/aws/secrets.ts). The value is set out-of-band so no secret enters TF state:
 #   aws secretsmanager put-secret-value \
