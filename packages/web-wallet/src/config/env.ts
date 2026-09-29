@@ -365,7 +365,7 @@ export interface ResolveBootConfigInput {
   readEndpointOverrides?: () => EndpointOverrides
   /** The profile baked into this build; the app tree passes the virtual module's export. */
   bakedProfile?: unknown
-  /** Demo mode: storage lives in its own partition and adopts nothing. */
+  /** Demo mode: its own partition and an in-memory wallet database; nothing persistent is touched. */
   demoStorage?: boolean
 }
 

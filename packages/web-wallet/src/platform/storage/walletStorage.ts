@@ -11,22 +11,7 @@
  */
 import { createLogger } from "@aztec/foundation/log"
 import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
-import {
-  AztecSQLiteOPFSStore,
-  deleteStore,
-  listStores,
-  storePoolDirectory,
-} from "@aztec/kv-store/sqlite-opfs"
-import type { Network } from "@obsidion/core/constants"
-import {
-  activeRollup,
-  adoptLegacyKeys,
-  clearImportMarker,
-  importMarker,
-  partitionEntries,
-  removePartitionKeys,
-  setImportMarker,
-} from "./rollupStorage"
+import { AztecSQLiteOPFSStore, listStores, storePoolDirectory } from "@aztec/kv-store/sqlite-opfs"
 
 /** One write: a value, or `null` for a removal. */
 export type WalletOp = readonly [key: string, value: string | null]
@@ -34,9 +19,9 @@ export type WalletOp = readonly [key: string, value: string | null]
 /** The database surface the module uses; the test suite substitutes an in-memory one. */
 export interface WalletDb {
   readonly persistent: boolean
-  load(): Promise<{ state: Map<string, string>; imported: boolean }>
-  /** Applies `ops` (and sets the imported flag when asked) as one transaction. */
-  apply(ops: readonly WalletOp[], markImported?: boolean): Promise<void>
+  load(): Promise<{ state: Map<string, string> }>
+  /** Applies `ops` as one transaction. */
+  apply(ops: readonly WalletOp[]): Promise<void>
   close(): Promise<void>
 }
 
@@ -47,8 +32,6 @@ export interface WalletDbBackend {
 }
 
 const DB_PREFIX = "wallet_"
-const POOL_LOCK_PREFIX = "aztec.sqlite-opfs.pool:"
-const WALLET_POOL_LOCK_PREFIX = `${POOL_LOCK_PREFIX}${storePoolDirectory(DB_PREFIX)}`
 
 const opfsBackend: WalletDbBackend = {
   async open(version, persistent) {
@@ -58,21 +41,19 @@ const opfsBackend: WalletDbBackend = {
       ? await AztecSQLiteOPFSStore.open(log, name, false, storePoolDirectory(name))
       : await AztecSQLiteOPFSStore.open(log, undefined, true)
     const state = store.openMap<string, string>("state")
-    const meta = store.openMap<string, boolean>("meta")
     return {
       persistent,
       async load() {
         const entries = new Map<string, string>()
         for await (const [key, value] of state.entriesAsync()) entries.set(key, value)
-        return { state: entries, imported: (await meta.getAsync("imported")) === true }
+        return { state: entries }
       },
-      apply(ops, markImported) {
+      apply(ops) {
         return store.transactionAsync(async () => {
           for (const [key, value] of ops) {
             if (value === null) await state.delete(key)
             else await state.set(key, value)
           }
-          if (markImported) await meta.set("imported", true)
         })
       },
       close: () => store.close(),
@@ -85,19 +66,9 @@ const opfsBackend: WalletDbBackend = {
   },
 }
 
-/** Another document holds this rollup's wallet database, or an older build is running on the origin. */
-export class WalletOpenElsewhereError extends Error {
-  constructor() {
-    super("zk.money is already open in another tab")
-    this.name = "WalletOpenElsewhereError"
-  }
-}
-
+/** Another document holds this database. */
 export function isWalletOpenElsewhere(e: unknown): boolean {
-  return (
-    e instanceof Error &&
-    (e.name === "SqlitePoolBusyError" || e.name === "WalletOpenElsewhereError")
-  )
+  return e instanceof Error && e.name === "SqlitePoolBusyError"
 }
 
 type Entry = { ops: WalletOp[]; settled: Promise<void> }
@@ -145,22 +116,8 @@ function openDb(): WalletDb {
 }
 
 /**
- * Opens the active rollup's wallet database. A persistent one first moves the keys an earlier build
- * left at the top level of `localStorage` into the rollup's partition, which the open then imports.
- * One in memory leaves `localStorage` alone, so a later persistent open imports it.
- */
-export async function openActiveRollupWalletStore(
-  network: Network,
-  { persistent }: { persistent: boolean },
-): Promise<void> {
-  if (persistent) adoptLegacyKeys(network)
-  await openWalletStore(activeRollup(), { persistent })
-}
-
-/**
  * Opens `wallet_<version>`; a call for the database already open or opening joins it, and a call
- * for another one waits its turn. It resolves once the store is fully ready. A persistent store
- * also imports the rollup's `localStorage` partition.
+ * for another one waits its turn. It resolves once the store is fully ready.
  */
 export function openWalletStore(
   version: string,
@@ -224,9 +181,7 @@ async function openNow(version: string, persistent: boolean): Promise<void> {
   await closeNow()
   const db = await openDatabase(version, persistent)
   try {
-    const loaded = await db.load()
-    store.committed = loaded.state
-    if (persistent) await importPartition(db, version, loaded.imported)
+    store.committed = (await db.load()).state
     store.db = db
     store.version = version
     await applyTestSeed()
@@ -438,61 +393,6 @@ export const walletStorage = {
 }
 
 /**
- * Moves the rollup's `localStorage` partition into its database once. A `done` marker or the
- * database's imported flag means it already ran: later partition keys come from an older-build
- * page and are dropped, never imported. `pending` is written before the commit so a database
- * recreated before `done` cannot look unimported; a `pending` marker without the flag is taken as
- * "not committed" and imports again.
- */
-async function importPartition(db: WalletDb, version: string, imported: boolean): Promise<void> {
-  const marker = importMarker(version)
-  const entries = partitionEntries(version)
-  if (marker === "done" || imported) {
-    removePartitionKeys(
-      version,
-      entries.map(([key]) => key),
-    )
-    if (marker !== "done") setImportMarker(version, "done")
-    return
-  }
-  if (entries.length > 0 && (await olderBuildHoldsPoolLock(version))) {
-    throw new WalletOpenElsewhereError()
-  }
-  setImportMarker(version, "pending")
-  const ops = entries.filter(([key]) => !store.committed.has(key))
-  await db.apply(ops, true)
-  for (const [key, value] of ops) store.committed.set(key, value)
-  removePartitionKeys(
-    version,
-    entries.map(([key]) => key),
-  )
-  setImportMarker(version, "done")
-}
-
-/**
- * A page holding a kv-store pool lock but no wallet database lock runs a build from before this
- * store, and may still be writing the partition. Pages on this build hold their wallet lock.
- */
-async function olderBuildHoldsPoolLock(version: string): Promise<boolean> {
-  const locks = (globalThis.navigator as Navigator & { locks?: LockManager }).locks
-  if (typeof locks?.query !== "function") return false
-  const { held = [] } = await locks.query()
-  const own = `${POOL_LOCK_PREFIX}${storePoolDirectory(`${DB_PREFIX}${version}`)}`
-  const ownClient = held.find((lock) => lock.name === own)?.clientId
-  const newBuild = new Set(
-    held
-      .filter((lock) => lock.name?.startsWith(WALLET_POOL_LOCK_PREFIX))
-      .map((lock) => lock.clientId),
-  )
-  return held.some(
-    (lock) =>
-      lock.name?.startsWith(POOL_LOCK_PREFIX) &&
-      lock.clientId !== ownClient &&
-      !newBuild.has(lock.clientId),
-  )
-}
-
-/**
  * Removes `keys` from every other rollup's database. Opens all of them before touching any, so a
  * failed open removes nothing. A failure after that keeps the removals already committed; a retry
  * finishes the rest.
@@ -552,11 +452,10 @@ async function flushForExit(): Promise<void> {
 
 /**
  * Browser-test access, compiled into the e2e build (`VITE_E2E_WALLET_HOOK`) and UI capture only.
- * Playwright reads and seeds wallet state through `window.__zkmWalletStorage`, whose `drop()` deletes
- * this rollup's database and import marker so the next load boots as a first upgrade, and whose
- * `*Other` methods reach another rollup's database; a pre-boot
- * `window.__zkmWalletSeed` lands before any read, and `window.__zkmWalletWrite` may replace a value
- * as it is written (return `undefined` to keep it).
+ * Playwright reads and seeds wallet state through `window.__zkmWalletStorage`, whose `*Other`
+ * methods reach another rollup's database; a pre-boot `window.__zkmWalletSeed` lands before any
+ * read, and `window.__zkmWalletWrite` may replace a value as it is written (return `undefined` to
+ * keep it).
  */
 type TestWindow = {
   __zkmWalletStorage?: {
@@ -566,7 +465,6 @@ type TestWindow = {
     write(key: string, value: string): Promise<void>
     remove(key: string): Promise<void>
     flush(): Promise<void>
-    drop(): Promise<void>
     /** Another rollup's database: write entries into it, or read it back. */
     seedOther(version: string, entries: Record<string, string>): Promise<void>
     readOther(version: string): Promise<Record<string, string>>
@@ -604,13 +502,6 @@ function installTestHook(): { opened(): void } | undefined {
     write: (key, value) => walletStorage.commitItem(key, value),
     remove: (key) => walletStorage.commitRemove(key),
     flush: () => walletStorage.flush(),
-    drop: async () => {
-      const version = store.version
-      if (!version) return
-      await closeWalletStore()
-      await deleteStore(`${DB_PREFIX}${version}`)
-      clearImportMarker(version)
-    },
     seedOther: (version, entries) => withOther(version, (db) => db.apply(Object.entries(entries))),
     readOther: (version) =>
       withOther(version, async (db) => Object.fromEntries((await db.load()).state)),

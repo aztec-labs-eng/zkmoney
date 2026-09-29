@@ -701,8 +701,11 @@ compares complete addresses, which tells them apart.
 
 The PRF output is the **source of truth**. The web wallet caches the derived MSK **in the clear** in
 the booted rollup's wallet database (`wallet_<rollupVersion>`, SQLite on OPFS; `webwallet.msk`,
-beside the session pointers). Logout removes the cache and the pointers from every rollup's database
-and from any `localStorage` partition an older build left. This is an accepted risk:
+beside the session pointers). Logout removes the cache and the pointers from every rollup's database.
+Older builds kept them in `localStorage`. A logout deletes what they left there, or fails without
+finishing; each activation of a tab outside demo mode, once its databases are open, also tries to.
+A copy can outlive a failed boot or a still-open older tab until the next logout or activation.
+This is an accepted risk:
 re-deriving costs a ceremony — a Touch ID prompt on a laptop that holds a working synced copy, a QR
 scan or a security key otherwise — and a refresh, a later tab, or a pasted payment link would
 otherwise pay it each time.

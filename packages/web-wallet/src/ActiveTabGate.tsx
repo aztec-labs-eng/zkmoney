@@ -21,10 +21,11 @@ import { discardIncompatiblePasskeyState } from "./platform/auth/discardIncompat
 import { activateTab, revokeTab, sendOnlyWhileActive } from "./platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "./platform/storage/activeTabLifecycle"
 import { createPxeStore, opfsAvailable } from "./platform/storage/createPxeStore"
+import { activeRollup, removeOldWalletKeys } from "./platform/storage/rollupStorage"
 import {
   closeWalletStore,
   isWalletOpenElsewhere,
-  openActiveRollupWalletStore,
+  openWalletStore,
   reloadPage,
 } from "./platform/storage/walletStorage"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
@@ -98,7 +99,7 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
     // The wallet database first: the PXE store is only worth opening for a wallet this tab holds.
     open: async () => {
       const startedAt = (bootStartedAt ??= performance.now())
-      await openActiveRollupWalletStore(config.network, { persistent: await opfsAvailable() })
+      await openWalletStore(activeRollup(), { persistent: await opfsAvailable() })
       try {
         await bindStoredConsent()
         // Checked once per page, after consent is bound so the check's events are sent. The wallet
@@ -129,7 +130,16 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
       }
     },
     isBusy,
-    prepare: () => discardIncompatiblePasskeyState(config.rpId),
+    // After both opens, so an older-build tab still holding the PXE store keeps its state meanwhile.
+    // Nothing reads those keys, so a failed removal is left to the next activation or logout.
+    prepare: () => {
+      try {
+        removeOldWalletKeys()
+      } catch (e) {
+        console.warn("[ActiveTabGate] could not remove old wallet keys:", e)
+      }
+      return discardIncompatiblePasskeyState(config.rpId)
+    },
     activate: activateTab,
     revoke: revokeTab,
     reload: () => void reloadPage(),

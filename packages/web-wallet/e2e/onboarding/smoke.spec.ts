@@ -1,39 +1,45 @@
 import { expect, test } from "@playwright/test"
-import { continueSignIn, collectPageErrors, walletStorageKeys } from "../support/browser"
+import {
+  continueSignIn,
+  collectPageErrors,
+  profileRollupVersion,
+  walletEntries,
+  walletStorageKeys,
+} from "../support/browser"
 
-// Seed an active session, passkey breadcrumb and claimed identity to reach the PXE boot. The seeds
-// sit at the top level, where a build without rollup partitions left them; boot adopts them.
-// With no AccountStorage record, the unlock gate routes to /enter once the PXE is up.
-const SEEDED_STORAGE = {
-  "webwallet.identity": { handle: "smoketest", address: "0x0", claimedAt: 0 },
-  // The adapter namespace ("obsidion.") — WebPasskeyIdentityMap reads through it.
-  "obsidion.obsidion_web_passkey_identity_map": {
-    version: 1,
-    entries: {
-      seeded: {
-        credentialId: "seeded",
-        l2Address: "0x0",
-        pubkey: "",
-        prfSlot: "first",
-        isMskRoot: true,
-        rpId: "localhost",
-        createdAt: 0,
-      },
+// An active session, passkey breadcrumb and claimed identity, enough to reach the PXE boot. With no
+// AccountStorage record, the unlock gate routes to /enter once the PXE is up.
+const IDENTITY = { handle: "smoketest", address: "0x0", claimedAt: 0 }
+// The adapter namespace ("obsidion.") — WebPasskeyIdentityMap reads through it.
+const IDENTITY_MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"
+const IDENTITY_MAP = {
+  version: 1,
+  entries: {
+    seeded: {
+      credentialId: "seeded",
+      l2Address: "0x0",
+      pubkey: "",
+      prfSlot: "first",
+      isMskRoot: true,
+      rpId: "localhost",
+      createdAt: 0,
     },
   },
+}
+const SESSION: Record<string, string> = {
+  "webwallet.identity": JSON.stringify(IDENTITY),
+  [IDENTITY_MAP_KEY]: JSON.stringify(IDENTITY_MAP),
+  // Session pointers are raw strings; startup clears identities without them.
+  "webwallet.credentialId": "seeded",
+  "webwallet.storageId": "smoke-storage",
 }
 
 test("home boots the PXE against the local stack with no console errors", async ({ page }) => {
   test.setTimeout(180_000)
   const errors = collectPageErrors(page)
   await page.addInitScript((seed) => {
-    for (const [key, value] of Object.entries(seed)) {
-      localStorage.setItem(key, JSON.stringify(value))
-    }
-    // Session pointers are raw strings; startup clears identities without them.
-    localStorage.setItem("webwallet.credentialId", "seeded")
-    localStorage.setItem("webwallet.storageId", "smoke-storage")
-  }, SEEDED_STORAGE)
+    window.__zkmWalletSeed = seed
+  }, SESSION)
   // Pin the passkey prompt open — headless Chromium has no authenticator, and an instant
   // rejection would bounce /enter back to /claim before the boot could be observed.
   await page.addInitScript(() => {
@@ -46,54 +52,63 @@ test("home boots the PXE against the local stack with no console errors", async 
   await expect(page.getByTestId("enter-passkey")).toBeVisible({ timeout: 120_000 })
   await expect(page).toHaveURL(/\/enter$/)
   expect(errors).toEqual([])
-  const adopted = await walletStorageKeys(page)
-  expect(adopted).toEqual(expect.arrayContaining(["webwallet.identity", "webwallet.credentialId"]))
-  expect(
-    await page.evaluate(
-      (keys) => keys.map((k) => localStorage.getItem(k)),
-      ["webwallet.identity", "webwallet.credentialId", "webwallet.storageId"],
-    ),
-  ).toEqual([null, null, null])
+  expect(await walletStorageKeys(page)).toEqual(
+    expect.arrayContaining(["webwallet.identity", "webwallet.credentialId"]),
+  )
 })
 
-test("another rollup's records do not count as this rollup's identity", async ({ page }) => {
-  // A complete session, cached key included, that belongs to rollup 999 alone.
-  const foreign: Record<string, string> = {
-    ...Object.fromEntries(
-      Object.entries(SEEDED_STORAGE).map(([key, value]) => [
-        `rollup.999.${key}`,
-        JSON.stringify(value),
-      ]),
-    ),
-    "rollup.999.webwallet.credentialId": "seeded",
-    "rollup.999.webwallet.storageId": "smoke-storage",
-    "rollup.999.webwallet.msk": JSON.stringify({
-      v: 1,
-      storageId: "smoke-storage",
-      credentialId: "seeded",
-      msk: `0x${"11".repeat(32)}`,
-    }),
+// A browser that last ran a build keeping wallet state in localStorage: its session, cached key
+// included, at the top level, in this rollup's partition and in another's. None of it is read, and
+// the boot removes it; device, third-party and live sign-in relay keys stay.
+test("old wallet keys in localStorage are removed at boot and never read", async ({
+  page,
+  request,
+}) => {
+  const rollup = await profileRollupVersion(request)
+  const cachedKey = JSON.stringify({
+    v: 1,
+    storageId: "smoke-storage",
+    credentialId: "seeded",
+    msk: `0x${"11".repeat(32)}`,
+  })
+  const old: Record<string, string> = {
+    [`rollup.${rollup}.obsidion.smoke-storage.sentinel`]: "old",
+    [`zkm_wallet_imported.${rollup}`]: "done",
+    "wagmi.store": "{}",
   }
-  await page.addInitScript((seed) => {
-    for (const [key, value] of Object.entries(seed)) localStorage.setItem(key, value)
-  }, foreign)
+  for (const prefix of ["", `rollup.${rollup}.`, "rollup.999."]) {
+    for (const [key, value] of Object.entries(SESSION)) old[`${prefix}${key}`] = value
+    old[`${prefix}webwallet.msk`] = cachedKey
+  }
+  const kept = {
+    "webwallet.hide-balances": "true",
+    "rk-recent": "third-party",
+    [`rollup.${rollup}.obsidion-google-callback-alive:s`]: "0",
+  }
+  await page.addInitScript(
+    (seed) => {
+      if (sessionStorage.getItem("zkm-e2e-seeded")) return
+      sessionStorage.setItem("zkm-e2e-seeded", "1")
+      for (const [key, value] of Object.entries(seed)) localStorage.setItem(key, value)
+    },
+    { ...old, ...kept },
+  )
   await page.goto("/")
   await expect(page).toHaveURL(/\/claim$/)
   await expect(page.getByTestId("unlock-access")).toBeVisible({ timeout: 15_000 })
-  const entries = await page.evaluate(() =>
-    Object.fromEntries(Object.keys(localStorage).map((k) => [k, localStorage.getItem(k)])),
-  )
-  // The foreign partition is exactly what was seeded, none of it was adopted into the active one,
-  // and no wallet key sits at the top level except the device keys (third-party keys such as
-  // RainbowKit's and AppKit's live there too and are not the wallet's).
-  expect(
-    Object.fromEntries(Object.entries(entries).filter(([k]) => k.startsWith("rollup.999."))),
-  ).toEqual(foreign)
-  const seeded = Object.keys(foreign).map((k) => k.slice("rollup.999.".length))
-  expect((await walletStorageKeys(page)).filter((k) => seeded.includes(k))).toEqual([])
-  const wallet = /^(webwallet\.|obsidion\.|obsidion-google-callback)/
-  const device = /^(zkm_|webwallet\.(hide-|passkeyEnv$|handoff$))/
-  expect(Object.keys(entries).filter((k) => wallet.test(k) && !device.test(k))).toEqual([])
+
+  const stored = () => page.evaluate(() => Object.fromEntries(Object.entries(localStorage)))
+  await expect
+    .poll(async () => {
+      const now = await stored()
+      return Object.keys(old).filter((key) => key in now)
+    })
+    .toEqual([])
+  const after = await stored()
+  for (const [key, value] of Object.entries(kept)) expect(after[key], key).toBe(value)
+  const entries = await walletEntries(page)
+  const imported = [...Object.keys(SESSION), "webwallet.msk", "obsidion.smoke-storage.sentinel"]
+  expect(imported.filter((key) => key in entries)).toEqual([])
 })
 
 test("visiting the wallet without an identity redirects to the claim page", async ({ page }) => {
@@ -103,9 +118,12 @@ test("visiting the wallet without an identity redirects to the claim page", asyn
 })
 
 test("a passkey without a completed claim also redirects to the claim page", async ({ page }) => {
-  await page.addInitScript((map) => {
-    localStorage.setItem("obsidion.obsidion_web_passkey_identity_map", JSON.stringify(map))
-  }, SEEDED_STORAGE["obsidion.obsidion_web_passkey_identity_map"])
+  await page.addInitScript(
+    (seed) => {
+      window.__zkmWalletSeed = seed
+    },
+    { [IDENTITY_MAP_KEY]: SESSION[IDENTITY_MAP_KEY] },
+  )
   await page.goto("/")
   await expect(page).toHaveURL(/\/claim$/)
 })
