@@ -33,8 +33,7 @@ function campaignReportId(): string {
   }
 }
 
-/** Fire-and-forget: the /svc/usage proxy never exposes the response cross-origin, so dispatch is
- * the only observable outcome. */
+/** Send the report without blocking the campaign flow. */
 export function sendCampaignErrorReport(input: {
   context: CampaignReportContext
   title: string

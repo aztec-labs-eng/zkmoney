@@ -1,4 +1,4 @@
-// Generic same-origin /svc/* proxy behind the web-wallet distribution. Terraform ships the stub
+// Generic /svc/* proxy behind the web-wallet distribution. Terraform ships the stub
 // zip; `deployctl web deploy` rolls this file via update-function-code.
 //
 // The route table and every value it references live in SSM under the tier's web-wallet/ bundle
@@ -26,6 +26,7 @@ const ssm = new SSMClient({});
 const BUNDLE_TTL_MS = 5 * 60 * 1000;
 const UPSTREAM_TIMEOUT_MS = 8_000;
 const VIEWER_GEO_ROUTE = { name: "usage", path: "/events" };
+const PUBLIC_USAGE_PATHS = new Set(["/events", "/error-reports"]);
 const COUNTRY = /^[A-Z]{2}$/;
 const REGION = /^[A-Z0-9]{1,3}$/;
 let bundle = null;
@@ -59,9 +60,9 @@ function viewerGeo(headers) {
   return typeof region === "string" && REGION.test(region) ? `${country}-${region}` : country;
 }
 
-const json = (statusCode, body) => ({
+const json = (statusCode, body, headers = {}) => ({
   statusCode,
-  headers: { "content-type": "application/json" },
+  headers: { "content-type": "application/json", ...headers },
   body: JSON.stringify(body),
 });
 
@@ -81,11 +82,15 @@ export const handler = async (event) => {
   const routes = params.PROXY_ROUTES ? JSON.parse(params.PROXY_ROUTES) : {};
   const route = routes[name];
   if (!route || !route.paths?.includes(subpath)) return json(404, { error: "unknown path" });
+  const responseHeaders =
+    name === "usage" && PUBLIC_USAGE_PATHS.has(subpath)
+      ? { "access-control-allow-origin": "*" }
+      : {};
 
   const headers = { "content-type": "application/json" };
   for (const [header, paramName] of Object.entries(route.headers ?? {})) {
     const value = params[paramName];
-    if (!value) return json(503, { error: `${name} upstream credential unavailable` });
+    if (!value) return json(503, { error: `${name} upstream credential unavailable` }, responseHeaders);
     headers[header] = value;
   }
   // Preserve the caller for upstream per-IP rate limits (CloudFront put the real client IP in
@@ -111,7 +116,10 @@ export const handler = async (event) => {
   });
   return {
     statusCode: upstream.status,
-    headers: { "content-type": upstream.headers.get("content-type") ?? "application/json" },
+    headers: {
+      "content-type": upstream.headers.get("content-type") ?? "application/json",
+      ...responseHeaders,
+    },
     body: await upstream.text(),
   };
 };

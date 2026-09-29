@@ -39,7 +39,7 @@ const OTHER_LOCATION = {
   "cloudfront-viewer-time-zone": "America/Los_Angeles",
 }
 
-function load() {
+function load(params = PARAMS, upstreamStatus = 204) {
   const source = readFileSync(new URL("./index.mjs", import.meta.url), "utf8")
     .replace(/import .* from "@aws-sdk\/client-ssm";/, "")
     .replace("export const handler", "const handler")
@@ -48,7 +48,7 @@ function load() {
     SSMClient: class {
       async send() {
         return {
-          Parameters: Object.entries(PARAMS).map(([Name, Value]) => ({
+          Parameters: Object.entries(params).map(([Name, Value]) => ({
             Name: `/t/${Name}`,
             Value,
           })),
@@ -59,7 +59,10 @@ function load() {
     process: { env: { SECRETS_PATH: "/t/", ORIGIN_VERIFY } },
     fetch: async (url, init) => {
       sent.push({ url, headers: { ...init.headers } })
-      return new Response(null, { status: 204 })
+      return new Response(upstreamStatus === 204 ? null : JSON.stringify({ error: "invalid event" }), {
+        status: upstreamStatus,
+        headers: { "content-type": "application/json" },
+      })
     },
     Response,
     Buffer,
@@ -171,6 +174,30 @@ test("refuses a caller without CloudFront's origin credential before any upstrea
   })
   assert.equal(response.statusCode, 403)
   assert.equal(sent.length, 0)
+})
+
+test("exposes only the public usage POST responses to credential-free browser callers", async () => {
+  const { handler } = load()
+  for (const path of ["/svc/usage/events", "/svc/usage/error-reports"]) {
+    const response = await call(handler, path, { origin: "https://launch.staging.zk.money" })
+    assert.equal(response.statusCode, 204)
+    assert.equal(response.headers["access-control-allow-origin"], "*", path)
+  }
+  for (const path of ["/svc/usage/paylink-events", "/svc/usage/feedback", "/svc/predicate/v2/attestation"]) {
+    const response = await call(handler, path, { origin: "https://launch.staging.zk.money" })
+    assert.equal(response.headers["access-control-allow-origin"], undefined, path)
+  }
+
+  const failedUpstream = load(PARAMS, 400)
+  const failed = await call(failedUpstream.handler, "/svc/usage/events")
+  assert.equal(failed.statusCode, 400)
+  assert.equal(failed.headers["access-control-allow-origin"], "*")
+
+  const missingKey = load({ ...PARAMS, ZKMONEY_METRICS_KEY: "" })
+  const unavailable = await call(missingKey.handler, "/svc/usage/error-reports")
+  assert.equal(unavailable.statusCode, 503)
+  assert.equal(unavailable.headers["access-control-allow-origin"], "*")
+  assert.equal(missingKey.sent.length, 0)
 })
 
 // The API edge strips headers it does not list, and zkmoney-api reads one fixed name. A drift in either

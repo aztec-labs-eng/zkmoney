@@ -61,7 +61,7 @@ The hosted facts schedule targets `launch-campaign-facts-<env>` with `{"lcwTask"
 
 ## Campaign delivery diagnostic
 
-The edge fix requires a staging infrastructure apply through `iac/zkmoney-app`; publishing a campaign or wallet bundle does not update the CloudFront function. Keep `basic_auth_required` enabled and keep both KVS credentials. After the apply, run this check from an operator shell. It sends the campaign's credential-free, CORS-simple POST shape with an intentionally invalid body. The expected API validation errors prove that both requests passed the edge and proxy authentication without adding analytics rows or error reports. They do not prove database writes or PostHog ingestion.
+The edge fix requires a staging infrastructure apply through `iac/zkmoney-app`; publishing a campaign or wallet bundle does not update the CloudFront function. The proxy's CORS headers ship with the web-wallet publish path (`scripts/deployctl web deploy --target <t>` or its CI equivalent), before the campaign bundle uses readable responses. Keep `basic_auth_required` enabled and keep both KVS credentials. After deployment, run this check from an operator shell. It sends the campaign's credential-free, CORS-simple POST shape with an intentionally invalid body. The expected API validation errors prove that both requests passed the edge and proxy authentication without adding analytics rows or error reports. They do not prove database writes or PostHog ingestion.
 
 ```sh
 # Repeat for the preview flavor under test:
@@ -83,6 +83,9 @@ for (const [path, expectedError] of [["events", "invalid event"], ["error-report
   if (response.status !== 400 || JSON.parse(body).error !== expectedError) {
     throw new Error(`${path}: expected API validation error, got HTTP ${response.status}`)
   }
+  if (response.headers.get("access-control-allow-origin") !== "*") {
+    throw new Error(`${path}: proxy did not return the campaign CORS header`)
+  }
   console.log(`${path}: edge and proxy authentication passed`)
 }
 for (const url of [wallet, origin]) {
@@ -95,7 +98,7 @@ for (const url of [wallet, origin]) {
 JS
 ```
 
-A `401` with `WWW-Authenticate: Basic realm="zk.money wallet"` on either POST reproduces ULT-976: the edge still challenges campaign traffic. A JSON `401` from ingestion indicates a mismatched ingest key. A `403`, `404`, `429`, or `503` requires checking the WAF/origin gate, route configuration, rate limit, or credentials respectively. Run this check at most once per minute: invalid report requests count against the report rate limit. `HEAD /svc/usage/events` still returns `401` by design and cannot test the POST exemption. Browser fetch promises can still reject because the proxy exposes no CORS response headers; the campaign suppresses that rejection so navigation and error reporting remain nonblocking.
+A `401` with `WWW-Authenticate: Basic realm="zk.money wallet"` on either POST reproduces ULT-976: the edge still challenges campaign traffic. A JSON `401` from ingestion indicates a mismatched ingest key. A `403`, `404`, `429`, or `503` requires checking the WAF/origin gate, route configuration, rate limit, or credentials respectively. Run this check at most once per minute: invalid report requests count against the report rate limit. `HEAD /svc/usage/events` still returns `401` by design and cannot test the POST exemption. The proxy returns `Access-Control-Allow-Origin: *` on the two public usage POST paths, so campaign browser requests can read their response status; verify actual storage and forwarding through the checks below.
 
 ### Verify stored and forwarded campaign events
 

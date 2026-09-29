@@ -37,7 +37,7 @@ describe("metricsBaseUrl", () => {
     expect(metricsBaseUrl()).toBe("https://wallet.staging.zk.money/svc/usage")
   })
 
-  it("honours the explicit override, trailing slash stripped", () => {
+  it("honors the explicit override, trailing slash stripped", () => {
     vi.stubEnv("VITE_ZKMONEY_API_URL", "http://localhost:5173/svc/usage/")
     expect(metricsBaseUrl()).toBe("http://localhost:5173/svc/usage")
   })
@@ -50,6 +50,7 @@ describe("ping", () => {
     expect(calls).toHaveLength(1)
     expect(calls[0].url).toBe("https://wallet.staging.zk.money/svc/usage/events")
     expect(calls[0].init.method).toBe("POST")
+    expect(calls[0].init.mode).toBe("cors")
     expect(calls[0].init.credentials).toBe("omit")
     expect(calls[0].init.keepalive).toBe(true)
     expect(calls[0].init.headers).toEqual({ "content-type": "text/plain" })

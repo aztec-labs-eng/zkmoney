@@ -132,12 +132,13 @@ describe.each([
       ).statusCode,
     ).toBe(403)
 
-    const deliveries: Promise<void>[] = []
+    const deliveries: Promise<Response>[] = []
     vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
       const delivery = (async () => {
         expect(url.startsWith(metricsBaseUrl() + "/")).toBe(true)
         expect(new URL(url).hostname).toBe(hostname)
         expect(init.method).toBe("POST")
+        expect(init.mode).toBe("cors")
         expect(init.credentials).toBe("omit")
         expect(init.keepalive).toBe(true)
         expect(init.headers).toEqual({ "content-type": "text/plain" })
@@ -150,22 +151,21 @@ describe.each([
             "x-origin-verify": "cloudfront-only",
             "x-forwarded-for": "192.0.2.1",
             "x-obsidion-viewer-ip": forwarded.headers["x-obsidion-viewer-ip"].value,
+            origin,
           },
           requestContext: { http: { method: forwarded.method } },
           body: init.body,
         })
         expect(response.statusCode).toBe(204)
-        expect(response.headers["access-control-allow-origin"]).toBeUndefined()
+        expect(response.headers["access-control-allow-origin"]).toBe("*")
+        return new Response(null, { status: response.statusCode, headers: response.headers })
       })()
       deliveries.push(delivery)
-      // Cross-origin responses remain unreadable; campaign flows tolerate that rejection.
-      return delivery.then(() => {
-        throw new TypeError("Failed to fetch: CORS response")
-      })
+      return delivery
     })
     ping("campaign_landing_view", { source: "direct", page: "landing" })
     sendCampaignErrorReport({ context: "campaign:reserve", title: "Delivery test", error: "test" })
-    await Promise.all(deliveries)
+    expect((await Promise.all(deliveries)).map((response) => response.status)).toEqual([204, 204])
     expect(received).toHaveLength(2)
     expect(received.find((r) => r.path === "/events")!.body).toEqual({
       event: "campaign_landing_view",

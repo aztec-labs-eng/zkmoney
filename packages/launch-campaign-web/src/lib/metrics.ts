@@ -8,9 +8,8 @@
  *
  * zkmoney-api ingest requires x-metrics-key, so pings use the wallet CDN's /svc/usage proxy.
  * Its exact /events and /error-reports POST paths bypass page basic auth on the wallet alias;
- * the proxy adds the ingest key server-side. text/plain keeps the POST CORS-simple (no preflight),
- * keepalive survives navigation, and the proxy returns no Access-Control-Allow-Origin — the
- * response is unreadable by design, so this module is fire-and-forget by construction.
+ * the proxy adds the ingest key server-side and allows cross-origin reads on these two paths.
+ * text/plain avoids a preflight, and keepalive survives navigation. Pings are fire-and-forget.
  */
 import type { RegistrationKind } from "@obsidion/core/types"
 
@@ -123,6 +122,7 @@ export function postUsage(path: string, body: unknown): void {
   try {
     void fetch(metricsBaseUrl() + path, {
       method: "POST",
+      mode: "cors",
       keepalive: true,
       credentials: "omit",
       headers: { "content-type": "text/plain" },
