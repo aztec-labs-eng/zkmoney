@@ -1,9 +1,9 @@
-import { INVITE_CODE_RE, INVITE_COOKIE_NAME } from "../../lib/invite/constants"
+import { INVITE_CODE_RE, inviteCodeFromCookies } from "../../lib/invite/constants"
 import type { TrafficSource } from "../../lib/traffic-source/constants"
 import { rememberedInviteCode } from "./inviteArrival"
 import { trafficSource } from "./trafficSource"
 
-export type BrowserEscapeInputs = {
+type BrowserEscapeInputs = {
   href: string
   arrivalCode: string | null
   cookies: string
@@ -12,10 +12,6 @@ export type BrowserEscapeInputs = {
 
 const validCode = (code: string | null | undefined): code is string =>
   typeof code === "string" && INVITE_CODE_RE.test(code)
-
-function cookieInviteCode(cookies: string): string | null {
-  return cookies.match(new RegExp(`(?:^|;\\s*)${INVITE_COOKIE_NAME}=([^;]+)`))?.[1] ?? null
-}
 
 /**
  * This page's address for another browser: origin and path, plus the invite code and traffic
@@ -30,7 +26,7 @@ export function browserEscapeUrl({
 }: BrowserEscapeInputs): string {
   const current = new URL(href)
   const escape = new URL(current.origin + current.pathname)
-  const code = [arrivalCode, cookieInviteCode(cookies)].find(validCode)
+  const code = [arrivalCode, inviteCodeFromCookies(cookies)].find(validCode)
   if (code) escape.searchParams.set("invite", code)
   if (source !== "direct") escape.searchParams.set("utm_source", source)
   return escape.href

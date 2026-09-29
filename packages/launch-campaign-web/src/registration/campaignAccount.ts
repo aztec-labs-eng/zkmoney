@@ -19,6 +19,8 @@
 
 import { rememberCampaignSession } from "./campaignSession"
 import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
+import { INVITE_CODE_HEADER } from "../../lib/invite/constants"
+import { inviteArrivalCode } from "../lib/inviteArrival"
 import {
   AmbiguousPasskeyError,
   BrowserPasskeyCeremony,
@@ -314,9 +316,13 @@ async function signIn(identity: CampaignIdentity): Promise<void> {
   })
   const signature = await identity.bootstrap.signMessage({ message })
 
+  const arrival = inviteArrivalCode()
   const verifyRes = await fetch("/api/auth/siwe/verify", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...(arrival ? { [INVITE_CODE_HEADER]: arrival } : {}),
+    },
     body: JSON.stringify({
       message,
       signature,
