@@ -12,7 +12,7 @@ resource "aws_cloudfront_function" "invite_viewer_request" {
   publish = true
   code = templatefile("${path.module}/function/viewer-request.js.tftpl", {
     mode                = "invite"
-    basic_auth_required = var.basic_auth_required
+    basic_auth_required = local.basic_auth_required
     site_host           = local.site_host
     invite_host         = local.invite_domain
     preview_host_suffix = ""
