@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import path from "path"
 import react from "@vitejs/plugin-react"
-import { defineConfig, loadEnv, type Connect, type Plugin } from "vite"
+import { defineConfig, loadEnv, type Connect, type Plugin, type ProxyOptions } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { BASIC_AUTH_CHALLENGE, gateBasicAuth, isPublicPath } from "./basicAuth.js"
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
@@ -58,7 +58,12 @@ function backendProxies(fileEnv: Record<string, string>) {
       rewrite: (path: string) => path.replace(/^\/svc\/usage/, "/v1/usage"),
       // Stamps the ingest gate like the deployed svc-proxy; default matches zkmoney-api's .env.example.
       headers: { "x-metrics-key": process.env.ANALYTICS_METRICS_KEY ?? "0".repeat(64) },
-    },
+      // Only the deployed proxy sets the viewer's country and region; a browser-sent value must not
+      // reach the keyed API.
+      configure: (proxy) => {
+        proxy.on("proxyReq", (proxyReq) => proxyReq.removeHeader("x-viewer-geo"))
+      },
+    } satisfies ProxyOptions,
   }
 }
 
