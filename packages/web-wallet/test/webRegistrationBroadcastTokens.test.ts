@@ -1,0 +1,112 @@
+/**
+ * A registration SIPA accepts every token the registration screen offers. On mainnet the SIPA swaps
+ * USDC and USDT into DAI, so the broadcast must give the relayer one deploy-and-sweep operation for
+ * each funding token. If an operation is missing, the relayer waits for a balance that never arrives.
+ */
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { Address } from "viem"
+import { Network } from "@obsidion/core/constants"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+
+const MANIFEST_TOKEN = `0x${"d4".repeat(20)}` as Address
+const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+const USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7"
+
+const TUPLE = {
+  ensDomain: "zk.money",
+  l2Broadcaster: `0x${"0b".repeat(32)}`,
+  l2Token: `0x${"0c".repeat(32)}`,
+  sipaFactory: `0x${"f0".repeat(20)}`,
+  operationExecutor: `0x${"e0".repeat(20)}`,
+  depositSubsidy: `0x${"5b".repeat(20)}`,
+  token: MANIFEST_TOKEN,
+}
+
+const { buildSipaSweepBroadcasts, sendTx } = vi.hoisted(() => ({
+  buildSipaSweepBroadcasts: vi.fn(),
+  sendTx: vi.fn(),
+}))
+
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  buildSipaSweepBroadcasts,
+  buildClaimSponsorPayload: async () => ({}),
+  claimFpcSponsoredFee: () => ({}),
+  encodeRegistrationProofs: () => "0x",
+  BroadcasterContract: { at: () => ({}) },
+}))
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  canonicalGenerationStack: () => "v5",
+  composeWireNameHash: () => `0x${"aa".repeat(32)}`,
+  NameClaimStore: { get: () => ({ put: async () => {} }) },
+}))
+vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
+  getOxideTuple: async () => TUPLE,
+}))
+vi.mock("../src/config/classArtifacts", () => ({
+  getWebBroadcasterArtifact: async () => ({}),
+  getWebOxideToken: async () => ({}),
+}))
+vi.mock("../src/features/onboarding/claimSponsorship", () => ({
+  claimSponsorContext: async () => ({
+    fpcAddress: AztecAddress.ZERO,
+    fpcArtifact: {},
+    railId: 0,
+    policy: {},
+    subscribe: undefined,
+  }),
+}))
+
+import { createWebRegistrationBroadcaster } from "../src/features/onboarding/webRegistrationBroadcast"
+
+const PAYLOAD = {
+  sipaAddress: `0x${"9f".repeat(20)}`,
+  recipient: `0x${"01".repeat(32)}`,
+  sharedSecretSalt: "0x02",
+  sipaArgs: { resweepable: false, intentHash: `0x${"33".repeat(32)}` },
+  registrationData: "0x",
+  consentSig: "0x",
+  bootstrap: `0x${"44".repeat(20)}`,
+  domainAuth: { nonce: 1n, deadline: 2n, signature: "0x" },
+  signedTerms: { fee: 0n, minDeposit: 0n, nonce: 0n, deadline: 0n, signature: "0x" },
+  r1Install: {},
+}
+
+async function broadcastTokens(network: Network): Promise<string[]> {
+  const broadcast = createWebRegistrationBroadcaster({
+    wallet: {
+      pxe: { registerContractClass: async () => {}, registerContract: async () => {} },
+      node: { getContract: async () => ({}) },
+      sendTx,
+    } as never,
+    account: { getAddress: () => AztecAddress.fromStringUnsafe(`0x${"07".repeat(32)}`) } as never,
+    contractService: {} as never,
+    config: { network, l1ChainId: network === Network.MAINNET ? 1 : 31337 } as never,
+    handle: "alice",
+  })
+  await broadcast(PAYLOAD as never)
+  expect(buildSipaSweepBroadcasts).toHaveBeenCalledTimes(1)
+  const [, , params] = buildSipaSweepBroadcasts.mock.calls[0]
+  return (params.tokens as string[]).map((token) => token.toLowerCase())
+}
+
+describe("createWebRegistrationBroadcaster funding tokens", () => {
+  beforeEach(() => {
+    buildSipaSweepBroadcasts.mockReset().mockReturnValue([])
+    sendTx.mockReset()
+  })
+
+  it("broadcasts a sweep for DAI, USDC and USDT on mainnet", async () => {
+    expect(await broadcastTokens(Network.MAINNET)).toEqual(
+      [MANIFEST_TOKEN, USDC, USDT].map((token) => token.toLowerCase()),
+    )
+    expect(sendTx).toHaveBeenCalledTimes(1)
+  })
+
+  it("broadcasts a sweep for the manifest token only on other networks", async () => {
+    expect(await broadcastTokens(Network.SANDBOX)).toEqual([MANIFEST_TOKEN.toLowerCase()])
+  })
+})
