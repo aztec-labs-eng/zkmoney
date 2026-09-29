@@ -33,13 +33,13 @@
     "id": "reserved-names",
     "status": "published",
     "question": "Why does zk.money say a name is reserved?",
-    "answer": "A small number of names are reserved by the zk.money team, and the sign-up flow will not issue them.\n\nA reserved name can be claimed only by messaging the zk.money account on X, [@zk_money](https://x.com/zk_money), from the X account whose handle exactly matches the reserved tag. If the handle matches, you are sent a claim link for that tag. A message from any other account does not release the name.\n\nEvery other tag is first come, first served, and once claimed nobody, including zk.money, can take it away or reassign it."
+    "answer": "A small number of names are reserved by the zk.money team, and the sign-up flow will not issue them.\n\nA reserved name can be claimed only by messaging the zk.money account on X, [@zk_money](https://x.com/zk_money), from the X account whose handle exactly matches the reserved tag. If the handle matches, you are sent a claim link for that tag. \n\nEvery other tag is first come, first served."
   },
   {
     "id": "can-zk-money-freeze-my-account",
     "status": "published",
     "question": "Can zk.money freeze my account or block my funds?",
-    "answer": "No. Nobody can spend or take your funds; only you control them. Individual operating roles within zk.money can go down or refuse service, but your existing balance can still be withdrawn.\n\nDeploying a [portal contract](/docs/glossary#oxide-portal) renounces administrative ownership of it, so nobody holds admin power to freeze a portal. Portals can be frozen by anyone if the Aztec Network migrates to a new rollup instance, but a [freeze](/docs/glossary#freeze) only stops new deposits from coming in, and does not stop funds coming out (for example, for a migration to the new rollup).\n\n[Oxide](/docs/glossary#oxide) is open source, so anyone can run an Oxide instance."
+    "answer": "No. Nobody can spend or take your funds; only you control them. Individual operating roles within zk.money can go down or refuse service, but your existing balance can still be withdrawn.\n\nDeploying a [portal contract](/docs/glossary#oxide-portal) renounces administrative ownership of it, so nobody holds admin power over a portal. Portals can be frozen by anyone if the Aztec Network migrates to a new rollup instance, but a [freeze](/docs/glossary#freeze) only stops new deposits from coming in, and does not stop funds coming out (for example, for a migration to the new rollup).\n\n[Oxide](/docs/glossary#oxide) is open source, so anyone can run an Oxide instance."
   },
   {
     "id": "seed-phrase-and-lost-passkey",
@@ -51,7 +51,7 @@
     "id": "what-is-a-payment-link",
     "status": "published",
     "question": "What is a payment link?",
-    "answer": "A [payment link](/docs/glossary#payment-link) holds funds: you lock an amount, share the link, and whoever you send it to claims it with their passkey. They do not need a zk.money account beforehand. An email link can only be claimed by someone who signs in with Google or Apple using the specified email address, verified with a zero-knowledge proof so the email itself never touches the chain.\n\nEach link has a claim window you choose (1, 7 or 30 days) and a refund window that opens the moment you create it. If it is not claimed, you can take the funds back at any time. While a direct link is claimable, anyone who has it can claim it, so treat it like cash. A link can never be both claimed and refunded.\n\nA request link is the reverse: it asks someone to pay you and gives them a deposit address, so it holds no funds until they send."
+    "answer": "A [payment link](/docs/glossary#payment-link) holds funds: you lock an amount, share the link, and whoever you send it to claims it with their passkey. They do not need a zk.money account beforehand.\n\nEach link has a claim window you choose (1, 7 or 30 days) and a refund window that opens the moment you create it. If it is not claimed, you can take the funds back at any time. While a direct link is claimable, anyone who has it can claim it, so treat it like cash. A link can never be both claimed and refunded.\n\nA request link is the reverse: it asks someone to pay you and gives them a deposit address, so it holds no funds until they send."
   },
   {
     "id": "receive-from-non-users",
