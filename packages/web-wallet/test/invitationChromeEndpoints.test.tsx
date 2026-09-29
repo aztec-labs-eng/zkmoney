@@ -13,7 +13,6 @@ const h = vi.hoisted(() => ({
   sources: { node: "default", l1Rpc: "default", enclave: "default" } as Record<string, string>,
   defaults: {} as Record<string, boolean>,
   bootStatus: "ready" as "booting" | "ready" | "error",
-  bootErrorKind: undefined as string | undefined,
   bridge: null as unknown,
 }))
 
@@ -37,10 +36,7 @@ vi.mock("../src/ui/EndpointsModal", async (original) => ({
 }))
 vi.mock("../src/ui/BrandLockup", () => ({ BrandLockup: () => null }))
 vi.mock("../src/ui/PxeBoot", () => ({
-  usePxeBoot: () => ({
-    bootStatus: h.bootStatus,
-    bootError: h.bootErrorKind ? { kind: h.bootErrorKind } : undefined,
-  }),
+  usePxeBoot: () => ({ bootStatus: h.bootStatus }),
 }))
 vi.mock("../src/platform/desktopBridge", () => ({ getDesktopL1Bridge: () => h.bridge }))
 
@@ -53,7 +49,6 @@ beforeEach(() => {
   h.sources = { node: "default", l1Rpc: "default", enclave: "default" }
   h.defaults = {}
   h.bootStatus = "ready"
-  h.bootErrorKind = undefined
   h.bridge = null
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -113,16 +108,8 @@ describe("InvitationChrome endpoints pill", () => {
     await mount()
     expect(pill()!.disabled).toBe(true)
     h.bootStatus = "error"
-    h.bootErrorKind = "unreachable"
     await mount()
     expect(pill()!.disabled).toBe(false)
-  })
-
-  it("is disabled while another tab has the wallet open", async () => {
-    h.bootStatus = "error"
-    h.bootErrorKind = "pool-busy"
-    await mount()
-    expect(pill()!.disabled).toBe(true)
   })
 
   it("is disabled while a screen holds it, and not again once the holder is gone", async () => {

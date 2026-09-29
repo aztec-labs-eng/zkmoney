@@ -20,7 +20,6 @@ import {
   useAztecContext,
   useContractServiceContext,
 } from "@obsidion/front-core"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
 import {
   BrowserRouter,
   Navigate,
@@ -31,7 +30,6 @@ import {
   useOutlet,
 } from "react-router-dom"
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
-import { clearAllEndpointOverrides } from "./config/endpointOverrides"
 import { getConfig, type WebBootConfig } from "./config/env"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
@@ -39,7 +37,7 @@ import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
 import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
-import { leavePage, reloadPage } from "./platform/storage/walletStorage"
+import { leavePage } from "./platform/storage/walletStorage"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import {
   buildWebDetectionDeps,
@@ -67,7 +65,6 @@ import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
-import { getDesktopL1Bridge } from "./platform/desktopBridge"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
 import { NotificationsMount } from "./features/notifications/NotificationsMount"
@@ -80,15 +77,9 @@ import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
-import { EndpointsModal } from "./ui/EndpointsModal"
+import { BootErrorScreen } from "./ui/BootErrorScreen"
 import { OnboardingLayout } from "./ui/OnboardingLayout"
-import {
-  BootSplash,
-  PxeBootProvider,
-  usePxeBoot,
-  type BootErrorKind,
-  type PxeBootTarget,
-} from "./ui/PxeBoot"
+import { BootSplash, PxeBootProvider, usePxeBoot, type PxeBootTarget } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
@@ -222,118 +213,13 @@ export function AccountGate() {
   const { contractService } = useContractServiceContext()
 
   if (bootStatus === "error")
-    return (
-      <div
-        role="alert"
-        data-testid="boot-error"
-        data-kind={bootError?.kind}
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: 16,
-          padding: "24px 16px",
-          maxWidth: 430,
-          margin: "0 auto",
-        }}
-      >
-        {bootError && (
-          <>
-            {/* Both can carry a user's endpoint URL, which has no break point of its own. */}
-            <span className="zkm-type-card-title" style={{ overflowWrap: "anywhere" }}>
-              {bootError.title}
-            </span>
-            <span
-              className="zkm-type-body"
-              style={{ color: "var(--text-secondary)", overflowWrap: "anywhere" }}
-            >
-              {bootError.message}
-            </span>
-          </>
-        )}
-        <PrimaryGradientButton title="Retry" onClick={retryBoot} />
-        <BootRecovery kind={bootError?.kind} />
-      </div>
-    )
+    return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen />
   // Demo mode never boots a PXE, so no contract service is ever created.
   if (bootStatus === "booting" || (!contractService && !isDemoMode())) return <BootSplash />
   return (
     <AccountProvider useAuthenticator={useAuthenticator}>
       <Outlet />
     </AccountProvider>
-  )
-}
-
-/**
- * The ways out of a boot the endpoints may have caused, since Settings is behind the boot: clear the
- * saved overrides, or open the editor (even with nothing saved, for a dead default node). On desktop
- * the launcher's page owns every endpoint (it may have changed the L1 RPC alone, so the link shows
- * whatever the sources say). Another tab holding the store is no endpoint's doing.
- */
-function BootRecovery({ kind }: { kind?: BootErrorKind }) {
-  const [clearError, setClearError] = useState<string>()
-  const [editing, setEditing] = useState(false)
-  const endpointsAtFault = kind !== "pool-busy"
-  const desktop = getDesktopL1Bridge() !== null
-  const { endpoints } = getConfig()
-  // The boot reads only the node and the RPC, so clearing a custom enclave cannot fix it.
-  const fromSettings =
-    endpointsAtFault &&
-    [endpoints.node, endpoints.l1Rpc].some((e) => e.source === "settings" && !e.isDefault)
-  const useDefaults = () => {
-    const { ok } = clearAllEndpointOverrides()
-    if (ok) void reloadPage()
-    else
-      setClearError(
-        "The saved endpoints could not be cleared. Clear this site's data in your browser, then reload.",
-      )
-  }
-  return (
-    <>
-      {fromSettings && (
-        <PrimaryGradientButton
-          title="Use default endpoints"
-          buttonStyle="dark"
-          testId="boot-use-default-endpoints"
-          onClick={useDefaults}
-        />
-      )}
-      {endpointsAtFault && !desktop && (
-        <PrimaryGradientButton
-          title="Change endpoints"
-          buttonStyle="dark"
-          testId="boot-change-endpoints"
-          onClick={() => setEditing(true)}
-        />
-      )}
-      {editing && <EndpointsModal onClose={() => setEditing(false)} />}
-      {clearError && (
-        <span
-          className="zkm-type-body-sm"
-          style={{ color: "var(--accent-pink)" }}
-          data-testid="boot-clear-error"
-        >
-          {clearError}
-        </span>
-      )}
-      {desktop ? (
-        <a
-          href="/desktop-settings"
-          className="zkm-type-body"
-          style={{ color: "var(--text-secondary)" }}
-          data-testid="boot-desktop-settings"
-        >
-          Change the endpoints in the launcher settings
-        </a>
-      ) : (
-        <span
-          className="zkm-type-body-sm"
-          style={{ color: "var(--text-secondary)" }}
-          data-testid="boot-contact-operator"
-        >
-          If this keeps happening, contact the operator of this wallet.
-        </span>
-      )}
-    </>
   )
 }
 

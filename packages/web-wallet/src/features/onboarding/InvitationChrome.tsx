@@ -46,15 +46,13 @@ export function InvitationChrome({
 
 /**
  * The way to the endpoint editor before sign-in, where Settings is out of reach. Saving reloads the
- * page, so it is disabled while the PXE boots or a screen holds it; and while another tab has the
- * wallet open, since a save would change that tab's endpoints rather than fix this one. The desktop
- * launcher's page owns endpoints there.
+ * page, so it is disabled while the PXE boots or a screen holds it. The desktop launcher's page owns
+ * endpoints there.
  */
 function EndpointsPill() {
   const [open, setOpen] = useState(false)
   const held = useEndpointsHeld()
-  const { bootStatus, bootError } = usePxeBoot()
-  const blocked = bootStatus === "booting" || bootError?.kind === "pool-busy"
+  const { bootStatus } = usePxeBoot()
   const label = customEndpointsLabel(getConfig().endpoints)
   return (
     <>
@@ -62,7 +60,7 @@ function EndpointsPill() {
         type="button"
         className="zkm-btn-reset ww-invite__pill"
         data-testid="invite-endpoints"
-        disabled={held || blocked}
+        disabled={held || bootStatus === "booting"}
         onClick={() => setOpen(true)}
       >
         {(label ?? "Endpoints").toUpperCase()}

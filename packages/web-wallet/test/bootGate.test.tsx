@@ -20,6 +20,9 @@ const h = vi.hoisted(() => ({
   store: { close: vi.fn(async () => {}) },
   createPxeStore: vi.fn(),
   nodeRollup: "",
+  profileRollup: "",
+  nodeDigest: undefined as string | undefined,
+  readPortal: vi.fn(),
   reload: vi.fn(async () => {}),
 }))
 vi.mock("../src/App", () => ({
@@ -36,10 +39,19 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createNode: () => ({
     getNodeInfo: async () => ({
+      l1ChainId: 31337,
       rollupVersion: h.nodeRollup,
-      l1ContractAddresses: { rollupAddress: { toString: () => "0xrollup" } },
+      l1ContractAddresses: {
+        rollupAddress: { toString: () => "0xrollup" },
+        inboxAddress: { toString: () => "0xinbox" },
+      },
     }),
   }),
+  readPortalChainIdentity: h.readPortal,
+}))
+vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  l1PublicClient: () => ({}),
 }))
 vi.mock("../src/platform/storage/walletStorage", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -47,7 +59,20 @@ vi.mock("../src/platform/storage/walletStorage", async (importOriginal) => ({
 }))
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  getConfig: () => ({ rpId: "auth.zk.money", nodeUrl: "http://node" }),
+  getConfig: () => ({
+    rpId: "auth.zk.money",
+    nodeUrl: "http://node",
+    l1RpcUrl: "http://rpc",
+    l1ChainId: 31337,
+    oxideProfile: { portal: "0xportal" },
+    profileRollupVersion: h.profileRollup,
+    nodeEndpointDigest: h.nodeDigest,
+    endpoints: {
+      node: { source: "default", isDefault: true },
+      l1Rpc: { source: "default", isDefault: true },
+      enclave: { source: "default", isDefault: true },
+    },
+  }),
 }))
 
 const boot = { config: { rpId: "auth.zk.money" } } as WebBootConfig
@@ -68,6 +93,15 @@ beforeEach(() => {
   h.reload.mockClear()
   h.createPxeStore.mockReset().mockResolvedValue(h.store)
   h.nodeRollup = activeRollup()
+  h.profileRollup = activeRollup()
+  h.nodeDigest = undefined
+  // L1 names the rollup the profile does.
+  h.readPortal.mockReset().mockImplementation(async () => ({
+    l1ChainId: 31337,
+    rollupVersion: h.profileRollup,
+    rollupAddress: "0xrollup",
+    inboxAddress: "0xinbox",
+  }))
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -146,11 +180,16 @@ describe("BootGate", () => {
     expect(container.textContent).toContain("Wallet ready")
     expect(cleanup).toHaveBeenCalledTimes(1)
     expect(h.createPxeStore).toHaveBeenCalledTimes(1)
-    expect(h.createPxeStore).toHaveBeenCalledWith("0xrollup")
+    expect(h.createPxeStore).toHaveBeenCalledWith("0xrollup", undefined)
+    expect(h.readPortal).toHaveBeenCalledTimes(1)
     expect(h.app).toHaveBeenLastCalledWith(
       expect.objectContaining({
         activeTab: expect.objectContaining({
-          pxeBoot: expect.objectContaining({ kind: "pxe", store: h.store }),
+          pxeBoot: expect.objectContaining({
+            kind: "pxe",
+            store: h.store,
+            identity: expect.objectContaining({ rollupAddress: "0xrollup" }),
+          }),
           activeSince: expect.any(Number),
         }),
       }),
@@ -220,6 +259,8 @@ describe("BootGate", () => {
     await flush()
     expect(events).toEqual(["wallet open", "pxe busy", "wallet close", "wallet open", "pxe open"])
     expect(container.textContent).toContain("Wallet ready")
+    // The identity is checked once per page, not once per open.
+    expect(h.readPortal).toHaveBeenCalledTimes(1)
   })
 
   it("shows the splash while the PXE store is busy, then says to close the other tab", async () => {
@@ -298,14 +339,45 @@ describe("BootGate", () => {
     expect(h.app).not.toHaveBeenCalled()
   })
 
-  it("refuses a node on another rollup before the PXE store opens", async () => {
+  it("refuses a node L1 disagrees with before the PXE store opens, and offers the editor", async () => {
     stubLocks(new FakeLocks())
     vi.spyOn(console, "error").mockImplementation(() => {})
     h.nodeRollup = `${activeRollup()}9`
     await render()
-    expect(container.textContent).toContain(`The node is on rollup ${activeRollup()}9`)
+    const screen = container.querySelector<HTMLElement>('[data-testid="boot-error"]')
+    expect(screen?.dataset.kind).toBe("mismatch")
+    expect(screen?.textContent).toContain("The node at http://node is not on this rollup")
     expect(h.createPxeStore).not.toHaveBeenCalled()
     expect(h.app).not.toHaveBeenCalled()
+    // The wallet database is closed here, so the editor must open without it.
+    await act(async () =>
+      container.querySelector<HTMLElement>('[data-testid="boot-change-endpoints"]')!.click(),
+    )
+    expect(container.querySelector('dialog[aria-label="Endpoints"]')).not.toBeNull()
+  })
+
+  it("refuses a profile L1 disagrees with before the PXE store opens", async () => {
+    stubLocks(new FakeLocks())
+    h.profileRollup = `${activeRollup()}9`
+    h.readPortal.mockResolvedValue({
+      l1ChainId: 31337,
+      rollupVersion: activeRollup(),
+      rollupAddress: "0xrollup",
+      inboxAddress: "0xinbox",
+    })
+    await render()
+    const screen = container.querySelector<HTMLElement>('[data-testid="boot-error"]')
+    expect(screen?.dataset.kind).toBe("profile-skew")
+    expect(h.createPxeStore).not.toHaveBeenCalled()
+    expect(h.app).not.toHaveBeenCalled()
+  })
+
+  it("opens a custom node's PXE store under its endpoint digest", async () => {
+    stubLocks(new FakeLocks())
+    h.nodeDigest = "0123456789abcdef0123456789abcdef"
+    await render()
+    expect(container.textContent).toContain("Wallet ready")
+    expect(h.createPxeStore).toHaveBeenCalledWith("0xrollup", h.nodeDigest)
   })
 
   it("retries a configuration failure", async () => {

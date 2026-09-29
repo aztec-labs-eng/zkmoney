@@ -251,7 +251,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "profile-skew",
     "l1-unavailable",
     "unreachable",
-    "pool-busy",
     "other",
   ),
   choice: enumOf("account", "ethereum"),

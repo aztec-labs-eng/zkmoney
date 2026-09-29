@@ -93,18 +93,28 @@ function invalidKeyReason(key: string, node: string): string | undefined {
   return storableApiKey(key) === undefined ? INVALID_KEY : undefined
 }
 
+type EndpointsModalProps = { onClose: () => void; reload?: () => void }
+
 /**
  * Edits the node (with its API key), L1 RPC and enclave overrides for this browser. Nothing is
  * probed here: the boot gate checks the node against the RPC after the reload, and the enclave is
  * checked against L1 on first use.
  */
-export function EndpointsModal({
+export function EndpointsModal(props: EndpointsModalProps) {
+  // Read live: the block lifts by itself once the transaction settles.
+  return <EndpointsDialog {...props} losesTransaction={useLeavingLosesTransaction()} />
+}
+
+/** For a boot that failed before the wallet opened: nothing can be sending. */
+export function PreWalletEndpointsModal(props: EndpointsModalProps) {
+  return <EndpointsDialog {...props} losesTransaction={false} />
+}
+
+function EndpointsDialog({
   onClose,
   reload = () => void reloadPage(),
-}: {
-  onClose: () => void
-  reload?: () => void
-}) {
+  losesTransaction,
+}: EndpointsModalProps & { losesTransaction: boolean }) {
   const config = getConfig()
   const [stored] = useState<EndpointOverrides>(readEndpointOverrides)
   const [values, setValues] = useState<Values>(() => ({
@@ -116,8 +126,6 @@ export function EndpointsModal({
   const [keyTyped, setKeyTyped] = useState(false)
   const [saveError, setSaveError] = useState<string>()
   const [saving, setSaving] = useState(false)
-  // Read live: the block lifts by itself once the transaction settles.
-  const losesTransaction = useLeavingLosesTransaction()
 
   const typed = (kind: EndpointKind) => values[kind].trim()
   // The saved key belongs to the saved node: until a key is typed here, no other URL gets it.
