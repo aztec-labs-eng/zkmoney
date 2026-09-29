@@ -382,6 +382,22 @@ describe("refusals and cancels", () => {
     )
   })
 
+  it("a laptop sign-up refused for its route says where the passkey must be saved", async () => {
+    account.select.mockRejectedValueOnce(new PhoneRequiredError())
+    await render()
+    await signUp()
+    await act(async () => clickText("Sign up with passkey"))
+    await flush()
+    await flush()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    expect(pane?.textContent).toContain("Use your phone or a security key")
+    const body = pane?.querySelector('[role="alert"]')?.textContent
+    expect(body).toContain("To create your account, use your phone or a security key")
+    expect(body).toContain("Select Try again")
+    expect(body).toContain("decline it")
+    expect(body).toContain("scan the QR code, or use your security key")
+  })
+
   it("the no-account refusal uses the campaign's body and Back returns to name entry", async () => {
     posture.device = "phone"
     account.select.mockRejectedValue(new NoWalletForPasskeyError())
