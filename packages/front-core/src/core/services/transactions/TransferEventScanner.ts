@@ -14,26 +14,29 @@
  * (`incomingTransfer` → notifications, balance refresh, request reconciler, reorg anchoring via
  * `blockNumber`) hangs off the receive insert; sends only land in the store.
  *
- * Scans run in chunks of at most `MAX_BLOCKS_PER_TICK`; the cursor advances per completed chunk,
- * so a failure retries only its own chunk, never the whole history. The cursor never persists past
- * the source's `anchorBlock` (PXE's synced block): head is the node tip, but `listIncoming` only
- * sees what PXE has decrypted, and PXE lags whenever a send pins the sync — advancing to head would
- * skip every block in the gap. The anchor is sampled BEFORE each list: it is monotone, so a
- * pre-read never exceeds the list's true coverage, while a post-read could claim blocks a mid-tick
- * sync added that the list never saw. While the anchor trails head the tick keeps rescanning
- * instead of idling, which re-triggers the very sync that advances the anchor. An anchor below the
- * cursor means PXE was rebuilt (store wipe, generation change) — the cursor rewinds to it so the
- * re-decrypted blocks are rescanned, just like a head that regressed below the cursor. A registry
- * outage holds the chunk's cursor so the range is retried; after `MAX_INGEST_ATTEMPTS` failures
- * the registry lookup — the only shed-able dependency — is dropped and the row is written with the
- * raw sender address, because PXE already validated the event itself: it must be recorded, never
- * skipped. Each tick rescans `REORG_MARGIN` blocks behind the cursor (the store's txHash dedup
- * makes that free).
+ * Scans run in chunks of at most `MAX_BLOCKS_PER_TICK`; the cursor advances per completed chunk, so
+ * a failure retries only its own chunk, never the whole history. Only a pass's first chunk syncs
+ * PXE; the rest read at its anchor, since each new anchor wipes the token's note discovery. The
+ * cursor never persists past the source's `anchorBlock` (PXE's synced block): head is the node tip,
+ * but `listIncoming` only sees what PXE has decrypted, and PXE lags whenever a send pins the sync —
+ * advancing to head would skip every block in the gap. The anchor is sampled BEFORE each list: it
+ * is monotone, so a pre-read never exceeds the list's true coverage, while a post-read could claim
+ * blocks a mid-tick sync added that the list never saw. While the anchor trails head the tick keeps
+ * rescanning instead of idling, which re-triggers the very sync that advances the anchor. An anchor
+ * below the cursor means PXE was rebuilt (store wipe, generation change) — the cursor rewinds to it
+ * so the re-decrypted blocks are rescanned, just like a head that regressed below the cursor. A
+ * registry outage holds the chunk's cursor so the range is retried; after `MAX_INGEST_ATTEMPTS`
+ * failures the registry lookup — the only shed-able dependency — is dropped and the row is written
+ * with the raw sender address, because PXE already validated the event itself: it must be recorded,
+ * never skipped. Each tick rescans `REORG_MARGIN` blocks behind the cursor (the store's txHash
+ * dedup makes that free).
  *
  * Every await that leaves the device is bounded by a timeout, so no hung RPC or registry fetch can
- * wedge the tick latch; consecutive failed ticks back off exponentially. While head is static the
- * tick skips the scan entirely — `headBlock` is a plain node read but `listIncoming` drags a full
- * PXE sync behind it — with a periodic full pass so a static-head rebuild is still caught.
+ * wedge the tick latch. A catch-up read gets a longer bound: a fresh device's first note discovery
+ * can outlast the normal one, and a timed-out read keeps running in PXE's queue ahead of its retry.
+ * Consecutive failed ticks back off exponentially. While head is static the tick skips the scan
+ * entirely — `headBlock` is a plain node read but `listIncoming` drags a full PXE sync behind it —
+ * with a periodic full pass so a static-head rebuild is still caught.
  *
  * Snapshot sources return events and balance from one validated PXE anchor. `onSynced` publishes
  * the snapshot before event attribution/persistence, so their failures cannot withhold a balance.
@@ -61,6 +64,7 @@ export const TRANSFER_SCAN_MAX_BLOCKS_PER_TICK = 10_000
 /** Cursor lag that hides a pass behind the activity skeleton: a rebuild or a gap of many hours, not a reopen. */
 export const TRANSFER_SCAN_CATCH_UP_BLOCKS = 1_000
 export const TRANSFER_SCAN_SOURCE_TIMEOUT_MS = 30_000
+export const TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS = 300_000
 const MAX_BACKOFF_MS = 60_000
 const CURSOR_STORAGE_KEY = "@obsidion/transfer-scan/cursor/v1"
 const JOINED_STORAGE_KEY = "@obsidion/transfer-scan/joined/v1"
@@ -134,6 +138,7 @@ export interface TransferEventScannerOptions {
   onSynced?: (anchorBlock: number, balance?: bigint) => Promise<void>
   pollIntervalMs?: number
   sourceTimeoutMs?: number
+  catchUpTimeoutMs?: number
   scheduler?: {
     setTimeout: (cb: () => void, ms: number) => unknown
     clearTimeout: (handle: unknown) => void
@@ -145,6 +150,7 @@ export class TransferEventScanner {
   private readonly opts: TransferEventScannerOptions
   private readonly pollIntervalMs: number
   private readonly sourceTimeoutMs: number
+  private readonly catchUpTimeoutMs: number
   private readonly scheduler: NonNullable<TransferEventScannerOptions["scheduler"]>
   private readonly now: () => number
   private context: TransferScanContext | undefined
@@ -165,6 +171,7 @@ export class TransferEventScanner {
     this.opts = options
     this.pollIntervalMs = options.pollIntervalMs ?? TRANSFER_SCAN_POLL_INTERVAL_MS
     this.sourceTimeoutMs = options.sourceTimeoutMs ?? TRANSFER_SCAN_SOURCE_TIMEOUT_MS
+    this.catchUpTimeoutMs = options.catchUpTimeoutMs ?? TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS
     this.scheduler = options.scheduler ?? {
       setTimeout: (cb, ms) => setTimeout(cb, ms),
       clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
@@ -283,20 +290,32 @@ export class TransferEventScanner {
       this.endCatchUp ??= globalEventEmitter.beginSyncCatchUp()
     }
 
+    const readTimeoutMs = this.endCatchUp ? this.catchUpTimeoutMs : this.sourceTimeoutMs
+    let synced = false
     while (from <= head) {
       // A stale ctx (stop/restart mid-tick) aborts without counting as a failure.
       if (!this.running || this.context !== ctx) return true
       const chunkEnd = Math.min(from + TRANSFER_SCAN_MAX_BLOCKS_PER_TICK - 1, head)
       const snapshot = this.opts.source.readSnapshot
-        ? await this.bounded(this.opts.source.readSnapshot(from, chunkEnd + 1), "readSnapshot")
+        ? await this.bounded(
+            this.opts.source.readSnapshot(
+              from,
+              chunkEnd + 1,
+              synced ? { assumeSynced: true } : undefined,
+            ),
+            "readSnapshot",
+            readTimeoutMs,
+          )
         : {
             events: await this.bounded(
               this.opts.source.listIncoming(from, chunkEnd + 1),
               "listIncoming",
+              readTimeoutMs,
             ),
             anchorBlock: await this.readAnchor(head),
             balance: undefined,
           }
+      synced = true
       if (!this.running || this.context !== ctx) return true
       anchor = snapshot.anchorBlock
       // Publish the balance before attribution or persistence can defer an event. The bounded
@@ -362,11 +381,15 @@ export class TransferEventScanner {
     return complete
   }
 
-  private bounded<T>(promise: Promise<T>, label: string): Promise<T> {
+  private bounded<T>(
+    promise: Promise<T>,
+    label: string,
+    timeoutMs: number = this.sourceTimeoutMs,
+  ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(
-        () => reject(new Error(`${label} timed out after ${this.sourceTimeoutMs}ms`)),
-        this.sourceTimeoutMs,
+        () => reject(new Error(`${label} timed out after ${timeoutMs}ms`)),
+        timeoutMs,
       )
       promise.then(
         (v) => {

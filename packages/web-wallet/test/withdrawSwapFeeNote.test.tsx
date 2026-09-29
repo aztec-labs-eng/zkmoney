@@ -184,7 +184,7 @@ describe("WithdrawToWalletModal — swap fee note", () => {
   it("commits the simulated tip and estimate the confirm step showed", async () => {
     await mount()
     await type("50")
-    expect(container.textContent).toContain("Includes $3 for L1 gas")
+    expect(container.textContent).toContain("Includes $3 for L1 gas at 1 gwei.")
     await act(async () => button("Review")!.click())
     // 50 less the 3.35 fee, and what the fake pays for it.
     expect(row("Send")).toBe("$46.65 ≈ 46.1835 USDC")

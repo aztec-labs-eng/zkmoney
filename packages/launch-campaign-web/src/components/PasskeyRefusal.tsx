@@ -17,6 +17,13 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
       "No campaign account was found for this passkey. Create an account to reserve a tag, or " +
       "open zk.money on the device you signed up on.",
   },
+  NotSupportedError: {
+    title: "This browser couldn't use a passkey",
+    retry: true,
+    message:
+      "If you opened this link inside another app, open it in your phone's browser instead. " +
+      "Otherwise, check that this phone has a screen lock, update the browser, and try again.",
+  },
 }
 
 export function refusalFor(error: { name: string }): RefusalRow {
@@ -33,11 +40,13 @@ export function PasskeyRefusal({
   onRetry,
   onBack,
   busy = false,
+  cause,
 }: {
   error: RefusalState
   onRetry: () => void
   onBack: () => void
   busy?: boolean
+  cause?: unknown
 }) {
   const row = refusalFor(error)
   return (
@@ -50,7 +59,11 @@ export function PasskeyRefusal({
         </GradientButton>
       )}
       <GlassPill onClick={onBack}>Back</GlassPill>
-      <ReportErrorLink context="campaign:reserve" title={`Passkey refused: ${error.name}`} error={error.name} />
+      <ReportErrorLink
+        context="campaign:reserve"
+        title={`Passkey refused: ${error.name}`}
+        error={cause ?? error.name}
+      />
     </div>
   )
 }

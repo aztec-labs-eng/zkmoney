@@ -11,6 +11,7 @@ const TASK_KIND = "lcw.ensure-og-image"
 export interface BackgroundInvokeEvent {
   lcwTask: typeof TASK_KIND
   user: SignedUpUser
+  takeover?: boolean
 }
 
 /** Distinguishes our self-invocations from API Gateway events in the Lambda entry. */
@@ -25,12 +26,13 @@ export function isBackgroundInvoke(event: unknown): event is BackgroundInvokeEve
 export function createLambdaBackgroundTasks(functionName: string): BackgroundTasks {
   const client = new LambdaClient({})
   return {
-    async ensureOgImage(user) {
+    async ensureOgImage(user, options) {
+      const event: BackgroundInvokeEvent = { lcwTask: TASK_KIND, user, takeover: options?.takeover }
       await client.send(
         new InvokeCommand({
           FunctionName: functionName,
           InvocationType: "Event",
-          Payload: JSON.stringify({ lcwTask: TASK_KIND, user } satisfies BackgroundInvokeEvent),
+          Payload: JSON.stringify(event),
         }),
       )
     },
@@ -41,5 +43,5 @@ export async function runBackgroundTask(
   context: ServerContext,
   event: BackgroundInvokeEvent,
 ): Promise<void> {
-  await ensureOgImageNow(context.db, context.campaign.og, event.user)
+  await ensureOgImageNow(context.db, context.campaign.og, event.user, { takeover: event.takeover })
 }

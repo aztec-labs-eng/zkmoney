@@ -1,8 +1,6 @@
 // Server-only environment validation. Never import from client code (anything the src/main.tsx
 // graph reaches); secrets live in unprefixed vars that Vite never exposes.
 
-import { XAI_IMAGE_MODEL_DEFAULT } from "../../lib/invite/constants"
-
 export interface DbEnv {
   /** Direct PostgreSQL connection; SQLite is selected when this and rdsProxy are unset. */
   databaseUrl: string | undefined
@@ -19,8 +17,6 @@ export interface DbEnv {
 }
 
 export interface OgImageEnv {
-  xaiApiKey: string | undefined
-  xaiModel: string
   bucket: string | undefined
   region: string | undefined
   accessKeyId: string | undefined
@@ -200,12 +196,10 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   const inviteBaseUrl =
     env.INVITE_LINK_BASE_URL?.trim().replace(/\/$/, "") || (baseURL ? `${baseURL}/invite` : "")
 
-  // OG generation is a feature flag by presence: all-or-nothing per concern (S3, xAI), and a
-  // missing concern only disables card images, never the deploy.
+  // OG cards are a feature flag by presence of a store: a missing one only disables card images,
+  // never the deploy.
   const bucket = env.OG_IMAGE_BUCKET?.trim() || undefined
   const og: OgImageEnv = {
-    xaiApiKey: env.XAI_API_KEY?.trim() || undefined,
-    xaiModel: env.XAI_IMAGE_MODEL?.trim() || XAI_IMAGE_MODEL_DEFAULT,
     bucket,
     region: env.OG_IMAGE_S3_REGION?.trim() || undefined,
     accessKeyId: env.OG_IMAGE_S3_ACCESS_KEY_ID?.trim() || undefined,
