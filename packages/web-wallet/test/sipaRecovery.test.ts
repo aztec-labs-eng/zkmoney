@@ -5,7 +5,14 @@
  * fake, so what these tests assert is the wiring.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex } from "viem"
+import {
+  encodeAbiParameters,
+  encodeEventTopics,
+  erc20Abi,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 
 const SIPA = `0x${"11".repeat(20)}` as Address
@@ -149,11 +156,12 @@ describe("recoverSipaDeposit", () => {
       token: held ?? tokens[0],
       status: { balance, scaledBalance: balance, fee: 0n, fpcFundingCut: 0n, sweepable: false },
     }))
-  const deps = (readHolding: ReturnType<typeof holding>, tokens = [DAI]) => ({
+  const deps = (readHolding: ReturnType<typeof holding>, tokens = [DAI], eth = 0n) => ({
     channel,
     chainId: 11155111,
     tokens: tokens as [typeof DAI, ...(typeof DAI)[]],
     readHolding,
+    readEthBalance: vi.fn(async () => eth),
     readReceipt: async () =>
       ({
         status: "success",
@@ -226,6 +234,20 @@ describe("recoverSipaDeposit", () => {
         waitForReceipt: channel.waitForReceipt,
       }),
     )
+  })
+
+  it("recovers ETH with recoverETH's zero-address token, reading no ERC-20", async () => {
+    const readHolding = holding(0n)
+    const rec = record({ tokenAddress: zeroAddress, tokenSymbol: "ETH", tokenDecimals: 18 })
+    await expect(recoverSipaDeposit(rec, deps(readHolding, [DAI], 10n ** 16n))).resolves.toBe(HASH)
+    expect(readHolding).not.toHaveBeenCalled()
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ record: rec, token: zeroAddress }))
+  })
+
+  it("refuses an ETH deposit whose address holds no ETH", async () => {
+    const rec = record({ tokenAddress: zeroAddress, tokenSymbol: "ETH", tokenDecimals: 18 })
+    await expect(recoverSipaDeposit(rec, deps(holding(0n)))).rejects.toThrow(/holds no ETH/)
+    expect(run).not.toHaveBeenCalled()
   })
 
   it("falls back to the manifest token for a record predating token tracking", async () => {

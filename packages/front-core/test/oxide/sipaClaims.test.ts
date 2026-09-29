@@ -134,6 +134,7 @@ function makeDeps(store = makeStore()) {
   const deps = {
     publicClient: {
       getBlockNumber: vi.fn(async () => HEAD),
+      getBalance: vi.fn(async () => 0n),
     } as never,
     node: {} as never,
     wallet: { getPrivateEvents: vi.fn() } as never,
@@ -825,6 +826,31 @@ describe("syncSipaDeposits", () => {
     // is not knowable from here.
     expect(store.records.get(SIPA_A)).toMatchObject({ phase: "recovered" })
     expect(store.records.get(SIPA_A)).not.toHaveProperty("recoveryTxHash")
+  })
+
+  it("marks an unswept SIPA holding only ETH recoverable in ETH", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, { phase: "broadcast", startTime: 1, amount: "0" })
+    const { deps } = makeDeps(store)
+    ;(deps.publicClient.getBalance as ReturnType<typeof vi.fn>).mockResolvedValue(10n ** 16n)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 0n,
+      scaledBalance: 0n,
+      fee: 100n,
+      fpcFundingCut: 40n,
+      sweepable: false,
+    })
+
+    expect(await syncSipaDeposits(deps)).toMatchObject({ recoverable: 1 })
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "recoverable",
+      amount: "0.01",
+      tokenAddress: "0x0000000000000000000000000000000000000000",
+      tokenSymbol: "ETH",
+      tokenDecimals: 18,
+    })
   })
 
   it("settles a SIPA with a Recovered log as recovered, stamping its tx", async () => {

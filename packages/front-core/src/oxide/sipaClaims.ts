@@ -62,7 +62,7 @@ import { computeSIPAAddress as computeAccountSIPAAddress } from "@oxide/oxide-li
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
 import { depositSipaImplementation, registrationSipaImplementation } from "./sipaImplementations"
-import { readFirstFunding, readSipaFunding, type SipaFundingToken } from "./sipaFunding"
+import { NATIVE_ETH, readFirstFunding, readSipaFunding, type SipaFundingToken } from "./sipaFunding"
 import {
   computeStealthRecipientHash,
   deriveRecoveryAddress,
@@ -782,6 +782,25 @@ async function syncOneEvent(
     } else if (funding.balance > 0n) {
       await deps.store.upsert(sipaAddress, { phase: "sweeping", ...funded, ...scanned }, fallback)
     } else {
+      // No sweep moves ETH, so any at an unswept address is the user's to recover. A failed read
+      // throws: falling through would heal a `recoverable` ETH record to `recovered`.
+      const eth = await deps.publicClient.getBalance({ address: sipaAddress })
+      if (eth > 0n) {
+        await deps.store.upsert(
+          sipaAddress,
+          {
+            phase: "recoverable",
+            amount: formatUnits(eth, NATIVE_ETH.decimals),
+            tokenAddress: NATIVE_ETH.address,
+            tokenSymbol: NATIVE_ETH.symbol,
+            tokenDecimals: NATIVE_ETH.decimals,
+            ...scanned,
+          },
+          fallback,
+        )
+        result.recoverable += 1
+        return
+      }
       const recovery = (
         await readRecoveredEvents(
           deps.publicClient as never,
@@ -803,7 +822,7 @@ async function syncOneEvent(
       // snapshot would undo it, and a zero-balance SIPA is scanned forever, so it never heals.
       const latest = deps.store.get(sipaAddress)
       const current = latest?.phase ?? phase
-      // Only `recoverERC20` empties a SIPA without emitting a `Sweep`, so a `recoverable` one
+      // Only a recovery empties a SIPA without emitting a `Sweep`, so a `recoverable` one
       // now at zero was recovered — including by a submission whose receipt wait never returned.
       // The hash stamped at submission survives the merge; none is invented here.
       const healed = current === "recoverable" && !latest?.claimedInboxIndexes?.length

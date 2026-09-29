@@ -3,7 +3,7 @@
  * sweep time, so every reader of a SIPA's funding — the deposit rail, the registration tick, the
  * manual sweep — asks here and gets the same answer.
  */
-import type { Address, PublicClient } from "viem"
+import { zeroAddress, type Address, type PublicClient } from "viem"
 import { SIPA_SWAP_MAX_SLIPPAGE_BPS } from "@obsidion/core/constants"
 import {
   readFundingTransfers,
@@ -18,6 +18,15 @@ export interface SipaFundingToken {
   symbol: string
   decimals: number
 }
+
+/**
+ * ETH sent to a SIPA. No sweep moves it, so `recoverETH` is its only exit; the zero address is the
+ * contract's own name for it (`Recovered(address(0), …)`).
+ */
+export const NATIVE_ETH: SipaFundingToken = { address: zeroAddress, symbol: "ETH", decimals: 18 }
+
+export const isNativeEth = (address: string | undefined): boolean =>
+  address?.toLowerCase() === zeroAddress
 
 /** A SIPA's funding in the token that carries it. */
 export interface SipaFunding {

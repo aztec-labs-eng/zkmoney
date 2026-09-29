@@ -532,5 +532,5 @@ export type SIPADepositPhase =
   | "pendingClaim" // Sweep log read; waiting for the L1→L2 message to settle
   | "claimed" // store_deposit succeeded — balance-visible. Terminal.
   | "failed" // Terminal.
-  | "recoverable" // sweep cannot proceed (e.g. sub-fee funding) — recoverERC20 is the exit
-  | "recovered" // recoverERC20 completed. Terminal.
+  | "recoverable" // sweep cannot proceed (e.g. sub-fee funding, or ETH) — recoverERC20/recoverETH is the exit
+  | "recovered" // recoverERC20/recoverETH completed. Terminal.

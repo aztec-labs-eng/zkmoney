@@ -12,7 +12,7 @@
  */
 
 import type { Address, Hex, PublicClient } from "viem"
-import { decodeEventLog, encodeFunctionData, erc20Abi, multicall3Abi } from "viem"
+import { decodeEventLog, encodeFunctionData, erc20Abi, multicall3Abi, zeroAddress } from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress, type AztecAddress } from "@aztec/aztec.js/addresses"
 import type { AztecNode } from "@aztec/aztec.js/node"
@@ -39,7 +39,11 @@ import {
   encodeLegacySipaRecoverERC20,
   type LegacySipaDeployArgs,
 } from "@oxide/l1-contracts/legacy_sipa.js"
-import { encodeSipaRecoverERC20, type SipaRecoveryArgs } from "@oxide/l1-contracts/sipa_recovery.js"
+import {
+  encodeSipaRecoverERC20,
+  encodeSipaRecoverETH,
+  type SipaRecoveryArgs,
+} from "@oxide/l1-contracts/sipa_recovery.js"
 import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import { chunkedContractEvents } from "./l1Logs.js"
 import { readSipaEvents, type SipaEvent } from "@oxide/oxide-client/sipa_event_calls.js"
@@ -372,12 +376,19 @@ export interface SipaSweepCall {
   data: Hex
 }
 
+/** `token` is the ERC-20 to recover, or `zeroAddress` for the SIPA's ETH balance. */
 type RecoveryCall = { sipa: Address; token: Address } & (
   | { protocol: "legacy-eoa"; signature: Hex; target: Address; nonce: Hex }
   | ({ protocol: "account" } & SipaRecoveryArgs)
 )
 
-export function encodeRecoverErc20Call(params: RecoveryCall): SipaSweepCall {
+export function encodeRecoverCall(params: RecoveryCall): SipaSweepCall {
+  if (params.token === zeroAddress) {
+    // oxide ships no legacy recoverETH encoder; legacy SIPAs exist only on retired deployments.
+    if (params.protocol === "legacy-eoa")
+      throw new Error("ETH recovery needs an account-protocol SIPA")
+    return { to: params.sipa, data: encodeSipaRecoverETH(params) }
+  }
   return {
     to: params.sipa,
     data:
@@ -398,7 +409,7 @@ export function buildSipaRecoverCall(params: {
   accountInitCode?: Hex
   multicall3?: Address
 }): SipaSweepCall {
-  const recoverCall = encodeRecoverErc20Call(params.recover)
+  const recoverCall = encodeRecoverCall(params.recover)
   const calls: { target: Address; allowFailure: boolean; callData: Hex }[] = []
   if (params.accountInitCode) {
     if (
