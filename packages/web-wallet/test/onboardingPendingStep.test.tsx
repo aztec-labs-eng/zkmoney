@@ -1352,6 +1352,45 @@ describe("pending step — the status check runs itself", () => {
     expect(h.runDetectionTick.mock.calls.length).toBe(calls + 2)
   })
 
+  it("a failed check it runs by itself waits for the next one; a failed click still reports", async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    await seedRecord()
+    await render()
+    const failed = new Error("HTTP request failed.")
+    h.runDetectionTick.mockRejectedValueOnce(failed)
+    h.buildWebDetectionDeps.mockRejectedValueOnce(failed)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(48_050)
+    })
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(container.textContent).not.toContain("Checked just now")
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(24_000)
+    })
+    expect(container.textContent).toContain("Checked just now")
+    h.runDetectionTick.mockRejectedValueOnce(failed)
+    await clickCheck()
+    expect(h.showReportableError).toHaveBeenCalledWith(failed, "registration:deposit")
+    warn.mockRestore()
+  })
+
+  it("a failed tick that a landed deposit nudges stays quiet", async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    await seedRecord()
+    await render()
+    h.runDetectionTick.mockRejectedValueOnce(new Error("HTTP request failed."))
+    h.balance = 15n * 10n ** 18n
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_500)
+    })
+    expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    h.balance = 0n
+    warn.mockRestore()
+  })
+
   it("the note under the address carries the manual check as text, with no spinner", async () => {
     await walkToPendingWithKeys({ broadcast: false })
     let release!: (outcome: "pending") => void
