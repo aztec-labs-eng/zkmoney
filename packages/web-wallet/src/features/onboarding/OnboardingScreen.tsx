@@ -2596,7 +2596,8 @@ export function OnboardingScreen({
           <WelcomeStep
             tag={handle}
             resuming={resumingTicket}
-            gated={gateHeld || ticketSheet}
+            gated={gateHeld || (ticketSheet && !termsBusy)}
+            busy={termsBusy && !gateHeld}
             split={ticketSplit}
             onClose={termsDismissible ? closeToInvite : undefined}
             notices={termsNotices}

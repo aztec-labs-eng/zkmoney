@@ -8,12 +8,14 @@ import { SignupStepper } from "./SignupStepper"
  * tag, the payment's split (the account is paid for out of it, so the person sees what they keep
  * before creating it), then the ceremony. `actions` is the CTA or whatever the ceremony is showing
  * in its place (spinner, device gate, refusal); `notices` sits above it. A `gated` hold shows the
- * gate's own sheet alone: it carries the welcome, the passkey's points and the split itself.
+ * gate's own sheet alone: it carries the welcome, the passkey's points and the split itself. While
+ * the ceremony runs (`busy`) the welcome and the points step aside; the split stays with the spinner.
  */
 export function WelcomeStep({
   tag,
   resuming = false,
   gated = false,
+  busy = false,
   split,
   notices,
   actions,
@@ -22,6 +24,7 @@ export function WelcomeStep({
   tag: string
   resuming?: boolean
   gated?: boolean
+  busy?: boolean
   /** The payment's split rows. */
   split?: ReactNode
   notices?: ReactNode
@@ -31,7 +34,7 @@ export function WelcomeStep({
   return (
     <OnboardingCard className="ww-modal--create ww-signup-step" onClose={onClose}>
       <SignupStepper current={1} />
-      {!gated && (
+      {!gated && !busy && (
         <>
           <div className="ww-invite-modal-head">
             <span className="ww-invite-modal-badge">
@@ -57,9 +60,9 @@ export function WelcomeStep({
               <span>Backed up by your passkey provider. Nothing to write down or remember.</span>
             </li>
           </ul>
-          {split}
         </>
       )}
+      {!gated && split}
       {notices}
       {actions}
     </OnboardingCard>
