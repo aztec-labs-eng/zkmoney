@@ -54,6 +54,7 @@ const NAV_MAIN: NavItem[] = [
   { label: "Send", icon: "send", path: "/send" },
   { label: "Receive", icon: "arrow-down", path: "/receive" },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
+  { label: "Earn", icon: "earn", path: "/earn" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
 const NAV_PHONE: NavItem[] = [
@@ -63,12 +64,13 @@ const NAV_PHONE: NavItem[] = [
   { label: "Receive", icon: "arrow-down", path: "/receive" },
   { label: "Send", icon: "send", path: "/send" },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
+  { label: "Earn", icon: "earn", path: "/earn" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
 const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
 /** Phone tab bar: Home and the four payment actions, in the menu's order. */
 const NAV_TABS: NavItem[] = NAV_PHONE.filter(
-  ({ path }) => path !== "/contacts" && path !== "/activity",
+  ({ path }) => path !== "/contacts" && path !== "/activity" && path !== "/earn",
 )
 /** Routes that move money: with a name still waiting for its deposit they raise the activation sheet. */
 const ACTIVATION_GATED = new Set(["/deposit", "/send", "/receive", "/withdraw"])
@@ -81,6 +83,7 @@ function activePath(pathname: string): string {
     "/deposit",
     "/receive",
     "/withdraw",
+    "/earn",
     "/send",
     "/links",
   ]) {

@@ -4,6 +4,7 @@ import coins from "../assets/phone/coins.svg"
 import arrow_down from "../assets/phone/arrow-down.svg"
 import send from "../assets/phone/send.svg"
 import tray_withdraw from "../assets/phone/tray-withdraw.svg"
+import earn from "../assets/phone/earn.svg"
 import history_clock from "../assets/phone/history-clock.svg"
 import settings from "../assets/phone/settings.svg"
 import logout from "../assets/phone/logout.svg"
@@ -28,6 +29,7 @@ const sources = {
   "arrow-down": arrow_down,
   "send": send,
   "tray-withdraw": tray_withdraw,
+  "earn": earn,
   "history-clock": history_clock,
   "settings": settings,
   "logout": logout,

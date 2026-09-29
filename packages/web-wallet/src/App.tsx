@@ -65,6 +65,7 @@ import { ContactPayScreen, type ContactPayOutlet } from "./features/contacts/Con
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
+import { EarnScreen } from "./features/earn/EarnScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
@@ -527,6 +528,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                         </Route>
                                         <Route element={<NameGate />}>
                                           <Route path="deposit" element={<DepositScreen />} />
+                                          <Route path="earn" element={<EarnScreen />} />
                                           <Route element={<SponsoredRailGate />}>
                                             <Route path="links/new" element={<NewLinkScreen />} />
                                             <Route

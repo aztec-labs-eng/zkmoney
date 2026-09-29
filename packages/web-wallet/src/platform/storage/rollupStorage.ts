@@ -18,6 +18,8 @@ export const DEVICE_KEYS: ReadonlySet<string> = new Set([
   "webwallet.hide-deposit-privacy-disclaimer",
   "webwallet.hide-one-time-address-warning",
   "webwallet.hide-withdraw-privacy-disclaimer",
+  // The Earn simulation's ledger: browser-local by design, keyed by wallet address inside.
+  "webwallet.earn",
   "webwallet.passkeyEnv",
   "webwallet.handoff",
   // Read before the profile names a rollup, and a user's node choice outlives a roll.

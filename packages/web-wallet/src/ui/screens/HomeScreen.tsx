@@ -9,6 +9,7 @@ import gift from "../../assets/home/gift.webp"
 import iosApp from "../../assets/home/ios-app.webp"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import shareTag from "../../assets/home/share-tag.webp"
+import earnCoin from "../../assets/home/earn-coin.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
 import { useAwaitingDepositRecord } from "../../features/onboarding/RegistrationDepositPrompt"
@@ -29,6 +30,7 @@ import { useCopy, useLinkSharing } from "../hooks"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
 import { customEndpointsLabel } from "../EndpointsModal"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
+import { APY_LABEL } from "../../features/earn/earnMath"
 
 /**
  * Home. Reached through the identity and unlock gates. Balance comes from
@@ -243,6 +245,21 @@ export function HomeScreen() {
 
         {!phone && (
           <aside className="ww-home__rail">
+            <button
+              type="button"
+              className="zkm-btn-reset ww-banner ww-banner--earn"
+              aria-label="Open Earn"
+              onClick={() => navigate("/earn")}
+            >
+              <span className="ww-banner__text">
+                <span className="ww-banner__title">Earn up to {APY_LABEL} on your savings</span>
+                <span className="ww-banner__body">
+                  Move funds from your balance and watch the cents tick up in real time.
+                </span>
+              </span>
+              <img src={earnCoin} alt="" />
+            </button>
+
             <button
               type="button"
               className="zkm-btn-reset ww-banner ww-banner--paylink"

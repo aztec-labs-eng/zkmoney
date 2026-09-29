@@ -184,7 +184,7 @@ describe("phone shell", () => {
     if (phone) click("Open menu")
     expect([...host.querySelectorAll(".ww-sidebar__menu .ww-nav-item")].map((b) => b.textContent)).toEqual([
       "Home", "Contacts", "Deposit", ...(phone ? ["Receive", "Send"] : ["Send", "Receive"]),
-      "Withdraw", "Activity", "Settings",
+      "Withdraw", "Earn", "Activity", "Settings",
     ])
   })
   it("scopes the new Home composition to the exact phone Home route", () => {
