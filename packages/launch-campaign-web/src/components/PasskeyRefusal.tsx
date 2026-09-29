@@ -1,4 +1,8 @@
-import { refusalFor as sharedRefusalFor, type RefusalRow, type RefusalState } from "@obsidion/passkey-web"
+import {
+  refusalFor as sharedRefusalFor,
+  type RefusalRow,
+  type RefusalState,
+} from "@obsidion/passkey-web"
 import { GlassPill, GradientButton } from "./Chrome"
 import { ReportErrorLink } from "./ReportError"
 
@@ -49,10 +53,11 @@ export function PasskeyRefusal({
   cause?: unknown
 }) {
   const row = refusalFor(error)
+  const message = row.message ?? error.message
   return (
     <div className="lcw-result" data-testid="passkey-refused" data-reason={error.name}>
       <h2>{row.title}</h2>
-      <p role="alert">{row.message ?? error.message}</p>
+      <p role="alert">{message}</p>
       {row.retry && (
         <GradientButton onClick={onRetry} disabled={busy}>
           Try again
@@ -62,7 +67,7 @@ export function PasskeyRefusal({
       <ReportErrorLink
         context="campaign:reserve"
         title={`Passkey refused: ${error.name}`}
-        error={cause ?? error.name}
+        error={cause ?? message}
       />
     </div>
   )
