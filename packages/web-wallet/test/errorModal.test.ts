@@ -22,7 +22,7 @@ function shown(error: unknown): ErrorModalPayload {
 describe("showReportableError", () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it("shows a wedged passkey request as a known error with a reload, not a report", () => {
+  it("shows a wedged passkey request as a known error with a reload, not a report", async () => {
     const reload = vi.fn()
     vi.stubGlobal("location", { reload })
     const payload = shown(new Error(WEDGED_TAB_MESSAGE))
@@ -32,7 +32,7 @@ describe("showReportableError", () => {
     expect(payload.showReport).toBeFalsy()
     expect(payload.retry?.label).toBe("Reload page")
     payload.retry!.run()
-    expect(reload).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
   })
 
   it("offers a report for an unknown error", () => {

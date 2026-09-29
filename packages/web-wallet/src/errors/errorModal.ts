@@ -1,6 +1,7 @@
 import { type PasskeyReportEnv, isWedgedTabError, passkeyReportEnvFor } from "@obsidion/passkey-web"
 import { passkeyTelemetry } from "../lib/passkeyTelemetry"
 import { sponsorshipErrorCopy } from "../features/allowance/sponsorshipError"
+import { reloadPage } from "../platform/storage/walletStorage"
 
 /**
  * Module-level emitter for the global error/info modal, callable from any
@@ -63,7 +64,7 @@ export function showReportableError(
       title: "Passkey request still open",
       message: (raw as Error).message,
       context,
-      retry: { label: "Reload page", run: () => location.reload() },
+      retry: { label: "Reload page", run: () => void reloadPage() },
     })
     return
   }
