@@ -105,20 +105,23 @@ export const deviceStorage = {
 /**
  * Deletes the wallet state older builds kept here, cached master key included: the wallet families
  * at the top level and in every partition (except the active partition's relay entries), their
- * import markers and wagmi's old store. Device and third-party keys stay. Never throws: nothing
- * reads these keys, and the next activation or logout retries.
+ * import markers and wagmi's old store. Device and third-party keys stay. A key that cannot be
+ * removed does not stop the rest; the first failure is thrown once they have been tried.
  */
 export function removeOldWalletKeys(): void {
-  try {
-    const store = storage()
-    if (!store) return
-    const relay = rollupKey(RELAY_FAMILY)
-    for (const key of Object.keys(store)) {
-      if (isOldWalletKey(key, relay)) store.removeItem(key)
+  const store = storage()
+  if (!store) return
+  const relay = rollupKey(RELAY_FAMILY)
+  let failed: { error: unknown } | undefined
+  for (const key of Object.keys(store)) {
+    if (!isOldWalletKey(key, relay)) continue
+    try {
+      store.removeItem(key)
+    } catch (error) {
+      failed ??= { error }
     }
-  } catch (e) {
-    console.warn("[rollupStorage] could not remove old wallet keys:", e)
   }
+  if (failed) throw failed.error
 }
 
 function isOldWalletKey(key: string, relay: string): boolean {

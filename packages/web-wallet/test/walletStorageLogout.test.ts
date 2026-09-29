@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { signOut } from "../src/features/identity/signOut"
 import { setActiveRollup } from "../src/platform/storage/rollupStorage"
 import {
@@ -49,6 +49,23 @@ describe("signOut across rollups", () => {
     expect(Object.fromEntries(Object.entries(localStorage))).toEqual(kept)
     expect(walletStorage.getItem("webwallet.msk")).toBeNull()
     expect(dbs.db("7").held).toBe(false)
+  })
+
+  it("fails and keeps this rollup's session when an old localStorage key cannot be removed", async () => {
+    localStorage.setItem("webwallet.msk", "late")
+    const remove = Storage.prototype.removeItem
+    const refuse = vi
+      .spyOn(Storage.prototype, "removeItem")
+      .mockImplementation(function (this: Storage, key) {
+        if (key === "webwallet.msk") throw new Error("SecurityError")
+        remove.call(this, key)
+      })
+    await expect(signOut()).rejects.toThrow("SecurityError")
+    expect(walletStorage.getItem("webwallet.msk")).toBe("k")
+    refuse.mockRestore()
+    await signOut()
+    expect(localStorage.getItem("webwallet.msk")).toBeNull()
+    expect(walletStorage.getItem("webwallet.msk")).toBeNull()
   })
 
   it("removes nothing anywhere when a rollup's database cannot open", async () => {

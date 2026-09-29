@@ -163,13 +163,15 @@ describe("rollupStorage", () => {
       expect(Object.entries(localStorage)).toEqual(after)
     })
 
-    it("never throws when a removal fails", () => {
+    it("removes the rest when one removal fails, then throws that failure", () => {
       seed(OLD_WALLET_KEYS)
-      vi.spyOn(console, "warn").mockImplementation(() => {})
-      vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
-        throw new Error("SecurityError")
+      const remove = Storage.prototype.removeItem
+      vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function (this: Storage, key) {
+        if (key === "webwallet.msk") throw new Error("SecurityError")
+        remove.call(this, key)
       })
-      expect(() => removeOldWalletKeys()).not.toThrow()
+      expect(() => removeOldWalletKeys()).toThrow("SecurityError")
+      expect(Object.keys(localStorage)).toEqual(["webwallet.msk"])
     })
   })
 

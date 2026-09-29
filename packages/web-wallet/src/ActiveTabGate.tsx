@@ -131,8 +131,13 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
     },
     isBusy,
     // After both opens, so an older-build tab still holding the PXE store keeps its state meanwhile.
+    // Nothing reads those keys, so a failed removal is left to the next activation or logout.
     prepare: () => {
-      removeOldWalletKeys()
+      try {
+        removeOldWalletKeys()
+      } catch (e) {
+        console.warn("[ActiveTabGate] could not remove old wallet keys:", e)
+      }
       return discardIncompatiblePasskeyState(config.rpId)
     },
     activate: activateTab,
