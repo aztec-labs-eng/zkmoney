@@ -110,7 +110,14 @@ export function awaitingDepositKey(): string | null {
  * long the reservation holds. The amount and address are in the deposit prompt (`onActivate`),
  * else the pending step. Gone once the deposit is seen.
  */
-export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void } = {}) {
+export function SecureNameNoticeCard({
+  onActivate,
+  heroShown = false,
+}: {
+  onActivate?: () => void
+  /** Home's wallet card is already asking for the deposit: the plain ask is not repeated here. */
+  heroShown?: boolean
+} = {}) {
   const navigate = useNavigate()
   const config = getConfig()
   const claiming = useTagPresentationPending()
@@ -316,6 +323,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
       ? undefined
       : `Reserved until ${formatDateLabel(held)}, ${formatTimeLabel(held)}.`
   const body = `Send a deposit to keep @${record.tag}.${feeWaived ? " The tag is free." : ""}`
+  if (heroShown && !quoteStale && !paused && !stalled && !detected) return null
 
   return (
     <button

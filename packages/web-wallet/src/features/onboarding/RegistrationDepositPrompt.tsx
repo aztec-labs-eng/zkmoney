@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useState, useSyncExternalStore } from "react"
+import { useEffect, useReducer, useSyncExternalStore } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import type { Address } from "viem"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
@@ -10,21 +10,8 @@ import { RegistrationSheet } from "./RegistrationSheet"
 import { fundingAssetsLabel, swapAssetsLabel } from "./steps/DepositTermsRows"
 import { awaitingDepositKey, awaitingDepositRecord } from "./SecureNameNoticeCard"
 import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
-import {
-  depositChainLabel,
-  loadRegistrationTerms,
-  quotedRegistrationKind,
-  registrationKind,
-  registrationQuote,
-  scheduleForRecord,
-  signedWithoutSchedule,
-  termsUnpriced,
-  useChainReadRetry,
-  useDepositSkim,
-  useRegistrationSchedule,
-  useRegistrationTerms,
-  useSweepDeductions,
-} from "./registrationTerms"
+import { depositChainLabel, loadRegistrationTerms } from "./registrationTerms"
+import { useRegistrationAsk } from "./useRegistrationAsk"
 import { REGISTRATIONS_PAUSED_NOTICE } from "./onboardingErrorCopy"
 import { noteRegistrationDepositSeen } from "./registrationRailSync"
 import { useDepositWatch } from "./useDepositWatch"
@@ -75,16 +62,8 @@ export function RegistrationDepositPrompt() {
     openActivationPrompt()
   }, [record?.account])
   const onClose = () => closeActivationPrompt(record)
-  const terms = useRegistrationTerms(record?.account, record?.tag)
-  const unsignedFallback = signedWithoutSchedule(terms)
-  const [readAttempt, setReadAttempt] = useState(0)
-  const retryReads = useCallback(() => setReadAttempt((n) => n + 1), [])
-  const sweepDeductions = useSweepDeductions(
-    config,
-    record?.depositToken,
-    record !== null && open,
-    readAttempt,
-  )
+  const ask = useRegistrationAsk(config, record, record !== null && open)
+  const { terms, sweepFee, fpcCut, kind, quote, scheduleUnavailable, paused } = ask
   const received = useDepositWatch(
     config,
     record && open
@@ -99,21 +78,6 @@ export function RegistrationDepositPrompt() {
   // address something reached under a quote the earned price cannot use is recovered, never topped up.
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
-  const sweepFee = useDepositSkim(config, record !== null && open, readAttempt)
-  const chainAmounts = useRegistrationSchedule(
-    config,
-    record !== null && open && unsignedFallback,
-    readAttempt,
-    sweepFee,
-  )
-  useChainReadRetry(
-    record !== null &&
-      open &&
-      ((unsignedFallback && chainAmounts === undefined) ||
-        sweepFee === undefined ||
-        sweepDeductions === undefined),
-    retryReads,
-  )
   const publishStalled = useRegistrationPublishStalled(record)
   // The deadline is checked against the clock as read on this render, so a sheet reopened after
   // the reservation lapsed never offers the address; the interval only keeps an open sheet current.
@@ -126,20 +90,6 @@ export function RegistrationDepositPrompt() {
   if (!record || !open) return null
   const nowMs = Date.now()
 
-  const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
-  const schedule = scheduleForRecord(
-    terms,
-    unsignedFallback ? chainAmounts ?? undefined : undefined,
-    record.fee !== undefined ? BigInt(record.fee) : undefined,
-  )
-  const fpcCut = sweepDeductions?.fpcCut
-  // The sheet is a prompt, so it quotes the asked deposit, not the schedule behind it.
-  const kind = quotedRegistrationKind(feeWaived, schedule, fpcCut)
-  const quote = kind === undefined ? undefined : registrationQuote(schedule, kind, fpcCut)
-  // No schedule is being read for this registration, and none is outstanding.
-  const scheduleUnavailable =
-    schedule === undefined && !(unsignedFallback && chainAmounts === undefined)
-  const paused = unsignedFallback && chainAmounts === null
   const deadline = terms?.deadline && terms.deadline > 0 ? terms.deadline : undefined
   // A swept deposit is past its deadline and its publication: the sweep is what registers the name.
   const swept = registrationSwept(record)
@@ -283,7 +233,7 @@ export function RegistrationDepositPrompt() {
               floor: quote?.floor,
               fpcCut,
               scheduleUnavailable,
-              kind: kind ?? registrationKind(feeWaived),
+              kind,
               tokenSymbol: WALLET_TOKEN_SYMBOL,
               fundingAssets: fundingAssetsLabel(config.network),
               swapAssets: swapAssetsLabel(config.network),

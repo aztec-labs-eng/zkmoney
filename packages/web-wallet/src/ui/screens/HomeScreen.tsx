@@ -10,6 +10,7 @@ import iosApp from "../../assets/home/ios-app.webp"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { HomeActivationHero } from "../../features/onboarding/HomeActivationHero"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
 import { useAwaitingDepositRecord } from "../../features/onboarding/RegistrationDepositPrompt"
 import { openActivationPrompt } from "../../features/onboarding/activationPrompt"
@@ -122,7 +123,8 @@ export function HomeScreen() {
   const [inviteOpen, setInviteOpen] = useState(true)
   // While the name waits for its deposit, every Deposit control raises the activation sheet the
   // shell hosts, since that deposit is the one the account needs first.
-  const nameAwaitingDeposit = useAwaitingDepositRecord() !== null
+  const awaitingRecord = useAwaitingDepositRecord()
+  const nameAwaitingDeposit = awaitingRecord !== null
   const openDeposit = () => (nameAwaitingDeposit ? openActivationPrompt() : navigate("/deposit"))
   const [shareTagOpen, setShareTagOpen] = useState(false)
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
@@ -137,6 +139,9 @@ export function HomeScreen() {
   const customEndpoints = customEndpointsLabel(getConfig().endpoints)
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
   const feedEntries = entries.filter((entry) => !entry.incomingRequest)
+  // The wallet card's empty state is the activation hero while the name waits for its deposit;
+  // a deposit seen at the address puts a row in the feed, which takes the card back.
+  const hero = hydrated && feedEntries.length === 0 ? awaitingRecord : null
 
   // ponytail: placeholder until the referral programme ships its real link format
   const inviteLink = `invite.zk.money/?${identity?.handle ?? ""}`
@@ -148,7 +153,7 @@ export function HomeScreen() {
   return (
     <>
       <LostRegistrationNoticeCard />
-      <SecureNameNoticeCard onActivate={openActivationPrompt} />
+      <SecureNameNoticeCard onActivate={openActivationPrompt} heroShown={hero !== null} />
       <RegisterNameCard />
       <div className="ww-home">
         <section className="ww-home__wallet">
@@ -227,7 +232,9 @@ export function HomeScreen() {
                 {e.node}
               </div>
             ))}
-          {hydrated && feedEntries.length === 0 ? (
+          {hero ? (
+            <HomeActivationHero record={hero} />
+          ) : hydrated && feedEntries.length === 0 ? (
             <div className="ww-home__cta">
               <DepositArt />
               <PrimaryGradientButton title="Deposit funds" onClick={openDeposit} />

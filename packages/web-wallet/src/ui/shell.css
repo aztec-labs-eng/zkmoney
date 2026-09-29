@@ -445,6 +445,45 @@
   height: 171px;
   object-fit: contain;
 }
+/* Activation hero (Figma "Home variations"): title over the ask, the tokens inline with their icons. */
+.ww-home__hero-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  text-align: center;
+}
+.ww-home__hero-title {
+  line-height: 1.3;
+  letter-spacing: 0.3px;
+}
+.ww-home__hero-body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.ww-home__hero-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  vertical-align: bottom;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.ww-home__cta .ww-home__hero-token img {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+.ww-home__hero-helper {
+  margin: -12px 0 0;
+  font-size: 12px;
+  line-height: normal;
+  text-align: center;
+  color: var(--text-secondary);
+}
 .ww-home__deposit-art {
   display: flex;
   flex-direction: column;

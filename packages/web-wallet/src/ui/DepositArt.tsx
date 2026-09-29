@@ -1,8 +1,14 @@
 import coins from "../assets/phone/deposit-coins.webp"
 import deposit from "../assets/phone/deposit-token.svg"
 
-/** Decorative illustration from web Home node 10881:33995. */
-export function DepositArt() {
+/** Decorative illustration from web Home node 10881:33995: the coins over a glass chip. */
+export function DepositArt({
+  label = "Deposit",
+  icon = deposit,
+}: {
+  label?: string
+  icon?: string
+}) {
   return (
     <div className="ww-home__deposit-art" aria-hidden>
       <div className="ww-home__deposit-coins">
@@ -10,10 +16,10 @@ export function DepositArt() {
       </div>
       <div className="ww-home__deposit-token">
         <span className="ww-home__deposit-token-icon">
-          <img src={deposit} alt="" />
+          <img src={icon} alt="" />
         </span>
         <span className="ww-home__deposit-token-label">
-          <strong>Deposit</strong>
+          <strong>{label}</strong>
           <span>
             Ethereum <small>ERC20</small>
           </span>
