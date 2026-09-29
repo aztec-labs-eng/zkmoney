@@ -186,9 +186,7 @@ describe("capture service boundary contracts", () => {
       amountDisplay: "24",
       onStage: (stage) => calls.push(stage),
       preflight: async () => { calls.push("preflight") },
-      beforeApprove: (submission) => {
-        calls.push(`approve:${submission}`)
-      },
+      beforeApprove: (submission) => calls.push(`approve:${submission}`),
     }))
     await vi.runAllTimersAsync()
     const { error } = await sent

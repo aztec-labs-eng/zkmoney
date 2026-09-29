@@ -154,13 +154,13 @@ export function DepositScreen() {
     : undefined
   // The user's explicit choice; the hold stays until the saved marker is really gone.
   const startNewDeposit = useCallback(() => {
-    clearUnresolvedSend(network, unresolvedScope).then(
-      () => {
-        setHoldError(false)
-        setHold({ status: "none" })
-      },
-      () => setHoldError(true),
-    )
+    try {
+      clearUnresolvedSend(network, unresolvedScope)
+      setHoldError(false)
+      setHold({ status: "none" })
+    } catch {
+      setHoldError(true)
+    }
   }, [network, unresolvedScope])
   // Funds reached the address the unresolved send was going to: show that deposit. A published
   // address already has an unfunded record from discovery, which proves nothing.
@@ -173,9 +173,11 @@ export function DepositScreen() {
     )
     if (!record) return
     // The funded record ends the hold; a marker left behind ends the same way on the next mount.
-    clearUnresolvedSend(network, unresolvedScope).catch((err: unknown) =>
-      console.warn("[deposit] could not remove the unresolved send", err),
-    )
+    try {
+      clearUnresolvedSend(network, unresolvedScope)
+    } catch (err) {
+      console.warn("[deposit] could not remove the unresolved send", err)
+    }
     setHold({ status: "none" })
     setDiscovered(record)
   }, [unresolved, records, network, unresolvedScope])
@@ -766,16 +768,18 @@ export function DepositScreen() {
             // A known hash replaces the hold; if the marker cannot be removed, the funded record ends it.
             const saved = readUnresolvedSend(network, unresolvedScope)
             if (saved.status === "held" && sameAddress(saved.send.address, next.address)) {
-              clearUnresolvedSend(network, unresolvedScope).catch((err: unknown) =>
-                console.warn("[deposit] could not remove the unresolved send", err),
-              )
+              try {
+                clearUnresolvedSend(network, unresolvedScope)
+              } catch (err) {
+                console.warn("[deposit] could not remove the unresolved send", err)
+              }
             }
           }}
           onSendFailed={() => setSent(undefined)}
           onFeeChanged={reloadFacts}
-          onApproving={async (submission) => {
+          onApproving={(submission) => {
             try {
-              await holdUnresolvedSend(network, unresolvedScope, {
+              holdUnresolvedSend(network, unresolvedScope, {
                 address: deposit.address,
                 at: Date.now(),
                 submission,
