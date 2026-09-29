@@ -48,6 +48,7 @@ function loadResponse() {
 }
 
 const request = (host, uri, authorization, method = "GET", cookies = {}) => ({
+  viewer: { ip: "203.0.113.7" },
   request: {
     uri,
     method,

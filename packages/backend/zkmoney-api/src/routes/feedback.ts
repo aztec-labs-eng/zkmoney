@@ -3,7 +3,7 @@ import rateLimit from "express-rate-limit"
 import { z } from "zod"
 
 import type { Mailer } from "../mailgun.js"
-import { ipKey } from "./events.js"
+import { viewerKey } from "./events.js"
 
 /**
  * Settings feedback and bug-report sheets. Email-only — no table: unlike error reports these are
@@ -32,7 +32,7 @@ const feedbackLimiter = rateLimit({
   max: 5,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => ipKey(req.ip || "unknown"),
+  keyGenerator: viewerKey,
   message: { error: "Too many submissions" },
 })
 

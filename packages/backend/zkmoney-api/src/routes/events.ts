@@ -1,4 +1,5 @@
-import { Router, type Response } from "express"
+import { Router, type Request, type Response } from "express"
+import { VIEWER_IP_HEADER } from "@obsidion/core/constants"
 import rateLimit from "express-rate-limit"
 import { z } from "zod"
 
@@ -812,20 +813,26 @@ export function ipKey(ip: string): string {
   return [...h, ...Array(8 - h.length - t.length).fill("0"), ...t].slice(0, 4).join(":")
 }
 
-// One onboarding session emits ~15 events; 120/min/IP is generous headroom.
+/** Rate-limit key for a caller. Limited routes sit behind the metrics-key gate, which only the /svc proxy holds, so
+ * the viewer address its edge stamps is trusted; without it every caller behind one CloudFront hop shares a bucket. */
+export function viewerKey(req: Request): string {
+  return ipKey(req.header(VIEWER_IP_HEADER)?.trim() || req.ip || "unknown")
+}
+
+// One onboarding session emits ~15 events; this leaves room for a crowd behind one shared address.
 const eventsLimiter = rateLimit({
   windowMs: 60_000,
-  max: 120,
+  max: 300,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => ipKey(req.ip || "unknown"),
+  keyGenerator: viewerKey,
   message: { error: "Too many events" },
 })
 
 // Aggregate backstop: bounds total ingest even when per-IP buckets are rotated.
 const globalLimiter = rateLimit({
   windowMs: 60_000,
-  max: 3_000,
+  max: 10_000,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: () => "global",
