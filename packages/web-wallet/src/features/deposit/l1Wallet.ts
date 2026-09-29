@@ -26,7 +26,8 @@ import { wagmiConfig } from "./wagmi"
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
 
 // Some wallets behind WalletConnect reject with a generic code and only say so in the message.
-const REJECTION_MESSAGE = /user.*(reject|denied|cancel)|(reject|denied|cancel).*user/i
+const REJECTION_MESSAGE =
+  /^(the )?user (rejected|denied|cancell?ed)\b|\b(rejected|denied|cancell?ed) by (the )?user\b/i
 
 /** True when the user dismissed the wallet's prompt, however deeply viem wrapped it. */
 export function isWalletRejection(err: unknown): boolean {

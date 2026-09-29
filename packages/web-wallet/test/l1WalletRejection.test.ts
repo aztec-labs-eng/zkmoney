@@ -13,6 +13,16 @@ describe("isWalletRejection", () => {
     expect(isWalletRejection(wrapped)).toBe(true)
   })
 
+  it("sees a dismissal worded without the 4001 code", () => {
+    for (const message of [
+      "User rejected the request",
+      "User denied transaction signature.",
+      "Transaction cancelled by the user",
+    ]) {
+      expect(isWalletRejection({ code: -32000, message })).toBe(true)
+    }
+  })
+
   it("sees a bare EIP-1193 4001", () => {
     expect(isWalletRejection({ code: 4001, message: "User rejected the request." })).toBe(true)
   })
@@ -20,6 +30,12 @@ describe("isWalletRejection", () => {
   it("ignores other errors", () => {
     expect(isWalletRejection(new Error("insufficient funds"))).toBe(false)
     expect(isWalletRejection(undefined)).toBe(false)
+    expect(
+      isWalletRejection({
+        code: -32000,
+        message: "User transaction rejected by network: insufficient funds",
+      }),
+    ).toBe(false)
   })
 })
 
