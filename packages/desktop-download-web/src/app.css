@@ -341,6 +341,7 @@ body {
 
 .dlw-doc-search__hit {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 2px;
   padding: var(--space-8, 8px) var(--space-12, 12px);
@@ -357,7 +358,9 @@ body {
   color: var(--text-primary, #fdfdfd);
 }
 
+/* A URL or an environment variable in a snippet wraps rather than running into the page. */
 .dlw-doc-search__snippet {
+  overflow-wrap: anywhere;
   color: var(--text-tertiary, #8a8a8a);
 }
 
