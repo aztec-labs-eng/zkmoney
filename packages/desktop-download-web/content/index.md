@@ -17,8 +17,8 @@ is no centralized zk.money server whatsoever with admin keys to move funds.
 
 ## Before you start
 
-If you lose your passkey, you lose the wallet. No one holds a copy of your passkeys, and there is no
-escrow. No one can restore your account if the passkey is lost.
+If you lose your passkey, you lose the wallet. zk.money holds no copy of your passkey, and there is
+no escrow. No one can restore your account if the passkey is lost.
 
 Every deposit, payment, and withdrawal will initially be restricted to be below $2,500.
 
