@@ -29,7 +29,7 @@ Assumptions:
 
 ## Enabling
 
-`iac/zkmoney-app` passes the input from its checked-in per-tier settings in `cloud-console.tf`, or from an explicit `cloud_console_reader` override. [Its README](../../../../zkmoney-app/README.md#cloud-console-reader) describes the settings, the disable control and the steps after an apply. `report_environment` is `staging` for staging and `production` for prod.
+`iac/zkmoney-app` passes the input from its checked-in per-tier settings in `environment.tf`, or from an explicit `cloud_console_reader` override. [Its README](../../../../zkmoney-app/README.md#cloud-console-reader) describes the settings, the disable control and the steps after an apply. `report_environment` is `staging` for staging and `production` for prod.
 
 ## Writing and rotating the credential
 

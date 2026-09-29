@@ -113,12 +113,12 @@ The deploy policies depend on these conventions:
 
 ### Reader role ARNs
 
-The workload boundary allows `sts:AssumeRole` only on `cloud_console.reader_role_arns`. The console runs in this account, so this root sets that limit for both tiers, including the production reader in account `478111025638`. The expected ARNs are:
+The console runs in this account, so the boundary's `AssumeReaderRoles` statement, built from `cloud_console.reader_role_arns`, lists the reader roles of both tiers, including the production reader in account `478111025638`. The expected ARNs are:
 
 - `arn:aws:iam::482881544723:role/obsidion-staging-cloud-console-reader`
 - `arn:aws:iam::478111025638:role/obsidion-prod-cloud-console-reader`
 
-`iac/zkmoney-app` creates each tier's reader role ([its README](../../zkmoney-app/README.md#cloud-console-reader)). Add an ARN only after that tier's apply, and compare it with `role_arn` in that tier's `terraform output cloud_console_reader`. To add the production ARN, append it to the list and keep the staging ARN. A role missing from the list cannot be assumed by the console, even when its trust policy allows the console task role.
+`iac/zkmoney-app` creates each tier's reader role ([its README](../../zkmoney-app/README.md#cloud-console-reader)). Add an ARN only after that tier's apply, and compare it with `role_arn` in that tier's `terraform output cloud_console_reader`. To add the production ARN, append it to the list and keep the staging ARN.
 
 Plan and apply this root from a workstation with administrator credentials. The plan must change only `aws_iam_policy.cloud_console_workload_boundary[0]`, whose `AssumeReaderRoles` statement gains the ARN. The console's own task policy also needs the ARN in `reader_role_arns` in the console repository's `infra/console`.
 

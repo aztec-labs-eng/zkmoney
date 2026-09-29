@@ -98,7 +98,7 @@ fresh tier:
 
 ## cloud-console reader
 
-`cloud-console.tf` holds each tier's settings for the cloud-console reader: the IAM role, KMS key and alias that [`cloud-console-reader`](../modules/app-tier/modules/cloud-console-reader/README.md) creates so that the console can read this tier's reader credential. The settings are checked in because CI and `iac/scripts/tf.sh` pass only `-var environment`. A reader that exists only because of a one-off `-var` is planned for removal by the next run without it.
+The cloud-console reader is the IAM role, KMS key and alias that [`cloud-console-reader`](../modules/app-tier/modules/cloud-console-reader/README.md) creates so that the console can read this tier's reader credential. `environment.tf` holds each tier's reader settings inline on the module call. The settings are checked in because CI and `iac/scripts/tf.sh` pass only `-var environment`. A reader that exists only because of a one-off `-var` is planned for removal by the next run without it.
 
 Two variables change the result of one run. `cloud_console_reader_enabled` defaults to `true` and `cloud_console_reader` to `null`.
 
@@ -106,26 +106,31 @@ Two variables change the result of one run. `cloud_console_reader_enabled` defau
 | --- | --- |
 | `cloud_console_reader_enabled = false` | None. An existing reader is planned for removal, whatever `cloud_console_reader` holds. |
 | `cloud_console_reader` set | Exactly the given object. It replaces the checked-in settings, including the task role ARN. |
-| Neither set | The tier's checked-in settings, if `cloud_console_task_role_arn` is set and the tier's entry in `cloud_console_reader_settings` is not null. Otherwise none. |
+| Neither set | The tier's checked-in settings, if `local.cloud_console_task_role_arn` is set and the tier's entry is not null. Otherwise none. |
 
-A reader created from the checked-in settings stays in place on every normal run. To remove one tier's reader permanently, set that tier's entry to `null` in a reviewed change. `-var cloud_console_reader_enabled=false` removes it for one run; the next run without that variable creates it again.
-
-In the checked-in configuration, `cloud_console_task_role_arn` is null, so neither tier gets a reader from these settings; only a run that passes `cloud_console_reader` creates one. The staging and prod entries are proposed values, not values read from a deployed reader or console registry entry. Update this paragraph when the ARN is set.
+While `cloud_console_task_role_arn` is null, neither tier gets a reader from the checked-in settings; only a run that passes `cloud_console_reader` creates one. The checked-in parameter names and console ids are proposed values, not values read from a deployed reader or console registry entry.
 
 ### Setting the task role ARN
 
-1. Read the ARN with `terraform output -raw task_role_arn` in the cloud-console repository's `infra/console` after the console's bootstrap has created the task role. Both tiers' reader roles trust only this role. IAM rejects a trust policy that names a missing role, so an apply fails until the role exists. The console source names the role `cloud-console-api-task` in the hosting account `482881544723`; take the value from the output, not from this name.
+1. Read the ARN with `terraform output -raw task_role_arn` in the cloud-console repository's `infra/console`. Set it only after the console's bootstrap has created the role (see the module README's assumptions). The console source names the role `cloud-console-api-task` in the hosting account `482881544723`; take the value from the output, not from this name.
 2. Check each tier for an existing reader with `iac/scripts/tf.sh <tier> zkmoney-app state list module.app_tier.module.cloud_console_reader`, and read its values with `iac/scripts/tf.sh <tier> zkmoney-app output cloud_console_reader`. If a tier has one, copy its parameter name, console environment id and label into that tier's entry. A different parameter name changes which parameter the reader role can read, so the stored credential would stop working. The console's web app selects id `staging` on a first visit, so keep that id for staging.
 3. Set `cloud_console_task_role_arn` and plan both tiers. For a tier without a reader in state, the plan adds `aws_iam_role.reader`, `aws_iam_role_policy.reader`, `aws_kms_key.reader` and `aws_kms_alias.reader` under `module.app_tier.module.cloud_console_reader[0]`. For a tier whose reader has the same values, the plan shows no change to those resources.
 
 ### After a tier's apply
 
-`terraform output cloud_console_reader` gives `role_arn`, `parameter_arn`, `kms_key_alias` and `registry_entry`. `registry_entry.reportEnvironment` is `staging` for staging and `production` for prod.
+`terraform output cloud_console_reader` gives `role_arn`, `parameter_arn`, `kms_key_alias` and `registry_entry`.
 
 - Add `role_arn` to `cloud_console.reader_role_arns` in `iac/accounts/staging` ([its README](../accounts/staging/README.md#reader-role-arns)) and to `reader_role_arns` in the console repository's `infra/console`. Keep the other tier's ARN in both lists.
-- Create the database login and write the credential with `iac/scripts/cloud-console-reader-secret.sh`, as the [module README](../modules/app-tier/modules/cloud-console-reader/README.md#writing-and-rotating-the-credential) describes. For prod, `TIER=prod` and `VERIFIED_REPORT_ENVIRONMENT=production`.
+- Create the database login and write the credential with `iac/scripts/cloud-console-reader-secret.sh`, as the [module README](../modules/app-tier/modules/cloud-console-reader/README.md#writing-and-rotating-the-credential) describes. `VERIFIED_REPORT_ENVIRONMENT` must equal `registry_entry.reportEnvironment`.
 - The console owner copies `registry_entry` into the console's `ENVIRONMENTS` parameter and adds `enabled`.
 - The console also needs a private network path to the tier's RDS instance. Neither this root nor the module creates it.
+
+### Removing a reader
+
+Removal deletes the reader role and schedules deletion of its KMS key. The SSM parameter and the database login are not managed by Terraform and stay. If a later run creates the reader again, it has a new key, and the console cannot decrypt the stored credential until an operator runs `cloud-console-reader-secret.sh --rotate`.
+
+- For one run, pass `-var cloud_console_reader_enabled=false`. The next run without it creates the reader again.
+- To remove a tier's reader permanently, set that tier's entry to `null` in a reviewed change. Also remove its ARN from both `reader_role_arns` lists and its entry from the console's `ENVIRONMENTS` parameter.
 
 ## moved.tf
 
