@@ -406,7 +406,7 @@ prod's changes are the `preview.zk.money` NS delegation and the campaign stamp.
 
 The viewer-request functions (`function/viewer-request.js` and `preview-host/function/viewer-request.js` under `iac/modules/app-tier/modules/web-wallet/`) serve `/link` and `/request` from `link.html` and `request.html`. Bundles published before `packages/web-wallet/socialPreview.ts` have neither page, and a missing key answers 404, which breaks opening payment links and payment requests. The release path applies `iac/zkmoney-app` before it publishes the wallet (`deploy-new-version.yml` runs `prepare` before `publish-web`; `deployctl all deploy` runs infra first and web last). An ordinary release must therefore not be the first rollout of these functions on a tier until the pages are present.
 
-Before the first apply of these functions on each tier, seed each live bundle's missing link pages from its own live `index.html`. Every bundle published before `socialPreview.ts` carries the payment-link card in `index.html` and pins the assets that are already live, so the copies serve `/link` and `/request` exactly as they are served today, on the running app version. `seed_link_pages` keeps pages that already exist (a bundle published after this change), refuses an `index.html` without the payment-link card, and uploads with the content type and cache control the publish script uses for that prefix. No invalidation is needed: nothing requests those keys until the functions are applied. The next wallet publish replaces the copies with the bundle's own pages. Publishing the release's own bundle early instead would put its wallet live ahead of its contracts and backend.
+Before the first apply of these functions on each tier, seed each live bundle's missing link pages from its own live `index.html`. Every web bundle built between the wallet's first Open Graph tags (#1874) and `socialPreview.ts` carries the payment-link card in `index.html` and pins the assets that are already live, so the copies serve `/link` and `/request` exactly as they are served today, on the running app version. `seed_link_pages` keeps pages that already exist (a bundle built with `socialPreview.ts`), refuses an `index.html` it cannot read or that lacks the payment-link card, and uploads with the content type and cache control the publish script uses for that prefix. No invalidation is needed: nothing requests those keys until the functions are applied. The next wallet publish replaces the copies with the bundle's own pages. Publishing the release's own bundle early instead would put its wallet live ahead of its contracts and backend.
 
 Run it after this change is on `next`, so that the preview publisher (checked out from `next`) refuses bundles without link pages, and before the apply. In bash, from the repository root:
 
@@ -434,8 +434,12 @@ seed_link_pages() {
     return 0
   fi
   live="$(mktemp)"
-  if ! aws s3api get-object --bucket "${bucket}" --key "${prefix}index.html" "${live}" >/dev/null ||
-    ! grep -q '<meta property="og:title" content="You have a zk.money payment link"' "${live}"; then
+  if ! aws s3api get-object --bucket "${bucket}" --key "${prefix}index.html" "${live}" >/dev/null; then
+    echo "cannot read s3://${bucket}/${prefix}index.html" >&2
+    rm -f "${live}"
+    return 1
+  fi
+  if ! grep -q '<meta property="og:title" content="You have a zk.money payment link"' "${live}"; then
     echo "s3://${bucket}/${prefix}index.html has no payment-link card; publish a bundle there" >&2
     rm -f "${live}"
     return 1
@@ -470,7 +474,7 @@ Production, with the production account's credentials, before pushing the releas
 account_is prod && seed_link_pages "$(.github/scripts/read-ssm-facts.sh prod web-wallet/bucket)" "" no-cache
 ```
 
-A prefix the function refuses holds a bundle with the zk.money card and no link pages, which an older publish script published from a tree that has `socialPreview.ts`. Republish it with the current script before the apply; for a preview, re-run its preview workflow.
+A prefix the function refuses holds a bundle built before #1874, a desktop build, or no readable `index.html`. Republish it with the current script before the apply; for a preview, re-run its preview workflow (a PR whose base predates this change must merge `next` first).
 
 **Rollback to a release older than the link pages.** That release has no `link.html` or `request.html`. Re-dispatching it, or restoring only its `index.html`, leaves the newer pages in place, so `/link` and `/request` would keep running the newer release. Once its `index.html` is live again, replace the pages from it and invalidate. `replace` still refuses an `index.html` without the payment-link card, so it never copies a newer release's home page over the link pages.
 
