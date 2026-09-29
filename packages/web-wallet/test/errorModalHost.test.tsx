@@ -200,6 +200,21 @@ describe("ErrorModalHost", () => {
     expect(container.textContent).toBe("")
   })
 
+  it("ignores an uncaught expired WalletConnect proposal", () => {
+    const reason = new Error("Proposal expired")
+    reason.stack = `Error: ${reason.message}\n    at https://wallet.zk.money/assets/index.es-abc.js:2:4111`
+    const event = new Event("unhandledrejection", { cancelable: true }) as Event & {
+      reason: unknown
+    }
+    event.reason = reason
+    act(() => {
+      window.dispatchEvent(event)
+    })
+    expect(event.defaultPrevented).toBe(true)
+    expect(container.textContent).toBe("")
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it("surfaces an error caught by a screen action instead of swallowing it into toast state", async () => {
     function CaughtAction() {
       const { run } = useAsyncAction()

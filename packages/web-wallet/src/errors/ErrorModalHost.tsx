@@ -5,6 +5,8 @@ import { showReportableError, subscribeErrorModal, type ErrorModalPayload } from
 import { copyErrorReport, sendErrorReport } from "./shareErrorReport"
 import { isExtensionError } from "./extensionError"
 
+const WALLETCONNECT_PROPOSAL_EXPIRED = "Proposal expired"
+
 /** Uncaught errors and promise rejections — nothing caught them, so no screen Toast owns them. */
 function surfaceUncaught(raw: unknown): void {
   showReportableError(raw, "unhandled")
@@ -47,6 +49,7 @@ export function ErrorModalHost() {
     const onRejection = (e: PromiseRejectionEvent) => {
       if (isExtensionError(undefined, e.reason)) return
       e.preventDefault() // handled: keep the default console spam down
+      if (e.reason instanceof Error && e.reason.message === WALLETCONNECT_PROPOSAL_EXPIRED) return
       surfaceUncaught(e.reason)
     }
     window.addEventListener("error", onError)
