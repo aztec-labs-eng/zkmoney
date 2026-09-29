@@ -180,6 +180,14 @@ export function DepositExitModal({
     processingState?.blocker?.kind === "ceiling" ||
     processingState?.blocker?.kind === "operation-cap"
 
+  // Names the buttons a missing or mis-chained wallet holds disabled.
+  const heldExits =
+    canSweep && reason
+      ? '"Sweep now" and "Recover to an Ethereum address" are'
+      : canSweep
+      ? '"Sweep now" is'
+      : '"Recover" is'
+
   const submit = async (next: ExitAction) => {
     if (!ready) return
     if (next === "recover") recoveryStarted.current = true
@@ -357,18 +365,34 @@ export function DepositExitModal({
               </span>
             </>
           ) : !l1.account ? (
-            <PrimaryGradientButton
-              title={l1.connecting ? "Connecting…" : "Connect wallet"}
-              isLoading={l1.connecting}
-              onClick={l1.connect}
-            />
+            <>
+              <PrimaryGradientButton
+                title={l1.connecting ? "Connecting…" : "Connect wallet"}
+                isLoading={l1.connecting}
+                onClick={l1.connect}
+              />
+              <span
+                style={{ color: "var(--text-secondary)", fontSize: 12 }}
+                data-testid="exit-needs-wallet"
+              >
+                {heldExits} off until you connect an Ethereum wallet.
+              </span>
+            </>
           ) : l1.wrongChain ? (
-            <PrimaryGradientButton
-              title={l1.connecting ? "Switching…" : `Switch to ${config.l1Chain.name}`}
-              buttonStyle="dark"
-              isLoading={l1.connecting}
-              onClick={l1.switchNetwork}
-            />
+            <>
+              <PrimaryGradientButton
+                title={l1.connecting ? "Switching…" : `Switch to ${config.l1Chain.name}`}
+                buttonStyle="dark"
+                isLoading={l1.connecting}
+                onClick={l1.switchNetwork}
+              />
+              <span
+                style={{ color: "var(--text-secondary)", fontSize: 12 }}
+                data-testid="exit-needs-wallet"
+              >
+                {heldExits} off until you switch your wallet to {config.l1Chain.name}.
+              </span>
+            </>
           ) : null}
 
           {target && !cleared && (
