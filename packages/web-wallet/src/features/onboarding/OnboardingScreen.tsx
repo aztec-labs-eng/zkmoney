@@ -33,6 +33,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { reportHandoffAdopted } from "../../lib/handoffHealth"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
+import { useHoldEndpoints } from "../../ui/endpointsHold"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import {
   checkAdmission,
@@ -438,6 +439,8 @@ export function OnboardingScreen({
     normalizeTag(mock?.handle ?? routeHandle ?? openRecord?.tag ?? ticketAttempt?.tag ?? "") ?? "",
   )
   const [inviteBusy, setInviteBusy] = useState(false)
+  // Embedded, the pill is in the host page's frame, out of reach of a prop.
+  useHoldEndpoints(inviteBusy)
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
   const [modalBusy, setModalBusy] = useState(mock?.busy ?? resumeNewAccount)
   const [createBusyPhase, setCreateBusyPhase] = useState<

@@ -1,9 +1,13 @@
 // @vitest-environment node
 import { Network } from "@obsidion/sdk"
 import { DEFAULT_FPC_REFUEL_THRESHOLD, MAINNET_CLAIM_FPC_FLOAT } from "@obsidion/core/constants"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { assertCampaignEnv, campaignOriginFrom } from "../src/config/campaignOrigin"
 import { getConfig, loadConfig } from "../src/config/env"
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 describe("getConfig", () => {
   it("throws before a profile boot has seeded it", () => {
@@ -34,6 +38,24 @@ describe("loadConfig", () => {
 
   it("rejects an unknown network", () => {
     expect(() => loadConfig({ VITE_NETWORK: "stagenet" })).toThrow(/Unknown VITE_NETWORK/)
+  })
+
+  it("takes no endpoint from the page URL", () => {
+    // Settings storage, the desktop global and the build are the only sources; a link can name none.
+    const evil = "https://evil.example"
+    vi.stubGlobal("location", {
+      search: `?node=${evil}&nodeUrl=${evil}&l1=${evil}&l1RpcUrl=${evil}&enclave=${evil}&enclaveUrl=${evil}`,
+      hash: `#node=${evil}&l1=${evil}&enclave=${evil}`,
+    })
+
+    const config = loadConfig({
+      ...testnetEnv,
+      VITE_NODE_URL: "https://node.example",
+      VITE_L1_RPC_URL: "https://l1.example",
+    })
+    expect(config.nodeUrl).toBe("https://node.example")
+    expect(config.l1RpcUrl).toBe("https://l1.example")
+    expect(config.enclaveUrl).toBe("")
   })
 
   describe("enclaveUrl", () => {
@@ -153,9 +175,9 @@ describe("loadConfig", () => {
     })
 
     it("honors an explicit threshold in whole FJ", () => {
-      expect(loadConfig({ ...screenedMainnet, VITE_FPC_REFUEL_THRESHOLD: "5" }).fpcRefuelThreshold).toBe(
-        5n * 10n ** 18n,
-      )
+      expect(
+        loadConfig({ ...screenedMainnet, VITE_FPC_REFUEL_THRESHOLD: "5" }).fpcRefuelThreshold,
+      ).toBe(5n * 10n ** 18n)
     })
   })
 
@@ -191,7 +213,9 @@ describe("loadConfig", () => {
 
     it("selects the RP by deployment even when the chain changes", () => {
       expect(loadConfig({ ...mainnetEnv, ...screened }).rpId).toBe("auth.zk.money")
-      expect(loadConfig({ ...mainnetEnv, ...screened, VITE_NETWORK: "testnet" }).rpId).toBe("auth.zk.money")
+      expect(loadConfig({ ...mainnetEnv, ...screened, VITE_NETWORK: "testnet" }).rpId).toBe(
+        "auth.zk.money",
+      )
       expect(loadConfig({ VITE_NETWORK: "mainnet", ...screened }).rpId).toBe("localhost")
     })
 

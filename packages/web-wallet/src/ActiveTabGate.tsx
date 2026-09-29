@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
 import type { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
+import type { ChainIdentity } from "@obsidion/core/types"
 import { LocalConfigStore } from "@obsidion/front-core"
 import { UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
 import { createNode } from "@obsidion/sdk"
@@ -20,7 +21,6 @@ import { discardIncompatiblePasskeyState } from "./platform/auth/discardIncompat
 import { activateTab, revokeTab, sendOnlyWhileActive } from "./platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "./platform/storage/activeTabLifecycle"
 import { createPxeStore, opfsAvailable } from "./platform/storage/createPxeStore"
-import { activeRollup } from "./platform/storage/rollupStorage"
 import {
   closeWalletStore,
   isWalletOpenElsewhere,
@@ -29,23 +29,19 @@ import {
 } from "./platform/storage/walletStorage"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { WebLocksUnavailableError } from "./platform/storage/webLock"
-import { BootSplash, reportBootFailure, type PxeBootTarget } from "./ui/PxeBoot"
+import { BootErrorScreen } from "./ui/BootErrorScreen"
+import {
+  BootSplash,
+  describeBootError,
+  reportBootFailure,
+  verifiedIdentity,
+  type PxeBootTarget,
+} from "./ui/PxeBoot"
 
 interface OpenedWallet {
   node: AztecNode
   pxeBoot: Extract<PxeBootTarget, { kind: "pxe" }>
   close(): Promise<void>
-}
-
-/** The node serves another rollup than the one the profile, and so the wallet database, names. */
-class RollupMismatchError extends Error {
-  constructor(nodeRollup: string, profileRollup: string) {
-    super(
-      `The node is on rollup ${nodeRollup}, but this wallet is configured for rollup ${profileRollup}. ` +
-        "Check the node address in your settings.",
-    )
-    this.name = "RollupMismatchError"
-  }
 }
 
 /** Another tab holds a database. */
@@ -75,22 +71,16 @@ async function bindStoredConsent(): Promise<void> {
   bindAnalyticsConsent(() => consent)
 }
 
-/**
- * The PXE store sits under the node's rollup address and the wallet database under the profile's
- * rollup, so both must be the same rollup, or one rollup's notes pair with another's wallet state.
- */
+/** Under the rollup L1 names, and a custom node's under its own digest, so no two nodes share one. */
 async function openPxeStore(
-  nodeInfo: ReturnType<AztecNode["getNodeInfo"]>,
+  identity: ChainIdentity,
+  nodeDigest: string | undefined,
 ): Promise<AztecSQLiteOPFSStore> {
-  const info = await nodeInfo
-  const nodeRollup = String(info.rollupVersion)
-  if (nodeRollup !== activeRollup()) throw new RollupMismatchError(nodeRollup, activeRollup())
-  const rollupAddress = info.l1ContractAddresses.rollupAddress.toString()
   pxeOpenAttempts = 0
   return retry(
     () => {
       pxeOpenAttempts++
-      return createPxeStore(rollupAddress).catch((e: unknown) => {
+      return createPxeStore(identity.rollupAddress, nodeDigest).catch((e: unknown) => {
         throw isBusy(e) ? new NoRetryError(String(e), { cause: e }) : e
       })
     },
@@ -102,22 +92,29 @@ async function openPxeStore(
 function walletDeps(): ActiveTabDeps<OpenedWallet> {
   const config = getConfig()
   const node = sendOnlyWhileActive(createNode(config.nodeUrl, config.nodeApiKey))
-  let nodeInfo: ReturnType<AztecNode["getNodeInfo"]> | undefined
+  let identity: Promise<ChainIdentity> | undefined
   return {
     locks: (navigator as Navigator & { locks?: LockManager }).locks,
     // The wallet database first: the PXE store is only worth opening for a wallet this tab holds.
     open: async () => {
       const startedAt = (bootStartedAt ??= performance.now())
-      // Fetched while the wallet database opens; awaited, and any rejection surfaced, below.
-      nodeInfo ??= node.getNodeInfo()
-      nodeInfo.catch(() => {})
       await openActiveRollupWalletStore(config.network, { persistent: await opfsAvailable() })
       try {
         await bindStoredConsent()
-        const store = await openPxeStore(nodeInfo)
+        // Checked once per page, after consent is bound so the check's events are sent. The wallet
+        // database is named after the profile's rollup, which the check holds to L1's.
+        identity ??= verifiedIdentity(config, node)
+        const verified = await identity
+        const store = await openPxeStore(verified, config.nodeEndpointDigest)
         return {
           node,
-          pxeBoot: { kind: "pxe", store, bootStartedAt: startedAt, attempts: pxeOpenAttempts },
+          pxeBoot: {
+            kind: "pxe",
+            store,
+            identity: verified,
+            bootStartedAt: startedAt,
+            attempts: pxeOpenAttempts,
+          },
           close: async () => {
             try {
               await store.close()
@@ -283,19 +280,14 @@ function BootFailure({ error }: { error: unknown }) {
     reportBootFailure(error, { bootStartedAt, attempts: pxeOpenAttempts })
   }, [error])
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: 16,
-        padding: "24px 16px",
-        maxWidth: 430,
-        margin: "0 auto",
-      }}
-    >
+    <>
       {/* A failed boot ends this page's run as the active tab for good, so a retry is a new page. */}
-      <PrimaryGradientButton title="Retry" onClick={() => void reloadPage()} />
+      <BootErrorScreen
+        error={describeBootError(error)}
+        onRetry={() => void reloadPage()}
+        walletOpen={false}
+      />
       <ErrorModalHost />
-    </div>
+    </>
   )
 }

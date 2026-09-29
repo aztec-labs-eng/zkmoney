@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { HomeQuickActionsRow, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { HomeQuickActionsRow, Icon, LiquidGlassPill, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
 import { DepositArt } from "../DepositArt"
@@ -19,6 +19,7 @@ import {
   SecureNameNoticeCard,
 } from "../../features/onboarding/SecureNameNoticeCard"
 import { getConfig } from "../../config/env"
+import { getDesktopL1Bridge } from "../../platform/desktopBridge"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { peekClaimStash } from "../../features/paylink/claimStash"
 import { takeClaimPromptRequest, useClaimPromptRequest } from "../../features/paylink/claimPrompt"
@@ -27,6 +28,7 @@ import { usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
 import { useCopy, useLinkSharing } from "../hooks"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
+import { customEndpointsLabel } from "../EndpointsModal"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
 /**
@@ -80,6 +82,31 @@ function HomeTransactions({
   )
 }
 
+/** Stays up while any endpoint is not the default; leads to where the endpoints are set. */
+function CustomEndpointsPill({
+  label,
+  onOpenSettings,
+}: {
+  label: string
+  onOpenSettings: () => void
+}) {
+  const pill = <LiquidGlassPill label={label} icon="settings" iconLeading labelFontSize={12} />
+  const style = { marginLeft: "auto", textDecoration: "none" }
+  // The desktop launcher's own page, served beside the wallet.
+  if (getDesktopL1Bridge()) {
+    return (
+      <a href="/desktop-settings" style={style}>
+        {pill}
+      </a>
+    )
+  }
+  return (
+    <button type="button" className="zkm-btn-reset" style={style} onClick={onOpenSettings}>
+      {pill}
+    </button>
+  )
+}
+
 export function HomeScreen() {
   // Track registration deposits once their claim inputs are available.
   useEffect(() => {
@@ -113,6 +140,7 @@ export function HomeScreen() {
   }, [requestedClaim])
   const claim = useClaimLinkFlow(claimFragment, () => setClaimFragment(null))
   const { entries, hydrated, detailModals } = useActivityEntries()
+  const customEndpoints = customEndpointsLabel(getConfig().endpoints)
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
   const feedEntries = entries.filter((entry) => !entry.incomingRequest)
 
@@ -146,6 +174,12 @@ export function HomeScreen() {
                   <Icon name={hideBal ? "eye-off" : "eye"} size={18} />
                 )}
               </button>
+              {customEndpoints && (
+                <CustomEndpointsPill
+                  label={customEndpoints}
+                  onOpenSettings={() => navigate("/settings")}
+                />
+              )}
             </div>
             {!hideBal && !balanceKnown ? (
               <BalanceSkeleton />

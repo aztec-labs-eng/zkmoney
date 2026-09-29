@@ -6,7 +6,18 @@
  */
 import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { fetchLiveProfilePortal, getConfig, resolveBootConfig } from "../src/config/env"
+import {
+  endpointDigest,
+  normalizeEndpoint,
+  type EndpointKind,
+  type EndpointOverrides,
+} from "../src/config/endpointOverrides"
+import {
+  fetchLiveProfilePortal,
+  getConfig,
+  resolveBootConfig,
+  type RuntimeEndpoints,
+} from "../src/config/env"
 import { analyticsUrl } from "../src/lib/analytics"
 import { F32, PORTAL, sandboxProfile, testnetProfile } from "./fixtures/sandboxProfile"
 
@@ -59,13 +70,14 @@ function serve(document: unknown, status = 200) {
 function boot(
   env: Record<string, string | undefined>,
   fetchImpl: typeof fetch,
-  runtime?: { nodeUrl?: string; l1RpcUrl?: string },
+  runtime?: { nodeUrl?: string; l1RpcUrl?: string; enclaveUrl?: string },
 ) {
   return resolveBootConfig({ env, fetchImpl, ...(runtime ? { runtime } : {}) })
 }
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe("a missing profile URL", () => {
@@ -512,6 +524,250 @@ describe("degradations", () => {
     expect(result.config.nodeUrl).toBe("http://profile-node.test")
     expect(error).toHaveBeenCalledWith(expect.stringContaining(F32(7)))
     expect(error).toHaveBeenCalledWith(expect.stringContaining(ZKJWT_VKEY_HASH))
+  })
+})
+
+/**
+ * Settings-stored overrides, read through the injected reader; one case stubs localStorage to show
+ * the default reader is wired.
+ * The sandbox profile's defaults: node http://profile-node.test, L1 http://profile-l1.test, and
+ * the same-origin `/svc/enclave` proxy for the enclave.
+ */
+describe("endpoint overrides", () => {
+  const KEYED_ENV = { ...PROFILE_ENV, VITE_NODE_API_KEY: "gateway-key" }
+  const DEFAULT = { source: "default", isDefault: true }
+  const CUSTOM = { source: "settings", isDefault: false }
+  const digestOf = (url: string) => endpointDigest(normalizeEndpoint(url))
+
+  function bootWith(
+    overrides: EndpointOverrides,
+    input: { env?: Record<string, string | undefined>; runtime?: RuntimeEndpoints } = {},
+  ) {
+    return resolveBootConfig({
+      env: input.env ?? KEYED_ENV,
+      fetchImpl: serve(sandboxProfile()),
+      readEndpointOverrides: () => overrides,
+      ...(input.runtime ? { runtime: input.runtime } : {}),
+    })
+  }
+
+  it("reads the record once, so the three endpoints never come from two saves", async () => {
+    const first = { node: "https://n.example", l1Rpc: "https://l1.example" }
+    const later = { enclave: "https://e.example" }
+    const reader = vi.fn<() => Partial<Record<EndpointKind, string>>>()
+    reader.mockReturnValueOnce(first).mockReturnValue(later)
+    const { config } = await resolveBootConfig({
+      env: KEYED_ENV,
+      fetchImpl: serve(sandboxProfile()),
+      readEndpointOverrides: reader,
+    })
+    expect(reader).toHaveBeenCalledTimes(1)
+    expect(config.nodeUrl).toBe(first.node)
+    expect(config.l1RpcUrl).toBe(first.l1Rpc)
+    expect(config.endpoints.enclave).toEqual(DEFAULT)
+  })
+
+  it("no override: the profile's endpoints, every source default, the key kept, no digest", async () => {
+    const { config } = await bootWith({})
+
+    expect(config.nodeUrl).toBe("http://profile-node.test")
+    expect(config.l1RpcUrl).toBe("http://profile-l1.test")
+    expect(config.enclaveUrl).toBe("/svc/enclave")
+    expect(config.endpoints).toEqual({ node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT })
+    expect(config.nodeApiKey).toBe("gateway-key")
+    expect(config.nodeEndpointDigest).toBeUndefined()
+  })
+
+  it("carries the profile's rollupVersion for the skew report", async () => {
+    const { config } = await bootWith({})
+    expect(config.profileRollupVersion).toBe(sandboxProfile().shared.rollupVersion)
+  })
+
+  it("a stored node: the override, custom, no key, a digest", async () => {
+    const { config } = await bootWith({ node: "https://n.example/rpc" })
+
+    expect(config.nodeUrl).toBe("https://n.example/rpc")
+    expect(config.endpoints.node).toEqual(CUSTOM)
+    expect(config.nodeApiKey).toBeUndefined()
+    expect(config.nodeEndpointDigest).toBe(digestOf("https://n.example/rpc"))
+    expect(config.nodeEndpointDigest).toMatch(/^[0-9a-f]{32}$/)
+    expect(config.endpoints.l1Rpc).toEqual(DEFAULT)
+    expect(config.endpoints.enclave).toEqual(DEFAULT)
+  })
+
+  it("with no reader injected, a stored override reaches the config from localStorage", async () => {
+    const stored = new Map([
+      ["webwallet.endpoints", JSON.stringify({ node: "https://n.example/rpc" })],
+    ])
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+      removeItem: (key: string) => void stored.delete(key),
+    })
+    const { config } = await resolveBootConfig({
+      env: KEYED_ENV,
+      fetchImpl: serve(sandboxProfile()),
+    })
+    expect(config.nodeUrl).toBe("https://n.example/rpc")
+    expect(config.endpoints.node).toEqual(CUSTOM)
+  })
+
+  it("the URL dialed is the input as typed; the digest is over the normalized form", async () => {
+    const { config } = await bootWith({ node: "https://n.example" })
+
+    expect(config.nodeUrl).toBe("https://n.example")
+    expect(config.nodeEndpointDigest).toBe(endpointDigest("https://n.example/"))
+  })
+
+  it("a desktop-injected node outranks a stored one", async () => {
+    const { config } = await bootWith(
+      { node: "https://stored.example" },
+      { runtime: { nodeUrl: "http://desktop-node.test" } },
+    )
+
+    expect(config.nodeUrl).toBe("http://desktop-node.test")
+    expect(config.endpoints.node).toEqual({ source: "desktop", isDefault: false })
+    expect(config.nodeApiKey).toBeUndefined()
+    expect(config.nodeEndpointDigest).toBe(digestOf("http://desktop-node.test"))
+  })
+
+  it("under the desktop bridge every stored override is ignored", async () => {
+    vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/l1-submit" })
+    const { config } = await bootWith({
+      node: "https://n.example",
+      l1Rpc: "https://l1.example",
+      enclave: "https://e.example",
+    })
+
+    expect(config.nodeUrl).toBe("http://profile-node.test")
+    expect(config.l1RpcUrl).toBe("http://profile-l1.test")
+    expect(config.enclaveUrl).toBe("/svc/enclave")
+    expect(config.endpoints).toEqual({ node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT })
+    expect(config.nodeApiKey).toBe("gateway-key")
+    expect(config.nodeEndpointDigest).toBeUndefined()
+  })
+
+  it("a stored L1 RPC: custom on its own, the node stays default with its key", async () => {
+    const { config } = await bootWith({ l1Rpc: "https://l1.example/v2/mykey" })
+
+    expect(config.l1RpcUrl).toBe("https://l1.example/v2/mykey")
+    expect(config.endpoints.l1Rpc).toEqual(CUSTOM)
+    expect(config.endpoints.node).toEqual(DEFAULT)
+    expect(config.nodeApiKey).toBe("gateway-key")
+    expect(config.nodeEndpointDigest).toBeUndefined()
+  })
+
+  describe("a stored enclave", () => {
+    it("is dialed verbatim and is custom against the proxy default", async () => {
+      const { config } = await bootWith({ enclave: "https://enclave.example" })
+
+      expect(config.enclaveUrl).toBe("https://enclave.example")
+      expect(config.endpoints.enclave).toEqual(CUSTOM)
+      expect(config.endpoints.node).toEqual(DEFAULT)
+      expect(config.nodeEndpointDigest).toBeUndefined()
+    })
+
+    it('is custom against the "" default (the manifest\'s own) without throwing', async () => {
+      const { config } = await bootWith(
+        { enclave: "https://enclave.example" },
+        { env: { ...KEYED_ENV, VITE_ENCLAVE_URL: "" } },
+      )
+
+      expect(config.enclaveUrl).toBe("https://enclave.example")
+      expect(config.endpoints.enclave).toEqual(CUSTOM)
+    })
+
+    it("a desktop-injected enclave outranks it", async () => {
+      const { config } = await bootWith(
+        { enclave: "https://stored.example" },
+        { runtime: { enclaveUrl: "https://desktop-enclave.test/rpc" } },
+      )
+
+      expect(config.enclaveUrl).toBe("https://desktop-enclave.test/rpc")
+      expect(config.endpoints.enclave).toEqual({ source: "desktop", isDefault: false })
+    })
+  })
+
+  it("the default retyped is still the default: key kept, no digest, source settings", async () => {
+    const { config } = await bootWith({ node: "http://PROFILE-NODE.test/" })
+
+    expect(config.nodeUrl).toBe("http://PROFILE-NODE.test/")
+    expect(config.endpoints.node).toEqual({ source: "settings", isDefault: true })
+    expect(config.nodeApiKey).toBe("gateway-key")
+    expect(config.nodeEndpointDigest).toBeUndefined()
+  })
+
+  describe("a key goes only to the URL it came with", () => {
+    it("a stored node's key goes to that node; the digest ignores it", async () => {
+      const { config } = await bootWith({ node: "https://n.example/rpc", nodeApiKey: "user-key" })
+
+      expect(config.nodeUrl).toBe("https://n.example/rpc")
+      expect(config.nodeApiKey).toBe("user-key")
+      expect(config.nodeEndpointDigest).toBe(digestOf("https://n.example/rpc"))
+    })
+
+    it("the default retyped with a key: the user's key replaces the build's", async () => {
+      const { config } = await bootWith({
+        node: "http://PROFILE-NODE.test/",
+        nodeApiKey: "user-key",
+      })
+
+      expect(config.endpoints.node).toEqual({ source: "settings", isDefault: true })
+      expect(config.nodeApiKey).toBe("user-key")
+      expect(config.nodeEndpointDigest).toBeUndefined()
+    })
+
+    it("a desktop-injected node takes the key injected with it", async () => {
+      const { config } = await bootWith(
+        { node: "https://stored.example", nodeApiKey: "user-key" },
+        { runtime: { nodeUrl: "http://desktop-node.test", nodeApiKey: "launcher-key" } },
+      )
+
+      expect(config.nodeUrl).toBe("http://desktop-node.test")
+      expect(config.nodeApiKey).toBe("launcher-key")
+    })
+
+    it("a desktop-injected node takes neither the stored key nor the build's", async () => {
+      const { config } = await bootWith(
+        { node: "https://stored.example", nodeApiKey: "user-key" },
+        { runtime: { nodeUrl: "http://desktop-node.test" } },
+      )
+
+      expect(config.nodeUrl).toBe("http://desktop-node.test")
+      expect(config.nodeApiKey).toBeUndefined()
+    })
+
+    it("under the desktop bridge a stored key is ignored with its node", async () => {
+      vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/l1-submit" })
+      const { config } = await bootWith({ node: "https://n.example", nodeApiKey: "user-key" })
+
+      expect(config.endpoints.node).toEqual(DEFAULT)
+      expect(config.nodeApiKey).toBe("gateway-key")
+    })
+  })
+
+  it.each(["http://profile-node.test/rpc/other", "http://profile-node.test/?tenant=B"])(
+    "the default's origin with another path or query is custom: %s",
+    async (url) => {
+      const { config } = await bootWith({ node: url })
+
+      expect(config.endpoints.node).toEqual(CUSTOM)
+      expect(config.nodeApiKey).toBeUndefined()
+      expect(config.nodeEndpointDigest).toBe(digestOf(url))
+    },
+  )
+
+  it("takes no endpoint from the page URL", async () => {
+    const evil = "https://evil.example"
+    vi.stubGlobal("location", {
+      search: `?node=${evil}&nodeUrl=${evil}&l1RpcUrl=${evil}&enclaveUrl=${evil}`,
+      hash: `#node=${evil}&l1=${evil}&enclave=${evil}`,
+    })
+    const { config } = await bootWith({})
+
+    expect(config.nodeUrl).toBe("http://profile-node.test")
+    expect(config.l1RpcUrl).toBe("http://profile-l1.test")
+    expect(config.enclaveUrl).toBe("/svc/enclave")
   })
 })
 

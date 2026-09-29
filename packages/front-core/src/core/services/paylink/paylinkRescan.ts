@@ -40,6 +40,8 @@ export interface PaylinkRescanDeps {
   masterSecret: Fr
   /** Rollup identity of the source wallet, captured before scanning. */
   networkId: string
+  /** Keys the cursor to a non-default node endpoint; absent on the default endpoint. */
+  endpointScope?: string
   /** Abort when the owning account/network mount is disposed. */
   signal?: AbortSignal
   paylinkService: Pick<PaylinkService, "recoverPaylinkFromTransfer" | "isPaylinkClaimed" | "sync_note">
@@ -69,7 +71,8 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
   if (deps.signal?.aborted) return created
   // PXE's synced block: events past it are not decryptable yet, so the cursor never passes it.
   const anchor = Math.min(head, (await deps.source.anchorBlock?.()) ?? head)
-  const cursorKey = `${CURSOR_STORAGE_KEY}/${deps.networkId}/${me}`
+  const scope = deps.endpointScope ? `/${deps.endpointScope}` : ""
+  const cursorKey = `${CURSOR_STORAGE_KEY}/${deps.networkId}${scope}/${me}`
   const start = deps.fromBlock ?? 1
   const cursor = deps.storage ? await loadCursor(deps.storage, cursorKey) : undefined
   // A cursor past the anchor means PXE was rebuilt or head regressed: resume from the anchor.
