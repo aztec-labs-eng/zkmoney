@@ -44,6 +44,15 @@ import { swapRouteForOutput, type SwapDeductions } from "./swapOnWithdraw.js"
  */
 export const EXECUTOR_MIN_PAYOUT_CALLDATA_GAS = 384n
 
+/**
+ * The relayer's fee ceiling over the market max fee, per mille: it sends at 112.5% of what `L1TxUtils` quotes
+ * and prices its floor off that. Mirrors oxide-relayer's `FEE_CEILING_BUMP`.
+ */
+export const RELAYER_FEE_CEILING_BUMP = 1_125n
+
+/** The lowest priority fee the relayer prices with, gwei. Mirrors oxide-relayer's `DEFAULT_L1_MIN_PRIORITY_FEE_GWEI`. */
+export const RELAYER_MIN_PRIORITY_FEE_GWEI = 0.1
+
 /** Every Chainlink ETH/USD feed the relayer prices with answers in 8 decimals; it never reads the scale. */
 export const ETH_USD_FEED_DECIMALS = 8n
 
@@ -118,6 +127,12 @@ export interface RelayerTipEstimate {
   maxFeePerGas: bigint
   /** The ETH/USD answer the break-even was converted at, in `ETH_USD_FEED_DECIMALS`. */
   ethUsd: bigint
+  /** The raw gas estimate the gas limit was built from. */
+  gasEstimate: bigint
+  /** The base fee the max fee was priced on, wei. */
+  baseFee: bigint
+  /** The market priority fee the max fee was priced on, wei, before the relayer's minimum and bump. */
+  priorityFee: bigint
 }
 
 export interface SwapSimulation extends RelayerTipEstimate {
@@ -144,38 +159,33 @@ const requireDefault = (value: number | undefined, key: string): number => {
 
 /** `value` raised by `percentage`, floored the way `L1TxUtils` does it. */
 const bumped = (value: bigint, percentage: number): bigint =>
-  value + (value * BigInt(Math.round(percentage * 100))) / 100_00n
+  (value * (100_00n + BigInt(Math.round(percentage * 100)))) / 100_00n
 
 const ceilDiv = (numerator: bigint, denominator: bigint): bigint =>
   (numerator + denominator - 1n) / denominator
 
-/** The relayer's gas limit for a raw estimate: `L1TxUtils`' buffer, then the `minPayout` calldata gas. */
+/**
+ * The gas limit the relayer sends with: its raw estimate plus the `minPayout` calldata gas. Its `L1TxUtils`
+ * config sets the gas-limit buffer to zero.
+ */
 export function relayerGasLimit(gasEstimate: bigint): bigint {
-  const buffer = requireDefault(
-    defaultL1TxUtilsConfig.gasLimitBufferPercentage,
-    "gasLimitBufferPercentage",
-  )
-  return bumped(gasEstimate, buffer) + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS
+  return gasEstimate + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS
 }
 
 /**
- * The max fee per gas the relayer's first send carries: the base fee bumped 12.5% per block it tolerates
- * stalling for, plus the priority fee bumped by `L1TxUtils`' percentage, capped at its max gwei.
+ * The max fee per gas the relayer prices its floor with: the base fee with no growth blocks (it quotes with
+ * `stallTimeMs` 0), plus the priority fee floored at its minimum and bumped by `L1TxUtils`' percentage, capped
+ * at `L1TxUtils`' max gwei, then the whole fee under its own ceiling.
  */
 export function relayerMaxFeePerGas(baseFee: bigint, priorityFee: bigint): bigint {
   const config = defaultL1TxUtilsConfig
-  const stallTimeMs = requireDefault(config.stallTimeMs, "stallTimeMs")
-  const slotMs = requireDefault(config.ethereumSlotDuration, "ethereumSlotDuration") * 1000
   const priorityBump = requireDefault(config.priorityFeeBumpPercentage, "priorityFeeBumpPercentage")
   const maxGwei = requireDefault(config.maxGwei, "maxGwei")
-
-  let maxFee = baseFee
-  for (let block = 0; block < Math.ceil(stallTimeMs / slotMs); block++) {
-    maxFee = ceilDiv(maxFee * 1_125n, 1_000n)
-  }
-  maxFee += bumped(priorityFee, priorityBump)
+  const minimum = BigInt(Math.trunc(RELAYER_MIN_PRIORITY_FEE_GWEI * 1e9))
+  let maxFee = baseFee + bumped(priorityFee < minimum ? minimum : priorityFee, priorityBump)
   const cap = BigInt(Math.trunc(maxGwei * 1e9))
-  return cap > 0n && maxFee > cap ? cap : maxFee
+  if (cap > 0n && maxFee > cap) maxFee = cap
+  return (maxFee * RELAYER_FEE_CEILING_BUMP) / 1_000n
 }
 
 /** The feed answer the relayer would price with, or a throw where it would refuse to. */
@@ -195,15 +205,25 @@ export function requireFreshEthUsd(
   return ethUsd.answer
 }
 
-/** The relayer's break-even for a simulated `execute`, and the tip that clears it by the margin. */
+/** The relayer's floor (its `minPayout`) for a simulated `execute`, and the tip that clears it by the margin. */
 export function relayerTipFromGas(inputs: RelayerTipInputs): RelayerTipEstimate {
+  const { gasEstimate, baseFee, priorityFee } = inputs
   const ethUsd = requireFreshEthUsd(inputs.ethUsd, inputs.blockTimestamp)
-  const gasLimit = relayerGasLimit(inputs.gasEstimate)
-  const maxFeePerGas = relayerMaxFeePerGas(inputs.baseFee, inputs.priorityFee)
+  const gasLimit = relayerGasLimit(gasEstimate)
+  const maxFeePerGas = relayerMaxFeePerGas(baseFee, priorityFee)
   // wei x (USD per ETH in feed decimals) / feed scale = 18-dec USD, which is DAI at par.
   const breakEven = ceilDiv(gasLimit * maxFeePerGas * ethUsd, 10n ** ETH_USD_FEED_DECIMALS)
   const relayerTip = ceilDiv(breakEven * SWAP_ON_WITHDRAW_TIP_MARGIN_BPS, 10_000n)
-  return { relayerTip, breakEven, gasLimit, maxFeePerGas, ethUsd }
+  return {
+    relayerTip,
+    breakEven,
+    gasLimit,
+    maxFeePerGas,
+    ethUsd,
+    gasEstimate,
+    baseFee,
+    priorityFee,
+  }
 }
 
 /** `keccak256(abi.encode(key, slot))`: where a Solidity `mapping(address => uint256)` at `slot` keeps `key`. */

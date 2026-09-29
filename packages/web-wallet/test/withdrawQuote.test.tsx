@@ -6,7 +6,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { formatUnits, parseUnits, type Address } from "viem"
+import { formatUnits, parseGwei, parseUnits, type Address } from "viem"
 import { Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   SWAP_QUOTE_REFRESH_MS,
@@ -24,10 +24,12 @@ import type { WithdrawalReceiveAsset } from "../src/features/withdraw/withdrawAs
 
 const TIP = 3n * 10n ** 18n
 const CUT = 250_000_000_000_000_000n
+const SWAP_GAS = { baseFee: parseGwei("2.4"), priorityFee: parseGwei("1") }
 const fee = (swapRelayerTip = TIP) => ({
   withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
   fpcFundingCut: CUT,
   swapRelayerTip,
+  swapGas: SWAP_GAS,
   floorAtomic: WITHDRAW_RELAYER_TIP + CUT + swapRelayerTip,
 })
 const usdc = (amountOut: bigint): SwapQuote => ({
@@ -147,7 +149,7 @@ describe("useSwapSimulation", () => {
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("1.99912 USDC")
     expect(container.textContent).toContain("current pool state")
-    expect(container.textContent).toContain("Includes 3 DAI for L1 gas")
+    expect(container.textContent).toContain("Includes $3 for L1 gas at 3.4 gwei.")
     expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT + TIP)
   })
 
@@ -291,7 +293,7 @@ describe("useSwapSimulation", () => {
     expect(simulate.mock.calls[1]![0].previousTip).toBe(TIP)
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("0.9 USDC")
-    expect(container.textContent).toContain("Includes 4 DAI")
+    expect(container.textContent).toContain("Includes $4 for L1 gas")
     expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT + TIP + 10n ** 18n)
   })
 
@@ -304,7 +306,7 @@ describe("useSwapSimulation", () => {
     await render({ receiveAsset: "USDC", amountAtomic: parseUnits("6", 18), simulate })
     expect(state()).toBe("loading")
     expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT + TIP)
-    expect(container.textContent).toContain("Includes 3 DAI")
+    expect(container.textContent).toContain("Includes $3 for L1 gas")
     // The last tip seeds the next estimate.
     await tick(300)
     expect(simulate).toHaveBeenLastCalledWith(expect.objectContaining({ previousTip: TIP }))
