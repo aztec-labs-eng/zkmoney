@@ -36,7 +36,7 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
         await pause()
         // The helper page's recheck, then its approval, in the real bridge's order.
         await params.preflight({ feeDisplay })
-        params.beforeApprove?.(submissionFor(params.target.address))
+        await params.beforeApprove?.(submissionFor(params.target.address))
         sendUnresolved(params.target.address)
         throw new DesktopSendUnresolvedError(new Error("Capture: approved without a hash"))
       }
