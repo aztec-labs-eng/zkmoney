@@ -1074,7 +1074,7 @@ describe("POST /events", () => {
   // Last: the limiter counts every request this file has sent from 127.0.0.1.
   it("rate limits past the per-IP threshold", async () => {
     let last = 0
-    for (let i = 0; i < 125; i++) {
+    for (let i = 0; i < 305; i++) {
       last = (await post({ event: "rate_probe" })).status
     }
     expect(last).toBe(429)
