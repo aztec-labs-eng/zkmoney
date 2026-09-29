@@ -2,23 +2,36 @@
 # generic OG and Twitter card, and its script redirects browsers to the site. The viewer-request
 # function answers every request, so CloudFront never contacts the origin it requires.
 #
-# CloudFront refuses an alias that another distribution holds. On prod, distributions outside this
-# repository serve zk.money and www.zk.money, and the account that holds them decides how the names
-# move (README). Until apex_aliases_attached, this distribution is built without them and publishes
-# the TXT records CloudFront checks before it moves an alias between accounts. The apex and www DNS
-# records stay in iac/accounts/prod.
+# CloudFront refuses an alias that another distribution holds. A held name (apex_held_domains) is
+# left off this distribution and moves in through CloudFront's alias operations, one name at a time
+# (README). Terraform sets the aliases only when it creates the distribution, so no apply of this
+# root adds or removes a name afterwards. The apex and www DNS records stay in iac/accounts/prod.
 
 locals {
   apex_domains = var.apex_domains != null ? var.apex_domains : (
     var.environment == "prod" ? ["zk.money", "www.zk.money"] : []
   )
+  apex_held_domains = var.apex_held_domains != null ? var.apex_held_domains : (
+    var.environment == "prod" ? local.apex_domains : []
+  )
   # The landing redirects to the site and shows its card image.
   apex_enabled = local.site_domain != null && length(local.apex_domains) > 0
+  apex_zone    = local.zone_names[var.environment]
+
+  # CloudFront's cross-account ownership proof: _.<name> for a root domain, _<name> for a subdomain.
+  apex_move_records = {
+    for d in local.apex_held_domains : d => length(split(".", d)) == 2 ? "_.${d}" : "_${d}"
+  }
+
+  issue_apex_certificate = local.apex_enabled && var.apex_certificate_arn == null
+  apex_certificate_arn = var.apex_certificate_arn != null ? var.apex_certificate_arn : one(
+    aws_acm_certificate_validation.apex[*].certificate_arn
+  )
 }
 
 # No CAA record (dns.tf): at the zone apex it would govern issuance for every name in the zone.
 resource "aws_acm_certificate" "apex" {
-  count                     = local.apex_enabled ? 1 : 0
+  count                     = local.issue_apex_certificate ? 1 : 0
   provider                  = aws.us_east_1
   domain_name               = local.apex_domains[0]
   subject_alternative_names = slice(local.apex_domains, 1, length(local.apex_domains))
@@ -30,7 +43,7 @@ resource "aws_acm_certificate" "apex" {
 }
 
 resource "aws_route53_record" "apex_validation" {
-  for_each = local.apex_enabled ? {
+  for_each = local.issue_apex_certificate ? {
     for dvo in aws_acm_certificate.apex[0].domain_validation_options : dvo.domain_name => {
       name   = dvo.resource_record_name
       type   = dvo.resource_record_type
@@ -43,12 +56,12 @@ resource "aws_route53_record" "apex_validation" {
   type    = each.value.type
   ttl     = 60
   records = [each.value.record]
-  # A clash would be a record iac/accounts/prod owns.
+  # A clash is a record iac/accounts/prod owns; apex_certificate_arn avoids it (README).
   allow_overwrite = false
 }
 
 resource "aws_acm_certificate_validation" "apex" {
-  count                   = local.apex_enabled ? 1 : 0
+  count                   = local.issue_apex_certificate ? 1 : 0
   provider                = aws.us_east_1
   certificate_arn         = aws_acm_certificate.apex[0].arn
   validation_record_fqdns = [for r in aws_route53_record.apex_validation : r.fqdn]
@@ -73,7 +86,7 @@ resource "aws_cloudfront_distribution" "apex" {
   is_ipv6_enabled = true
   http_version    = "http2and3"
   comment         = "launch-campaign apex landing (${var.environment})"
-  aliases         = var.apex_aliases_attached ? local.apex_domains : []
+  aliases         = [for d in local.apex_domains : d if !contains(local.apex_held_domains, d)]
   price_class     = "PriceClass_100"
 
   origin {
@@ -109,17 +122,34 @@ resource "aws_cloudfront_distribution" "apex" {
   }
 
   viewer_certificate {
-    acm_certificate_arn      = aws_acm_certificate_validation.apex[0].certificate_arn
+    acm_certificate_arn      = local.apex_certificate_arn
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
   }
+
+  lifecycle {
+    # A moved name is attached outside Terraform; an apply must never detach it.
+    ignore_changes = [aliases]
+
+    precondition {
+      condition     = alltrue([for d in local.apex_domains : d == local.apex_zone || endswith(d, ".${local.apex_zone}")])
+      error_message = "Every apex_domains name must be inside the ${local.apex_zone} zone."
+    }
+    precondition {
+      condition     = alltrue([for d in local.apex_held_domains : contains(local.apex_domains, d)])
+      error_message = "apex_held_domains must be a subset of apex_domains."
+    }
+    precondition {
+      condition     = alltrue([for name in values(local.apex_move_records) : endswith(name, ".${local.apex_zone}")])
+      error_message = "A held name's ownership record (_.<root domain> or _<name>) must be inside the ${local.apex_zone} zone, where this root writes records, so a delegated zone's own apex cannot be held."
+    }
+  }
 }
 
-# CloudFront's cross-account ownership proof: _.<name> for a root domain, _<name> for a subdomain.
 resource "aws_route53_record" "apex_move" {
-  for_each = local.apex_enabled && !var.apex_aliases_attached ? toset(local.apex_domains) : toset([])
+  for_each = local.apex_enabled ? local.apex_move_records : {}
   zone_id  = local.zone_id
-  name     = length(split(".", each.value)) == 2 ? "_.${each.value}" : "_${each.value}"
+  name     = each.value
   type     = "TXT"
   ttl      = 300
   records  = [aws_cloudfront_distribution.apex[0].domain_name]

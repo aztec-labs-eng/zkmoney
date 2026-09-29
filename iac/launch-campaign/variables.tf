@@ -91,7 +91,7 @@ variable "invite_domain" {
 }
 
 variable "apex_domains" {
-  description = "Hostnames of the apex landing (apex.tf): one document with the site's OG and Twitter card that sends browsers on to the site. The first is the canonical og:url. Null uses the per-env default (prod: zk.money and www.zk.money; none elsewhere). An empty list skips it. Needs site_domain."
+  description = "Hostnames of the apex landing (apex.tf): one document with the site's OG and Twitter card whose script redirects browsers to the site. The first is the canonical og:url. Null uses the per-env default (prod: zk.money and www.zk.money; none elsewhere). An empty list skips it. Needs site_domain."
   type        = list(string)
   default     = null
 
@@ -106,10 +106,16 @@ variable "apex_domains" {
   }
 }
 
-variable "apex_aliases_attached" {
-  description = "Whether apex_domains are aliases of the apex landing distribution. Keep false until the names have moved from the distributions that hold them (README, \"Cutting the apex over\"); while false, the TXT records CloudFront checks for a move between accounts exist."
-  type        = bool
-  default     = false
+variable "apex_held_domains" {
+  description = "apex_domains names that another CloudFront distribution holds. They are left off the apex landing distribution when it is created, get CloudFront's ownership TXT record for a move between accounts, and move in through CloudFront's alias operations (README, \"Cutting the apex over\"). Terraform sets the distribution's aliases only at creation, so after that this list controls only the TXT records. Null uses the per-env default (prod: every apex_domains name; none elsewhere)."
+  type        = list(string)
+  default     = null
+}
+
+variable "apex_certificate_arn" {
+  description = "us-east-1 ACM certificate for the apex landing distribution, covering every apex_domains name. Null issues one in this root. Set it when the account already holds a certificate for these names: a certificate issued here would need the same ACM validation record, which another root manages, and the apply would fail creating it (README, \"Cutting the apex over\")."
+  type        = string
+  default     = null
 }
 
 variable "basic_auth_required" {

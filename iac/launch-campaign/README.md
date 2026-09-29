@@ -52,7 +52,7 @@ Switching environments is just running the wrapper with the other environment na
 - `launch-campaign-ci-plan-staging` IAM role (staging only; `plan-role.tf`): the read-only identity `ci-infra.yml`'s `plan-staging-campaign` job assumes on a pull request to `terraform plan` this root, trusted on subject `repo:<repo>:pull_request`. Enumerated reads plus the root's own state key; `secretsmanager:GetSecretValue` is deliberately absent, since an unmerged pull request can assume it. Point the `AWS_LAUNCH_CAMPAIGN_PLAN_ROLE_STAGING` repo secret at the `ci_plan_role_arn` output. No apply job exists — applies stay operator-run.
 - `zkmoney-launch-campaign-frontend-<env>-<region>` bucket + `launch-campaign-frontend-<env>` CloudFront distribution (`frontend.tf`): the canonical host for the Vite bundle, private bucket behind Origin Access Control, `/api/*` and `/invite/*` proxied to the API on the same origin. Staging also creates one shared wildcard preview distribution for `pr-<number>.launch.staging.zk.money`; its viewer-request function maps each host to `previews/pr-<number>/` in the same bucket while keeping API traffic on staging. Both distributions share the basic-auth/origin-stamp KeyValueStore. Hostnames: prod `launch.zk.money`, staging `launch.staging.zk.money`, dev `launch-aws.dev.zk.money` until its cutover.
 - `launch-campaign-frontend-<env>` invite distribution (`invite.tf`; `invite_domain`, staging `invite.staging.zk.money`, prod `invite.zk.money`, dev `invite-aws.dev.zk.money`): the bare-domain invite flavor, API as its only origin, the same function in `invite` mode applying the site's KeyValueStore basic-auth curtain and turning `<host>/<code>` into the stamped `/invite/<code>` and `<host>/@<tag>` into `/invite/@<tag>`, while redirecting other paths to the gated site. Only the configured invite Host is accepted (case-insensitively); raw CloudFront and explicit-port Host values return 403. Shares the site certificate as a SAN.
-- The apex landing distribution (`apex.tf`; `apex_domains`, prod `zk.money` and `www.zk.money`, none elsewhere): a viewer-request function answers every request, so the distribution never contacts its origin. It has its own us-east-1 certificate. See "The apex landing" below.
+- The apex landing distribution (`apex.tf`; `apex_domains`, prod `zk.money` and `www.zk.money`, none elsewhere): a viewer-request function answers every request, so the distribution never contacts its origin. It uses its own us-east-1 certificate unless `apex_certificate_arn` names an existing one. See "The apex landing" below.
 - `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Its secret contains `DATABASE_URL` and VAPID values; Terraform sets the database connection mode and proxy details.
 - `launch-campaign-facts-<env>` Lambda (`facts.tf`, staging/prod only): a five-minute Node 22 worker for the existing Postgres facts transaction. It reads the selected PostHog capture key, optional project ID, and tier-specific host override (falling back to the shared host) from the tier's zkmoney-api SSM tree, plus the facts UUID key from its own SSM parameter in `eu-west-2` on each invocation. Terraform supplies RDS Proxy IAM configuration; direct-mode rollback reads only `DATABASE_URL` from the API secret. Dev continues to use the API task. After creation, the normal backend publisher updates and waits for the facts ZIP; Terraform ignores subsequent ZIP changes.
 - One hourly EventBridge Scheduler schedule per hosted tier: staging is enabled after phase-one manual verification, while production remains `DISABLED` pending two healthy scheduled staging runs and a separate production release. The 14-day encrypted failure queue receives Scheduler delivery failures and accepted Lambda handler failures. Scheduler delivery retries are bounded at two; Lambda function-error retries are disabled. The `facts_lambda_name`, `facts_schedule_name`, and `facts_failure_queue_url` outputs are null on dev.
@@ -260,15 +260,26 @@ Then bake the new values as that environment's defaults (`default_site_domains`,
 - `og:url` is the first `apex_domains` entry (`https://zk.money/`). `og:image` is the site's `/og.png` (`https://launch.zk.money/og.png`), the same `public/og.png` that `index.html` and the invite landing's fallback card name. The title, description, image alt and image size match `index.html`; `packages/launch-campaign-web/tests/apex-cloudfront-function.test.ts` fails when they drift and checks the size against the PNG header.
 - Crawlers read the tags from the HTML. None of them needs scripting.
 - A browser runs the page's script, which calls `location.replace` with the site root plus the page's query string, so `utm_source` and `invite` reach the site's attribution code. Without scripting, a `<noscript>` refresh opens the site root without the query string. The path and the fragment are dropped. The function writes nothing from the request into a response.
+- Only the root keeps the query string. Every other path, on either host, returns 302 to `https://zk.money/` without it, so a tagged link (`utm_source`, `invite`) must point at `https://zk.money/` or `https://www.zk.money/` with no path.
 - The site sees `https://zk.money/` as the referrer, not the page that linked to the apex. A post on X that links the apex is attributed to `x-post` only when the link carries `?utm_source=x-post`.
-- `/robots.txt` allows every crawler. Every other path returns 302 to `https://zk.money/`. The distribution accepts only `GET` and `HEAD`.
+- `/robots.txt` allows every crawler. The distribution accepts only `GET` and `HEAD`.
 - The campaign WAF ACL applies, so on prod a viewer in a blocked region gets the same 403 at the apex as at the site. There is no basic-auth curtain: the document shows only the public card, which the site already serves to Twitterbot, and a browser then reaches the site's curtain. The site distribution serves the image, so its geo rules also apply to the crawlers that fetch it: a crawler in a blocked region gets no image.
 
 #### Cutting the apex over (prod)
 
-`iac/accounts/prod/dns.tf` points `zk.money` and `www.zk.money` at `dbxgvn2ahohf9.cloudfront.net` and `df5s6hcxbm1xr.cloudfront.net`, which serve a redirect to the Aztec Connect ejector. This repository does not manage those distributions. Comments in `dns.tf` refer to an "old account", but these steps do not assume which AWS account holds the names: CloudFront refuses an alias that another distribution holds, and how a name moves depends on the account that holds it. Step 2 finds that account before anything moves.
+`iac/accounts/prod/dns.tf` points `zk.money` and `www.zk.money` at `dbxgvn2ahohf9.cloudfront.net` and `df5s6hcxbm1xr.cloudfront.net`, which serve a redirect to the Aztec Connect ejector. This repository does not manage those distributions. Both names answer through CloudFront, so a distribution holds each of them, and CloudFront refuses an alias that another distribution holds. Comments in `dns.tf` refer to an "old account", but these steps do not assume which AWS account holds the names; how a name moves depends on that account, and step 3 finds it.
 
-1. Apply this root on prod without flags, as in "Apply" above. The apply requests no aliases, so it does not depend on who holds the names. It creates the certificate, the function and the distribution, plus the TXT records `_.zk.money` and `_www.zk.money` that name the distribution's domain. CloudFront reads those records only for a move between accounts. From a region the WAF does not block, check the document through the distribution's own hostname:
+On prod both names are in `apex_held_domains`, so the distribution is created without them. Terraform sets its aliases only at creation (`ignore_changes`), and a held name is attached only by CloudFront's alias operations. No apply of this root, from any checkout, adds or removes a name after that, so the names can move one at a time and days apart.
+
+1. Check the prod account for a certificate that covers the names (read-only, prod credentials):
+
+   ```shell
+   AWS_PROFILE=zkmoney-prod aws acm list-certificates --region us-east-1 \
+     --query "CertificateSummaryList[?contains(SubjectAlternativeNameSummaries, 'zk.money')].[CertificateArn,SubjectAlternativeNameSummaries,InUse]"
+   ```
+
+   ACM uses one validation record for every certificate of a name in one account. If the prod account already holds a `zk.money` certificate, a certificate issued by this root would need that certificate's record. When that record is `_a6b33809c62f57ca34adcc309f7a7c80.zk.money`, which `iac/accounts/prod/dns.tf` manages, the apply fails creating it. If a listed certificate covers both `zk.money` and `www.zk.money` (for example `zk.money` plus `*.zk.money`), pass its ARN as `apex_certificate_arn` in step 2. This root then issues no certificate and writes no validation record, and `iac/accounts/prod` keeps sole ownership of that record. Pass it on every later prod apply until the code sets it for prod; an apply without it fails on the same record before the distribution changes. A match also suggests that the prod account holds the names; step 3 confirms it. If nothing is listed, leave `apex_certificate_arn` unset.
+2. Apply this root on prod, as in "Apply" above. It creates the function and the distribution without aliases, the certificate unless `apex_certificate_arn` is set, and the TXT records `_.zk.money` and `_www.zk.money` that name the distribution's domain. CloudFront reads those records only for a move between accounts. From a region the WAF does not block, check the document through the distribution's own hostname:
 
    ```shell
    DIST="$(./iac/scripts/tf.sh prod launch-campaign output -raw apex_distribution_domain_name)"
@@ -276,7 +287,7 @@ Then bake the new values as that environment's defaults (`default_site_domains`,
    curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "https://$DIST/x"   # 302 https://zk.money/
    ```
 
-2. Prerequisite for the move: find the distribution and account that hold each name. The command runs with prod credentials and needs the distribution and certificate from step 1:
+3. Prerequisite for any move: find the distribution and account that hold each name. The command needs the distribution and certificate from step 2:
 
    ```shell
    ID="$(./iac/scripts/tf.sh prod launch-campaign output -raw apex_distribution_id)"
@@ -285,19 +296,25 @@ Then bake the new values as that environment's defaults (`default_site_domains`,
    done
    ```
 
-   Each item gives the holding distribution ID and account ID, partly masked. Compare the account ID with the prod account (`expected_account_ids.prod` in `variables.tf`). Record the result in the change that performs the move. Do not continue until the holder of each name is known.
-3. Move each name by the path that matches step 2. The moved name serves from this distribution once CloudFront deploys the change.
-   - Held by a prod-account distribution: run `associate-alias` with prod credentials. The source stays enabled, and the caller also needs `cloudfront:UpdateDistribution` on the source. The TXT records are not used.
+   Each item gives the holding distribution ID and account ID, partly masked. Compare the account ID with the prod account (`expected_account_ids.prod` in `variables.tf`). Record the result with the cutover. Do not move a name until its holder is known.
+4. Move each name by the path that matches step 3. Each name can follow its own path and schedule.
+   - Held by a prod-account distribution: run `associate-alias` with prod credentials. The source stays enabled, and the caller also needs `cloudfront:UpdateDistribution` on the source. The TXT record is not used.
 
      ```shell
      AWS_PROFILE=zkmoney-prod aws cloudfront associate-alias --alias "$NAME" --target-distribution-id "$ID"
      ```
 
-   - Held by another account that you can use: disable the source distribution in that account and wait until it is deployed, then run the same `associate-alias` command with prod credentials. CloudFront checks the TXT record from step 1. The name does not serve between the disable and the move.
-   - Held by another account that you cannot use: open an AWS Support case from the prod account and ask them to move the name to `$ID`. The TXT record is the ownership proof.
-   - Not listed: no distribution holds the name, and there is nothing to move.
-4. Change the default of `apex_aliases_attached` to `true` and apply. The aliases are already attached, so the plan only removes the two TXT records.
-5. In `iac/accounts/prod/dns.tf`, point the `""` and `"www"` alias records at `apex_distribution_domain_name`, add `"www"` to `aaaa_alias_records`, and apply that root. Until then the records name the source distributions. CloudFront's documentation says it serves a name from the distribution that holds it as an alias, whichever CloudFront domain the request resolved through, so the moved names reach this distribution before this step. This step removes the dependency on the source distributions' domain names.
+   - Held by another account that you can use: disable the source distribution in that account and wait until it is deployed, then run the same `associate-alias` command with prod credentials. CloudFront checks the name's TXT record. The name does not serve between the disable and the move.
+   - Held by another account that you cannot use: open an AWS Support case from the prod account and ask them to move the name to `$ID`. The name's TXT record is the ownership proof; keep the name in `apex_held_domains` until the move completes.
+   - Not listed: nothing holds the name. `associate-alias` only moves a held name, so add it with `aws cloudfront update-distribution`.
+
+   After each move, confirm the alias is on the distribution before changing its DNS record:
+
+   ```shell
+   AWS_PROFILE=zkmoney-prod aws cloudfront get-distribution --id "$ID" --query 'Distribution.DistributionConfig.Aliases.Items'
+   ```
+
+5. For each moved name, point its alias record in `iac/accounts/prod/dns.tf` at `apex_distribution_domain_name` (`""` in `a_alias_records` and `aaaa_alias_records`; `"www"` in `a_alias_records`, and add it to `aaaa_alias_records`) and apply that root. Until then the record names the source distribution. CloudFront's documentation says it serves a name from the distribution that holds it as an alias, whichever CloudFront domain the request resolved through, so a moved name reaches this distribution before this step. This step removes the dependency on the source distribution's domain name.
 6. Check the live hosts, including a link-preview validator for the card:
 
    ```shell
@@ -305,7 +322,11 @@ Then bake the new values as that environment's defaults (`default_site_domains`,
    curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' https://www.zk.money/x   # 302 https://zk.money/
    ```
 
-`old.zk.money` points at a third distribution, `d1duyizygu40we.cloudfront.net`, and is not part of this cutover. Over TLS it presents the same `zk.money` / `*.zk.money` certificate as the apex and `www` present before the move. `dns.tf` keeps an ACM validation CNAME that its comment attributes to the old account's certificate; leave it in place. Before step 3, `-var 'apex_domains=[]'` removes everything this section added. After step 3, moving a name back depends on the account that held it; changing the function is the faster fix.
+7. Once both names have moved, change the prod default of `apex_held_domains` (in `apex.tf`) to `[]` to remove the TXT records. The records are harmless until then, and removing a name from the list never detaches it.
+
+`old.zk.money` points at a third distribution, `d1duyizygu40we.cloudfront.net`, and is not part of this cutover. Over TLS it presents the same `zk.money` / `*.zk.money` certificate as the apex and `www` present before the move. `dns.tf` keeps an ACM validation CNAME that its comment attributes to the old account's certificate; leave it in place. Before the first move, `-var 'apex_domains=[]'` removes everything this section added. After a move, destroying the distribution takes the moved names offline, and moving a name back depends on the account that held it; changing the function is the faster fix.
+
+Other environments can opt in with names inside their own zone that nothing else holds, for example `-var 'apex_domains=["landing.staging.zk.money"]'` on staging: those names are aliases from creation and need no TXT record, and their DNS record belongs to that account's root. A held name whose ownership record would fall outside the zone this root writes to, such as the delegated zone's own apex `staging.zk.money`, is refused at plan time.
 
 ### Retiring Vercel
 
