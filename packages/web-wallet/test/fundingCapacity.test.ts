@@ -417,6 +417,7 @@ describe("capacityFinding and capacityAllowsFunding", () => {
     ],
     ["a node that has not synced L1", referenceFailed("unsynced"), known(10n), "unknown"],
     ["a failed reference read", referenceFailed("failed"), known(10n), "unknown"],
+    ["an invalid reference answer", referenceFailed("invalid"), known(10n), "unknown"],
     [
       "a portal without capacity getters",
       { status: "unsupported", key, reason: "no-capacity-getters", detail: "x" },
