@@ -112,7 +112,7 @@ variable "waf_rate_limit_per_5min" {
 variable "rds_instance_class" {
   description = "Instance class for the staging/prod campaign database (rds.tf; dev has no RDS). One value for both so staging mirrors prod."
   type        = string
-  default     = "db.t4g.micro"
+  default     = "db.m7g.xlarge"
 }
 
 variable "rds_deletion_protection" {

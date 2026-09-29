@@ -1,6 +1,5 @@
 # zkmoney-api (analytics ingest) — append-only events + error-reports store for
-# the web wallet. Plain Express + Postgres, no SDK — the module's default
-# cpu/memory fit.
+# the web wallet. Plain Express + Postgres, no SDK.
 
 locals {
   # One definition, as with account-service: the published fact is only as truthful as the record it
@@ -22,6 +21,11 @@ module "zkmoney_api" {
   # bring-up so CI roll jobs own the image.
   track_deployed_image = var.zkmoney_api_track_deployed_image
   container_port       = 5070
+
+  cpu           = var.zkmoney_api_cpu
+  memory        = var.zkmoney_api_memory
+  desired_count = var.zkmoney_api_autoscale.min
+  autoscale     = var.zkmoney_api_autoscale
 
   env = {
     PORT                    = "5070"
