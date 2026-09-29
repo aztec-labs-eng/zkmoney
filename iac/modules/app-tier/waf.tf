@@ -38,6 +38,9 @@ module "waf_cloudfront" {
     "x-obsidion-bootstrap-signature",
     "x-obsidion-proxy-token",
     "x-obsidion-viewer-ip",
+    # The /svc proxy's country and region, sent on every usage event before the API decides which
+    # events may keep them (web-wallet/lambda/index.mjs).
+    "x-viewer-geo",
   ]
   sampled_requests_enabled = false # Log redaction does not protect request samples.
 }

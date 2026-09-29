@@ -188,3 +188,17 @@ test("uses the header name the API edge forwards and the API reads", () => {
   )
   assert.match(api, /export const VIEWER_GEO_HEADER = "x-viewer-geo"/)
 })
+
+// The proxy sends the header on every usage event, including those the API keeps no geography for,
+// so the API edge's WAF must redact it from its logs and keep request samples off.
+test("keeps the header out of the API edge's WAF logs", () => {
+  const edge = readFileSync(new URL("../../../zkmoney-api.tf", import.meta.url), "utf8")
+  assert.match(edge, /web_acl_arn\s*=\s*module\.waf_cloudfront\.web_acl_arn/)
+  const waf = readFileSync(new URL("../../../waf.tf", import.meta.url), "utf8")
+  const acl = waf.match(/module "waf_cloudfront" \{\n([\s\S]*?)\n\}\n/)[1]
+  const redacted = [
+    ...acl.match(/redacted_headers\s*=\s*\[([^\]]*)\]/)[1].matchAll(/"([^"]+)"/g),
+  ].map(([, header]) => header)
+  assert.ok(redacted.includes("x-viewer-geo"), redacted.join(", "))
+  assert.match(acl, /sampled_requests_enabled\s*=\s*false/)
+})
