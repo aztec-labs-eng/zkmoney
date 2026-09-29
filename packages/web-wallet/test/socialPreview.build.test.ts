@@ -63,8 +63,10 @@ describe("socialPreview", () => {
     const image = "https://launch.example/og.png"
     expect(card(pages.get("index.html")!)).toEqual({
       title: "zk.money",
-      description: "zk.money — private payments on Ethereum.",
-      searchDescription: "zk.money — private payments on Ethereum.",
+      description:
+        "Join zk.money to send or receive crypto privately. Open source, self-custodial, built on Ethereum.",
+      searchDescription:
+        "Join zk.money to send or receive crypto privately. Open source, self-custodial, built on Ethereum.",
       twitterTitle: "zk.money",
       image,
       twitterImage: image,
@@ -72,10 +74,10 @@ describe("socialPreview", () => {
     })
     for (const page of ["link.html", "request.html"]) {
       expect(card(pages.get(page)!)).toEqual({
-        title: "You have a zk.money payment link",
-        description: "Private payments on Ethereum. Open it to continue.",
-        searchDescription: "Private payments on Ethereum. Open it to continue.",
-        twitterTitle: "You have a zk.money payment link",
+        title: "zk.money pay link",
+        description: "Receive or send crypto privately with pay links.",
+        searchDescription: "Receive or send crypto privately with pay links.",
+        twitterTitle: "zk.money pay link",
         image,
         twitterImage: image,
         documentTitle: "zk.money",
