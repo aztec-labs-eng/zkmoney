@@ -121,6 +121,21 @@ describe("GateStep", () => {
     expect(proceed).toHaveBeenCalledWith(undefined)
   })
 
+  it("a creation shows the split it is given between the passkey's points and its button", async () => {
+    const { state } = holding("phone-steps")
+    await act(async () =>
+      root.render(
+        <GateStep state={state} handle="alice" details={<p data-testid="split">You keep $18</p>} />,
+      ),
+    )
+    const split = byTestId("split")!
+    const points = container.querySelector(".ww-phone-steps__points")!
+    const button = byTestId("phone-steps-continue")!
+    expect(split.textContent).toBe("You keep $18")
+    expect(points.compareDocumentPosition(split) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(split.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it("a creation that names no tag continues rather than signs up", async () => {
     const { state } = holding("phone-steps")
     await act(async () => root.render(<GateStep state={state} />))

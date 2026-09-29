@@ -45,9 +45,13 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () =>
 vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => undefined }))
 /** The tag a SIPA registered for this wallet; none for the migration rows. */
 const registrationTag = vi.hoisted(() => ({ value: undefined as string | undefined }))
+/** The pending registration's own feed row, when the registration record has one to show. */
+const registrationEntry = vi.hoisted(() => ({
+  value: null as null | { ts: number; sipaAddress: string; node: unknown; modal: null },
+}))
 vi.mock("../src/features/onboarding/useRegistrationDepositEntry", () => ({
   registrationTagForSipa: () => registrationTag.value,
-  useRegistrationDepositEntry: () => null,
+  useRegistrationDepositEntry: () => registrationEntry.value,
 }))
 vi.mock("../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel: () => {} }))
 
@@ -210,17 +214,59 @@ describe("a registration's funding burn", () => {
     registrationTag.value = undefined
   })
 
-  it("leaves the feed to the registration's row while it moves on its own, and once released", async () => {
+  const registrationRow = expect.stringMatching(/^@alice \| Registration \| -\$0\.61/)
+
+  it("is the registration's row, what left the balance, while it moves and once released", async () => {
     await withdrawals.create(fund("l2_mined", Date.now()))
-    expect(await rows()).toEqual([])
+    expect(await rows()).toEqual([registrationRow])
     await withdrawals.patch("r1", { phase: "done", endTime: Date.now() })
-    expect(await rows()).toEqual([])
+    expect(await rows()).toEqual([registrationRow])
   })
 
   it("keeps its row while it is stalled or failed", async () => {
     await withdrawals.create(fund("finalizing_l1", 1_000))
-    expect(await rows()).toEqual([expect.stringMatching(/^@alice \| Registration \| -\$0\.61/)])
+    expect(await rows()).toEqual([registrationRow])
     await withdrawals.patch("r1", { phase: "failed" })
-    expect(await rows()).toEqual([expect.stringMatching(/^@alice \| Registration \| -\$0\.61/)])
+    expect(await rows()).toEqual([registrationRow])
+  })
+
+  it("stands in for the pending registration's own row", async () => {
+    registrationEntry.value = {
+      ts: 3_000,
+      sipaAddress: SIPA.toUpperCase().replace("0X", "0x"),
+      node: <p data-testid="row">@alice | Registration | Detecting</p>,
+      modal: null,
+    }
+    try {
+      expect(await rows()).toEqual([expect.stringContaining("Detecting")])
+      await withdrawals.create(fund("l2_mined", Date.now()))
+      expect(await rows()).toEqual([registrationRow])
+    } finally {
+      registrationEntry.value = null
+    }
+  })
+
+  it("is the registration's one leg: the deposit rail's stays behind it, swept or not", async () => {
+    await withdrawals.create(fund("done", 1_000))
+    // Funded and sweeping: a deposit figure here would repeat what the burn row shows.
+    await arrival({ phase: "sweeping", amount: "0.61", startTime: Date.now() })
+    expect(await rows()).toEqual([registrationRow])
+    await deposits.clearAll()
+    // Swept and credited: the return is cents, the sheet's note rather than a row.
+    await arrival({ phase: "claimed", amount: "0.61", netAmount: "0.05", startTime: 3_000 })
+    expect(await rows()).toEqual([registrationRow])
+  })
+
+  it("shows the deposit rail's leg early when it needs a hand", async () => {
+    await withdrawals.create(fund("done", 1_000))
+    await arrival({ phase: "recoverable", amount: "0.61", startTime: 3_000 })
+    const shown = await rows()
+    expect(shown).toHaveLength(2)
+    expect(shown).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^@alice \| Registration \| \$0\.61 \| Needs recovery/),
+        registrationRow,
+      ]),
+    )
   })
 })

@@ -159,6 +159,7 @@ import { canManualRegistrationSweep } from "./registrationSweep"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
 import { ChooseTagStep } from "./steps/ChooseTagStep"
+import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
 import { WelcomeStep } from "./steps/WelcomeStep"
 import { OnboardingCarousel } from "./steps/OnboardingCarousel"
 import { useDepositWatch } from "./useDepositWatch"
@@ -2481,9 +2482,19 @@ export function OnboardingScreen({
     </>
   )
   const gateHeld = termsBusy && gateState.kind === "awaiting-action"
+  // What the payment link's signup keeps and what the account costs, before the passkey is made:
+  // the claim on Home commits to this split with no review of its own.
+  const ticketSplit =
+    fromPaylink && ticketStash ? (
+      <PaylinkSignupRows
+        quote={paylinkQuote}
+        tokenSymbol={WALLET_TOKEN_SYMBOL}
+        tokenDecimals={tokenDecimalsForNetwork(config.network)}
+      />
+    ) : undefined
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
-      <GateStep state={gateState} onCancel={cancelModalOp} handle={handle} />
+      <GateStep state={gateState} onCancel={cancelModalOp} handle={handle} details={ticketSplit} />
     ) : termsBusy ? (
       <OnboardingSpinnerBody
         label={
@@ -2563,6 +2574,7 @@ export function OnboardingScreen({
             tag={handle}
             resuming={resumingTicket}
             gated={gateHeld}
+            split={ticketSplit}
             onClose={termsDismissible ? closeToInvite : undefined}
             notices={termsNotices}
             actions={termsActions}

@@ -115,11 +115,20 @@ export function WithdrawalDetailModal({
   const showSwapFee = swap && swap.feeKnown && swap.swapInputAtomic > 0n && !unpaid
   const estimate = !unpaid ? swap?.estimate : undefined
   const recipientUrl = l1AddressUrl(record.recipient)
+  // A registration's burn pays this wallet's own registration address, not a recipient.
+  const registration = record.intent === "registration"
+  const recipientAlias = registration ? "Registration address" : record.recipientAlias
 
   return (
     <Modal
       variant="create"
-      label={record.source === "paylink" ? "Paylink withdrawal details" : "Withdrawal details"}
+      label={
+        registration
+          ? "Registration details"
+          : record.source === "paylink"
+          ? "Paylink withdrawal details"
+          : "Withdrawal details"
+      }
       className="ww-sheet ww-sheet--detail"
       onClose={onClose}
     >
@@ -145,7 +154,7 @@ export function WithdrawalDetailModal({
             <b>{record.recipientAlias}</b>
           ) : (
             <b>
-              {record.recipientAlias && `${record.recipientAlias} · `}
+              {recipientAlias && `${recipientAlias} · `}
               {recipientUrl ? (
                 <a href={recipientUrl} target="_blank" rel="noreferrer">
                   {shortAddr(record.recipient)}

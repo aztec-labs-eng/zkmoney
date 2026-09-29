@@ -7,6 +7,7 @@ import {
   type StepsHero,
   stepsCopyFor,
 } from "@obsidion/passkey-web"
+import type { ReactNode } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { TERMS_URL } from "../../lib/links"
 import type { GateState } from "./ceremonyGate"
@@ -80,6 +81,7 @@ export function PhoneSteps({
   cancelLabel = PHONE_STEPS_COPY.cancelLabel,
   reach,
   handle,
+  details,
 }: {
   onChoose: (hints: readonly PasskeyHint[]) => void
   onCancel?: () => void
@@ -87,6 +89,8 @@ export function PhoneSteps({
   reach: PhoneReach
   /** The tag being signed up, for the welcome; absent on a creation that names none. */
   handle?: string
+  /** What the signup commits to, between the points and the button: a payment's split. */
+  details?: ReactNode
 }) {
   const hints = stepsCopyFor(reach).routes.map((route) => route.hint)
   const phone = hints.includes("hybrid")
@@ -116,6 +120,7 @@ export function PhoneSteps({
           </span>
         </li>
       </ul>
+      {details}
       <PrimaryGradientButton
         title={handle ? "Sign up with passkey" : "Continue with passkey"}
         testId="phone-steps-continue"
@@ -239,12 +244,15 @@ export function GateStep({
   onCancel,
   cancelLabel,
   handle,
+  details,
 }: {
   state: Extract<GateState, { kind: "awaiting-action" }>
   onCancel?: () => void
   cancelLabel?: string
   /** The tag a creation signs up, for its welcome. */
   handle?: string
+  /** A creation's payment split, shown on its sheet. */
+  details?: ReactNode
 }) {
   if (state.prompt === "approve-again") {
     return (
@@ -274,6 +282,7 @@ export function GateStep({
       cancelLabel={cancelLabel}
       reach={state.reach}
       handle={handle}
+      details={details}
     />
   )
 }

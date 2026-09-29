@@ -4395,6 +4395,29 @@ describe("deposit terms step — before any passkey prompt", () => {
         return { kind: "pending", claim, oxideAccount: ACCOUNT }
       })
 
+    it("shows the payment's split with the passkey: what the account costs and what is kept", async () => {
+      ticketStash({ amount: 20n * ONE })
+      const skim = h.skim
+      h.skim = ONE / 2n
+      try {
+        await render("/claim")
+        await typeTag("taga")
+        await click("Claim tag")
+        await settleReads()
+        expect(container.textContent).toContain("Welcome taga!")
+        const split = (id: string) =>
+          container.querySelector(`[data-testid="paylink-signup-${id}"]`)?.textContent
+        expect(split("paylink")).toBe("20 DAI")
+        expect(split("tag-price")).toBe("Waived")
+        const kept = parseFloat(split("you-receive") ?? "")
+        expect(kept).toBeGreaterThan(15)
+        expect(kept).toBeLessThan(20)
+        expect(container.textContent).not.toContain(DEPOSIT_TERMS_PENDING)
+      } finally {
+        h.skim = skim
+      }
+    })
+
     it("recovers the saved ticket account after key collection fails", async () => {
       ticketStash()
       h.collectOnboardingKeys.mockRejectedValueOnce(new Error("wallet is locked"))

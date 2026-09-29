@@ -67,7 +67,19 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     // The ticket path: the welcome and the passkey, never the deposit terms.
     await expect(visitor.getByText(`Welcome ${handle}!`)).toBeVisible({ timeout: 60_000 })
     await expect(visitor.getByRole("heading", { name: "Get instant access" })).toHaveCount(0)
+    // The payment's split sits with the passkey, so what the account costs is no surprise later.
+    const youReceive = visitor.getByTestId("paylink-signup-you-receive")
+    await expect(youReceive).toBeVisible({ timeout: 60_000 })
+    await expect(youReceive).not.toContainText("Checking", { timeout: 60_000 })
+    const kept = parseFloat((await youReceive.textContent()) ?? "")
+    expect(kept).toBeGreaterThan(15)
+    expect(kept).toBeLessThan(20)
+    await expect(visitor.getByTestId("paylink-signup-tag-price")).toHaveText("Waived")
     await visitor.getByRole("button", { name: "Create account with passkey" }).click()
+    // The gate's sheet carries the same split.
+    await expect(
+      visitor.getByTestId("phone-steps").getByTestId("paylink-signup-you-receive"),
+    ).toBeVisible({ timeout: 60_000 })
     await continuePastPhoneSteps(visitor)
 
     // The reservation is the wizard's last step: "All set!" (transient), the consent prompt, then
@@ -121,6 +133,10 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
       )
       .toMatch(/^0x/)
     expect(await visitor.getByRole("button", { name: "Claim", exact: true }).count()).toBe(0)
+    // The feed explains the balance: the slice that pays for the name shows as what left.
+    await expect(
+      visitor.locator(".zkm-activity-row").filter({ hasText: "Registration" }),
+    ).toContainText(/-\$\d/, { timeout: 120_000 })
 
     // The relayer finalizes the burn and sweeps the address; the registration settles behind the
     // bell, and nothing about it reads as a withdrawal.

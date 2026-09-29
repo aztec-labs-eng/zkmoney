@@ -176,15 +176,6 @@ export function withdrawalExitOffer(
   return { reason, title: reason === "stuck" ? "Run swap manually" : "Recover" }
 }
 
-/** A burn that failed or stalled: its row carries the retry, the check and the manual finalize. */
-function burnNeedsHand(record: WithdrawalRecord): boolean {
-  return (
-    record.phase === "failed" ||
-    isWithdrawalDelayed(record) ||
-    withdrawalExitOffer(record)?.reason === "stuck"
-  )
-}
-
 function WithdrawalRow({
   record,
   onCheckAgain,
@@ -733,6 +724,13 @@ export function useActivityEntries(): ActivityEntriesState {
       .filter((r) => r.intent === "migration")
       .map((r) => [r.recipient.toLowerCase(), r] as const),
   )
+  // Registration addresses a burn from this wallet paid (a payment link's signup): the burn row is
+  // the registration's, what left the balance; the feed keeps the deposit leg behind it.
+  const burnFundedRegistrations = new Set(
+    withdrawalRecords
+      .filter((r) => r.intent === "registration")
+      .map((r) => r.recipient.toLowerCase()),
+  )
 
   const depositDetailItem = items.find(
     (item): item is Extract<ActivityItem, { kind: "bridge.sipaDeposit" }> =>
@@ -857,9 +855,6 @@ export function useActivityEntries(): ActivityEntriesState {
     })),
     ...items.flatMap((item): ActivityEntry[] => {
       if (item.kind === "bridge.withdrawal") {
-        // A burn that paid for this wallet's tag is one leg of its registration, whose row (and
-        // the bell) speaks for it; the burn shows on its own only while it needs a hand.
-        if (registrationTagForSipa(item.record.recipient) && !burnNeedsHand(item.record)) return []
         return [
           {
             id: item.record.localId,
@@ -926,7 +921,10 @@ export function useActivityEntries(): ActivityEntriesState {
       }
       return []
     }),
-    ...(registrationDeposit
+    // The pending registration's own row, unless a burn from this wallet funds it: that burn's
+    // row is the registration's until the deposit rail credits the return.
+    ...(registrationDeposit &&
+    !burnFundedRegistrations.has(registrationDeposit.sipaAddress.toLowerCase())
       ? [
           {
             id: "registration-deposit",

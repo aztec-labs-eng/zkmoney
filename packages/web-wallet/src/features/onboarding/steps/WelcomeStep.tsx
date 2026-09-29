@@ -5,15 +5,16 @@ import { SignupStepper } from "./SignupStepper"
 
 /**
  * Step two of a paylink-funded signup (Figma 11118:53767): what the passkey does for the reserved
- * tag, then the ceremony. The tag price is not quoted here — the payment covers it, and the split
- * is reviewed before the claim on the next step. `actions` is the CTA or whatever the ceremony is
- * showing in its place (spinner, device gate, refusal); `notices` sits above it. A `gated` hold
- * shows the gate's own sheet alone: it carries the welcome and the passkey's points itself.
+ * tag, the payment's split (the account is paid for out of it, so the person sees what they keep
+ * before creating it), then the ceremony. `actions` is the CTA or whatever the ceremony is showing
+ * in its place (spinner, device gate, refusal); `notices` sits above it. A `gated` hold shows the
+ * gate's own sheet alone: it carries the welcome, the passkey's points and the split itself.
  */
 export function WelcomeStep({
   tag,
   resuming = false,
   gated = false,
+  split,
   notices,
   actions,
   onClose,
@@ -21,6 +22,8 @@ export function WelcomeStep({
   tag: string
   resuming?: boolean
   gated?: boolean
+  /** The payment's split rows. */
+  split?: ReactNode
   notices?: ReactNode
   actions: ReactNode
   onClose?: () => void
@@ -54,6 +57,7 @@ export function WelcomeStep({
               <span>Backed up by your passkey provider. Nothing to write down or remember.</span>
             </li>
           </ul>
+          {split}
         </>
       )}
       {notices}
