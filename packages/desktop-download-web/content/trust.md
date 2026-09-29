@@ -68,7 +68,8 @@ address: Ethereum verifies the proof behind every resolution. See
 hosted by zk.money. If that node is unavailable, your wallet cannot read or send until it uses
 another one, and zk.money Desktop lets you enter a different node address.
 
-**The account service.** It authorizes new tag registrations.
+**The account service.** It authorizes new tag registrations, so it can stop a new account but not
+one you already have.
 
 **The screening service.** It can block the Ethereum address you withdraw to. The portal holds no
 list of addresses and accepts a signed withdrawal to any address; the screening is a policy the

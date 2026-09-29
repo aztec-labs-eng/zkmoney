@@ -62,6 +62,10 @@ describe("a page answers only for what its result can show", () => {
     expect(labels).toEqual(["Glossary", "Overview"])
   })
 
+  it("does not match a heading's link target", () => {
+    expect(searchDocs("leftover-passkey")).toEqual([])
+  })
+
   it("finds a command inside a code block, and quotes it", () => {
     const hit = searchDocs("describe-eif")[0]
     expect(hit.label).toBe("How to run an enclave")

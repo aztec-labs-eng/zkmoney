@@ -28,7 +28,9 @@ const SNIPPET_PAD = 60
 function rank(page: DocPage, body: string, terms: string[]): number | null {
   const has = (text: string) => terms.every((term) => text.includes(term))
   if (has(page.nav.label.toLowerCase())) return 0
-  const headings = [...page.markdown.matchAll(/^#{1,3} (.+)$/gm)].map((m) => m[1]).join(" ")
+  const headings = [...page.markdown.matchAll(/^#{1,3} (.+)$/gm)]
+    .map((m) => m[1].replace(/<[^>]+>/g, ""))
+    .join(" ")
   if (has(headings.toLowerCase())) return 1
   return has(body) ? 2 : null
 }
