@@ -12,7 +12,7 @@ import { onboard } from "../support/onboarding"
 /**
  * "Use this tab" moves the running wallet between tabs the way closing a tab would: the old tab's
  * proof is abandoned, not awaited, and the tab that takes over settles what the old one left. A
- * link already sent is tracked to its end there; one still proving ends as interrupted.
+ * link already sent is tracked to its end there; one still proving ends as failed.
  *
  * Both tabs share one browser context, so one origin's storage, which each opens only while it is
  * the active tab. Only the first tab holds the virtual authenticator, so every signing flow runs
@@ -27,6 +27,7 @@ type Operation = {
   state: string
   provingStartedAt?: number
   cause?: string
+  error?: string
 }
 
 const home = (page: Page) => page.getByText("Balance", { exact: true })
@@ -88,7 +89,7 @@ async function takeOver(next: Page, previous: Page) {
   await expect(shell(next)).toBeVisible({ timeout: 180_000 })
 }
 
-test("takeover: a sent link settles in the new tab, a proving one ends as interrupted", async ({
+test("takeover: a sent link settles in the new tab, a proving one ends as failed", async ({
   context,
   page,
 }) => {
@@ -131,9 +132,13 @@ test("takeover: a sent link settles in the new tab, a proving one ends as interr
     (op) => op.state === "local" && op.provingStartedAt !== undefined,
   )
   await takeOver(second, page)
+  // The new tab's sweep ends it as interrupted, unless the old tab's aborted proof failed it first.
   await expect
-    .poll(async () => await operation(second, proving.operationId), { timeout: 60_000 })
-    .toMatchObject({ state: "failed", cause: "interrupted" })
+    .poll(async () => (await operation(second, proving.operationId))?.state, { timeout: 60_000 })
+    .toBe("failed")
+  const ended = await operation(second, proving.operationId)
+  const endedByTakeover = ended?.cause === "interrupted" || ended?.error !== undefined
+  expect(endedByTakeover, JSON.stringify(ended)).toBe(true)
 
   expect(prompts, "a displaced tab reloads without a leave prompt").toEqual([])
 })
