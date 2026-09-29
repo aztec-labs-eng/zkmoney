@@ -85,12 +85,14 @@ describe("the card", () => {
     expect(response.headers["content-type"].value).toBe("text/html; charset=utf-8")
     const meta = metaTags(landing())
     expect(Object.fromEntries(meta)).toEqual({
-      "description": "zk.money — private payments on Ethereum.",
+      "description":
+        "Join zk.money to send or receive crypto privately. Open source, self-custodial, built on Ethereum.",
       "viewport": "width=device-width, initial-scale=1",
       "og:site_name": "zk.money",
       "og:type": "website",
       "og:title": "zk.money",
-      "og:description": "zk.money — private payments on Ethereum.",
+      "og:description":
+        "Join zk.money to send or receive crypto privately. Open source, self-custodial, built on Ethereum.",
       "og:url": "https://zk.money/",
       "og:image": "https://launch.zk.money/og.png",
       "og:image:width": "1200",
@@ -99,7 +101,8 @@ describe("the card", () => {
       "og:image:alt": "zk.money, your money is your business",
       "twitter:card": "summary_large_image",
       "twitter:title": "zk.money",
-      "twitter:description": "zk.money — private payments on Ethereum.",
+      "twitter:description":
+        "Join zk.money to send or receive crypto privately. Open source, self-custodial, built on Ethereum.",
       "twitter:image": "https://launch.zk.money/og.png",
       "twitter:image:alt": "zk.money, your money is your business",
     })
