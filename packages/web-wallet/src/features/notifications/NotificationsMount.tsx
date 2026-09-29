@@ -20,7 +20,6 @@ import {
   loadTransferScanJoined,
   useAztecContext,
 } from "@obsidion/front-core"
-import { loadWalletIdentity } from "../identity/walletIdentity"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
