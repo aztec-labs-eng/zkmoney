@@ -401,6 +401,69 @@ describe("DomainService — availability probe (unauthenticated, read-only)", ()
     expect(checkAvailability).toHaveBeenCalledWith(NAME_HASH, chainNow, undefined, undefined)
   })
 
+  it("reuses a chain read for five seconds while signing still reads the clock fresh", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_800_000_000_000)
+    const chainNow = vi
+      .fn()
+      .mockResolvedValueOnce(1_700_000_000)
+      .mockResolvedValueOnce(1_700_000_005)
+      .mockResolvedValueOnce(1_700_000_006)
+    const { service, reserve, checkAvailability } = makeService(chainNow)
+
+    await service.checkAvailability(NAME_HASH)
+    vi.advanceTimersByTime(4_999)
+    await service.checkAvailability(NAME_HASH)
+    expect(chainNow).toHaveBeenCalledTimes(1)
+    expect(checkAvailability).toHaveBeenNthCalledWith(
+      2,
+      NAME_HASH,
+      1_700_000_004,
+      undefined,
+      undefined,
+    )
+
+    vi.advanceTimersByTime(1)
+    await service.checkAvailability(NAME_HASH)
+    expect(chainNow).toHaveBeenCalledTimes(2)
+    expect(checkAvailability).toHaveBeenNthCalledWith(
+      3,
+      NAME_HASH,
+      1_700_000_005,
+      undefined,
+      undefined,
+    )
+
+    await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    expect(chainNow).toHaveBeenCalledTimes(3)
+    expect(reserve.mock.calls[0][0].nowSeconds).toBe(1_700_000_006)
+  })
+
+  it("shares one in-flight chain read among concurrent probes", async () => {
+    let resolveRead!: (seconds: number) => void
+    const chainNow = vi.fn(() => new Promise<number>((resolve) => (resolveRead = resolve)))
+    const { service, checkAvailability } = makeService(chainNow)
+    const probes = Promise.all(
+      Array.from({ length: 3 }, () => service.checkAvailability(NAME_HASH)),
+    )
+
+    expect(chainNow).toHaveBeenCalledOnce()
+    resolveRead(1_700_000_000)
+    await probes
+    expect(checkAvailability).toHaveBeenCalledTimes(3)
+  })
+
+  it("refuses an unreadable chain clock before querying name policy", async () => {
+    const { service, checkAvailability } = makeService(async () => {
+      throw new Error("rpc down")
+    })
+    await expect(service.checkAvailability(NAME_HASH)).rejects.toMatchObject({
+      status: 503,
+      options: { retryAfterSec: 15 },
+    })
+    expect(checkAvailability).not.toHaveBeenCalled()
+  })
+
   it("maps a name-policy store failure to a retryable 503", async () => {
     const { service } = makeService()
     ;(
