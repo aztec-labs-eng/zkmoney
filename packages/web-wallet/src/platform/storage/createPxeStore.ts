@@ -1,5 +1,6 @@
 import { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
 import { createLogger } from "@aztec/foundation/log"
+import { openPooledStore } from "./openPooledStore"
 
 /**
  * Safari Private Browsing rejects `navigator.storage.getDirectory()` (an ephemeral WebKit session
@@ -45,5 +46,5 @@ export async function createPxeStore(
     return AztecSQLiteOPFSStore.open(log, undefined, true)
   }
   const { dbName, directory } = pxeStoreNames(rollupAddress, digest)
-  return AztecSQLiteOPFSStore.open(log, dbName, false, directory)
+  return openPooledStore(log, dbName, directory)
 }

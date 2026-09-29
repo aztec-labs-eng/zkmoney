@@ -63,6 +63,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `ops` | [`cloud-console-cutover.md`](cloud-console-cutover.md) | Per-environment removal of the error-report PostHog export after console readiness: release gates, deployment and worker shutdown check, zero-export checks, rollback, PostHog report object retirement and the historical event decision. |
 | `ops` | [`limits-validation.md`](limits-validation.md) | Validation of the wallet limits: per-operation limit, shared deposit capacity, pending-deposit reasons and recovery, sponsorship allowance and limits help, with evidence kinds, commands, results, known failures and external gates. |
 | `current` | [`web-wallet/custom-endpoints.md`](web-wallet/custom-endpoints.md) | User-set node, L1 RPC and enclave URLs: what a node can and cannot do to the wallet, the L1 boot check and its refusals, per-node stores and scan cursors, and the desktop launcher's role. |
+| `current` | [`web-wallet/opfs-held-files.md`](web-wallet/opfs-held-files.md) | Why the wallet waits when another page holds a database file on Safari, the upstream fix it waits for, its drift test and its removal condition. |
 
 ## Conventions
 

@@ -12,6 +12,7 @@
 import { createLogger } from "@aztec/foundation/log"
 import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
 import { AztecSQLiteOPFSStore, listStores, storePoolDirectory } from "@aztec/kv-store/sqlite-opfs"
+import { openPooledStore } from "./openPooledStore"
 
 /** One write: a value, or `null` for a removal. */
 export type WalletOp = readonly [key: string, value: string | null]
@@ -38,7 +39,7 @@ const opfsBackend: WalletDbBackend = {
     const log = createLogger("web-wallet:wallet-store")
     const name = `${DB_PREFIX}${version}`
     const store = persistent
-      ? await AztecSQLiteOPFSStore.open(log, name, false, storePoolDirectory(name))
+      ? await openPooledStore(log, name, storePoolDirectory(name))
       : await AztecSQLiteOPFSStore.open(log, undefined, true)
     const state = store.openMap<string, string>("state")
     return {
