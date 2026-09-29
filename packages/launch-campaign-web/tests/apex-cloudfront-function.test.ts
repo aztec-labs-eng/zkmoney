@@ -94,14 +94,14 @@ describe("the card", () => {
       "og:url": "https://zk.money/",
       "og:image": "https://launch.zk.money/og.png",
       "og:image:width": "1200",
-      "og:image:height": "630",
+      "og:image:height": "600",
       "og:image:type": "image/png",
-      "og:image:alt": "zk.money, private payments on Ethereum",
+      "og:image:alt": "zk.money, your money is your business",
       "twitter:card": "summary_large_image",
       "twitter:title": "zk.money",
       "twitter:description": "zk.money — private payments on Ethereum.",
       "twitter:image": "https://launch.zk.money/og.png",
-      "twitter:image:alt": "zk.money, private payments on Ethereum",
+      "twitter:image:alt": "zk.money, your money is your business",
     })
     expect(/<title>([^<]*)<\/title>/.exec(landing())?.[1]).toBe("zk.money")
   })
