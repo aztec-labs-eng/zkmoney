@@ -75,8 +75,18 @@ describe("showReportableError with a value that is not an Error", () => {
     [{ code: -32000 }, "Error code -32000"],
     ["plain text", "plain text"],
     [undefined, "undefined"],
+    [[4001, "0xsecret"], "Non-Error object with no named keys"],
   ])("reads %j as %s", (raw, message) => {
     expect(reported(raw).message).toBe(message)
+  })
+
+  it("still reports an object whose message getter throws", () => {
+    const raw = Object.defineProperty({}, "message", {
+      get: () => {
+        throw new Error("getter")
+      },
+    })
+    expect(reported(raw).message).toBe("Non-Error object that cannot be read")
   })
 
   it("names only the keys of an object with no message or code", () => {

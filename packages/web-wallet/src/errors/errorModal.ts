@@ -81,7 +81,15 @@ export function showReportableError(
 
 function nonErrorMessage(raw: unknown): string {
   if (typeof raw !== "object" || raw === null) return String(raw)
-  const { message, shortMessage, code } = raw as Record<string, unknown>
+  try {
+    return objectMessage(raw as Record<string, unknown>)
+  } catch {
+    return "Non-Error object that cannot be read"
+  }
+}
+
+function objectMessage(raw: Record<string, unknown>): string {
+  const { message, shortMessage, code } = raw
   const text = [message, shortMessage].find(
     (v): v is string => typeof v === "string" && v.trim() !== "",
   )
@@ -89,6 +97,7 @@ function nonErrorMessage(raw: unknown): string {
   if (text) return codeText ? `${text} (code ${codeText})` : text
   if (codeText) return `Error code ${codeText}`
   const keys = Object.keys(raw).filter((k) => /^[A-Za-z_$][\w$]{0,31}$/.test(k))
+  if (keys.length === 0) return "Non-Error object with no named keys"
   return `Non-Error object with keys: ${keys.slice(0, 10).join(", ")}`
 }
 
