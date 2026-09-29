@@ -35,17 +35,22 @@ exists() {
   exit 1
 }
 
+current="$(mktemp)"
+trap 'rm -f "${current}"' EXIT
+# Whether an existing page is the under-load page itself.
+shows_notice() {
+  aws s3 cp --region "${REGION}" "s3://${BUCKET}/$1" "${current}" --no-progress >/dev/null
+  cmp -s "${current}" "${PAGE}"
+}
+
 case "${MODE}" in
   on)
-    current="$(mktemp)"
-    trap 'rm -f "${current}"' EXIT
     swap=()
     for page in "${PAGES[@]}"; do
       # A bundle older than a route page has nothing to swap there.
       exists "${page}" || continue
-      aws s3 cp --region "${REGION}" "s3://${BUCKET}/${page}" "${current}" --no-progress >/dev/null
       # Never park the under-load page itself, so a repeated "on" keeps the real page parked.
-      cmp -s "${current}" "${PAGE}" ||
+      shows_notice "${page}" ||
         aws s3 cp --region "${REGION}" "s3://${BUCKET}/${page}" "s3://${BUCKET}/${page%.html}.live.html" --no-progress
       swap+=("${page}")
     done
@@ -61,7 +66,6 @@ case "${MODE}" in
     for page in "${PAGES[@]}"; do
       if exists "${page%.html}.live.html"; then restore+=("${page}"); fi
     done
-    [ "${#restore[@]}" -gt 0 ] || { echo "no parked pages in ${BUCKET} — maintenance is not on" >&2; exit 1; }
     for page in "${restore[@]}"; do
       aws s3 cp --region "${REGION}" "s3://${BUCKET}/${page%.html}.live.html" "s3://${BUCKET}/${page}" \
         --content-type "text/html; charset=utf-8" --cache-control "no-cache" \
@@ -80,4 +84,17 @@ esac
 
 aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
   --paths "/" "/index.html" "/link" "/link.html" "/request" "/request.html" --no-cli-pager >/dev/null
+
+if [ "${MODE}" = off ]; then
+  # A publish racing "on" can delete a parked copy, leaving its page on the notice.
+  stuck=()
+  for page in "${PAGES[@]}"; do
+    if exists "${page}" && shows_notice "${page}"; then stuck+=("${page}"); fi
+  done
+  if [ "${#stuck[@]}" -gt 0 ]; then
+    echo "still on the under-load page with no parked copy: ${stuck[*]}. Fix: publish the wallet or restore from S3 versioning" >&2
+    exit 1
+  fi
+  [ "${#restore[@]}" -gt 0 ] || { echo "no parked pages in ${BUCKET} — maintenance is not on" >&2; exit 1; }
+fi
 echo "${TARGET} web wallet maintenance ${MODE} (s3://${BUCKET}, distribution ${DIST_ID})"
