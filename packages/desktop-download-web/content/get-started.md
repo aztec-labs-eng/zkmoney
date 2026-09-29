@@ -45,9 +45,9 @@ is claimed nobody, including zk.money, can take it away or reassign it; see
   USDT are swapped to DAI on the way in, so the opening balance also moves with the swap rate; see
   [Limits](/docs/limits).
 - The sign-up flow has two ways to waive the $4.90 tag fee. With it waived, a first deposit of at
-  least $5 is still required, and you'll pay $0.60 in fees, so $5 in DAI leaves you with $4.40.
+  least $5 is still required, and you'll pay $0.60 in fees to cover registration, so $5 in DAI leaves you with $4.40.
   1. Prove that you own a wallet from the prior zk.money system that sunset in 2024.
-  2. Get three people to claim zk.money tags through your share link.
+  2. Get one person to claim zk.money tags through your share link.
 
 ## How to get started
 
