@@ -46,7 +46,7 @@ import {
   targetEligibility,
   useTargetCapacity,
   type CapacityTarget,
-} from "../deposit/addressCapacity"
+} from "../deposit/targetCapacity"
 import { fundingCapacityView } from "../deposit/fundingCapacity"
 import { formatPublicLimit } from "../limits/publicLimit"
 import type { AccountlessResolveResult } from "./accountlessRequest"
