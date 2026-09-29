@@ -782,15 +782,23 @@ async function syncOneEvent(
     } else if (funding.balance > 0n) {
       await deps.store.upsert(sipaAddress, { phase: "sweeping", ...funded, ...scanned }, fallback)
     } else {
-      // No sweep moves ETH, so any at an unswept address is the user's to recover. A failed read
-      // throws: falling through would heal a `recoverable` ETH record to `recovered`.
-      const eth = await deps.publicClient.getBalance({ address: sipaAddress })
+      // No sweep moves ETH, so any at a never-swept address is the user's to recover. The sweep
+      // window is only the recent blocks, so a claimed deposit reads as unswept here too. A failed
+      // read throws: falling through would heal a `recoverable` ETH record to `recovered`.
+      const stored = deps.store.get(sipaAddress) ?? record
+      const swept =
+        !!stored?.sweepTxHash || !!stored?.inboxIndex || !!stored?.claimedInboxIndexes?.length
+      const eth = swept ? 0n : await deps.publicClient.getBalance({ address: sipaAddress })
       if (eth > 0n) {
         await deps.store.upsert(
           sipaAddress,
           {
             phase: "recoverable",
             amount: formatUnits(eth, NATIVE_ETH.decimals),
+            // A token fee read on an earlier pass would price the ETH.
+            fee: undefined,
+            fpcFundingCut: undefined,
+            netAmount: undefined,
             tokenAddress: NATIVE_ETH.address,
             tokenSymbol: NATIVE_ETH.symbol,
             tokenDecimals: NATIVE_ETH.decimals,
