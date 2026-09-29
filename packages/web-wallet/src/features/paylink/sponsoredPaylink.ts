@@ -1010,7 +1010,8 @@ async function seedRegistrationBurn(
     source: "paylink",
     intent: "registration",
     paylinkId: paylinkIdentity(params),
-    amount: formatUnits(slice.target, tokenDecimalsForNetwork(getConfig().network)),
+    // The gross the batch burns: what leaves the balance, and what the feed's row shows.
+    amount: formatUnits(slice.amount, tokenDecimalsForNetwork(getConfig().network)),
     rawAmount: slice.amount.toString(),
     relayerTip: slice.relayerTip.toString(),
     proverTip: slice.proverTip.toString(),

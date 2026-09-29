@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
+import { parseUnits } from "viem"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { canSelfFinalizeWithdrawal, useAztecContext, withdrawalAmounts } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
+import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { shortAddr, usdFigure } from "../../ui/format"
 import type { EntryOpener, NotificationScope } from "../../ui/NotificationsPanel"
@@ -123,26 +126,42 @@ export function PaylinkVisitorScreen({
   const canCashOut = !!uses && uses > 0
   // The burn seeds its record before it proves; the sheet that started it stays up until it hands off.
   const tracking = withdrawal && !cashOut
+  // A link with no voucher has one way through, the ordinary signup: the ticket signup's claim
+  // batch is paid by the voucher, so a spent one cannot pay for the account.
+  const voucherless = known && !canCashOut && !cashOut
   // The same manual exits a wallet's activity row offers once no relayer has moved the withdrawal.
   const canFinalize = !!withdrawal && canSelfFinalizeWithdrawal(withdrawal, now)
   const swapExit = withdrawal ? swapExitReasonFor(withdrawal, now) : null
   // A link this browser cashed out reads as claimed on chain. Saying so plainly is the difference
   // between "your money is on its way" and "someone else took it".
-  // The ticket signup keeps this page as the backdrop of its modal steps.
-  const choosing = !tracking && (!signup || ticketSignup) && (!known || canCashOut || cashOut)
+  // The ticket signup keeps this page as the backdrop of its modal steps whatever the reads say
+  // once it has started: the wizard is never swapped under the visitor.
+  const choosing = !tracking && (ticketSignup || (!signup && !voucherless))
+  // With a ticket on offer the account option promises it only once the voucher read has answered.
+  const ticketUnread = !!offer && !known
 
   const startSignup = () => {
-    if (offer === undefined) return
-    fireEvent("paylink_visitor_chose", { choice: "account", ticket: Boolean(offer) })
-    if (offer) {
+    if (offer === undefined || ticketUnread) return
+    const ticket = !!offer && canCashOut
+    fireEvent("paylink_visitor_chose", { choice: "account", ticket })
+    if (ticket) {
       stashTicketSignup({
         fragment: link.fragment,
         threshold: offer.threshold,
         schedule: offer.schedule,
         ...(link.memo ? { memo: link.memo } : {}),
+        // The note's amount, read for this page's own figure, prices the signup's split at once.
+        ...(link.amount
+          ? {
+              amount: parseUnits(
+                link.amount,
+                tokenDecimalsForNetwork(getConfig().network),
+              ).toString(),
+            }
+          : {}),
       })
     } else clearTicketSignup()
-    setTicketSignup(Boolean(offer))
+    setTicketSignup(ticket)
     setCashOut(false)
     setSignup(true)
   }
@@ -252,12 +271,12 @@ export function PaylinkVisitorScreen({
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
-              disabled={signup || (offer === undefined && !offerFailed)}
-              onClick={offerFailed ? retryOffer : startSignup}
+              disabled={signup || (offer === undefined && !offerFailed) || (ticketUnread && !error)}
+              onClick={offerFailed ? retryOffer : ticketUnread ? retry : startSignup}
             >
               {offer !== undefined && (
                 <span className="ww-paymethod__flag">
-                  <span>{offer === null ? "Private" : "Free"}</span>
+                  <span>Private</span>
                 </span>
               )}
               <span className="ww-deposit__connect-icon">
@@ -266,16 +285,16 @@ export function PaylinkVisitorScreen({
               <span className="ww-deposit__connect-text">
                 <b>Receive to zk.money</b>
                 <span>
-                  {offerFailed
+                  {offerFailed || (ticketUnread && error)
                     ? "Couldn't check what this link pays for. Tap to try again."
-                    : offer === undefined
+                    : offer === undefined || ticketUnread
                     ? "Checking what this link pays for…"
                     : offer === null
                     ? "Create an account to receive it. Your balance stays private."
-                    : "Free and instant. Your balance stays private."}
+                    : "Instant. Your balance stays private."}
                 </span>
               </span>
-              {offer === undefined && !offerFailed ? (
+              {(offer === undefined && !offerFailed) || (ticketUnread && !error) ? (
                 <Spinner size={16} />
               ) : (
                 <Icon name="chevron-right" size={16} color="var(--text-secondary)" />

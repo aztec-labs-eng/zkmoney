@@ -313,8 +313,8 @@ function PaylinkSettlementBlock({
       <p className="ww-reg-sheet__summary">
         <Icon name="coins" size={20} color="#fff" />
         <span>
-          This payment covers your account. Network fees come out of the link; the rest lands in
-          your wallet.
+          The fees come out of the payment to register your tag; the remainder stays in your wallet.
+          Registration can take up to 40 minutes.
         </span>
       </p>
       <div className="ww-reg-sheet__details">
@@ -325,14 +325,6 @@ function PaylinkSettlementBlock({
             tokenDecimals={tokenDecimals}
           />
         </div>
-        <p className="ww-reg-sheet__warn">
-          <Icon name="info-circle" size={16} color="var(--text-secondary)" />
-          <span>
-            What is left of the link opens your wallet at once, and the sweep returns a little more
-            once the name registers. The network fee covers the L1 sweep, both portal cuts and
-            processing; the proving fee buys faster withdrawal proving.
-          </span>
-        </p>
       </div>
     </>
   )

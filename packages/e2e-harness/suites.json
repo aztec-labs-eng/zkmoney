@@ -149,6 +149,13 @@
     "order": 3
   },
   {
+    "id": "paylink-swap-ticket",
+    "runner": "playwright",
+    "path": "paylink-swap/ticket-signup.spec.ts",
+    "phase": "expiry",
+    "order": 4
+  },
+  {
     "id": "migration",
     "runner": "playwright",
     "path": "migration/detection.spec.ts",

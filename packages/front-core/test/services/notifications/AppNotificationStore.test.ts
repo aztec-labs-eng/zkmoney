@@ -254,6 +254,22 @@ describe("AppNotificationStore", () => {
     expect(entry.target).toEqual(BASE_NOTIFICATION.target)
   })
 
+  it("setTarget rewrites where an entry opens and nothing else", async () => {
+    await store.createIfAbsent(notification({ read: true, readAt: 5 }))
+    await store.dismiss(BASE_NOTIFICATION.id, 7)
+    const target = { type: "registration.pending", tag: "alice" }
+
+    expect((await store.setTarget(BASE_NOTIFICATION.id, target))?.target).toEqual(target)
+    expect(store.list()[0]).toMatchObject({
+      title: "Deposit complete",
+      target,
+      read: true,
+      readAt: 5,
+      dismissedAt: 7,
+    })
+    expect(await store.setTarget("missing", target)).toBeNull()
+  })
+
   it("upserts a live entry in place, keeping read state", async () => {
     await store.upsert(notification({ description: "Sweeping", pending: true }))
     await store.markRead(BASE_NOTIFICATION.id)
@@ -264,14 +280,28 @@ describe("AppNotificationStore", () => {
     ])
   })
 
-  it("leaves a dismissed entry hidden until its text changes", async () => {
+  it("shows a dismissed live entry again once its producer asserts it, same text or not", async () => {
     await store.upsert(notification({ description: "Sweeping", pending: true }))
     await store.dismiss(BASE_NOTIFICATION.id)
-
-    await store.upsert(notification({ description: "Sweeping", pending: true }))
     expect(store.list()[0].dismissedAt).toBeDefined()
 
+    await store.upsert(notification({ description: "Sweeping", pending: true }))
+    expect(store.list()[0].dismissedAt).toBeUndefined()
+    expect(store.list()).toHaveLength(1)
+
+    await store.dismiss(BASE_NOTIFICATION.id)
     await store.upsert(notification({ description: "Crediting your balance", pending: true }))
+    expect(store.list()[0].dismissedAt).toBeUndefined()
+  })
+
+  it("leaves a dismissed settled entry hidden until its text changes", async () => {
+    await store.upsert(notification({ description: "2 deposits in transit" }))
+    await store.dismiss(BASE_NOTIFICATION.id)
+
+    await store.upsert(notification({ description: "2 deposits in transit" }))
+    expect(store.list()[0].dismissedAt).toBeDefined()
+
+    await store.upsert(notification({ description: "3 deposits in transit" }))
     expect(store.list()[0].dismissedAt).toBeUndefined()
   })
 

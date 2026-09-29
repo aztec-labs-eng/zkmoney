@@ -106,17 +106,33 @@ export function WithdrawalDetailModal({
   const unpaid = record.phase === "failed" || record.phase === "recovered"
   // A migration's recipient is the new balance, which also pays the arrival's fee.
   const migration = record.intent === "migration" ? migrationAmounts(record) : undefined
+  // A registration's burn has no recipient to receive a net: the address it pays is swept for the
+  // name, so the sheet states what was sent and leaves the withdrawal arithmetic out.
   const showBreakdown =
-    !swap && record.intent !== "migration" && amounts.feeKnown && amounts.netAtomic > 0n && !unpaid
+    !swap &&
+    record.intent !== "migration" &&
+    record.intent !== "registration" &&
+    amounts.feeKnown &&
+    amounts.netAtomic > 0n &&
+    !unpaid
   const showMigration = migration && migration.netAtomic > 0n && !unpaid
   const showSwapFee = swap && swap.feeKnown && swap.swapInputAtomic > 0n && !unpaid
   const estimate = !unpaid ? swap?.estimate : undefined
   const recipientUrl = l1AddressUrl(record.recipient)
+  // A registration's burn pays this wallet's own registration address, not a recipient.
+  const registration = record.intent === "registration"
+  const recipientAlias = registration ? "Registration address" : record.recipientAlias
 
   return (
     <Modal
       variant="create"
-      label={record.source === "paylink" ? "Paylink withdrawal details" : "Withdrawal details"}
+      label={
+        registration
+          ? "Registration details"
+          : record.source === "paylink"
+          ? "Paylink withdrawal details"
+          : "Withdrawal details"
+      }
       className="ww-sheet ww-sheet--detail"
       onClose={onClose}
     >
@@ -142,7 +158,7 @@ export function WithdrawalDetailModal({
             <b>{record.recipientAlias}</b>
           ) : (
             <b>
-              {record.recipientAlias && `${record.recipientAlias} · `}
+              {recipientAlias && `${recipientAlias} · `}
               {recipientUrl ? (
                 <a href={recipientUrl} target="_blank" rel="noreferrer">
                   {shortAddr(record.recipient)}

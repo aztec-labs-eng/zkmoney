@@ -22,6 +22,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { bridgeActivityFeed, sipaProcessingObserver } from "../deposit/sipaProcessing"
+import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 
 export function NotificationsMount(): null {
   const { obsidionWallet } = useAztecContext()
@@ -48,6 +49,7 @@ export function NotificationsMount(): null {
         notificationStore,
         pendingStore: PendingRegistrationStore.get(webStorage),
         sipaStore: SIPADepositStore.get(webStorage),
+        withdrawalStore: getWithdrawalStore(),
         currentAccount: () => loadWalletIdentity()?.address ?? null,
         processing: sipaProcessingObserver(),
       }),

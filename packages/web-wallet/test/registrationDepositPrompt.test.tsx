@@ -807,6 +807,18 @@ describe("RegistrationDepositPrompt — a ticket-funded name", () => {
     ticketTerms({ paylinkBlocked: false })
     await render()
     await settleReads()
+    // On Home the hero carries a ticket-funded name; the sheet waits to be asked.
+    expect(container.textContent).toBe("")
+    await act(async () => openActivationPrompt())
+    await settleReads()
+    expect(container.textContent).toContain("Publishing your deposit address")
+    expect(button("Check registration")).toBeTruthy()
+
+    // Once nothing re-sends the address, the sheet says so.
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, { retries: 3 })
+    })
+    await settleReads()
     expect(container.textContent).toContain("was not published")
     expect(button("Check registration")).toBeTruthy()
   })

@@ -665,17 +665,18 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       expect(shown()).toMatchObject([{ id: FAILED_ID, read: true, readAt: 1_050 }])
     })
 
-    it("leaves a dismissed live row dismissed, and writes nothing, when it never failed", async () => {
+    it("removes nothing for a row that never failed; its producer's next assertion shows it again", async () => {
       producer.start()
       feed.emit([live()])
       await producer.flush()
       await notifications.dismiss(LIVE_ID, 1_050)
-      const writes = vi.spyOn(storage, "setItem")
+      const removed = vi.spyOn(notifications, "remove")
 
       feed.emit([live("awaiting_proven")])
       await producer.flush()
-      expect(notifications.get(LIVE_ID)).toMatchObject({ dismissedAt: 1_050 })
-      expect(writes).not.toHaveBeenCalled()
+      expect(removed).not.toHaveBeenCalled()
+      expect(notifications.get(LIVE_ID)).toMatchObject({ pending: true })
+      expect(notifications.get(LIVE_ID)?.dismissedAt).toBeUndefined()
     })
 
     it('loses a stored "Payment failed" for its burn; a payment, a claim and a failed withdrawal keep theirs', async () => {

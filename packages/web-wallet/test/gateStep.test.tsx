@@ -1,4 +1,4 @@
-/** What a screen shows while its gate holds: the phone steps, or a phone's one tap before a second prompt. */
+/** What a screen shows while its gate holds: the creation sheet, or a phone's one tap before a second prompt. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -24,7 +24,7 @@ vi.mock("@obsidion/web-ds", () => ({
       {title}
     </button>
   ),
-  NumberedStepRow: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Icon: () => null,
 }))
 
 const { ApproveAgainStep, GateStep } = await import("../src/features/identity/PhoneSteps")
@@ -105,12 +105,41 @@ describe("GateStep", () => {
     expect(proceed).toHaveBeenCalledWith()
   })
 
-  it("a creation shows the phone steps, and a QR pick proceeds on the phone route", async () => {
+  it("a creation shows the campaign-style sheet, and its one button lets the browser offer every route", async () => {
     const { state, proceed } = holding("phone-steps")
-    await act(async () => root.render(<GateStep state={state} />))
+    await act(async () => root.render(<GateStep state={state} handle="alice" />))
     expect(byTestId("phone-steps")).not.toBeNull()
     expect(byTestId("sign-in-sheet")).toBeNull()
+    const text = container.textContent!
+    expect(text).toContain("Welcome alice!")
+    expect(text).toContain("No password, no seed phrase.")
+    expect(text).toContain("Use your phone or security key")
+    expect(text).toContain("agree to the Terms & Conditions")
+    expect(byTestId("phone-steps-continue")!.textContent).toBe("Sign up with passkey")
+    // No steering: with a phone route reachable the sheet offers the phone over QR and a key alike.
     await click("phone-steps-continue")
-    expect(proceed).toHaveBeenCalledWith("phone")
+    expect(proceed).toHaveBeenCalledWith(undefined)
+  })
+
+  it("a creation shows the split it is given between the passkey's points and its button", async () => {
+    const { state } = holding("phone-steps")
+    await act(async () =>
+      root.render(
+        <GateStep state={state} handle="alice" details={<p data-testid="split">You keep $18</p>} />,
+      ),
+    )
+    const split = byTestId("split")!
+    const points = container.querySelector(".ww-phone-steps__points")!
+    const button = byTestId("phone-steps-continue")!
+    expect(split.textContent).toBe("You keep $18")
+    expect(points.compareDocumentPosition(split) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(split.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("a creation that names no tag continues rather than signs up", async () => {
+    const { state } = holding("phone-steps")
+    await act(async () => root.render(<GateStep state={state} />))
+    expect(container.textContent).toContain("Set up your passkey")
+    expect(byTestId("phone-steps-continue")!.textContent).toBe("Continue with passkey")
   })
 })

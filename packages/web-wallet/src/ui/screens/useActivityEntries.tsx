@@ -764,6 +764,13 @@ export function useActivityEntries(): ActivityEntriesState {
       .filter((r) => r.intent === "migration")
       .map((r) => [r.recipient.toLowerCase(), r] as const),
   )
+  // Registration addresses a burn from this wallet paid (a payment link's signup): the burn row is
+  // the registration's, what left the balance; the feed keeps the deposit leg behind it.
+  const burnFundedRegistrations = new Set(
+    withdrawalRecords
+      .filter((r) => r.intent === "registration")
+      .map((r) => r.recipient.toLowerCase()),
+  )
 
   const depositDetailItem = items.find(
     (item): item is Extract<ActivityItem, { kind: "bridge.sipaDeposit" }> =>
@@ -1008,7 +1015,10 @@ export function useActivityEntries(): ActivityEntriesState {
       }
       return []
     }),
-    ...(registrationDeposit
+    // The pending registration's own row, unless a burn from this wallet funds it: that burn's
+    // row is the registration's until the deposit rail credits the return.
+    ...(registrationDeposit &&
+    !burnFundedRegistrations.has(registrationDeposit.sipaAddress.toLowerCase())
       ? [
           {
             id: "registration-deposit",

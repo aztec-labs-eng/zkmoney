@@ -439,13 +439,14 @@ export class BridgeNotificationProducer implements NotificationProducer {
     const withdrawals = allBridgeItems.flatMap((i) =>
       i.kind === "bridge.withdrawal" ? [i.record] : [],
     )
-    // A registration deposit is carried by RegistrationNotificationProducer as its own claim
-    // story; excluding it here is what stops the two minting a duplicate row for the same deposit.
-    // Each fresh-address group stands in for its legs.
+    // A registration's deposit and the burn that funds it (a ticket signup's claim) are carried
+    // by RegistrationNotificationProducer as one claim story. Excluding both here is what stops a
+    // duplicate row for the deposit, and what stops the funding burn reading as a cash-out
+    // withdrawal to Ethereum. Each fresh-address group stands in for its legs.
     const bridgeItems = allBridgeItems
       .filter(
         (item) =>
-          !(item.kind === "bridge.sipaDeposit" && item.record.intent === "registration") &&
+          item.record.intent !== "registration" &&
           !(item.kind === "bridge.withdrawal" && item.record.groupId),
       )
       .concat(withdrawalGroupsOf(withdrawals).map(groupAsItem))

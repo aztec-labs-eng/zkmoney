@@ -13,8 +13,11 @@ import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { rowTimestamp } from "./format"
 import { Modal } from "./Modal"
 import { usePhoneLayout } from "./usePhoneLayout"
+import { openActivationPrompt } from "../features/onboarding/activationPrompt"
 import { flowCopy } from "../features/operations/operationCopy"
 import { operationEntry, operationIdOf } from "../features/operations/operationEntries"
+import { openTicketClaimReview } from "../features/paylink/claimPrompt"
+import { pendingTicketRegistration } from "../features/paylink/ticketContinuation"
 import { TabLine, type TabPlace } from "../features/operations/TabLine"
 import {
   getOperationStore,
@@ -49,6 +52,8 @@ export interface NotificationRoute {
   to: string
   /** Router state the activity feed opens a detail modal from. */
   state?: Record<string, string>
+  /** Open the pending name's review on Home: the claim's step and status, or the activation sheet. */
+  activate?: boolean
 }
 
 /** Where a row tap lands: a mutual add opens the contact, everything else the matching activity detail. */
@@ -65,6 +70,9 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
   }
   if (t.type === "migration.residuals") return { to: "/activity" }
   if (t.type === "registration.pending") {
+    // A payment link's registration is Home's: its claim runs there and its review reports it, so
+    // the wizard's deposit ask is never the place to land.
+    if (pendingTicketRegistration()) return { to: "/", activate: true }
     const tag = (entry.target as { tag?: string }).tag
     return tag ? { to: `/claim/${encodeURIComponent(tag)}` } : null
   }
@@ -99,7 +107,10 @@ export function useRouteOpener(): EntryOpener {
     (entry: AppNotificationEntry) => {
       const route = notificationRoute(entry)
       return route
-        ? () => navigate(route.to, route.state ? { state: route.state } : undefined)
+        ? () => {
+            if (route.activate && !openTicketClaimReview()) openActivationPrompt()
+            navigate(route.to, route.state ? { state: route.state } : undefined)
+          }
         : null
     },
     [navigate],
