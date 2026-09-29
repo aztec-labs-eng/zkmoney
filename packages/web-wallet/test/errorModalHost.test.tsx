@@ -200,6 +200,31 @@ describe("ErrorModalHost", () => {
     expect(container.textContent).toBe("")
   })
 
+  it("ignores the TypeError that a WalletConnect chain change throws under switchEthereumChain", () => {
+    const reason = new TypeError("Cannot read properties of undefined (reading 'request')")
+    reason.stack = `TypeError: ${reason.message}\n    at e.request (https://wallet.zk.money/assets/dist-abc.js:11:159174)\n    at e.switchEthereumChain (https://wallet.zk.money/assets/dist-abc.js:11:173625)`
+    const event = new Event("unhandledrejection", { cancelable: true }) as Event & {
+      reason: unknown
+    }
+    event.reason = reason
+    act(() => {
+      window.dispatchEvent(event)
+    })
+    expect(event.defaultPrevented).toBe(true)
+    expect(container.textContent).toBe("")
+  })
+
+  it("surfaces the same TypeError when no switchEthereumChain frame threw it", () => {
+    const reason = new TypeError("Cannot read properties of undefined (reading 'request')")
+    reason.stack = `TypeError: ${reason.message}\n    at sendDeposit (https://wallet.zk.money/assets/index-abc.js:3:100)`
+    const event = new Event("unhandledrejection") as Event & { reason: unknown }
+    event.reason = reason
+    act(() => {
+      window.dispatchEvent(event)
+    })
+    expect(container.textContent).toContain("sendDeposit")
+  })
+
   it("ignores an uncaught expired WalletConnect proposal", () => {
     const reason = new Error("Proposal expired")
     reason.stack = `Error: ${reason.message}\n    at https://wallet.zk.money/assets/index.es-abc.js:2:4111`
