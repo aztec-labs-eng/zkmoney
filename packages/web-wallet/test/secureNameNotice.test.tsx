@@ -348,13 +348,13 @@ describe("SecureNameNoticeCard", () => {
 
   it("promises no short wait for an aged reason the rail states", async () => {
     h.observer = {
-      stateFor: () => ({ reason: { kind: "unavailable", cause: "capacity-unread" } }),
+      stateFor: () => ({ reason: { kind: "checking" } }),
       subscribe: () => () => {},
     }
     try {
       await railSweeping()
       expect(container.textContent).toContain("Claiming @taga")
-      expect(container.textContent).toContain("Reason unavailable.")
+      expect(container.textContent).toContain("Checking status.")
       expect(container.textContent).not.toContain("only takes a moment")
     } finally {
       h.observer = undefined
