@@ -343,12 +343,10 @@ describe("a claim that loses the network", () => {
     await render(true)
     typeAddress(ADDRESS)
     await settleLookup()
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>(".lcw-verify__sign button")!.click(),
-    )
+    const sign = container.querySelector<HTMLButtonElement>(".lcw-verify__sign button")!
+    await act(async () => sign.click())
     await flush()
-    expect(container.querySelector(".lcw-result p")!.textContent).toMatch(
-      /^We couldn't reach the network/,
-    )
+    const message = container.querySelector(".lcw-result p")!.textContent
+    expect(message).toMatch(/^We couldn't reach the network/)
   })
 })
