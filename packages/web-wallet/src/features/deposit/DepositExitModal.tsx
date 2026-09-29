@@ -431,7 +431,12 @@ export function DepositExitModal({
           </div>
 
           {nudged && needsWallet && (
-            <p role="alert" className="ww-sheet__note" data-testid="exit-connect-first">
+            <p
+              role="alert"
+              className="ww-sheet__note"
+              style={{ textAlign: "center" }}
+              data-testid="exit-connect-first"
+            >
               {l1.account
                 ? `Switch your wallet to ${config.l1Chain.name} first.`
                 : "Connect wallet first."}
