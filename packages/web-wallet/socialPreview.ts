@@ -10,14 +10,15 @@ export interface PreviewCopy {
 // The campaign site and the CDN's X card at / show the same card.
 export const HOME_PREVIEW: PreviewCopy = {
   title: "zk.money",
-  description: "zk.money — private payments on Ethereum.",
+  description:
+    "Join zk.money to send or receive crypto privately. Open source, self-custodial, built on Ethereum.",
 }
 
 // A shared link lands in a chat as /link#… or /request#…. The fragment never reaches a crawler, so
 // the card cannot name the amount.
 const LINK_PREVIEW: PreviewCopy = {
-  title: "You have a zk.money payment link",
-  description: "Private payments on Ethereum. Open it to continue.",
+  title: "zk.money pay link",
+  description: "Receive or send crypto privately with pay links.",
 }
 
 /**
