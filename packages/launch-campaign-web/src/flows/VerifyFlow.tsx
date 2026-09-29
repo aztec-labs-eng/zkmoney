@@ -21,6 +21,7 @@ import {
   prefetchEligibilityTree,
   rememberClaimedAddress,
   submitClaim,
+  SignedOutError,
 } from "../eligibility"
 import { useApp } from "../state/app"
 import { useInvalidateAdmission } from "../state/useAdmission"
@@ -63,7 +64,7 @@ const BUSY_LABEL: Record<"signing" | "proving" | "submitting", string> = {
  * Verified screen.
  */
 export function VerifyFlow() {
-  const { closeFlow, markRolesVerified, refreshUser, setScreen } = useApp()
+  const { closeFlow, leaveSession, markRolesVerified, refreshUser, setScreen } = useApp()
   const invalidateAdmission = useInvalidateAdmission()
 
   const [step, setStep] = useState<Step>({ id: "entry" })
@@ -247,6 +248,7 @@ export function VerifyFlow() {
   const dismissClaimed = () => setStep({ id: "entry" })
 
   if (step.id === "error") {
+    const signedOut = step.cause instanceof SignedOutError
     return (
       <Modal className="lcw-sheet--result">
         <div className="lcw-result">
@@ -254,8 +256,17 @@ export function VerifyFlow() {
             <path d="M12 10.59 6.7 5.3 5.3 6.7l5.3 5.3-5.3 5.3 1.4 1.4 5.3-5.3 5.3 5.3 1.4-1.4-5.3-5.3 5.3-5.3-1.4-1.4-5.3 5.29Z" />
           </svg>
           <h2>Something went wrong</h2>
-          <p>{step.message ?? "We failed to verify the signature. Try again shortly."}</p>
-          <GlassPill onClick={() => setStep({ id: "entry" })}>Close</GlassPill>
+          <p>
+            {step.message ??
+              (signedOut
+                ? "Your session ended. Sign in again to verify."
+                : "We failed to verify the signature. Try again shortly.")}
+          </p>
+          {signedOut ? (
+            <GlassPill onClick={leaveSession}>Sign in again</GlassPill>
+          ) : (
+            <GlassPill onClick={() => setStep({ id: "entry" })}>Close</GlassPill>
+          )}
           <ReportErrorLink
             context="campaign:eligibility"
             title="Eligibility claim failed"
