@@ -315,7 +315,6 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
       setPayment(key, hash && !failed ? { state: "check", hash } : undefined)
       if (e instanceof FundingPreflightError) setRefusal(e.message)
       else if (isWalletDisconnect(e)) {
-        l1.disconnect()
         showErrorModal({
           title: "Wallet disconnected",
           message: "Your wallet disconnected during the payment. Connect it again to pay.",

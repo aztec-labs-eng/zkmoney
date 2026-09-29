@@ -91,7 +91,7 @@ beforeEach(() => {
   h.modal.mockReset()
   h.account = ACCOUNT
   h.connect.mockReset()
-  h.disconnect.mockReset().mockImplementation(() => (h.account = null))
+  h.disconnect.mockReset()
   target.address = `0x${(++sequence).toString(16).padStart(40, "0")}`
   bucket.availableAtomic = 1_000n * DAI
   bucket.reads = 0
@@ -202,16 +202,17 @@ it("allows retry after a rejected wallet prompt, and reports nothing", async () 
   expect(el.textContent).toContain("Payment sent")
 })
 it("asks to connect again when the wallet disconnects during the payment, and reports nothing", async () => {
-  h.writeContract.mockRejectedValueOnce(
-    Object.assign(new Error("User disconnected."), { code: 6000 }),
-  )
+  h.writeContract.mockImplementationOnce(async () => {
+    h.account = null
+    throw Object.assign(new Error("User disconnected."), { code: 6000 })
+  })
   await pay()
   expect(h.report).not.toHaveBeenCalled()
   expect(h.modal).toHaveBeenCalledWith({
     title: "Wallet disconnected",
     message: "Your wallet disconnected during the payment. Connect it again to pay.",
   })
-  expect(h.disconnect).toHaveBeenCalledTimes(1)
+  expect(h.disconnect).not.toHaveBeenCalled()
   expect(el.textContent).toContain("Connect your wallet")
   await pay()
   expect(h.connect).toHaveBeenCalledTimes(1)
