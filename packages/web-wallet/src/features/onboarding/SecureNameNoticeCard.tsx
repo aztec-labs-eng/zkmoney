@@ -4,7 +4,9 @@ import {
   SIPADepositStore,
   formatDateLabel,
   formatTimeLabel,
+  isStuckSweep,
   SIPA_PROCESSING_COPY,
+  STUCK_SWEEP_MS,
   sipaDepositInflightLabel,
   sipaReasonShown,
   type PendingRegistrationRecord,
@@ -64,9 +66,19 @@ function railStage(): string | null {
     : sipaDepositInflightLabel(deposit) ?? null
 }
 
-/** A stated processing reason has no known end, so the hero promises no short wait. */
-function railReasonStated(): boolean {
-  return railReason().shown !== undefined
+/** A stated reason or a stuck sweep has no known end, so the hero promises no short wait. */
+function railWaitOpenEnded(): boolean {
+  const { deposit, shown } = railReason()
+  return shown !== undefined || (deposit !== null && isStuckSweep(deposit))
+}
+
+/** When the open deposit's sweep turns stuck, if that is still ahead. */
+function railStuckAt(): number | null {
+  const { deposit } = railReason()
+  if (!deposit || isStuckSweep(deposit)) return null
+  return deposit.phase === "sweeping" || deposit.phase === "broadcast"
+    ? deposit.startTime + STUCK_SWEEP_MS
+    : null
 }
 
 function railReason() {
@@ -123,9 +135,16 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     awaitingDepositKey,
   )
   const stage = useSyncExternalStore(subscribeRailStage, railStage)
-  const moment = useSyncExternalStore(subscribeRailStage, railReasonStated)
+  const moment = useSyncExternalStore(subscribeRailStage, railWaitOpenEnded)
     ? ""
     : " This only takes a moment."
+  const stuckAt = useSyncExternalStore(subscribeRailStage, railStuckAt)
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (stuckAt === null) return
+    const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, stuckAt - Date.now()))
+    return () => clearTimeout(timer)
+  }, [stuckAt])
   const account = key === null ? null : awaitingDepositRecord()?.account ?? null
   const record = account === null ? null : awaitingDepositRecord()
   const depositAdmitted = useDepositAdmission(record)

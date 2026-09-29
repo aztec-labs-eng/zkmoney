@@ -119,9 +119,9 @@ export function nextSipaSweepBlocker(
 
 /**
  * Whether a surface states `state`'s reason now, so the activity row, the sheets and the notification apply one rule.
- * A confirmed blocker, or a remembered one, is said at once. Any other reason (waiting for processing, checking,
- * unavailable) waits for the stuck clock: a healthy deposit a relayer is about to sweep is not labeled delayed, and
- * until then each surface keeps its phase wording.
+ * A confirmed blocker, or a remembered one, is said at once. Waiting for processing and checking wait for the stuck
+ * clock: a healthy deposit a relayer is about to sweep is not labeled delayed. An unavailable reason is never said, as
+ * it tells the user nothing. Until a reason is said, each surface keeps its phase wording.
  */
 export function sipaReasonShown(
   state: SipaProcessingState | undefined,
@@ -133,7 +133,7 @@ export function sipaReasonShown(
   if (state.blocker || kind === "capacity" || kind === "ceiling" || kind === "operation-cap") {
     return true
   }
-  return isStuckSweep(record, now)
+  return kind !== "unavailable" && isStuckSweep(record, now)
 }
 
 /**

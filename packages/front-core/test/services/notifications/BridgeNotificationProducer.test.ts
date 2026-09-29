@@ -800,7 +800,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
 
     for (const [reason, label] of [
       [{ kind: "checking" }, "Checking status"],
-      [{ kind: "unavailable", cause: "capacity-unread" }, "Reason unavailable"],
+      [{ kind: "unavailable", cause: "capacity-unread" }, "Receiving"],
     ] as const) {
       feed.emit([waiting({ reason })])
       await producer.flush()

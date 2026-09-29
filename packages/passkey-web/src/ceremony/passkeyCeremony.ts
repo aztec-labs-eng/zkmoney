@@ -217,6 +217,7 @@ const WEDGED_TAB_MESSAGE =
 const EVICTED_MESSAGE = "evicted a wedged passkey request"
 const NO_CREATED_CREDENTIAL_MESSAGE = "Passkey creation returned no credential"
 const NO_ASSERTED_CREDENTIAL_MESSAGE = "Passkey assertion returned no credential"
+const BITWARDEN_RP_REFUSAL_MESSAGE = "'rp.id' cannot be used with the current origin"
 const NOT_ES256_PREFIX = "Passkey was created with algorithm "
 const NOT_ES256_SUFFIX = ", not ES256; the account contract requires P-256"
 
@@ -253,6 +254,11 @@ export function isNoCredentialError(error: unknown): boolean {
 export function isUnsupportedAlgorithmError(error: unknown): boolean {
   const { message } = describeError(error)
   return Boolean(message?.startsWith(NOT_ES256_PREFIX) && message.endsWith(NOT_ES256_SUFFIX))
+}
+
+function isRpRefusal(error: unknown): boolean {
+  const { name, message } = describeError(error)
+  return name === "SecurityError" || message === BITWARDEN_RP_REFUSAL_MESSAGE
 }
 
 export type CeremonyTiming = {
@@ -561,11 +567,11 @@ async function withRpError<T>(rpId: string, request: () => Promise<T>): Promise<
     return await request()
   } catch (error) {
     if (
-      (error as { name?: string })?.name === "SecurityError" &&
+      isRpRefusal(error) &&
       typeof location !== "undefined" &&
       !isRpDomainSuffix(location.hostname, rpId)
     ) {
-      throw new RelatedOriginPasskeyError(rpId)
+      throw new RelatedOriginPasskeyError(error)
     }
     throw error
   }

@@ -311,7 +311,7 @@ describe("SecureNameNoticeCard", () => {
   })
 
   /** A funded registration whose rail record shows the sweep under way. */
-  const railSweeping = async () => {
+  const railSweeping = async (startTime = 1) => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     const rec = record()
@@ -331,7 +331,7 @@ describe("SecureNameNoticeCard", () => {
           recoveryAddress: ACCOUNT,
           recipientHash: rec.nameHash,
           amount: "15",
-          startTime: 1,
+          startTime,
           intent: "registration",
         },
       )
@@ -341,20 +341,27 @@ describe("SecureNameNoticeCard", () => {
   }
 
   it("keeps the claiming hero's short wait for a deposit on its way", async () => {
-    await railSweeping()
+    await railSweeping(Date.now())
     expect(container.textContent).toContain("Claiming @taga")
     expect(container.textContent).toContain("Receiving. This only takes a moment.")
   })
 
+  it("promises no short wait once the sweep is stuck", async () => {
+    await railSweeping()
+    expect(container.textContent).toContain("Claiming @taga")
+    expect(container.textContent).toContain("Receiving.")
+    expect(container.textContent).not.toContain("only takes a moment")
+  })
+
   it("promises no short wait for an aged reason the rail states", async () => {
     h.observer = {
-      stateFor: () => ({ reason: { kind: "unavailable", cause: "capacity-unread" } }),
+      stateFor: () => ({ reason: { kind: "checking" } }),
       subscribe: () => () => {},
     }
     try {
       await railSweeping()
       expect(container.textContent).toContain("Claiming @taga")
-      expect(container.textContent).toContain("Reason unavailable.")
+      expect(container.textContent).toContain("Checking status.")
       expect(container.textContent).not.toContain("only takes a moment")
     } finally {
       h.observer = undefined

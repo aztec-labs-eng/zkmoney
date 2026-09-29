@@ -4,7 +4,7 @@
  * Neither mapping derives a key or falls back to the active deployment.
  */
 import type { SipaCapacityKey } from "@obsidion/front-core"
-import type { TargetCapacity } from "../deposit/addressCapacity"
+import type { TargetCapacity } from "../deposit/targetCapacity"
 import type { CapacitySource } from "./useAboutLimitsCapacity"
 
 export function sourceFromTarget(

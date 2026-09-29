@@ -31,6 +31,7 @@ import {
   whenLabel,
 } from "../../ui/detailRows"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { useL1Wallet } from "../deposit/l1Wallet"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
@@ -407,6 +408,8 @@ export function ManualSweepAction({
   const [notice, setNotice] = useState<string>()
   const [error, setError] = useState<string>()
   const [refusal, setRefusal] = useState<RefusalState>()
+  const [nudged, setNudged] = useState(false)
+  const l1 = useL1Wallet()
   const busy = stage !== "idle" && stage !== "destination"
   // Capacity gates the sweep live; recovery never waits on it.
   const { state: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
@@ -418,6 +421,12 @@ export function ManualSweepAction({
     setRefusal(undefined)
     if (isDesktopL1SubmitActive() && stage !== "destination") {
       setStage("destination")
+      return
+    }
+    // Ask for the wallet before the passkey, not after it.
+    if (!isDesktopL1SubmitActive() && !l1.account) {
+      setNudged(true)
+      void l1.connect()
       return
     }
     if (!obsidionWallet) {
@@ -518,6 +527,11 @@ export function ManualSweepAction({
           testId="manual-sweep-refused"
           retryTestId="manual-sweep-retry"
         />
+      )}
+      {nudged && !l1.account && (
+        <p role="alert" className="zkm-type-body-sm" data-testid="manual-sweep-connect-first">
+          Connect wallet first.
+        </p>
       )}
       {error && (
         <p

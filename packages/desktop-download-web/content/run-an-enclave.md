@@ -74,7 +74,7 @@ nitro-cli describe-eif --eif-path oxide-tee.eif | jq -r .Measurements.PCR0
 
 The PCR0 that `describe-eif` shows must equal the PCR0 in the table and in `measurements.json`. The
 PCR0 is the measurement of the enclave software. The portal registers only enclaves whose PCR0 it
-already approves, so you do not have to trust this page or the download: a changed image has a
+already approves, so you do not have to trust this page or the download. A changed image has a
 different PCR0 and cannot register.
 
 ## 2. Start the enclave

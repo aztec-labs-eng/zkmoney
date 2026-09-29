@@ -487,6 +487,13 @@ describe("depositRowAmount", () => {
     ).toBe("$0.20")
   })
 
+  it("shows ETH sent to a deposit address in ETH, not dollars", () => {
+    const eth = { tokenAddress: "0x0000000000000000000000000000000000000000", tokenSymbol: "ETH" } as const
+    expect(depositRowAmount(deposit({ ...eth, phase: "recoverable", amount: "0.05" }), true)).toBe(
+      "0.05 ETH",
+    )
+  })
+
   it("credits the net once a deposit is on its way into the balance", () => {
     const record = deposit({
       phase: "claimed",

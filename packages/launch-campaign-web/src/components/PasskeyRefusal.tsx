@@ -1,4 +1,9 @@
-import { refusalFor as sharedRefusalFor, type RefusalRow, type RefusalState } from "@obsidion/passkey-web"
+import {
+  REFUSAL_ROWS,
+  refusalFor as sharedRefusalFor,
+  type RefusalRow,
+  type RefusalState,
+} from "@obsidion/passkey-web"
 import { GlassPill, GradientButton } from "./Chrome"
 import { ReportErrorLink } from "./ReportError"
 
@@ -17,6 +22,21 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
       "No campaign account was found for this passkey. Create an account to reserve a tag, or " +
       "open zk.money on the device you signed up on.",
   },
+  NotSupportedError: {
+    title: "This browser couldn't use a passkey",
+    retry: true,
+    message:
+      "If you opened this link inside another app, open it in your phone's browser instead. " +
+      "Otherwise, check that this phone has a screen lock, update the browser, and try again.",
+  },
+  PhoneRequiredError: {
+    ...REFUSAL_ROWS.PhoneRequiredError!,
+    message:
+      "To create your account, use your phone or a security key, not this computer or a password " +
+      "manager's browser extension on it. Select Try again. If a password manager on this computer " +
+      "offers to save the passkey, decline it. Then choose your browser's option for a phone or " +
+      "another device and scan the QR code, or use your security key.",
+  },
 }
 
 export function refusalFor(error: { name: string }): RefusalRow {
@@ -33,24 +53,31 @@ export function PasskeyRefusal({
   onRetry,
   onBack,
   busy = false,
+  cause,
 }: {
   error: RefusalState
   onRetry: () => void
   onBack: () => void
   busy?: boolean
+  cause?: unknown
 }) {
   const row = refusalFor(error)
+  const message = row.message ?? error.message
   return (
     <div className="lcw-result" data-testid="passkey-refused" data-reason={error.name}>
       <h2>{row.title}</h2>
-      <p role="alert">{row.message ?? error.message}</p>
+      <p role="alert">{message}</p>
       {row.retry && (
         <GradientButton onClick={onRetry} disabled={busy}>
           Try again
         </GradientButton>
       )}
       <GlassPill onClick={onBack}>Back</GlassPill>
-      <ReportErrorLink context="campaign:reserve" title={`Passkey refused: ${error.name}`} error={error.name} />
+      <ReportErrorLink
+        context="campaign:reserve"
+        title={`Passkey refused: ${error.name}`}
+        error={cause ?? message}
+      />
     </div>
   )
 }

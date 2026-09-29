@@ -918,18 +918,22 @@ describe("pending step — an unbroadcast claim re-publishes beside the check", 
     expect(h.createAccount).not.toHaveBeenCalled()
   })
 
-  it("a missing passkey renders inline copy, never the error modal", async () => {
-    await seedRecord({ broadcast: false })
-    await render()
-    const err = new Error("no credential")
-    err.name = "NotAllowedError"
-    h.reusePasskeyAccount.mockRejectedValue(err)
+  it.each([
+    ["NotAllowedError", () => Object.assign(new Error("closed"), { name: "NotAllowedError" })],
+    ["no credential", () => new Error("Passkey assertion returned no credential")],
+  ])(
+    "a missing passkey (%s) renders inline copy, never the error modal",
+    async (_name, missing) => {
+      await seedRecord({ broadcast: false })
+      await render()
+      h.reusePasskeyAccount.mockRejectedValue(missing())
 
-    await click("Retry")
-    expect(container.textContent).toContain("Couldn't find your passkey")
-    expect(h.showReportableError).not.toHaveBeenCalled()
-    expect(h.runDetectionTick).not.toHaveBeenCalled()
-  })
+      await click("Retry")
+      expect(container.textContent).toContain("Couldn't find your passkey")
+      expect(h.showReportableError).not.toHaveBeenCalled()
+      expect(h.runDetectionTick).not.toHaveBeenCalled()
+    },
+  )
 
   it("a mismatched passkey stops inline with nothing staged and no tick", async () => {
     await seedRecord({ broadcast: false })
@@ -1352,6 +1356,45 @@ describe("pending step — the status check runs itself", () => {
       await vi.advanceTimersByTimeAsync(24_000)
     })
     expect(h.runDetectionTick.mock.calls.length).toBe(calls + 2)
+  })
+
+  it("a failed check it runs by itself waits for the next one; a failed click still reports", async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    await seedRecord()
+    await render()
+    const failed = new Error("HTTP request failed.")
+    h.runDetectionTick.mockRejectedValueOnce(failed)
+    h.buildWebDetectionDeps.mockRejectedValueOnce(failed)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(48_050)
+    })
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(container.textContent).not.toContain("Checked just now")
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(24_000)
+    })
+    expect(container.textContent).toContain("Checked just now")
+    h.runDetectionTick.mockRejectedValueOnce(failed)
+    await clickCheck()
+    expect(h.showReportableError).toHaveBeenCalledWith(failed, "registration:deposit")
+    warn.mockRestore()
+  })
+
+  it("a failed tick that a landed deposit nudges stays quiet", async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    await seedRecord()
+    await render()
+    h.runDetectionTick.mockRejectedValueOnce(new Error("HTTP request failed."))
+    h.balance = 15n * 10n ** 18n
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_500)
+    })
+    expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    h.balance = 0n
+    warn.mockRestore()
   })
 
   it("the note under the address carries the manual check as text, with no spinner", async () => {

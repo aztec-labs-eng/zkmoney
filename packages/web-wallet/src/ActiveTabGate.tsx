@@ -49,11 +49,7 @@ interface OpenedWallet {
 const isBusy = (e: unknown): boolean =>
   e instanceof Error && (isWalletOpenElsewhere(e) || isBusy(e.cause))
 
-/**
- * WebKit releases the previous page's OPFS sync access handles lazily, so right after a reload
- * Safari can fail to open the PXE store even though its pool lock is free — a second attempt
- * moments later succeeds. Seconds between attempts; a busy pool lock is left to the lifecycle.
- */
+/** Seconds between attempts at a PXE store open that failed for a reason other than a held store. */
 const PXE_OPEN_BACKOFF_S = [1, 1, 2]
 
 /** `performance.now()` when this page first tried to open its databases. */

@@ -3,7 +3,14 @@
  * sweep time, so every reader of a SIPA's funding — the deposit rail, the registration tick, the
  * manual sweep — asks here and gets the same answer.
  */
-import type { Address, PublicClient } from "viem"
+import {
+  erc20Abi,
+  parseEventLogs,
+  zeroAddress,
+  type Address,
+  type Hash,
+  type PublicClient,
+} from "viem"
 import { SIPA_SWAP_MAX_SLIPPAGE_BPS } from "@obsidion/core/constants"
 import {
   readFundingTransfers,
@@ -18,6 +25,15 @@ export interface SipaFundingToken {
   symbol: string
   decimals: number
 }
+
+/**
+ * ETH sent to a SIPA. No sweep moves it, so `recoverETH` is its only exit; the zero address is the
+ * contract's own name for it (`Recovered(address(0), …)`).
+ */
+export const NATIVE_ETH: SipaFundingToken = { address: zeroAddress, symbol: "ETH", decimals: 18 }
+
+export const isNativeEth = (address: string | undefined): boolean =>
+  address?.toLowerCase() === zeroAddress
 
 /** A SIPA's funding in the token that carries it. */
 export interface SipaFunding {
@@ -143,4 +159,26 @@ export async function readFirstFunding(
       first = { transfer, token: fundingTokens[i] }
   })
   return first
+}
+
+/**
+ * Which of `fundingTokens` the sweep `txHash` moved out of `sipa`: what its funder had sent.
+ * Undefined when the tx moved more than one of them out, since a batched tx can carry several
+ * sweeps of one SIPA and the receipt does not say which token each took.
+ */
+export async function readSweptToken(
+  publicClient: PublicClient,
+  txHash: Hash,
+  sipa: Address,
+  fundingTokens: readonly SipaFundingToken[],
+): Promise<SipaFundingToken | undefined> {
+  const { logs } = await publicClient.getTransactionReceipt({ hash: txHash })
+  const transfers = parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs })
+  const out = new Set(
+    transfers
+      .filter((log) => log.args.from.toLowerCase() === sipa.toLowerCase())
+      .map((log) => log.address.toLowerCase()),
+  )
+  const swept = fundingTokens.filter((t) => out.has(t.address.toLowerCase()))
+  return swept.length === 1 ? swept[0] : undefined
 }

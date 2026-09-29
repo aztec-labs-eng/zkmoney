@@ -19,6 +19,7 @@ import {
   passkeysSupported,
 } from "../src/ceremony/passkeyCeremony.js"
 import { decodeUserHandle, encodeUserHandle } from "../src/ceremony/userHandle.js"
+import { RelatedOriginPasskeyError } from "../src/policy/passkeyErrors.js"
 import { providerSlugFor } from "../src/policy/passkeyProviders.js"
 import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony.js"
 
@@ -914,7 +915,8 @@ describe("FakePasskeyCeremony request hook", () => {
 
 describe("related-origin failures", () => {
   it.each(["create", "assert"] as const)("explains %s rejection without changing RP", async (operation) => {
-    const browserRequest = vi.fn().mockRejectedValue(new DOMException("RP not authorized", "SecurityError"))
+    const browserError = new DOMException("RP not authorized", "SecurityError")
+    const browserRequest = vi.fn().mockRejectedValue(browserError)
     Object.defineProperty(navigator, "credentials", {
       configurable: true,
       value: { create: browserRequest, get: browserRequest },
@@ -930,12 +932,68 @@ describe("related-origin failures", () => {
             prfFirstSalt: new Uint8Array(32),
           })
         : ceremony.assert({ rpId: "auth.zk.money", challenge: new Uint8Array(32) })
-    await expect(result).rejects.toMatchObject({
-      name: "RelatedOriginPasskeyError",
-      message: expect.stringContaining("auth.zk.money"),
-    })
+    const error = (await result.then(() => undefined, (e: unknown) => e)) as Error
+    expect(error.name).toBe("RelatedOriginPasskeyError")
+    expect(error.message).toBe(
+      "A browser extension, such as a password manager, may have blocked the passkey request on this site. " +
+        "Turn off the extension's passkey option for this site, or use another browser, then try again. " +
+        "If it still fails, contact support.",
+    )
+    expect(error.cause).toBe(browserError)
     expect(browserRequest).toHaveBeenCalledTimes(1)
     const options = browserRequest.mock.calls[0]![0].publicKey
     expect(operation === "create" ? options.rp.id : options.rpId).toBe("auth.zk.money")
   })
+})
+
+describe("extension related-origin refusal", () => {
+  const bitwardenRefusal = () => new Error("'rp.id' cannot be used with the current origin")
+
+  async function rejection(operation: "create" | "assert", rpId: string, browserError: Error) {
+    const browserRequest = vi.fn().mockRejectedValue(browserError)
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: { create: browserRequest, get: browserRequest },
+    })
+    vi.spyOn(document, "hasFocus").mockReturnValue(true)
+    const ceremony = new BrowserPasskeyCeremony(timing)
+    const result =
+      operation === "create"
+        ? ceremony.create({
+            rpId,
+            rpName: "zk.money",
+            userName: "alice",
+            prfFirstSalt: new Uint8Array(32),
+          })
+        : ceremony.assert({ rpId, challenge: new Uint8Array(32) })
+    return result.then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+  }
+
+  it.each(["create", "assert"] as const)(
+    "classifies Bitwarden's %s refusal on a related origin",
+    async (operation) => {
+      const error = await rejection(operation, "auth.zk.money", bitwardenRefusal())
+      expect(error).toBeInstanceOf(RelatedOriginPasskeyError)
+      expect((error as Error).name).toBe("RelatedOriginPasskeyError")
+    },
+  )
+
+  it.each(["create", "assert"] as const)(
+    "keeps Bitwarden's %s refusal on the same RP",
+    async (operation) => {
+      const browserError = bitwardenRefusal()
+      expect(await rejection(operation, "localhost", browserError)).toBe(browserError)
+    },
+  )
+
+  it.each(["create", "assert"] as const)(
+    "keeps an unrelated %s failure on a related origin",
+    async (operation) => {
+      const browserError = new Error("some other failure")
+      expect(await rejection(operation, "auth.zk.money", browserError)).toBe(browserError)
+    },
+  )
 })

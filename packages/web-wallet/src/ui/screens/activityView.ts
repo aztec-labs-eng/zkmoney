@@ -10,6 +10,7 @@ import {
   depositPhaseCopy,
   formatDateLabel,
   formatTimeLabel,
+  isNativeEth,
   isZeroAddress,
   normalizeTag,
   PAYLINK_STATUS_LABEL,
@@ -133,6 +134,12 @@ export function neverCreditsL2(phase: SIPADepositPhase): boolean {
   return phase === "recoverable" || phase === "recovered"
 }
 
+/** A deposit's gross: ETH sent by mistake in ETH, the stables in dollars. */
+export function depositGrossFigure(record: SIPADepositRecord): string {
+  const { grossDisplay } = depositAmounts(record)
+  return isNativeEth(record.tokenAddress) ? `${grossDisplay} ETH` : usdFigure(grossDisplay)
+}
+
 /**
  * The figure a deposit shows in the feed and in its detail modal. The leading "+" is what renders
  * an amount as a credit, so only a deposit whose net is on its way into the L2 balance carries one —
@@ -141,7 +148,7 @@ export function neverCreditsL2(phase: SIPADepositPhase): boolean {
  */
 export function depositRowAmount(record: SIPADepositRecord, exitable: boolean): string {
   const amounts = depositAmounts(record)
-  const gross = usdFigure(amounts.grossDisplay)
+  const gross = depositGrossFigure(record)
   if (neverCreditsL2(record.phase)) return gross
   // An exact net needs a stored fee or a stored net; crediting a record with neither hands the user the fee.
   if ((amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n)

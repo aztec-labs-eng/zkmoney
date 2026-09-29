@@ -7,7 +7,7 @@ import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { useDepositAdmission } from "../identity/admission"
 import { RegistrationSheet } from "./RegistrationSheet"
-import { fundingAssetsLabel, swapAssetsLabel } from "./steps/DepositTermsRows"
+import { swapAssetsLabel } from "./steps/DepositTermsRows"
 import { awaitingDepositKey, awaitingDepositRecord } from "./SecureNameNoticeCard"
 import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import {
@@ -287,7 +287,7 @@ export function RegistrationDepositPrompt() {
               scheduleUnavailable,
               kind: kind ?? registrationKind(feeWaived),
               tokenSymbol: WALLET_TOKEN_SYMBOL,
-              fundingAssets: fundingAssetsLabel(config.network),
+              network: config.network,
               swapAssets: swapAssetsLabel(config.network),
               tokenDecimals: tokenDecimalsForNetwork(config.network),
               received,

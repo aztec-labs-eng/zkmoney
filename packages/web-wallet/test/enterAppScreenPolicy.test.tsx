@@ -550,12 +550,16 @@ describe("EnterAppScreen refusals", () => {
     )
   })
 
-  it.each(["NotAllowedError", "AbortError"])(
+  it.each([
+    ["NotAllowedError", () => new DOMException("closed", "NotAllowedError")],
+    ["AbortError", () => new DOMException("closed", "AbortError")],
+    ["no credential", () => new Error("Passkey assertion returned no credential")],
+  ])(
     "a chooser closed with %s stays here with Back to the screen, nothing reported",
-    async (name) => {
+    async (_name, closed) => {
       needsCeremony()
       await render()
-      h.enterWithPasskey.mockRejectedValueOnce(new DOMException("closed", name))
+      h.enterWithPasskey.mockRejectedValueOnce(closed())
       await click("sign-in-show-passkeys")
       expect(h.showReportableError).not.toHaveBeenCalled()
       expect(refused()?.dataset.reason).toBe("PasskeyNotOfferedError")

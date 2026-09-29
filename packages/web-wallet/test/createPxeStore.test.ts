@@ -4,7 +4,8 @@ const { open } = vi.hoisted(() => ({ open: vi.fn(async (..._args: unknown[]) => 
 vi.mock("@aztec/kv-store/sqlite-opfs", () => ({ AztecSQLiteOPFSStore: { open } }))
 vi.mock("@aztec/foundation/log", () => ({ createLogger: () => ({ warn: vi.fn() }) }))
 
-import { createPxeStore } from "../src/platform/storage/createPxeStore"
+vi.resetModules()
+const { createPxeStore } = await import("../src/platform/storage/createPxeStore")
 
 function stubStorage(getDirectory: () => Promise<unknown>) {
   Object.defineProperty(navigator, "storage", { value: { getDirectory }, configurable: true })

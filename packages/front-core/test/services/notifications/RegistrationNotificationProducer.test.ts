@@ -352,14 +352,14 @@ describe("RegistrationNotificationProducer", () => {
     it("states a waiting reason once the stuck clock runs out, with no store change", async () => {
       const h = harness(source)
       h.producer.start()
-      state = { reason: { kind: "unavailable", cause: "capacity-unread" } }
+      state = { reason: { kind: "checking" } }
       await h.set(record({ fundedAt: 1 }), { phase: "sweeping", startTime: Date.now() })
       expect(h.notificationStore.list()[0].description).toBe("Moving your funds into the pool")
 
       await vi.advanceTimersByTimeAsync(STUCK_SWEEP_MS)
       await h.producer.flush()
       expect(h.notificationStore.list()).toMatchObject([
-        { id: live, title: "Deposit received", description: "Reason unavailable" },
+        { id: live, title: "Deposit received", description: "Checking status" },
       ])
     })
 

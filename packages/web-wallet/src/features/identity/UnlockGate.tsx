@@ -6,11 +6,7 @@ import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
-import {
-  isPasskeyCancelled,
-  isPasskeyPolicyError,
-  type PasskeyAttemptHandle,
-} from "@obsidion/passkey-web"
+import { isPasskeyPolicyError, type PasskeyAttemptHandle } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { mismatchVerdictOf } from "../../platform/auth/WebAlphaAuthService"
@@ -18,7 +14,12 @@ import { hasRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import { useAsyncAction } from "../../ui/hooks"
 import { BootSplash } from "../../ui/PxeBoot"
-import { PasskeyRefusal, STORED_ADDRESS_MISMATCH, type RouteRefusal } from "./PasskeyRefusal"
+import {
+  PasskeyRefusal,
+  STORED_ADDRESS_MISMATCH,
+  isPasskeyNotOffered,
+  type RouteRefusal,
+} from "./PasskeyRefusal"
 import { signOut } from "./signOut"
 
 /**
@@ -83,7 +84,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         )
       } catch (e) {
         // A superseded attempt's late answer belongs to nobody: the newer tap owns the pane.
-        if (controller.signal.aborted || isPasskeyCancelled(e)) return
+        if (controller.signal.aborted || isPasskeyNotOffered(e)) return
         if (e instanceof Error && e.name === "NoPasskeySessionError") {
           setToEnter(true)
           return

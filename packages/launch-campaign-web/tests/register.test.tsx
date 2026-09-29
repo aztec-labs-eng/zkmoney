@@ -65,6 +65,8 @@ vi.mock("../src/lib/metrics", () => ({
   pingOncePerVisit: metrics.pingOncePerVisit,
 }))
 const join = vi.hoisted(() => vi.fn())
+const report = vi.hoisted(() => vi.fn())
+vi.mock("../src/lib/errorReport", () => ({ sendCampaignErrorReport: report }))
 vi.mock("../src/state/app", () => ({ useApp: () => ({ join }) }))
 
 const { Register } = await import("../src/screens/Register")
@@ -380,6 +382,22 @@ describe("refusals and cancels", () => {
     )
   })
 
+  it("a laptop sign-up refused for its route says where the passkey must be saved", async () => {
+    account.select.mockRejectedValueOnce(new PhoneRequiredError())
+    await render()
+    await signUp()
+    await act(async () => clickText("Sign up with passkey"))
+    await flush()
+    await flush()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    expect(pane?.textContent).toContain("Use your phone or a security key")
+    const body = pane?.querySelector('[role="alert"]')?.textContent
+    expect(body).toContain("To create your account, use your phone or a security key")
+    expect(body).toContain("Select Try again")
+    expect(body).toContain("decline it")
+    expect(body).toContain("scan the QR code, or use your security key")
+  })
+
   it("the no-account refusal uses the campaign's body and Back returns to name entry", async () => {
     posture.device = "phone"
     account.select.mockRejectedValue(new NoWalletForPasskeyError())
@@ -391,6 +409,64 @@ describe("refusals and cancels", () => {
     await act(async () => clickText("Back"))
     await flush()
     expect(container.textContent).toContain("Choose your zk.money")
+  })
+
+  it("a browser that cannot reach its passkey service says where to open the page", async () => {
+    posture.device = "phone"
+    const err = new DOMException(
+      "Error connecting to Web Authentication service.",
+      "NotSupportedError",
+    )
+    account.select.mockRejectedValueOnce(err)
+    await render()
+    await signUp()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    expect(pane?.getAttribute("data-reason")).toBe("NotSupportedError")
+    expect(pane?.textContent).toContain("inside another app")
+    expect(pane?.textContent).not.toContain("Web Authentication service")
+    expect(metrics.ping).toHaveBeenCalledWith("campaign_reserve_failed", {
+      code: "retry",
+      attempt: "1",
+    })
+
+    await act(async () => clickText("Report this issue"))
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ error: err }))
+
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    expect(account.select).toHaveBeenCalledTimes(2)
+    expect(join).toHaveBeenCalled()
+  })
+
+  it("another browser error keeps the generic sheet", async () => {
+    posture.device = "phone"
+    account.select.mockRejectedValueOnce(
+      new DOMException("already registered", "InvalidStateError"),
+    )
+    await render()
+    await signUp()
+    expect(container.querySelector('[data-testid="passkey-refused"]')).toBeNull()
+    expect(container.textContent).toContain("Something went wrong")
+  })
+
+  it("a refusal's report carries the words the person saw", async () => {
+    posture.device = "phone"
+    const refusal = new NoWalletForPasskeyError()
+    account.select.mockRejectedValue(refusal)
+    await render()
+    await signUp()
+    const shown = container.querySelector(
+      '[data-testid="passkey-refused"] [role="alert"]',
+    )?.textContent
+    expect(shown).toContain("No campaign account was found")
+    expect(shown).not.toBe(refusal.message)
+    await act(async () => clickText("Report this issue"))
+    expect(report).toHaveBeenCalledWith({
+      context: "campaign:reserve",
+      title: "Passkey refused: NoWalletForPasskeyError",
+      error: shown,
+    })
   })
 
   it("an ambiguity refusal offers no retry", async () => {

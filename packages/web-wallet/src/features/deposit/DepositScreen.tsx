@@ -43,7 +43,7 @@ import { ADDRESS_RECHECK_NOTE, AddressCapacityPanel, capacityShareWarning } from
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../limits/capacitySources"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
-import { targetEligibility, useTargetCapacity } from "./addressCapacity"
+import { targetEligibility, useTargetCapacity } from "./targetCapacity"
 import { fundingCapacityView } from "./fundingCapacity"
 import { useL1Wallet } from "./l1Wallet"
 import { readL1TokenBalance } from "./l1DepositTokenBalance"
