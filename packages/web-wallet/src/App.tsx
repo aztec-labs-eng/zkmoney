@@ -65,6 +65,8 @@ import { ContactPayScreen, type ContactPayOutlet } from "./features/contacts/Con
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
+import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
+import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
@@ -534,7 +536,19 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                               element={<NewRequestLinkScreen />}
                                             />
                                             <Route path="send" element={<SendScreen />} />
-                                            <Route path="withdraw" element={<WithdrawScreen />} />
+                                            <Route path="withdraw">
+                                              <Route element={<WithdrawMethodScreen />}>
+                                                <Route index element={null} />
+                                                <Route
+                                                  path="existing"
+                                                  element={<WithdrawScreen />}
+                                                />
+                                              </Route>
+                                              <Route
+                                                path="fresh"
+                                                element={<WithdrawFreshScreen />}
+                                              />
+                                            </Route>
                                           </Route>
                                         </Route>
                                       </Route>

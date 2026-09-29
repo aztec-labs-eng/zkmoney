@@ -58,6 +58,9 @@ export const INVITE_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30
 export const OG_IMAGE_WIDTH = 1200
 export const OG_IMAGE_HEIGHT = 630
 
+/** The static site card, public/og.png, which index.html also describes. */
+export const SITE_CARD = { width: 1200, height: 600, alt: "zk.money, your money is your business" }
+
 /** S3 key for a handle's card; one image per handle, generated once. */
 export function ogImageKey(handle: string): string {
   return `og/${handle.toLowerCase()}.png`

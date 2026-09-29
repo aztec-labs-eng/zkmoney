@@ -19,7 +19,8 @@ import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import { fundSipaAddress, fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
 import {
-  dismissWithdrawDisclaimer,
+  continueToAmount,
+  startExistingWithdrawal,
   navigateTo,
   pollBalance,
   waitForDepositAddress,
@@ -139,15 +140,13 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
 
     // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.
     await navigateTo(page, "Withdraw")
-    await dismissWithdrawDisclaimer(page)
-    await page.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
-    await page.getByPlaceholder("Enter or paste address").fill(WITHDRAW_EOA)
-    // Continue stays disabled until the recipient both parses and clears screening.
-    const proceed = page.getByRole("button", { name: "Continue" })
-    await expect(proceed).toBeEnabled({ timeout: 60_000 })
-    await proceed.click()
-    await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
-    await page.getByRole("button", { name: "Withdraw funds" }).click()
+    const sheet = await startExistingWithdrawal(page)
+    await sheet.getByPlaceholder("Search or paste an address").fill(WITHDRAW_EOA)
+    await sheet.getByRole("button", { name: "New address" }).click()
+    await sheet.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
+    await continueToAmount(page, sheet)
+    await page.getByRole("textbox", { name: "Amount" }).fill(WITHDRAW_AMOUNT)
+    await page.getByRole("button", { name: "Review" }).click()
     // The CTA reads "Connecting…" until the TEE signer connect lands; bound that wait.
     await expect(page.getByRole("button", { name: "Confirm withdrawal" })).toBeEnabled({
       timeout: 180_000,
@@ -298,7 +297,9 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
 
     // ...and the wallet observes it: the record is stamped with portal A, so the tracker polls
     // A's `$isWithdrawalSpent` even though the live deployment is now C. Picked by its recipient:
-    // the migration's exit row shares the label until its release.
+    // the migration's exit row shares the label until its release. On the full feed, since the
+    // Home widget holds only the newest three rows and the SIPA funded after this burn is one.
+    await navigateTo(page, "Activity")
     await page
       .getByRole("button", { name: "Open withdrawal details" })
       .filter({ hasText: "E2E wallet" })

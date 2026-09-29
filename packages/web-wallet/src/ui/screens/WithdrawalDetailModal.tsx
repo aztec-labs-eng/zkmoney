@@ -3,8 +3,8 @@
  * card whose Status row names the leg the tracker is on and flips to Paid when the L1 release
  * lands. The sheet stays open on the live store row, so the status updates as phases advance.
  *
- * The re-check, the manual finalize and the swap exit it offers are the row's own, handed back so
- * one owner drives the chain watcher and the exit handoff.
+ * The re-check and the exit it offers are the row's own, handed back so one owner drives the chain
+ * watcher and the exit handoff.
  */
 import {
   swapWithdrawalAmounts,
@@ -20,6 +20,7 @@ import { TabLine } from "../../features/operations/TabLine"
 import { waitingNote } from "../../features/withdraw/waitingNote"
 import {
   WITHDRAWAL_RECEIVE_ASSETS,
+  withdrawalNetworkLabel,
   withdrawalReceiveAsset,
 } from "../../features/withdraw/withdrawAssets"
 import { l2TxUrl } from "../../lib/explorer"
@@ -79,8 +80,7 @@ export function WithdrawalDetailModal({
   record,
   amount,
   onCheckAgain,
-  onFinalize,
-  swapExit,
+  exit,
   notice,
   onClose,
 }: {
@@ -91,10 +91,8 @@ export function WithdrawalDetailModal({
   amount: string
   /** The re-check the row offers, if any. */
   onCheckAgain?: () => void
-  /** The manual-finalize exit the row offers, if any. */
-  onFinalize?: () => void
-  /** The swap exit the row offers, if any: run the swap yourself, or recover the DAI. */
-  swapExit?: { title: string; onStart: () => void }
+  /** The exit the row offers, if any: finalize manually, run the swap yourself, or recover. */
+  exit?: { title: string; onStart: () => void }
   onClose: () => void
 }) {
   const config = getConfig()
@@ -109,17 +107,33 @@ export function WithdrawalDetailModal({
   const unpaid = record.phase === "failed" || record.phase === "recovered"
   // A migration's recipient is the new balance, which also pays the arrival's fee.
   const migration = record.intent === "migration" ? migrationAmounts(record) : undefined
+  // A registration's burn has no recipient to receive a net: the address it pays is swept for the
+  // name, so the sheet states what was sent and leaves the withdrawal arithmetic out.
   const showBreakdown =
-    !swap && record.intent !== "migration" && amounts.feeKnown && amounts.netAtomic > 0n && !unpaid
+    !swap &&
+    record.intent !== "migration" &&
+    record.intent !== "registration" &&
+    amounts.feeKnown &&
+    amounts.netAtomic > 0n &&
+    !unpaid
   const showMigration = migration && migration.netAtomic > 0n && !unpaid
   const showSwapFee = swap && swap.feeKnown && swap.swapInputAtomic > 0n && !unpaid
   const estimate = !unpaid ? swap?.estimate : undefined
   const recipientUrl = l1AddressUrl(record.recipient)
+  // A registration's burn pays this wallet's own registration address, not a recipient.
+  const registration = record.intent === "registration"
+  const recipientAlias = registration ? "Registration address" : record.recipientAlias
 
   return (
     <Modal
       variant="create"
-      label={record.source === "paylink" ? "Paylink withdrawal details" : "Withdrawal details"}
+      label={
+        registration
+          ? "Registration details"
+          : record.source === "paylink"
+          ? "Paylink withdrawal details"
+          : "Withdrawal details"
+      }
       className="ww-sheet ww-sheet--detail"
       onClose={onClose}
     >
@@ -145,7 +159,7 @@ export function WithdrawalDetailModal({
             <b>{record.recipientAlias}</b>
           ) : (
             <b>
-              {record.recipientAlias && `${record.recipientAlias} · `}
+              {recipientAlias && `${recipientAlias} · `}
               {recipientUrl ? (
                 <a href={recipientUrl} target="_blank" rel="noreferrer">
                   {shortAddr(record.recipient)}
@@ -181,7 +195,7 @@ export function WithdrawalDetailModal({
         <DepositFact label="Network">
           <b>
             <img src={ethIcon} alt="" width={16} height={16} />
-            Ethereum (ERC20)
+            {withdrawalNetworkLabel(record.swapOutput)}
           </b>
         </DepositFact>
         <DepositFact label="Sent">
@@ -279,12 +293,11 @@ export function WithdrawalDetailModal({
       {onCheckAgain && (
         <PrimaryGradientButton
           title="Check again"
-          buttonStyle={onFinalize ? "dark" : undefined}
+          buttonStyle={exit ? "dark" : undefined}
           onClick={onCheckAgain}
         />
       )}
-      {onFinalize && <PrimaryGradientButton title="Finalize manually" onClick={onFinalize} />}
-      {swapExit && <PrimaryGradientButton title={swapExit.title} onClick={swapExit.onStart} />}
+      {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
     </Modal>
   )
 }

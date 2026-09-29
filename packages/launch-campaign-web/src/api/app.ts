@@ -25,6 +25,7 @@ import {
   INVITE_COOKIE_NAME,
   OG_IMAGE_HEIGHT,
   OG_IMAGE_WIDTH,
+  SITE_CARD,
   inviteTagFromPath,
   ogImageKey,
 } from "../../lib/invite/constants"
@@ -264,8 +265,8 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * counted separately, so a flood on one route never spends another's allowance.
    */
   const limiter = createRateLimiter(db, ctx.rateLimitPepper, (c) => clientAddress(c, originTrust))
-  app.use("/api/auth/*", limiter.limit("auth", { limit: 15, windowMs: MINUTE }))
-  app.use("/api/eligibility/claim", limiter.limit("claim", { limit: 3, windowMs: 60 * MINUTE }))
+  app.use("/api/auth/*", limiter.limit("auth", { limit: 18, windowMs: MINUTE }))
+  app.use("/api/eligibility/claim", limiter.limit("claim", { limit: 5, windowMs: 60 * MINUTE }))
   app.use(
     "/api/registration/available",
     limiter.limit("available", { limit: 15, windowMs: MINUTE }),
@@ -885,10 +886,17 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     // The ?invite param is the cross-host fallback: when the cookie above cannot span the invite
     // and app hosts, the app sets its own first-party cookie from it (src/invites.ts).
     const target = `${siteUrl}/?invite=${link.code}`
-    // The per-link card when it exists, the static site card (public/og.png, same 1200x630)
-    // otherwise; crawlers get a full large-image preview either way.
+    // The per-link card when it exists, the static site card otherwise; crawlers get a full
+    // large-image preview either way.
     const cardImageUrl = link.ogImageKey && ctx.og ? ctx.og.publicUrl(link.ogImageKey) : null
-    const ogImageUrl = cardImageUrl ?? `${siteUrl.replace(/\/$/, "")}/og.png`
+    const card = cardImageUrl
+      ? {
+          url: cardImageUrl,
+          width: OG_IMAGE_WIDTH,
+          height: OG_IMAGE_HEIGHT,
+          alt: "You’re invited to zk.money, private payments on Ethereum",
+        }
+      : { url: `${siteUrl.replace(/\/$/, "")}/og.png`, ...SITE_CARD }
     return c.html(`<!doctype html>
 <html lang="en">
 <head>
@@ -900,13 +908,13 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
 <meta property="og:description" content="Private payments with public tags. Reserve your zk.money tag." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="${escapeHtml(`${ctx.inviteBaseUrl}/${link.code}`)}" />
-<meta property="og:image" content="${escapeHtml(ogImageUrl)}" />
-<meta property="og:image:width" content="${OG_IMAGE_WIDTH}" />
-<meta property="og:image:height" content="${OG_IMAGE_HEIGHT}" />
+<meta property="og:image" content="${escapeHtml(card.url)}" />
+<meta property="og:image:width" content="${card.width}" />
+<meta property="og:image:height" content="${card.height}" />
 <meta property="og:image:type" content="image/png" />
-<meta property="og:image:alt" content="You&rsquo;re invited to zk.money, private payments on Ethereum" />
+<meta property="og:image:alt" content="${escapeHtml(card.alt)}" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:image" content="${escapeHtml(ogImageUrl)}" />
+<meta name="twitter:image" content="${escapeHtml(card.url)}" />
 <meta http-equiv="refresh" content="0;url=${escapeHtml(target)}" />
 </head>
 <body>

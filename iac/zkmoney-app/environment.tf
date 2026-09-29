@@ -126,7 +126,7 @@ module "app_tier" {
   web_wallet_basic_auth_required = {
     dev     = true
     staging = true
-    prod    = true
+    prod    = false
   }[var.environment]
   # Preview hosts serve unreviewed PR bundles — never on prod; prod-BACKED previews are hosted on staging.
   enable_web_wallet_previews                  = var.environment != "prod"

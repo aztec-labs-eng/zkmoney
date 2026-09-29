@@ -201,9 +201,9 @@ export class PosthogForwarder {
             ...e.properties,
             metrics_environment: this.config.environment,
             // Anonymous events only: no person profiles, and PostHog must not attach GeoIP —
-            // the ingest deliberately stores no IP, and the copy must not be richer. Both
-            // person-profile spellings ship: the capture API documents the singular, parts of
-            // the ecosystem read the plural.
+            // the ingest stores no IP, and the copy carries no location beyond the country and
+            // region the API set on consented wallet events. Both person-profile spellings ship:
+            // the capture API documents the singular, parts of the ecosystem read the plural.
             $process_person_profile: false,
             $process_person_profiles: false,
             $geoip_disable: true,

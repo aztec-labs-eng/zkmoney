@@ -6,6 +6,7 @@ import {
   PhoneUnreachableError,
   currentDevicePosture,
   mayStartLaptopCeremony,
+  stepsCopyFor,
 } from "@obsidion/passkey-web"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 
@@ -59,6 +60,17 @@ export type GateOptions = {
    * needs; without it the phone browser refuses the assertion.
    */
   anchor?: boolean
+  /**
+   * The screen's own button was the creation sheet, naming the routes and taking the tap: the gate
+   * still probes (a below-floor laptop is refused) but holds no sheet of its own, and picks the
+   * route the way that sheet's one button does.
+   */
+  unheld?: boolean
+}
+
+/** The route a creation's one button opens on: none where a phone is reachable, else the key. */
+function routeFor(reach: PhoneReach): SignInRoute | undefined {
+  return stepsCopyFor(reach).routes.some((r) => r.hint === "hybrid") ? undefined : "security-key"
 }
 
 export type CeremonyGate = (options?: GateOptions) => Promise<GateResult>
@@ -136,6 +148,8 @@ export function useCeremonyGate(
       prompt: GatePrompt
       purpose: CeremonyPurpose
       probeFirst: boolean
+      /** Resolve straight after the probe, on the route the reach allows: no sheet, no tap. */
+      unheld?: boolean
     }): Promise<{ route?: SignInRoute; reach: PhoneReach }> => {
       // The waiter is registered before any async work, so a cancel during a probe that never settles
       // still ends the call at once.
@@ -151,6 +165,12 @@ export function useCeremonyGate(
           pending.current = undefined
           setState(IDLE)
           throw new PhoneUnreachableError()
+        }
+        if (params.unheld) {
+          pending.current = undefined
+          setState(IDLE)
+          if (!mounted.current) throw new GateCancelledError()
+          return { route: routeFor(reach), reach }
         }
       }
       const route = await new Promise<SignInRoute | undefined>((resolve, reject) => {
@@ -202,6 +222,7 @@ export function useCeremonyGate(
         prompt: signIn ? "sign-in" : "phone-steps",
         purpose,
         probeFirst: !signIn,
+        unheld: !signIn && options?.unheld === true,
       })
       return { signal: controller.signal, route, reach }
     },

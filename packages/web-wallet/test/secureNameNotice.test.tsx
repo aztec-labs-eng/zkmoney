@@ -112,6 +112,8 @@ const { REGISTRATIONS_PAUSED_NOTICE } = await import(
   "../src/features/onboarding/onboardingErrorCopy"
 )
 const { stashClaimLink, stashTicketSignup } = await import("../src/features/paylink/claimStash")
+const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPrompt")
+const { startClaim, endClaim } = await import("../src/features/paylink/runningClaims")
 
 /** The ask, figure-free: the sheet the banner opens names the amount. */
 const ASK = "Send a deposit to keep @taga."
@@ -1010,8 +1012,46 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
     await render()
     await settleReads()
     expect(state()).toBe("submitted")
-    expect(container.textContent).toContain("Registration pending")
+    expect(container.textContent).toContain("Claiming @taga")
     expect(container.textContent).toContain("Nothing to send")
+  })
+
+  it("reads as claiming while this page claims the link, and asks for the passkey", async () => {
+    await pendingName()
+    ticketTerms()
+    stash()
+    await render()
+    await settleReads()
+    expect(state()).toBe("ready")
+    expect(container.textContent).toContain("Claim your payment")
+
+    await act(async () => startClaim("paylink-frag"))
+    expect(container.textContent).toContain("Claiming @taga")
+    expect(container.textContent).toContain("Approve with your passkey")
+    expect(container.textContent).not.toContain("Claim your payment")
+
+    // The burn's record lands before the batch signs: still the page's claim, not a sent one.
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, { fundedAt: Date.now() })
+    })
+    expect(state()).toBe("submitted")
+    expect(container.textContent).toContain("Approve with your passkey")
+
+    await act(async () => endClaim("paylink-frag"))
+    expect(container.textContent).toContain("Nothing to send")
+    expect(container.textContent).not.toContain("Approve with your passkey")
+  })
+
+  it("an address still publishing reads as setting up, not as unpublished", async () => {
+    await pendingName({ broadcast: false })
+    ticketTerms()
+    stash()
+    await render()
+    await settleReads()
+    expect(state()).toBe("unpublished")
+    expect(container.textContent).toContain("Setting up @taga")
+    expect(container.textContent).toContain("Publishing your deposit address")
+    expect(container.textContent).not.toContain("was not published")
   })
 
   it("keeps a blocked, lapsed or unpublished binding a ticket, and says what to do", async () => {
@@ -1034,9 +1074,10 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
     expect(state()).toBe("renew")
     expect(container.textContent).toContain("Refresh your reservation")
 
+    // Nothing re-sends an escalated record's address: the way back is the pending step.
     ticketTerms()
     await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, { broadcast: false })
+      await getPendingStore().upsert(ACCOUNT, { broadcast: false, retries: 3 })
     })
     await render()
     await settleReads()
@@ -1044,7 +1085,7 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
     expect(container.textContent).toContain("was not published")
   })
 
-  it("leads to the activation prompt when one is offered, else to the pending step", async () => {
+  it("opens the link's review when the link is on this tab, else the activation prompt", async () => {
     await pendingName()
     ticketTerms()
     stash()
@@ -1060,6 +1101,17 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="secure-name-notice"]')!.click()
     })
+    // The review with the claim's step and status, in the one place that owns the claim.
+    expect(takeClaimPromptRequest()).toBe("paylink-frag")
+    expect(onActivate).not.toHaveBeenCalled()
+    expect(h.navigate).not.toHaveBeenCalled()
+
+    // Without the link on this tab, the activation prompt says how to get it back.
+    sessionStorage.clear()
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="secure-name-notice"]')!.click()
+    })
+    expect(takeClaimPromptRequest()).toBeNull()
     expect(onActivate).toHaveBeenCalledOnce()
     expect(h.navigate).not.toHaveBeenCalled()
   })

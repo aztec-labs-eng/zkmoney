@@ -7,7 +7,9 @@ import {
   type StepsHero,
   stepsCopyFor,
 } from "@obsidion/passkey-web"
-import { NumberedStepRow, PrimaryGradientButton } from "@obsidion/web-ds"
+import type { ReactNode } from "react"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { TERMS_URL } from "../../lib/links"
 import type { GateState } from "./ceremonyGate"
 
 /** The device the steps ask for, drawn so the sheet reads at a glance for people who skip the words. */
@@ -66,56 +68,78 @@ function WarningMark() {
 }
 
 /**
- * The two things a laptop user does next before a creation, which asks for a cross-device
- * authenticator: `onChoose` names the route the browser opens on. `reach` is required so a new call
- * site cannot silently show a browser the phone steps for a route it just said it lacks. The steps
- * are worth showing: the phone that answers may be in another room.
+ * The creation sheet, mirroring the campaign's sign-up sheet so a passkey is offered the same way on
+ * both fronts: what the passkey gives in two lines, and one button that opens the browser's sheet on
+ * every route the probe found, a phone over QR or a security key. `reach` is required so a new call
+ * site cannot silently show a browser the phone route it just said it lacks. Only a phone's passkey
+ * is backed up: a security key keeps the only copy of what it holds, so the sheet never promises a
+ * backup while it offers a key.
  */
 export function PhoneSteps({
   onChoose,
   onCancel,
   cancelLabel = PHONE_STEPS_COPY.cancelLabel,
   reach,
+  handle,
+  details,
+  disabled,
 }: {
-  onChoose: (hint: PasskeyHint) => void
+  onChoose: (hints: readonly PasskeyHint[]) => void
   onCancel?: () => void
   cancelLabel?: string
   reach: PhoneReach
+  /** The tag being signed up, for the welcome; absent on a creation that names none. */
+  handle?: string
+  /** What the signup commits to, between the points and the button: a payment's split. */
+  details?: ReactNode
+  /** The button waits: what it would commit to is not priced yet, or cannot be afforded. */
+  disabled?: boolean
 }) {
-  const copy = stepsCopyFor(reach)
-  const steps = copy.createSteps
+  const hints = stepsCopyFor(reach).routes.map((route) => route.hint)
+  const phone = hints.includes("hybrid")
   return (
     <div className="ww-invite-spinner ww-phone-steps" data-testid="phone-steps">
-      <div className="ww-phone-steps__hero">
-        <DeviceGlyph glyph={copy.hero.glyph} />
-        <p className="ww-phone-steps__hero-title">
-          <WarningMark />
-          {copy.hero.title}
-        </p>
-      </div>
-      <NumberedStepRow index={1}>{steps[0]}</NumberedStepRow>
-      <NumberedStepRow index={2}>{steps[1]}</NumberedStepRow>
-      <p className="ww-phone-steps__caption">{copy.caption}</p>
-      {copy.routes.map((route, i) =>
-        i === 0 ? (
-          <PrimaryGradientButton
-            key={route.hint}
-            title={route.label}
-            testId="phone-steps-continue"
-            onClick={() => onChoose(route.hint)}
-          />
-        ) : (
-          <button
-            key={route.hint}
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-phone-steps__alt"
-            data-testid={`phone-steps-${route.hint}`}
-            onClick={() => onChoose(route.hint)}
-          >
-            {route.label}
-          </button>
-        ),
-      )}
+      <span className="ww-phone-steps__badge">
+        <Icon name="key" size={28} color="#fff" />
+      </span>
+      <p className="ww-phone-steps__hero-title">
+        {handle ? `Welcome ${handle}!` : "Set up your passkey"}
+      </p>
+      <ul className="ww-phone-steps__points">
+        <li className="ww-phone-steps__point">
+          <Icon name="key" size={20} color="var(--text-primary)" />
+          <span>
+            {phone
+              ? "Secured with a passkey on your phone or security key. No password, no seed phrase."
+              : "Secured with a passkey on your security key. No password, no seed phrase."}
+          </span>
+        </li>
+        <li className="ww-phone-steps__point">
+          <Icon name="install" size={20} color="var(--text-primary)" />
+          <span>
+            {phone
+              ? "A phone backs it up automatically. A security key keeps the only copy, so keep it safe."
+              : "Kept on your security key. Nothing to write down or remember."}
+          </span>
+        </li>
+      </ul>
+      {details}
+      <PrimaryGradientButton
+        title={handle ? "Sign up with passkey" : "Continue with passkey"}
+        testId="phone-steps-continue"
+        isDisabled={disabled}
+        onClick={() => onChoose(hints)}
+      />
+      <p className="ww-phone-steps__hint">
+        {phone ? "Use your phone or security key" : "Use your security key"}
+      </p>
+      <p className="ww-phone-steps__legal">
+        This is experimental software. Use at your own risk. By signing up you agree to the{" "}
+        <a href={TERMS_URL} target="_blank" rel="noreferrer">
+          Terms &amp; Conditions
+        </a>
+        .
+      </p>
       {onCancel && (
         <button
           type="button"
@@ -223,10 +247,16 @@ export function GateStep({
   state,
   onCancel,
   cancelLabel,
+  handle,
+  details,
 }: {
   state: Extract<GateState, { kind: "awaiting-action" }>
   onCancel?: () => void
   cancelLabel?: string
+  /** The tag a creation signs up, for its welcome. */
+  handle?: string
+  /** A creation's payment split, shown on its sheet. */
+  details?: ReactNode
 }) {
   if (state.prompt === "approve-again") {
     return (
@@ -239,16 +269,24 @@ export function GateStep({
   }
   if (state.prompt === "sign-in") {
     return (
-      <SignInSheet onContinue={() => state.proceed()} onCancel={onCancel} cancelLabel={cancelLabel} />
+      <SignInSheet
+        onContinue={() => state.proceed()}
+        onCancel={onCancel}
+        cancelLabel={cancelLabel}
+      />
     )
   }
-  // A creation names the cross-device route the browser then opens on.
+  // A creation's one button opens the browser's sheet on every route it can reach: no steering when
+  // a phone route exists (the sheet then offers the phone over QR and a security key alike, as the
+  // campaign's does), the key alone where that is all this computer reaches.
   return (
     <PhoneSteps
-      onChoose={(hint) => state.proceed(hint === "security-key" ? "security-key" : "phone")}
+      onChoose={(hints) => state.proceed(hints.includes("hybrid") ? undefined : "security-key")}
       onCancel={onCancel}
       cancelLabel={cancelLabel}
       reach={state.reach}
+      handle={handle}
+      details={details}
     />
   )
 }

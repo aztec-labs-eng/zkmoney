@@ -86,8 +86,8 @@ is nothing to race and no deadline.
 
 The expiry is the claim window you chose, which opens about two minutes after you create the link.
 Your refund window opens the moment you create the link and closes at that same expiry; you cannot
-set it separately. zk.money keeps what a refund needs in your activity list, on the browser that
-holds it.
+set it separately. You can refund from any browser you sign in to: zk.money finds your links again
+from the network.
 
 ## Troubleshooting failed payments
 

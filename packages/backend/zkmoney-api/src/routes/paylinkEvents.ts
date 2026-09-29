@@ -4,7 +4,7 @@ import rateLimit from "express-rate-limit"
 import { z } from "zod"
 
 import type { Pool } from "../db/pool.js"
-import { ipKey } from "./events.js"
+import { viewerKey } from "./events.js"
 
 /**
  * Amount ranges, plus `unknown` for an event whose amount the client could not read: every
@@ -37,16 +37,16 @@ export const PaylinkEventSchema = z.object({
 
 const paylinkLimiter = rateLimit({
   windowMs: 60_000,
-  max: 120,
+  max: 300,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => ipKey(req.ip || "unknown"),
+  keyGenerator: viewerKey,
   message: { error: "Too many events" },
 })
 
 const globalLimiter = rateLimit({
   windowMs: 60_000,
-  max: 3_000,
+  max: 10_000,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: () => "global",

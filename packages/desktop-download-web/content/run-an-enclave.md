@@ -21,7 +21,7 @@ Network (steps 5 to 7 below).
 - An EC2 instance type that supports Nitro Enclaves, launched with the enclave option turned on. The
   Oxide fleet uses `c5.xlarge`: 4 vCPUs and 8 GiB of memory, of which the enclave gets 2 vCPUs and 5
   GiB.
-- Amazon Linux 2023 on that instance, with the Nitro Enclaves CLI, Docker, `socat` and Node.js 24.
+- Amazon Linux 2023 on that instance.
 
 ## How it fits together
 
@@ -37,34 +37,51 @@ The enclave has no network. It answers only on a vsock port. `socat` connects th
 port on the instance, and the Oxide proxy puts an HTTP endpoint in front of it. The proxy only moves
 bytes. Every request is sealed to the enclave's own key, so the proxy cannot read it.
 
-## 1. Pick the image
+## Prepare the instance
 
-Pick an image from the table in "Enclave images" at the end of this page. For the network the
-wallet uses now, take the row marked **Current**. Download `oxide-tee.eif` and its
-`measurements.json` onto the instance, and check both.
-
-```text
-sha256sum oxide-tee.eif                  # must equal the SHA-256 in the table
-nitro-cli describe-eif --eif-path oxide-tee.eif
-```
-
-The `PCR0` that `describe-eif` shows must equal the PCR0 in the table. The PCR0 is the measurement
-of the enclave software. The portal registers only enclaves whose PCR0 it already approves, so you
-do not have to trust this page or the download. A changed image has a different PCR0 and cannot
-register. You can also build the image yourself from the Oxide source and get the same PCR0.
-
-## 2. Start the enclave
+`nitro-cli` is the AWS Nitro Enclaves command-line tool. It reads an enclave image file (EIF) and
+shows its measurements, and it starts, lists and stops enclaves on the instance. Install it before
+step 1, together with `socat`, Node.js 24 and git for the proxy, and `jq` for reading a
+measurement:
 
 ```text
-sudo dnf install -y aws-nitro-enclaves-cli aws-nitro-enclaves-cli-devel socat
+sudo dnf install -y aws-nitro-enclaves-cli aws-nitro-enclaves-cli-devel socat \
+  nodejs24 nodejs24-npm git jq
 sudo usermod -aG ne "$USER"          # then log out and in again
 
 # Give the enclave 2 vCPUs and 5 GiB, then start the allocator.
 printf -- '---\nmemory_mib: 5120\ncpu_count: 2\n' | sudo tee /etc/nitro_enclaves/allocator.yaml
 sudo systemctl enable --now nitro-enclaves-allocator
+```
 
+The `ne` group lets your user run `nitro-cli` without `sudo`. The allocator sets aside the CPUs and
+memory the enclave gets, so the instance cannot use them.
+
+## 1. Pick the image
+
+Pick an image from the table in "Enclave images" at the end of this page. For the network the wallet
+uses now, take the row marked **Current**. Download `oxide-tee.eif` and its `measurements.json` onto
+the instance, and check both.
+
+```text
+IMAGE=<the image link from the table, without the file name>   # …/enclaves/<SHA-256>
+curl -fsSO "$IMAGE/oxide-tee.eif"
+curl -fsSO "$IMAGE/measurements.json"
+
+sha256sum oxide-tee.eif                  # must equal the SHA-256 in the table
+nitro-cli describe-eif --eif-path oxide-tee.eif | jq -r .Measurements.PCR0
+```
+
+The PCR0 that `describe-eif` shows must equal the PCR0 in the table and in `measurements.json`. The
+PCR0 is the measurement of the enclave software. The portal registers only enclaves whose PCR0 it
+already approves, so you do not have to trust this page or the download. A changed image has a
+different PCR0 and cannot register.
+
+## 2. Start the enclave
+
+```text
 nitro-cli run-enclave --eif-path oxide-tee.eif --cpu-count 2 --memory 5120 --enclave-cid 16
-nitro-cli describe-enclaves          # State must be RUNNING
+nitro-cli describe-enclaves          # State must be RUNNING, Flags must be NONE
 ```
 
 The enclave makes its keys when it starts and keeps them only in its memory. If it stops, its keys
@@ -125,8 +142,9 @@ node get-attestation.mjs > attestation.json
 
 The reply is `{ "ok": true, "result": { "attestation": …, "userData": { … } } }`:
 
-- `attestation` is the Nitro attestation document (COSE_Sign1). It carries the certificate chain
-  (`cabundle` and `certificate`), the signed payload and its signature.
+- `attestation` is the Nitro attestation document (COSE_Sign1), encoded as base64. It carries the
+  certificate chain (`cabundle` and `certificate`), the signed payload and its signature. Decode it
+  with `Buffer.from(result.attestation, 'base64')`.
 - `userData` holds the four key coordinates you register: `publicKeyX` and `publicKeyY` (the
   secp256k1 key the enclave signs with) and `encPubKeyX` and `encPubKeyY` (the P-256 key requests
   are sealed to). The enclave's Ethereum address is derived from the secp256k1 key.
@@ -159,12 +177,11 @@ for step 7.
 ## 7. Approve the signer on Aztec
 
 `registerTee` also sends a message from Ethereum to Aztec. When that message is ready, call
-`consume_signer_registration(pub_key_x_hi, pub_key_x_lo, pub_key_y_hi, pub_key_y_lo,
-message_leaf_index)` on the deployment's `l2Token` contract. The key arguments are `publicKeyX` and
-`publicKeyY`, each split into its high and low 128 bits, and the last one is the `leafIndex` from
-`TEEAdded`. Any Aztec account that can pay the fee can send it. Wait until the transaction is in a
-checkpointed block: a block that is only proposed can still be dropped, together with the
-transaction.
+`consume_signer_registration(pub_key_x_hi, pub_key_x_lo, pub_key_y_hi, pub_key_y_lo, message_leaf_index)`
+on the deployment's `l2Token` contract. The key arguments are `publicKeyX` and `publicKeyY`, each
+split into its high and low 128 bits, and the last one is the `leafIndex` from `TEEAdded`. Any Aztec
+account that can pay the fee can send it. Wait until the transaction is in a checkpointed block: a
+block that is only proposed can still be dropped, together with the transaction.
 
 The helpers that split the attestation into the values above, `getCertStagingEntries` and
 `decodeAttestationTbs`, are in

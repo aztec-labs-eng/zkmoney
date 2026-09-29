@@ -256,6 +256,8 @@ export type PortalCapacityState =
       /** The last accepted snapshot. It is not current. */
       lastSnapshot?: PortalCapacitySnapshot
       lastFetchedAt?: number
+      /** `lastSnapshot` was published as `fresh`, and no stale or unsupported state has been published since. */
+      lastWasFresh?: boolean
     }
   | {
       status: "unsupported"
@@ -353,6 +355,7 @@ function storeFor(
   let state: PortalCapacityState = { status: "loading", key }
   /** The newest accepted snapshot, and when its block number last advanced. */
   let accepted: (Observation & { advancedAt: number }) | undefined
+  let lastWasFresh = false
   let started = 0
   let applied = 0
   let running: Promise<PortalCapacityState> | undefined
@@ -362,6 +365,7 @@ function storeFor(
 
   const set = (next: PortalCapacityState) => {
     state = next
+    if (next.status !== "unavailable") lastWasFresh = next.status === "fresh"
     for (const listener of [...listeners]) listener()
   }
 
@@ -466,6 +470,7 @@ function storeFor(
       failedAt: now(),
       lastSnapshot: accepted?.snapshot,
       lastFetchedAt: accepted?.fetchedAt,
+      lastWasFresh,
     })
   }
 

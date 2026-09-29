@@ -210,8 +210,8 @@ and new registrations don't.
 
 ## L1 transactions (the submit helper)
 
-The dedicated Chrome profile has no wallet extensions, so anything needing an L1 signature (e.g.
-funding a SIPA deposit) runs through the **L1 submit bridge**: the wallet prepares the full
+The dedicated Chrome profile starts with no wallet extensions, so anything needing an L1 signature
+(e.g. funding a SIPA deposit) runs through the **L1 submit bridge**: the wallet prepares the full
 transaction and POSTs it to its own origin (`/desktop/l1-submit`, injected as
 `window.__ZKMONEY_DESKTOP_BRIDGE__`); the launcher stores it under an unguessable 128-bit id and
 opens `http://127.0.0.1:<port>/submit/<id>` in the user's **default** browser — where their real
@@ -273,7 +273,7 @@ Trigger: push a `desktop-v*` tag (the suffix becomes the installer version), or 
 either from the releases page directly or through the download page's stable permalinks
 (`releases/latest/download/<asset>`), which work because the artifact names carry no version:
 `zkmoney-desktop-mac-arm64.dmg`/`.zip` and `zkmoney-desktop-mac-x64.dmg`/`.zip`,
-`zkmoney-desktop-windows-setup.exe`, `zkmoney-desktop-linux-x64.AppImage` (package.json
+`zkmoney-desktop-windows-setup.exe`, `zkmoney-desktop-linux-x86_64.AppImage` (package.json
 `build.*.artifactName`). Those names and the repo slug are the permanent public contract — the
 download page embeds them, and once auto-update ships every installed app polls them — so treat
 renaming either like changing the passkey RP ID. The `${arch}` half of a name is pinned by the

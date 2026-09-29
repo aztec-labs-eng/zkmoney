@@ -147,7 +147,7 @@ export function evaluateCapacityEligibility(input: CapacityEligibilityInput): Ca
   return { kind: "fits", requiredAtomic: required.atomic, low, ...observed }
 }
 
-/** Only a fresh `fits` allows new funding. */
+/** A fresh `fits`: the only eligibility that establishes the amount fits. */
 export function isCapacityAffirmative(
   eligibility: CapacityEligibility,
 ): eligibility is Extract<CapacityEligibility, { kind: "fits" }> {

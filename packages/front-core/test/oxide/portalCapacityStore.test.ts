@@ -348,7 +348,43 @@ describe("createPortalCapacityStore", () => {
       failedAt: T0 + 15_000,
       lastFetchedAt: T0,
       lastSnapshot: { availableAtomic: 500n },
+      lastWasFresh: true,
     })
+
+    void store.refresh()
+    await h.answer(new Error("rpc down"))
+    expect(store.getState()).toMatchObject({ status: "unavailable", lastWasFresh: true })
+  })
+
+  it("marks a failed read's last snapshot not fresh once a stale or unsupported state was published", async () => {
+    const h = harness()
+    const store = createPortalCapacityStore(KEY, h.options)
+    store.subscribe(() => {})
+    await h.answer(snapshot({ blockTimestamp: BigInt((T0 - 120_000) / 1000) }))
+    expect(store.getState()).toMatchObject({ status: "stale", reason: "head" })
+    void store.refresh()
+    await h.answer(new Error("rpc down"))
+    expect(store.getState()).toMatchObject({
+      status: "unavailable",
+      lastSnapshot: { availableAtomic: 500n },
+      lastWasFresh: false,
+    })
+
+    void store.refresh()
+    await h.answer(snapshot())
+    void store.refresh()
+    await h.answer(snapshot({ chainId: 5 }))
+    void store.refresh()
+    await h.answer(new Error("rpc down"))
+    expect(store.getState()).toMatchObject({ status: "unavailable", lastWasFresh: false })
+
+    void store.refresh()
+    await h.answer(snapshot())
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(store.getState()).toMatchObject({ status: "stale", reason: "age" })
+    void store.refresh()
+    await h.answer(new Error("rpc down"))
+    expect(store.getState()).toMatchObject({ status: "unavailable", lastWasFresh: false })
   })
 
   it("reports a failed first read as unavailable without any value", async () => {
@@ -359,7 +395,7 @@ describe("createPortalCapacityStore", () => {
     const state = store.getState()
     expect(state.status).toBe("unavailable")
     expect(state).not.toHaveProperty("snapshot")
-    expect(state).toMatchObject({ lastSnapshot: undefined })
+    expect(state).toMatchObject({ lastSnapshot: undefined, lastWasFresh: false })
   })
 
   it("reports identity mismatches and unsupported portals as unsupported", async () => {

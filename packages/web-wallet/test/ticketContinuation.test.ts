@@ -200,13 +200,26 @@ describe("ticketSignupContinuation", () => {
     expect(ticketSignupContinuation("paylink-frag", `0x${"ef".repeat(32)}`, [])).toBeNull()
     expect(ticketSignupContinuation("paylink-frag", undefined, [])).toBeNull()
 
-    // Funded or swept by any means, the registration no longer needs the link.
+    // Funded or swept by other means, the registration no longer needs the link; funded by this
+    // account's own burn, the link's review still reports it, submitted, until the name confirms.
     await store.upsert(ACCOUNT, { fundedAt: Date.now() }, record())
     expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])).toBeNull()
-    await store.upsert(ACCOUNT, { fundedAt: undefined, sweptAt: Date.now() }, record())
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, burning)?.activation).toEqual({
+      state: "submitted",
+    })
+    await store.upsert(ACCOUNT, { phase: "funded" }, record())
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, burning)?.activation).toEqual({
+      state: "submitted",
+    })
+    await store.upsert(
+      ACCOUNT,
+      { fundedAt: undefined, phase: "awaiting_deposit", sweptAt: Date.now() },
+      record(),
+    )
     expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])).toBeNull()
     await store.upsert(ACCOUNT, { sweptAt: undefined, phase: "confirmed" }, record())
     expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])).toBeNull()
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, burning)).toBeNull()
 
     await store.upsert(ACCOUNT, { phase: "awaiting_deposit" }, record())
     terms({ paylinkFunded: false })

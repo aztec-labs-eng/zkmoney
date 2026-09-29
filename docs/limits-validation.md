@@ -4,7 +4,7 @@ title: Wallet limits validation
 
 # Wallet limits validation
 
-This document records how the ULT-1144 wallet limits were validated: the published per-operation limit, the shared deposit capacity, pending-deposit reasons and recovery, the sponsorship allowance and the limits help. Each claim names the test or run that supports it and the kind of evidence it is. The validated source is the ULT-1152 branch at 084742c597, on the accepted ULT-1151 layer 43438418b0, which carries the compact limits presentation: one limit line per surface with an info button, one reason per problem, quiet healthy capacity and the shared About limits sheet. The layers are stacked in the order 1145, 1146, 1147, 1149, 1148, 1150, 1151, 1152 on trunk c62bed0205. Results recorded on earlier ULT-1152 heads name their head; they predate the presentation revision unless stated otherwise. The runs after the review corrections name their own source, a3430c8d03. The commits that change this document change only documentation.
+This document records how the ULT-1144 wallet limits were validated: the published per-operation limit, the shared deposit capacity, pending-deposit reasons and recovery, the sponsorship allowance and the limits help. Each claim names the test or run that supports it and the kind of evidence it is. The validated source is the ULT-1152 branch at 084742c597, on the accepted ULT-1151 layer 43438418b0, which carries the compact limits presentation: one limit line per surface with an info button, one reason per problem, quiet healthy capacity and the shared About limits sheet. The layers are stacked in the order 1145, 1146, 1147, 1149, 1148, 1150, 1151, 1152 on trunk c62bed0205. Results recorded on earlier ULT-1152 heads name their head; they predate the presentation revision unless stated otherwise. The runs after the review corrections name their own source, a3430c8d03. The commits that change this document change only documentation. The rule for unknown capacity on connected deposits changed on 2026-09-29. [Unknown capacity on connected deposits](#unknown-capacity-on-connected-deposits) records that change and its validation. Rows that test the earlier rule are marked as superseded and keep their original evidence.
 
 ## Evidence kinds
 
@@ -19,9 +19,10 @@ This document records how the ULT-1144 wallet limits were validated: the publish
 ## Product decisions under test
 
 - **Per-operation limit.** Deposits and withdrawals are each limited to USD 2,500 gross, fees included. A deposit counts the USD value sent; a withdrawal counts the USD value taken from the balance. The valuation is a disclosed nominal $1 per token for DAI, USDC and USDT, matched by token address, not by symbol. It is not a market price.
-- **Conversion routes.** The nominal valuation checks the public limit only. It does not give a conversion-credit quote. Connected USDC and USDT funding stays paused while no supported conversion-credit quote exists, because the portal credit, and therefore the capacity fit, is unknown.
+- **Conversion routes.** The nominal valuation checks the public limit only. It does not give a conversion-credit quote. The portal credit of a connected USDC or USDT deposit, and therefore its capacity fit, is unknown before the send.
 - **Protocol ceiling.** `TX_AMOUNT_CAP` (2,583 DAI of net settlement credit) is a separate internal check and is never shown as the product limit.
-- **Shared capacity.** Capacity is shared by everyone and refills continuously. It does not reset at midnight. A capacity read reserves nothing, and unknown capacity never counts as sufficient.
+- **Shared capacity.** Capacity is shared by everyone and refills continuously. It does not reset at midnight. A capacity read reserves nothing. No surface says that unknown capacity is enough.
+- **Unknown capacity on connected deposits.** Capacity is unknown when the read is loading, failed or out of date, when the active bucket cannot be found, when the portal has no capacity getters, or when the route cannot compute the portal credit (USDC and USDT). A deposit from a connected wallet goes ahead when capacity is unknown, and the form and the confirmation say nothing about capacity. Capacity holds the deposit only when it is known not to take it: a current read shows a shortfall or an empty bucket, the amount is above the bucket ceiling or the per-operation cap, or the chain, portal, token or decimals do not match the bucket, including an Aztec node that follows another L1 chain. A failed read does not clear that evidence: while the last snapshot the store published as current is younger than the store's 30-second freshness limit, a shortfall, empty bucket or mismatch that it shows still holds the deposit. The check before the transfer and each desktop recheck apply the same rule to a new read. If that read has not answered after 8 seconds, the check uses the store's current state, so a current shortfall that another read published still holds the deposit. The fee check, the public limit, the protocol ceiling, the balance, screening, the chain check and the unresolved desktop-send hold are unchanged. Registration payments still need a current fit. The address, QR and request surfaces still show unknown capacity and warn before an address is shared.
 - **Embedded request addresses.** An address embedded in a request link stays unproven for capacity, because rollup and token checks cannot establish its portal. The wallet does not fall back to the active bucket and adds no request-protocol scope. The unknown-capacity sharing warning repeats, and the public-limit and fee gates stay in place. A freshly resolved active address may use the active bucket. A fixed ask that is known not to fit is blocked. This is a current limitation of embedded links.
 
 ## Build and environment
@@ -65,6 +66,60 @@ This layer was rebased onto the accepted ULT-1151 head 985fb04dd89c7ab98a00c3595
 - **The lists:** `rebase-next-20260928/1152-evidence/suite-*.txt`.
 - **Why `pnpm exec`:** `pnpm test <files>` rejects vitest's worker flags, so the runs call each package's own `vitest run`.
 - **Captures:** the seven browser runs are under [Runs on next 344a976cf](#runs-on-next-344a976cf).
+
+## Unknown capacity on connected deposits
+
+On 2026-09-29 the product owner changed the rule for unknown capacity on deposits from a connected wallet. The reported case was a USDC or USDT deposit from Ethereum mainnet through WalletConnect. The form showed "Capacity can't be checked for USDC deposits right now." and held the deposit, even with a full bucket. [Product decisions under test](#product-decisions-under-test) states the current rule. The results in this section ran on source d50ccd08ef (branch `fix/deposit-unknown-capacity` on next 3e0195e323) with a clean tree, unless a row says otherwise. The change is wallet logic only. No sandbox, live-network or mainnet transaction was run for it.
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Contract artifacts | `pnpm build-contracts` | exit 0, compiled locally on next 3e0195e323 |
+| Browser dependency build | `PATH=/opt/foundry/bin:$PATH pnpm build:web-deps` | exit 0 on next 3e0195e323. Through d50ccd08ef the branch changed only a comment outside `packages/web-wallet`, which this build does not include. 1a4ea7041d changes front-core; its build is recorded below. |
+| Package graph | `pnpm graph:check` | passed for 33 workspace packages |
+| Web wallet types | `cd packages/web-wallet && pnpm typecheck` | exit 0 |
+| Focused web wallet tests | `cd packages/web-wallet && pnpm exec vitest run test/fundingCapacity.test.ts test/fundingPreflight.test.ts test/depositFromWalletModal.test.tsx test/sipaGatewayPreflight.test.ts` | 4 files, 138 tests passed. At 1772f79a8d, which adds only the `invalid` node-answer case, 140 passed and typecheck exited 0. |
+| Front-core eligibility tests | `cd packages/front-core && pnpm exec vitest run test/oxide/portalCapacityEligibility.test.ts` | 10 tests passed. At d50ccd08ef the branch changed only the `isCapacityAffirmative` comment in front-core. |
+| Full web wallet suite | `cd packages/web-wallet && pnpm exec vitest run --maxWorkers=4 --minWorkers=1` | 307 files, 4,260 tests: 4,259 passed and 1 failed, in 308 s. The failure is `campaignClaimNotice.test.ts` "a notice an earlier build owed in localStorage is imported with the database and sent". It fails the same way with the `packages/web-wallet/src` tree of next 3e0195e323, and none of its imports changed. |
+
+What the tests show:
+
+- **Classification.** [`fundingCapacity.test.ts`](../packages/web-wallet/test/fundingCapacity.test.ts) classifies each capacity state as fits, unknown, short or unsupported. A portal without capacity getters is unknown. A chain, portal, token or decimals mismatch is unsupported, and so is a read that failed because the Aztec node follows another L1 chain. Other failed node reads (not synced, failed, invalid) are unknown. In every case the form's gate equals the gate of the check before the transfer, under both the connected-deposit rule and the stricter default.
+- **Form.** `fundingCapacity.test.ts` and [`depositFromWalletModal.test.tsx`](../packages/web-wallet/test/depositFromWalletModal.test.tsx): for USDC and USDT, a full bucket, a low nonzero bucket, a failed read and a missing bucket give no capacity line and no Check again, and Deposit funds is available. For DAI, a failed read, a missing bucket, a pending read and an out-of-date read do the same.
+- **Transfer.** `depositFromWalletModal.test.tsx` confirms each of these cases through the real check and reaches the gateway's transfer. [`sipaGatewayPreflight.test.ts`](../packages/web-wallet/test/sipaGatewayPreflight.test.ts) runs the real gateway with the real check. When capacity cannot be read or has no bucket, the gateway requests the USDC or USDT transfer from the connected wallet, and on the desktop path it opens the helper and the recheck passes.
+- **Kept blockers.** An empty bucket holds a USDC or USDT deposit in the form and before the transfer, on the browser-wallet and desktop paths. A DAI shortfall, the bucket ceiling, the per-operation cap, a mismatch, a changed fee, the $2,500 limit, the balance and screening still hold the deposit.
+- **Slow read and node chain.** [`fundingPreflight.test.ts`](../packages/web-wallet/test/fundingPreflight.test.ts): a store whose node follows another chain stops the transfer, and a node that has not synced does not. After 8 seconds the check uses the store's current state. A shortfall or a mismatch that another read published meanwhile stops the transfer. A shortfall older than the store's 30-second freshness limit does not. The test also checks that 8 seconds is less than the desktop recheck budget of 15 seconds.
+- **Earlier rule.** Against the source of next 3e0195e323, 26 of the new modal and gateway cases fail. They include the kept-blocker USDC and USDT cases, because the earlier form held every USDC and USDT deposit before it reached those gates. Against f066f70293, the commit before the corrections in b331d10f37, 9 of the correction cases fail. Against b331d10f37, the 2 node-chain cases added in d50ccd08ef fail.
+- **Other surfaces.** Registration payments, the address and QR screens, request links and About limits keep the stricter rule. This change does not touch their code, and `fundingCapacityView` and `runFundingPreflight` keep that rule as their default.
+
+Captures, run as under [Capture runs](#capture-runs) on port 5521, at d50ccd08ef:
+
+| Plan | Viewport | Steps | Plan sha256 |
+| --- | --- | --- | --- |
+| `limits-usdc-over` | 1280x832 | 17/17 | `e032d3dc3ffd23981b46e6a57c2c089ffb203861a31b93d91fcaa85cc54dc71f` |
+| `limits-usdc-over` | 390x844 | 17/17 | same |
+| `limits-clock-ahead` | 1280x832 | 10/10 | `9a8f91aa1868b371452d9cd34127f705cc44bd5e4872944d8fcd028da56ff042` |
+| `limits-clock-ahead` | 390x844 | 10/10 | same |
+
+Each run has `ok: true` and no external request, console, page or verification error. `usdc-at-limit.png` shows a USDC deposit at $2,499.65 with no capacity line and Deposit funds available. `clock-ahead.png` shows the DAI form with the capture's two-hour clock skew, no capacity line and Deposit funds available.
+
+Greptile's review of draft PR #2124 found that a read failing right after a current shortfall or empty bucket counted as unknown capacity, so the check before the transfer let the deposit through. In 1a4ea7041d the store marks whether its last snapshot was published as current (`lastWasFresh` on the `unavailable` state). Under the connected-deposit rule, `fundingEligibility` evaluates that snapshot while it is younger than the freshness limit, for the form and for the check before the transfer. The stricter default is unchanged. Results at 1a4ea7041d with a clean tree:
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Browser dependency build | `PATH=/opt/foundry/bin:$PATH pnpm build:web-deps` | exit 0, including the front-core change |
+| Package graph | `pnpm graph:check` | passed for 33 workspace packages |
+| Web wallet types | `cd packages/web-wallet && pnpm typecheck` | exit 0 |
+| Focused web wallet tests | `cd packages/web-wallet && pnpm exec vitest run test/fundingCapacity.test.ts test/fundingPreflight.test.ts test/depositFromWalletModal.test.tsx test/sipaGatewayPreflight.test.ts` | 4 files, 149 tests passed |
+| Front-core capacity tests | `cd packages/front-core && pnpm exec vitest run test/oxide/portalCapacityStore.test.ts test/oxide/portalCapacityEligibility.test.ts` | 2 files, 65 tests passed |
+| Full web wallet suite | `cd packages/web-wallet && pnpm exec vitest run --maxWorkers=4 --minWorkers=1` | 307 files, 4,271 tests: 4,270 passed and 1 failed, in 318 s. The failure is the same `campaignClaimNotice.test.ts` baseline as above. |
+
+What these tests show:
+
+- **Store.** [`portalCapacityStore.test.ts`](../packages/front-core/test/oxide/portalCapacityStore.test.ts): a failed read after a fresh read reports `lastWasFresh`, and so does a second failed read. A stale head, an unsupported answer or the stale age clears it.
+- **Rule.** `fundingCapacity.test.ts`: under the connected-deposit rule, a failed read after a current shortfall, empty bucket, ceiling or decimals mismatch holds the deposit and shows the shortfall wording. A failed read after a fit, after a snapshot at the freshness limit, or after a snapshot that was not published as current stays unknown. Under the stricter default the result equals the front-core evaluation.
+- **Transfer.** `fundingPreflight.test.ts` runs Greptile's sequence on a real store: a poll publishes an empty bucket, then the check's own read fails. The transfer stops for a DAI amount and for a conversion credit. It goes ahead after a fit, after a shortfall whose head was not current, and once the shortfall reaches the freshness limit.
+- **Form.** `depositFromWalletModal.test.tsx`: for USDC and USDT, the empty-bucket line and the disabled action stay when the next read fails.
+- **Earlier source.** Against the web wallet source of 6f6e482cb, the 4 new preflight and modal cases fail.
 
 ## Protocol runs
 
@@ -115,7 +170,8 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | A 5,000 balance gives MAX 2,500; 2,500.01 shows one line, "Over the $2,500 limit", with "Use maximum ($2,500)" | Unit, Capture | `withdrawToWalletModal.test.tsx`; `withdraw-limits` at both sizes |
 | USDC one cent over: one line, "Over the $2,500 limit", with "Use maximum ($2,499.65)", and the disabled action in view; Enter on Use maximum clears the limit | Capture | `limits-usdc-over` at both sizes |
 | Compact limit lines: "Min $1 · Max sent: $2,500 incl. fees" on the deposit amount, "Min $1 · Max from balance: $2,500 incl. fees" on the withdrawal, "Deposit limit: $2,500 incl. fees" under the address and the QR. At 390x667 the amount, the complete QR and the withdrawal after MAX each fit without scrolling (sheet client height equals scroll height). | Unit, Capture | ULT-1151 component tests; screenshot gallery run `compact` |
-| Connected USDC or USDT with no conversion-credit quote stays paused | Unit, Capture | [`fundingCapacity.test.ts`](../packages/web-wallet/test/fundingCapacity.test.ts) "blocks a conversion route whose credit is unknown, even with a full bucket"; `limits-usdc-over` (the status reads "Capacity can't be checked for USDC deposits right now.") |
+| Superseded on 2026-09-29: connected USDC or USDT with no conversion-credit quote stayed paused | Unit, Capture | At 084742c597: [`fundingCapacity.test.ts`](../packages/web-wallet/test/fundingCapacity.test.ts) "blocks a conversion route whose credit is unknown, even with a full bucket"; `limits-usdc-over` (the status read "Capacity can't be checked for USDC deposits right now.") |
+| Connected USDC or USDT with no conversion-credit quote: no capacity line, and Deposit funds is available once the other gates pass | Unit, Capture | [Unknown capacity on connected deposits](#unknown-capacity-on-connected-deposits) |
 | Exact UI minimum; the fee floor at and below | Unit | 1145 modal tests; `processingCopy.test.ts`, `depositExitSheet.test.tsx` |
 
 ### Shared-capacity boundaries
@@ -135,7 +191,9 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 | Case | Kind | Evidence |
 | --- | --- | --- |
 | Slow or failed read (20 s deadline), stale age, stale head, late response for a previous key, foreground resume | Unit | [`portalCapacityStore.test.ts`](../packages/front-core/test/oxide/portalCapacityStore.test.ts) |
-| Device clock far ahead: the read looks old, Check again is offered and funding stays paused | Unit, Capture | `portalCapacityStore.test.ts`; `limits-clock-ahead` at both sizes asserts the Check again control and the disabled Deposit funds action. The diagnostic copy is shown only in its screenshot. |
+| Superseded on 2026-09-29 for connected deposits: device clock far ahead, the read looks old, Check again is offered and funding stays paused | Unit, Capture | At 084742c597: `portalCapacityStore.test.ts`; `limits-clock-ahead` at both sizes asserted the Check again control and the disabled Deposit funds action. The diagnostic copy was shown only in its screenshot. |
+| Device clock far ahead: the read looks old, so capacity is unknown; the connected deposit form says nothing and Deposit funds stays available | Unit, Capture | `portalCapacityStore.test.ts`, `fundingCapacity.test.ts`; `limits-clock-ahead` at d50ccd08ef |
+| A read fails right after a current shortfall or empty bucket: the connected deposit stays held until that reading reaches the freshness limit | Unit | `portalCapacityStore.test.ts`, `fundingCapacity.test.ts`, `fundingPreflight.test.ts`, `depositFromWalletModal.test.tsx` at 1a4ea7041d |
 | Capacity consumed before confirmation: no transfer | Unit | `fundingCapacity.test.ts`, `sipaGatewayPreflight.test.ts` |
 | Capacity consumed after the transfer: a wait, not a failed transfer | Sandbox, Unit, Capture | protocol run (positive rate); [`sipaProcessingReason.test.ts`](../packages/front-core/test/oxide/sipaProcessingReason.test.ts); `depositProcessingAgreement.test.ts`; `deposit-processing-blocked`, `deposit-processing-fresh` |
 | A deposit's original portal differs from the active one; an original identity that cannot be read stays unknown, with no fallback to the active bucket | Unit, Capture | [`sipaProcessingObserver.test.ts`](../packages/front-core/test/oxide/sipaProcessingObserver.test.ts); `limits-keyboard-retry-recover` (failed original-portal lookup; Enter on Check again in About limits resolves the original bucket at 700 DAI while the active bucket is empty) |
@@ -177,7 +235,7 @@ Result at ULT-1150 da841b7e0d: 4/4 passed in 61 s. The test, `claimFpcAllowance.
 
 | Case | Kind | Evidence |
 | --- | --- | --- |
-| The reason sits next to the disabled action | Unit, Capture | component tests; `withdraw-limits`, `limits-usdc-over`, `limits-clock-ahead` |
+| The reason sits next to the disabled action | Unit, Capture | component tests; `withdraw-limits`, `limits-usdc-over`; `limits-clock-ahead` at 084742c597 (its current plan shows no capacity reason) |
 | Keyboard: Enter activates the focused Use maximum, Withdraw funds, Check again and Recover controls. The plans focus each control before pressing Enter, so Tab-order reachability is not captured. | Capture | `withdraw-limits`, `limits-usdc-over`, `limits-keyboard-retry-recover` |
 | No color-only warning; no per-second countdown announcement | Unit | help tests (polite status, state label only); no countdown exists while estimates are unsupported |
 | QR limits readable at phone size | Capture | qrSheets, 6 viewports |
@@ -224,6 +282,8 @@ Every run below exited 0 with `ok: true`, a clean tree and no verification error
 | `registration-earned-blocked` | 390x844 8/8 (084742c597) |
 | `deposit-processing-blocked` | 390x844 14/14 (084742c597) |
 | `deposit-processing-fresh` | 390x844 9/9 (084742c597) |
+
+On 2026-09-29 the `limits-usdc-over` and `limits-clock-ahead` plans changed for the connected-deposit rule. The rows above ran the earlier plans. The runs of the current plans are under [Unknown capacity on connected deposits](#unknown-capacity-on-connected-deposits).
 
 The review galleries were refreshed with the same runner and guard at 084742c59757e27c9c9fcfcbf40cba9051faf72f. The runs used the five plans as first committed at f8a9ea3f4b2a20bb5bab169720f551b49c28165c; each link below opens that exact file, and its full sha256 equals the hash in each run's receipt, whose recorded steps equal the file's steps. The plans were committed after the captures, so 084742c597 does not contain them, and they were not run again from the committed copies. The current files in [`packages/web-wallet/scripts/ui-capture/plans/limits-gallery/`](../packages/web-wallet/scripts/ui-capture/plans/limits-gallery/) were later updated in place: `limits.json` and `sponsorship.json` use the current sponsorship states.
 
@@ -455,3 +515,4 @@ Raw logs, reports and screenshots are kept in the ULT-1144 orchestration run dir
 - Registration harness: `tasks/ULT-1152/evidence/registration-harness-3aff0631c/{run.log,report.json}`.
 - Full suite, typecheck and fixture tests: `tasks/ULT-1152/evidence/web-full-suite-2c8b9983b.log`, `web-typecheck-3aff0631c.log`, `web-fixture-tests-3aff0631c.log`; on this head `/tmp/ult-1144-ui-refresh-20260926/evidence/web-typecheck-084742c59.log` and `web-fixture-tests-084742c59.log`.
 - ULT-1151 presentation revision: `ui-simplification-20260926/1151-handoff.md` in the run directory.
+- Unknown capacity on connected deposits: `/tmp/deposit-capacity-policy-20260929/`. The build logs are `build-contracts-3e0195e32.log` and `build-web-deps-3e0195e32.log`. The typecheck, graph, focused, front-core and full-suite logs end in `-d50ccd08e.log`, the focused and typecheck logs at 1772f79a8d end in `-1772f79a8.log`, and each log starts with its source SHA. The proofs against earlier source are `base-regression-proof.txt`, `r1-fix-regression-proof.txt` and `r2-fix-regression-proof.txt`, and `campaignClaimNotice-base.txt` shows the baseline failure. The capture receipts are in `captures-d50ccd08e/`. The logs at 1a4ea7041d end in `-1a4ea7041.log`, among them `build-web-deps-1a4ea7041.log` and `front-core-capacity-1a4ea7041.log`, and `greptile-p1-regression-proof.txt` is the proof against 6f6e482cb.
