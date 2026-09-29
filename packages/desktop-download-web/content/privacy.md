@@ -4,7 +4,7 @@ This page describes the privacy model for zk.money. For more information, see th
 [Privacy Policy](/privacy-policy).
 
 In general, what happens inside zk.money is private. Whatever crosses the edge of the system, into
-and out of Ethereum, is not private. That is true of every Ethereum transaction, and is not
+and out of Ethereum, is not private. Every Ethereum transaction works that way; it is not
 particular to zk.money.
 
 ## Who can see your funds
@@ -13,8 +13,8 @@ particular to zk.money.
 each operation to the enclave, and the enclave opens it inside a sealed server only to co-sign it.
 Co-signing is what it checks the operation for; it never receives your
 [signing key](/docs/passkeys#two-keys).
-The company running the machine around the enclave sees only encrypted bytes and their sizes: not
-your balance, and not your payments.
+The company running the machine around the enclave sees only encrypted bytes and their sizes,
+never your balance and never your payments.
 
 **A payment between two zk.money users is not public.** No amount and no name reaches a public
 chain.

@@ -1,7 +1,7 @@
 # Deposit
 
 You can get funds into zk.money by sending USDC, USDT, or DAI on Ethereum to a new deposit
-address. That includes the deposit that claims your tag: any of the three works.
+address. That includes the deposit that claims your tag, which any of the three covers.
 
 ## What you need
 
@@ -41,7 +41,7 @@ Note that USDC and USDT are swapped to DAI on entry, so the Curve exchange rate 
 - **Each deposit must stay below $2,500.** All deposits share a daily system limit as well. Read
   [Limits](/docs/limits) for more details.
 - **Every visit to the deposit screen makes a new address.** Do not save one, and do not use one
-  twice: a second payment lowers your privacy.
+  twice. A second payment lowers your privacy.
 - **Send only USDC, USDT or DAI, on Ethereum.** Other tokens, and tokens on other networks, may not
   be recoverable.
 
@@ -56,8 +56,8 @@ If a deposit does not arrive, one of these is usually the cause:
   zk.money marks the deposit recoverable, and you send the funds back out to an Ethereum address
   that you provide.
 - **The deposit is larger than the space left in the shared daily limit.** The Ethereum transaction
-  fails and your funds stay at the deposit address. It is not lost: try again later, or send it
-  back to an Ethereum address you control from the activity list.
+  fails and your funds stay at the deposit address. They are not lost. Try again later, or send
+  them back to an Ethereum address you control from the activity list.
 
 Every exit above needs your own Ethereum wallet and Ether for gas. These exits are in the web wallet
 and in zk.money Desktop.
