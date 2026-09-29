@@ -1,6 +1,8 @@
 import type { ReactNode } from "react"
 import {
   type DevicePosture,
+  isNoCredentialError,
+  isPasskeyCancelled,
   MISMATCH_COPY,
   type RefusalRow,
   type RefusalState,
@@ -50,6 +52,9 @@ export const ADMISSION_UNAVAILABLE = "AdmissionUnavailableError"
  * nothing look the same to the wallet, so the card names the likely causes and offers the tag.
  */
 export const PASSKEY_NOT_OFFERED = "PasskeyNotOfferedError"
+
+export const isPasskeyNotOffered = (error: unknown): boolean =>
+  isPasskeyCancelled(error) || isNoCredentialError(error)
 
 /** The tag's account has no readable passkey credential on L1. */
 export const NO_PASSKEY_RECORDED = "NoPasskeyRecordedError"

@@ -19,7 +19,6 @@ import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import {
   NoWalletForPasskeyError,
   currentDevicePosture,
-  isPasskeyCancelled,
   isPasskeyPolicyError,
   type PasskeyAttemptHandle,
   type PasskeyClassification,
@@ -44,6 +43,7 @@ import {
   PASSKEY_NOT_OFFERED,
   PASSKEY_NOT_ON_DEVICE,
   PasskeyRefusal,
+  isPasskeyNotOffered,
   QUEUED_REGISTRATION,
   REGISTRY_UNANCHORED,
   RESERVED_REGISTRATION,
@@ -241,9 +241,6 @@ function walletPath(raw: string | undefined): string | undefined {
     return undefined
   }
 }
-
-/** The browser closed the prompt: a cancel, a "no passkeys" sheet, or a slot eviction. */
-const closedPrompt = isPasskeyCancelled
 
 /**
  * Returning user (/enter). As soon as the wallet is ready an arrival probe tries the ceremony-free
@@ -902,7 +899,7 @@ export function EnterAppScreen() {
         if (reloadIfSwitched({ tag, action: "enter" })) return
         // Ended by the user's cancel or by unmount: whoever ended it navigated, or must not.
         if (op.signal.aborted || isGateCancelled(e)) return
-        if (closedPrompt(e)) {
+        if (isPasskeyNotOffered(e)) {
           fireEvent("action_failed", { action: "enter", code: "passkey_prompt_closed" })
           setRefusal({
             name: PASSKEY_NOT_OFFERED,
@@ -964,7 +961,7 @@ export function EnterAppScreen() {
         } catch (e) {
           if (reloadIfSwitched({ tag: target.tag, action: "enter:by-tag" })) return
           if (op.signal.aborted || isGateCancelled(e)) return
-          if (closedPrompt(e)) {
+          if (isPasskeyNotOffered(e)) {
             failByTag("promptClosed")
             setRefusal({
               name: PASSKEY_NOT_ON_DEVICE,

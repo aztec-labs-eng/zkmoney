@@ -916,18 +916,22 @@ describe("pending step — an unbroadcast claim re-publishes beside the check", 
     expect(h.createAccount).not.toHaveBeenCalled()
   })
 
-  it("a missing passkey renders inline copy, never the error modal", async () => {
-    await seedRecord({ broadcast: false })
-    await render()
-    const err = new Error("no credential")
-    err.name = "NotAllowedError"
-    h.reusePasskeyAccount.mockRejectedValue(err)
+  it.each([
+    ["NotAllowedError", () => Object.assign(new Error("closed"), { name: "NotAllowedError" })],
+    ["no credential", () => new Error("Passkey assertion returned no credential")],
+  ])(
+    "a missing passkey (%s) renders inline copy, never the error modal",
+    async (_name, missing) => {
+      await seedRecord({ broadcast: false })
+      await render()
+      h.reusePasskeyAccount.mockRejectedValue(missing())
 
-    await click("Retry")
-    expect(container.textContent).toContain("Couldn't find your passkey")
-    expect(h.showReportableError).not.toHaveBeenCalled()
-    expect(h.runDetectionTick).not.toHaveBeenCalled()
-  })
+      await click("Retry")
+      expect(container.textContent).toContain("Couldn't find your passkey")
+      expect(h.showReportableError).not.toHaveBeenCalled()
+      expect(h.runDetectionTick).not.toHaveBeenCalled()
+    },
+  )
 
   it("a mismatched passkey stops inline with nothing staged and no tick", async () => {
     await seedRecord({ broadcast: false })

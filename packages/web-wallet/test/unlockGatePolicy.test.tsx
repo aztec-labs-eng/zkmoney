@@ -325,6 +325,18 @@ describe("UnlockGate", () => {
     expect(unlockButton()).toBeDefined()
   })
 
+  it("a prompt that answered with no credential ends the click quietly", async () => {
+    const { showReportableError } = await import("../src/errors/errorModal")
+    h.wallet = new FakeWallet()
+    h.unlock.mockRejectedValueOnce(new Error("Passkey assertion returned no credential"))
+    await render()
+    await tapUnlock()
+    expect(showReportableError).not.toHaveBeenCalled()
+    expect(byTestId("unlock-refused")).toBeNull()
+    expect(h.retryUnlock).not.toHaveBeenCalled()
+    expect(unlockButton()).toBeDefined()
+  })
+
   it("a passkey that worked but an account that would not install shows front-core's reason", async () => {
     h.wallet = new FakeWallet()
     await render()

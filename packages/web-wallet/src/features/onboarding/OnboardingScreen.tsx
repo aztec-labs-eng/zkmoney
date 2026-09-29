@@ -46,7 +46,12 @@ import {
 import { oweCampaignClaimNotice } from "../identity/campaignClaimNotice"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
-import { PasskeyRefusal, refusalFor, type RefusalState } from "../identity/PasskeyRefusal"
+import {
+  PasskeyRefusal,
+  isPasskeyNotOffered,
+  refusalFor,
+  type RefusalState,
+} from "../identity/PasskeyRefusal"
 import { GateStep, PhoneSteps } from "../identity/PhoneSteps"
 import { signOut } from "../identity/signOut"
 import {
@@ -1752,10 +1757,7 @@ export function OnboardingScreen({
                 )
                 return
               }
-              if (
-                err instanceof Error &&
-                (err.name === "NotAllowedError" || err.name === "AbortError")
-              ) {
+              if (isPasskeyNotOffered(err)) {
                 setInlineNotice(
                   "Couldn't find your passkey on this device — use the device you signed up on, or check status here.",
                 )
