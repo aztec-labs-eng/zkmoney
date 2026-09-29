@@ -1,5 +1,6 @@
 import { type PasskeyReportEnv, passkeyReportEnvFor } from "@obsidion/passkey-web"
 import { passkeyTelemetry } from "../lib/passkeyTelemetry"
+import { reloadPage } from "../platform/storage/walletStorage"
 import { sponsorshipErrorCopy } from "../features/allowance/sponsorshipError"
 
 /**
@@ -47,12 +48,22 @@ function reportEnv(): PasskeyReportEnv | undefined {
   }
 }
 
+const OUT_OF_MEMORY = {
+  title: "Not enough memory",
+  message: "This device ran out of memory. Reload the page, then try again.",
+  retry: { label: "Reload page", run: () => void reloadPage() },
+}
+
 /** Normalize a caught value into the reportable modal used for unexpected failures. */
 export function showReportableError(
   raw: unknown,
   context: string,
   options: { title?: string; message?: string; retry?: ErrorModalPayload["retry"] } = {},
 ): void {
+  if (raw instanceof Error && raw.message === "Out of memory") {
+    showErrorModal({ ...OUT_OF_MEMORY, detail: raw.stack, showReport: true, context })
+    return
+  }
   const sponsorship = sponsorshipErrorCopy(raw, context)
   if (sponsorship) {
     showErrorModal({ ...sponsorship, context })

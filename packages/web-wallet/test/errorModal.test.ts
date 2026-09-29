@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest"
-import { showErrorModal, subscribeErrorModal } from "../src/errors/errorModal"
+import { describe, expect, it, vi } from "vitest"
+import {
+  type ErrorModalPayload,
+  showErrorModal,
+  showReportableError,
+  subscribeErrorModal,
+} from "../src/errors/errorModal"
+import { reloadPage } from "../src/platform/storage/walletStorage"
+
+vi.mock("../src/platform/storage/walletStorage", () => ({ reloadPage: vi.fn() }))
 
 describe("errorModal emitter", () => {
   it("buffers pre-mount errors (capped at 3) and flushes on subscribe", () => {
@@ -14,5 +22,37 @@ describe("errorModal emitter", () => {
     unsub()
     showErrorModal({ title: "after", message: "m" })
     expect(seen).toHaveLength(4)
+  })
+})
+
+describe("showReportableError for a WebAssembly memory failure", () => {
+  function reported(raw: unknown, message?: string): ErrorModalPayload {
+    let payload: ErrorModalPayload | undefined
+    const unsub = subscribeErrorModal((p) => (payload = p))
+    showReportableError(raw, "deposit:resolve", { message })
+    unsub()
+    return payload!
+  }
+
+  it("tells the person to reload, offers a reload and keeps the report", () => {
+    const error = Object.assign(new Error("Out of memory"), { name: "RangeError" })
+    const payload = reported(error, "Out of memory")
+    expect(payload).toMatchObject({
+      title: "Not enough memory",
+      message: "This device ran out of memory. Reload the page, then try again.",
+      detail: error.stack,
+      showReport: true,
+      context: "deposit:resolve",
+    })
+    expect(payload.retry?.label).toBe("Reload page")
+
+    payload.retry!.run()
+    expect(reloadPage).toHaveBeenCalledOnce()
+  })
+
+  it("keeps the unexpected-error modal for another failure", () => {
+    const payload = reported(new Error("boom"))
+    expect(payload).toMatchObject({ title: "Unexpected error", message: "boom", showReport: true })
+    expect(payload.retry).toBeUndefined()
   })
 })
