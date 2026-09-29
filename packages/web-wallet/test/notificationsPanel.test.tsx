@@ -191,6 +191,28 @@ describe("NotificationsPanel", () => {
     expect(container.querySelector(".ww-notifications__bell-dot")).toBeTruthy()
   })
 
+  it("toasts a failure reported again once its entry was removed, never one that was dismissed", async () => {
+    const store = AppNotificationStore.get()
+    const failed = { ...cashOut("again", Date.now()), title: "Withdrawal failed" }
+    const report = () => act(async () => void (await store.createIfAbsent(failed)))
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <NotificationsBell openEntry={() => null} />
+        </MemoryRouter>,
+      )
+    })
+    await report()
+    expect(container.textContent).toContain("$5 · again")
+    await act(() => store.remove(failed.id))
+    expect(container.textContent).not.toContain("$5 · again")
+    await report()
+    expect(container.textContent).toContain("$5 · again")
+    await act(() => store.dismiss(failed.id))
+    await report()
+    expect(container.textContent).not.toContain("$5 · again")
+  })
+
   it("uses a dismissible native sheet on phones and the existing panel on desktop", async () => {
     layout.phone = true
     const close = vi.fn()

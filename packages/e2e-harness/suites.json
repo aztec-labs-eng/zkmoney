@@ -110,6 +110,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "bridge-withdraw-fresh",
+    "runner": "playwright",
+    "path": "bridge/withdraw-fresh.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "sdk-direct-relayer",
     "runner": "vitest",
     "path": "test/sandbox/paylinkSwap.relayer.test.ts",
