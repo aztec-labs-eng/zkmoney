@@ -33,6 +33,13 @@ async function confirmReset(plan: ResetPlan, environment: string, dry: boolean):
   }
 }
 
+function describe(action: SeedAction): string {
+  if (action.kind === "rename") return `${action.type} "${action.from}" -> "${action.name}"`
+  if (action.kind === "conflict")
+    return `${action.type} "${action.from}" left next to "${action.name}"`
+  return `${action.type} "${action.name}"`
+}
+
 async function main(): Promise<void> {
   const flags = parseSeedArgs(process.argv.slice(2))
   const target = seedDestination(flags.environment, process.env)
@@ -61,7 +68,7 @@ async function main(): Promise<void> {
     counts.set(key, (counts.get(key) ?? 0) + 1)
     // Deletes were printed as the plan and as each landed.
     if (action.kind !== "unchanged" && action.kind !== "delete")
-      console.log(`${action.kind}: ${action.type} "${action.name}"`)
+      console.log(`${action.kind}: ${describe(action)}`)
   }
   const line = [...counts.entries()].map(([key, n]) => `${n} ${key}`).join(", ")
   console.log(`${summary.dry ? "[dry] would apply" : "applied"}: ${line || "nothing"}`)
@@ -70,6 +77,13 @@ async function main(): Promise<void> {
   if (orphans.length > 0) {
     console.log(
       `${orphans.length} seeded insight(s) are no longer in the spec; --prune soft-deletes them`,
+    )
+  }
+  const conflicts = summary.actions.filter((a: SeedAction) => a.kind === "conflict")
+  if (conflicts.length > 0) {
+    console.log(
+      `${conflicts.length} object(s) with a former name exist next to their renamed version and ` +
+        "were left alone; delete them in PostHog once nothing links to them",
     )
   }
 }

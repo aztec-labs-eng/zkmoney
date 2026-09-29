@@ -4,7 +4,7 @@ import {
   PASSKEY_IDENTITY_MAP_KEY as STORAGE_KEY,
   WEB_STORAGE_PREFIX,
 } from "../storage/WebStorageAdapter"
-import { rollupStorage } from "../storage/rollupStorage"
+import { walletStorage } from "../storage/walletStorage"
 import { withWebLock } from "../storage/webLock"
 const MAP_VERSION = 1
 const LOCK_NAME = "webwallet.passkey-identity-map"
@@ -21,7 +21,7 @@ type StoredMap = { version: number; entries: Record<string, StoredEntry> }
 
 function readMap(): StoredMap | undefined {
   try {
-    const raw = rollupStorage.getItem(WEB_STORAGE_PREFIX + STORAGE_KEY)
+    const raw = walletStorage.getItem(WEB_STORAGE_PREFIX + STORAGE_KEY)
     if (!raw) return undefined
     const parsed = JSON.parse(raw) as StoredMap
     return parsed.entries ? parsed : undefined
@@ -105,11 +105,7 @@ export function rememberUsertag(
     const entry = map?.entries[credentialId]
     if (!map || entry?.rpId !== rpId || entry.usertag === usertag) return
     map.entries[credentialId] = { ...entry, usertag }
-    try {
-      rollupStorage.setItem(WEB_STORAGE_PREFIX + STORAGE_KEY, JSON.stringify(map))
-    } catch {
-      // A full localStorage only costs the hint.
-    }
+    await walletStorage.commitItem(WEB_STORAGE_PREFIX + STORAGE_KEY, JSON.stringify(map))
   })
 }
 

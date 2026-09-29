@@ -225,7 +225,7 @@ Every host of this bundle must provide all of these. The desktop launcher's loop
 | `Content-Type: application/wasm` on `.wasm` | S3 object metadata, set by the publish script | same PXE boot hang |
 | `/svc/*` proxied same-origin, exact-path allowlist | generic Lambda; route table in SSM `web-wallet/PROXY_ROUTES` | Predicate (no CORS headers) unreachable; analytics cross-origin |
 | No CSP | a strict one bricks wasm proving | wasm eval blocked |
-| Basic auth with explicit link-preview and metrics exceptions | `GET`/`HEAD` of exactly `/og.png`, `/link` and `/request` are public on the wallet alias and `wallet-pr-<n>` previews (both preview hosts), so a chat app's crawler can render a shared link's card; `/claim`, nested paths and other methods stay gated. Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` are public on the exact configured wallet alias; every other method and path retains basic auth. Preview hosts gate on their own KVS key (`preview-basic-auth`) and never disarm; campaign previews send metrics to the canonical staging wallet proxy | wallet pages become public, shared links render as bare URLs, or credential-free metrics return 401 |
+| Basic auth with explicit link-preview and metrics exceptions | `GET`/`HEAD` of exactly `/og.png`, `/favicon.png`, `/link` and `/request` are public on the wallet alias and `wallet-pr-<n>` previews (both preview hosts), so a chat app's crawler can render a shared link's card and a wallet app can fetch the WalletConnect icon; `/claim`, nested paths and other methods stay gated. Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` are public on the exact configured wallet alias; every other method and path retains basic auth. Preview hosts gate on their own KVS key (`preview-basic-auth`) and never disarm; campaign previews send metrics to the canonical staging wallet proxy | wallet pages become public, shared links render as bare URLs, or credential-free metrics return 401 |
 | Cache rules | hashed `/assets/*` immutable; `index.html` + the UNHASHED `assets/sqlite3.wasm` / `assets/sqlite3-opfs-async-proxy.js` no-cache | stale unhashed wasm across releases, or 95 MB re-downloads |
 | COOP stays `same-origin` exactly | the X OAuth popup relay depends on it (`xAuthRelay.ts`) | onboarding relay breaks |
 
@@ -286,7 +286,7 @@ minus the passkey/onboarding checks — the RP ID won't match):
   `no-cache`.
 - `curl -sI -u user:pass https://<host>/assets/nope.wasm` → 404, NOT `index.html`.
 - `curl -sI -u user:pass https://<host>/settings` → 200 `text/html` (SPA rewrite).
-- `curl -sI https://<host>/og.png` → 200 `image/png` with no credentials; `curl -sI https://<host>/link`
+- `curl -sI https://<host>/og.png` and `curl -sI https://<host>/favicon.png` → 200 `image/png` with no credentials; `curl -sI https://<host>/link`
   and `curl -sI https://<host>/request` → 200 `text/html` with no credentials, and `curl -s https://<host>/link`
   carries `og:image` naming the baked image URL. `curl -sI https://<host>/claim` and
   `curl -sI https://<host>/link/x` → 401. The same holds on `wallet-pr-<n>.<zone>`.

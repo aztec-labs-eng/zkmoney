@@ -4,29 +4,24 @@
  */
 import { expect, type Page } from "@playwright/test"
 import { CHAIN_POLL, mineBlocks } from "./chain"
-import { continuePastPhoneSteps, readAccountStorage, walletKey } from "./browser"
+import { continuePastPhoneSteps, readAccountStorage, readWalletKey, walletEntries } from "./browser"
 import { fundRegistrationDeposit } from "./l1"
 
 // registrationTerms.ts: one key per `account:tag`, all under this prefix (the legacy single key
 // is the prefix itself).
 const TERMS_KEY = "webwallet.registration.terms"
 
-/** Runs in the page: the stored quote, whichever registration on this device holds one. */
-const termsSnapshot = (prefix: string) => {
-  const key = Object.keys(localStorage).find((k) => k.startsWith(prefix))
-  return key === undefined ? null : localStorage.getItem(key)
-}
+/** The stored quote, whichever registration on this device holds one. */
+const termsSnapshot = async (page: Page) =>
+  Object.values(await walletEntries(page, TERMS_KEY))[0] ?? null
 
 /** The signed schedule the wallet stored at claim time, once it is there. */
 export async function storedRegistrationTerms(
   page: Page,
   timeoutMs = 30_000,
 ): Promise<{ fee: string; minDeposit: string; feeWaived: boolean }> {
-  const prefix = await walletKey(TERMS_KEY)
-  await expect
-    .poll(() => page.evaluate(termsSnapshot, prefix), { timeout: timeoutMs })
-    .not.toBeNull()
-  return JSON.parse((await page.evaluate(termsSnapshot, prefix))!) as never
+  await expect.poll(() => termsSnapshot(page), { timeout: timeoutMs }).not.toBeNull()
+  return JSON.parse((await termsSnapshot(page))!) as never
 }
 
 // PendingRegistrationStore key; WebStorageAdapter scopes it as `obsidion.<storageId>.<key>`.
@@ -153,10 +148,9 @@ export async function onboard(
     })
     .click()
   await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: flowTimeout })
-  const address = await page.evaluate(
-    (key) => JSON.parse(localStorage.getItem(key)!).address as string,
-    await walletKey("webwallet.identity"),
-  )
+  const address = (
+    JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as { address: string }
+  ).address
   expect(address).toMatch(/^0x/)
   // Settlement rides the relayer's sweep plus the L1→L2 credit, whose message ripens only in a
   // mined L2 block — nothing mines on its own under --no-ticker, so mine one between reads. The
@@ -167,8 +161,20 @@ export async function onboard(
       return isIdentitySettled(page)
     }, CHAIN_POLL)
     .toBe(true)
+  // The settled identity's passkey-name hint lands a moment later, behind the identity map's
+  // lock. A reload before it would ask for the name on the next plain /enter.
+  await expect.poll(() => passkeyNameHint(page), { timeout: 30_000 }).toBe(handle)
   expect(await hasCachedNameClaim(page, address, 120_000)).toBe(true)
   return address
+}
+
+/** The name the identity map remembers for the session's passkey, or null. */
+export async function passkeyNameHint(page: Page): Promise<string | null> {
+  const credentialId = await readWalletKey(page, "webwallet.credentialId")
+  const raw = await readWalletKey(page, "obsidion.obsidion_web_passkey_identity_map")
+  if (!credentialId || !raw) return null
+  const map = JSON.parse(raw) as { entries?: Record<string, { usertag?: string }> }
+  return map.entries?.[credentialId]?.usertag ?? null
 }
 
 /**
@@ -178,10 +184,8 @@ export async function onboard(
  * retracted identity (the name race was lost) reads as unsettled.
  */
 export async function isIdentitySettled(page: Page): Promise<boolean> {
-  return page.evaluate((key) => {
-    const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as { pending?: boolean }).pending !== true : false
-  }, await walletKey("webwallet.identity"))
+  const raw = await readWalletKey(page, "webwallet.identity")
+  return raw ? (JSON.parse(raw) as { pending?: boolean }).pending !== true : false
 }
 
 /** {@link isIdentitySettled}, polled — for callers that mine their own blocks. */

@@ -14,6 +14,9 @@ locals {
   # Written out by hand (not referenced off the resource) so the role policy can allow the
   # function to async-invoke itself without a resource cycle.
   api_function_arn = "arn:aws:lambda:${local.region}:${data.aws_caller_identity.current.account_id}:function:${local.api_function_name}"
+  # The facts task's UUID key (packages/launch-campaign-web/src/api/aws/factsKey.ts). Seeded out of
+  # band like every /obsidion/<tier>/ parameter, in that tree's home region.
+  facts_key_parameter_arn = "arn:aws:ssm:eu-west-2:${data.aws_caller_identity.current.account_id}:parameter/obsidion/${var.environment}/launch-campaign-facts/FACTS_UUID_KEY"
 }
 
 # Rotated CMK backing the API's CryptoAdapter (src/api/aws/kms.ts; X OAuth tokens at rest).
@@ -97,6 +100,24 @@ resource "aws_iam_role_policy" "api_lambda" {
         Effect   = "Allow"
         Action   = "lambda:InvokeFunction"
         Resource = local.api_function_arn
+      },
+      {
+        # The lcw.facts-forward task reads the facts key by name (src/api/aws/db-admin.ts).
+        Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = local.facts_key_parameter_arn
+      },
+      {
+        # Decrypts that SecureString through SSM and nothing else.
+        Effect   = "Allow"
+        Action   = "kms:Decrypt"
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "kms:ViaService"                      = "ssm.eu-west-2.amazonaws.com"
+            "kms:EncryptionContext:PARAMETER_ARN" = local.facts_key_parameter_arn
+          }
+        }
       },
     ]
   })
@@ -204,8 +225,8 @@ resource "aws_apigatewayv2_stage" "api_default" {
 
   # The stamp gate rejects direct requests; the stage throttle also bounds authorizer traffic.
   default_route_settings {
-    throttling_burst_limit = 200
-    throttling_rate_limit  = 100
+    throttling_burst_limit = 700
+    throttling_rate_limit  = 350
   }
 
   access_log_settings {

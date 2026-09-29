@@ -26,6 +26,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
   }),
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
+  isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => ({
     account: "0x00000000000000000000000000000000000000aa",
     connecting: false,
@@ -54,6 +55,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   DoubleCheckIcon: () => null,
+  Icon: () => null,
   PrimaryGradientButton: ({
     title,
     onClick,
@@ -173,6 +175,14 @@ describe("SwapExitModal", () => {
       expect(container.textContent).toMatch(/Swapped to USDC and sent to/)
     })
 
+    it("withdraws the swap once the tracker parks the escrow as unfillable", async () => {
+      expect(button(/^Run the swap now$/)).toBeTruthy()
+      await render("stuck", { ...record, phase: "recoverable" })
+      expect(button(/^Run the swap now$/)).toBeUndefined()
+      expect(container.textContent).toContain("Recover withdrawal")
+      expect(button(/^Recover DAI to/)).toBeTruthy()
+    })
+
     it("starts the recovery destination at the withdrawal's recipient and lets it be changed", async () => {
       const input = container.querySelector<HTMLInputElement>('input[aria-label="Recover DAI to"]')!
       expect(input.value).toBe(RECIPIENT)
@@ -223,6 +233,16 @@ describe("SwapExitModal", () => {
         "withdrawal:recovery",
         expect.objectContaining({ title: "Recovery failed" }),
       )
+      expect(button(/^Recover DAI to/)).toBeTruthy()
+    })
+
+    it.each([
+      ["a closed passkey prompt", Object.assign(new Error("closed"), { name: "NotAllowedError" })],
+      ["a rejected wallet request", Object.assign(new Error("rejected"), { code: 4001 })],
+    ])("returns to the form quietly on %s", async (_, err) => {
+      h.recoverSwapWithdrawal.mockRejectedValueOnce(err)
+      await act(async () => button(/^Recover DAI to/)!.click())
+      expect(h.showReportableError).not.toHaveBeenCalled()
       expect(button(/^Recover DAI to/)).toBeTruthy()
     })
   })

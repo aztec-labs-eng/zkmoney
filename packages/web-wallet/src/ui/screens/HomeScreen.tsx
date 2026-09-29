@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { HomeQuickActionsRow, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { HomeQuickActionsRow, Icon, LiquidGlassPill, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
 import { DepositArt } from "../DepositArt"
@@ -25,8 +25,9 @@ import { takeClaimPromptRequest, useClaimPromptRequest } from "../../features/pa
 import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
 import { usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
-import { writeClipboard } from "../hooks"
+import { useCopy, useLinkSharing } from "../hooks"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
+import { customEndpointsLabel } from "../EndpointsModal"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
 /**
@@ -80,6 +81,26 @@ function HomeTransactions({
   )
 }
 
+/** Stays up while any endpoint is not the default; leads to where the endpoints are set. */
+function CustomEndpointsPill({
+  label,
+  onOpenSettings,
+}: {
+  label: string
+  onOpenSettings: () => void
+}) {
+  return (
+    <button
+      type="button"
+      className="zkm-btn-reset"
+      style={{ marginLeft: "auto", textDecoration: "none" }}
+      onClick={onOpenSettings}
+    >
+      <LiquidGlassPill label={label} icon="settings" iconLeading labelFontSize={12} />
+    </button>
+  )
+}
+
 export function HomeScreen() {
   // Track registration deposits once their claim inputs are available.
   useEffect(() => {
@@ -113,11 +134,16 @@ export function HomeScreen() {
   }, [requestedClaim])
   const claim = useClaimLinkFlow(claimFragment, () => setClaimFragment(null))
   const { entries, hydrated, detailModals } = useActivityEntries()
+  const customEndpoints = customEndpointsLabel(getConfig().endpoints)
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
   const feedEntries = entries.filter((entry) => !entry.incomingRequest)
 
   // ponytail: placeholder until the referral programme ships its real link format
   const inviteLink = `invite.zk.money/?${identity?.handle ?? ""}`
+  const inviteUrl = `https://${inviteLink}`
+  const { copied: inviteCopied, copy: copyInvite } = useCopy()
+  // Share falls back to the clipboard where the Web Share API is absent, and says so.
+  const { copied: inviteShared, share: shareInvite } = useLinkSharing(inviteUrl, "Invite friends")
 
   return (
     <>
@@ -142,6 +168,12 @@ export function HomeScreen() {
                   <Icon name={hideBal ? "eye-off" : "eye"} size={18} />
                 )}
               </button>
+              {customEndpoints && (
+                <CustomEndpointsPill
+                  label={customEndpoints}
+                  onOpenSettings={() => navigate("/settings")}
+                />
+              )}
             </div>
             {!hideBal && !balanceKnown ? (
               <BalanceSkeleton />
@@ -256,22 +288,29 @@ export function HomeScreen() {
                 <div className="ww-invite-card__field">
                   <span>Referral link</span>
                   <code>{inviteLink}</code>
-                  <Icon name="copy" size={16} />
+                  <button
+                    type="button"
+                    className="zkm-btn-reset"
+                    aria-label={inviteCopied ? "Copied" : "Copy referral link"}
+                    onClick={() => void copyInvite(inviteUrl)}
+                  >
+                    <Icon name={inviteCopied ? "check" : "copy"} size={16} />
+                  </button>
                 </div>
                 <div className="ww-invite-card__buttons">
                   <button
                     type="button"
                     className="zkm-btn-reset"
-                    onClick={() => void writeClipboard(`https://${inviteLink}`)}
+                    onClick={() => void copyInvite(inviteUrl)}
                   >
-                    Copy link
+                    {inviteCopied ? "Copied!" : "Copy link"}
                   </button>
                   <button
                     type="button"
                     className="zkm-btn-reset"
-                    onClick={() => void navigator.share?.({ url: `https://${inviteLink}` })}
+                    onClick={() => void shareInvite()}
                   >
-                    Share
+                    {inviteShared ? "Link copied!" : "Share"}
                     <Icon name="share-box" size={20} color="#fff" />
                   </button>
                 </div>

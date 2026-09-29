@@ -7,6 +7,8 @@
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import type { RecoverPasskeyResult } from "@obsidion/sdk"
+import { predictAccountAddressLocally } from "@oxide/l1-contracts"
+import { getContractAddress, type Address } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import type { CampaignSlot } from "../src/features/onboarding/recoveryProbes"
@@ -49,13 +51,12 @@ vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => (
     h.tiersFor?.(campaign) ?? h.tiers,
   enterTiers: h.enterTiers,
 }))
-const FACTORY = `0x${"11".repeat(20)}`
-const OTHER_FACTORY = `0x${"19".repeat(20)}`
+const FACTORY = `0x${"11".repeat(20)}` as const
+const OTHER_FACTORY = `0x${"19".repeat(20)}` as const
 const ZERO_NAME = `0x${"0".repeat(64)}`
 const generationOn = (accountFactory: string, fpc: string) => ({
   fpcAddress: fpc,
   accountFactory,
-  implementation: `${accountFactory.slice(0, 40)}dd`,
   namePortal: `${accountFactory.slice(0, 40)}ee`,
   rollupVersion: "1",
 })
@@ -67,13 +68,12 @@ const chain = {
 }
 const published = {
   reader: {
-    predictAccountAddress: async (factory: string) =>
-      factory === OTHER_FACTORY ? `0x${"39".repeat(20)}` : `0x${"33".repeat(20)}`,
     readNameOf: async (_registry: string, account: string) => chain.names[account] ?? ZERO_NAME,
     readAccountMetadataRegistry: async () => `0x${"23".repeat(20)}`,
     readUserRecord: async () => chain.record,
     readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
-    readFactoryImplementation: async (factory: string) => `${factory.slice(0, 40)}dd`,
+    readFactoryImplementation: async (factory: string) =>
+      getContractAddress({ from: factory as Address, nonce: 1n }),
   },
   registry: `0x${"22".repeat(20)}`,
   rollupVersion: "1",
@@ -93,13 +93,13 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   AccountStorage: { get: () => ({ addWebauthnAccount: h.addWebauthnAccount }) },
 }))
 
-const { adoptHandoff, resolveHandoff, HANDOFF_POLICY_VERSION, CeremonyRequiredError} = await import(
-  "../src/features/onboarding/oxideOnboarding"
-)
+const { adoptHandoff, resolveHandoff, HANDOFF_POLICY_VERSION, CeremonyRequiredError } =
+  await import("../src/features/onboarding/oxideOnboarding")
 const { GateCancelledError, isGateCancelled } = await import(
   "../src/features/identity/ceremonyGate"
 )
 const { campaignSlotProbe } = await import("../src/features/onboarding/recoveryProbes")
+const { deriveBootstrapKey } = await import("@obsidion/front-core")
 
 const first = Fr.random()
 const second = Fr.random()
@@ -166,6 +166,8 @@ describe("resolveHandoff", () => {
     const resolved = await resolveHandoff(wallet, {} as never, config, hints, gate)
     expect(resolved.msk.toString()).toBe(second.toString())
     expect(resolved.slot).toBe("second")
+    // No material and no held key: the key came from the ceremony.
+    expect(resolved.keySource).toBe("ceremony")
     expect(registry).toHaveBeenCalledTimes(2)
     expect(h.adoptKnownPasskey).toHaveBeenCalledWith(expect.objectContaining(hints))
     // Both candidates are derived under the hinted key, the one the signature confirmed.
@@ -319,6 +321,7 @@ describe("resolveHandoff", () => {
     expect(resolved.slot).toBe("second")
     // The material's result is adopted as it came, creation list included.
     expect(resolved.recovered.transports).toEqual(["usb"])
+    expect(resolved.keySource).toBe("handoff")
     expect(h.takeHandoffMaterial).toHaveBeenCalledWith("cred", "localhost")
     expect(h.recoverFromHandoffMaterial).toHaveBeenCalledWith(material)
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
@@ -405,6 +408,8 @@ describe("resolveHandoff", () => {
     ]
     const resolved = await resolveHandoff(wallet, {} as never, config, hints, gate)
     expect(resolved.slot).toBe("first")
+    // Material was taken but not used: the account came from the ceremony after it.
+    expect(resolved.keySource).toBe("ceremony")
     expect(h.takeHandoffMaterial).toHaveBeenCalledTimes(1)
     expect(h.adoptKnownPasskey).toHaveBeenCalledTimes(1)
     expect(h.adoptKnownPasskey).toHaveBeenCalledWith(expect.objectContaining(hints))
@@ -444,6 +449,7 @@ describe("resolveHandoff", () => {
     h.tiers = [tier("registry", registry)]
     const resolved = await resolveHandoff(wallet, {} as never, config, hints, gate)
     expect(resolved.slot).toBe("second")
+    expect(resolved.keySource).toBe("ceremony")
     expect(h.adoptKnownPasskey).toHaveBeenCalledTimes(1)
     expect(registry).not.toHaveBeenCalled()
   })
@@ -453,6 +459,7 @@ describe("resolveHandoff", () => {
     h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
     const resolved = await resolveHandoff(wallet, {} as never, config, hints, gate)
     expect(resolved.slot).toBe("first")
+    expect(resolved.keySource).toBe("cache")
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
   })
 
@@ -647,7 +654,10 @@ describe("resolveHandoff", () => {
   })
 
   it("a hint, material or the session's key is settled already and asks no second assertion", async () => {
-    const again = vi.fn(async () => ({ signal: new AbortController().signal, reach: "unknown" as const }))
+    const again = vi.fn(async () => ({
+      signal: new AbortController().signal,
+      reach: "unknown" as const,
+    }))
     h.recoverFromCache.mockResolvedValue(recovered())
     h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
     await resolveHandoff(wallet, {} as never, config, hints, again)
@@ -693,7 +703,12 @@ describe("adoptHandoff", () => {
     getCompleteAddress: () => ({ toString: () => `${SECOND_ADDR}:complete` }),
   }
   const building = { ...(wallet as object), createObsidionAccount: async () => account } as never
-  const resolved = () => ({ recovered: recovered(), msk: second, slot: "second" as const })
+  const resolved = () => ({
+    recovered: recovered(),
+    msk: second,
+    slot: "second" as const,
+    keySource: "handoff" as const,
+  })
 
   it("builds the account and its record, runs the caller's step, then commits and persists", async () => {
     const order: string[] = []
@@ -778,8 +793,12 @@ describe("adoptHandoff", () => {
 
 describe("a hand-off is adopted only when the account behind it is confirmed", () => {
   const NAME = `0x${"ab".repeat(32)}`
-  const ACCOUNT = `0x${"33".repeat(20)}`
-  const OTHER_ACCOUNT = `0x${"39".repeat(20)}`
+  /** The accounts the resolver predicts for the anchored candidate under each factory. */
+  const ACCOUNT = predictAccountAddressLocally(FACTORY, deriveBootstrapKey(first).address)
+  const OTHER_ACCOUNT = predictAccountAddressLocally(
+    OTHER_FACTORY,
+    deriveBootstrapKey(first).address,
+  )
 
   beforeEach(() => {
     chain.catalog = [generationOn(FACTORY, `0x${"0b".repeat(32)}`)]

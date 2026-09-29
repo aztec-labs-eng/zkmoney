@@ -1374,6 +1374,19 @@ button {
   color: var(--text-secondary);
 }
 
+.lcw-phone-steps__legal {
+  margin: 12px 0 0;
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.lcw-phone-steps__legal a {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
 .lcw-ios-notice {
   margin: 0;
   font-size: 12px;

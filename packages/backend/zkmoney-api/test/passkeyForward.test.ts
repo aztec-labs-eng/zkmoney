@@ -24,6 +24,7 @@ const at = (iso: string) => new Date(iso)
 
 interface StoredRow {
   id: string
+  event: string
   platform: string | null
   app_version: string | null
   payload: Record<string, unknown>
@@ -40,6 +41,7 @@ interface SentEvent {
 let nextId = 1
 const row = (patch: Partial<StoredRow> = {}): StoredRow => ({
   id: String(nextId++),
+  event: "passkey_ceremony",
   platform: "campaign-web",
   app_version: "1",
   payload: props,
@@ -64,7 +66,8 @@ let onStatement: (sql: string) => void = () => {}
 const GRACE_MS = 5 * 60 * 1000
 const closedBefore = (clock: unknown) =>
   new Date(utcHour(new Date(new Date(String(clock)).getTime() - GRACE_MS)))
-const passkeyRows = () => table.filter((r) => r.platform !== "web")
+const HOURLY = new Set(["passkey_ceremony", "handoff_received", "handoff_adopted"])
+const passkeyRows = () => table.filter((r) => HOURLY.has(r.event) && r.platform !== "web")
 const inRange = (from: unknown, to: unknown) =>
   passkeyRows().filter((r) => r.created_at >= (from as Date) && r.created_at < (to as Date))
 
@@ -91,7 +94,9 @@ const query = vi.fn(async (raw: string, params: unknown[] = []) => {
       .slice(0, params[3] as number)
     return { rows: page.map((r) => ({ id: r.id })) }
   }
-  if (sql.startsWith("SELECT id, platform, app_version, payload FROM events WHERE id = ANY")) {
+  if (
+    sql.startsWith("SELECT id, event, platform, app_version, payload FROM events WHERE id = ANY")
+  ) {
     const ids = new Set(params[0] as string[])
     return {
       rows: passkeyRows()
@@ -223,7 +228,7 @@ describe("forwardPasskeyEvents", () => {
     expect(release).toHaveBeenCalledOnce()
   })
 
-  it("reads only passkey rows not from the wallet", async () => {
+  it("reads only the hourly rows not from the wallet, as the index defines them", async () => {
     table = [row()]
     await run()
     for (const sql of statements().filter((s) => s.includes("FROM events"))) {
@@ -231,7 +236,7 @@ describe("forwardPasskeyEvents", () => {
     }
     expect(
       readFileSync(
-        new URL("../src/db/migrations/010_posthog_passkey_cursor.sql", import.meta.url),
+        new URL("../src/db/migrations/014_signup_forward_index.sql", import.meta.url),
         "utf8",
       ),
     ).toContain(PASSKEY_ROWS)
@@ -357,6 +362,77 @@ describe("forwardPasskeyEvents", () => {
     expect(new Set(uuids(resent)).size).toBe(600)
   })
 
+  it("sends a mixed hour, each row under its own event and vocabulary", async () => {
+    const received = { receipt: "rejected", rejection: "no_key", extra: "dropped" }
+    table = [
+      row({ platform: "web-signup", app_version: "dev" }),
+      row({
+        event: "handoff_received",
+        platform: "web-signup",
+        app_version: "dev",
+        payload: received,
+      }),
+      row({
+        event: "handoff_adopted",
+        platform: null,
+        app_version: null,
+        payload: { key_source: "handoff", material: "accepted" },
+      }),
+      // Not an hourly event: never read, never sent.
+      row({ event: "campaign_wallet_handoff", platform: "campaign-web" }),
+    ]
+    expect(await run()).toBe(3)
+
+    const byEvent = Object.fromEntries(posts()[0].map((event) => [event.event, event]))
+    expect(Object.keys(byEvent).sort()).toEqual([
+      "handoff_adopted",
+      "handoff_received",
+      "passkey_ceremony",
+    ])
+    for (const event of Object.values(byEvent)) {
+      expect(event).toMatchObject({
+        distinct_id: "anonymous",
+        timestamp: "2026-09-16T10:00:00.000Z",
+      })
+      expect(event.uuid).toMatch(UUID_V4)
+    }
+    expect(byEvent.passkey_ceremony.properties).toEqual({
+      ...props,
+      platform: "web-signup",
+      ...flags,
+    })
+    expect(byEvent.handoff_received.properties).toEqual({
+      receipt: "rejected",
+      rejection: "no_key",
+      platform: "web-signup",
+      ...flags,
+    })
+    expect(byEvent.handoff_adopted.properties).toEqual({
+      key_source: "handoff",
+      material: "accepted",
+      ...flags,
+    })
+  })
+
+  it("resends a mixed hour under the same uuids after PostHog refused it", async () => {
+    table = [
+      row(),
+      row({ event: "handoff_received", platform: "web-signup", payload: { receipt: "accepted" } }),
+      row({ event: "handoff_adopted", platform: "web-signup", payload: { key_source: "cache" } }),
+    ]
+    replies = [() => new Response('{"status":0}', { status: 200 })]
+    expect(await run()).toBe(0)
+    expect(cursor.next_hour).toEqual(new Date(0))
+    const refused = posts().flat()
+    fetchFn.mockClear()
+
+    expect(await run()).toBe(3)
+    const resent = posts().flat()
+    const sent = (events: SentEvent[]) => events.map((e) => `${e.event} ${e.uuid}`).sort()
+    expect(sent(resent)).toEqual(sent(refused))
+    expect(cursor).toMatchObject({ next_hour: at("2026-09-16T11:00:00Z"), attempts: 0 })
+  })
+
   it.each<[string, () => Response]>([
     ["status 0", () => new Response('{"status":0}', { status: 200 })],
     ["an HTML body", () => new Response("<html>ok</html>", { status: 200 })],
@@ -379,7 +455,8 @@ describe("forwardPasskeyEvents", () => {
   it("leaves the cursor alone when another writer moved it mid-run", async () => {
     table = [row()]
     onStatement = (sql) => {
-      if (sql.startsWith("SELECT id, platform")) cursor.next_hour = at("2026-09-16T11:00:00Z")
+      if (sql.startsWith("SELECT id, event, platform"))
+        cursor.next_hour = at("2026-09-16T11:00:00Z")
     }
     expect(await run()).toBe(0)
 
@@ -552,7 +629,7 @@ describe("forwardPasskeyEvents", () => {
     expect(statements()).toContain("SET LOCAL statement_timeout = '60s'")
     // The read commits before the rows are hydrated and posted.
     const commit = statements().indexOf("COMMIT")
-    const hydrate = statements().findIndex((s) => s.startsWith("SELECT id, platform"))
+    const hydrate = statements().findIndex((s) => s.startsWith("SELECT id, event, platform"))
     expect(commit).toBeGreaterThan(-1)
     expect(hydrate).toBeGreaterThan(commit)
   })

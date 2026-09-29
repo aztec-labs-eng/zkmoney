@@ -16,13 +16,13 @@ afterEach(() => open.mockClear())
 describe("createPxeStore", () => {
   it("opens the rollup-scoped OPFS pool when getDirectory resolves", async () => {
     stubStorage(async () => ({}))
-    await createPxeStore("0xabc")
+    await createPxeStore("0xabc", undefined)
     expect(open.mock.calls[0].slice(1)).toEqual(["pxe_data_0xabc", false, ".aztec-kv-pxe-0xabc"])
   })
 
   it("falls back to an in-memory DB when getDirectory rejects (Safari private mode)", async () => {
     stubStorage(() => Promise.reject(new DOMException("unknown transient reason", "UnknownError")))
-    await createPxeStore("0xabc")
+    await createPxeStore("0xabc", undefined)
     expect(open.mock.calls[0].slice(1)).toEqual([undefined, true])
   })
 })

@@ -9,6 +9,7 @@ import { depositAmounts } from "../deposits/depositAmounts"
 import { WITHDRAWAL_PHASE_COPY } from "../bridge/withdrawalCopy"
 import { depositPhaseCopy } from "../deposits/depositCopy"
 import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
+import { SIPA_PROCESSING_COPY, sipaReasonShown } from "../deposits/sipaProcessing"
 import { AppNotificationStore } from "./AppNotificationStore"
 import type {
   AppNotificationSeverity,
@@ -61,9 +62,13 @@ export function sipaDepositInflightLabel(record: SIPADepositRecord): string | un
 
 /**
  * A withdrawal's burn before it mines is the front's own operation, which the front shows with
- * whether the tab may close; the live row starts once the chain has it.
+ * whether the tab may close; the live row starts once the chain has it. A deposit waiting for a
+ * sweep says why when `sipaReasonShown`, in the words its activity row and detail sheet use.
  */
 function inflightLabel(item: BridgeActivityItem, migration: boolean): string | undefined {
+  if (item.kind === "bridge.sipaDeposit" && sipaReasonShown(item.processing, item.record)) {
+    return SIPA_PROCESSING_COPY[item.processing.reason.kind].short
+  }
   if (migration) {
     if (item.kind === "bridge.withdrawal") {
       const phase = item.record.phase
@@ -330,9 +335,8 @@ export class BridgeNotificationProducer implements NotificationProducer {
     items: BridgeActivityItem[],
     isMigration: (item: BridgeActivityItem) => boolean,
   ): Promise<void> {
-    // Preserve restored rows during initial loading. Once records have appeared, an empty
-    // snapshot means the last record was removed (for example, a cancelled withdrawal).
-    if (items.length) this.hasSeenBridgeItems = true
+    // Preserve restored rows until the feed has loaded; from then on an empty snapshot means the
+    // last record was removed (a cancelled withdrawal) or is another producer's to carry.
     if (!this.hasSeenBridgeItems) return
     await this.notifications.load()
     const stillFlying = new Set<string>()
@@ -355,7 +359,15 @@ export class BridgeNotificationProducer implements NotificationProducer {
   }
 
   private async process(items: ActivityItem[], baseline: number): Promise<void> {
-    const bridgeItems = items.filter(isBridgeActivityItem)
+    const allBridgeItems = items.filter(isBridgeActivityItem)
+    // Readiness is read off every bridge record, before the exclusion below: a wallet whose only
+    // bridge activity is its registration deposit still retires the stored live row for it.
+    if (allBridgeItems.length) this.hasSeenBridgeItems = true
+    // A registration deposit is carried by RegistrationNotificationProducer as its own claim
+    // story; excluding it here is what stops the two minting a duplicate row for the same deposit.
+    const bridgeItems = allBridgeItems.filter(
+      (item) => !(item.kind === "bridge.sipaDeposit" && item.record.intent === "registration"),
+    )
     const isMigration = migrationMatcher(bridgeItems)
     if (this.liveRows) await this.syncLiveRows(bridgeItems, isMigration)
 
@@ -375,7 +387,10 @@ export class BridgeNotificationProducer implements NotificationProducer {
         })
         continue
       }
-      if (endTime < baseline) continue
+      // A reorg can drop the burn while this producer is stopped (wallet locked mid-pass), and
+      // nothing else reports it; createIfAbsent keeps the replay to one alert.
+      const reorgDropped = item.kind === "bridge.withdrawal" && item.record.droppedBurn
+      if (endTime < baseline && !reorgDropped) continue
 
       try {
         await this.notifications.createIfAbsent(inputForItem(item, phase, migration))

@@ -8,6 +8,8 @@
  *
  * Google only: Apple's web flow requires `response_mode=form_post` for the email scope — a server
  * endpoint this stack doesn't have — so Apple-provider claims stay app-only.
+ *
+ * Unreachable while `emailLockedLinksEnabled` is off.
  */
 import { useEffect, useState } from "react"
 import { rollupKey, rollupStorage } from "../../platform/storage/rollupStorage"

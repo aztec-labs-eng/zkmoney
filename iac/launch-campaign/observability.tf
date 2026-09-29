@@ -171,9 +171,71 @@ locals {
     }
   }
 
-  # 80 percent of the default max_connections for the class the campaign runs today. Another class fails here
-  # until its threshold is re-derived.
-  rds_connections_warning = local.rds_enabled ? { "db.t4g.micro" = 70 }[var.rds_instance_class] : null
+  campaign_facts_alarms = { for name, alarm in {
+    facts-worker-errors = {
+      description         = "The campaign facts worker failed an invocation."
+      namespace           = "AWS/Lambda"
+      metric_name         = "Errors"
+      dimensions          = { FunctionName = one(aws_lambda_function.facts[*].function_name) }
+      statistic           = "Sum"
+      comparison_operator = "GreaterThanThreshold"
+      threshold           = 0
+      period              = 300
+      evaluation_periods  = 1
+      datapoints_to_alarm = 1
+      treat_missing_data  = "notBreaching"
+      severity            = "critical"
+      service             = "launch-campaign-facts"
+    }
+    facts-failure-queue = {
+      description         = "A campaign facts event reached the failure queue."
+      comparison_operator = "GreaterThanThreshold"
+      threshold           = 0
+      period              = 60
+      evaluation_periods  = 1
+      datapoints_to_alarm = 1
+      treat_missing_data  = "notBreaching"
+      severity            = "critical"
+      service             = "launch-campaign-facts"
+      metric_queries = [
+        {
+          id          = "backlog"
+          return_data = false
+          metric = {
+            namespace   = "AWS/SQS"
+            metric_name = "ApproximateNumberOfMessagesVisible"
+            dimensions  = { QueueName = one(aws_sqs_queue.facts_failure[*].name) }
+            period      = 60
+            stat        = "Maximum"
+          }
+        },
+        {
+          id          = "arrivals"
+          expression  = "DIFF(backlog)"
+          label       = "New facts failures"
+          return_data = true
+        },
+      ]
+    }
+    facts-worker-absent = {
+      description         = "No campaign facts worker invocation arrived for two hours."
+      namespace           = "AWS/Lambda"
+      metric_name         = "Invocations"
+      dimensions          = { FunctionName = one(aws_lambda_function.facts[*].function_name) }
+      statistic           = "Sum"
+      comparison_operator = "LessThanThreshold"
+      threshold           = 1
+      period              = 3600
+      evaluation_periods  = 2
+      datapoints_to_alarm = 2
+      treat_missing_data  = "breaching"
+      severity            = "critical"
+      service             = "launch-campaign-facts"
+    }
+  } : name => alarm if local.facts_enabled && (name != "facts-worker-absent" || local.facts_schedule_enabled) }
+
+  # 80 percent of each class's default max_connections. Another class fails here until its threshold is derived.
+  rds_connections_warning = local.rds_enabled ? { "db.t4g.micro" = 70, "db.m7g.large" = 665, "db.m7g.xlarge" = 1340 }[var.rds_instance_class] : null
 
   campaign_database_alarms = local.rds_enabled ? {
     database-storage-low = {
@@ -352,6 +414,7 @@ locals {
 
   campaign_alarms = merge(
     local.campaign_core_alarms,
+    local.campaign_facts_alarms,
     local.campaign_database_alarms,
     local.campaign_proxy_alarms,
     local.campaign_edge_in_region ? local.campaign_edge_alarms : {},
@@ -413,6 +476,9 @@ locals {
           ["AWS/Lambda", "Errors", "FunctionName", aws_lambda_function.authorizer.function_name, { label = "Authorizer errors", stat = "Sum" }],
           ["AWS/Lambda", "Invocations", "FunctionName", aws_lambda_function.push_worker.function_name, { label = "Push invocations", stat = "Sum" }],
           ["AWS/Lambda", "Errors", "FunctionName", aws_lambda_function.push_worker.function_name, { label = "Push errors", stat = "Sum" }],
+          ["AWS/Lambda", "Invocations", "FunctionName", one(aws_lambda_function.facts[*].function_name), { label = "Facts invocations", stat = "Sum" }],
+          ["AWS/Lambda", "Errors", "FunctionName", one(aws_lambda_function.facts[*].function_name), { label = "Facts errors", stat = "Sum" }],
+          ["AWS/Lambda", "Duration", "FunctionName", one(aws_lambda_function.facts[*].function_name), { label = "Facts duration p95", stat = "p95", yAxis = "right" }],
         ]
       }
     },

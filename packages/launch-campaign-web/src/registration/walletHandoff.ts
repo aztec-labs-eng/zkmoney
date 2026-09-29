@@ -14,11 +14,15 @@ import {
   sharedCookieDomain,
   type BridgeMessage,
 } from "@obsidion/passkey-web"
+import type { ClaimDeparture, HandoffTransport, SignInScreen } from "../lib/metrics"
+import { pingWalletHandoff } from "../lib/walletHandoffMetrics"
 import { currentCampaignIdentity, rpId, type CampaignIdentity } from "./campaignAccount"
-import { walletHandoffUrl, walletOrigin } from "./handoff"
+import { openWalletEnter, walletHandoffUrl, walletOrigin } from "./handoff"
 
 /** Prepare encryption as the screen mounts so navigation remains synchronous. */
 let sealed: { identity: CampaignIdentity; key: string; sealed: string } | undefined
+/** The identity whose seal failed, so its clicks report why they went plain. */
+let sealFailed: CampaignIdentity | undefined
 
 function bridgeMessageFor(identity: CampaignIdentity, pubkeyHex: string): BridgeMessage {
   return {
@@ -46,38 +50,65 @@ export function prepareWalletHandoff(): Promise<void> {
     },
     () => {
       // No WebCrypto: the wallet runs the ceremony.
+      sealFailed = identity
     },
   )
 }
 
-/** The fragment never reaches a server; the key never rides the URL. */
-export function withSealedMaterial(url: string): string {
-  const ready = sealed
+/**
+ * The link one departure opens and how it carries the material. The fragment never reaches a
+ * server; the key never rides the URL. Writes this click's key cookie only when it seals.
+ */
+export function selectHandoffTransport(url: string): { url: string } & HandoffTransport {
   const identity = currentCampaignIdentity()
-  if (!identity || ready?.identity !== identity) return url
+  if (!identity?.passkey.pubkeyHex) return { url, transport: "plain", plain_reason: "no_material" }
+  const ready = sealed
+  if (ready?.identity !== identity) {
+    const reason = sealFailed === identity ? "seal_failed" : "seal_pending"
+    return { url, transport: "plain", plain_reason: reason }
+  }
   const domain = sharedCookieDomain(location.hostname, new URL(walletOrigin()).hostname)
-  if (domain === null) return url
+  if (domain === null) return { url, transport: "plain", plain_reason: "no_shared_domain" }
   // A new ID on every click, even when reusing this identity's sealed material: overlapping
   // wallet tabs must not overwrite or consume one another's key.
   const id = crypto.randomUUID()
   document.cookie = handoffCookie(ready.key, domain, location.protocol === "https:", id)
-  return `${url}#${HANDOFF_FRAGMENT_PARAM}=${id}.${ready.sealed}`
+  return { url: `${url}#${HANDOFF_FRAGMENT_PARAM}=${id}.${ready.sealed}`, transport: "sealed" }
 }
 
+/** Report the departure with the transport it took, then leave, all within the click. */
 export function openWalletHandoff(
   handle: string,
-  tagEarned = false,
+  tagEarned: boolean,
+  departure: ClaimDeparture,
   open: (url: string) => void = (url) => window.location.assign(url),
 ): void {
-  let url = walletHandoffUrl(handle, tagEarned)
+  const plain = walletHandoffUrl(handle, tagEarned)
+  let selected: { url: string } & HandoffTransport
   try {
-    url = withSealedMaterial(url)
+    selected = selectHandoffTransport(plain)
   } catch {
     // Nothing the seal does may keep the wallet from opening.
+    selected = { url: plain, transport: "plain", plain_reason: "error" }
   }
+  const { url, ...transport } = selected
+  pingWalletHandoff({ ...departure, ...transport })
   open(url)
+}
+
+/** A Sign in click: the wallet's sign-in, which takes no material. */
+export function openWalletSignIn(screen: SignInScreen, handle?: string): void {
+  pingWalletHandoff({
+    trigger: "click",
+    account: "existing",
+    screen,
+    transport: "plain",
+    plain_reason: "sign_in",
+  })
+  openWalletEnter(handle)
 }
 
 export function __resetWalletHandoffForTests(): void {
   sealed = undefined
+  sealFailed = undefined
 }

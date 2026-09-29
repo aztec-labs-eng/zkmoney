@@ -3,7 +3,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { StoredAddressMismatchError, selectRecoveredMsk } from "@obsidion/front-core"
 import { deriveMskFromPrfOutput } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
-import { rollupKey } from "../src/platform/storage/rollupStorage"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 import {
   type DevicePosture,
   NoPrfError,
@@ -29,6 +29,7 @@ import {
   type FakeCeremonyOptions,
   MemoryStorage,
 } from "./support/fakePasskeyCeremony"
+import { testWalletDbs } from "./support/fakeWalletDb"
 
 type ServiceOptions = FakeCeremonyOptions & {
   posture?: DevicePosture
@@ -89,6 +90,13 @@ const stubLocalStorage = (refuse: () => readonly string[] = () => []) => {
   })
   vi.stubGlobal("localStorage", store)
   return () => vi.unstubAllGlobals()
+}
+
+/** Fails every wallet-store transaction that writes one of `keys`. */
+const refuseWrites = (keys: () => readonly string[]) => {
+  testWalletDbs().onApply = (_version, ops) => {
+    if (ops.some(([key]) => keys().includes(key))) throw new Error("QuotaExceededError")
+  }
 }
 
 async function record(
@@ -1711,7 +1719,7 @@ describe("WebAlphaAuthService cached key restore", () => {
   it("commit writes the cache next to the pointers", async () => {
     const { restore, created } = await committed()
     try {
-      const cache = JSON.parse(localStorage.getItem(rollupKey("webwallet.msk"))!)
+      const cache = JSON.parse(walletStorage.getItem("webwallet.msk")!)
       expect(cache).toEqual({
         v: 1,
         storageId: getActiveStorageId(),
@@ -1750,7 +1758,7 @@ describe("WebAlphaAuthService cached key restore", () => {
         derive: async (_msk, pubkeyHex) => (pubkeyHex === "ff".repeat(64) ? ADDR : "0xother"),
       })
       expect(await fresh.getSecretKey()).toBeUndefined()
-      expect(localStorage.getItem(rollupKey("webwallet.msk"))).toBeNull()
+      expect(walletStorage.getItem("webwallet.msk")).toBeNull()
     } finally {
       restore()
     }
@@ -1801,7 +1809,7 @@ describe("WebAlphaAuthService cached key restore", () => {
     const { restore, fresh } = await committed()
     try {
       expect(await fresh.getSecretKey()).toBeUndefined()
-      expect(localStorage.getItem(rollupKey("webwallet.msk"))).not.toBeNull()
+      expect(walletStorage.getItem("webwallet.msk")).not.toBeNull()
     } finally {
       restore()
     }
@@ -1816,10 +1824,11 @@ describe("WebAlphaAuthService cached key restore", () => {
       const { restore, fresh, inject } = await committed()
       try {
         disturb()
+        await walletStorage.flush()
         const session = { storageId: getActiveStorageId()!, credentialId: getActiveCredentialId() }
         inject()
         expect(await fresh.getSecretKey()).toBeUndefined()
-        expect(localStorage.getItem(rollupKey("webwallet.msk"))).toBeNull()
+        expect(walletStorage.getItem("webwallet.msk")).toBeNull()
         expect(getActiveStorageId()).toBe(session.storageId)
         expect(getActiveCredentialId()).toBe(session.credentialId)
       } finally {
@@ -1861,7 +1870,7 @@ describe("WebAlphaAuthService cached key restore", () => {
         }
         inject()
         expect(await fresh.getSecretKey()).toBeUndefined()
-        expect(localStorage.getItem(rollupKey("webwallet.msk"))).toBeNull()
+        expect(walletStorage.getItem("webwallet.msk")).toBeNull()
       } finally {
         restore()
       }
@@ -1871,12 +1880,13 @@ describe("WebAlphaAuthService cached key restore", () => {
   it("a key that does not re-derive the storage id is dropped", async () => {
     const { restore, fresh, inject } = await committed()
     try {
-      const cache = JSON.parse(localStorage.getItem(rollupKey("webwallet.msk"))!)
+      const cache = JSON.parse(walletStorage.getItem("webwallet.msk")!)
       cache.msk = Fr.random().toString()
-      localStorage.setItem(rollupKey("webwallet.msk"), JSON.stringify(cache))
+      walletStorage.setItem("webwallet.msk", JSON.stringify(cache))
+      await walletStorage.flush()
       inject()
       expect(await fresh.getSecretKey()).toBeUndefined()
-      expect(localStorage.getItem(rollupKey("webwallet.msk"))).toBeNull()
+      expect(walletStorage.getItem("webwallet.msk")).toBeNull()
     } finally {
       restore()
     }
@@ -1894,7 +1904,7 @@ describe("WebAlphaAuthService cached key restore", () => {
       inject({ read: async () => twist(snapshot) as never })
       expect(await fresh.getSecretKey()).toBeUndefined()
       expect(fresh.isUnlocked()).toBe(false)
-      expect(localStorage.getItem(rollupKey("webwallet.msk"))).toBeNull()
+      expect(walletStorage.getItem("webwallet.msk")).toBeNull()
       expect(getActiveStorageId()).toBeNull()
     } finally {
       restore()
@@ -1906,7 +1916,7 @@ describe("WebAlphaAuthService cached key restore", () => {
     try {
       inject({ derive: async () => `0x${"dd".repeat(32)}` })
       expect(await fresh.getSecretKey()).toBeUndefined()
-      expect(localStorage.getItem(rollupKey("webwallet.msk"))).toBeNull()
+      expect(walletStorage.getItem("webwallet.msk")).toBeNull()
     } finally {
       restore()
     }
@@ -1921,7 +1931,7 @@ describe("WebAlphaAuthService cached key restore", () => {
         },
       })
       expect(await fresh.getSecretKey()).toBeUndefined()
-      expect(localStorage.getItem(rollupKey("webwallet.msk"))).not.toBeNull()
+      expect(walletStorage.getItem("webwallet.msk")).not.toBeNull()
       expect(getActiveStorageId()).not.toBeNull()
     } finally {
       restore()
@@ -1953,7 +1963,7 @@ describe("WebAlphaAuthService cached key restore", () => {
       })
       hung.release()
       expect((await pending)?.toString()).toBe(newer.secretKey.toString())
-      expect(JSON.parse(localStorage.getItem(rollupKey("webwallet.msk"))!).msk).toBe(
+      expect(JSON.parse(walletStorage.getItem("webwallet.msk")!).msk).toBe(
         newer.secretKey.toString(),
       )
     } finally {
@@ -1973,7 +1983,7 @@ describe("WebAlphaAuthService cached key restore", () => {
       hung.release()
       expect(await pending).toBeUndefined()
       expect(fresh.isUnlocked()).toBe(false)
-      expect(localStorage.getItem(rollupKey("webwallet.msk"))).toBeNull()
+      expect(walletStorage.getItem("webwallet.msk")).toBeNull()
     } finally {
       restore()
     }
@@ -1988,6 +1998,7 @@ describe("WebAlphaAuthService cached key restore", () => {
         credentialId: "cred-theirs",
         msk: Fr.random().toString(),
       })
+      await walletStorage.flush()
       inject()
       expect(await fresh.getSecretKey()).toBeUndefined()
       expect(readCachedMsk()).toBeNull()
@@ -2032,6 +2043,7 @@ describe("WebAlphaAuthService cached key restore", () => {
       expect((await service.getSecretKey())?.toString()).toBe(created.secretKey.toString())
       const { clearCachedMsk } = await import("../src/platform/storage/activeStorage")
       clearCachedMsk()
+      await walletStorage.flush()
       service.clear()
       expect(await service.getSecretKey()).toBeUndefined()
     } finally {
@@ -2055,34 +2067,25 @@ describe("WebAlphaAuthService cached key restore", () => {
   })
 
   it("a store that refuses the pointers fails the commit rather than half-doing it", async () => {
-    vi.stubGlobal("localStorage", {
-      getItem: () => null,
-      setItem: () => {
-        throw new Error("QuotaExceededError")
-      },
-      removeItem: () => {
-        throw new Error("QuotaExceededError")
-      },
-    })
-    try {
-      const { service } = laptop()
-      const created = await service.createPasskey("@alice")
-      // Two dozen bytes refused means the store is refusing everything. The caller hears about it
-      // instead of being handed a session with nowhere to write.
-      await expect(
-        service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider }),
-      ).rejects.toThrow()
-      expect(service.isUnlocked()).toBe(false)
-      expect(getActiveStorageId()).toBeNull()
-      expect(getActiveCredentialId()).toBeNull()
-    } finally {
-      vi.unstubAllGlobals()
+    testWalletDbs().onApply = () => {
+      throw new Error("QuotaExceededError")
     }
+    const { service } = laptop()
+    const created = await service.createPasskey("@alice")
+    // Two dozen bytes refused means the store is refusing everything. The caller hears about it
+    // instead of being handed a session with nowhere to write.
+    await expect(
+      service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider }),
+    ).rejects.toThrow()
+    expect(service.isUnlocked()).toBe(false)
+    expect(getActiveStorageId()).toBeNull()
+    expect(getActiveCredentialId()).toBeNull()
   })
 
-  it("a pointer write refused halfway puts the previous session's pointers back", async () => {
+  it("a refused pointer write leaves the previous session's pointers in place", async () => {
     let refused: readonly string[] = []
-    const restore = stubLocalStorage(() => refused)
+    refuseWrites(() => refused)
+    const restore = stubLocalStorage()
     try {
       const { service } = laptop()
       const first = await service.createPasskey("@alice")
@@ -2096,7 +2099,7 @@ describe("WebAlphaAuthService cached key restore", () => {
       // The namespace write lands, the credential write does not: the pair must not be left split
       // across two accounts, which would run this key against the other one's records.
       const second = await service.createPasskey("@bob")
-      refused = [rollupKey("webwallet.credentialId")]
+      refused = ["webwallet.credentialId"]
       await expect(
         service.commitSecret({
           secretKey: second.secretKey,
@@ -2115,60 +2118,39 @@ describe("WebAlphaAuthService cached key restore", () => {
     }
   })
 
-  it("a refused key cache keeps the namespace, and the reload asks for the passkey", async () => {
-    const map = new Map<string, string>()
-    vi.stubGlobal("localStorage", {
-      getItem: (k: string) => map.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        if (k === rollupKey("webwallet.msk")) throw new Error("QuotaExceededError")
-        map.set(k, v)
-      },
-      removeItem: (k: string) => void map.delete(k),
-    })
-    try {
-      const { service } = laptop()
-      const created = await service.createPasskey("@alice")
-      await service.commitSecret({
+  it("a refused key cache fails the commit and stores none of the session", async () => {
+    refuseWrites(() => ["webwallet.msk"])
+    const { service } = laptop()
+    const created = await service.createPasskey("@alice")
+    await expect(
+      service.commitSecret({
         secretKey: created.secretKey,
         authProvider: created.authProvider,
-      })
-      // The session is usable here and coherent on disk: this account's namespace and credential,
-      // no key — which is what an ordinary locked session looks like.
-      expect(service.isUnlocked()).toBe(true)
-      expect(getActiveStorageId()).not.toBeNull()
-      expect(getActiveCredentialId()).toBe(created.credentialId)
-      expect(readCachedMsk()).toBeNull()
-      expect(service.keyCached()).toBe(false)
-    } finally {
-      vi.unstubAllGlobals()
-    }
+      }),
+    ).rejects.toThrow()
+    expect(service.isUnlocked()).toBe(false)
+    expect(getActiveStorageId()).toBeNull()
+    expect(getActiveCredentialId()).toBeNull()
+    expect(readCachedMsk()).toBeNull()
+    expect(service.keyCached()).toBe(false)
   })
 
-  it("a refused key cache leaves no earlier session's key readable", async () => {
-    const map = new Map<string, string>()
+  it("a refused key cache leaves the earlier session whole, its key under its own pointers", async () => {
     let refuse = false
-    vi.stubGlobal("localStorage", {
-      getItem: (k: string) => map.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        if (refuse && k === rollupKey("webwallet.msk")) throw new Error("QuotaExceededError")
-        map.set(k, v)
-      },
-      removeItem: (k: string) => void map.delete(k),
-    })
-    try {
-      const { service } = laptop()
-      const a = await service.createPasskey("@alice")
-      await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
-      expect(readCachedMsk()).not.toBeNull()
-      refuse = true
-      const b = await service.createPasskey("@bob")
-      await service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider })
-      // Alice's key belongs to nobody now that the tab holds Bob's session.
-      expect(readCachedMsk()).toBeNull()
-      expect(getActiveCredentialId()).toBe(b.credentialId)
-    } finally {
-      vi.unstubAllGlobals()
-    }
+    refuseWrites(() => (refuse ? ["webwallet.msk"] : []))
+    const { service } = laptop()
+    const a = await service.createPasskey("@alice")
+    await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
+    const held = readCachedMsk()
+    expect(held).not.toBeNull()
+    refuse = true
+    const b = await service.createPasskey("@bob")
+    await expect(
+      service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider }),
+    ).rejects.toThrow()
+    expect(readCachedMsk()).toEqual(held)
+    expect(getActiveStorageId()).toBe(held!.storageId)
+    expect(getActiveCredentialId()).toBe(a.credentialId)
   })
 
   it("a demo commit without a passkey caches nothing and drops a passkey session's cache", async () => {
@@ -2181,13 +2163,13 @@ describe("WebAlphaAuthService cached key restore", () => {
         secretKey: created.secretKey,
         authProvider: created.authProvider,
       })
-      expect(localStorage.getItem(rollupKey("webwallet.msk"))).not.toBeNull()
+      expect(walletStorage.getItem("webwallet.msk")).not.toBeNull()
       await service.commitSecret({
         secretKey: Fr.random(),
         authProvider: new EcdsaK256AlphaAuthProvider(Buffer.alloc(32, 7)),
       })
       expect(service.isUnlocked()).toBe(true)
-      expect(localStorage.getItem(rollupKey("webwallet.msk"))).toBeNull()
+      expect(walletStorage.getItem("webwallet.msk")).toBeNull()
       expect(getActiveStorageId()).not.toBeNull()
       expect(getActiveCredentialId()).toBeNull()
     } finally {
@@ -2203,7 +2185,7 @@ describe("WebAlphaAuthService stale page records", () => {
   /** Leaves a record under `created`'s account, as an earlier session on this browser would. */
   const holdRecords = async (created: Created) => {
     const id = await storageIdFromSecret(new Uint8Array(created.secretKey.toBuffer()))
-    localStorage.setItem(rollupKey(`obsidion.${id}.obsidion_account`), "{}")
+    walletStorage.setItem(`obsidion.${id}.obsidion_account`, "{}")
   }
 
   it("a first sign-in on a browser that never held the account leaves them fresh", async () => {
@@ -2273,8 +2255,8 @@ describe("WebAlphaAuthService stale page records", () => {
     const restore = stubLocalStorage()
     try {
       const { service } = laptop()
-      localStorage.setItem(rollupKey("obsidion.obsidion_web_passkey_identity_map"), "{}")
-      localStorage.setItem(rollupKey("obsidion.obsidion_withdrawals"), "{}")
+      walletStorage.setItem("obsidion.obsidion_web_passkey_identity_map", "{}")
+      walletStorage.setItem("obsidion.obsidion_withdrawals", "{}")
       await commit(service, await service.createPasskey("@alice"))
       expect(service.recordsStale()).toBe(false)
     } finally {
@@ -2284,12 +2266,13 @@ describe("WebAlphaAuthService stale page records", () => {
 
   it("a refused pointer write changes nothing", async () => {
     let refused: readonly string[] = []
-    const restore = stubLocalStorage(() => refused)
+    refuseWrites(() => refused)
+    const restore = stubLocalStorage()
     try {
       const { service } = laptop()
       await commit(service, await service.createPasskey("@alice"))
       const second = await service.createPasskey("@bob")
-      refused = [rollupKey("webwallet.credentialId")]
+      refused = ["webwallet.credentialId"]
       await expect(commit(service, second)).rejects.toThrow()
       expect(service.recordsStale()).toBe(false)
     } finally {

@@ -14,6 +14,12 @@
 
 :is(.ww-shell, .ww-invite) {
   --ww-notifications-width: 344px;
+  /* Inherited: the UA tap highlight is a hard square on whichever node the browser picks. */
+  -webkit-tap-highlight-color: transparent;
+}
+:is(.ww-shell, .ww-invite) button {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .ww-shell {
@@ -34,24 +40,34 @@
  * frame moves the desktop sidebar's own layout enough to break the laptop sign-out walk.
  */
 /* Rasterized from glow.svg, which stays as the source. The vector's four feGaussianBlurs over a
-   2374x1323 filter region cost ~100ms of rasterization per paint, again on every repaint over it —
-   opening the drawer, or landing on Home, where the old object-fit:none tripled the area. Nothing
-   in it is sharper than a 66px blur, so a quarter-size file upscales with no visible loss. Both
-   sizes below are CSS pixels, which is what frees the file to be small. */
+   2374x1323 filter region cost ~100ms of rasterization per paint, again on every repaint over it.
+   Nothing in it is sharper than a 66px blur, so a quarter-size file upscales with no visible loss.
+   Figma "Background Variations" (11613:37763): the field is a 1280:749 frame covering the viewport
+   width, so the two glows keep their relative positions on any desktop. Below 1280px it stays at
+   1280px and is cropped, centred, which is the Mobile frame. One rule for every screen. */
 .ww-shell__glow {
   position: fixed;
   top: 0;
   left: 50%;
-  width: 1280px;
-  height: 749px;
+  width: max(100%, 1280px);
+  aspect-ratio: 1280 / 749;
   transform: translateX(-50%) scaleY(-1);
   opacity: 0.5;
+  overflow: hidden;
   pointer-events: none;
   z-index: -1;
   will-change: transform;
-  background-image: url("../assets/home/glow.webp");
-  background-repeat: no-repeat;
-  background-size: 100% 100%;
+}
+/* The raster is the blurred group with its filter margins, 2374x1323, which the frame places at
+   (-506, 71) and clips. Percentages of the frame keep that placement at every scale. */
+.ww-shell__glow::before {
+  content: "";
+  position: absolute;
+  left: -39.54%;
+  top: 9.53%;
+  width: 185.46%;
+  height: 176.58%;
+  background: url("../assets/home/glow.webp") 0 0 / 100% 100% no-repeat;
 }
 
 .ww-brand {
@@ -188,8 +204,11 @@
 :is(.ww-shell, .ww-invite) .ww-iconbtn--brand {
   background: var(--gradient-brand);
 }
+:is(.ww-shell, .ww-invite) .ww-iconbtn--menu {
+  box-shadow: 0 0 13.6px 3.75px rgba(0, 0, 0, 0.1);
+}
 
-/* Search sits below the compact phone row; desktop keeps its single top bar. */
+/* The header stacks the top bar above any page-owned row; desktop keeps its single top bar. */
 .ww-shell-header {
   display: flex;
   flex-direction: column;
@@ -819,8 +838,10 @@
   min-height: 92px;
   padding-right: 268px;
 }
+/* The headline names the tag: one unbreakable word of up to 32 characters. */
 .ww-shell .ww-banner--activate .ww-banner__title {
   font-size: 20px;
+  overflow-wrap: anywhere;
 }
 .ww-shell .ww-banner--activate .ww-banner__body {
   font-size: 14px;
@@ -842,16 +863,13 @@
   transform: translateY(-50%);
   z-index: 1;
 }
-/* The art is decoration: below 640 the copy needs the whole width. */
+/* The art is decoration: below 640 the copy gets the width, up to the pinned chevron's lane. */
 @media (max-width: 640px) {
   .ww-shell .ww-banner--activate {
-    padding-right: 16px;
+    padding-right: 48px;
   }
   .ww-shell .ww-banner--activate img {
     display: none;
-  }
-  .ww-shell .ww-banner--registration-pending {
-    padding-right: 48px;
   }
 }
 .ww-shell .ww-banner--row img {
@@ -951,6 +969,9 @@
   font-size: 11px;
   font-weight: 500;
   color: var(--text-secondary);
+}
+.ww-invite-card__field > button {
+  display: inline-flex;
 }
 .ww-invite-card__field code {
   flex: 1;
@@ -1167,16 +1188,44 @@
     gap: 24px;
   }
   .ww-sidebar__head {
-    flex-wrap: wrap;
-    row-gap: 16px;
+    gap: 12px;
   }
   .ww-sidebar__head-actions {
     display: flex;
     margin-left: auto;
-    gap: 20px;
+    gap: 12px;
   }
-  .ww-sidebar__head-actions:has(> :nth-child(3)) {
-    gap: 8px;
+  .ww-sidebar__account {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 50px;
+    padding: 0 12px 0 5px;
+    box-sizing: border-box;
+    border-radius: 9999px;
+    background: var(--surface-faint);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  }
+  .ww-sidebar__identity {
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+    text-align: left;
+  }
+  .ww-sidebar__identity .ww-account__meta {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .ww-sidebar__identity .ww-account__meta span:first-child {
+    max-width: 100%;
+    font-size: 16px;
+    letter-spacing: -0.4px;
+  }
+  .ww-sidebar__identity .ww-account__meta span:last-child {
+    font-size: 11px;
+    letter-spacing: 1px;
   }
   .ww-menu-dialog .ww-sidebar > * {
     flex-shrink: 0;
@@ -1207,8 +1256,54 @@
       calc(40px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
     gap: 24px;
   }
+  .ww-shell--tabbar .ww-content {
+    padding-bottom: calc(91px + var(--ww-safe-area-bottom));
+  }
+  /* Figma 11756:63978: Home and the four payment actions on a solid strip above the browser bar. */
+  .ww-tabbar {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: calc(67px + var(--ww-safe-area-bottom));
+    padding: 0 calc(12px + var(--ww-safe-area-right)) var(--ww-safe-area-bottom)
+      calc(12px + var(--ww-safe-area-left));
+    box-sizing: border-box;
+    border-radius: 16px 16px 0 0;
+    background: #212121;
+    box-shadow: 0 -4px 7.5px 6px rgba(0, 0, 0, 0.5);
+  }
+  .ww-tabbar__item {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    height: 55px;
+    padding: 4px 0;
+    border-radius: 999px;
+    color: var(--text-primary);
+    opacity: 0.8;
+    font-family: var(--font-display);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.35;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .ww-tabbar__item--active {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.2);
+  }
   .ww-topbar {
     position: relative;
+    gap: 20px;
   }
   .ww-topbar .ww-brand {
     margin-right: auto;
@@ -1240,39 +1335,17 @@
   .ww-topbar__actions {
     flex: 1;
     min-width: 0;
-    gap: 8px;
+    gap: 20px;
   }
-  .ww-topbar .ww-account {
-    margin-right: auto;
-    gap: 12px;
-    height: 50px;
-    padding: 0 12px 0 5px;
-    background: var(--surface-faint);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  .ww-topbar .ww-search + .ww-topbar__actions {
+    flex: none;
   }
-  .ww-topbar .ww-account .zkm-avatar {
-    box-shadow: inset 0 0 0 1px #9c04ff;
-  }
-  .ww-topbar .ww-account__meta {
-    flex-direction: column;
-    align-items: flex-start;
-    font-size: 14px;
-    gap: 2px;
-  }
-  .ww-topbar .ww-account__meta span:last-child {
-    font-size: 12px;
-    letter-spacing: 1px;
-  }
-  .ww-topbar .ww-account__meta span {
-    max-width: 100%;
-  }
-  .ww-topbar .ww-iconbtn--lg {
-    width: 40px;
-    height: 40px;
-  }
-  .ww-shell--home > .ww-shell__glow {
-    background-size: 2373.95px 1322.55px;
-    background-position: calc(50% + 41.12px) 71.36px;
+  /* The results panel spans the whole row, not the pill; the topbar is the positioned ancestor. */
+  .ww-shell .ww-topbar .ww-search {
+    position: static;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
   }
   .ww-shell--home .ww-content {
     gap: 39px;
@@ -1469,7 +1542,9 @@
   gap: 12px;
 }
 
-.ww-invite__pill {
+/* The endpoints pill is a button: beat `.zkm-btn-reset` the way `.ww-invite-pill` does. */
+.ww-invite__pill,
+.zkm-btn-reset.ww-invite__pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1485,6 +1560,10 @@
 }
 .ww-invite__pill-open {
   color: var(--accent-green);
+}
+.zkm-btn-reset.ww-invite__pill:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .ww-invite__center {
@@ -2516,6 +2595,9 @@
   color: var(--text-secondary);
   text-decoration: underline;
 }
+.ww-shell .ww-claim-modal__alt:disabled {
+  opacity: 0.4;
+}
 .ww-claim-modal__brand-actions {
   display: flex;
   flex-direction: column;
@@ -2736,6 +2818,13 @@
   line-height: 1.5;
   color: var(--text-primary);
 }
+.ww-bubble__memo {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .ww-bubble__time {
   display: inline-flex;
   align-items: center;
@@ -2766,6 +2855,12 @@
 }
 .ww-shell .ww-bubble__btn[data-primary] {
   background: var(--gradient-brand);
+}
+/* Stacked request cards hold bare inputs, so the card carries the focus ring. */
+.ww-request-card:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--purple-400),
+    0 0 22.4px rgba(0, 0, 0, 0.05);
 }
 .ww-chat__foot {
   display: flex;
@@ -3405,6 +3500,192 @@
   font-size: 12px;
   color: var(--text-secondary);
 }
+.ww-limits__note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+/* Shared deposit capacity when it affects the action; healthy capacity is quiet. */
+.ww-capacity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.08));
+  background: rgba(255, 255, 255, 0.03);
+}
+.ww-capacity--warn,
+.ww-capacity--blocked {
+  border-color: rgba(255, 176, 32, 0.35);
+  background: rgba(255, 176, 32, 0.08);
+}
+.ww-capacity--checking {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* Healthy capacity takes no space; the empty live region stays mounted to announce a change. */
+.ww-capacity--quiet {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  border: 0;
+}
+/* The status and its info button share these metrics. */
+.ww-capacity__line {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.ww-capacity__status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-primary);
+}
+.ww-capacity__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  font-size: 13px;
+}
+/* A desktop deposit may still be sent: funding waits until it lands or the user starts again. */
+.ww-deposit__unresolved {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 176, 32, 0.35);
+  background: rgba(255, 176, 32, 0.08);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.ww-deposit__unresolved b {
+  color: var(--text-primary);
+}
+.ww-deposit__unresolved p {
+  margin: 0;
+}
+.ww-deposit__unresolved-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.ww-capacity__reason {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--text-secondary);
+}
+/* Why a funded deposit is still waiting; neutral, since a wait is not a failure. */
+.ww-pending-reason {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+}
+.ww-pending-reason b {
+  color: var(--text-primary);
+}
+/* A deposit exit's longer explanation, opened on request. */
+.ww-exit-more {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ww-exit-more summary {
+  cursor: pointer;
+  color: var(--accent-green);
+  font-weight: 600;
+}
+.ww-exit-more summary:focus-visible {
+  outline: 2px solid var(--accent-green);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.ww-exit-more p {
+  margin: 8px 0 0;
+}
+/* Why Sweep now is held, and the ETH cost it incurs, said beside it. */
+.ww-exit-held {
+  margin: -8px 0 0;
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+}
+.ww-exit-gas {
+  margin: -8px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+}
+/* The headline and its info button share these metrics. */
+.ww-pending-reason__head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+.ww-pending-reason p {
+  margin: 0;
+}
+/* An address that cannot be copied stays readable but no longer reads as a copy action. */
+.zkm-btn-reset.ww-send-to__copy:disabled,
+.zkm-btn-reset.ww-deposit__addr:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+/* In a centered sheet a capacity reason stays left-aligned and never shrinks. */
+.ww-deposit-warning .ww-capacity:not(.ww-capacity--quiet) {
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+}
+/* Said before an address is shared while capacity is zero or unconfirmed; never hidden. */
+.ww-deposit-warning__capacity {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 176, 32, 0.35);
+  background: rgba(255, 176, 32, 0.08);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+}
+.ww-deposit-warning__capacity p {
+  margin: 0;
+}
+.ww-deposit-warning__capacity p:first-child {
+  color: var(--text-primary);
+}
 .ww-fund__amount {
   height: 56px;
   gap: 12px;
@@ -3498,11 +3779,12 @@
   background: rgba(255, 255, 255, 0.3);
   color: rgba(255, 255, 255, 0.8);
 }
-/* The balance sits alone on this row; the field below it is the amount. */
+/* The field's label on the left, the balance on the right. */
 .ww-withdraw__amount-label {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 8px;
 }
 .ww-withdraw__amount-label b {
   color: var(--text-primary);
@@ -4107,6 +4389,19 @@
   color: var(--text-secondary);
   font-size: 12px;
 }
+.ww-settings__trailing {
+  white-space: nowrap;
+}
+/* A value that can outgrow a phone row wraps beside its label rather than push the chevron out. */
+.ww-settings__trailing--wrap {
+  min-width: 0;
+  white-space: normal;
+  text-align: right;
+}
+/* A row value never squeezes the chevron beside it. */
+.ww-panel--settings .zkm-settings-row > svg {
+  flex: none;
+}
 .ww-settings__domain {
   font-size: 16px;
   font-weight: 500;
@@ -4423,6 +4718,81 @@
 .ww-feedback__textarea::placeholder {
   color: var(--text-secondary);
 }
+.ww-endpoints__input {
+  width: 100%;
+  padding: 12px 16px;
+  box-sizing: border-box;
+  border: none;
+  outline: none;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font: 500 14px/1.5 var(--font-body);
+}
+.ww-endpoints__input::placeholder {
+  color: var(--text-secondary);
+}
+.ww-endpoints__input:focus-visible {
+  outline: 2px solid var(--purple-400);
+}
+.ww-endpoints__input[aria-invalid="true"] {
+  outline: 1px solid var(--accent-pink);
+}
+.ww-endpoints__input--secret:not(:placeholder-shown) {
+  -webkit-text-security: disc;
+}
+/* The iOS 16px focus floor, after the shorthand above so it is not undone. */
+@media (max-width: 640px) {
+  .ww-endpoints__input {
+    font-size: 16px;
+  }
+}
+.ww-endpoints__intro {
+  margin: -8px 0 0;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.ww-endpoints__field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.ww-endpoints__label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ww-endpoints__label-row label {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+.ww-endpoints__use-default {
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-decoration: underline;
+}
+.ww-endpoints__error {
+  margin: 0;
+  color: var(--accent-pink);
+  font-size: 13px;
+}
+.ww-endpoints__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.ww-endpoints__note svg {
+  flex: none;
+  margin-top: 1px;
+}
 .ww-feedback__rate {
   display: flex;
   gap: 12px;
@@ -4580,7 +4950,6 @@
 }
 
 @media (max-width: 640px) {
-  .ww-mobile-search .ww-search,
   .ww-contacts__search .ww-search {
     display: grid;
     grid-template-columns: 18px minmax(0, 1fr);
@@ -4590,8 +4959,14 @@
     padding: 12px 16px;
     border-radius: 24px;
   }
-  .ww-shell .ww-search > .ww-search__suffix {
+  .ww-contacts__search .ww-search > .ww-search__suffix {
     display: none;
+  }
+  .ww-contacts__search .ww-search__results {
+    position: relative;
+    top: auto;
+    grid-column: 1 / -1;
+    margin-top: 8px;
   }
   .ww-shell .ww-search input {
     width: 100%;
@@ -4599,11 +4974,7 @@
     font-size: 16px;
   }
   .ww-shell .ww-search__results {
-    position: relative;
-    top: auto;
-    grid-column: 1 / -1;
     padding: 8px;
-    margin-top: 8px;
     max-height: 60dvh;
     overscroll-behavior: contain;
     box-sizing: border-box;
@@ -4738,12 +5109,6 @@
   .ww-content:has(> .ww-contacts) {
     padding: var(--ww-safe-area-top) calc(24px + var(--ww-safe-area-right))
       calc(24px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
-  }
-  /* Web Figma 10231:67228: draw the glow at its full 2374×1323 inside the 1280×749 frame. */
-  .ww-shell:has(.ww-contacts) .ww-shell__glow {
-    top: 0;
-    background-size: 2373.95px 1322.55px;
-    background-position: calc(50% + 41.12px) 71.36px;
   }
   .ww-panel.ww-contacts .ww-contacts__head {
     display: grid;
@@ -4972,4 +5337,10 @@
   font-family: var(--font-display);
   font-size: 18px;
   font-weight: 600;
+}
+
+.ww-allowance-notice {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--accent-pink);
 }

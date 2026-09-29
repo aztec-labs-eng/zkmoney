@@ -4,11 +4,14 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { provingProgress } from "@obsidion/proving-progress"
 
+const DEFAULT = { source: "default", isDefault: true }
+const CUSTOM = { source: "settings", isDefault: false }
 const state = vi.hoisted(() => ({
   phone: true,
   navigate: vi.fn(),
   claimFragment: null as string | null,
   clearClaimStash: vi.fn(),
+  endpoints: {} as Record<"node" | "l1Rpc" | "enclave", { source: string; isDefault: boolean }>,
 }))
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
@@ -36,6 +39,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   GradientSpinner: () => <i data-icon="spinner" />,
+  LiquidGlassPill: ({ label }: { label: string }) => <span>{label}</span>,
   StatusBadge: ({ label }: { label: string }) => <span>{label}</span>,
   TopNavIconButton: ({ onClick }: { onClick: () => void }) => (
     <button aria-label="Close" onClick={onClick} />
@@ -69,7 +73,7 @@ vi.mock("../src/features/onboarding/SecureNameNoticeCard", () => ({
 }))
 vi.mock("../src/features/contacts/ShareTagModal", () => ({ ShareTagModal: () => null }))
 vi.mock("../src/config/env", () => ({
-  getConfig: () => ({ network: "sandbox", nodeUrl: "http://node" }),
+  getConfig: () => ({ network: "sandbox", nodeUrl: "http://node", endpoints: state.endpoints }),
 }))
 vi.mock("../src/features/onboarding/registrationDepositSeed", () => ({
   healRegistrationDeposits: vi.fn(),
@@ -87,6 +91,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
     amount: "100",
     status: "unclaimed",
     flavor: "direct",
+    claimableFrom: 0,
   }),
   claimSponsoredLink: (...args: Parameters<typeof claimSponsoredLink>) =>
     asOperation(claimSponsoredLink, "paylink-claim")(...args),
@@ -94,7 +99,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => ({ account: { getAddress: () => "0xme" } }),
 }))
-vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => undefined }))
+vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => 1_000 }))
 // The ticket signup's review continuation is out of scope here: Home's phone layout is the subject.
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupContinuation: () => null,
@@ -123,7 +128,10 @@ vi.mock("../src/errors/errorModal", () => ({
 }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 vi.mock("../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
-vi.mock("../src/ui/hooks", () => ({ writeClipboard: vi.fn() }))
+vi.mock("../src/ui/hooks", async (original) => ({
+  ...(await original<typeof import("../src/ui/hooks")>()),
+  writeClipboard: vi.fn(),
+}))
 vi.mock("../src/ui/screens/useActivityEntries", () => ({
   useActivityEntries: () => ({
     entries: [
@@ -143,12 +151,14 @@ beforeEach(() => {
   root = createRoot(host)
   vi.clearAllMocks()
   state.claimFragment = null
+  state.endpoints = { node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
   claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
   resetRunningClaimsForTests()
 })
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  vi.unstubAllGlobals()
 })
 const click = (label: string) =>
   act(() => [...host.querySelectorAll("button")].find((b) => b.textContent === label)!.click())
@@ -202,6 +212,23 @@ describe("phone Home rail alternatives", () => {
       expect(host.querySelector(".ww-home__rail") !== null).toBe(!phone)
     },
   )
+
+  it("the invite card confirms a copied link, and Share falls back to the clipboard", async () => {
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
+    const press = (label: string) =>
+      act(async () => {
+        ;[...host.querySelectorAll("button")].find((b) => b.textContent === label)!.click()
+      })
+    await renderHome(false)
+    await press("Copy link")
+    expect(writeText).toHaveBeenCalledWith("https://invite.zk.money/?alice")
+    expect(host.textContent).toContain("Copied!")
+
+    await press("Share")
+    expect(writeText).toHaveBeenCalledTimes(2)
+    expect(host.textContent).toContain("Link copied!")
+  })
 
   it.each([true, false])(
     "dismisses the real claim modal without a rail reminder with phone=%s",
@@ -267,4 +294,45 @@ describe("phone Home rail alternatives", () => {
       expectNoLegacyClaim()
     },
   )
+})
+
+describe("custom endpoints pill", () => {
+  const pill = () =>
+    host.querySelector(".ww-home__balance-label")?.textContent?.match(/Custom.*/)?.[0]
+
+  it.each([true, false])(
+    "shows nothing while every endpoint is the default, phone=%s",
+    async (phone) => {
+      await renderHome(phone)
+      expect(pill()).toBeUndefined()
+    },
+  )
+
+  it.each([
+    [{ node: CUSTOM, l1Rpc: DEFAULT, enclave: DEFAULT }, "Custom node"],
+    [{ node: DEFAULT, l1Rpc: CUSTOM, enclave: DEFAULT }, "Custom RPC"],
+    [{ node: DEFAULT, l1Rpc: DEFAULT, enclave: CUSTOM }, "Custom enclave"],
+    [{ node: CUSTOM, l1Rpc: CUSTOM, enclave: DEFAULT }, "Custom node, RPC"],
+    [{ node: CUSTOM, l1Rpc: CUSTOM, enclave: CUSTOM }, "Custom node, RPC, enclave"],
+  ])("names the custom endpoints %j as %s", async (endpoints, label) => {
+    state.endpoints = endpoints
+    await renderHome(true)
+    expect(pill()).toBe(label)
+  })
+
+  it("opens Settings on tap", async () => {
+    state.endpoints = { node: CUSTOM, l1Rpc: DEFAULT, enclave: DEFAULT }
+    await renderHome(false)
+    click("Custom node")
+    expect(state.navigate).toHaveBeenLastCalledWith("/settings")
+  })
+
+  it("opens Settings under the desktop bridge too", async () => {
+    vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
+    state.endpoints = { node: CUSTOM, l1Rpc: DEFAULT, enclave: CUSTOM }
+    await renderHome(true)
+    expect(host.querySelector('a[href="/desktop-settings"]')).toBeNull()
+    click("Custom node, enclave")
+    expect(state.navigate).toHaveBeenLastCalledWith("/settings")
+  })
 })

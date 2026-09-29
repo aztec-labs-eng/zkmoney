@@ -59,6 +59,12 @@ vi.mock("../src/lib/analytics", () => ({
   amountBucket: () => "under_50",
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+const allowanceGate = vi.hoisted(() => ({ reason: undefined as string | undefined }))
+vi.mock("../src/features/allowance/SponsoredActionNotice", () => ({
+  useSponsoredActionBlock: (enabled: boolean) => (enabled ? allowanceGate.reason : undefined),
+  SponsoredActionNotice: ({ reason }: { reason?: string }) =>
+    reason ? <p data-testid="sponsored-action-blocked">{reason}</p> : null,
+}))
 vi.mock("@obsidion/web-ds", () => ({
   GradientSpinner: () => null,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -175,8 +181,22 @@ describe("WithdrawToWalletModal", () => {
   })
 
   afterEach(async () => {
+    allowanceGate.reason = undefined
     await act(async () => root.unmount())
     container.remove()
+  })
+
+  it("holds the withdrawal, with the reason beside it, when the allowance proves it cannot be paid for", async () => {
+    allowanceGate.reason = "No sponsored transactions left. This allowance does not renew."
+    await type("2")
+    expect(container.querySelector('[data-testid="sponsored-action-blocked"]')).toBeNull()
+    await click("Withdraw funds")
+    expect(button("Confirm withdrawal").disabled).toBe(true)
+    expect(container.querySelector('[data-testid="sponsored-action-blocked"]')?.textContent).toBe(
+      allowanceGate.reason,
+    )
+    await click("Confirm withdrawal")
+    expect(submit).not.toHaveBeenCalled()
   })
 
   it("burns the typed amount and carries the wallet name", async () => {
@@ -199,7 +219,7 @@ describe("WithdrawToWalletModal", () => {
         ?.querySelector("b")?.textContent
     expect(row("Fee")).toBe(`-$${FEE}`)
     await click("Withdraw funds")
-    expect(row("Total withdrawn")).toBe("$2")
+    expect(row("From your balance")).toBe("$2")
     expect(row("You receive")).toBe("$1.65")
   })
 
@@ -270,11 +290,66 @@ describe("WithdrawToWalletModal", () => {
     expect(container.textContent).toContain("$1.65")
   })
 
+  it("offers an info button on the per-withdrawal maximum", async () => {
+    const limits = container.querySelector('[data-testid="operation-limits"]')!
+    const info = limits.querySelector<HTMLButtonElement>('[data-testid="about-limits-link"]')!
+    expect(info.tagName).toBe("BUTTON")
+    expect(info.getAttribute("aria-label")).toBe("About the withdrawal limit")
+  })
+
   it("MAX is the whole balance, and the whole balance is not overspent", async () => {
     await click("MAX")
     expect(input().value).toBe("4.11")
     expect(container.textContent).not.toContain("Balance not enough")
     expect(button("Withdraw funds").disabled).toBe(false)
+  })
+
+  it("MAX on a 5,000 balance is the $2,500 limit, not the balance", async () => {
+    balance.walletAsset = { balance: 5000, balanceAtomic: parseUnits("5000", 18) }
+    await type("1")
+    await click("MAX")
+    expect(input().value).toBe("2500")
+    expect(button("Withdraw funds").disabled).toBe(false)
+  })
+
+  it("shows the field, its maximum and the stated $1 basis before anything is typed", async () => {
+    expect(container.textContent).toContain("Amount from your balance")
+    const limits = container.querySelector('[data-testid="operation-limits"]')!.textContent
+    expect(limits).toBe("Min $1 · Max from balance: $2,500 incl. fees")
+    expect(limits).not.toMatch(/daily|per day|balance limit/i)
+  })
+
+  it("refuses one cent over $2,500 from the balance and offers the maximum, without changing the amount itself", async () => {
+    balance.walletAsset = { balance: 5000, balanceAtomic: parseUnits("5000", 18) }
+    await type("2500")
+    expect(button("Withdraw funds").disabled).toBe(false)
+    expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
+
+    await type("2500.01")
+    expect(button("Withdraw funds").disabled).toBe(true)
+    const notice = container.querySelector('[data-testid="limit-notice"]')!.textContent
+    expect(notice).toContain("Over the $2,500 limit")
+    expect(notice).not.toMatch(/2,?583/)
+    // Said once: the field keeps its figure instead of repeating the reason.
+    expect(container.querySelector(".ww-fund__amount small")!.textContent).not.toMatch(
+      /limit|maximum/i,
+    )
+    expect(input().value).toBe("2500.01")
+
+    await click("Use maximum ($2,500)")
+    expect(input().value).toBe("2500")
+    expect(button("Withdraw funds").disabled).toBe(false)
+  })
+
+  it("names the balance, not the limit, when an amount is over both", async () => {
+    balance.walletAsset = { balance: 2400, balanceAtomic: parseUnits("2400", 18) }
+    await type("2600")
+    expect(button("Withdraw funds").disabled).toBe(true)
+    expect(container.textContent).toContain("Balance not enough")
+    expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
+    await click("MAX")
+    expect(input().value).toBe("2400")
+    expect(container.textContent).not.toContain("Balance not enough")
   })
 
   it("blocks a burn above the balance by one atomic unit", async () => {

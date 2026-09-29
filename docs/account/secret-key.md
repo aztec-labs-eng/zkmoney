@@ -73,7 +73,7 @@ engineers who don't need the full harness context.
   iCloud reports zeros on iOS and Chromium zeros every roaming key's — so where a browser withholds
   the id the provider check is steering rather than a gate, and the backup, PRF and route gates
   carry the weight.
-- **At rest, the MSK is cached in the clear** in the wallet origin's `localStorage` and proved
+- **At rest, the MSK is cached in the clear** in the rollup's wallet database on OPFS and proved
   against the stored account before it is used again (see
   [Where the MSK lives at rest](#where-the-msk-lives-at-rest)).
 
@@ -702,16 +702,17 @@ compares complete addresses, which tells them apart.
 ## Where the MSK lives at rest
 
 The PRF output is the **source of truth**. The web wallet caches the derived MSK **in the clear** in
-the wallet origin's `localStorage` (`webwallet.msk`, beside the session pointers, all inside the
-booted rollup's partition; logout removes the cache and the pointers from every partition), an
-accepted risk:
+the booted rollup's wallet database (`wallet_<rollupVersion>`, SQLite on OPFS; `webwallet.msk`,
+beside the session pointers). Logout removes the cache and the pointers from every rollup's database
+and from any `localStorage` partition an older build left. This is an accepted risk:
 re-deriving costs a ceremony — a Touch ID prompt on a laptop that holds a working synced copy, a QR
 scan or a security key otherwise — and a refresh, a later tab, or a pasted payment link would
-otherwise pay it each time (the PXE's storage lock admits one tab at a time, so tabs open in turn).
+otherwise pay it each time.
 What bounds it:
 
-- `commitSecret` writes the cache only with the passkey the session was entered with; a commit
-  without a passkey (the demo seed) caches nothing.
+- `commitSecret` writes the cache only with the passkey the session was entered with, in one
+  transaction with the pointers; a commit without a passkey (the demo seed) caches nothing. A
+  restore reads only saved values and stands down while a session write is in flight.
 - Before a cached key is handed out, `WebAlphaAuthService` proves it: the cache names the session
   this tab is bound to, the credential has a breadcrumb with an address, the key re-derives the
   storage id, and, through a deriver and an account reader the wallet injects, the derived address
@@ -722,7 +723,7 @@ What bounds it:
 - Logout, the wizard's log-out, and a failed proof remove it. There is no browser-wide forget
   action, and no per-tab binding: `WebStorageAdapter` reads the active pointer on every operation,
   and nothing reloads a tab when the pointers move. What keeps a key out of another account's
-  namespace is that the PXE's store admits one tab per origin, that a commit moves the pointers and
+  namespace is that only the active tab writes the session, that a commit moves the pointers and
   the key together or fails, and that the entry screen replaces the document as soon as recovery
   lands. It does this when the account changed while the screen was open, or when any commit on the
   page moved the session away from an active one or onto an account this browser already holds
@@ -736,7 +737,7 @@ What bounds it:
 
 ## Open risks and caveats
 
-- **The cached MSK is plain text in `localStorage`.** Anyone with the browser profile, a
+- **The cached MSK is plain text in the wallet database.** Anyone with the browser profile, a
   same-origin script, or a malicious extension reads the key and its L1 bootstrap key. Accepted by
   the owner over a passkey-wrapped or WebCrypto-wrapped cache. Logout clears the cached key, and the
   restore proves the key against the stored account before use. Logout no longer forces a phone:

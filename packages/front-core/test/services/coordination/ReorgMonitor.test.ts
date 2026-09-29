@@ -148,6 +148,25 @@ describe("ReorgMonitor.runPass", () => {
     expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1 }])
   })
 
+  it("a received payment that fails is flagged incoming", async () => {
+    const { chain, outcomes, deps } = setup()
+    await TransactionStorage.get().addIncomingTokenTransaction({
+      txHash: TX,
+      from: "@alice",
+      senderL2Address: "0xa11ce",
+      to: "0xme",
+      token: sampleToken(),
+      timestamp: 1111,
+      blockNumber: 42,
+    })
+    chain.script(TX, { status: "dropped" })
+
+    await runPass(deps)
+
+    expect((await rowByHash(TX)).status).toBe("failed")
+    expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1, incoming: true }])
+  })
+
   it("rows on a foreign network are untouched — no receipt fetch, no writes", async () => {
     const { chain, deps } = setup()
     await seedRow(TX, { status: "success", blockNumber: 42, networkId: "net-B" })
@@ -589,7 +608,7 @@ describe("ReorgMonitor.runPass", () => {
   })
 
   it("withdrawal and SIPA records reconcile through their own demote paths", async () => {
-    const { chain, deps } = setup()
+    const { chain, outcomes, deps } = setup()
     const adapter = new InMemoryStorageAdapter()
     const withdrawals = WithdrawalStorage.get(adapter)
     await withdrawals.create({
@@ -635,6 +654,12 @@ describe("ReorgMonitor.runPass", () => {
     })
 
     expect(withdrawals.get("wdraw_1")?.phase).toBe("failed")
+    expect(outcomes).toContainEqual({
+      type: "failed",
+      txHash: TX,
+      reorgEpoch: 1,
+      source: "withdrawal",
+    })
     expect(sipa.get(("0x" + "22".repeat(20)) as `0x${string}`)?.phase).toBe("pendingClaim")
     expect(summary.failed).toBe(1) // the burn
     expect(summary.demoted).toBe(1) // SIPA

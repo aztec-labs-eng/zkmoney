@@ -1,5 +1,6 @@
 /**
- * PostHog copy of `passkey_ceremony` rows not from the wallet. The events route stores them at one
+ * PostHog copy of the rows the events route keeps without an identifier: `passkey_ceremony` rows
+ * not from the wallet, and the wallet's hand-off diagnostics. The events route stores them at one
  * UTC hour and captures nothing inline, because PostHog would record the real arrival time and a
  * time-ordered event id. This job sends whole closed hours: the hour's ids shuffled together, each
  * row at that hour under an event uuid derived from its id with a stored key.
@@ -17,9 +18,11 @@ import { structuredLogRecord } from "@obsidion/service-runtime/logging"
 import type { Pool } from "../db/pool.js"
 import {
   FORWARDED_EVENTS,
+  HANDOFF_EVENT_PROPS,
   PASSKEY_CEREMONY_EVENT,
   PASSKEY_SIGNUP_PLATFORM,
   forwardedEnvelope,
+  projectHandoffProps,
   projectPasskeyEnvelope,
   projectPasskeyProps,
   utcHour,
@@ -28,6 +31,7 @@ import type { PosthogEvent, PosthogForwarder } from "./forwarder.js"
 
 interface PasskeyRow {
   id: string
+  event: string
   platform: string | null
   app_version: string | null
   payload: Record<string, unknown>
@@ -67,8 +71,8 @@ const READ_TIMEOUT = "60s"
 /** Rows that arrive after their hour was sent; a window, because scanning all of history is not. */
 const BEHIND_WINDOW = "6 hours"
 
-/** The job's rows, as the partial index events_passkey_forward_idx defines them. */
-export const PASSKEY_ROWS = `event = 'passkey_ceremony' AND platform IS DISTINCT FROM 'web'`
+/** The job's rows, as the partial index events_signup_forward_idx defines them. */
+export const PASSKEY_ROWS = `event IN ('passkey_ceremony', 'handoff_received', 'handoff_adopted') AND platform IS DISTINCT FROM 'web'`
 
 /**
  * The first hour still open, from the database clock: an hour is sendable once it has closed and
@@ -119,17 +123,32 @@ function rowUuid(key: string, id: string): string {
   return bytes.toString("hex").replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-")
 }
 
-// Projected again, so a row an older API stored raw leaves in the ingest form.
-function toPosthogEvent(row: PasskeyRow, hour: Date, key: string): PosthogEvent {
-  const envelope = projectPasskeyEnvelope(row.platform, row.app_version)
-  // The signup front's build version stays in Postgres. `dev` would otherwise pass the shared rule.
-  const version =
-    envelope.platform === PASSKEY_SIGNUP_PLATFORM ? null : envelope.app_version
-  return {
+// Projected again by the row's own event, so a row an older API stored raw leaves in the ingest form.
+function toPosthogEvent(row: PasskeyRow, hour: Date, key: string): PosthogEvent | undefined {
+  const sent = {
     uuid: rowUuid(key, String(row.id)),
-    event: PASSKEY_CEREMONY_EVENT,
     distinctId: "anonymous",
     timestamp: hour.toISOString(),
+  }
+  if (HANDOFF_EVENT_PROPS.has(row.event)) {
+    // Stored only on the signup platform or none; its build version stays in Postgres.
+    const platform = row.platform === PASSKEY_SIGNUP_PLATFORM ? row.platform : undefined
+    return {
+      ...sent,
+      event: row.event,
+      properties: {
+        ...projectHandoffProps(row.event, row.payload),
+        ...forwardedEnvelope(platform, undefined),
+      },
+    }
+  }
+  if (row.event !== PASSKEY_CEREMONY_EVENT) return undefined
+  const envelope = projectPasskeyEnvelope(row.platform, row.app_version)
+  // The signup front's build version stays in Postgres. `dev` would otherwise pass the shared rule.
+  const version = envelope.platform === PASSKEY_SIGNUP_PLATFORM ? null : envelope.app_version
+  return {
+    ...sent,
+    event: PASSKEY_CEREMONY_EVENT,
     properties: {
       ...projectPasskeyProps(row.payload, envelope.platform),
       ...forwardedEnvelope(envelope.platform ?? undefined, version ?? undefined),
@@ -145,14 +164,15 @@ async function hydrate(
   key: string,
 ): Promise<PosthogEvent[]> {
   const { rows } = (await client.query(
-    `SELECT id, platform, app_version, payload FROM events
+    `SELECT id, event, platform, app_version, payload FROM events
      WHERE id = ANY($1::bigint[]) AND ${PASSKEY_ROWS}`,
     [ids],
   )) as { rows: PasskeyRow[] }
   const byId = new Map(rows.map((row) => [String(row.id), row]))
   return ids.flatMap((id) => {
     const row = byId.get(id)
-    return row ? [toPosthogEvent(row, hour, key)] : []
+    const event = row && toPosthogEvent(row, hour, key)
+    return event ? [event] : []
   })
 }
 

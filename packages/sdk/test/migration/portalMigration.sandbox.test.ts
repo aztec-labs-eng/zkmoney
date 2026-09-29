@@ -307,6 +307,7 @@ describe("same-rollup portal migration: A → B → C", () => {
         portal: to.stack.l1Deployment.tokenPortal as Hex,
         sipaFactory: to.stack.l1Deployment.sipaFactory as Hex,
         pool: to.stack.l1Deployment.pool as Hex,
+        rollupVersion: rollupVersion.toString(),
       },
       publicClient: from.stack.publicClient,
     })

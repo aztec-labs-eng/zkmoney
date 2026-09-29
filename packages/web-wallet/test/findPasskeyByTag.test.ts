@@ -7,8 +7,9 @@
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
+import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { rollupKey } from "../src/platform/storage/rollupStorage"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../src/platform/auth/WebPasskeyIdentityMap"
 import {
@@ -33,13 +34,13 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.service }))
+const FACTORY = `0x${"11".repeat(20)}` as const
 const identityReader = {
-  predictAccountAddress: async () => `0x${"33".repeat(20)}`,
   readNameOf: (...args: unknown[]) => h.readNameOf(...(args as [])),
   readAccountMetadataRegistry: async () => `0x${"23".repeat(20)}`,
   readUserRecord: async () => ({ l2Address: ADDR, rollupVersion: 1n }),
   readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
-  readFactoryImplementation: async () => `0x${"11".repeat(19)}dd`,
+  readFactoryImplementation: async () => getContractAddress({ from: FACTORY, nonce: 1n }),
 }
 vi.mock("../src/features/onboarding/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({
@@ -49,14 +50,13 @@ vi.mock("../src/features/onboarding/oxideGenerations", () => ({
     catalog: [
       {
         fpcAddress: `0x${"0b".repeat(32)}`,
-        accountFactory: `0x${"11".repeat(20)}`,
-        implementation: `0x${"11".repeat(19)}dd`,
+        accountFactory: FACTORY,
         namePortal: `0x${"11".repeat(19)}ee`,
         rollupVersion: "1",
       },
     ],
   }),
-  generationFactories: () => [`0x${"11".repeat(20)}`],
+  generationFactories: () => [FACTORY],
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ rpId: "localhost" }) }))
 vi.mock("../src/config/oxideTuple", () => ({
@@ -84,9 +84,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   AccountStorage: { get: () => ({ addWebauthnAccount: h.addWebauthnAccount }) },
   createOxideL1Reader: () => ({
-    predictAccountAddress: async () => `0x${"33".repeat(20)}`,
     readNameOf: h.readNameOf,
-
     readAuthKeys: h.readAuthKeys,
     readAuthKeysCounted: h.readAuthKeysCounted,
     getCode: h.getCode,
@@ -186,8 +184,8 @@ async function committed(service: WebAlphaAuthService, created: Created) {
 
 /** The tag this browser remembers for a credential, as `usertagFor` reads it from local storage. */
 function remember(created: Created, usertag: string) {
-  localStorage.setItem(
-    rollupKey("obsidion.obsidion_web_passkey_identity_map"),
+  walletStorage.setItem(
+    "obsidion.obsidion_web_passkey_identity_map",
     JSON.stringify({
       version: 1,
       entries: {

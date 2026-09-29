@@ -1,15 +1,15 @@
 /**
- * The rollup partition every wallet-state key lives under: `rollup.<version>.<key>`, where the
- * version is the booted profile's `rollupVersion`. A rollup roll therefore boots as a fresh wallet
- * and leaves the previous rollup's keys where they are. The partition is set once by
- * `resolveBootConfig`; a partitioned read before that is a boot-order bug and throws. Device keys
- * (this browser's, not a rollup's) stay unprefixed and are listed here. No-ops without
- * `localStorage`.
+ * The `localStorage` side of wallet state. Builds before the wallet database kept every
+ * wallet-state key under `rollup.<version>.<key>`; `walletStorage.ts` imports a rollup's partition
+ * on its first boot and the keys live in its database from then on. What stays here: device keys
+ * (this browser's, not a rollup's), the sweep that moves unprefixed keys from even older builds
+ * into a partition, the per-rollup import markers, and the partition accessors the Google sign-in
+ * relay still uses. The active rollup is set once by `resolveBootConfig`; a partitioned read before
+ * that is a boot-order bug and throws. No-ops without `localStorage`.
  */
 import { Network } from "@obsidion/core/constants"
 
 const PREFIX = "rollup."
-export const MIGRATION_LOCK = "webwallet.storage-migration"
 /** The demo boot's partition: no profile can carry it, and it reaches into no other. */
 export const DEMO_ROLLUP = "demo"
 
@@ -24,6 +24,8 @@ export const DEVICE_KEYS: ReadonlySet<string> = new Set([
   "webwallet.hide-withdraw-privacy-disclaimer",
   "webwallet.passkeyEnv",
   "webwallet.handoff",
+  // Read before the profile names a rollup, and a user's node choice outlives a roll.
+  "webwallet.endpoints",
 ])
 
 /**
@@ -99,19 +101,64 @@ export const rollupStorage = {
       .filter((key) => key.startsWith(prefix))
       .map((key) => key.slice(prefix.length))
   },
-  /** Remove `keys` from every partition but the active one, and from the top level. */
+  /** Remove `keys` from every partition, the active one included, and from the top level. */
   removeFromEveryPartition(keys: readonly string[]): void {
     const store = storage()
     if (!store) return
-    const current = activeRollup()
-    if (current === DEMO_ROLLUP) return
+    if (activeRollup() === DEMO_ROLLUP) return
     for (const physical of Object.keys(store)) {
       const version = versionOf(physical)
       const name =
         version === undefined ? physical : physical.slice(PREFIX.length + version.length + 1)
-      if (version !== current && keys.includes(name)) store.removeItem(physical)
+      if (keys.includes(name)) store.removeItem(physical)
     }
   },
+}
+
+/** A rollup partition's keys and values, prefix stripped. */
+export function partitionEntries(version: string): [string, string][] {
+  const store = storage()
+  if (!store) return []
+  const prefix = `${PREFIX}${version}.`
+  const entries: [string, string][] = []
+  for (const physical of Object.keys(store)) {
+    if (!physical.startsWith(prefix)) continue
+    const value = store.getItem(physical)
+    if (value !== null) entries.push([physical.slice(prefix.length), value])
+  }
+  return entries
+}
+
+export function removePartitionKeys(version: string, keys: readonly string[]): void {
+  const store = storage()
+  for (const key of keys) store?.removeItem(`${PREFIX}${version}.${key}`)
+}
+
+/**
+ * Per-rollup record that the partition import ran. Named outside every family the sweep adopts,
+ * in this build and in older ones, so no sweep can move it.
+ */
+const IMPORT_MARKER = "zkm_wallet_imported."
+export type ImportMarker = "pending" | "done"
+
+export function importMarker(version: string): ImportMarker | null {
+  const value = storage()?.getItem(`${IMPORT_MARKER}${version}`)
+  return value === "pending" || value === "done" ? value : null
+}
+
+export function clearImportMarker(version: string): void {
+  storage()?.removeItem(`${IMPORT_MARKER}${version}`)
+}
+
+/** False when `localStorage` refuses the write (full); the import is resumable without it. */
+export function setImportMarker(version: string, value: ImportMarker): boolean {
+  try {
+    storage()?.setItem(`${IMPORT_MARKER}${version}`, value)
+    return true
+  } catch (e) {
+    console.warn(`[rollupStorage] could not record the ${value} import marker for ${version}:`, e)
+    return false
+  }
 }
 
 const assertDeviceKey = (key: string) => {

@@ -5,11 +5,12 @@
 
 import { useEffect } from "react"
 import {
-  ActivityFeed,
   AppNotificationStore,
   BridgeNotificationProducer,
   NotificationProducerRegistry,
   PaylinkClaimedNotificationProducer,
+  PendingRegistrationStore,
+  RegistrationNotificationProducer,
   ReorgNotificationProducer,
   SIPADepositStore,
   TransactionStorage,
@@ -18,8 +19,9 @@ import {
   useAztecContext,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { loadWalletIdentity } from "../identity/walletIdentity"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
-import { getWithdrawalStore } from "../withdraw/withdrawGateway"
+import { bridgeActivityFeed, sipaProcessingObserver } from "../deposit/sipaProcessing"
 
 export function NotificationsMount(): null {
   const { obsidionWallet } = useAztecContext()
@@ -32,11 +34,7 @@ export function NotificationsMount(): null {
         .catch(() => null)
     const producers = NotificationProducerRegistry.get()
     producers.register(
-      BridgeNotificationProducer.get(
-        ActivityFeed.get(SIPADepositStore.get(webStorage), getWithdrawalStore()),
-        notificationStore,
-        { liveRows: true },
-      ),
+      BridgeNotificationProducer.get(bridgeActivityFeed(), notificationStore, { liveRows: true }),
     )
     producers.register(
       TransferReceiveNotificationProducer.getOrCreate({ notificationStore, accountTransactions }),
@@ -45,6 +43,15 @@ export function NotificationsMount(): null {
       PaylinkClaimedNotificationProducer.getOrCreate({ notificationStore, accountTransactions }),
     )
     producers.register(ReorgNotificationProducer.getOrCreate({ notificationStore }))
+    producers.register(
+      RegistrationNotificationProducer.getOrCreate({
+        notificationStore,
+        pendingStore: PendingRegistrationStore.get(webStorage),
+        sipaStore: SIPADepositStore.get(webStorage),
+        currentAccount: () => loadWalletIdentity()?.address ?? null,
+        processing: sipaProcessingObserver(),
+      }),
+    )
     producers.start()
     return () => producers.stop()
   }, [])

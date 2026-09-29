@@ -25,6 +25,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "desktop-settings",
+    "runner": "playwright",
+    "path": "desktop/settingsPage.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "onboarding-smoke",
     "runner": "playwright",
     "path": "onboarding/smoke.spec.ts",
@@ -70,6 +76,12 @@
     "id": "payments-request",
     "runner": "playwright",
     "path": "payments/request.spec.ts",
+    "phase": "ordinary"
+  },
+  {
+    "id": "payments-takeover",
+    "runner": "playwright",
+    "path": "payments/takeover.spec.ts",
     "phase": "ordinary"
   },
   {

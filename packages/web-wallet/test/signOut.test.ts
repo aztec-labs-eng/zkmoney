@@ -17,9 +17,14 @@ const {
   readCachedMsk,
   setActiveCredentialId,
   setActiveStorageId,
+  withSessionLock,
   writeCachedMsk,
 } = await import("../src/platform/storage/activeStorage")
-const { rollupKey } = await import("../src/platform/storage/rollupStorage")
+const { closeWalletStore, openWalletStore, walletStorage } = await import(
+  "../src/platform/storage/walletStorage"
+)
+const { activeRollup } = await import("../src/platform/storage/rollupStorage")
+const { testWalletDbs } = await import("./support/fakeWalletDb")
 
 const cache = { v: 1 as const, storageId: "s", credentialId: "c", msk: `0x${"11".repeat(32)}` }
 
@@ -38,9 +43,12 @@ const otherSessionsCleared = () =>
   localStorage.getItem("webwallet.msk") === null
 
 describe("signOut", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     localStorage.clear()
     h.lockOut.mockClear()
+    // A persistent store: only one clears other rollups' sessions.
+    await closeWalletStore()
+    await openWalletStore(activeRollup(), { persistent: true })
     setActiveStorageId("s")
     setActiveCredentialId("c")
     writeCachedMsk(cache)
@@ -73,18 +81,13 @@ describe("signOut", () => {
     expect(h.lockOut).toHaveBeenCalledTimes(1)
   })
 
-  it("clears at once, then again under the session lock, so a commit landing in between goes too", async () => {
+  it("clears under the session lock, so a commit landing while it waits goes too", async () => {
     seedOtherSessions()
     let release!: () => void
-    const held = navigator.locks.request(
-      "webwallet.session",
-      () => new Promise<void>((resolve) => (release = resolve)),
-    )
+    const held = withSessionLock(() => new Promise<void>((resolve) => (release = resolve)))
     const pending = signOut()
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(h.lockOut).toHaveBeenCalledTimes(1)
-    expect(readCachedMsk()).toBeNull()
-    expect(getActiveStorageId()).toBeNull()
     expect(localStorage.getItem("rollup.other.webwallet.msk")).toBe("theirs")
     setActiveStorageId("s")
     setActiveCredentialId("c")
@@ -108,27 +111,20 @@ describe("signOut", () => {
     expect(localStorage.getItem("webwallet.msk")).toBe("legacy")
   })
 
-  it("a removal that fails half-way keeps the pointers, and a retry finishes the job", async () => {
-    const original = Storage.prototype.removeItem
+  it("a removal that fails keeps the whole session, and a retry finishes the job", async () => {
+    await walletStorage.flush()
     let refuseOnce = true
-    const blocked = vi
-      .spyOn(Storage.prototype, "removeItem")
-      .mockImplementation(function (this: Storage, key: string) {
-        if (refuseOnce && key === rollupKey("webwallet.msk")) {
-          refuseOnce = false
-          throw new Error("blocked")
-        }
-        return original.call(this, key)
-      })
-    try {
-      await expect(signOut()).rejects.toThrow(/blocked/)
-      expect(readCachedMsk()).not.toBeNull()
-      expect(getActiveStorageId()).toBe("s")
-      expect(getActiveCredentialId()).toBe("c")
-      await signOut()
-    } finally {
-      blocked.mockRestore()
+    testWalletDbs().onApply = () => {
+      if (refuseOnce) {
+        refuseOnce = false
+        throw new Error("blocked")
+      }
     }
+    await expect(signOut()).rejects.toThrow(/blocked/)
+    expect(readCachedMsk()).not.toBeNull()
+    expect(getActiveStorageId()).toBe("s")
+    expect(getActiveCredentialId()).toBe("c")
+    await signOut()
     expect(readCachedMsk()).toBeNull()
     expect(getActiveStorageId()).toBeNull()
     expect(getActiveCredentialId()).toBeNull()
@@ -136,14 +132,11 @@ describe("signOut", () => {
   })
 
   it("a store that refuses still ends the in-memory session, and leaves the pointers it kept", async () => {
-    const blocked = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+    await walletStorage.flush()
+    testWalletDbs().onApply = () => {
       throw new Error("blocked")
-    })
-    try {
-      await expect(signOut()).rejects.toThrow(/blocked/)
-    } finally {
-      blocked.mockRestore()
     }
+    await expect(signOut()).rejects.toThrow(/blocked/)
     expect(h.lockOut).toHaveBeenCalledTimes(1)
     expect(getActiveStorageId()).toBe("s")
     expect(getActiveCredentialId()).toBe("c")

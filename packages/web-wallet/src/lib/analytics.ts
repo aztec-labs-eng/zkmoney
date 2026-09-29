@@ -7,6 +7,12 @@ export type AnalyticsEvent =
   // ── PXE boot ──
   | "pxe_boot_completed"
   | "pxe_boot_failed"
+  // The default node booted on its own word because L1 gave no usable identity (`call`: which
+  // read failed). `profile_rollup_skew`: the profile's rollupVersion differs from the pinned one,
+  // which refuses boot.
+  // Neither carries a URL or a raw error.
+  | "node_identity_unverified"
+  | "profile_rollup_skew"
   // Per-tx phase timings (sync/sim/enclave/witgen/proving), from the sdk benchmark registry.
   | "tx_timing"
   // ── Onboarding funnel ──
@@ -94,8 +100,8 @@ export type AnalyticsEvent =
   // ── Campaign crossing + admission gate (ULT-777) ── One emit per admission verify resolution
   // (`outcome`), tagged with the surface that asked (`gate` is the WalletGate bounce, which runs
   // no verify and reports `unknown`). The `entry` prop on onboarding_started and wallet_entered is
-  // the cohort crossing (Entry cohorts reads wallet_entered): campaign hand-offs carry a constant
-  // src=campaign — a label, never a per-user id.
+  // the cohort crossing (Wallet entries by source reads wallet_entered): campaign hand-offs carry a
+  // constant src=campaign — a label, never a per-user id.
   | "admission_checked"
   // ── Registration deposit (deposit-to-skip, ULT-777) ── The paid admission path between
   // onboarding_account_created and onboarding_tag_claimed. terms → shown → funded → swept, plus
@@ -128,9 +134,10 @@ export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefine
 
 /**
  * Opt-in consent gate. Fails closed: until App.tsx binds the config-backed getter AND the user has
- * granted consent (local config `analyticsConsent`), no event leaves the device. Two things do not
- * pass through it: a passkey result the signup flow opened, which carries no identifier (see
- * `fireSignupPasskeyEvent`), and a report the user submits by hand, which is its own consent.
+ * granted consent (local config `analyticsConsent`), no event leaves the device. Three things do not
+ * pass through it: a passkey result the signup flow opened and the campaign hand-off diagnostics,
+ * which carry no identifier (see `fireSignupEvent`), and a report the user submits by hand, which
+ * is its own consent.
  */
 let consentGranted: () => boolean = () => false
 
@@ -289,15 +296,61 @@ const SIGNUP_PLATFORM = "web-signup"
 const SIGNUP_FLOWS: ReadonlySet<string> = new Set(["onboarding", "handoff"])
 
 /**
- * A passkey result the signup flow opened, on the footing the campaign's pings have always used:
- * no session id, no viewport, no cookie, and no consent answer consulted. The build version rides
- * along and the API keeps it off the export.
+ * The campaign hand-off diagnostics' closed vocabulary. zkmoney-api's HANDOFF_EVENT_PROPS mirrors
+ * it; the export contract test fails when the two drift.
  */
-function fireSignupPasskeyEvent(props: AnalyticsProps): void {
+export const SIGNUP_HANDOFF_VOCABULARY = {
+  handoff_received: {
+    receipt: ["accepted", "rejected", "plain"],
+    rejection: [
+      "not_from_campaign",
+      "malformed",
+      "no_key",
+      "no_shared_domain",
+      "unreadable",
+      "invalid",
+      "error",
+    ],
+  },
+  handoff_adopted: {
+    key_source: ["handoff", "cache", "ceremony"],
+    material: ["accepted", "none"],
+  },
+} as const
+
+type Vocabulary = typeof SIGNUP_HANDOFF_VOCABULARY
+
+/** Why the wallet refused a sealed hand-off. */
+export type HandoffRejection = Vocabulary["handoff_received"]["rejection"][number]
+
+/** What a page load did with a hand-off: took its sealed material, refused it, or had none. */
+export type HandoffReceipt =
+  | { receipt: "accepted" }
+  | { receipt: "rejected"; rejection: HandoffRejection }
+  | { receipt: "plain" }
+
+/** Where the key of an adopted campaign account came from, and whether sealed material arrived. */
+export type HandoffAdoption = {
+  key_source: Vocabulary["handoff_adopted"]["key_source"][number]
+  material: Vocabulary["handoff_adopted"]["material"][number]
+}
+
+/** Events sent on the signup platform, whatever the consent answer. */
+export type SignupEvent =
+  | { event: "passkey_ceremony"; props: AnalyticsProps }
+  | { event: "handoff_received"; props: HandoffReceipt }
+  | { event: "handoff_adopted"; props: HandoffAdoption }
+
+/**
+ * An event the signup flow sends before it can ask for consent, on the footing the campaign's
+ * pings have always used: no session id, no viewport, no cookie, and no consent answer consulted.
+ * The build version rides along and the API keeps it off the export.
+ */
+export function fireSignupEvent({ event, props }: SignupEvent): void {
   try {
     if (!analyticsUrl || isDemoMode()) return
     postWithoutCookies("/events", {
-      event: "passkey_ceremony",
+      event,
       platform: SIGNUP_PLATFORM,
       app_version: appVersion,
       props,
@@ -319,7 +372,7 @@ export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
       typeof props?.flow === "string" &&
       SIGNUP_FLOWS.has(props.flow)
     ) {
-      return fireSignupPasskeyEvent(props)
+      return fireSignupEvent({ event, props })
     }
     if (!analyticsEnabled()) return
     postJson("/events", {

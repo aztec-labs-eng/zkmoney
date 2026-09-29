@@ -101,6 +101,12 @@ data "aws_iam_policy_document" "ci_plan" {
     ]
   }
 
+  statement {
+    sid       = "FactsScheduleRead"
+    actions   = ["scheduler:GetSchedule"]
+    resources = ["arn:${data.aws_partition.current.partition}:scheduler:${local.region}:${data.aws_caller_identity.current.account_id}:schedule/default/launch-campaign-facts-*"]
+  }
+
   # Metadata only. GetSecretValue is deliberately absent: a refresh reads a secret's shape, never
   # its contents, and the values here are the X OAuth credentials and the database password.
   statement {

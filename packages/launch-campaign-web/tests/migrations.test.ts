@@ -2,12 +2,12 @@ import { DatabaseSync } from "node:sqlite"
 import { getMigrations } from "better-auth/db/migration"
 import pg from "pg"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { REWARD_ACTION_TYPES } from "../lib/rewards/constants"
+import { FRIENDS_FOR_FREE_TAG, REWARD_ACTION_TYPES } from "../lib/rewards/constants"
 import { grantAccess, listQueue } from "../src/api/access"
 import { authSchemaOptions, createCampaignSiwePlugin } from "../src/api/auth"
 import { dbAll, dbGet, dbRun, type Db } from "../src/api/db"
 import { confirmReferral } from "../src/api/invites"
-import { dropAllTables, listMigrations, migrate } from "../src/api/migrate"
+import { dropAllTables, listMigrations, migrate, type MigrationFile } from "../src/api/migrate"
 import { admissionState, awardReward } from "../src/api/rewards"
 
 const ALL_MIGRATIONS = [
@@ -31,6 +31,8 @@ const ALL_MIGRATIONS = [
   "0018_entitlement_sync.sql",
   "0019_reservation_credit.sql",
   "0020_reminder_emails.sql",
+  "0020_tag_earned.sql",
+  "0021_facts_identity.sql",
 ]
 
 // Asserts the checked-in SQL files fully produce the schema better-auth
@@ -61,6 +63,7 @@ const APP_TABLES = [
   "push_notification",
   "rate_limit_counters",
   "reminder_email",
+  "posthog_facts_binding",
 ]
 
 async function expectAppSchema(db: Db) {
@@ -68,6 +71,17 @@ async function expectAppSchema(db: Db) {
     const row = await dbGet<{ n: number | string }>(db, `select count(*) as "n" from "${table}"`)
     expect(row, table).not.toBeNull()
   }
+  const factsTables = await dbAll<{ name: string }>(
+    db,
+    db.kind === "sqlite"
+      ? `select name from sqlite_master where type = 'table' and name like 'posthog_facts_%'`
+      : `select table_name as name from information_schema.tables
+         where table_schema = 'public' and table_name like 'posthog_facts_%'`,
+  )
+  expect(factsTables.map((row) => row.name).sort()).toEqual([
+    "posthog_facts_binding",
+    "posthog_facts_cursor",
+  ])
   // The reward catalogue seed landed, matching the constants the code awards against.
   const seeded = await dbGet<{ n: number | string }>(
     db,
@@ -77,8 +91,83 @@ async function expectAppSchema(db: Db) {
   // Columns the app reads off better-auth's user table; naming a missing one throws.
   await dbAll(
     db,
-    `select "points", "access_granted_at", "reminder_opted_in_at", "tag_claimed_at" from "user" limit 1`,
+    `select "points", "access_granted_at", "tag_earned_at", "reminder_opted_in_at", "tag_claimed_at" from "user" limit 1`,
   )
+}
+
+/**
+ * 0020 stamps tags earned before it: the earlier of a past-user claim and the first credited
+ * referral, a claim winning a tie. An aztec-sale claim or a referral whose friend never reserved
+ * earns nothing.
+ */
+async function expectTagEarnedBackfill(db: Db, files: MigrationFile[]) {
+  await migrate(
+    db,
+    files.filter((f) => f.name < "0020"),
+  )
+  const at = (day: string) => `2026-09-${day}T08:00:00.000Z`
+  const users = ["claimer", "referrer", "claimFirst", "referralFirst", "tie", "saleOnly", "pending"]
+  const friends = ["f1", "f2", "f3", "f4", "f5", "f6"]
+  for (const id of [...users, ...friends]) {
+    await dbRun(
+      db,
+      `insert into "user" ("id", "name", "sign_in_identifier", "email_verified", "created_at", "updated_at")
+       values (?, ?, ?, false, ?, ?)`,
+      [id, id, `${id}@x.invalid`, at("01"), at("01")],
+    )
+  }
+  const claim = (user: string, category: number, day: string) =>
+    dbRun(
+      db,
+      `insert into "eligibility_claim" ("id", "user_id", "category", "nullifier", "merkle_root", "proof", "created_at")
+       values (?, ?, ?, ?, 'r', 'p', ?)`,
+      [`c-${user}`, user, category, `n-${user}`, at(day)],
+    )
+  await claim("claimer", 1, "02")
+  await claim("claimFirst", 1, "03")
+  await claim("referralFirst", 1, "06")
+  await claim("tie", 1, "07")
+  await claim("saleOnly", 2, "04")
+  const refer = async (inviter: string, friend: string, day: string | null) => {
+    await dbRun(
+      db,
+      `insert into "invite_link" ("id", "code", "user_id", "source_type", "created_at")
+       values (?, ?, ?, 'general-invite', ?) on conflict do nothing`,
+      [`l-${inviter}`, `code${inviter}`, inviter, at("01")],
+    )
+    await dbRun(
+      db,
+      `insert into "invite_referral" ("id", "invite_link_id", "inviter_user_id", "invited_user_id", "created_at", "reserved_at")
+       values (?, ?, ?, ?, ?, ?)`,
+      [`r-${friend}`, `l-${inviter}`, inviter, friend, at("01"), day === null ? null : at(day)],
+    )
+  }
+  await refer("referrer", "f1", "05")
+  await refer("referrer", "f2", "04")
+  await refer("claimFirst", "f3", "08")
+  await refer("referralFirst", "f4", "05")
+  await refer("tie", "f5", "07")
+  await refer("pending", "f6", null)
+
+  expect(await migrate(db, files)).toEqual([
+    "0020_reminder_emails.sql",
+    "0020_tag_earned.sql",
+    "0021_facts_identity.sql",
+  ])
+  const rows = await dbAll<{ id: string; at: unknown; camp: string | null }>(
+    db,
+    `select "id", "tag_earned_at" as "at", "tag_earned_camp" as "camp" from "user"
+     where "tag_earned_at" is not null or "tag_earned_camp" is not null`,
+  )
+  // Sorted here: SQL ordering of text follows the database collation, which differs between hosts.
+  rows.sort((a, b) => (a.id < b.id ? -1 : 1))
+  expect(rows.map((r) => ({ ...r, at: new Date(r.at as string | Date).toISOString() }))).toEqual([
+    { id: "claimFirst", at: at("03"), camp: "zkmoney" },
+    { id: "claimer", at: at("02"), camp: "zkmoney" },
+    { id: "referralFirst", at: at("05"), camp: "invites" },
+    { id: "referrer", at: at("04"), camp: "invites" },
+    { id: "tie", at: at("07"), camp: "zkmoney" },
+  ])
 }
 
 describe("sqlite migrations", () => {
@@ -133,7 +222,12 @@ describe("sqlite migrations", () => {
       )
       await awardReward(db, { userId: "inviter", typeId: "invite-signup", invitedUserId: invited })
     }
-    expect(await migrate(db, files)).toContain("0019_reservation_credit.sql")
+    expect(
+      await migrate(
+        db,
+        files.filter((f) => f.name < "0020"),
+      ),
+    ).toEqual(["0019_reservation_credit.sql"])
     const referrals = () =>
       dbAll<{ invited: string; reservedAt: string | null }>(
         db,
@@ -157,6 +251,41 @@ describe("sqlite migrations", () => {
     expect(await confirmReferral(db, "nameless", "latecomer")).toBe("inviter")
     expect((await referrals())[1]).toEqual({ invited: "nameless", reservedAt: expect.any(String) })
     expect(await inviter()).toEqual({ tally: 2, rewards: 2, points: 2 * invitePoints })
+  })
+
+  it("0020 stamps the tags earned before it from claims and credited referrals", async () => {
+    // The backfill takes a user's first credited referral as the earning one.
+    expect(FRIENDS_FOR_FREE_TAG).toBe(1)
+    const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
+    await expectTagEarnedBackfill(db, listMigrations("sqlite"))
+  })
+
+  it("0021 leaves existing forwarder cursors unadopted and allows one key binding", async () => {
+    const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
+    const files = listMigrations("sqlite")
+    await migrate(
+      db,
+      files.filter((f) => f.name < "0021"),
+    )
+    await dbRun(
+      db,
+      `insert into "posthog_facts_cursor" ("stream", "last_ts", "last_id") values ('signup', 't', 'u')`,
+    )
+    await migrate(db, files)
+    expect(
+      await dbAll(
+        db,
+        `select "stream", "last_ts", "floor_ts", "floor_id" from "posthog_facts_cursor"`,
+      ),
+    ).toEqual([{ stream: "signup", last_ts: "t", floor_ts: null, floor_id: null }])
+    expect(await dbAll(db, `select * from "posthog_facts_binding"`)).toEqual([])
+    await expect(
+      dbRun(
+        db,
+        `insert into "posthog_facts_binding" ("id", "key_check", "bound_at")
+         values (2, 'c', 't')`,
+      ),
+    ).rejects.toThrow()
   })
 
   it("dropAllTables tears everything down for a from-scratch migrate (db:reset)", async () => {
@@ -271,5 +400,22 @@ describe.skipIf(!pgUrl)("postgres migrations", () => {
         { position: 2, handle: "bob", points: 0, signedUpAt: "2099-01-05T00:00:00.000Z" },
       ],
     })
+  })
+})
+
+describe.skipIf(!pgUrl)("postgres tag-earned backfill", () => {
+  const pool = pgUrl ? new pg.Pool({ connectionString: pgUrl }) : undefined
+  const dropAll = () => dropAllTables({ kind: "postgres", pool: pool! })
+
+  beforeAll(dropAll)
+
+  afterAll(async () => {
+    if (!pool) return
+    await dropAll()
+    await pool.end()
+  })
+
+  it("0020 stamps the tags earned before it from claims and credited referrals", async () => {
+    await expectTagEarnedBackfill({ kind: "postgres", pool: pool! }, listMigrations("postgres"))
   })
 })

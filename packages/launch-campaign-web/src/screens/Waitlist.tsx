@@ -125,13 +125,20 @@ export function Waitlist() {
               hand-off carries the earned route and the wallet quotes the real amounts. */}
           <GradientButton
             className="lcw-waitlist__instant"
-            onClick={() => openWalletHandoff(user.handle, tagEarned)}
+            onClick={() => {
+              openWalletHandoff(user.handle, tagEarned, {
+                trigger: "click",
+                account: "new",
+                screen: "tag_reserved",
+                kind: registrationKind(tagEarned),
+              })
+            }}
           >
             Buy your tag
           </GradientButton>
           {helper && <p className="lcw-waitlist__buy-helper">{helper}</p>}
         </div>
-        <SwitchTagLink />
+        <SwitchTagLink screen="tag_reserved" />
       </main>
     </div>
   )

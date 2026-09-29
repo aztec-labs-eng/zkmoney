@@ -66,6 +66,10 @@ const NAV_PHONE: NavItem[] = [
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
 const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
+/** Phone tab bar: Home and the four payment actions, in the menu's order. */
+const NAV_TABS: NavItem[] = NAV_PHONE.filter(
+  ({ path }) => path !== "/contacts" && path !== "/activity",
+)
 /** Routes that move money: with a name still waiting for its deposit they raise the activation sheet. */
 const ACTIVATION_GATED = new Set(["/deposit", "/send", "/receive", "/withdraw"])
 
@@ -116,8 +120,6 @@ export function SidebarLayout({
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
-  const [searchOpen, setSearchOpen] = useState(false)
-  const searchButton = useRef<HTMLButtonElement>(null)
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
   const [logoutPrompt, setLogoutPrompt] = useState<null | "confirm" | "blocked">(null)
   const main = useRef<HTMLElement>(null)
@@ -162,20 +164,14 @@ export function SidebarLayout({
     return focused?.closest("#wallet-menu") ? menuOpener.current : focused
   }
 
-  const closeSearch = useCallback(() => {
-    setSearchOpen(false)
-    searchButton.current?.focus({ preventScroll: true })
-  }, [])
   const openMenu = useCallback<ShellAction>((event) => {
     menuOpener.current = event?.currentTarget ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
-    setSearchOpen(false)
     setNotificationsOpen(false)
     setOpen(true)
   }, [setNotificationsOpen])
   const openShareTag = useCallback<ShellAction>((event) => {
     const opener = captureOpener(event?.currentTarget)
     setOpen(false)
-    setSearchOpen(false)
     setNotificationsOpen(false)
     scanShare.open("share", opener)
   }, [setNotificationsOpen, scanShare.open])
@@ -183,25 +179,16 @@ export function SidebarLayout({
     if (!scannerAvailable) return
     const opener = captureOpener(event?.currentTarget)
     setOpen(false)
-    setSearchOpen(false)
     setNotificationsOpen(false)
     scanShare.open("scan", opener)
   }, [scannerAvailable, setNotificationsOpen, scanShare.open])
   const shellActions = useMemo(() => ({ openMenu, openShareTag, openScanner, scannerAvailable }), [openMenu, openShareTag, openScanner, scannerAvailable])
 
   useEffect(() => {
-    if (!unlocked) setSearchOpen(false)
-  }, [unlocked])
-
-  useEffect(() => {
     setOpen(false)
-    setSearchOpen(false)
   }, [location.key, phone])
   useEffect(() => {
-    if (notificationsOpen) {
-      setSearchOpen(false)
-      setOpen(false)
-    }
+    if (notificationsOpen) setOpen(false)
   }, [notificationsOpen])
 
   const go = (item: NavItem) => {
@@ -225,38 +212,78 @@ export function SidebarLayout({
     </button>
   )
 
+  const identityLabel = identity
+    ? identity.handle
+      ? `@${identity.handle}.zk.money`
+      : `${identity.address.slice(0, 8)}… no name yet`
+    : ""
+  const identityMeta = identity && (
+    <span className="ww-account__meta">
+      {identity.handle ? (
+        <>
+          <span>@{identity.handle}</span>
+          <span>.zk.money</span>
+        </>
+      ) : (
+        <>
+          <span>{`${identity.address.slice(0, 8)}…`}</span>
+          <span>no name yet</span>
+        </>
+      )}
+    </span>
+  )
+
+  // Phone menu head: the identity pill carries Share @tag and the one-tap way home.
+  const drawerAccount = phone && unlocked && identity && (
+    <div className="ww-sidebar__account">
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--brand"
+        aria-label="Share @tag"
+        onClick={openShareTag}
+      >
+        <PhoneIcon name="qr-code" color="#fff" />
+      </button>
+      <button
+        type="button"
+        className="zkm-btn-reset ww-sidebar__identity"
+        aria-label={`Home, ${identityLabel}`}
+        onClick={() => go(NAV_PHONE[0])}
+      >
+        {identityMeta}
+      </button>
+    </div>
+  )
+
   const navigation = (
     <nav
       className={phone ? "ww-sidebar ww-sidebar--open" : "ww-sidebar"}
       aria-label="Primary navigation"
     >
       <div className="ww-sidebar__head">
-        <BrandLockup />
+        {drawerAccount || <BrandLockup />}
         <div className="ww-sidebar__head-actions">
-          {scannerAvailable && (
-            <button type="button" className="zkm-btn-reset ww-iconbtn" aria-label="Scan QR code" onClick={openScanner}>
-              <PhoneIcon name="scan" size={24} />
+          {!drawerAccount && (
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--brand"
+              aria-label="Share @tag"
+              onClick={openShareTag}
+            >
+              {phone ? (
+                <PhoneIcon name="qr-code" color="#fff" />
+              ) : (
+                <Icon name="qr-code" size={24} color="#fff" />
+              )}
             </button>
           )}
           <button
             type="button"
-            className="zkm-btn-reset ww-iconbtn ww-iconbtn--brand"
-            aria-label="Share @tag"
-            onClick={openShareTag}
-          >
-            {phone ? (
-              <PhoneIcon name="qr-code" color="#fff" />
-            ) : (
-              <Icon name="qr-code" size={24} color="#fff" />
-            )}
-          </button>
-          <button
-            type="button"
-            className="zkm-btn-reset ww-iconbtn"
+            className={phone ? "zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg" : "zkm-btn-reset zkm-pressable ww-iconbtn"}
             aria-label="Close menu"
             onClick={() => setOpen(false)}
           >
-            {phone ? <PhoneIcon name="x" color="#fff" /> : <Icon name="x" size={24} />}
+            {phone ? <PhoneIcon name="x" size={32} color="#fff" /> : <Icon name="x" size={24} />}
           </button>
         </div>
       </div>
@@ -271,7 +298,6 @@ export function SidebarLayout({
         className="zkm-btn-reset ww-nav-item"
         onClick={() => {
           setOpen(false)
-          setSearchOpen(false)
           setNotificationsOpen(false)
           setLogoutPrompt(unlocked && isLogoutBlockedByRegistration() ? "blocked" : "confirm")
         }}
@@ -282,42 +308,51 @@ export function SidebarLayout({
     </nav>
   )
 
-  const account = identity && (!phone || unlocked) && (
+  const account = identity && !phone && (
     <button
       type="button"
       className="zkm-btn-reset ww-account"
-      aria-label={
-        (phone ? "Home, " : "Account settings, ") +
-        (identity.handle ? `@${identity.handle}.zk.money` : `${identity.address.slice(0, 8)}… no name yet`)
-      }
-      // Phone: the pill is the one-tap way home; Settings stays in the menu.
-      onClick={() => navigate(phone ? "/" : "/settings")}
+      aria-label={`Account settings, ${identityLabel}`}
+      onClick={() => navigate("/settings")}
     >
-      <GradientInitialAvatar
-        name={identity.handle ?? identity.address}
-        size={40}
-        ringed={!phone}
-        style={phone ? { padding: 1 } : undefined}
-      />
-      <span className="ww-account__meta">
-        {identity.handle ? (
-          <>
-            <span>@{identity.handle}</span>
-            <span>.zk.money</span>
-          </>
-        ) : (
-          <>
-            <span>{`${identity.address.slice(0, 8)}…`}</span>
-            <span>no name yet</span>
-          </>
-        )}
-      </span>
+      <GradientInitialAvatar name={identity.handle ?? identity.address} size={40} ringed />
+      {identityMeta}
     </button>
+  )
+
+  const tabBar = phone && unlocked && !pageHeader && (
+    <nav className="ww-tabbar" aria-label="Quick navigation">
+      {NAV_TABS.map((item) => (
+        <button
+          key={item.label}
+          type="button"
+          className={[
+            "zkm-btn-reset ww-tabbar__item",
+            active === item.path ? "ww-tabbar__item--active" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          aria-current={active === item.path ? "page" : undefined}
+          onClick={() => go(item)}
+        >
+          <PhoneIcon name={item.icon} />
+          <span>{item.label}</span>
+        </button>
+      ))}
+    </nav>
   )
 
   return (
     <ShellActionsContext.Provider value={shellActions}>
-      <div className={phone && location.pathname === "/" ? "ww-shell ww-shell--home" : "ww-shell"}>
+      <div
+        className={[
+          "ww-shell",
+          phone && location.pathname === "/" ? "ww-shell--home" : "",
+          tabBar ? "ww-shell--tabbar" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      >
         <div className="ww-shell__glow" aria-hidden />
         <RegistrationDepositPrompt />
         {phone
@@ -328,14 +363,13 @@ export function SidebarLayout({
             {!pageHeader && (
               <div className="ww-shell-header">
                 <div className="ww-topbar">
-                  {!phone && <TagSearchBar />}
+                  {(!phone || unlocked) && <TagSearchBar placeholder={phone ? "tag" : undefined} />}
                   <div className="ww-topbar__actions">
-                    {phone && account}
                     {unlocked && <NotificationsBell />}
                     {!phone && (
                       <button
                         type="button"
-                        className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
+                        className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
                         aria-label="Share @tag"
                         onClick={openShareTag}
                       >
@@ -345,48 +379,26 @@ export function SidebarLayout({
                     {!phone && account}
                     {phone && !unlocked && <BrandLockup />}
                     {phone && (
-                      <>
-                        {unlocked && (
-                          <button
-                            ref={searchButton}
-                            type="button"
-                            className="zkm-btn-reset ww-iconbtn"
-                            aria-label={searchOpen ? "Close search" : "Open search"}
-                            aria-expanded={searchOpen}
-                            aria-controls={searchOpen ? "wallet-search" : undefined}
-                            onClick={() => {
-                              setNotificationsOpen(false)
-                              setSearchOpen(!searchOpen)
-                            }}
-                          >
-                            <PhoneIcon name={searchOpen ? "x" : "search"} size={30} color="#fff" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="zkm-btn-reset ww-iconbtn"
-                          aria-label="Open menu"
-                          aria-haspopup="dialog"
-                          aria-expanded={open}
-                          aria-controls={open ? "wallet-menu" : undefined}
-                          onClick={openMenu}
-                        >
-                          <PhoneIcon name="menu" size={30} color="#fff" />
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg ww-iconbtn--menu"
+                        aria-label="Open menu"
+                        aria-haspopup="dialog"
+                        aria-expanded={open}
+                        aria-controls={open ? "wallet-menu" : undefined}
+                        onClick={openMenu}
+                      >
+                        <PhoneIcon name="menu" size={30} color="#fff" />
+                      </button>
                     )}
                   </div>
                 </div>
-                {phone && unlocked && searchOpen && (
-                  <div id="wallet-search" className="ww-mobile-search">
-                    <TagSearchBar autoFocus onDismiss={closeSearch} />
-                  </div>
-                )}
               </div>
             )}
             <Outlet />
           </div>
         </main>
+        {tabBar}
         {logoutPrompt === "blocked" && (
           <LogoutBlockedModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
         )}

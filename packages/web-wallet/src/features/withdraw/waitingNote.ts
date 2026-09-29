@@ -69,17 +69,26 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
   }
 }
 
-const RELEASES_ON_ITS_OWN = "Ethereum releases the funds on its own, usually in about 15 minutes."
+const RELEASES_ON_ITS_OWN =
+  "Ethereum releases the funds on its own, usually in about 15 minutes. Reopen this link to check on it."
 const RELEASE_DELAYED = "This is taking longer than usual."
+const RELEASE_IT_YOURSELF = `${RELEASE_DELAYED} No relayer has released it, so you can send the Ethereum transaction that does it yourself.`
+const SWAP_IT_YOURSELF = `${RELEASE_DELAYED} No relayer has run the swap, so you can run it yourself.`
 
-/** A cash-out visitor's wait once the burn is sent, until it ends; a late release says so. */
+/**
+ * A cash-out visitor's wait once the burn is sent, until it ends. The page has no activity list, so
+ * this note is where a late release names the exit the page offers.
+ */
 export function releaseNote(
   record: WithdrawalRecord,
   now: number = Date.now(),
 ): string | undefined {
-  const ended = record.phase === "recoverable" || WITHDRAWAL_TERMINAL_PHASES.has(record.phase)
-  if (!record.l2TxHash || ended) return
-  return isWithdrawalDelayed(record, now) ? RELEASE_DELAYED : RELEASES_ON_ITS_OWN
+  if (record.phase === "recoverable") return unswappableCopy(record)
+  if (!record.l2TxHash || WITHDRAWAL_TERMINAL_PHASES.has(record.phase)) return
+  if (canSelfFinalizeWithdrawal(record, now)) return withSwapLeg(RELEASE_IT_YOURSELF, record)
+  if (canSelfExecuteSwap(record, now)) return SWAP_IT_YOURSELF
+  if (isWithdrawalDelayed(record, now)) return RELEASE_DELAYED
+  return withSwapLeg(RELEASES_ON_ITS_OWN, record)
 }
 
 // The release pays a swap escrow, not the recipient — say so wherever a note promises the release.

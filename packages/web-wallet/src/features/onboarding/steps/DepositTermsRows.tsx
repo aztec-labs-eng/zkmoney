@@ -4,6 +4,7 @@ import type { Network, RegistrationKind } from "@obsidion/core/types"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { depositTokensFor } from "../../deposit/loadDepositFacts"
 import { usdBalance } from "../../../ui/format"
+import { LimitLine } from "../../limits/publicLimit"
 
 /** Amount in the token's display units, trimmed. */
 export function formatTokenAmount(amount: bigint, decimals: number, symbol: string): string {
@@ -49,6 +50,16 @@ export function fundingAssetsLabel(network: Network): string {
   return `${assets.slice(0, -1).join(", ")} or ${assets[assets.length - 1]}`
 }
 
+/** The tokens a registration may be funded with that are swapped into the settlement token first. */
+export function swapAssetsLabel(network: Network): string | undefined {
+  const swapped = depositTokensFor(network)
+    .slice(1)
+    .map((token) => token.symbol)
+  if (swapped.length === 0) return undefined
+  if (swapped.length === 1) return swapped[0]
+  return `${swapped.slice(0, -1).join(", ")} or ${swapped[swapped.length - 1]}`
+}
+
 /** Stands in for a figure whose inputs are still being read. */
 export const DEPOSIT_TERMS_PENDING = "Checking…"
 
@@ -69,6 +80,8 @@ export interface DepositTerms {
   /** No schedule is being read for this registration: the rows it prices are left out rather than
    *  held open for a figure that is not coming. The total and the waiver stand on their own. */
   scheduleUnavailable?: boolean
+  /** Tokens swapped into the settlement token before crediting, e.g. "USDC or USDT". */
+  swapAssets?: string
 }
 
 /** Every figure carries its own test id, so a check reads the figure, not the sentence around it. */
@@ -81,6 +94,11 @@ function TermsRow({ id, label, value }: { id: string; label: string; value: Reac
   )
 }
 
+/** The per-deposit limit. `info` opens its details, which name the valuation it is checked with. */
+export function DepositLimitRows({ info }: { info?: ReactNode }) {
+  return <LimitLine kind="address" testId="deposit-terms-maximum" info={info} />
+}
+
 /**
  * What the deposit buys: the total, ruled off from the split it covers. Every derived row waits for
  * its own input rather than showing a figure that would move once a read lands, and the split
@@ -88,12 +106,16 @@ function TermsRow({ id, label, value }: { id: string; label: string; value: Reac
  */
 export function DepositTermsRows({
   networkLabel,
+  limitInfo,
   ...terms
 }: DepositTerms & {
   /** The chain the deposit is sent on, e.g. "Ethereum (ERC20)". */
   networkLabel?: string
+  /** Opens the limit's details. */
+  limitInfo?: ReactNode
 }) {
   const { total, fee, sweepFee, tokenDecimals, kind, fpcCut, scheduleUnavailable } = terms
+  const { tokenSymbol, swapAssets } = terms
   const amount = (v: bigint) => formatDepositAmount(v, tokenDecimals)
   const spent = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
   const opening =
@@ -147,7 +169,14 @@ export function DepositTermsRows({
           value={opening === undefined ? DEPOSIT_TERMS_PENDING : amount(opening)}
         />
       )}
+      {priced && swapAssets && (
+        <p className="ww-limits__note" data-testid="deposit-terms-swap-note">
+          The opening balance assumes you send {tokenSymbol}. {swapAssets} is swapped to{" "}
+          {tokenSymbol} at the market rate, so the balance can differ.
+        </p>
+      )}
       {networkLabel && <TermsRow id="network" label="Network" value={networkLabel} />}
+      <DepositLimitRows info={limitInfo} />
     </div>
   )
 }

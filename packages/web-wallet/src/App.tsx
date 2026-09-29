@@ -1,5 +1,6 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { ContractService, Network, createNode } from "@obsidion/sdk"
+import { ContractService, Network } from "@obsidion/sdk"
+import type { AztecNode } from "@aztec/aztec.js/node"
 import { lazy, Suspense, useEffect, useState } from "react"
 import {
   AccountProvider,
@@ -19,8 +20,15 @@ import {
   useAztecContext,
   useContractServiceContext,
 } from "@obsidion/front-core"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
+import {
+  BrowserRouter,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useOutlet,
+} from "react-router-dom"
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import { getConfig, type WebBootConfig } from "./config/env"
 import { isDemoMode } from "./dev/demoFlag"
@@ -29,12 +37,12 @@ import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
 import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
+import { leavePage } from "./platform/storage/walletStorage"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import {
   buildWebDetectionDeps,
   runBootDetection,
   startDetectionLoop,
-  syncPendingStoreAcrossTabs,
   watchRegistrationRail,
 } from "./features/onboarding/webRegistration"
 import { campaignClaimSigner, walletResumeExtras } from "./features/onboarding/registrationResume"
@@ -43,7 +51,6 @@ import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailRead
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
-import { GOOGLE_CALLBACK_PATH, GoogleCallbackScreen } from "./features/paylink/googleAuth"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
@@ -54,10 +61,9 @@ import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
-import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
+import { ContactPayScreen, type ContactPayOutlet } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
-import { stashInboundNameGrant } from "./features/onboarding/oxideOnboarding"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
@@ -69,10 +75,12 @@ import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
+import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
-import { BakedProfileNotice } from "./ui/BakedProfileNotice"
+import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
+import { BootErrorScreen } from "./ui/BootErrorScreen"
 import { OnboardingLayout } from "./ui/OnboardingLayout"
-import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
+import { BootSplash, PxeBootProvider, usePxeBoot, type PxeBootTarget } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
@@ -98,16 +106,24 @@ import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
 import { OperationsMount } from "./features/operations/OperationsMount"
 
+/** What the active tab hands the app once it may run the wallet. */
+export interface ActiveTabBoot {
+  /** The one node client, handed to everything that needs one. */
+  node: AztecNode
+  pxeBoot: PxeBootTarget
+  /** When this tab became the active tab: no operation of its own started before this. */
+  activeSince: number
+}
+
 /**
  * Everything the provider tree needs, created on the App's first render (not
  * at module import) so a config error renders through the error boundary in
  * `main.tsx` instead of white-screening. References stay stable for the app's
  * lifetime — `useAsset` reconnects if the TEE signer source identity changes.
  */
-function createAppServices() {
+function createAppServices(node: AztecNode) {
   const config = getConfig()
   const storageAdapter = webStorage
-  const node = createNode(config.nodeUrl, config.nodeApiKey)
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
   // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
   ContactStorage.get(storageAdapter, contactsWriteLock)
@@ -153,7 +169,6 @@ function createAppServices() {
         },
       }),
     },
-    // The one client, created here and handed to everything that needs one.
     node,
   }
 }
@@ -172,7 +187,6 @@ function RegistrationDetectionMount() {
   useEffect(() => {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
-  useEffect(() => syncPendingStoreAcrossTabs(), [])
   useEffect(() => watchRegistrationRail(), [])
   useEffect(() => {
     const config = getConfig()
@@ -205,25 +219,12 @@ function CampaignClaimNoticeMount() {
  * wallet screens all drive the shared front-core contexts (useAccount,
  * useAssetContext).
  */
-function AccountGate() {
-  const { bootStatus, retryBoot } = usePxeBoot()
+export function AccountGate() {
+  const { bootStatus, bootError, retryBoot } = usePxeBoot()
   const { contractService } = useContractServiceContext()
 
   if (bootStatus === "error")
-    return (
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: 16,
-          padding: "24px 16px",
-          maxWidth: 430,
-          margin: "0 auto",
-        }}
-      >
-        <PrimaryGradientButton title="Retry" onClick={retryBoot} />
-      </div>
-    )
+    return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen />
   // Demo mode never boots a PXE, so no contract service is ever created.
   if (bootStatus === "booting" || (!contractService && !isDemoMode())) return <BootSplash />
   return (
@@ -276,12 +277,26 @@ function SipaDepositsMount() {
  * passkey re-assert when there is none. Visitors failing the first two go to
  * /claim, whose steps (invite, pending-deposit) are the right surface for both.
  */
+/**
+ * A visitor with no identity reached a wallet route directly — the campaign hand-off lands on
+ * /claim and a returning sign-in on /enter, so neither passes through here. Send them to the
+ * campaign to sign up, rather than the wallet's own "you're in" invite. With no campaign URL
+ * configured (local dev) it falls back to the invite so onboarding still works.
+ */
+function CampaignBounce() {
+  const url = getConfig().campaignUrl
+  useEffect(() => {
+    if (url) void leavePage(url)
+  }, [url])
+  return url ? <BootSplash inShell /> : <Navigate to="/claim" replace />
+}
+
 function WalletGate() {
   const location = useLocation()
-  if (!loadOnboardedIdentity() || !hasWalletEntry()) {
-    // An onboarded identity refused entry is the queued-user bounce ULT-777 counts; a visitor
-    // with no identity is just not signed up yet.
-    if (loadOnboardedIdentity()) reportGateBounce()
+  if (!loadOnboardedIdentity()) return <CampaignBounce />
+  // An onboarded identity refused entry is the queued-user bounce ULT-777 counts.
+  if (!hasWalletEntry()) {
+    reportGateBounce()
     return <Navigate to="/claim" replace />
   }
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
@@ -327,23 +342,48 @@ export function NameGate() {
  * than hiding the action up front or letting the flow fail at the fee.
  */
 export function SponsoredRailGate() {
-  const registrationPending = useSponsoredRailPending()
-  // Demo mode never creates the wallet services needed to check registration.
-  if (!isDemoMode()) {
-    // Not yet known: the services are booting or the first L1 read is in flight. A registered
-    // account spends a few seconds here on every cold load, so it reads as loading, not pending.
-    if (registrationPending === undefined) return <BootSplash inShell />
-    if (registrationPending) return <NameRequiredScreen pending />
-  }
+  const gate = useSponsoredRailGate()
+  // A registered account spends a few seconds checking on every cold load, so it reads as loading.
+  if (gate === "checking") return <BootSplash inShell />
+  if (gate !== "open") return <NameRequiredScreen pending={gate === "pending"} />
   return <Outlet />
 }
 
-export function App({ boot }: { boot: WebBootConfig }) {
-  const [services] = useState(createAppServices)
+function useSponsoredRailGate(): "open" | "checking" | "pending" | "required" {
+  const identity = loadWalletIdentity()
+  const registrationPending = useSponsoredRailPending()
+  if (identity && !identity.handle) return "required"
+  // Demo mode never creates the wallet services needed to check registration.
+  if (isDemoMode()) return "open"
+  // Not yet known: the services are booting or the first L1 read is in flight.
+  if (registrationPending === undefined) return "checking"
+  return registrationPending ? "pending" : "open"
+}
+
+/**
+ * A contact's page with its Send flow as a child route, so opening Send keeps the page mounted.
+ * Send is gated like the SponsoredRailGate routes. The check starts with the page and never holds the
+ * modal: the flow keeps Confirm disabled until it answers.
+ */
+function ContactRoute() {
+  const from = (useLocation().state as { from?: string } | null)?.from
+  const gate = useSponsoredRailGate()
+  const pay = useOutlet({ railReady: gate === "open" } satisfies ContactPayOutlet)
+  if (pay && (gate === "pending" || gate === "required")) {
+    return <NameRequiredScreen pending={gate === "pending"} />
+  }
+  return (
+    <>
+      {pay && from !== "detail" ? <SendScreen /> : <ContactDetailScreen />}
+      {pay}
+    </>
+  )
+}
+
+export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: ActiveTabBoot }) {
+  const [services] = useState(() => createAppServices(activeTab.node))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)
-  // Retain an inbound name grant before routing, and keep the bearer token out of URL history.
-  useState(stashInboundNameGrant)
   // Config hydrates before the rest of the tree (and so before PXE boot):
   // the future remote layer feeds endpoints into that very boot path.
   const [configReady, setConfigReady] = useState(false)
@@ -385,18 +425,13 @@ export function App({ boot }: { boot: WebBootConfig }) {
                     <ProfilePanel />
                   </Suspense>
                 )}
-                <PxeBootProvider node={services.node}>
-                  <OperationsMount node={services.node} />
+                <PxeBootProvider node={services.node} pxeBoot={activeTab.pxeBoot}>
+                  <OperationsMount node={services.node} activeSince={activeTab.activeSince} />
                   <BrowserRouter>
                     {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                     <ScanNavigationProvider>
                       <ScreeningProvider screener={services.screener}>
                         <Routes>
-                          {/* Google's OAuth redirect (email-locked paylink claims) — outside AppShell AND the
-                  PXE gate on purpose: it renders in a popup that only relays the token to its
-                  opener, so booting a PXE there would be a multi-second stall for a window about to
-                  close. */}
-                          <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
                           <Route
                             element={
                               <AppShell
@@ -404,6 +439,14 @@ export function App({ boot }: { boot: WebBootConfig }) {
                                   boot.bootedFromBakedProfile && boot.bakedProfile ? (
                                     <BakedProfileNotice
                                       publishedAt={boot.bakedProfile.publishedAt}
+                                      forced={boot.bakedProfile.forced}
+                                      expired={boot.bakedProfile.expired}
+                                      settingsPath={getDesktopSettingsPath() ?? undefined}
+                                    />
+                                  ) : boot.customProfileUrl ? (
+                                    <CustomProfileNotice
+                                      url={boot.customProfileUrl}
+                                      settingsPath={getDesktopSettingsPath() ?? undefined}
                                     />
                                   ) : undefined
                                 }
@@ -450,10 +493,12 @@ export function App({ boot }: { boot: WebBootConfig }) {
                                     <Route path="receive" element={<ReceiveScreen />} />
                                     <Route path="contacts" element={<ContactsScreen />} />
                                     <Route path="connect" element={<ConnectReceiveScreen />} />
-                                    <Route
-                                      path="contacts/:idOrTag"
-                                      element={<ContactDetailScreen />}
-                                    />
+                                    <Route path="contacts/:idOrTag" element={<ContactRoute />}>
+                                      <Route
+                                        path="send"
+                                        element={<ContactPayScreen mode="send" />}
+                                      />
+                                    </Route>
                                     <Route element={<NameGate />}>
                                       <Route path="deposit" element={<DepositScreen />} />
                                       <Route element={<SponsoredRailGate />}>
@@ -463,10 +508,6 @@ export function App({ boot }: { boot: WebBootConfig }) {
                                           element={<NewRequestLinkScreen />}
                                         />
                                         <Route path="send" element={<SendScreen />} />
-                                        <Route
-                                          path="contacts/:idOrTag/send"
-                                          element={<ContactPayScreen mode="send" />}
-                                        />
                                         <Route path="withdraw" element={<WithdrawScreen />} />
                                       </Route>
                                     </Route>
