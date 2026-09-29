@@ -30,11 +30,9 @@ them. If you type one, zk.money tells you it is reserved.
 
 A reserved name can be claimed only by messaging the zk.money account on X,
 [@zk_money](https://x.com/zk_money), from the X account whose handle exactly matches the reserved
-tag. A message from any other account does not release the name. If the handle matches, you are
-sent a claim link for that tag.
+tag. If the handle matches, you will be sent a claim link for that tag.
 
-Reserved names are the only exception. Every other tag is first come, first served, and once a tag
-is claimed nobody, including zk.money, can take it away or reassign it; see
+Reserved names are the only exception. Every other tag is first come, first served; see
 [Trust model](/docs/trust).
 
 ## What you need to get started
