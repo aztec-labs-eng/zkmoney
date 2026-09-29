@@ -44,9 +44,11 @@ vi.mock("../src/eligibility", async (actual) => ({
 }))
 // The proving pipeline is the part that cannot run in jsdom (bb.js + a worker); the claim's
 // outcome is all this test needs from it.
-vi.mock("../lib/eligibility/prover", () => ({
-  generateProof: vi.fn(async () => ({ proof: "0x" })),
+const prover = vi.hoisted(() => ({
+  generateProof: vi.fn(),
+  ProofNetworkError: class extends Error {},
 }))
+vi.mock("../lib/eligibility/prover", () => prover)
 vi.mock("../lib/eligibility/prover/inputs", () => ({
   recoverSignerAddress: vi.fn(async () => ADDRESS),
 }))
@@ -111,6 +113,7 @@ beforeEach(() => {
   poll.friendsReserved = null
   session.fetch.mockReset().mockResolvedValue(user(false))
   eligibility.submitClaim.mockReset().mockResolvedValue({ awarded: true })
+  prover.generateProof.mockReset().mockResolvedValue({ proof: "0x" })
   eligibility.lookupEligibleRoles.mockReset().mockResolvedValue(["past-zk-user"])
   eligibility.isNullifierClaimed.mockReset().mockResolvedValue(false)
   eligibility.ensureFreshChecker.mockReset().mockResolvedValue({ categoriesFor: () => [1] })
@@ -328,5 +331,24 @@ describe("a claim over the rate limit", () => {
     )
     await flush()
     expect(container.querySelector(".lcw-result p")!.textContent).toBe(message)
+  })
+})
+
+describe("a claim that loses the network", () => {
+  it.each([
+    ["a proof download", prover.generateProof, new prover.ProofNetworkError("Failed to fetch")],
+    ["the claim request", eligibility.submitClaim, new TypeError("Failed to fetch")],
+  ])("tells the person to check their connection when %s fails", async (_, step, error) => {
+    step.mockRejectedValue(error)
+    await render(true)
+    typeAddress(ADDRESS)
+    await settleLookup()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>(".lcw-verify__sign button")!.click(),
+    )
+    await flush()
+    expect(container.querySelector(".lcw-result p")!.textContent).toMatch(
+      /^We couldn't reach the network/,
+    )
   })
 })

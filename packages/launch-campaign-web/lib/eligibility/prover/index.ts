@@ -23,6 +23,8 @@ interface Pending {
   reject: (err: Error) => void
 }
 
+export class ProofNetworkError extends Error {}
+
 let worker: Worker | null = null
 let nextId = 0
 const pending = new Map<number, Pending>()
@@ -41,12 +43,12 @@ function getWorker(): Worker {
   if (!worker) {
     worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })
     worker.onmessage = (event: MessageEvent) => {
-      const { id, ok, proof, error } = event.data
+      const { id, ok, proof, error, network } = event.data
       const job = pending.get(id)
       if (!job) return
       pending.delete(id)
       if (ok) job.resolve(proof as Hex)
-      else job.reject(new Error(error ?? "proving failed"))
+      else job.reject(network ? new ProofNetworkError(error) : new Error(error ?? "proving failed"))
     }
     worker.onerror = (event: ErrorEvent) => {
       failAllPending(event.message ? `proving worker error: ${event.message}` : "proving worker crashed")
