@@ -33,6 +33,8 @@ vi.mock("@obsidion/front-core", () => ({
     unreadCount: 0,
     markAllRead: state.markAllRead,
   }),
+  useCachedRecords: () => ({ records: [] }),
+  WithdrawalStorage: { get: () => null },
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: () => null,
