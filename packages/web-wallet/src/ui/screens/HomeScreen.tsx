@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react"
-import { HomeQuickActionsRow, Icon, LiquidGlassPill, PrimaryGradientButton } from "@obsidion/web-ds"
+import {
+  HomeQuickActionsRow,
+  Icon,
+  LiquidGlassPill,
+  PrimaryGradientButton,
+  Spinner,
+} from "@obsidion/web-ds"
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
 import { DepositArt } from "../DepositArt"
@@ -270,7 +276,7 @@ export function HomeScreen() {
                 {balanceKnown && balanceSyncing && (
                   <LiquidGlassPill
                     label="Syncing deposits"
-                    icon="clock"
+                    customIcon={<Spinner size={12} color="currentColor" />}
                     iconLeading
                     labelFontSize={12}
                   />
