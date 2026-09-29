@@ -12,7 +12,7 @@ How code gets from a pull request to running in AWS: the checks, the deploy pipe
 | --- | --- | --- |
 | staging | A merge to `next` deploys infra and the wallet automatically. Backend images and contracts deploy on dispatch. | `staging` GitHub environment branch policy |
 | dev | Dispatch `Deploy zkMoney` from a branch | `dev` environment branch policy |
-| prod | A `v<semver>` tag created by `Release Prod` | `release-production` reviewers; `production` environment |
+| prod | A `v<semver>` tag created by `Release Prod`, or a code-only `Deploy zkMoney` dispatch from `next` | `release-production` reviewers for tags; `production` environment |
 
 ```mermaid
 flowchart LR
@@ -50,7 +50,7 @@ Backend images and contracts do not deploy on merge. Dispatch `Deploy zkMoney` (
 
 ## Deploy zkMoney
 
-`deploy-new-version.yml` deploys one tier end to end from one commit, under one identity. Dispatch it for dev or staging; the release tag calls it for prod.
+`deploy-new-version.yml` deploys one tier end to end from one commit, under one identity. Dispatch it for dev or staging; the release tag calls it for prod. A production dispatch from `next` can select backend, web wallet, or both, with infra and contracts off. See [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#publish) for the wallet-only command and environment requirements.
 
 ```mermaid
 flowchart LR
@@ -67,7 +67,7 @@ flowchart LR
 
 | Input | Default | Effect |
 | --- | --- | --- |
-| `target` | | `dev` or `staging` on dispatch; `prod` only from the tag |
+| `target` | | `dev` or `staging` on dispatch; `prod` from the tag or a code-only dispatch from `next` |
 | `infra`, `contracts`, `backend`, `web_wallet` | all `true` | Pick the layers. A new profile version is published only when both `infra` and `contracts` run |
 | `bootstrap_generation` | `false` | First deploy of a new profile generation (new tier, or a `MANIFEST_AZTEC_VERSION` bump) |
 | `no_previous_generation` | `false` | Fresh tier with no previous generation; only supplied with `bootstrap_generation` |
@@ -170,7 +170,7 @@ Rules that keep this safe:
 
 | Workflow | Inputs | Use it to |
 | --- | --- | --- |
-| Deploy zkMoney | `target`, layer toggles, `bootstrap_*` | Deploy dev or staging end to end |
+| Deploy zkMoney | `target`, layer toggles, `bootstrap_*` | Deploy dev or staging end to end, or production code layers from `next` |
 | CD — Backend APIs | `services`, `build_only` | Build and roll staging backend images from `next` |
 | CD — App Tier IAC | `staging_app`, `plan_only` | Re-run or preview the staging app apply |
 | CD — Web Wallet | none | Republish the staging wallet |

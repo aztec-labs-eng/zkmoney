@@ -2,8 +2,8 @@
 # task-def revision per service and roll it.
 #
 # This layer-specific workflow deploys staging from next and refuses every other ref. Production
-# backend deployments run only through Deploy zkMoney from a protected release tag. The staging
-# path is dispatch-only for now: #1178's push trigger fired on most merges and each run held the
+# backend deployments run through Deploy zkMoney from a protected release tag or code-only next
+# dispatch. The staging path is dispatch-only for now: #1178's push trigger fired on most merges and each run held the
 # tier mutex for 13+ minutes. It comes back once the build and roll are fast. Until then the wallet
 # auto-publishes to staging and the backend does not, so dispatch this alongside a wallet change
 # that moves a route.
