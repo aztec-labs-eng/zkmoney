@@ -221,12 +221,38 @@ describe("POST /events with the proxy's geography header", () => {
     "campaign_landing_view",
     "campaign_wallet_handoff",
     "campaign_reserve_failed",
+    "campaign_reminder_clicked",
     "paylink_landing_view",
     "rate_probe",
   ])("keeps no geography on %s, even with the wallet envelope", async (event) => {
     await post({ event, ...wallet, props: { geo_country: "FR", geo_region: "FR-IDF" } }, "US-CA")
     expect(geoOf(stored())).toEqual({})
     for (const sent of await exported()) expect(geoOf(sent.properties)).toEqual({})
+  })
+
+  it("forwards a campaign reminder click with its source and no geography", async () => {
+    await post(
+      {
+        event: "campaign_reminder_clicked",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { source: "email" },
+      },
+      "US-CA",
+    )
+    expect(stored()).toEqual({ source: "email" })
+    const [sent] = await exported()
+    expect(sent.event).toBe("campaign_reminder_clicked")
+    expect(sent.distinct_id).toBe("anonymous")
+    expect(sent.properties).toEqual({
+      source: "email",
+      platform: "campaign-web",
+      app_version: "1",
+      metrics_environment: "staging",
+      $process_person_profile: false,
+      $process_person_profiles: false,
+      $geoip_disable: true,
+    })
   })
 
   it("keeps no geography on the text/plain landing beacon", async () => {

@@ -212,6 +212,19 @@ describe("wallet edge to ingest", () => {
     ],
     ["a campaign ping claiming the wallet envelope", { event: "campaign_landing_view", ...wallet }],
     [
+      "a reminder email click",
+      {
+        event: "campaign_reminder_clicked",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { source: "email" },
+      },
+    ],
+    [
+      "a reminder email click claiming the wallet envelope",
+      { event: "campaign_reminder_clicked", ...wallet, props: { source: "email" } },
+    ],
+    [
       "the paylink landing beacon",
       { event: "paylink_landing_view", platform: "paylink-web", props: { path: "/claim" } },
     ],
