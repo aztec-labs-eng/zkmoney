@@ -43,6 +43,7 @@ import {
   hasDepositAdmission,
   useDepositAdmission,
 } from "../identity/admission"
+import { oweCampaignClaimNotice } from "../identity/campaignClaimNotice"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import { PasskeyRefusal, refusalFor, type RefusalState } from "../identity/PasskeyRefusal"
@@ -320,14 +321,18 @@ export function OnboardingScreen({
   const entryCohort =
     params.get("src") === "campaign" ? "campaign" : routeHandle ? "link" : "direct"
   const untilHint = Number(params.get("until")) || undefined
-  const passkeyHints = handoffRpMatches
-    ? {
+  // `choose=1` (a reminder email's claim link): the campaign cannot say whose passkey this is, so
+  // the user picks one and no key this browser holds answers, as on `/enter?choose=1`.
+  const passkeyHints: PasskeyHints = !handoffRpMatches
+    ? {}
+    : params.get("choose") === "1"
+    ? { discover: true, chooser: true }
+    : {
         credentialId: params.get("cred") ?? undefined,
         pubkeyHex: params.get("pk") ?? undefined,
         expectedL2Address: params.get("l2") ?? undefined,
         policyVersion: params.get("pv") ?? undefined,
       }
-    : {}
   const navigate = useNavigate()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
@@ -1079,6 +1084,11 @@ export function OnboardingScreen({
           account: outcome.oxideAccount,
           tag: handle,
           l2Address: keys.account.getAddress().toString(),
+        })
+        // Nor does it owe the campaign's claim notice.
+        void oweCampaignClaimNotice({
+          l2Address: keys.account.getAddress().toString(),
+          tag: handle,
         })
       } else if (outcome.kind === "custody") {
         fireEvent("onboarding_tag_custody", { duration_ms: elapsed() })

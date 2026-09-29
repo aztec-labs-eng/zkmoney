@@ -11,11 +11,13 @@ import { captureInviteParam } from "./invites"
 import { captureTrafficSource } from "./lib/trafficSource"
 import { mountApp } from "./mountApp"
 import { preloadImages } from "./preloadImages"
+import { captureRemindersIntent } from "./reminders"
 import { wagmiAdapter } from "./wallet/config"
 
 // Source first: it reads ?invite before captureInviteParam strips it.
 captureTrafficSource()
 captureInviteParam()
+captureRemindersIntent()
 preloadImages()
 
 if (discardIncompatibleCampaignSession()) {

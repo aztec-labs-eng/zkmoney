@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createPosthogFactsSender } from "../src/api/posthog"
+import { createPosthogEventSender, createPosthogFactsSender } from "../src/api/posthog"
 
 const keys = {
   POSTHOG_STAGING_API_KEY: "staging",
@@ -44,6 +44,29 @@ describe("campaign PostHog destinations", () => {
       })
     },
   )
+
+  it("stamps operational events with the send time and leaves their uuid to PostHog", async () => {
+    const fetchFn = vi.fn(async () => ({ ok: true }))
+    vi.stubGlobal("fetch", fetchFn)
+    const before = Date.now()
+    await createPosthogEventSender({ ...keys, CAMPAIGN_ENV: "staging" })!([
+      { event: "reminder_email_sent", properties: { type: "expiry" } },
+    ])
+    const [event] = JSON.parse(
+      String((fetchFn.mock.calls[0] as unknown as [string, RequestInit])[1].body),
+    ).batch
+    expect(event).not.toHaveProperty("uuid")
+    expect(event).toMatchObject({
+      event: "reminder_email_sent",
+      distinct_id: "campaign",
+      properties: {
+        type: "expiry",
+        metrics_environment: "staging",
+        $process_person_profile: false,
+      },
+    })
+    expect(Date.parse(event.timestamp)).toBeGreaterThanOrEqual(before)
+  })
 
   it("requires the key for the selected environment", () => {
     expect(

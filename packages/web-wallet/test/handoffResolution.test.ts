@@ -470,6 +470,41 @@ describe("resolveHandoff", () => {
     expect(h.adoptKnownPasskey).toHaveBeenCalledTimes(1)
   })
 
+  /** A claim link's `choose=1`: the hand-off names no passkey. */
+  const choose = { discover: true, chooser: true }
+
+  it("a hand-off naming no passkey, without `choose`, is answered by whatever key this session holds", async () => {
+    h.recoverFromCache.mockResolvedValue(recovered({ credentialId: "bob" }))
+    h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
+    const resolved = await resolveHandoff(wallet, {} as never, config, {}, gate, undefined, true)
+    expect(resolved.recovered.credentialId).toBe("bob")
+    expect(h.beginRecovery).not.toHaveBeenCalled()
+  })
+
+  it("`choose` asks openly: no held key, recorded root or hand-off material answers", async () => {
+    h.recoverFromCache.mockResolvedValue(recovered({ credentialId: "bob" }))
+    h.takeHandoffMaterial.mockReturnValue({ credentialId: "bob" })
+    h.beginRecovery.mockResolvedValue(recovered({ credentialId: "alice" }))
+    h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
+    const resolved = await resolveHandoff(wallet, {} as never, config, choose, gate)
+    expect(resolved.recovered.credentialId).toBe("alice")
+    expect(h.beginRecovery).toHaveBeenCalledTimes(1)
+    expect(h.beginRecovery.mock.calls[0][0]).toMatchObject({ discover: true })
+    expect(h.beginRecovery.mock.calls[0][0]).not.toHaveProperty("credentialId")
+    expect(h.recoverFromCache).not.toHaveBeenCalled()
+    expect(h.takeHandoffMaterial).not.toHaveBeenCalled()
+    expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
+  })
+
+  it("`choose` with no tap refuses without asking or reading a held key", async () => {
+    h.recoverFromCache.mockResolvedValue(recovered({ credentialId: "bob" }))
+    await expect(
+      resolveHandoff(wallet, {} as never, config, choose, gate, undefined, true),
+    ).rejects.toBeInstanceOf(CeremonyRequiredError)
+    expect(h.beginRecovery).not.toHaveBeenCalled()
+    expect(h.recoverFromCache).not.toHaveBeenCalled()
+  })
+
   it("without a public key the credential is recovered instead of adopted", async () => {
     h.beginRecovery.mockResolvedValue(recovered())
     h.tiers = [tier("registry", anchoring(FIRST_ADDR))]

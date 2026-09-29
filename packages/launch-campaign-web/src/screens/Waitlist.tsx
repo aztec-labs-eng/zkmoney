@@ -10,6 +10,7 @@ import { pingOncePerVisit } from "../lib/metrics"
 import { FREE_TAG_WINDOW_MS, freeTagWindowEndsAt } from "../registration/handoff"
 import { buyTagHelper, registrationKind } from "../registration/registrationFee"
 import { openWalletHandoff, prepareWalletHandoff } from "../registration/walletHandoff"
+import { takeRemindersIntent } from "../reminders"
 import { useApp } from "../state/app"
 
 /** "Sep 9, 10:47" — the deadline format the CLAIM UNTIL pill and the invite progress line share. */
@@ -33,6 +34,11 @@ export function Waitlist() {
     pingOncePerVisit("campaign_queue_viewed")
     void prepareWalletHandoff()
   }, [])
+  // The unsubscribe page's "turn them on now" opens the reminder options once the reservation shows.
+  const signedIn = user !== null
+  useEffect(() => {
+    if (signedIn && takeRemindersIntent()) openFlow("notifications")
+  }, [signedIn, openFlow])
   // Escape hides the tooltip even when the pill is only hovered, not focused.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setTipSuppressed(true)
