@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite"
 import { getMigrations } from "better-auth/db/migration"
 import pg from "pg"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { FRIENDS_FOR_FREE_TAG, REWARD_ACTION_TYPES } from "../lib/rewards/constants"
 import { grantAccess, listQueue } from "../src/api/access"
 import { authSchemaOptions, createCampaignSiwePlugin } from "../src/api/auth"
@@ -170,6 +170,26 @@ async function expectTagEarnedBackfill(db: Db, files: MigrationFile[]) {
   ])
 }
 
+/**
+ * The two 0020s come from separate lines of work: a database that ran every migration but the
+ * named ones picks up exactly those, whatever their filename order, and lands on the full schema.
+ */
+async function expectUpgradeRuns(db: Db, files: MigrationFile[], pending: string[]) {
+  await migrate(
+    db,
+    files.filter((f) => !pending.includes(f.name)),
+  )
+  expect(await migrate(db, files)).toEqual(pending)
+  await expectSchemaComplete(db.kind === "sqlite" ? db.database : db.pool)
+  await expectAppSchema(db)
+  expect(await migrate(db, files)).toEqual([])
+}
+
+const UPGRADES = [
+  ["next", ["0020_reminder_emails.sql"]],
+  ["the reminder emails", ["0020_tag_earned.sql", "0021_facts_identity.sql"]],
+] as const
+
 describe("sqlite migrations", () => {
   it("runs every migration from a fresh database and is idempotent", async () => {
     const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
@@ -286,6 +306,11 @@ describe("sqlite migrations", () => {
          values (2, 'c', 't')`,
       ),
     ).rejects.toThrow()
+  })
+
+  it.each(UPGRADES)("upgrades a database migrated on %s", async (_, pending) => {
+    const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
+    await expectUpgradeRuns(db, listMigrations("sqlite"), [...pending])
   })
 
   it("dropAllTables tears everything down for a from-scratch migrate (db:reset)", async () => {
@@ -417,5 +442,23 @@ describe.skipIf(!pgUrl)("postgres tag-earned backfill", () => {
 
   it("0020 stamps the tags earned before it from claims and credited referrals", async () => {
     await expectTagEarnedBackfill({ kind: "postgres", pool: pool! }, listMigrations("postgres"))
+  })
+})
+
+describe.skipIf(!pgUrl)("postgres upgrades", () => {
+  const pool = pgUrl ? new pg.Pool({ connectionString: pgUrl }) : undefined
+  const dropAll = () => dropAllTables({ kind: "postgres", pool: pool! })
+
+  beforeEach(dropAll)
+
+  afterAll(async () => {
+    if (!pool) return
+    await dropAll()
+    await pool.end()
+  })
+
+  it.each(UPGRADES)("upgrades a database migrated on %s", async (_, pending) => {
+    const db: Db = { kind: "postgres", pool: pool! }
+    await expectUpgradeRuns(db, listMigrations("postgres"), [...pending])
   })
 })
