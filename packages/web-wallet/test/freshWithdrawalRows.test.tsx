@@ -169,6 +169,13 @@ describe("fresh withdrawal rows", () => {
     ["a paid pair", [paidGas, leg("funds", "done", { endTime: 4_000 })], "-$105.85", false, []],
     ["a lone submitting leg", [leg("gas", "submitting")], "-$5.35 | Pending", true, []],
     [
+      "a paid gas leg with no funds leg",
+      [paidGas],
+      "-$5.35 | Funds not sent",
+      true,
+      ["Send remaining funds"],
+    ],
+    [
       "a dropped funds burn, not sent again while it may still land",
       [paidGas, leg("funds", "failed", { droppedBurn: true })],
       "-$105.85 | Failed",
@@ -209,6 +216,14 @@ describe("fresh withdrawal rows", () => {
     expect(texts("[data-leg]")).toEqual(["Gas~0.5\u00a0ETH-$5.35 Paid", "Funds-$100.50 Failed"])
     expect(attrs("[data-leg] [data-tone]", "data-tone")).toEqual(["done", "failed"])
     expect(texts("dialog .ww-sheet__fact")[0]).toBe("Status Failed")
+    expect(texts("dialog button:not([data-leg])")).toEqual(["Send remaining funds"])
+  })
+
+  it("names the missing funds leg in the group detail while the gas row stays paid", async () => {
+    await render(paidGas)
+    await click("[data-testid=row-text]")
+    expect(texts("dialog .ww-sheet__fact")[0]).toBe("Status Funds not sent")
+    expect(texts("[data-leg]")).toEqual(["Gas-$5.35 Paid"])
     expect(texts("dialog button:not([data-leg])")).toEqual(["Send remaining funds"])
   })
 

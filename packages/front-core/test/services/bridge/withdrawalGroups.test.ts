@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import type { WithdrawalPhase, WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import {
+  isFundsLegUnsent,
   isWithdrawalGroupTerminal,
   withdrawalGroupAmount,
   withdrawalGroupTime,
@@ -64,10 +65,25 @@ describe("isWithdrawalGroupTerminal", () => {
     ["done", "failed", true],
     ["recoverable", undefined, false],
     ["done", undefined, false],
-    ["recovered", undefined, false],
+    ["recovered", undefined, true],
     ["failed", undefined, true],
   ])("gas %s with funds %s -> %s", (gasPhase, fundsPhase, terminal) => {
     expect(isWithdrawalGroupTerminal(pair(gasPhase, fundsPhase))).toBe(terminal)
+  })
+})
+
+describe("isFundsLegUnsent", () => {
+  it.each<[WithdrawalPhase, WithdrawalPhase | undefined, boolean]>([
+    ["submitting", undefined, false],
+    ["l2_mined", undefined, true],
+    ["done", undefined, true],
+    ["recoverable", undefined, false],
+    ["recovered", undefined, false],
+    ["failed", undefined, false],
+    ["done", "failed", false],
+    ["done", "done", false],
+  ])("gas %s with funds %s -> %s", (gasPhase, fundsPhase, unsent) => {
+    expect(isFundsLegUnsent(pair(gasPhase, fundsPhase))).toBe(unsent)
   })
 })
 

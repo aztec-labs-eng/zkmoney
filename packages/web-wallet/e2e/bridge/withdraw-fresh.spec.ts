@@ -92,7 +92,7 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
   const addressInput = page.getByPlaceholder("0x")
   await expect(addressInput).toBeVisible({ timeout: 30_000 })
   await addressInput.fill(recipient)
-  await expect(page.getByText("Fresh address, no transactions found")).toBeVisible({
+  await expect(page.getByText("Looks fresh")).toBeVisible({
     timeout: 60_000,
   })
   await page.getByPlaceholder("e.g. Ghost in mempool").fill(WALLET_NAME)

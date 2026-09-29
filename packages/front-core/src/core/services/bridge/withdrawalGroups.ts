@@ -68,9 +68,24 @@ export function withdrawalGroupsOf(records: readonly WithdrawalRecord[]): Withdr
 /** Every present leg is in a terminal phase. */
 export function isWithdrawalGroupTerminal(group: WithdrawalGroup): boolean {
   const { gas, funds } = group.legs
-  // A funds leg that was never sent keeps the group open, unless its gas leg failed outright.
-  if (gas && !funds) return gas.phase === "failed"
+  // A funds leg never sent keeps the group open while its gas leg can still carry it.
+  if (gas && !funds) return gas.phase === "failed" || gas.phase === "recovered"
   return legRecords(group).every((r) => WITHDRAWAL_TERMINAL_PHASES.has(r.phase))
+}
+
+/** Gas legs whose ETH is on its way or landed; a stuck or recovered one gives the address no gas. */
+export const GAS_LEG_UNDERWAY: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
+  "l2_mined",
+  "awaiting_proven",
+  "finalizing_l1",
+  "swapping",
+  "done",
+])
+
+/** The gas went out and no funds leg followed: the address has gas and none of the funds. */
+export function isFundsLegUnsent(group: WithdrawalGroup): boolean {
+  const { gas, funds } = group.legs
+  return !!gas && !funds && GAS_LEG_UNDERWAY.has(gas.phase)
 }
 
 /**

@@ -1,7 +1,8 @@
 /**
- * Whether a pasted L1 address is fresh: nothing on Ethereum and nothing in this wallet ties it
- * back to the user. The verdict is advice on the paste sheet; it never blocks a withdrawal, which
- * stays with the screener.
+ * Whether a pasted L1 address looks fresh: no sent transactions, ETH or code on Ethereum, and
+ * nothing in this wallet ties it back to the user. Token transfers are not read, and the verdict
+ * says so. The verdict is advice on the paste sheet; it never blocks a withdrawal, which stays
+ * with the screener.
  *
  * Both sources are read on every check. The L1 client answers nonce, balance and code; the
  * withdrawal store and the L1 contacts answer what this wallet has already done with the address.
@@ -36,8 +37,8 @@ export const FRESH_ADDRESS_VERDICT_COPY: Record<
   { title: string; body: string; tone: "success" | "warning" | "error" }
 > = {
   "fresh": {
-    title: "Fresh address, no transactions found",
-    body: "Nothing on Ethereum ties this address back to you.",
+    title: "Looks fresh",
+    body: "No sent transactions, ETH or code found. Token transfers are not checked.",
     tone: "success",
   },
   "history": {

@@ -438,6 +438,15 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
       ])
     })
 
+    it("reports a recovered gas leg that no funds leg followed", async () => {
+      producer.start()
+      feed.emit([leg("gas", "recovered", { endTime: 1_100 })])
+      await producer.flush()
+      expect(notifications.list()).toMatchObject([
+        { title: "Withdrawal recovered", description: "$2.50 returned to your wallet" },
+      ])
+    })
+
     it("gates the group's report on the startup baseline", async () => {
       producer.start()
       feed.emit([leg("gas", "done", { endTime: 900 }), leg("funds", "done", { endTime: 950 })])

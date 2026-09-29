@@ -10,6 +10,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { WithdrawalGroupLeg } from "@obsidion/core/types"
 import { nextOperationId } from "@obsidion/sdk"
 import {
+  GAS_LEG_UNDERWAY,
   AppNotificationStore,
   withdrawalGroupsOf,
   type WithdrawalGroup,
@@ -73,15 +74,6 @@ export const FUNDS_LEG_FAILED_COPY =
 
 const LEG_INDEX: Record<FreshLeg, 1 | 2> = { gas: 1, funds: 2 }
 
-/** Gas legs whose ETH is on its way or landed; a stuck or recovered one gives the address no gas. */
-const GAS_UNDERWAY = new Set<WithdrawalRecord["phase"]>([
-  "l2_mined",
-  "awaiting_proven",
-  "finalizing_l1",
-  "swapping",
-  "done",
-])
-
 /**
  * Why the funds leg cannot be sent under this group; undefined when it can. The gas burn must be
  * on chain and not reading as dropped. Every funds leg must have failed before its burn was sent:
@@ -89,7 +81,7 @@ const GAS_UNDERWAY = new Set<WithdrawalRecord["phase"]>([
  */
 export function remainingFundsRefusal(group: WithdrawalGroup | undefined): string | undefined {
   const gas = group?.legs.gas
-  if (!gas || !GAS_UNDERWAY.has(gas.phase)) {
+  if (!gas || !GAS_LEG_UNDERWAY.has(gas.phase)) {
     return "The gas withdrawal has not gone through, so the funds were not sent."
   }
   if (gas.burnDroppedAt !== undefined) {

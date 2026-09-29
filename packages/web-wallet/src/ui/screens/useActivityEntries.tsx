@@ -15,6 +15,8 @@ import {
   type StatusLabel,
 } from "@obsidion/web-ds"
 import {
+  isFundsLegUnsent,
+  WITHDRAWAL_FUNDS_UNSENT,
   ActivityFeed,
   SIPADepositStore,
   TransactionStorage,
@@ -913,7 +915,11 @@ export function useActivityEntries(): ActivityEntriesState {
             counterpartyBadge="Fresh address"
             timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(withdrawalGroupTime(group))}
             amount={`-${usdFigure(withdrawalGroupAmount(group))}`}
-            statusLabel={WITHDRAWAL_PHASE_LABEL[worstWithdrawalPhase(group)]}
+            statusLabel={
+              isFundsLegUnsent(group)
+                ? WITHDRAWAL_FUNDS_UNSENT
+                : WITHDRAWAL_PHASE_LABEL[worstWithdrawalPhase(group)]
+            }
             avatarIcon="wallet"
             onClick={() => {
               setNotice(undefined)

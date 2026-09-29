@@ -6,6 +6,8 @@
  */
 import { Fragment } from "react"
 import {
+  isFundsLegUnsent,
+  WITHDRAWAL_FUNDS_UNSENT,
   swapWithdrawalAmounts,
   WITHDRAWAL_PHASE_COPY,
   withdrawalGroupAmount,
@@ -46,6 +48,10 @@ export function FreshWithdrawalDetailModal({
   // The wait the group is in is the leg that sets its status.
   const worst = worstWithdrawalPhase(group)
   const note = waitingNote(legs.find((record) => record.phase === worst) ?? legs[0]!)
+  // Only the gas reached the address: the group waits on the funds leg, not on a phase of its own.
+  const status = isFundsLegUnsent(group)
+    ? { label: WITHDRAWAL_FUNDS_UNSENT, badge: "failed" as const }
+    : withdrawalStatus({ phase: worst })
 
   return (
     <Modal
@@ -68,7 +74,7 @@ export function FreshWithdrawalDetailModal({
 
       <div className="ww-sheet__facts">
         <DepositFact label="Status">
-          <DepositStatusValue {...withdrawalStatus({ phase: worstWithdrawalPhase(group) })} />
+          <DepositStatusValue {...status} />
         </DepositFact>
         <DepositFact label="To">
           <b>
