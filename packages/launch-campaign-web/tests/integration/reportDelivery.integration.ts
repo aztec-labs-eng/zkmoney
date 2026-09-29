@@ -6,6 +6,7 @@ import {
   reportEnvironments,
   type ReportEnvironment,
 } from "../../../backend/zkmoney-api/test/pg/reportButtonServer"
+import { FakePasskeyCeremony } from "../../../passkey-web/test/support/fakePasskeyCeremony"
 
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
@@ -154,5 +155,35 @@ describe("campaign reports through real ingest and Postgres", () => {
     )
     expect(responses.map((response) => response.status)).toEqual([400])
     expect(await backend.rows("staging")).toEqual(before)
+  })
+
+  it("stores the AAGUID of an other provider this page created", async () => {
+    vi.stubEnv("VITE_ZKMONEY_API_URL", backend.urls.staging)
+    const aaguid = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"
+    // A fresh page load, so the creation below never reaches the other cases' tracker.
+    vi.resetModules()
+    const { passkeyTelemetry } = await import("../../src/lib/passkeyTelemetry")
+    const { sendCampaignErrorReport } = await import("../../src/lib/errorReport")
+    const fake = new FakePasskeyCeremony({ aaguid, onRequest: passkeyTelemetry.requestHook })
+    await passkeyTelemetry.wrap(fake).create({
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    const before = await backend.rows("staging")
+    const responses = await deliver(() =>
+      sendCampaignErrorReport({
+        context: "campaign:reserve",
+        title: "Passkey refused: UnsupportedProviderError",
+        error: "UnsupportedProviderError",
+      }),
+    )
+    expect(responses.map((response) => response.status)).toEqual([204])
+    const rows = await backend.rows("staging")
+    expect(rows).toHaveLength(before.length + 1)
+    const stored = rows.at(-1)!
+    accepted.push({ environment: "staging", id: stored.id })
+    expect(stored.env).toEqual({ ...iphoneEnv, provider: "other", aaguid })
   })
 })
