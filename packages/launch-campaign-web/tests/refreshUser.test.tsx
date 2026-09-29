@@ -28,6 +28,8 @@ const eligibility = vi.hoisted(() => ({
 }))
 vi.mock("../src/eligibility", async (actual) => ({
   ROLE_CATEGORY: { "past-zk-user": 1 },
+  ClaimRateLimitedError: (await actual<typeof import("../src/eligibility")>())
+    .ClaimRateLimitedError,
   devLatency: vi.fn(),
   devSignOutcome: () => null,
   ensureFreshChecker: eligibility.ensureFreshChecker,
@@ -80,7 +82,7 @@ vi.mock("../src/registration/walletHandoff", () => ({
 vi.mock("../src/components/ConfettiBurst", () => ({ ConfettiBurst: () => null }))
 
 const { AppProvider } = await import("../src/state/app")
-const { SignedOutError } = await import("../src/eligibility")
+const { ClaimRateLimitedError, SignedOutError } = await import("../src/eligibility")
 const { VerifyFlow } = await import("../src/flows/VerifyFlow")
 const { Waitlist } = await import("../src/screens/Waitlist")
 const { isJoined, setJoined } = await import("../src/mocks")
@@ -308,5 +310,23 @@ describe("refreshUser", () => {
     expect(session.fetch).toHaveBeenCalledTimes(2)
     expect(container.querySelector(".lcw-tagcard__pill b")!.textContent).toBe("@alice")
     expect(quotedDeposit()).toBe("standard")
+  })
+})
+
+describe("a claim over the rate limit", () => {
+  it.each([
+    [2561, "Too many claim attempts. Try again in 43 minutes."],
+    [60, "Too many claim attempts. Try again in 1 minute."],
+    [null, "Too many claim attempts. Try again later."],
+  ])("tells the person when to try again: %s s", async (retryAfterSec, message) => {
+    eligibility.submitClaim.mockRejectedValue(new ClaimRateLimitedError(retryAfterSec))
+    await render(true)
+    typeAddress(ADDRESS)
+    await settleLookup()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>(".lcw-verify__sign button")!.click(),
+    )
+    await flush()
+    expect(container.querySelector(".lcw-result p")!.textContent).toBe(message)
   })
 })
