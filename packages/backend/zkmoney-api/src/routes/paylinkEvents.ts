@@ -37,7 +37,7 @@ export const PaylinkEventSchema = z.object({
 
 const paylinkLimiter = rateLimit({
   windowMs: 60_000,
-  max: 120,
+  max: 300,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: viewerKey,
@@ -46,7 +46,7 @@ const paylinkLimiter = rateLimit({
 
 const globalLimiter = rateLimit({
   windowMs: 60_000,
-  max: 3_000,
+  max: 10_000,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: () => "global",
