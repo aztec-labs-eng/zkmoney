@@ -491,7 +491,8 @@ export function useClaimLinkFlow(
         onLeave={handOff}
       />
     ) : continuation && !reviewing ? null : continuation ? (
-      // A signup's claim keeps its own step: the review, working while an asked-for claim runs.
+      // A signup's claim keeps its own step: the review, which an asked-for open can close while
+      // a claim runs on in the background, its status the review's word.
       <ClaimReviewStep
         quote={
           deductions === undefined
@@ -513,12 +514,15 @@ export function useClaimLinkFlow(
         tokenSymbol={WALLET_TOKEN_SYMBOL}
         tokenDecimals={tokenDecimalsForNetwork(config.network)}
         memo={continuation.stash.memo ?? link.memo}
-        busy={claiming || (requested && running)}
+        busy={claiming}
         onHandOff={handOff}
         status={claiming || running ? "Claiming" : LINK_STATUS_LABEL[link.status]}
         error={
-          // This account's own claim spent the link: the sweep notice says what happens next.
-          continuation.activation.state === "submitted"
+          // A claim at work says so in its status alone; once sent, this account's own claim spent
+          // the link and the sweep notice says what happens next.
+          running
+            ? undefined
+            : continuation.activation.state === "submitted"
             ? hold
             : closedLinkMessage(link.status) ??
               hold ??
