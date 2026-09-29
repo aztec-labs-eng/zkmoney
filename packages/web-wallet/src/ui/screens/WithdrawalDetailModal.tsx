@@ -20,6 +20,7 @@ import { TabLine } from "../../features/operations/TabLine"
 import { waitingNote } from "../../features/withdraw/waitingNote"
 import {
   WITHDRAWAL_RECEIVE_ASSETS,
+  withdrawalNetworkLabel,
   withdrawalReceiveAsset,
 } from "../../features/withdraw/withdrawAssets"
 import { l2TxUrl } from "../../lib/explorer"
@@ -194,7 +195,7 @@ export function WithdrawalDetailModal({
         <DepositFact label="Network">
           <b>
             <img src={ethIcon} alt="" width={16} height={16} />
-            Ethereum (ERC20)
+            {withdrawalNetworkLabel(record.swapOutput)}
           </b>
         </DepositFact>
         <DepositFact label="Sent">
