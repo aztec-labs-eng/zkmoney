@@ -9,7 +9,11 @@ import { join } from "node:path"
 import ts from "typescript"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
-import { FORWARDED_EVENTS, FORWARDED_PROPS } from "../../backend/zkmoney-api/src/routes/events"
+import {
+  FORWARDED_EVENTS,
+  FORWARDED_PROPS,
+  WALLET_USAGE_EVENTS,
+} from "../../backend/zkmoney-api/src/routes/events"
 import { PAYLINK_AMOUNT_BUCKETS } from "../../backend/zkmoney-api/src/routes/paylinkEvents"
 import { paylinkEventsServer } from "../../backend/zkmoney-api/test/support/paylinkEventsServer"
 
@@ -165,6 +169,10 @@ describe("wallet analytics against the export allowlists", () => {
     const declared = declaredEvents()
     expect(declared.length).toBeGreaterThan(50)
     expect(declared.filter((event) => !FORWARDED_EVENTS.has(event))).toEqual([])
+  })
+
+  it("gives the country and region to exactly the events the wallet declares", () => {
+    expect([...WALLET_USAGE_EVENTS].sort()).toEqual(declaredEvents().sort())
   })
 
   it("gives every property a call site sends an export rule its literal values fit", () => {

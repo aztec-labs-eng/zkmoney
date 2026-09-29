@@ -66,7 +66,9 @@ module "zkmoney_api_cloudfront" {
   web_acl_arn         = module.waf_cloudfront.web_acl_arn
 
   # x-metrics-key must be forwarded too, or the edge strips it before the service's ingest gate.
-  forward_headers = ["Host", "Authorization", "Origin", "User-Agent", "x-metrics-key"]
+  # x-viewer-geo is the country and region the wallet's /svc proxy derives from its own CloudFront
+  # viewer headers. This edge adds no location header of its own: its caller is that Lambda.
+  forward_headers = ["Host", "Authorization", "Origin", "User-Agent", "x-metrics-key", "x-viewer-geo"]
 
   origin_custom_headers = local.origin_verify_headers
 

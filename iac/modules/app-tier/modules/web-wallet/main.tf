@@ -192,7 +192,9 @@ data "aws_cloudfront_cache_policy" "disabled" {
   name = "Managed-CachingDisabled"
 }
 
-# Lambda URLs 403 when the Host header is forwarded; this managed policy forwards everything else.
+# Lambda URLs 403 when the Host header is forwarded; this managed policy forwards everything else,
+# plus CloudFront's device-type and viewer location headers. The Lambda copies only the country and
+# region, and only to the usage events route (lambda/index.mjs).
 data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
   name = "Managed-AllViewerExceptHostHeader"
 }
