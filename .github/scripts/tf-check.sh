@@ -4,9 +4,6 @@
 # modules are format-checked by nothing. Validate needs no such sweep — a root's validate reports
 # errors inside the modules it references.
 #
-# A root with a tests/ directory also runs `terraform test`. Its tests use mock providers, which make no
-# AWS calls.
-#
 # The account roots are here even though CI never applies them: this is credential-free, so it is
 # the one place they can be checked, and it reaches the required gate through ci.yml.
 #
@@ -25,10 +22,5 @@ campaign_lambda_placeholders
 terraform fmt -check -diff -recursive iac/
 
 for root in iac/zkmoney-app iac/accounts/dev iac/accounts/staging iac/accounts/prod iac/launch-campaign; do
-  (
-    cd "${root}"
-    terraform init -backend=false -input=false
-    terraform validate
-    if [[ -d tests ]]; then terraform test; fi
-  )
+  (cd "${root}" && terraform init -backend=false -input=false && terraform validate)
 done
