@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   AmbiguousPasskeyError,
+  NoPrfError,
   NoWalletForPasskeyError,
   PhoneRequiredError,
 } from "@obsidion/passkey-web"
@@ -397,6 +398,31 @@ describe("refusals and cancels", () => {
     expect(body).toContain("decline it")
     expect(body).toContain("scan the QR code, or use your security key")
   })
+
+  it.each(["laptop", "phone"] as const)(
+    "a %s sign-up refused for no key material names a route that can give it",
+    async (device) => {
+      posture.device = device
+      account.select.mockRejectedValueOnce(new NoPrfError())
+      await render()
+      await signUp()
+      if (device === "laptop") {
+        await act(async () => clickText("Sign up with passkey"))
+        await flush()
+        await flush()
+      }
+      const pane = container.querySelector('[data-testid="passkey-refused"]')
+      expect(pane?.querySelector("h2")?.textContent).toBe("Try a different passkey manager")
+      expect(pane?.querySelector('[role="alert"]')?.textContent).toBe(
+        "This passkey didn't return the key the wallet needs. Select Try again, then use a " +
+          "security key or choose a different passkey manager in your browser's prompt. On a " +
+          "computer, you can also open launch.zk.money in your phone's browser and sign up " +
+          "there. You can delete the passkey this attempt saved from the password manager that " +
+          "holds it.",
+      )
+      expect(pane?.textContent).toContain("Try again")
+    },
+  )
 
   it("the no-account refusal uses the campaign's body and Back returns to name entry", async () => {
     posture.device = "phone"
