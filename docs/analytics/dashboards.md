@@ -328,7 +328,7 @@ The dashboard reads only consenting wallet devices. It does not count campaign v
 | Entries, deposits and sends by country | Table: per country, devices with each event in the range, counted separately. Not a funnel and not a conversion rate | `wallet_entered`, `deposit_swept`, `send_submitted` |
 | Wallet events with a country, weekly | Line: share of `platform = web` events that carry a country — the coverage the other panels have | all wallet events |
 
-The tables hide groups under 5 devices, except `unknown`. That is a display choice for the dashboard, not anonymization: the events keep every value, and project members can query them.
+The tables hide groups under 5 devices, except `unknown`, and the entries, deposits and sends table also blanks each count under 5. That is a display choice for the dashboard, not anonymization: the events keep every value, and project members can query them.
 
 ### Health (pinned to every dashboard)
 

@@ -1401,17 +1401,23 @@ order by active_devices desc, region`,
       {
         name: "Entries, deposits and sends by country",
         description:
-          "Per country, devices with each event in the range, counted separately: wallet_entered (signups entering the wallet with analytics on), deposit_swept and send_submitted. Not a funnel and not a conversion rate. First signups before consent and campaign visitors are not counted.",
+          "Per country, devices with each event in the range, counted separately: wallet_entered (signups entering the wallet with analytics on), deposit_swept and send_submitted. Not a funnel and not a conversion rate. First signups before consent and campaign visitors are not counted. A count under 5 devices is blank.",
         query: hogql(
           `
-select ifNull(properties.geo_country, 'unknown') as country,
-  uniqIf(distinct_id, event = 'wallet_entered') as entered_devices,
-  uniqIf(distinct_id, event = 'deposit_swept') as swept_deposit_devices,
-  uniqIf(distinct_id, event = 'send_submitted') as sending_devices
-from events
-where event in ('wallet_entered', 'deposit_swept', 'send_submitted') and {filters}
-group by country
-having greatest(entered_devices, swept_deposit_devices, sending_devices) >= 5 or country = 'unknown'
+select country,
+  if(entered >= 5 or country = 'unknown', entered, null) as entered_devices,
+  if(swept >= 5 or country = 'unknown', swept, null) as swept_deposit_devices,
+  if(sending >= 5 or country = 'unknown', sending, null) as sending_devices
+from (
+  select ifNull(properties.geo_country, 'unknown') as country,
+    uniqIf(distinct_id, event = 'wallet_entered') as entered,
+    uniqIf(distinct_id, event = 'deposit_swept') as swept,
+    uniqIf(distinct_id, event = 'send_submitted') as sending
+  from events
+  where event in ('wallet_entered', 'deposit_swept', 'send_submitted') and {filters}
+  group by country
+  having greatest(entered, swept, sending) >= 5 or country = 'unknown'
+)
 order by entered_devices desc, country`,
           "-30d",
           { display: "table" },

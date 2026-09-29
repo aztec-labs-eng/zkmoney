@@ -1207,6 +1207,22 @@ describe("wallet geography dashboard", () => {
       expect(query, insight.name).toMatch(/having .*>= 5/)
     }
   })
+
+  it("blanks each count under 5 devices on a table with several counts", () => {
+    let multiCount = 0
+    for (const insight of geography.insights) {
+      const query = hogqlText(insight.query)
+      const counts = [...query.matchAll(/uniqIf\(.*\) as (\w+)/g)].map(([, alias]) => alias)
+      if (counts.length < 2) continue
+      multiCount++
+      for (const count of counts) {
+        expect(query, `${insight.name} / ${count}`).toContain(
+          `if(${count} >= 5 or country = 'unknown', ${count}, null)`,
+        )
+      }
+    }
+    expect(multiCount).toBeGreaterThan(0)
+  })
 })
 
 describe("campaign dashboards", () => {
