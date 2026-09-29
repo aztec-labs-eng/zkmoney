@@ -24,7 +24,7 @@ import type { WithdrawalReceiveAsset } from "../src/features/withdraw/withdrawAs
 
 const TIP = 3n * 10n ** 18n
 const CUT = 250_000_000_000_000_000n
-const SWAP_GAS = { gasEstimate: 550_000n, baseFee: parseGwei("2.4"), priorityFee: parseGwei("1") }
+const SWAP_GAS = { baseFee: parseGwei("2.4"), priorityFee: parseGwei("1") }
 const fee = (swapRelayerTip = TIP) => ({
   withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
   fpcFundingCut: CUT,
@@ -149,7 +149,7 @@ describe("useSwapSimulation", () => {
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("1.99912 USDC")
     expect(container.textContent).toContain("current pool state")
-    expect(container.textContent).toContain("Includes $3 for L1 gas: about 550k gas at 3.4 gwei.")
+    expect(container.textContent).toContain("Includes $3 for L1 gas at 3.4 gwei.")
     expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT + TIP)
   })
 

@@ -14,8 +14,8 @@ import { currentFpcFundingCut, fpcFundingCut } from "../fees/fpcFundingCut"
 import { tokenAmount, usdFigure } from "../../ui/format"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 
-/** What a swap's relayer tip was priced on: the relayer's gas estimate and the market fee at the time. */
-export type SwapGas = Pick<RelayerTipEstimate, "gasEstimate" | "baseFee" | "priorityFee">
+/** The market fee a swap's relayer tip was priced at. */
+export type SwapGas = Pick<RelayerTipEstimate, "baseFee" | "priorityFee">
 
 /** The DAI a route takes off the burn, priced live. */
 export interface WithdrawalFee {
@@ -24,7 +24,7 @@ export interface WithdrawalFee {
   /** DAI the escrow commits to paying whoever runs the swap: 1.1x the relayer's simulated floor.
    *  Zero on the direct route, which runs no swap. */
   swapRelayerTip: bigint
-  /** The gas `swapRelayerTip` was priced on. Absent on the direct route. */
+  /** The fee `swapRelayerTip` was priced at. Absent on the direct route. */
   swapGas?: SwapGas
   /** `OxidePortal.FPC_FUNDING_CUT`. */
   fpcFundingCut: bigint
@@ -117,7 +117,7 @@ export async function simulateSwapForTuple(
   const fee = (tip: RelayerTipEstimate): WithdrawalFee => ({
     withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     swapRelayerTip: tip.relayerTip,
-    swapGas: { gasEstimate: tip.gasEstimate, baseFee: tip.baseFee, priorityFee: tip.priorityFee },
+    swapGas: { baseFee: tip.baseFee, priorityFee: tip.priorityFee },
     fpcFundingCut: cut,
     floorAtomic: WITHDRAW_RELAYER_TIP + cut + tip.relayerTip,
   })
@@ -336,12 +336,10 @@ export const FEE_UNAVAILABLE_COPY =
 
 export const SWAP_UNAVAILABLE_COPY = "Swap fee unavailable. Withdraw DAI instead."
 
-/** "about 550k gas at 3.4 gwei": what the tip was priced on, in round figures. */
+/** " at 3.4 gwei": the market fee the tip was priced at, base plus priority. */
 function swapGasDetail(gas: SwapGas | undefined): string {
   if (!gas) return ""
-  const thousands = tokenAmount(String(Number(gas.gasEstimate) / 1_000), 0)
-  const gwei = tokenAmount(formatUnits(gas.baseFee + gas.priorityFee, 9), 1)
-  return `: about ${thousands}k gas at ${gwei} gwei`
+  return ` at ${tokenAmount(formatUnits(gas.baseFee + gas.priorityFee, 9), 1)} gwei`
 }
 
 /** What a swap route adds to the fee, and why it closes when it cannot be priced. */

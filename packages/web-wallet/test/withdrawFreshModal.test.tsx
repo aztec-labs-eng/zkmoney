@@ -23,7 +23,7 @@ const priced = (floor: string, tip: string) => ({
   status: "ready" as WithdrawalQuoteState["status"],
   amounts: [] as (bigint | undefined)[],
 })
-const ETH_GAS = { gasEstimate: 550_000n, baseFee: parseGwei("2.4"), priorityFee: parseGwei("1") }
+const ETH_GAS = { baseFee: parseGwei("2.4"), priorityFee: parseGwei("1") }
 /** Each route's live answer: the floor it charges, the tip inside it, and whether it has priced. */
 const freshRoutes = (): Record<Route, ReturnType<typeof priced>> => ({
   USDC: priced("0.35", "0.05"),
@@ -205,7 +205,7 @@ describe("WithdrawFreshModal", () => {
   })
 
   it("says what the gas leg's tip was priced on, under the fee, and not on a resume", async () => {
-    const note = "Includes $0.15 for L1 gas: about 550k gas at 3.4 gwei."
+    const note = "Includes $0.15 for L1 gas at 3.4 gwei."
     expect(row("Withdrawal fee")).toBe("$0.55")
     expect(container.textContent).toContain(note)
     await pick("USDC")
