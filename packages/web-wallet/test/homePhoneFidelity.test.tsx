@@ -4,12 +4,15 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { provingProgress } from "@obsidion/proving-progress"
 
+const DEFAULT = { source: "default", isDefault: true }
+const CUSTOM = { source: "settings", isDefault: false }
 const state = vi.hoisted(() => ({
   phone: true,
   fresh: false as boolean | undefined,
   navigate: vi.fn(),
   claimFragment: null as string | null,
   clearClaimStash: vi.fn(),
+  endpoints: {} as Record<"node" | "l1Rpc" | "enclave", { source: string; isDefault: boolean }>,
 }))
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
@@ -37,6 +40,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   GradientSpinner: () => <i data-icon="spinner" />,
+  LiquidGlassPill: ({ label }: { label: string }) => <span>{label}</span>,
   StatusBadge: ({ label }: { label: string }) => <span>{label}</span>,
   TopNavIconButton: ({ onClick }: { onClick: () => void }) => (
     <button aria-label="Close" onClick={onClick} />
@@ -70,7 +74,7 @@ vi.mock("../src/features/onboarding/SecureNameNoticeCard", () => ({
 }))
 vi.mock("../src/features/contacts/ShareTagModal", () => ({ ShareTagModal: () => null }))
 vi.mock("../src/config/env", () => ({
-  getConfig: () => ({ network: "sandbox", nodeUrl: "http://node" }),
+  getConfig: () => ({ network: "sandbox", nodeUrl: "http://node", endpoints: state.endpoints }),
 }))
 vi.mock("../src/features/onboarding/registrationDepositSeed", () => ({
   healRegistrationDeposits: vi.fn(),
@@ -152,12 +156,14 @@ beforeEach(() => {
   vi.clearAllMocks()
   state.claimFragment = null
   state.fresh = false
+  state.endpoints = { node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
   claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
   resetRunningClaimsForTests()
 })
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  vi.unstubAllGlobals()
 })
 const click = (label: string) =>
   act(() => [...host.querySelectorAll("button")].find((b) => b.textContent === label)!.click())
@@ -348,5 +354,46 @@ describe("Home quick actions", () => {
       delete proto.scrollBy
       delete proto.clientWidth
     }
+  })
+})
+
+describe("custom endpoints pill", () => {
+  const pill = () =>
+    host.querySelector(".ww-home__balance-label")?.textContent?.match(/Custom.*/)?.[0]
+
+  it.each([true, false])(
+    "shows nothing while every endpoint is the default, phone=%s",
+    async (phone) => {
+      await renderHome(phone)
+      expect(pill()).toBeUndefined()
+    },
+  )
+
+  it.each([
+    [{ node: CUSTOM, l1Rpc: DEFAULT, enclave: DEFAULT }, "Custom node"],
+    [{ node: DEFAULT, l1Rpc: CUSTOM, enclave: DEFAULT }, "Custom RPC"],
+    [{ node: DEFAULT, l1Rpc: DEFAULT, enclave: CUSTOM }, "Custom enclave"],
+    [{ node: CUSTOM, l1Rpc: CUSTOM, enclave: DEFAULT }, "Custom node, RPC"],
+    [{ node: CUSTOM, l1Rpc: CUSTOM, enclave: CUSTOM }, "Custom node, RPC, enclave"],
+  ])("names the custom endpoints %j as %s", async (endpoints, label) => {
+    state.endpoints = endpoints
+    await renderHome(true)
+    expect(pill()).toBe(label)
+  })
+
+  it("opens Settings on tap", async () => {
+    state.endpoints = { node: CUSTOM, l1Rpc: DEFAULT, enclave: DEFAULT }
+    await renderHome(false)
+    click("Custom node")
+    expect(state.navigate).toHaveBeenLastCalledWith("/settings")
+  })
+
+  it("opens Settings under the desktop bridge too", async () => {
+    vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
+    state.endpoints = { node: CUSTOM, l1Rpc: DEFAULT, enclave: CUSTOM }
+    await renderHome(true)
+    expect(host.querySelector('a[href="/desktop-settings"]')).toBeNull()
+    click("Custom node, enclave")
+    expect(state.navigate).toHaveBeenLastCalledWith("/settings")
   })
 })

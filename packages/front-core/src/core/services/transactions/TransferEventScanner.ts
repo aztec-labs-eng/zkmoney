@@ -68,8 +68,11 @@ const MAX_INGEST_ATTEMPTS = 3
 /** Full rescan cadence while head is static, so a reorg that rebuilt without advancing head lands. */
 const IDLE_TICKS_PER_FULL_PASS = 12
 
-function cursorKey(ctx: Pick<TransferScanContext, "accountAddress" | "networkId">): string {
-  return `${CURSOR_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
+function cursorKey(
+  ctx: Pick<TransferScanContext, "accountAddress" | "networkId" | "endpointScope">,
+): string {
+  const scope = ctx.endpointScope ? `/${ctx.endpointScope}` : ""
+  return `${CURSOR_STORAGE_KEY}/${ctx.networkId}${scope}/${ctx.accountAddress.toLowerCase()}`
 }
 
 export interface TransferScanContext {
@@ -77,6 +80,11 @@ export interface TransferScanContext {
   /** Display identity written to the row's `to`. */
   accountTag: string
   networkId: string
+  /**
+   * Keys the cursor to a non-default node endpoint, so its scans never move the cursor the
+   * default endpoint resumes from. Absent on the default endpoint.
+   */
+  endpointScope?: string
 }
 
 export interface TransferEventScannerOptions {

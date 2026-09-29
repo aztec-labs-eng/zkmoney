@@ -310,6 +310,7 @@ SET next_hour = timestamptz '2026-09-16T10:00:00Z' + interval '1 hour',
 | Repeat use                | PostHog recurring Retention insight, daily, day 0 to day 30: a device joins the cohort of each day it booted and returns on each later day it boots (the persistent device id makes D1/D7/D30 computable). Not retention from signup      | `pxe_boot_completed`           |
 | Wallet events by viewport | Trends, breakdown by `viewport` (`sm` / `md` / `lg`), filtered to those values so only wallet events count. Event counts, not devices                                                                                                     | all `/events` events           |
 | PXE boot health           | Trends: `pxe_boot_completed` vs `pxe_boot_failed`                                                                                                                                                                                           | both                           |
+| Boot identity checks      | Trends: `node_identity_unverified` (L1 gave no identity; the default node taken at its word) vs `profile_rollup_skew` (boot refused: profile and pinned rollup version disagree)                                                           | both                           |
 
 ## ULT-719 requirement mapping
 

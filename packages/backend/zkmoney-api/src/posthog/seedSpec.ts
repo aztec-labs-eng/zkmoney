@@ -43,6 +43,8 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   // Wallet /events passthrough.
   "pxe_boot_completed",
   "pxe_boot_failed",
+  "node_identity_unverified",
+  "profile_rollup_skew",
   "tx_timing",
   "onboarding_started",
   "onboarding_handle_checked",
@@ -1444,6 +1446,15 @@ order by week desc`,
         query: trends([
           ev("pxe_boot_completed", { label: "Boot completed" }),
           ev("pxe_boot_failed", { label: "Boot failed" }),
+        ]),
+      },
+      {
+        name: "Boot identity checks",
+        description:
+          "Boots where L1 gave no identity and the default node was taken at its word, and boots refused because the config profile's rollup version disagrees with the pinned one.",
+        query: trends([
+          ev("node_identity_unverified", { label: "L1 gave no identity" }),
+          ev("profile_rollup_skew", { label: "Profile rollup skew" }),
         ]),
       },
     ],

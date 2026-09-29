@@ -31,6 +31,7 @@ const h = vi.hoisted(() => ({
   collectOnboardingKeys: vi.fn(async () => ({})),
   saveTerms: vi.fn(),
   openActivationPrompt: vi.fn(),
+  bridge: null as unknown,
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -114,6 +115,14 @@ vi.mock("../src/lib/analytics", async (importOriginal) => ({
 }))
 vi.mock("../src/features/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+}))
+vi.mock("../src/platform/desktopBridge", () => ({ getDesktopL1Bridge: () => h.bridge }))
+vi.mock("../src/ui/EndpointsModal", () => ({
+  EndpointsModal: ({ onClose }: { onClose: () => void }) => (
+    <div data-testid="endpoints-modal">
+      <button data-testid="endpoints-close" onClick={onClose} />
+    </div>
+  ),
 }))
 vi.mock("../src/features/onboarding/OnboardingCard", () => ({
   OnboardingSpinnerBody: ({
@@ -204,6 +213,9 @@ vi.mock("../src/features/onboarding/steps/ConfirmTagModal", () => ({
           onClick={onShowPasskeys}
         />
         <button type="button" data-testid="sign-in-close" onClick={onClose} />
+        {start.onEndpoints && (
+          <button type="button" data-testid="sign-in-endpoints" onClick={start.onEndpoints} />
+        )}
       </form>
     )
   },
@@ -394,6 +406,7 @@ beforeEach(() => {
   })
   h.saveTerms.mockClear()
   h.openActivationPrompt.mockClear()
+  h.bridge = null
   h.getConfig.mockReturnValue({
     rpId: "localhost",
     campaignUrl: "https://launch.test.invalid",
@@ -859,6 +872,60 @@ describe("Show passkeys and the cancels", () => {
     expect(attempt?.aborted).toBe(true)
     expect(signal.aborted).toBe(true)
     expect(leftForCampaign()).toBe(true)
+  })
+})
+
+describe("the endpoint editor", () => {
+  it("opens beside the screen; closing it keeps the screen, with no sign-in and no cancel", async () => {
+    await arrive()
+    await click("sign-in-endpoints")
+    expect(byTestId("endpoints-modal")).not.toBeNull()
+    expect(screen()).not.toBeNull()
+    expect(screen()!.contains(byTestId("endpoints-modal"))).toBe(false)
+    await click("endpoints-close")
+    expect(byTestId("endpoints-modal")).toBeNull()
+    expect(screen()).not.toBeNull()
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
+    expect(h.navigate).not.toHaveBeenCalled()
+    expect(leftForCampaign()).toBe(false)
+  })
+
+  it("is offered under the desktop bridge too", async () => {
+    h.bridge = { l1SubmitPath: "/desktop/l1-submit" }
+    await arrive()
+    await click("sign-in-endpoints")
+    expect(byTestId("endpoints-modal")).not.toBeNull()
+  })
+
+  it("a running sign-in holds the endpoints pill; the screen and a refusal card do not", async () => {
+    await reachFound()
+    const { endpointsHeld } = await import("../src/ui/endpointsHold")
+    expect(endpointsHeld()).toBe(false)
+    let refuse!: (err: unknown) => void
+    h.enterWithPasskey.mockImplementationOnce(
+      () => new Promise((_resolve, reject) => (refuse = reject)),
+    )
+    await click("sign-in-login")
+    expect(byTestId("spinner")).not.toBeNull()
+    expect(endpointsHeld()).toBe(true)
+    await act(async () => refuse(closed()))
+    await flush()
+    expect(refused()).not.toBeNull()
+    expect(endpointsHeld()).toBe(false)
+  })
+
+  it("the second prompt's approve step holds the endpoints pill too", async () => {
+    await reachFound()
+    const { endpointsHeld } = await import("../src/ui/endpointsHold")
+    h.enterWithPasskey.mockImplementationOnce(async (_w, _c, _h, options: EnterOptions) => {
+      const { signal } = await options.gate()
+      const again = options.gate as (o: { again: AbortSignal }) => Promise<unknown>
+      await again({ again: signal })
+      await new Promise(() => {})
+    })
+    await click("sign-in-login")
+    expect(byTestId("approve-again")).not.toBeNull()
+    expect(endpointsHeld()).toBe(true)
   })
 })
 

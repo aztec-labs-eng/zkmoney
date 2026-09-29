@@ -20,7 +20,6 @@ import {
   useAztecContext,
   useContractServiceContext,
 } from "@obsidion/front-core"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
 import {
   BrowserRouter,
   Navigate,
@@ -80,6 +79,7 @@ import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
+import { BootErrorScreen } from "./ui/BootErrorScreen"
 import { OnboardingLayout } from "./ui/OnboardingLayout"
 import { BootSplash, PxeBootProvider, usePxeBoot, type PxeBootTarget } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
@@ -210,25 +210,12 @@ function RegistrationDetectionMount() {
  * wallet screens all drive the shared front-core contexts (useAccount,
  * useAssetContext).
  */
-function AccountGate() {
-  const { bootStatus, retryBoot } = usePxeBoot()
+export function AccountGate() {
+  const { bootStatus, bootError, retryBoot } = usePxeBoot()
   const { contractService } = useContractServiceContext()
 
   if (bootStatus === "error")
-    return (
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: 16,
-          padding: "24px 16px",
-          maxWidth: 430,
-          margin: "0 auto",
-        }}
-      >
-        <PrimaryGradientButton title="Retry" onClick={retryBoot} />
-      </div>
-    )
+    return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen />
   // Demo mode never boots a PXE, so no contract service is ever created.
   if (bootStatus === "booting" || (!contractService && !isDemoMode())) return <BootSplash />
   return (

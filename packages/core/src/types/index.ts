@@ -92,6 +92,19 @@ export interface OxideEnvProfile {
   expectedGitSha?: string
 }
 
+/**
+ * The rollup identity every signing, derivation and store-naming site binds to, pinned for one
+ * boot. Read from L1 through the profile's portal, with the node's `getNodeInfo()` checked against
+ * it; only the default node, when L1 gives no answer, boots on its own report. Addresses are
+ * lower-cased hex; `rollupVersion` is a decimal string.
+ */
+export interface ChainIdentity {
+  l1ChainId: number
+  rollupVersion: string
+  rollupAddress: string
+  inboxAddress: string
+}
+
 // ── Config snapshot ──────────────────────────────────────────────────
 
 export interface ContractServiceConfigEntry {

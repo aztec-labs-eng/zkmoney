@@ -15,13 +15,16 @@ const {
   parseRegQueryValue,
 } = require("../src/chrome")
 const {
+  injectedEndpoints,
   loadConfig,
   loadEndpoints,
   saveEndpoints,
+  settingsPageState,
   validateHostname,
   validateProxies,
 } = require("../src/config")
-const { probeConfigProfile, probeL1Rpc } = require("../src/probe")
+const probeModule = require("../src/probe")
+const { probeConfigProfile } = probeModule
 const { upstreamPathFor } = require("../src/proxy")
 const { createL1SubmitBridge, SUBMISSION_TTL_MS } = require("../src/l1SubmitBridge")
 const { renderL1SubmitPage, renderL1SubmitGonePage } = require("../src/l1SubmitPage")
@@ -31,10 +34,9 @@ const {
   listenOnLoopback,
   resolveRequestPath,
 } = require("../src/server")
-const { renderSettingsPage } = require("../src/settingsPage")
 const { loadOrCreateCertificate, certificateMatchesHostname } = require("../src/tls")
 
-function request(port, servername, pathname, { method = "GET", body } = {}) {
+function request(port, servername, pathname, { method = "GET", body, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
     const clientRequest = https.request(
       {
@@ -44,7 +46,11 @@ function request(port, servername, pathname, { method = "GET", body } = {}) {
         method,
         servername,
         rejectUnauthorized: false,
-        headers: body ? { "Content-Type": "application/json" } : {},
+        headers: {
+          Host: servername,
+          ...(body ? { "Content-Type": "application/json" } : {}),
+          ...headers,
+        },
       },
       (response) => {
         const chunks = []
@@ -94,7 +100,8 @@ function makeFixtureWebRoot(baseDirectory) {
   fs.mkdirSync(path.join(webRoot, "assets"), { recursive: true })
   fs.writeFileSync(
     path.join(webRoot, "index.html"),
-    "<!doctype html><html><head><title>fixture wallet</title></head><body></body></html>",
+    '<!doctype html><html><head><title>fixture wallet</title><script type="module" ' +
+      'src="/assets/app.js"></script></head><body></body></html>',
   )
   fs.writeFileSync(path.join(webRoot, "assets", "app.js"), "console.log('fixture')")
   fs.writeFileSync(
@@ -127,65 +134,109 @@ async function main() {
     assert.ok(committed.proxies["/svc/enclave"])
     assert.ok(committed.proxies["/svc/account"])
 
-    // endpoints: save/load round-trip, validation, env precedence, reset-to-empty
+    // configuration settings: save/load round-trip, validation, env precedence, reset-to-empty
     const endpointsFile = path.join(temporaryDirectory, "endpoints.json")
+    const profileUrl = "https://config.example/profiles/v5/current.json"
     assert.deepEqual(loadEndpoints(endpointsFile).endpoints, {})
+    // endpoint keys an earlier release saved are ignored without a problem
+    fs.writeFileSync(
+      endpointsFile,
+      JSON.stringify({
+        l1RpcUrl: "https://rpc.example/v1",
+        nodeUrl: "https://node.example",
+        nodeApiKey: "key-1",
+        enclaveUrl: "http://enclave.example",
+        configProfileUrl: profileUrl,
+      }),
+    )
+    const legacy = loadEndpoints(endpointsFile)
+    assert.deepEqual(legacy.endpoints, { configProfileUrl: profileUrl })
+    assert.deepEqual(legacy.sources, { configProfileUrl: "file", bootFromBakedProfile: null })
+    assert.deepEqual(legacy.problems, [])
+    // a save writes the two configuration keys and nothing else
     saveEndpoints(endpointsFile, {
-      l1RpcUrl: " https://rpc.example/v1 ",
+      token: "tok",
+      configProfileUrl: ` ${profileUrl} `,
+      bootFromBakedProfile: true,
       nodeUrl: "https://node.example",
-      enclaveUrl: "http://enclave.example",
       unknownKey: "x",
     })
-    assert.deepEqual(loadEndpoints(endpointsFile).endpoints, {
-      l1RpcUrl: "https://rpc.example/v1",
-      nodeUrl: "https://node.example",
-      enclaveUrl: "http://enclave.example",
-    })
-    assert.equal(loadEndpoints(endpointsFile).sources.nodeUrl, "file")
-    assert.throws(() => saveEndpoints(endpointsFile, { l1RpcUrl: "not a url" }))
-    assert.throws(() => saveEndpoints(endpointsFile, { nodeUrl: "ftp://rpc.example" }))
-    process.env.OBSIDION_L1_RPC_URL = "https://env.example/rpc"
-    const withEnv = loadEndpoints(endpointsFile)
-    assert.equal(withEnv.endpoints.l1RpcUrl, "https://env.example/rpc")
-    assert.equal(withEnv.sources.l1RpcUrl, "env")
-    assert.equal(withEnv.sources.nodeUrl, "file")
-    delete process.env.OBSIDION_L1_RPC_URL
-    // the node key and the shipped-configuration flag ride the same file
-    saveEndpoints(endpointsFile, {
-      nodeUrl: "https://node.example",
-      nodeApiKey: " key-1 ",
+    assert.deepEqual(JSON.parse(fs.readFileSync(endpointsFile, "utf8")), {
+      configProfileUrl: profileUrl,
       bootFromBakedProfile: true,
     })
-    assert.deepEqual(loadEndpoints(endpointsFile).endpoints, {
-      nodeUrl: "https://node.example",
-      nodeApiKey: "key-1",
-      bootFromBakedProfile: true,
-    })
-    assert.throws(() => saveEndpoints(endpointsFile, { nodeApiKey: "has space" }))
-    // the environment can force the switch off over a saved on, and rejects nonsense
+    assert.throws(() => saveEndpoints(endpointsFile, { configProfileUrl: "file:///etc/p.json" }))
+    assert.throws(() => saveEndpoints(endpointsFile, { configProfileUrl: "not a url" }))
+    // outside sandbox builds the profile URL must have the shape the wallet requires
+    const shaped = { profileShape: true }
+    for (const bad of [
+      "http://config.example/profiles/v5/current.json",
+      "https://config.example/p.json",
+      "https://config.example/profiles/v5/current.json?x=1",
+      "https://config.example/profiles/v5/current.json#x",
+      "https://user:pw@config.example/profiles/v5/current.json",
+      "https://config.example/profiles/v5/1.2.json",
+    ]) {
+      assert.throws(
+        () => saveEndpoints(endpointsFile, { configProfileUrl: bad }, shaped),
+        /must be https:\/\/<host>\/profiles\//,
+        bad,
+      )
+    }
+    for (const good of [profileUrl, "https://config.example/profiles/v5/1.2.3.json"]) {
+      saveEndpoints(endpointsFile, { configProfileUrl: good }, shaped)
+      assert.equal(loadEndpoints(endpointsFile, shaped).endpoints.configProfileUrl, good)
+    }
+    fs.writeFileSync(
+      endpointsFile,
+      JSON.stringify({ configProfileUrl: "https://x.example/p.json" }),
+    )
+    assert.equal(loadEndpoints(endpointsFile).problems.length, 0)
+    assert.deepEqual(
+      loadEndpoints(endpointsFile, shaped).problems.map((p) => [p.key, p.source]),
+      [["configProfileUrl", "file"]],
+    )
+    saveEndpoints(endpointsFile, { configProfileUrl: profileUrl, bootFromBakedProfile: true })
+    // the environment wins, and can force the switch off over a saved on
+    process.env.OBSIDION_CONFIG_PROFILE_URL = "https://env.example/p.json"
     process.env.OBSIDION_BOOT_FROM_BAKED_PROFILE = "0"
-    assert.equal(loadEndpoints(endpointsFile).endpoints.bootFromBakedProfile, undefined)
-    assert.equal(loadEndpoints(endpointsFile).sources.bootFromBakedProfile, "env")
-    // nonsense is reported and skipped, and every other setting survives it
+    const withEnv = loadEndpoints(endpointsFile)
+    assert.deepEqual(withEnv.endpoints, { configProfileUrl: "https://env.example/p.json" })
+    assert.deepEqual(withEnv.sources, { configProfileUrl: "env", bootFromBakedProfile: "env" })
+    // nonsense is reported and skipped, and the saved values still apply
+    process.env.OBSIDION_CONFIG_PROFILE_URL = "not a url"
     process.env.OBSIDION_BOOT_FROM_BAKED_PROFILE = "maybe"
-    process.env.OBSIDION_NODE_URL = "not a url"
     const flawed = loadEndpoints(endpointsFile)
     assert.deepEqual(
       flawed.problems.map((p) => [p.key, p.source]),
       [
-        ["nodeUrl", "env"],
+        ["configProfileUrl", "env"],
         ["bootFromBakedProfile", "env"],
       ],
     )
     assert.match(flawed.problems[0].message, /not a valid URL/)
     assert.match(flawed.problems[1].message, /must be one of/)
-    // the saved node URL still applies when the environment's is unusable
-    assert.equal(flawed.endpoints.nodeUrl, "https://node.example")
-    assert.equal(flawed.sources.nodeUrl, "file")
-    assert.equal(flawed.endpoints.nodeApiKey, "key-1")
+    assert.deepEqual(flawed.endpoints, { configProfileUrl: profileUrl, bootFromBakedProfile: true })
+    assert.equal(flawed.sources.configProfileUrl, "file")
+    delete process.env.OBSIDION_CONFIG_PROFILE_URL
     delete process.env.OBSIDION_BOOT_FROM_BAKED_PROFILE
-    delete process.env.OBSIDION_NODE_URL
+    // the endpoint variables are not read
+    process.env.OBSIDION_NODE_URL = "not a url"
+    process.env.OBSIDION_L1_RPC_URL = "not a url"
     assert.deepEqual(loadEndpoints(endpointsFile).problems, [])
+    delete process.env.OBSIDION_NODE_URL
+    delete process.env.OBSIDION_L1_RPC_URL
+    // an invalid saved value is one problem, and the other setting survives it
+    fs.writeFileSync(
+      endpointsFile,
+      JSON.stringify({ configProfileUrl: "ftp://x.example/p.json", bootFromBakedProfile: true }),
+    )
+    const badSaved = loadEndpoints(endpointsFile)
+    assert.deepEqual(
+      badSaved.problems.map((p) => [p.key, p.source]),
+      [["configProfileUrl", "file"]],
+    )
+    assert.deepEqual(badSaved.endpoints, { bootFromBakedProfile: true })
     // an unreadable file is one problem, not a crash
     fs.writeFileSync(endpointsFile, "{ not json")
     const unreadable = loadEndpoints(endpointsFile)
@@ -193,14 +244,6 @@ async function main() {
     assert.equal(unreadable.problems.length, 1)
     assert.equal(unreadable.problems[0].key, null)
     assert.match(unreadable.problems[0].message, /Unreadable settings file/)
-    // the configuration URL is validated like any other URL setting
-    saveEndpoints(endpointsFile, { configProfileUrl: "https://elsewhere.example/p.json" })
-    assert.equal(
-      loadEndpoints(endpointsFile).endpoints.configProfileUrl,
-      "https://elsewhere.example/p.json",
-    )
-    assert.throws(() => saveEndpoints(endpointsFile, { configProfileUrl: "file:///etc/p.json" }))
-    assert.throws(() => saveEndpoints(endpointsFile, { configProfileUrl: "not a url" }))
     // off is the absence of the key, never a stored false
     saveEndpoints(endpointsFile, { bootFromBakedProfile: false })
     assert.deepEqual(loadEndpoints(endpointsFile).endpoints, {})
@@ -210,191 +253,18 @@ async function main() {
     assert.equal(loadEndpoints(endpointsFile).sources.bootFromBakedProfile, "env")
     delete process.env.OBSIDION_BOOT_FROM_BAKED_PROFILE
     // reset = save with everything empty → all overrides cleared
-    saveEndpoints(endpointsFile, { l1RpcUrl: "", nodeUrl: "", nodeApiKey: "", enclaveUrl: "" })
+    saveEndpoints(endpointsFile, { configProfileUrl: "", bootFromBakedProfile: false })
     assert.deepEqual(loadEndpoints(endpointsFile).endpoints, {})
 
-    // settings page rendering: all three fields, defaults as placeholders,
-    // env-override warning, reset button, escaping
-    const page = renderSettingsPage({
-      token: "tok",
-      endpoints: { l1RpcUrl: "https://user.example/<script>" },
-      sources: { l1RpcUrl: "file" },
-      build: { builtAt: "2026-08-10T00:00:00.000Z" },
-      defaults: {
-        l1RpcUrl: "https://baked.example/rpc",
-        nodeUrl: "https://node.example",
-        enclaveUrl: "http://enclave.example",
-      },
+    // the wallet's __ZKMONEY_ENDPOINTS__: the configuration key alone, the switch winning
+    assert.deepEqual(injectedEndpoints({}), {})
+    assert.deepEqual(injectedEndpoints({ configProfileUrl: profileUrl }), {
+      configProfileUrl: profileUrl,
     })
-    for (const fieldId of ["l1RpcUrl", "nodeUrl", "enclaveUrl"]) {
-      assert.match(page, new RegExp(`<input type="url" id="${fieldId}"`))
-    }
-    // A known built-in value is the placeholder.
-    assert.match(page, /placeholder="https:\/\/baked\.example\/rpc \(default\)"/)
-    assert.match(page, /placeholder="https:\/\/node\.example \(default\)"/)
-    assert.match(page, /placeholder="http:\/\/enclave\.example \(default\)"/)
-    // The node key has no built-in value to show, so its own placeholder stands.
-    assert.match(page, /placeholder="Leave blank if your node needs no key"/)
-    assert.match(page, /Reset all to defaults/)
-    assert.match(page, /<td>Bundle built<\/td><td>Aug 10, 2026<\/td>/)
-    // no shipped configuration in this build: the switch is present but disabled
-    assert.match(page, /<input type="text" id="nodeApiKey"/)
-    assert.match(page, /<input type="checkbox" id="bootFromBakedProfile" data-flag disabled>/)
-    // the configuration URL always carries its fund-loss warning
-    assert.match(page, /<input type="url" id="configProfileUrl"/)
-    assert.match(page, /Only use a URL you are sure of/)
-    assert.match(page, /contracts\s+the\s+attacker\s+controls/)
-    assert.match(page, /treat a message saying the wallet is broken/)
-    assert.match(page, /<td>Shipped configuration<\/td><td>none in this build<\/td>/)
-    assert.doesNotMatch(page, /user\.example\/<script>/)
-    assert.doesNotMatch(page, /environment variable is set and overrides/)
-    const pageEnv = renderSettingsPage({
-      token: "tok",
-      endpoints: { l1RpcUrl: "https://env.example/rpc", enclaveUrl: "http://e.example" },
-      sources: { l1RpcUrl: "env", enclaveUrl: "env" },
-    })
-    assert.match(pageEnv, /OBSIDION_L1_RPC_URL<\/code> environment variable is set and overrides/)
-    assert.match(pageEnv, /OBSIDION_ENCLAVE_TARGET<\/code> environment variable is set/)
-    // No built-in values known: every field falls back to its own placeholder. The enclave is
-    // routinely here, since a tier build resolves its address from zk.money's configuration.
-    assert.match(pageEnv, /placeholder="Leave blank to use the address built into the app"/)
-    assert.match(pageEnv, /placeholder="Leave blank to use the address in zk\.money's configuration"/)
-    assert.doesNotMatch(pageEnv, /\(default\)/)
-    const pageProbeFailed = renderSettingsPage({
-      token: "tok",
-      endpoints: {},
-      sources: { l1RpcUrl: "file" },
-      probeFailure: { url: "https://dead.example/rpc", source: "your saved override" },
-    })
-    assert.match(
-      pageProbeFailed,
-      /set by\s+your saved override, at <code>https:\/\/dead\.example\/rpc<\/code>/,
+    assert.deepEqual(
+      injectedEndpoints({ configProfileUrl: profileUrl, bootFromBakedProfile: true }),
+      { bootFromBakedProfile: true },
     )
-    assert.doesNotMatch(page, /did not answer when the app started/)
-    // invalid settings: one banner each, naming the variable for an environment value
-    const pageProblems = renderSettingsPage({
-      token: "tok",
-      endpoints: {},
-      sources: {},
-      problems: [
-        { key: "nodeUrl", source: "env", message: "nodeUrl is not a valid URL: not a url" },
-        { key: "l1RpcUrl", source: "file", message: "l1RpcUrl must be http(s): ftp://x" },
-        { key: null, source: "file", message: "Unreadable settings file /tmp/e.json: bad" },
-      ],
-    })
-    assert.match(
-      pageProblems,
-      /<code>OBSIDION_NODE_URL<\/code> environment variable holds an invalid value\s+and was ignored: nodeUrl is not a valid URL: not a url/,
-    )
-    assert.match(pageProblems, /A saved setting is invalid and was ignored: l1RpcUrl must be http\(s\)/)
-    assert.match(pageProblems, /The saved settings could not be read \(Unreadable settings file/)
-    assert.doesNotMatch(page, /was ignored/)
-    // shipped configuration: stamp, switch state, the "service is back" notice, env warning
-    const bakedStamp = {
-      current: "0.0.3",
-      publishedAt: "2026-08-01T00:00:00.000Z",
-      expiresAt: "2026-12-01T00:00:00.000Z",
-    }
-    const pageShipped = renderSettingsPage({
-      token: "tok",
-      endpoints: { bootFromBakedProfile: true, nodeApiKey: "k" },
-      sources: { bootFromBakedProfile: "env" },
-      profile: { url: "https://config.example/p.json", baked: bakedStamp },
-      profileProbe: { state: "ok", detail: null, url: "https://config.example/p.json" },
-    })
-    assert.match(pageShipped, /<input type="checkbox" id="bootFromBakedProfile" data-flag checked>/)
-    assert.match(pageShipped, /version 0\.0\.3, published Aug 1, 2026, expires Dec 1, 2026/)
-    assert.match(pageShipped, /answered normally when the app started/)
-    assert.match(pageShipped, /OBSIDION_BOOT_FROM_BAKED_PROFILE<\/code> environment variable is set/)
-    assert.match(pageShipped, /id="nodeApiKey"[^>]*value="k"/)
-    // with the switch on, the configuration in use is the shipped copy, not a URL
-    assert.match(pageShipped, /<td>Configuration in use<\/td><td>shipped configuration<\/td>/)
-    assert.doesNotMatch(page, /Configuration in use<\/td><td>.*none/)
-    // an overridden configuration URL: shown in the field, named in the table, and the switch
-    // above it wins, which the page says
-    const pageCustom = renderSettingsPage({
-      token: "tok",
-      endpoints: { configProfileUrl: "https://elsewhere.example/p.json" },
-      sources: {},
-      profile: { url: "https://elsewhere.example/p.json", overridden: true, baked: bakedStamp },
-      profileProbe: {
-        state: "rejected",
-        detail: "the server answered 404",
-        url: "https://elsewhere.example/p.json",
-        overridden: true,
-      },
-    })
-    assert.match(pageCustom, /id="configProfileUrl"[^>]*value="https:\/\/elsewhere\.example\/p\.json"/)
-    assert.match(pageCustom, /<td>Configuration in use<\/td><td><code>https:\/\/elsewhere\.example\/p\.json<\/code> \(your override\)<\/td>/)
-    assert.match(pageCustom, /The configuration URL you set did not provide/)
-    assert.match(pageCustom, /Correct or clear the URL below/)
-    assert.doesNotMatch(pageCustom, /First check for a newer release/)
-    assert.doesNotMatch(pageCustom, /zk\.money's configuration service did not provide/)
-    const pageCustomIgnored = renderSettingsPage({
-      token: "tok",
-      endpoints: { configProfileUrl: "https://elsewhere.example/p.json", bootFromBakedProfile: true },
-      sources: {},
-      profile: { url: "https://config.example/p.json", overridden: false, baked: bakedStamp },
-    })
-    assert.match(pageCustomIgnored, /Ignored while <strong>Shipped configuration<\/strong> is on/)
-    const pageRejected = renderSettingsPage({
-      token: "tok",
-      endpoints: {},
-      sources: {},
-      profile: { url: "https://config.example/p.json", baked: bakedStamp },
-      profileProbe: { state: "rejected", detail: "the server answered 403", url: "u" },
-    })
-    assert.match(
-      pageRejected,
-      /did not provide a usable configuration when the app started\s+\(the server answered 403\)/,
-    )
-    // zk.money's own URL gone: the first advice is a newer release, the switch is the fallback
-    assert.match(pageRejected, /First check for a newer release\s+of zk\.money Desktop/)
-    assert.match(pageRejected, /turn on <strong>Shipped configuration<\/strong> below/)
-    assert.doesNotMatch(pageRejected, /Correct or clear the URL below/)
-    assert.doesNotMatch(pageRejected, /answered normally/)
-    // with the switch on, the same verdict is informational: the document is ignored, the wallet runs
-    const pageRejectedOn = renderSettingsPage({
-      token: "tok",
-      endpoints: { bootFromBakedProfile: true },
-      sources: {},
-      profile: { url: "https://config.example/p.json", overridden: false, baked: bakedStamp },
-      profileProbe: { state: "rejected", detail: "the server answered 403", url: "u" },
-    })
-    assert.match(pageRejectedOn, /<div class="banner info">/)
-    assert.match(pageRejectedOn, /It is being ignored while\s+<strong>Shipped configuration<\/strong> is on/)
-    assert.doesNotMatch(pageRejectedOn, /cannot start/)
-    assert.doesNotMatch(pageRejectedOn, /First check for a newer release/)
-    const pageNoBaked = renderSettingsPage({
-      token: "tok",
-      endpoints: {},
-      sources: {},
-      profile: { url: "https://config.example/p.json", baked: null },
-      profileProbe: { state: "unreachable", detail: "fetch failed", url: "u" },
-    })
-    assert.match(pageNoBaked, /no shipped configuration to fall back on/)
-    // unreachable with an expired shipped copy: the automatic fallback fails too, so the page
-    // opens and points at the switch
-    const pageBakedExpired = renderSettingsPage({
-      token: "tok",
-      endpoints: {},
-      sources: {},
-      profile: { url: "https://config.example/p.json", overridden: false, baked: bakedStamp },
-      profileProbe: { state: "unreachable", detail: "fetch failed", url: "u", bakedExpired: true },
-    })
-    assert.match(pageBakedExpired, /the shipped copy has expired, so the wallet cannot start/)
-    assert.match(pageBakedExpired, /Check for a newer release\s+of zk\.money Desktop/)
-    // it states the situation and never recommends the expired copy
-    assert.doesNotMatch(pageBakedExpired, /Turn on\s+<strong>Shipped configuration/)
-    // with the switch already on, that banner has nothing to ask for
-    const pageBakedExpiredOn = renderSettingsPage({
-      token: "tok",
-      endpoints: { bootFromBakedProfile: true },
-      sources: {},
-      profile: { url: "https://config.example/p.json", overridden: false, baked: bakedStamp },
-      profileProbe: { state: "unreachable", detail: "fetch failed", url: "u", bakedExpired: true },
-    })
-    assert.doesNotMatch(pageBakedExpiredOn, /the shipped copy has expired/)
 
     // startup profile probe: mirrors the wallet's own verdict on the document
     const reply = (status, body) => async () =>
@@ -433,14 +303,8 @@ async function main() {
       ).state,
       "unreachable",
     )
-    // the L1 probe is reachability only: any reply passes
-    assert.equal(await probeL1Rpc("https://rpc.example", reply(500)), true)
-    assert.equal(
-      await probeL1Rpc("https://rpc.example", async () => {
-        throw new TypeError("fetch failed")
-      }),
-      false,
-    )
+    // the launcher probes no endpoint of its own
+    assert.equal(probeModule.probeL1Rpc, undefined)
     assert.throws(() => validateProxies({ "svc/enclave": "http://127.0.0.1" }))
     assert.throws(() => validateProxies({ "/svc/enclave/": "http://127.0.0.1" }))
     assert.throws(() => validateProxies({ "/svc/enclave": "ftp://127.0.0.1" }))
@@ -479,18 +343,49 @@ async function main() {
     const fake = await startFakeUpstream()
     const l1Bridge = createL1SubmitBridge()
     const openedSubmitPages = []
-    const savedEndpoints = []
-    let relaunchCount = 0
+    // A settings file an earlier release wrote: its endpoint keys reach neither global.
+    const settingsFile = path.join(temporaryDirectory, "served-endpoints.json")
+    const savedProfileUrl = "https://config.example/profiles/v5/current.json"
+    fs.writeFileSync(
+      settingsFile,
+      JSON.stringify({
+        l1RpcUrl: "https://rpc.example/v1",
+        nodeUrl: "https://node.example",
+        nodeApiKey: "key-1",
+        enclaveUrl: "http://enclave.example",
+        configProfileUrl: savedProfileUrl,
+        bootFromBakedProfile: "maybe",
+      }),
+    )
+    const servedProfile = { url: savedProfileUrl, overridden: true, baked: null }
+    const servedProbe = {
+      state: "rejected",
+      detail: "</script><script>alert(1)</script>",
+      overridden: true,
+      bakedExpired: false,
+    }
+    const relaunchAnswers = ["accepted", "already-relaunching", new Error("write EPIPE")]
     const settings = {
       token: "test-token",
-      renderPage: () => "<html><body>SETTINGS PAGE FIXTURE</body></html>",
-      save: async (body) => savedEndpoints.push(body),
-      relaunch: () => relaunchCount++,
+      state: () =>
+        settingsPageState({
+          token: "test-token",
+          endpointState: loadEndpoints(settingsFile),
+          builtAt: "2026-08-10T00:00:00.000Z",
+          profile: servedProfile,
+          profileProbe: servedProbe,
+        }),
+      save: async (body) => {
+        saveEndpoints(settingsFile, body)
+      },
+      relaunch: async () => {
+        const answer = relaunchAnswers.shift()
+        if (answer instanceof Error) throw answer
+        return answer
+      },
     }
     const faviconPath = path.join(temporaryDirectory, "favicon.svg")
     fs.writeFileSync(faviconPath, '<svg xmlns="http://www.w3.org/2000/svg"></svg>')
-    const fontPath = path.join(temporaryDirectory, "sen.ttf")
-    fs.writeFileSync(fontPath, Buffer.from("fake-font-bytes"))
     const server = createLocalHttpsServer({
       hostname,
       webRoot,
@@ -501,7 +396,7 @@ async function main() {
       proxies: {
         "/svc/enclave": `http://127.0.0.1:${fake.port}`,
       },
-      injectEndpoints: () => ({ l1RpcUrl: "https://override.example/rpc" }),
+      injectEndpoints: () => injectedEndpoints(loadEndpoints(settingsFile).endpoints),
       injectBridge: () => ({ l1SubmitPath: "/desktop/l1-submit", settingsPath: "/desktop-settings" }),
       settings,
       l1Submit: {
@@ -514,21 +409,25 @@ async function main() {
       launcherAssets: {
         "/favicon.ico": { filePath: faviconPath, contentType: "image/svg+xml; charset=utf-8" },
         "/favicon.svg": { filePath: faviconPath, contentType: "image/svg+xml; charset=utf-8" },
-        "/desktop-assets/Sen-VariableFont.ttf": { filePath: fontPath, contentType: "font/ttf" },
       },
     })
     const port = await listenOnLoopback(server)
+    const endpointUrls = /rpc\.example|node\.example|enclave\.example|key-1/
 
-    // index: 200 + crossOriginIsolated header pair, no CSP by default, endpoint
-    // injection present ahead of the content with an accurate Content-Length
+    // index: 200 + crossOriginIsolated header pair, no CSP by default, the configuration
+    // override and the bridge injected ahead of the content with an accurate Content-Length
     const index = await request(port, hostname, "/")
     assert.equal(index.statusCode, 200)
     assert.match(index.body, /fixture wallet/)
-    assert.match(index.body, /__ZKMONEY_ENDPOINTS__/)
+    assert.match(
+      index.body,
+      /__ZKMONEY_ENDPOINTS__ = Object\.freeze\(\{"configProfileUrl":"https:\/\/config\.example\/profiles\/v5\/current\.json"\}\)/,
+    )
     assert.match(index.body, /__ZKMONEY_DESKTOP_BRIDGE__/)
     assert.match(index.body, /\/desktop\/l1-submit/)
     assert.match(index.body, /"settingsPath":"\/desktop-settings"/)
-    assert.match(index.body, /https:\/\/override\.example\/rpc/)
+    assert.doesNotMatch(index.body, endpointUrls)
+    assert.doesNotMatch(index.body, /__ZKMONEY_DESKTOP_SETTINGS__/)
     assert.equal(Number(index.headers["content-length"]), Buffer.byteLength(index.body))
     assert.equal(index.headers["cross-origin-opener-policy"], "same-origin")
     assert.equal(index.headers["cross-origin-embedder-policy"], "require-corp")
@@ -565,47 +464,152 @@ async function main() {
     assert.equal(callback.statusCode, 200)
     assert.match(callback.body, /fixture wallet/)
     assert.match(callback.body, /__ZKMONEY_ENDPOINTS__/)
+    assert.doesNotMatch(callback.body, /__ZKMONEY_DESKTOP_SETTINGS__/)
 
-    // settings page: served before the SPA fallback, mutations token-gated
+    // settings page: the wallet's index.html with its state, served before the SPA fallback
     const settingsPage = await request(port, hostname, "/desktop-settings")
     assert.equal(settingsPage.statusCode, 200)
-    assert.match(settingsPage.body, /SETTINGS PAGE FIXTURE/)
-    const badToken = await request(port, hostname, "/desktop-settings/save", {
-      method: "POST",
-      body: JSON.stringify({ token: "wrong", l1RpcUrl: "https://x.example" }),
+    assert.match(settingsPage.body, /fixture wallet/)
+    assert.equal(
+      Number(settingsPage.headers["content-length"]),
+      Buffer.byteLength(settingsPage.body),
+    )
+    const stateAt = settingsPage.body.indexOf("window.__ZKMONEY_DESKTOP_SETTINGS__")
+    assert.ok(stateAt > settingsPage.body.indexOf("<head>"))
+    assert.ok(stateAt < settingsPage.body.indexOf('<script type="module"'))
+    assert.doesNotMatch(settingsPage.body, /<\/script><script>alert/)
+    assert.doesNotMatch(settingsPage.body, endpointUrls)
+    const servedState = JSON.parse(
+      /window\.__ZKMONEY_DESKTOP_SETTINGS__ = Object\.freeze\((.*?)\)<\/script>/.exec(
+        settingsPage.body,
+      )[1],
+    )
+    assert.equal(servedState.problems[0].key, "bootFromBakedProfile")
+    assert.match(servedState.problems[0].message, /must be one of/)
+    assert.deepEqual(servedState, {
+      token: "test-token",
+      values: { configProfileUrl: savedProfileUrl },
+      sources: { configProfileUrl: "file", bootFromBakedProfile: null },
+      problems: [
+        {
+          key: "bootFromBakedProfile",
+          source: "file",
+          message: servedState.problems[0].message,
+        },
+      ],
+      builtAt: "2026-08-10T00:00:00.000Z",
+      profile: servedProfile,
+      profileProbe: servedProbe,
+    })
+    const settingsHead = await request(port, hostname, "/desktop-settings", { method: "HEAD" })
+    assert.equal(settingsHead.statusCode, 200)
+    assert.equal(settingsHead.body, "")
+    for (const header of [
+      "content-type",
+      "content-length",
+      "cross-origin-opener-policy",
+      "cross-origin-embedder-policy",
+    ]) {
+      assert.equal(settingsHead.headers[header], settingsPage.headers[header], header)
+    }
+
+    // settings mutations: token-gated; a save keeps only the configuration keys
+    const postJson = (pathname, body) =>
+      request(port, hostname, pathname, { method: "POST", body: JSON.stringify(body) })
+    const savedBefore = fs.readFileSync(settingsFile, "utf8")
+    const badToken = await postJson("/desktop-settings/save", {
+      token: "wrong",
+      configProfileUrl: "https://x.example/profiles/v5/current.json",
     })
     assert.equal(badToken.statusCode, 403)
-    assert.equal(savedEndpoints.length, 0)
-    const goodSave = await request(port, hostname, "/desktop-settings/save", {
-      method: "POST",
-      body: JSON.stringify({ token: "test-token", l1RpcUrl: "https://x.example" }),
+    assert.equal(fs.readFileSync(settingsFile, "utf8"), savedBefore)
+    const goodSave = await postJson("/desktop-settings/save", {
+      token: "test-token",
+      configProfileUrl: "https://x.example/profiles/v5/current.json",
+      bootFromBakedProfile: false,
+      nodeUrl: "https://node.example",
+      l1RpcUrl: "https://rpc.example/v1",
     })
     assert.equal(goodSave.statusCode, 200)
-    assert.equal(savedEndpoints[0].l1RpcUrl, "https://x.example")
-    const relaunch = await request(port, hostname, "/desktop-settings/relaunch", {
-      method: "POST",
-      body: JSON.stringify({ token: "test-token" }),
+    assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile, "utf8")), {
+      configProfileUrl: "https://x.example/profiles/v5/current.json",
     })
-    assert.equal(relaunch.statusCode, 200)
-    assert.equal(relaunchCount, 1)
+    const badSave = await postJson("/desktop-settings/save", {
+      token: "test-token",
+      configProfileUrl: "ftp://x.example/p.json",
+    })
+    assert.equal(badSave.statusCode, 400)
+    assert.match(JSON.parse(badSave.body).error, /must be http\(s\)/)
+    const slashless = await postJson("/desktop-settings/save", {
+      token: "test-token",
+      configProfileUrl: "https:x.example/profiles/v5/current.json",
+    })
+    assert.equal(slashless.statusCode, 400)
+    assert.match(JSON.parse(slashless.body).error, /must start with http:\/\/ or https:\/\//)
+    // a body that is not an object is refused before the token is looked at
+    const nullBody = await request(port, hostname, "/desktop-settings/save", {
+      method: "POST",
+      body: "null",
+    })
+    assert.equal(nullBody.statusCode, 400)
+    assert.match(JSON.parse(nullBody.body).error, /JSON object/)
+    // a page on another site cannot save, relaunch or submit; a same-origin page can
+    const savedAfterGood = fs.readFileSync(settingsFile, "utf8")
+    const mutatingRoutes = [
+      "/desktop-settings/save",
+      "/desktop-settings/relaunch",
+      "/desktop/l1-submit",
+      `/desktop/l1-submit/${"0".repeat(32)}/recheck`,
+    ]
+    for (const route of mutatingRoutes) {
+      const refused = await request(port, hostname, route, {
+        method: "POST",
+        body: JSON.stringify({ token: "test-token" }),
+        headers: { "Sec-Fetch-Site": "cross-site" },
+      })
+      assert.equal(refused.statusCode, 403, route)
+      assert.match(JSON.parse(refused.body).error, /Only the wallet/)
+    }
+    assert.equal(fs.readFileSync(settingsFile, "utf8"), savedAfterGood)
+    const sameOrigin = await request(port, hostname, "/desktop-settings/save", {
+      method: "POST",
+      body: JSON.stringify({ token: "test-token", configProfileUrl: "" }),
+      headers: { "Sec-Fetch-Site": "same-origin" },
+    })
+    assert.equal(sameOrigin.statusCode, 200)
+    // a request for any other hostname is not this server's to answer
+    const misdirected = await request(port, hostname, "/", { headers: { Host: "evil.example" } })
+    assert.equal(misdirected.statusCode, 421)
+    const withPort = await request(port, hostname, "/", {
+      headers: { Host: `${hostname}:${port}` },
+    })
+    assert.equal(withPort.statusCode, 200)
+
+    // relaunch: the session's answer, or a 500 when the close command was not written
+    assert.equal((await postJson("/desktop-settings/relaunch", { token: "wrong" })).statusCode, 403)
+    const accepted = await postJson("/desktop-settings/relaunch", { token: "test-token" })
+    assert.equal(accepted.statusCode, 200)
+    assert.deepEqual(JSON.parse(accepted.body), { ok: true, status: "accepted" })
+    const again = await postJson("/desktop-settings/relaunch", { token: "test-token" })
+    assert.deepEqual(JSON.parse(again.body), { ok: true, status: "already-relaunching" })
+    const failed = await postJson("/desktop-settings/relaunch", { token: "test-token" })
+    assert.equal(failed.statusCode, 500)
+    assert.deepEqual(JSON.parse(failed.body), { error: "write EPIPE" })
     const settingsGetOnly = await request(port, hostname, "/desktop-settings/save")
     assert.equal(settingsGetOnly.statusCode, 405)
 
     const nested = await request(port, hostname, "/contacts/someone/send")
     assert.equal(nested.statusCode, 200)
     assert.match(nested.body, /fixture wallet/)
+    assert.doesNotMatch(nested.body, /__ZKMONEY_DESKTOP_SETTINGS__/)
 
-    // launcher assets: favicon on both conventional paths, Sen font for the settings page
+    // launcher assets: favicon on both conventional paths
     for (const faviconRoute of ["/favicon.ico", "/favicon.svg"]) {
       const icon = await request(port, hostname, faviconRoute)
       assert.equal(icon.statusCode, 200)
       assert.match(icon.headers["content-type"], /image\/svg\+xml/)
       assert.match(icon.body, /<svg/)
     }
-    const font = await request(port, hostname, "/desktop-assets/Sen-VariableFont.ttf")
-    assert.equal(font.statusCode, 200)
-    assert.equal(font.headers["content-type"], "font/ttf")
-    assert.equal(font.body, "fake-font-bytes")
 
     // non-proxied POST is refused
     const post = await request(port, hostname, "/", { method: "POST", body: "{}" })

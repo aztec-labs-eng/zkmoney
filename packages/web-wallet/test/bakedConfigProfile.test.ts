@@ -225,4 +225,16 @@ describe("the vite plugin", () => {
     ;(plugin.generateBundle as Hook).call({ emitFile } as never)
     expect(JSON.parse(emitFile.mock.calls[0][0].source).bakedProfile).toBeNull()
   })
+
+  it.each([
+    [{ VITE_DESKTOP_BUILD: "true" }, "true"],
+    [{}, ""],
+  ])("records the desktop flag %j in the manifest as %j", async (flag, recorded) => {
+    const plugin = drive({ ...ENV, ...flag }, "build", serve(sandboxProfile()))
+    await (plugin.buildStart as Hook)()
+
+    const emitFile = vi.fn()
+    ;(plugin.generateBundle as Hook).call({ emitFile } as never)
+    expect(JSON.parse(emitFile.mock.calls[0][0].source).VITE_DESKTOP_BUILD).toBe(recorded)
+  })
 })

@@ -26,6 +26,8 @@ import {
 } from "@obsidion/passkey-web"
 import { peekAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
+import { EndpointsModal } from "../../ui/EndpointsModal"
+import { useHoldEndpoints } from "../../ui/endpointsHold"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission, type AdmissionCheck } from "../identity/admission"
 import { campaignSignedOutUrl } from "../identity/campaignReturn"
@@ -292,6 +294,7 @@ export function EnterAppScreen() {
   const [found, setFound] = useState<Found>()
   const [notice, setNotice] = useState<ByTagNotice>()
   const [resolving, setResolving] = useState(false)
+  const [endpointsOpen, setEndpointsOpen] = useState(false)
   const { busy, run } = useAsyncAction()
   // The screen's own buttons are the tap before the first prompt; only the second prompt holds.
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate(currentDevicePosture, {
@@ -1148,6 +1151,9 @@ export function EnterAppScreen() {
   // under this account's own key, and the claim server settles that when it is submitted.
   const resuming = refusal?.name === QUEUED_REGISTRATION || refusal?.name === GRANTED_REGISTRATION
 
+  // The spinner and the security-key step: a sign-in is running.
+  useHoldEndpoints(!confirming && !refusal && (gateState.kind === "awaiting-action" || !start))
+
   if (refusal && !confirming) {
     const notOffered = refusal.name === PASSKEY_NOT_OFFERED
     const laptop = currentDevicePosture() === "laptop"
@@ -1243,11 +1249,14 @@ export function EnterAppScreen() {
               notice,
               chooserFirst: chooser,
               busy,
+              onEndpoints: () => setEndpointsOpen(true),
             }}
             onConfirm={login}
             onShowPasskeys={showPasskeys}
             onClose={cancelSignIn}
           />
+          {/* Beside the card, not in it: inside the card's form, Enter in a field would sign in. */}
+          {endpointsOpen && <EndpointsModal onClose={() => setEndpointsOpen(false)} />}
         </>
       </InvitationChrome>
     )

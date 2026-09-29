@@ -12,25 +12,6 @@ async function withRetry(attempt) {
   }
 }
 
-// True when the effective L1 RPC endpoint is REACHABLE. This is an outage
-// detector, not a health check: any HTTP response counts (a 4xx/5xx proves the
-// server is up), only network errors/timeouts fail.
-async function probeL1Rpc(url, fetchImpl = fetch) {
-  try {
-    await withRetry(() =>
-      fetchImpl(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }),
-        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-      }),
-    )
-    return true
-  } catch {
-    return false
-  }
-}
-
 // Mirrors the wallet's own verdict on the config profile, so the launcher routes
 // to the settings page exactly when the wallet would refuse to boot:
 //   "ok"          — the wallet boots from the live document
@@ -78,4 +59,4 @@ async function probeConfigProfile(url, { fetchImpl = fetch, now = () => new Date
   return { state: "ok", detail: null }
 }
 
-module.exports = { probeConfigProfile, probeL1Rpc }
+module.exports = { probeConfigProfile }

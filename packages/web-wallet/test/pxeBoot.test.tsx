@@ -12,11 +12,12 @@ const h = vi.hoisted(() => ({
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
 }))
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   useAztecContext: () => ({ currentNetwork: "sandbox", initializePXE: h.initializePXE }),
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
-vi.mock("../src/lib/analytics", () => ({ failureCode: () => "code", fireEvent: h.fireEvent }))
+vi.mock("../src/lib/analytics", () => ({ fireEvent: h.fireEvent }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ proverEnabled: false }) }))
 
 function deferred() {
@@ -27,6 +28,13 @@ function deferred() {
     reject = rej
   })
   return { promise, resolve, reject }
+}
+
+const IDENTITY = {
+  l1ChainId: 31337,
+  rollupVersion: "1",
+  rollupAddress: "0x" + "a".repeat(40),
+  inboxAddress: "0x" + "b".repeat(40),
 }
 
 let container: HTMLDivElement
@@ -52,6 +60,7 @@ async function mount(
   pxeBoot: PxeBootTarget = {
     kind: "pxe",
     store: {} as AztecSQLiteOPFSStore,
+    identity: IDENTITY,
     bootStartedAt: 0,
     attempts: 1,
   },
@@ -73,11 +82,14 @@ async function mount(
 }
 
 describe("PxeBootProvider", () => {
-  it("publishes ready once the PXE boots", async () => {
+  it("publishes ready once the PXE boots on the identity the gate checked", async () => {
     h.initializePXE.mockResolvedValue(undefined)
     const page = await mount()
     await flush()
     expect(page.status()).toBe("ready")
+    expect(h.initializePXE).toHaveBeenCalledWith(
+      expect.objectContaining({ chainIdentity: IDENTITY }),
+    )
   })
 
   it("publishes and reports a boot that fails while this tab is active", async () => {
@@ -87,7 +99,10 @@ describe("PxeBootProvider", () => {
     await flush()
     expect(page.status()).toBe("error")
     expect(h.showReportableError).toHaveBeenCalledWith(error, "pxe:boot", expect.anything())
-    expect(h.fireEvent).toHaveBeenCalledWith("pxe_boot_failed", expect.anything())
+    expect(h.fireEvent).toHaveBeenCalledWith(
+      "pxe_boot_failed",
+      expect.objectContaining({ code: "other" }),
+    )
   })
 
   it("publishes ready in demo mode without booting a PXE", async () => {
