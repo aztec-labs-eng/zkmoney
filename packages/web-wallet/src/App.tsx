@@ -215,14 +215,20 @@ function AccountGate() {
   )
 }
 
+/** The PXE and the contract service are up. Demo mode never boots a PXE, so it has no service. */
+function useBootReady(): boolean {
+  const { bootStatus } = usePxeBoot()
+  const { contractService } = useContractServiceContext()
+  return bootStatus === "ready" && (Boolean(contractService) || isDemoMode())
+}
+
 /** Holds a surface until the PXE and the contract service are up. */
 export function BootHold() {
   const { bootStatus, bootError, retryBoot } = usePxeBoot()
-  const { contractService } = useContractServiceContext()
+  const ready = useBootReady()
   if (bootStatus === "error")
     return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen />
-  // Demo mode never boots a PXE, so no contract service is ever created.
-  if (bootStatus === "booting" || (!contractService && !isDemoMode())) return <BootSplash />
+  if (!ready) return <BootSplash />
   return <Outlet />
 }
 
@@ -238,12 +244,17 @@ const DemoEmptyBalance = import.meta.env.DEV
  * single-threaded browser PXE, which hangs onboarding on slower machines. A
  * signup a payment link funds is the exception: its claim needs this layer, so
  * the link page and ClaimRoute host that wizard inside it.
+ *
+ * The provider waits for the boot: the TEE signer source loads once, and before the contract
+ * service exists it has no oxide client to load from. Until then only WalletEntryGate and BootHold
+ * render below, and neither reads the asset layer.
  */
 function AssetGate({
   assetOptions,
 }: {
   assetOptions: ReturnType<typeof createAppServices>["assetOptions"]
 }) {
+  if (!useBootReady()) return <Outlet />
   return (
     <AssetProvider assetOptions={assetOptions}>
       {import.meta.env.DEV && isDemoMode() && (
