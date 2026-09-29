@@ -1,8 +1,8 @@
 /**
  * A desktop deposit approved without a reported hash may still be sent. The screen saves a hold before every approval
- * (and refuses the approval when the wallet database cannot keep it), then keeps that address out of use and pauses
- * new funding across reloads until funds reach the address, a hash is known, or the user starts a new deposit. A
- * removal the database refuses keeps the hold; an unreadable marker is never read as "no hold".
+ * (and refuses the approval when it cannot), then keeps that address out of use and pauses new funding across reloads
+ * until funds reach the address, a hash is known, or the user starts a new deposit. Storage failures are reported,
+ * never read as "no hold".
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -10,11 +10,6 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
-import { closeWalletStore, openWalletStore } from "../src/platform/storage/walletStorage"
-import { sandboxProfile } from "./fixtures/sandboxProfile"
-import { testWalletDbs } from "./support/fakeWalletDb"
-
-const ROLLUP = sandboxProfile().shared.rollupVersion
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const FIRST = `0x${"a1".repeat(20)}`
@@ -76,7 +71,7 @@ vi.mock("../src/features/deposit/DepositFromWalletModal", () => ({
   DepositFromWalletModal: (props: {
     deposit: { address: string }
     onSendUnresolved: () => void
-    onApproving: (submission: string) => void | Promise<void>
+    onApproving: (submission: string) => void
     onSent: (sent: { address: string; txHash: string; amount: string; tokenSymbol: string }) => void
     onFeeChanged?: () => void
   }) => (
@@ -84,10 +79,11 @@ vi.mock("../src/features/deposit/DepositFromWalletModal", () => ({
       <button
         type="button"
         onClick={() => {
-          // Awaited as the helper's approval is: a rejection refuses the send.
-          void Promise.resolve()
-            .then(() => props.onApproving(approvals.submission))
-            .catch((err: unknown) => approvals.errors.push(err))
+          try {
+            props.onApproving(approvals.submission)
+          } catch (err) {
+            approvals.errors.push(err)
+          }
         }}
       >
         approve
@@ -194,15 +190,12 @@ describe("DepositScreen after an unresolved desktop send", () => {
     return `webwallet.deposit.unresolved-send.${getConfig().network}.${L2_ADDRESS.toLowerCase()}`
   }
 
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.clearAllMocks()
     vi.restoreAllMocks()
     approvals.errors = []
     approvals.submission = "submission-1"
     localStorage.clear()
-    // A desktop send is approved only against a database that survives a reload.
-    await closeWalletStore()
-    await openWalletStore(ROLLUP, { persistent: true })
     // Discovery records every published address before anything is sent to it.
     feed.records = [{ sipaAddress: FIRST, phase: "broadcast", amount: "0" }]
     pool.next = [FIRST, SECOND]
@@ -278,50 +271,37 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(buttonContaining("Deposit from your browser")).toBeUndefined()
   })
 
-  it("refuses the approval when the database cannot keep the hold, so nothing is held", async () => {
-    await render()
-    await openSheet()
-    testWalletDbs().onApply = (_version, ops) => {
-      if (ops.some(([key]) => key.includes("unresolved-send"))) {
-        throw new DOMException("full", "QuotaExceededError")
-      }
-    }
-    await click("approve")
-    for (let i = 0; i < 3; i++) await act(async () => {})
-    const { UnresolvedSendStorageError } = await import("../src/features/deposit/unresolvedSend")
-    expect(approvals.errors).toHaveLength(1)
-    expect(approvals.errors[0]).toBeInstanceOf(UnresolvedSendStorageError)
-    testWalletDbs().onApply = undefined
-    // Nothing was approved, so nothing is held.
-    await remount()
-    expect(byTestId("deposit-send-unresolved")).toBeNull()
-  })
-
-  it("refuses the approval on a memory-only wallet database, which a reload would lose", async () => {
-    await closeWalletStore()
-    await openWalletStore(ROLLUP, { persistent: false })
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    await render()
-    await openSheet()
-    await click("approve")
-    for (let i = 0; i < 3; i++) await act(async () => {})
-    const { UnresolvedSendStorageError } = await import("../src/features/deposit/unresolvedSend")
-    expect(approvals.errors).toHaveLength(1)
-    expect(approvals.errors[0]).toBeInstanceOf(UnresolvedSendStorageError)
-  })
+  it.each([["QuotaExceededError"], ["SecurityError"]])(
+    "refuses the approval when the hold cannot be saved (%s)",
+    async (name) => {
+      await render()
+      await openSheet()
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw Object.assign(new Error(name), { name })
+      })
+      await click("approve")
+      const { UnresolvedSendStorageError } = await import("../src/features/deposit/unresolvedSend")
+      expect(approvals.errors).toHaveLength(1)
+      expect(approvals.errors[0]).toBeInstanceOf(UnresolvedSendStorageError)
+      vi.restoreAllMocks()
+      // Nothing was approved, so nothing is held.
+      await remount()
+      expect(byTestId("deposit-send-unresolved")).toBeNull()
+    },
+  )
 
   it("keeps another tab's hold: its approval is refused, and this screen waits on that send", async () => {
     await render()
     await openSheet()
     // Another tab approved a send to its own address after this screen mounted.
-    const { walletStorage } = await import("../src/platform/storage/walletStorage")
+    const { rollupStorage } = await import("../src/platform/storage/rollupStorage")
     const other = { address: SECOND, at: 1, submission: "other-tab" }
-    walletStorage.setItem(await markerKey(), JSON.stringify(other))
+    rollupStorage.setItem(await markerKey(), JSON.stringify(other))
     await click("approve")
     const { UnresolvedSendHeldError } = await import("../src/features/deposit/unresolvedSend")
     expect(approvals.errors).toHaveLength(1)
     expect(approvals.errors[0]).toBeInstanceOf(UnresolvedSendHeldError)
-    expect(JSON.parse(walletStorage.getItem(await markerKey())!)).toEqual(other)
+    expect(JSON.parse(rollupStorage.getItem(await markerKey())!)).toEqual(other)
     expect(byTestId("deposit-send-unresolved")!.textContent).toContain(shortAddr(SECOND))
   })
 
@@ -346,15 +326,15 @@ describe("DepositScreen after an unresolved desktop send", () => {
   })
 
   it("pauses new deposits when the saved state cannot be read, and Check again reads it again", async () => {
-    const { walletStorage } = await import("../src/platform/storage/walletStorage")
-    walletStorage.setItem(await markerKey(), "{not json")
+    const { rollupStorage } = await import("../src/platform/storage/rollupStorage")
+    rollupStorage.setItem(await markerKey(), "{not json")
     await render()
     const notice = byTestId("deposit-send-unresolved")!
     expect(notice.textContent).toContain("Deposit state unavailable")
     expect(buttonContaining("Deposit from your browser")).toBeUndefined()
     expect(gateway.pooledDepositAddress).not.toHaveBeenCalled()
 
-    walletStorage.removeItem(await markerKey())
+    rollupStorage.removeItem(await markerKey())
     await click("Check again")
     for (let i = 0; i < 3; i++) await act(async () => {})
     expect(byTestId("deposit-send-unresolved")).toBeNull()
@@ -364,16 +344,13 @@ describe("DepositScreen after an unresolved desktop send", () => {
   it("keeps the hold when starting again cannot remove the saved marker", async () => {
     await render()
     await sendUnresolved()
-    testWalletDbs().onApply = (_version, ops) => {
-      if (ops.some(([key, value]) => key.includes("unresolved-send") && value === null)) {
-        throw new DOMException("denied", "SecurityError")
-      }
-    }
+    const remove = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw Object.assign(new Error("SecurityError"), { name: "SecurityError" })
+    })
     await act(async () => byTestId("deposit-send-unresolved-restart")!.click())
-    for (let i = 0; i < 3; i++) await act(async () => {})
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
     expect(byTestId("deposit-send-unresolved-error")).not.toBeNull()
-    testWalletDbs().onApply = undefined
+    remove.mockRestore()
     await act(async () => byTestId("deposit-send-unresolved-restart")!.click())
     for (let i = 0; i < 3; i++) await act(async () => {})
     expect(byTestId("deposit-send-unresolved")).toBeNull()

@@ -103,10 +103,10 @@ export function DepositFromWalletModal({
    */
   onSendUnresolved: () => void
   /**
-   * Runs before the desktop helper is approved to send, with the desktop submission id, and is awaited; it must
-   * durably record that a send may follow, or throw so nothing is approved.
+   * Runs before the desktop helper is approved to send, with the desktop submission id; it must durably record that a
+   * send may follow, or throw so nothing is approved.
    */
-  onApproving: (submission: string) => void | Promise<void>
+  onApproving: (submission: string) => void
   /** The fee read for a send differed from `fee`; the caller reloads it. */
   onFeeChanged?: () => void
 }) {
