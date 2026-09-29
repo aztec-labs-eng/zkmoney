@@ -28,4 +28,9 @@ function reviewCommentGuard(): Plugin {
 
 export default defineConfig({
   plugins: [react(), reviewCommentGuard(), prerender()],
+  define: {
+    // The network the enclave-images table reads (src/enclaveImages.ts). Same signal as the review
+    // guard: only the production slot's `vercel build --target=production` reads mainnet.
+    __ENCLAVE_NETWORK__: JSON.stringify(reviewGuardApplies(process.env) ? "mainnet" : "testnet"),
+  },
 })

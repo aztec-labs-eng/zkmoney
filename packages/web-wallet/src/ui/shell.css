@@ -14,6 +14,12 @@
 
 :is(.ww-shell, .ww-invite) {
   --ww-notifications-width: 344px;
+  /* Inherited: the UA tap highlight is a hard square on whichever node the browser picks. */
+  -webkit-tap-highlight-color: transparent;
+}
+:is(.ww-shell, .ww-invite) button {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .ww-shell {
@@ -198,8 +204,11 @@
 :is(.ww-shell, .ww-invite) .ww-iconbtn--brand {
   background: var(--gradient-brand);
 }
+:is(.ww-shell, .ww-invite) .ww-iconbtn--menu {
+  box-shadow: 0 0 13.6px 3.75px rgba(0, 0, 0, 0.1);
+}
 
-/* Search sits below the compact phone row; desktop keeps its single top bar. */
+/* The header stacks the top bar above any page-owned row; desktop keeps its single top bar. */
 .ww-shell-header {
   display: flex;
   flex-direction: column;
@@ -1179,16 +1188,44 @@
     gap: 24px;
   }
   .ww-sidebar__head {
-    flex-wrap: wrap;
-    row-gap: 16px;
+    gap: 12px;
   }
   .ww-sidebar__head-actions {
     display: flex;
     margin-left: auto;
-    gap: 20px;
+    gap: 12px;
   }
-  .ww-sidebar__head-actions:has(> :nth-child(3)) {
-    gap: 8px;
+  .ww-sidebar__account {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 50px;
+    padding: 0 12px 0 5px;
+    box-sizing: border-box;
+    border-radius: 9999px;
+    background: var(--surface-faint);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  }
+  .ww-sidebar__identity {
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+    text-align: left;
+  }
+  .ww-sidebar__identity .ww-account__meta {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .ww-sidebar__identity .ww-account__meta span:first-child {
+    max-width: 100%;
+    font-size: 16px;
+    letter-spacing: -0.4px;
+  }
+  .ww-sidebar__identity .ww-account__meta span:last-child {
+    font-size: 11px;
+    letter-spacing: 1px;
   }
   .ww-menu-dialog .ww-sidebar > * {
     flex-shrink: 0;
@@ -1219,8 +1256,54 @@
       calc(40px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
     gap: 24px;
   }
+  .ww-shell--tabbar .ww-content {
+    padding-bottom: calc(91px + var(--ww-safe-area-bottom));
+  }
+  /* Figma 11756:63978: Home and the four payment actions on a solid strip above the browser bar. */
+  .ww-tabbar {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: calc(67px + var(--ww-safe-area-bottom));
+    padding: 0 calc(12px + var(--ww-safe-area-right)) var(--ww-safe-area-bottom)
+      calc(12px + var(--ww-safe-area-left));
+    box-sizing: border-box;
+    border-radius: 16px 16px 0 0;
+    background: #212121;
+    box-shadow: 0 -4px 7.5px 6px rgba(0, 0, 0, 0.5);
+  }
+  .ww-tabbar__item {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    height: 55px;
+    padding: 4px 0;
+    border-radius: 999px;
+    color: var(--text-primary);
+    opacity: 0.8;
+    font-family: var(--font-display);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.35;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .ww-tabbar__item--active {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.2);
+  }
   .ww-topbar {
     position: relative;
+    gap: 20px;
   }
   .ww-topbar .ww-brand {
     margin-right: auto;
@@ -1252,35 +1335,17 @@
   .ww-topbar__actions {
     flex: 1;
     min-width: 0;
-    gap: 8px;
+    gap: 20px;
   }
-  .ww-topbar .ww-account {
-    margin-right: auto;
-    gap: 12px;
-    height: 50px;
-    padding: 0 12px 0 5px;
-    background: var(--surface-faint);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  .ww-topbar .ww-search + .ww-topbar__actions {
+    flex: none;
   }
-  .ww-topbar .ww-account .zkm-avatar {
-    box-shadow: inset 0 0 0 1px #9c04ff;
-  }
-  .ww-topbar .ww-account__meta {
-    flex-direction: column;
-    align-items: flex-start;
-    font-size: 14px;
-    gap: 2px;
-  }
-  .ww-topbar .ww-account__meta span:last-child {
-    font-size: 12px;
-    letter-spacing: 1px;
-  }
-  .ww-topbar .ww-account__meta span {
-    max-width: 100%;
-  }
-  .ww-topbar .ww-iconbtn--lg {
-    width: 40px;
-    height: 40px;
+  /* The results panel spans the whole row, not the pill; the topbar is the positioned ancestor. */
+  .ww-shell .ww-topbar .ww-search {
+    position: static;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
   }
   .ww-shell--home .ww-content {
     gap: 39px;
@@ -1477,7 +1542,9 @@
   gap: 12px;
 }
 
-.ww-invite__pill {
+/* The endpoints pill is a button: beat `.zkm-btn-reset` the way `.ww-invite-pill` does. */
+.ww-invite__pill,
+.zkm-btn-reset.ww-invite__pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1493,6 +1560,10 @@
 }
 .ww-invite__pill-open {
   color: var(--accent-green);
+}
+.zkm-btn-reset.ww-invite__pill:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .ww-invite__center {
@@ -4383,6 +4454,12 @@
 .ww-settings__trailing {
   white-space: nowrap;
 }
+/* A value that can outgrow a phone row wraps beside its label rather than push the chevron out. */
+.ww-settings__trailing--wrap {
+  min-width: 0;
+  white-space: normal;
+  text-align: right;
+}
 /* A row value never squeezes the chevron beside it. */
 .ww-panel--settings .zkm-settings-row > svg {
   flex: none;
@@ -4703,6 +4780,81 @@
 .ww-feedback__textarea::placeholder {
   color: var(--text-secondary);
 }
+.ww-endpoints__input {
+  width: 100%;
+  padding: 12px 16px;
+  box-sizing: border-box;
+  border: none;
+  outline: none;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font: 500 14px/1.5 var(--font-body);
+}
+.ww-endpoints__input::placeholder {
+  color: var(--text-secondary);
+}
+.ww-endpoints__input:focus-visible {
+  outline: 2px solid var(--purple-400);
+}
+.ww-endpoints__input[aria-invalid="true"] {
+  outline: 1px solid var(--accent-pink);
+}
+.ww-endpoints__input--secret:not(:placeholder-shown) {
+  -webkit-text-security: disc;
+}
+/* The iOS 16px focus floor, after the shorthand above so it is not undone. */
+@media (max-width: 640px) {
+  .ww-endpoints__input {
+    font-size: 16px;
+  }
+}
+.ww-endpoints__intro {
+  margin: -8px 0 0;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.ww-endpoints__field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.ww-endpoints__label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ww-endpoints__label-row label {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+.ww-endpoints__use-default {
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-decoration: underline;
+}
+.ww-endpoints__error {
+  margin: 0;
+  color: var(--accent-pink);
+  font-size: 13px;
+}
+.ww-endpoints__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.ww-endpoints__note svg {
+  flex: none;
+  margin-top: 1px;
+}
 .ww-feedback__rate {
   display: flex;
   gap: 12px;
@@ -4860,7 +5012,6 @@
 }
 
 @media (max-width: 640px) {
-  .ww-mobile-search .ww-search,
   .ww-contacts__search .ww-search {
     display: grid;
     grid-template-columns: 18px minmax(0, 1fr);
@@ -4870,8 +5021,14 @@
     padding: 12px 16px;
     border-radius: 24px;
   }
-  .ww-shell .ww-search > .ww-search__suffix {
+  .ww-contacts__search .ww-search > .ww-search__suffix {
     display: none;
+  }
+  .ww-contacts__search .ww-search__results {
+    position: relative;
+    top: auto;
+    grid-column: 1 / -1;
+    margin-top: 8px;
   }
   .ww-shell .ww-search input {
     width: 100%;
@@ -4879,11 +5036,7 @@
     font-size: 16px;
   }
   .ww-shell .ww-search__results {
-    position: relative;
-    top: auto;
-    grid-column: 1 / -1;
     padding: 8px;
-    margin-top: 8px;
     max-height: 60dvh;
     overscroll-behavior: contain;
     box-sizing: border-box;

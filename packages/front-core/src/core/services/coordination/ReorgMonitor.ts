@@ -25,10 +25,11 @@ import { TxExecutionResult, TxStatus } from "@aztec/stdlib/tx"
 
 // `reorgEpoch` identifies the reorg episode the outcome belongs to (notification identity).
 // `incoming` marks a payment this wallet received, so the alert speaks to the recipient.
+// `source: "withdrawal"` marks a withdrawal record's burn; its own producer reports the failure.
 export type ConfirmationOutcome = { txHash: string } & (
   | { type: "demoted" }
   | { type: "re-confirmed"; hadAlerted: boolean; reorgEpoch?: number }
-  | { type: "failed"; reorgEpoch?: number; incoming?: true }
+  | { type: "failed"; reorgEpoch?: number; incoming?: true; source?: "withdrawal" }
   | { type: "grace-expired"; reorgEpoch?: number; incoming?: true }
   | { type: "finalized" }
   | { type: "exit-required" }
@@ -269,6 +270,7 @@ export class ReorgMonitor {
               type: "failed",
               txHash: row.l2TxHash as string,
               reorgEpoch: demoted.reorgEpoch,
+              source: "withdrawal",
             })
           } else {
             await withdrawalStore.demote(row.localId)

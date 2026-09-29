@@ -1,13 +1,11 @@
 import React from "react"
-import { UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
-import { App } from "./App"
+import { ActiveTabGate, UnsupportedBrowser } from "./ActiveTabGate"
 import type { WebBootConfig } from "./config/env"
+import { GOOGLE_CALLBACK_PATH, GoogleCallbackScreen } from "./features/paylink/googleAuth"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { WebLocksUnavailableError } from "./platform/storage/webLock"
-import { isWalletOpenElsewhere } from "./platform/storage/walletStorage"
 import { BootSplash } from "./ui/PxeBoot"
 
-/** Account consumers mount only after configuration and session cleanup succeed. */
 export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<WebBootConfig> }) {
   const [boot, setBoot] = React.useState<WebBootConfig>()
   const [error, setError] = React.useState<Error>()
@@ -16,7 +14,7 @@ export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<WebBootCo
 
   React.useEffect(() => {
     let live = true
-    // StrictMode's repeated effect shares the same cleanup and configuration attempt.
+    // StrictMode's repeated effect shares the same configuration attempt.
     void (bootAttempt.current ??= resolveBoot()).then(
       (resolved) => live && setBoot(resolved),
       (e: Error) => live && setError(e),
@@ -38,23 +36,7 @@ export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<WebBootCo
     </button>
   )
 
-  if (error instanceof WebLocksUnavailableError) {
-    return (
-      <div role="alert" style={{ padding: 24 }}>
-        <h1>Browser not supported</h1>
-        <p>{UNSUPPORTED_BROWSER_MESSAGE}</p>
-      </div>
-    )
-  }
-  if (isWalletOpenElsewhere(error)) {
-    return (
-      <div role="alert" style={{ padding: 24 }}>
-        <h1>zk.money is already open</h1>
-        <p>zk.money runs in one tab at a time. Close the other tab, then retry.</p>
-        {retryButton}
-      </div>
-    )
-  }
+  if (error instanceof WebLocksUnavailableError) return <UnsupportedBrowser />
   if (error) {
     const settingsPath = getDesktopSettingsPath()
     return (
@@ -74,5 +56,9 @@ export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<WebBootCo
   if (!boot) {
     return <BootSplash />
   }
-  return <App boot={boot} />
+  // Google's OAuth popup only relays a token to its opener, the active tab, so it skips the gate,
+  // which would stop it at the other-tab screen. It still waits for the configuration: the relay
+  // writes to the partition of the rollup the configuration names.
+  if (location.pathname === GOOGLE_CALLBACK_PATH) return <GoogleCallbackScreen />
+  return <ActiveTabGate boot={boot} />
 }

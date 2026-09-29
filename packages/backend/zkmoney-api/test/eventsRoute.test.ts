@@ -269,6 +269,13 @@ describe("POST /events", () => {
         platform: "campaign-web",
         app_version: "1",
       })
+      // A reminder email click (ULT-1048); launch-campaign-web's reminderClick test pins this body.
+      await post2({
+        event: "campaign_reminder_clicked",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { source: "email" },
+      })
       expect(capture.mock.calls.map((c) => c[0])).toEqual([
         {
           event: "campaign_landing_view",
@@ -299,6 +306,11 @@ describe("POST /events", () => {
           event: "campaign_launch_app_clicked",
           distinctId: "anonymous",
           properties: { platform: "campaign-web", app_version: "1" },
+        },
+        {
+          event: "campaign_reminder_clicked",
+          distinctId: "anonymous",
+          properties: { source: "email", platform: "campaign-web", app_version: "1" },
         },
       ])
 

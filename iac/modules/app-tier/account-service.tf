@@ -28,8 +28,7 @@ module "account_service" {
   name        = "account-service"
   name_prefix = local.name_prefix
 
-  # Sized like the other SDK-adjacent services — 256/512 OOM-kills esbuild at boot.
-  cpu    = 512
+  cpu    = var.account_service_cpu
   memory = 2048
 
   image = "${module.ecr.url}:account-service-${var.account_service_image_tag}"
@@ -40,14 +39,8 @@ module "account_service" {
   track_deployed_image = var.account_service_track_deployed_image
   container_port       = 5060
 
-  # min == max == 1 disables autoscaling. The service is per-request stateless; raise when load
-  # warrants it.
-  desired_count = 1
-  autoscale = {
-    min        = 1
-    max        = 1
-    target_cpu = 60
-  }
+  desired_count = var.account_service_autoscale.min
+  autoscale     = var.account_service_autoscale
   # Pin to on-demand FARGATE (no Spot) — the signer behind every registration.
   is_critical = true
 

@@ -100,7 +100,7 @@ function remember(response: Response | undefined, setCookie: string | undefined)
 
 export default async function middleware(request: Request): Promise<Response | undefined> {
   const url = new URL(request.url)
-  if (isPublicBasicAuthPath(url.pathname)) {
+  if (isPublicBasicAuthPath(url.pathname, request.method)) {
     return passThrough(request)
   }
   const { verdict, setCookie } = await gateBasicAuth({

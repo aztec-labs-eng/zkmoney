@@ -1,9 +1,16 @@
 import React from "react"
 import { createRoot } from "react-dom/client"
+import { DESKTOP_SETTINGS_PATH } from "./platform/desktopBridge"
 import { RESET_PATH, ResetScreen } from "./ui/ResetScreen"
 
 // A separate chunk, so `/reset` still loads when the wallet's own modules fail.
 const WalletBoot = React.lazy(() => import("./walletBoot"))
+// The launcher's settings page, in its own chunk too. Spelled inline so every other build folds the
+// check to false and drops the chunk.
+const DesktopSettings =
+  import.meta.env.VITE_DESKTOP_BUILD === "true"
+    ? React.lazy(() => import("./desktopSettings"))
+    : null
 
 /**
  * Renders render-time failures (a config error in `createAppServices`, a
@@ -35,6 +42,10 @@ createRoot(document.getElementById("root")!).render(
     <RootErrorBoundary>
       {location.pathname === RESET_PATH ? (
         <ResetScreen />
+      ) : DesktopSettings && location.pathname === DESKTOP_SETTINGS_PATH ? (
+        <React.Suspense fallback={null}>
+          <DesktopSettings />
+        </React.Suspense>
       ) : (
         <React.Suspense fallback={null}>
           <WalletBoot />

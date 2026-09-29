@@ -387,7 +387,10 @@ export class BridgeNotificationProducer implements NotificationProducer {
         })
         continue
       }
-      if (endTime < baseline) continue
+      // A reorg can drop the burn while this producer is stopped (wallet locked mid-pass), and
+      // nothing else reports it; createIfAbsent keeps the replay to one alert.
+      const reorgDropped = item.kind === "bridge.withdrawal" && item.record.droppedBurn
+      if (endTime < baseline && !reorgDropped) continue
 
       try {
         await this.notifications.createIfAbsent(inputForItem(item, phase, migration))

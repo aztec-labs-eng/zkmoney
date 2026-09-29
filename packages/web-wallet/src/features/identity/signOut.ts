@@ -5,9 +5,7 @@ import {
   clearSessionEverywhere,
   withSessionLock,
 } from "../../platform/storage/activeStorage"
-import { MIGRATION_LOCK } from "../../platform/storage/rollupStorage"
 import { walletStorage } from "../../platform/storage/walletStorage"
-import { withWebLock } from "../../platform/storage/webLock"
 import { clearWalletIdentity } from "./walletIdentity"
 
 export type SignOutOptions = {
@@ -18,24 +16,21 @@ export type SignOutOptions = {
 
 /**
  * The destructive half of signing out, with no navigation. The in-memory key goes at once, with a
- * fence that keeps any cache from restoring it until the next commit. Then, under the migration
- * lock (no database is created or imported meanwhile) and the session lock a sign-in's commit also
- * takes, the session tuple leaves every other rollup's database and every `localStorage`
- * partition, and this rollup's identity, cached key and pointers go as one transaction. A database
- * another tab holds rejects the sign-out before anything is removed. It resolves once everything is
- * saved, so callers that navigate await it. The passkey and the on-chain claim survive. The
- * onboarding wizard keeps the pointers, because its pending registration record lives under them.
+ * fence that keeps any cache from restoring it until the next commit. Then, under the session lock a
+ * sign-in's commit also takes, the session tuple leaves every other rollup's database and any copy
+ * an older build left in `localStorage`, and this rollup's identity, cached key and pointers go as
+ * one transaction. It resolves once everything is saved, so callers that navigate await it. The passkey
+ * and the on-chain claim survive. The onboarding wizard keeps the pointers, because its pending
+ * registration record lives under them.
  */
 export async function signOut(options: SignOutOptions = {}): Promise<void> {
   peekAuthService()?.lockOut()
-  const run = () =>
-    withSessionLock(async () => {
-      if (!options.localOnly) await clearSessionEverywhere()
-      await walletStorage.batch(() => {
-        clearWalletIdentity()
-        clearCachedMsk()
-        if (!options.keepPointers) clearActiveStorage()
-      })
+  await withSessionLock(async () => {
+    if (!options.localOnly) await clearSessionEverywhere()
+    await walletStorage.batch(() => {
+      clearWalletIdentity()
+      clearCachedMsk()
+      if (!options.keepPointers) clearActiveStorage()
     })
-  await (options.localOnly ? run() : withWebLock(MIGRATION_LOCK, run))
+  })
 }

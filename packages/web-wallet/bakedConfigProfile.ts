@@ -144,6 +144,7 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
             VITE_NETWORK: env.VITE_NETWORK ?? "",
             VITE_CONFIG_PROFILE_URL: env.VITE_CONFIG_PROFILE_URL ?? "",
             VITE_CONFIG_EXPECTED_PROFILE_ID: env.VITE_CONFIG_EXPECTED_PROFILE_ID ?? "",
+            VITE_DESKTOP_BUILD: env.VITE_DESKTOP_BUILD ?? "",
             bakedProfile: baked?.stamp ?? null,
           },
           null,

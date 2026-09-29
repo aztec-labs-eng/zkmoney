@@ -43,6 +43,8 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   // Wallet /events passthrough.
   "pxe_boot_completed",
   "pxe_boot_failed",
+  "node_identity_unverified",
+  "profile_rollup_skew",
   "tx_timing",
   "onboarding_started",
   "onboarding_handle_checked",
@@ -113,6 +115,8 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "campaign_wallet_handoff",
   "campaign_tag_switch_clicked",
   "campaign_launch_app_clicked",
+  // Reminder email clicks (ULT-1048).
+  "campaign_reminder_clicked",
   // Campaign forwarded facts (ULT-776).
   "campaign_signup",
   "campaign_access_granted",
@@ -301,6 +305,7 @@ export const CAMPAIGN_EVENT_PROPS: Readonly<Record<string, readonly string[]>> =
   ],
   campaign_tag_switch_clicked: [...PING_ENVELOPE, "screen"],
   campaign_launch_app_clicked: PING_ENVELOPE,
+  campaign_reminder_clicked: [...PING_ENVELOPE, "source"],
   campaign_signup: [...FACT_ENVELOPE, "source", "referred"],
   campaign_access_granted: [...FACT_ENVELOPE, "lane"],
   campaign_tag_earned: [...FACT_ENVELOPE, "camp"],
@@ -1446,6 +1451,15 @@ order by week desc`,
           ev("pxe_boot_failed", { label: "Boot failed" }),
         ]),
       },
+      {
+        name: "Boot identity checks",
+        description:
+          "Boots where L1 gave no identity and the default node was taken at its word, and boots refused because the config profile's rollup version disagrees with the pinned one.",
+        query: trends([
+          ev("node_identity_unverified", { label: "L1 gave no identity" }),
+          ev("profile_rollup_skew", { label: "Profile rollup skew" }),
+        ]),
+      },
     ],
   },
   {
@@ -1624,6 +1638,12 @@ group by day order by day desc`,
         query: trends([ev("campaign_tag_switch_clicked", { label: "Tag switches" })], {
           breakdown: ["screen"],
         }),
+      },
+      {
+        name: "Reminder email clicks",
+        description:
+          "Opens of the reminder emails' claim link per day. Reopening the email counts again; a reload does not. Clicks, not people (pings share one id). No delivery count exists, so no click-through rate.",
+        query: trends([ev("campaign_reminder_clicked", { label: "Reminder email clicks" })]),
       },
     ],
   },

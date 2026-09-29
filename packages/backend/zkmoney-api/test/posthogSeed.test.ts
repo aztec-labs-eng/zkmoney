@@ -1114,6 +1114,7 @@ const LEGACY_CAMPAIGN_SEEDS = [
       "Plain hand-off reasons",
       "Hand-off receipt rejections",
       "Tag switches by screen",
+      "Reminder email clicks",
       "Campaign signups, running total",
       "Tags earned by route",
       "Entry routes per day",
@@ -1153,7 +1154,7 @@ const LEGACY_CAMPAIGN_SEEDS = [
     },
     renamed: RENAMED_AT_2012,
     replaced: [],
-    created: ["Campaign signups, running total"],
+    created: ["Reminder email clicks", "Campaign signups, running total"],
   },
 ]
 

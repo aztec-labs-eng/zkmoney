@@ -27,7 +27,7 @@ The last Ethereum step of a deposit and of a withdrawal is open to everyone. zk.
 transaction for you, and you can send it yourself.
 
 The signing enclave is also open to everyone. Anyone can register an enclave on the portal contract.
-See "Every operator stops" on [Exiting zk.money](/docs/exit).
+See "If every operator stops operating" on [Exiting zk.money](/docs/exit).
 
 The public chain does not show your balance. It does not show the amount of a payment inside
 zk.money.
@@ -96,7 +96,7 @@ signature, and anyone can send the bundle to Ethereum for you.
 their rules.
 
 **The software can change.** Whoever controls how zk.money reaches you — the code repository, the
-app store account, the web deployment, or the domain — could push a version that asks you to sign
+web deployment, or the domain — could push a version that asks you to sign
 something harmful. A bad version cannot take your key, but you would be signing the transaction
 yourself, so fixed contracts do not help. Read what you sign.
 

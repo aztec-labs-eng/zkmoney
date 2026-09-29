@@ -1514,6 +1514,44 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.textContent).toContain("all-set")
   })
 
+  it("a name the chain already holds for this account owes the campaign its claim notice", async () => {
+    const owed = () =>
+      JSON.parse(walletStorage.getItem("obsidion.obsidion_campaign_claim_notices") ?? "{}")
+    h.config.campaignUrl = "https://launch.test.invalid"
+    const real = window.location
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...real, assign: vi.fn(), href: real.href, origin: real.origin, pathname: "/claim" },
+    })
+    try {
+      h.claimTag.mockResolvedValue({ kind: "custody", confirmed: false, oxideAccount: ACCOUNT })
+      await render("/claim/taga")
+      await click("landing-signin")
+      await clickDeposit()
+      // Custody without confirmation owes nothing: the detection tick owes it once the name lands.
+      expect(owed()).toEqual({})
+      act(() => root.unmount())
+      root = createRoot(container)
+
+      h.claimTag.mockResolvedValue({ kind: "custody", confirmed: true, oxideAccount: ACCOUNT })
+      await render("/claim/taga")
+      await click("landing-signin")
+      await clickDeposit()
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+      expect(owed()).toEqual({
+        [L2_ADDRESS]: {
+          l2Address: L2_ADDRESS,
+          tag: "taga",
+          owedAt: expect.any(Number),
+          attempts: 0,
+        },
+      })
+    } finally {
+      Object.defineProperty(window, "location", { configurable: true, value: real })
+      h.config.campaignUrl = ""
+    }
+  })
+
   it("Let's go! asks for analytics consent before entering the wallet", async () => {
     h.asked = false
     h.claimTag.mockResolvedValue({
@@ -4059,6 +4097,33 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
       expect(h.resolveHandoff).not.toHaveBeenCalled()
     },
   )
+
+  it.each([
+    [
+      "`choose=1` asks for any passkey, whatever else it names",
+      "&choose=1",
+      { discover: true, chooser: true },
+    ],
+    [
+      "without `choose=1` the link's passkey is the one asked for",
+      "",
+      {
+        credentialId: "bob-cred",
+        pubkeyHex: "bb",
+        expectedL2Address: undefined,
+        policyVersion: undefined,
+      },
+    ],
+  ])("a claim link: %s, on every attempt", async (_, choose, hints) => {
+    await render(
+      `/claim/newtag?entry=passkey&src=campaign&rp=localhost&cred=bob-cred&pk=bb${choose}`,
+    )
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    await leaveIntro()
+    await clickDeposit()
+    // Once with no tap, refused; once on the tap.
+    expect(h.resolveHandoff.mock.calls.map((call) => call[3])).toEqual([hints, hints])
+  })
 
   it("an in-flight record for another tag does not capture the wizard, and is abandoned only once the hand-off passkey resolves (no custody)", async () => {
     h.claimTag.mockImplementation(async (tag: string) => {

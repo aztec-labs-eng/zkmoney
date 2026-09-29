@@ -33,6 +33,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { reportHandoffAdopted } from "../../lib/handoffHealth"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
+import { useHoldEndpoints } from "../../ui/endpointsHold"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import {
   checkAdmission,
@@ -42,6 +43,7 @@ import {
   hasDepositAdmission,
   useDepositAdmission,
 } from "../identity/admission"
+import { oweCampaignClaimNotice } from "../identity/campaignClaimNotice"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import { PasskeyRefusal, refusalFor, type RefusalState } from "../identity/PasskeyRefusal"
@@ -313,14 +315,18 @@ export function OnboardingScreen({
   const entryCohort =
     params.get("src") === "campaign" ? "campaign" : routeHandle ? "link" : "direct"
   const untilHint = Number(params.get("until")) || undefined
-  const passkeyHints = handoffRpMatches
-    ? {
+  // `choose=1` (a reminder email's claim link): the campaign cannot say whose passkey this is, so
+  // the user picks one and no key this browser holds answers, as on `/enter?choose=1`.
+  const passkeyHints: PasskeyHints = !handoffRpMatches
+    ? {}
+    : params.get("choose") === "1"
+    ? { discover: true, chooser: true }
+    : {
         credentialId: params.get("cred") ?? undefined,
         pubkeyHex: params.get("pk") ?? undefined,
         expectedL2Address: params.get("l2") ?? undefined,
         policyVersion: params.get("pv") ?? undefined,
       }
-    : {}
   const navigate = useNavigate()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
@@ -434,6 +440,8 @@ export function OnboardingScreen({
     normalizeTag(mock?.handle ?? routeHandle ?? openRecord?.tag ?? ticketAttempt?.tag ?? "") ?? "",
   )
   const [inviteBusy, setInviteBusy] = useState(false)
+  // Embedded, the pill is in the host page's frame, out of reach of a prop.
+  useHoldEndpoints(inviteBusy)
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
   const [modalBusy, setModalBusy] = useState(mock?.busy ?? resumeNewAccount)
   const [createBusyPhase, setCreateBusyPhase] = useState<"passkey" | "claim" | "paylink">("passkey")
@@ -1073,6 +1081,11 @@ export function OnboardingScreen({
           account: outcome.oxideAccount,
           tag: handle,
           l2Address: keys.account.getAddress().toString(),
+        })
+        // Nor does it owe the campaign's claim notice.
+        void oweCampaignClaimNotice({
+          l2Address: keys.account.getAddress().toString(),
+          tag: handle,
         })
       } else if (outcome.kind === "custody") {
         fireEvent("onboarding_tag_custody", { duration_ms: elapsed() })

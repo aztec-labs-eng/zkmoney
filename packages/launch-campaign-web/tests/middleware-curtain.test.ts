@@ -4,17 +4,23 @@ import middleware from "../middleware"
 
 const ORIGIN = "https://launch.staging.zk.money"
 
-/** The wallet calls this route cross-origin with no credentials, so it must pass the curtain. */
+/** The wallet calls these routes cross-origin with no credentials, so they must pass the curtain. */
 describe("basic-auth curtain", () => {
   afterEach(() => vi.unstubAllEnvs())
 
-  it("lets the wallet's admission check through, preflight included, and gates the rest", async () => {
+  it("lets the wallet's admission check and claim report through, preflight included, and gates the rest", async () => {
     vi.stubEnv("BASIC_AUTH_USER", "user")
     vi.stubEnv("BASIC_AUTH_PASS", "pass")
-    for (const method of ["OPTIONS", "POST"]) {
-      const res = await middleware(new Request(`${ORIGIN}/api/admission/verify`, { method }))
-      expect(res?.status ?? 200, method).not.toBe(401)
+    for (const path of ["/api/admission/verify", "/api/registration/claimed"]) {
+      for (const method of ["OPTIONS", "POST"]) {
+        const res = await middleware(new Request(`${ORIGIN}${path}`, { method }))
+        expect(res?.status ?? 200, `${method} ${path}`).not.toBe(401)
+      }
     }
+    expect(
+      (await middleware(new Request(`${ORIGIN}/api/registration/reservation`, { method: "POST" })))
+        ?.status,
+    ).toBe(401)
     expect((await middleware(new Request(`${ORIGIN}/api/admission/verify/other`)))?.status).toBe(
       401,
     )
@@ -22,6 +28,28 @@ describe("basic-auth curtain", () => {
       (await middleware(new Request(`${ORIGIN}/api/dev/admission`, { method: "POST" })))?.status,
     ).toBe(401)
     expect((await middleware(new Request(`${ORIGIN}/`)))?.status).toBe(401)
+  })
+
+  it("lets the reminder emails' unsubscribe GET and one-click POST through, and nothing else there", async () => {
+    vi.stubEnv("BASIC_AUTH_USER", "user")
+    vi.stubEnv("BASIC_AUTH_PASS", "pass")
+    const status = async (method: string, path: string) =>
+      (await middleware(new Request(`${ORIGIN}${path}`, { method })))?.status ?? 200
+    for (const method of ["GET", "POST"]) {
+      expect(await status(method, "/api/reminders/unsubscribe?token=t"), method).not.toBe(401)
+    }
+    for (const method of ["HEAD", "OPTIONS", "PUT", "DELETE"]) {
+      expect(await status(method, "/api/reminders/unsubscribe?token=t"), method).toBe(401)
+    }
+    for (const [method, path] of [
+      ["GET", "/api/reminders"],
+      ["POST", "/api/reminders"],
+      ["GET", "/api/reminders/unsubscribe/"],
+      ["POST", "/api/reminders/unsubscribe/x"],
+      ["POST", "/api/auth/update-user"],
+    ]) {
+      expect(await status(method, path), `${method} ${path}`).toBe(401)
+    }
   })
 
   it("remembers a header login with a cookie that then passes on its own", async () => {

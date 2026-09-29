@@ -4,8 +4,10 @@ import { continueSignIn } from "../support/browser"
 import { expectRegistrationSheet } from "../support/onboarding"
 
 // Invitation-page states (ULT-667) that the full onboarding flow doesn't exercise:
-// validation gating, the error state, the log-in route, and the no-passkey branch.
-// None of these need the chain, but /claim sits behind the PXE gate like everything else.
+// validation gating, the error state, the log-in route, the no-passkey branch, and the endpoint
+// editor's two entries before sign-in.
+// None of them sends a transaction, but every page sits behind the PXE gate, and the saved-node
+// boot needs L1 to vouch for the node.
 
 test("invitation page gates Unlock access on a valid handle", async ({ page }) => {
   await page.goto("/claim")
@@ -46,6 +48,97 @@ test("Log in opens the passkey prompt on /enter; cancelling returns to /claim", 
   await expect(page.getByTestId("enter-passkey")).toBeVisible({ timeout: 120_000 })
   await page.getByRole("button", { name: "Cancel sign-in" }).click()
   await expect(page).toHaveURL(/\/claim$/)
+})
+
+test("the sign-in card's Endpoints link opens the editor over the card and hands it back", async ({
+  page,
+}) => {
+  await page.goto("/enter")
+  const card = page.getByTestId("sign-in-start")
+  await expect(card).toBeVisible({ timeout: 120_000 })
+  await card.evaluate((form) => {
+    const w = window as unknown as { signInSubmits: number }
+    w.signInSubmits = 0
+    form.addEventListener("submit", () => w.signInSubmits++)
+  })
+  const submits = () =>
+    page.evaluate(() => (window as unknown as { signInSubmits: number }).signInSubmits)
+  // The invitation page behind the card has a field of the same name.
+  const tag = card.getByRole("textbox", { name: "Your tag" })
+  await tag.fill("someone")
+  // Settled, so the click's blur starts no lookup that shifts the link under the pointer.
+  await expect(card.getByTestId("by-tag-notFound")).toBeVisible()
+  const link = page.getByTestId("sign-in-endpoints")
+  const editor = page.getByRole("dialog", { name: "Endpoints" })
+
+  await link.click()
+  await expect(editor).toBeVisible()
+  const nodeField = editor.getByLabel("Aztec node URL")
+  await nodeField.fill("http://127.0.0.1:8080")
+  // Outside the card's form: Enter in the editor can never sign in.
+  expect(await nodeField.evaluate((input: HTMLInputElement) => input.form)).toBeNull()
+  await nodeField.press("Enter")
+  expect(await submits()).toBe(0)
+  await expect(page).toHaveURL(/\/enter$/)
+
+  // Focus stays in the card: the card itself takes it back, as it does after any sheet over it.
+  const focusInCard = () =>
+    card.evaluate((form) => !!form.closest(".ww-modal")?.contains(document.activeElement))
+
+  await editor.getByRole("button", { name: "Cancel" }).click()
+  await expect(editor).toBeHidden()
+  expect(await focusInCard()).toBe(true)
+  await expect(tag).toHaveValue("someone")
+
+  await link.click()
+  await expect(editor).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(editor).toBeHidden()
+  await expect(card).toBeVisible()
+  expect(await focusInCard()).toBe(true)
+  await expect(tag).toHaveValue("someone")
+  expect(await submits()).toBe(0)
+})
+
+test("the invitation pill saves a node, and the wallet boots on it after the reload", async ({
+  page,
+}) => {
+  await page.goto("/claim")
+  const heading = page.getByRole("heading", { name: "You're in!" })
+  await expect(heading).toBeVisible({ timeout: 15_000 })
+  const pill = page.getByTestId("invite-endpoints")
+  await expect(pill).toHaveText("ENDPOINTS")
+  await pill.click()
+  const editor = page.getByRole("dialog", { name: "Endpoints" })
+  const nodeField = editor.getByLabel("Aztec node URL")
+
+  // The same sandbox node under its other loopback name: custom to the wallet, same chain to L1.
+  const [host, port] = (await nodeField.getAttribute("placeholder"))!
+    .replace(/^Default: /, "")
+    .split(":")
+  const aliasHost = `${host === "localhost" ? "127.0.0.1" : "localhost"}:${port}`
+  let aliasRequests = 0
+  page.on("request", (request) => {
+    if (new URL(request.url()).host === aliasHost) aliasRequests++
+  })
+  await nodeField.fill(`http://${aliasHost}`)
+  await editor.getByRole("button", { name: "Save & reload" }).click()
+
+  // A custom node boots only once L1 agrees with it, so reaching the page again proves that check.
+  await expect(pill).toHaveText("CUSTOM NODE", { timeout: 120_000 })
+  await expect(heading).toBeVisible()
+  expect(aliasRequests).toBeGreaterThan(0)
+  const stores = await page.evaluate(async () => {
+    const root = (await navigator.storage.getDirectory()) as unknown as {
+      keys(): AsyncIterable<string>
+    }
+    const names: string[] = []
+    for await (const name of root.keys()) if (name.startsWith(".aztec-kv-pxe-")) names.push(name)
+    return names
+  })
+  // Its own store beside the default node's (`pxeStoreNames`).
+  expect(stores.some((name) => name.includes("_"))).toBe(true)
+  expect(stores.some((name) => !name.includes("_"))).toBe(true)
 })
 
 test("a browser without passkey support is detected and explained", async ({ page }) => {

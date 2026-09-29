@@ -47,6 +47,12 @@ data "aws_nat_gateway" "launch_campaign" {
   state  = "available"
 }
 
+# The cloud-console ECS task role that both tiers' reader roles trust (README.md, "cloud-console reader").
+# While null, the checked-in reader settings on the module call create no reader.
+locals {
+  cloud_console_task_role_arn = null
+}
+
 # A thin instantiation of modules/app-tier — one call, per-tier values inline as
 # environment ternaries. Operator knobs stay variables (variables.tf).
 
@@ -71,7 +77,8 @@ module "app_tier" {
   db_multi_az        = var.environment == "prod" ? true : false
   # Prod applies are run by an operator, so an instance change lands then, not in a later window.
   db_apply_immediately = var.environment == "prod"
-  db_instance_class    = var.environment == "prod" ? "db.t4g.small" : "db.t4g.micro"
+  # Non-burstable in both tiers so staging load runs measure the production class.
+  db_instance_class = "db.m7g.large"
   # Prod pins on-demand; null = core-backend default (spot allowed).
   ecs_enable_fargate_spot = var.environment == "prod" ? false : null
   # 180 for prod's long account-service onboarding/proving, keep >= CloudFront
@@ -138,6 +145,10 @@ module "app_tier" {
 
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image
+  # Staging mirrors production so launch load runs exercise the same shape. At 200% rollout overlap
+  # six account-service tasks can use 180 connections and eight zkmoney-api tasks 160.
+  account_service_cpu       = 1024
+  account_service_autoscale = { min = 2, max = 6, target_cpu = 50 }
   # "domain" is the whole claim server; config.ts refuses any other sub-service name.
   account_service_enabled_services = coalesce(var.account_service_enabled_services, "domain")
   # Full auth bypass on the registration signer (any tag, no bootstrap-key credential, no rate
@@ -153,6 +164,9 @@ module "app_tier" {
   domain_owner_key_mode = "kms"
 
   zkmoney_api_image_tag = var.zkmoney_api_image_tag
+  zkmoney_api_cpu       = 512
+  zkmoney_api_memory    = 1024
+  zkmoney_api_autoscale = { min = 2, max = 8, target_cpu = 50 }
   # Both tiers have registered task definitions; CI roll jobs own the image.
   zkmoney_api_track_deployed_image = coalesce(var.zkmoney_api_track_deployed_image, true)
 
@@ -173,5 +187,25 @@ module "app_tier" {
   config_profile_generation  = "v5"
   config_expected_profile_id = var.environment == "prod" ? "prod-v5" : "staging-v5"
 
-  cloud_console_reader = var.cloud_console_reader
+  # Checked-in reader settings (README.md, "cloud-console reader"). The identifiers are proposed, not read from a
+  # deployed reader. A tier set to null gets no reader from them.
+  cloud_console_reader = (
+    !var.cloud_console_reader_enabled ? null :
+    var.cloud_console_reader != null ? var.cloud_console_reader :
+    local.cloud_console_task_role_arn == null ? null :
+    {
+      staging = {
+        console_task_role_arn     = local.cloud_console_task_role_arn
+        parameter_name            = "/cloud-console-reader/staging/zkmoney-api"
+        console_environment_id    = "staging"
+        console_environment_label = "Staging"
+      }
+      prod = {
+        console_task_role_arn     = local.cloud_console_task_role_arn
+        parameter_name            = "/cloud-console-reader/production/zkmoney-api"
+        console_environment_id    = "production"
+        console_environment_label = "Production"
+      }
+    }[var.environment]
+  )
 }

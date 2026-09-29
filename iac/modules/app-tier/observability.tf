@@ -115,9 +115,8 @@ locals {
     }
   }
 
-  # 80 percent of the default max_connections for the classes the tiers run today. Another class fails here
-  # until its threshold is re-derived.
-  rds_connections_warning = { "db.t4g.micro" = 70, "db.t4g.small" = 158 }[var.db_instance_class]
+  # Class-specific connection warnings; m7g.large is 80 percent of its measured 832.
+  rds_connections_warning = { "db.t4g.micro" = 70, "db.t4g.small" = 158, "db.t4g.medium" = 300, "db.m7g.large" = 665 }[var.db_instance_class]
 
   database_alarms = {
     database-storage-low = {
@@ -166,7 +165,7 @@ locals {
       service             = "backend-database"
     }
     database-connections-high = {
-      description         = "The backend database held over 80 percent of its ${var.db_instance_class} connection limit for fifteen minutes."
+      description         = "The backend database held over ${local.rds_connections_warning} connections for fifteen minutes."
       namespace           = "AWS/RDS"
       metric_name         = "DatabaseConnections"
       dimensions          = { DBInstanceIdentifier = module.core.rds_identifier }

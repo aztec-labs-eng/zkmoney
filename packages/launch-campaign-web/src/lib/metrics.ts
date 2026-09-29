@@ -19,6 +19,7 @@ import type { RegistrationKind } from "@obsidion/core/types"
  * PostHog copy silently drops it. */
 export type CampaignEvent =
   | "campaign_landing_view" // landing screen rendered — props: source, page
+  | "campaign_reminder_clicked" // reminder email's claim link opened — props: source
   | "campaign_name_checked" // first availability verdict of the visit — props: status
   // One reservation attempt (src/lib/reserveAttempts.ts) — props: attempt; the outcomes add theirs.
   | "campaign_reserve_attempted" // Continue or a Try again that re-runs the entry or the reserve

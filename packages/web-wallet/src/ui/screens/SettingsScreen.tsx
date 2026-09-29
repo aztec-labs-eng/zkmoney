@@ -19,6 +19,7 @@ import { ContractAddressesModal } from "../ContractAddressesModal"
 import { allowanceRowValue } from "../../features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
+import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
 import { RESET_PATH } from "../ResetScreen"
 import { useHideBalances } from "../prefs"
 
@@ -26,8 +27,11 @@ import { useHideBalances } from "../prefs"
 const FAQ_URL = "https://docs.zk.money/docs/faq"
 const X_URL = "https://x.com/zk_money"
 
-function Trailing({ children }: { children: string }) {
-  return <span className="ww-settings__trailing">{children}</span>
+function Trailing({ children, wrap = false }: { children: string; wrap?: boolean }) {
+  const className = wrap
+    ? "ww-settings__trailing ww-settings__trailing--wrap"
+    : "ww-settings__trailing"
+  return <span className={className}>{children}</span>
 }
 
 function ExternalLink({ icon, label, href }: { icon: IconName; label: string; href: string }) {
@@ -56,7 +60,9 @@ export function SettingsScreen() {
   const identity = loadWalletIdentity()
   const [hideBal, setHideBal] = useHideBalances()
   const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
-  const [modal, setModal] = useState<"feedback" | "bug" | "contracts" | "allowance" | "limits">()
+  const [modal, setModal] = useState<
+    "feedback" | "bug" | "contracts" | "allowance" | "limits" | "endpoints"
+  >()
   const allowance = useSponsoredAllowance()
   useEffect(() => {
     // Uses change with every sponsored batch, so each visit reads again.
@@ -167,6 +173,17 @@ export function SettingsScreen() {
             trailing={<RowChevron />}
           />
           <SettingsRow
+            icon="link"
+            label="Endpoints"
+            onClick={() => setModal("endpoints")}
+            trailing={
+              <>
+                <Trailing wrap>{customEndpointsLabel(config.endpoints) ?? "Default"}</Trailing>
+                <RowChevron />
+              </>
+            }
+          />
+          <SettingsRow
             icon="trash"
             label="Clear local data"
             onClick={() => void leavePage(RESET_PATH, true)}
@@ -184,6 +201,7 @@ export function SettingsScreen() {
         <WalletAboutLimitsSheet topic="sponsorship" onClose={() => setModal(undefined)} />
       )}
       {modal === "limits" && <WalletAboutLimitsSheet onClose={() => setModal(undefined)} />}
+      {modal === "endpoints" && <EndpointsModal onClose={() => setModal(undefined)} />}
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import type { WalletDb, WalletDbBackend, WalletOp } from "../../src/platform/storage/walletStorage"
 
-type Stored = { state: Map<string, string>; imported: boolean; held: boolean }
+type Stored = { state: Map<string, string>; held: boolean }
 
 /** Called before each transaction lands; throw to fail it, await to delay it. */
 export type ApplyHook = (version: string, ops: readonly WalletOp[]) => void | Promise<void>
@@ -22,16 +22,14 @@ export class FakeWalletDbs implements WalletDbBackend {
   db(version: string): Stored {
     let entry = this.stored.get(version)
     if (!entry) {
-      entry = { state: new Map(), imported: false, held: false }
+      entry = { state: new Map(), held: false }
       this.stored.set(version, entry)
     }
     return entry
   }
 
   async open(version: string, persistent: boolean): Promise<WalletDb> {
-    const entry: Stored = persistent
-      ? this.db(version)
-      : { state: new Map(), imported: false, held: false }
+    const entry: Stored = persistent ? this.db(version) : { state: new Map(), held: false }
     if (entry.held) {
       const busy = new Error(`pool .aztec-kv-wallet_${version} is busy`)
       busy.name = "SqlitePoolBusyError"
@@ -41,15 +39,14 @@ export class FakeWalletDbs implements WalletDbBackend {
     let closed = false
     return {
       persistent,
-      load: async () => ({ state: new Map(entry.state), imported: entry.imported }),
-      apply: async (ops, markImported) => {
+      load: async () => ({ state: new Map(entry.state) }),
+      apply: async (ops) => {
         if (closed) throw new Error(`wallet_${version} is closed`)
         await this.onApply?.(version, ops)
         for (const [key, value] of ops) {
           if (value === null) entry.state.delete(key)
           else entry.state.set(key, value)
         }
-        if (markImported) entry.imported = true
       },
       close: async () => {
         closed = true

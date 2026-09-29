@@ -21,8 +21,10 @@ export interface RecordedReservation {
 
 /**
  * Binds `handle` to the user who signs in with `keyId` and credits their inviter when this is
- * their first reservation, in one transaction. Null when no campaign user owns the key: the
- * reservation still exists in the claim server, and nothing here is written for it.
+ * their first reservation, in one transaction. A claim stamp stays only while the handle does, so
+ * the wallet's report for one tag never silences another's reminder. Null when no campaign user
+ * owns the key: the reservation still exists in the claim server, and nothing here is written for
+ * it.
  */
 export async function recordReservation(
   db: Db,
@@ -42,8 +44,16 @@ export async function recordReservation(
   return dbTransaction(db, async (tx) => {
     await dbRun(
       tx,
-      `update "user" set "handle" = ?, "reserved_at" = ?, "reservation_ends_at" = ? where "id" = ?`,
-      [record.handle, new Date(now).toISOString(), new Date(endsAt).toISOString(), owner.userId],
+      `update "user" set "handle" = ?, "reserved_at" = ?, "reservation_ends_at" = ?,
+         "tag_claimed_at" = case when lower("handle") = ? then "tag_claimed_at" end
+       where "id" = ?`,
+      [
+        record.handle,
+        new Date(now).toISOString(),
+        new Date(endsAt).toISOString(),
+        record.handle.toLowerCase(),
+        owner.userId,
+      ],
     )
     const inviterId = await confirmReferral(tx, owner.userId, record.handle)
     return { userId: owner.userId, inviterId }

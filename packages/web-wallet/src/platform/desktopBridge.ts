@@ -10,6 +10,9 @@
  */
 import type { Hex } from "viem"
 
+/** Where the launcher serves its settings page, which a desktop build renders from its own code. */
+export const DESKTOP_SETTINGS_PATH = "/desktop-settings"
+
 export interface DesktopL1Bridge {
   l1SubmitPath: string
   /** The launcher's endpoint-settings page, same origin. */

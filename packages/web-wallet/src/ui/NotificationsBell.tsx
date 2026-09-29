@@ -101,7 +101,7 @@ export function NotificationsBell({
     <div className="ww-notifications__anchor" ref={anchorRef}>
       <button
         type="button"
-        className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
+        className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
         aria-label={
           spinning
             ? running
