@@ -43,7 +43,7 @@ and no privileged operator: the portal on Ethereum registers any enclave that pr
 approved software on AWS Nitro hardware, any number may register, and nobody can stop you
 registering yours. You need an AWS account, an Ethereum account with gas, and command-line work, so
 it is not a button in the app, and AWS must still attest honestly. zk.money Desktop then points your
-wallet at the enclave you name.
+wallet at your own enclave.
 
 **Every exit from the Aztec Network needs a signature from a live enclave registered on the
 portal.** That is true for a normal withdrawal, and for all three refund routes that exist after a
@@ -68,27 +68,25 @@ address: Ethereum verifies the proof behind every resolution. See
 hosted by zk.money. If that node is unavailable, your wallet cannot read or send until it uses
 another one, and zk.money Desktop lets you enter a different node address.
 
-**The account service.** It can stop a new account but not one you already have: the zk.money
-account service signs your name claim.
+**The account service.** It authorizes new tag registrations.
 
-Three more can stop funds you already hold. A screening service checks the Ethereum address you
-withdraw to; zk.money runs that check before it submits anything, and stops the withdrawal if the
-address fails or the service is silent. Oxide's relayer applies the same policy when it finalizes
-withdrawals. This is a check in the wallet and in the relayer's policy, not in the contracts: the
-portal holds no list of addresses, it accepts a signed withdrawal to any address, and anyone can
-send that last transaction. The service that publishes the contract addresses can point your wallet
-at the wrong contracts, and nothing signs that list today.
+**The screening service.** It can block the Ethereum address you withdraw to. The portal holds no
+list of addresses and accepts a signed withdrawal to any address; the screening is a policy the
+wallet and the relayer apply. See [Limits](/docs/limits).
 
-The portal has no owner. Deployment approves one enclave software version and then renounces
+**The service that publishes the contract addresses.** It can point your wallet at the wrong
+contracts, and nothing signs that list today.
+
+The portal has no owner. Deploying it approves one enclave software version and renounces
 ownership, so that version is fixed for the life of the portal.
 
-Nobody can freeze the portal on demand: a freeze is open to anyone, but only once the Aztec Network
-has moved to a new rollup. A freeze is permanent. It stops new deposits and fixes the portal to the
-state it had at the freeze. It does not stop funds coming out: a withdrawal that left your balance
-before the freeze still finishes, and a balance still on the Aztec Network comes back through three
-refund routes on the portal: one for your notes, one for a deposit that was swept but never claimed,
-and one for a deposit that never arrived. Each needs a proof from your wallet and an enclave
-signature, and anyone can send the bundle to Ethereum for you.
+Nobody can freeze the portal on demand. Anyone can freeze it once the Aztec Network has moved to a
+new rollup, and a freeze is permanent. It stops new deposits and fixes the portal to the state it
+had at the freeze. Funds still come out. A withdrawal that left your balance before the freeze
+still finishes, and a balance still on the Aztec Network comes back through three refund routes on
+the portal, one each for your notes, for a deposit that was swept but never claimed, and for a
+deposit that never arrived. Each refund needs a proof from your wallet and an enclave signature,
+and anyone can send the bundle to Ethereum for you.
 
 ## What breaks if zk.money is attacked
 
@@ -100,9 +98,9 @@ web deployment, or the domain — could push a version that asks you to sign
 something harmful. A bad version cannot take your key, but you would be signing the transaction
 yourself, so fixed contracts do not help. Read what you sign.
 
-**You can run it yourself.** zk.money Desktop serves the wallet from your own computer and points it
-at any Aztec node, Ethereum endpoint or enclave you name. Every Ethereum step is open to you too:
-register your own enclave, sweep your own deposit, finish your own withdrawal.
+**You can run it yourself.** zk.money Desktop serves the wallet from your own computer, and its
+endpoint settings take any Aztec node, Ethereum RPC or enclave. Every Ethereum step is open to you
+as well. You can register your own enclave, sweep your own deposit, and finish your own withdrawal.
 
 **A theft would need two failures at once.** A hostile enclave operator on its own cannot spend your
 funds, because your spending key never leaves your device. Taking funds out of the portal needs a
