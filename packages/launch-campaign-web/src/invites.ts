@@ -11,6 +11,7 @@ import {
   INVITE_TAG_PATH_PREFIX,
   type InviteLinkSourceType,
 } from "../lib/invite/constants"
+import { rememberInviteArrival } from "./lib/inviteArrival"
 import { DEV_TOOLS_ENABLED, referralLink, type WaitlistUser } from "./mocks"
 
 export interface InviteLinkInfo {
@@ -145,6 +146,7 @@ export function captureInviteParam(): void {
   if (!code) return
   inviteArrivalSeen = true
   if (INVITE_CODE_RE.test(code)) {
+    rememberInviteArrival(code)
     document.cookie = `${INVITE_COOKIE_NAME}=${code}; path=/; max-age=${INVITE_COOKIE_MAX_AGE_SECONDS}; samesite=lax`
   }
   url.searchParams.delete("invite")
