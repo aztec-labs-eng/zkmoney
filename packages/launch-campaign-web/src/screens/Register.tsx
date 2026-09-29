@@ -44,7 +44,7 @@ type Step =
   | { id: "taken"; handle: string }
   | { id: "blocked"; handle: string }
   | { id: "retry"; handle: string }
-  | { id: "refused"; reason: RefusalState }
+  | { id: "refused"; reason: RefusalState; cause?: unknown }
   | { id: "error"; message?: string; cause?: unknown }
 
 function normalizeHandle(raw: string): string {
@@ -145,7 +145,8 @@ export function Register({ onClose }: { onClose: () => void }) {
 
   /** A dismissed sheet surfaces as NotAllowedError: return to the name entry, quietly. */
   const onCeremonyError = (err: unknown, r: ReserveAttempt | null) => {
-    if ((err as { name?: string } | null)?.name === "NotAllowedError") {
+    const { name, message } = (err ?? {}) as { name?: string; message?: string }
+    if (name === "NotAllowedError") {
       r?.failed("passkey_cancelled")
       setStep({ id: "pick" })
       return
@@ -157,6 +158,10 @@ export function Register({ onClose }: { onClose: () => void }) {
       return
     }
     r?.failed("retry")
+    if (name === "NotSupportedError") {
+      setStep({ id: "refused", reason: { name, message: message ?? "" }, cause: err })
+      return
+    }
     setStep({ id: "error", message: err instanceof Error ? err.message : undefined, cause: err })
   }
 
@@ -330,6 +335,7 @@ export function Register({ onClose }: { onClose: () => void }) {
       <Modal className="lcw-sheet--result" onClose={() => setStep({ id: "pick" })}>
         <PasskeyRefusal
           error={step.reason}
+          cause={step.cause}
           onRetry={() => resume.current()}
           onBack={() => setStep({ id: "pick" })}
         />

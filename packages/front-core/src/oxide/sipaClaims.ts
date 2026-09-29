@@ -158,6 +158,8 @@ export interface SipaDepositSyncDeps {
    * blocking the pass, and the pass waits for the last call before ending its catch-up hold.
    */
   refreshBalance?: () => Promise<void>
+  /** Items the pass has checked, once its events are read and the total is known. */
+  onProgress?: (done: number, total: number) => void
   store: Pick<SIPADepositStore, "get" | "upsert" | "list">
   tuple: OxideEnvTuple
   /** The recipient account this PXE discovers events for. */
@@ -355,6 +357,28 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     replaying || globalEventEmitter.isSyncCatchingUp()
       ? globalEventEmitter.beginSyncCatchUp()
       : undefined
+  const recipientKey = deps.recipient.toString().toLowerCase()
+  const eventPins = new Map<string, number>()
+  for (const event of events) {
+    const secretHex = event.sharedSecretSalt.toString()
+    if (!eventPins.has(secretHex)) {
+      eventPins.set(secretHex, localBySalt.get(secretHex.toLowerCase())?.length ?? 1)
+    }
+  }
+  const recordItems = deps.store
+    .list()
+    .filter(
+      (r) =>
+        !!r.messageSecret &&
+        !isSettledSipaPhase(r.phase) &&
+        r.recipientL2Address?.toLowerCase() === recipientKey &&
+        !eventPins.has(r.messageSecret.toLowerCase()),
+    ).length
+  const total = [...eventPins.values()].reduce((sum, n) => sum + n, 0) + recordItems
+  let done = 0
+  const stepProgress = () => deps.onProgress?.(Math.min(++done, total), total)
+  deps.onProgress?.(0, total)
+
   try {
     for (const event of events) {
       const secretHex = event.sharedSecretSalt.toString()
@@ -367,6 +391,8 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
         } catch (err) {
           result.failed += 1
           logger.warn("[sipaClaims] event sync failed (will retry next sync):", err)
+        } finally {
+          stepProgress()
         }
       }
     }
@@ -376,7 +402,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     // pinned to its recorded address.
     for (const r of deps.store.list()) {
       if (!r.messageSecret || isSettledSipaPhase(r.phase)) continue
-      if (r.recipientL2Address?.toLowerCase() !== deps.recipient.toString().toLowerCase()) continue
+      if (r.recipientL2Address?.toLowerCase() !== recipientKey) continue
       if (seen.has(r.messageSecret.toLowerCase())) continue
       try {
         const pseudo: SipaEvent = {
@@ -388,6 +414,8 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
       } catch (err) {
         result.failed += 1
         logger.warn("[sipaClaims] record sync failed (will retry next sync):", err)
+      } finally {
+        stepProgress()
       }
     }
   } finally {

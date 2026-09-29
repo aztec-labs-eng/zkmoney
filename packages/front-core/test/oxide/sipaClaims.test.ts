@@ -924,6 +924,23 @@ describe("syncSipaDeposits", () => {
     expect(store.records.get(SIPA_B)).toMatchObject({ phase: "claimed" })
   })
 
+  it("reports progress over the pass's unique items, failed ones included", async () => {
+    const { deps } = makeDeps()
+    mocks.fetchSipaEvents.mockResolvedValue([
+      sipaEvent(SECRET_A),
+      sipaEvent(SECRET_A),
+      sipaEvent(SECRET_B),
+    ])
+    mocks.readSweepEvents.mockRejectedValueOnce(new Error("rpc hiccup"))
+    const progress: [number, number][] = []
+    await syncSipaDeposits({ ...deps, onProgress: (done, total) => progress.push([done, total]) })
+    expect(progress).toEqual([
+      [0, 2],
+      [1, 2],
+      [2, 2],
+    ])
+  })
+
   it("backfills empty discovery-derived fields on an existing self-initiated record", async () => {
     const store = makeStore()
     // Self-initiated create: record exists before discovery, derived fields empty.
