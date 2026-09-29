@@ -22,8 +22,7 @@ For how the app makes your passkey work without the real website, see
 
 In the app's own data folder on your computer, separate from your normal browser. Deleting the app
 or its data does not affect your funds. They live on the network, and signing in with your passkey
-brings back your accounts and balances. It does not bring back your activity list, which also holds
-what you need to refund a payment link you made in the app.
+brings back your accounts, balances and payment history.
 
 ## What to watch for
 

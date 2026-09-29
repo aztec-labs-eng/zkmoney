@@ -85,6 +85,5 @@ Do these things today:
 - Test the sign-in on a second device before you put in a large amount.
 - Keep your passkey provider account safe. That account is now the root of your wallet.
 
-The same passkey will give you access to the same wallet on a different computer. Your activity list
-does not follow it, because the web wallet keeps it in browser storage. Until your tag is active, a
-different browser may not find your wallet.
+The same passkey will give you access to the same wallet, and your payment history, on a different
+computer. Until your tag is active, a different browser may not find your wallet.
