@@ -890,10 +890,11 @@ describe("the endpoint editor", () => {
     expect(leftForCampaign()).toBe(false)
   })
 
-  it("is not offered on desktop, where the launcher owns the endpoints", async () => {
-    h.bridge = {}
+  it("is offered under the desktop bridge too", async () => {
+    h.bridge = { l1SubmitPath: "/desktop/l1-submit" }
     await arrive()
-    expect(byTestId("sign-in-endpoints")).toBeNull()
+    await click("sign-in-endpoints")
+    expect(byTestId("endpoints-modal")).not.toBeNull()
   })
 
   it("a running sign-in holds the endpoints pill; the screen and a refusal card do not", async () => {

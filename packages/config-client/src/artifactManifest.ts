@@ -110,6 +110,11 @@ function parseProfileUrl(profileUrl: string): { url: URL; generation: string; fi
   return { url, generation: generation!, fileVersion: fileVersion! }
 }
 
+/** Throws unless artifact addresses can derive from this profile URL. */
+export function assertProfileUrlShape(profileUrl: string): void {
+  parseProfileUrl(profileUrl)
+}
+
 /** Map a fetched profile document to the immutable artifact manifest for its selected version. */
 export function artifactManifestUrl(profileUrl: string, versionId: string): string {
   if (!VERSION_ID.test(versionId)) {

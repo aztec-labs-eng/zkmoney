@@ -14,7 +14,6 @@ import { useConfigValue } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { appVersion } from "../../lib/analytics"
-import { getDesktopL1Bridge } from "../../platform/desktopBridge"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
 import { allowanceRowValue } from "../../features/allowance/allowanceView"
@@ -70,8 +69,6 @@ export function SettingsScreen() {
     allowance.refresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per visit
   }, [])
-  // The desktop launcher's own page owns the endpoints there.
-  const endpointsEditable = getDesktopL1Bridge() === null
 
   return (
     <div className="ww-panel ww-panel--settings">
@@ -175,19 +172,17 @@ export function SettingsScreen() {
             onClick={() => setModal("contracts")}
             trailing={<RowChevron />}
           />
-          {endpointsEditable && (
-            <SettingsRow
-              icon="link"
-              label="Endpoints"
-              onClick={() => setModal("endpoints")}
-              trailing={
-                <>
-                  <Trailing wrap>{customEndpointsLabel(config.endpoints) ?? "Default"}</Trailing>
-                  <RowChevron />
-                </>
-              }
-            />
-          )}
+          <SettingsRow
+            icon="link"
+            label="Endpoints"
+            onClick={() => setModal("endpoints")}
+            trailing={
+              <>
+                <Trailing wrap>{customEndpointsLabel(config.endpoints) ?? "Default"}</Trailing>
+                <RowChevron />
+              </>
+            }
+          />
           <SettingsRow
             icon="trash"
             label="Clear local data"

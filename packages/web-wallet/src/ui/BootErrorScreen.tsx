@@ -2,7 +2,6 @@ import { useState } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { clearAllEndpointOverrides } from "../config/endpointOverrides"
 import { getConfig } from "../config/env"
-import { getDesktopL1Bridge } from "../platform/desktopBridge"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { EndpointsModal, PreWalletEndpointsModal } from "./EndpointsModal"
 import type { BootError } from "./PxeBoot"
@@ -56,14 +55,11 @@ export function BootErrorScreen({
 
 /**
  * The ways out of a boot the endpoints may have caused, since Settings is behind the boot: clear the
- * saved overrides, or open the editor (even with nothing saved, for a dead default node). On desktop
- * the launcher's page owns every endpoint (it may have changed the L1 RPC alone, so the link shows
- * whatever the sources say).
+ * saved overrides, or open the editor (even with nothing saved, for a dead default node).
  */
 function BootRecovery({ walletOpen }: { walletOpen: boolean }) {
   const [clearError, setClearError] = useState<string>()
   const [editing, setEditing] = useState(false)
-  const desktop = getDesktopL1Bridge() !== null
   const { endpoints } = getConfig()
   // The boot reads only the node and the RPC, so clearing a custom enclave cannot fix it.
   const fromSettings = [endpoints.node, endpoints.l1Rpc].some(
@@ -88,14 +84,12 @@ function BootRecovery({ walletOpen }: { walletOpen: boolean }) {
           onClick={useDefaults}
         />
       )}
-      {!desktop && (
-        <PrimaryGradientButton
-          title="Change endpoints"
-          buttonStyle="dark"
-          testId="boot-change-endpoints"
-          onClick={() => setEditing(true)}
-        />
-      )}
+      <PrimaryGradientButton
+        title="Change endpoints"
+        buttonStyle="dark"
+        testId="boot-change-endpoints"
+        onClick={() => setEditing(true)}
+      />
       {editing && <Editor onClose={() => setEditing(false)} />}
       {clearError && (
         <span
@@ -106,24 +100,13 @@ function BootRecovery({ walletOpen }: { walletOpen: boolean }) {
           {clearError}
         </span>
       )}
-      {desktop ? (
-        <a
-          href="/desktop-settings"
-          className="zkm-type-body"
-          style={{ color: "var(--text-secondary)" }}
-          data-testid="boot-desktop-settings"
-        >
-          Change the endpoints in the launcher settings
-        </a>
-      ) : (
-        <span
-          className="zkm-type-body-sm"
-          style={{ color: "var(--text-secondary)" }}
-          data-testid="boot-contact-operator"
-        >
-          If this keeps happening, contact the operator of this wallet.
-        </span>
-      )}
+      <span
+        className="zkm-type-body-sm"
+        style={{ color: "var(--text-secondary)" }}
+        data-testid="boot-contact-operator"
+      >
+        If this keeps happening, contact the operator of this wallet.
+      </span>
     </>
   )
 }

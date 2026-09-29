@@ -327,18 +327,12 @@ describe("custom endpoints pill", () => {
     expect(state.navigate).toHaveBeenLastCalledWith("/settings")
   })
 
-  it("links to the launcher's settings page under the desktop bridge", async () => {
-    vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/l1-submit" })
-    state.endpoints = {
-      node: { source: "desktop", isDefault: false },
-      l1Rpc: DEFAULT,
-      enclave: { source: "desktop", isDefault: false },
-    }
+  it("opens Settings under the desktop bridge too", async () => {
+    vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
+    state.endpoints = { node: CUSTOM, l1Rpc: DEFAULT, enclave: CUSTOM }
     await renderHome(true)
-    const link = host.querySelector<HTMLAnchorElement>('a[href="/desktop-settings"]')
-    expect(link?.textContent).toBe("Custom node, enclave")
-    expect(
-      [...host.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Custom")),
-    ).toBe(false)
+    expect(host.querySelector('a[href="/desktop-settings"]')).toBeNull()
+    click("Custom node, enclave")
+    expect(state.navigate).toHaveBeenLastCalledWith("/settings")
   })
 })

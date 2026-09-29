@@ -19,7 +19,6 @@ import {
   SecureNameNoticeCard,
 } from "../../features/onboarding/SecureNameNoticeCard"
 import { getConfig } from "../../config/env"
-import { getDesktopL1Bridge } from "../../platform/desktopBridge"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { peekClaimStash } from "../../features/paylink/claimStash"
 import { takeClaimPromptRequest, useClaimPromptRequest } from "../../features/paylink/claimPrompt"
@@ -90,19 +89,14 @@ function CustomEndpointsPill({
   label: string
   onOpenSettings: () => void
 }) {
-  const pill = <LiquidGlassPill label={label} icon="settings" iconLeading labelFontSize={12} />
-  const style = { marginLeft: "auto", textDecoration: "none" }
-  // The desktop launcher's own page, served beside the wallet.
-  if (getDesktopL1Bridge()) {
-    return (
-      <a href="/desktop-settings" style={style}>
-        {pill}
-      </a>
-    )
-  }
   return (
-    <button type="button" className="zkm-btn-reset" style={style} onClick={onOpenSettings}>
-      {pill}
+    <button
+      type="button"
+      className="zkm-btn-reset"
+      style={{ marginLeft: "auto", textDecoration: "none" }}
+      onClick={onOpenSettings}
+    >
+      <LiquidGlassPill label={label} icon="settings" iconLeading labelFontSize={12} />
     </button>
   )
 }

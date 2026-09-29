@@ -25,7 +25,6 @@ import {
   type PasskeyClassification,
 } from "@obsidion/passkey-web"
 import { peekAuthService } from "../../platform/auth/useAuthenticator"
-import { getDesktopL1Bridge } from "../../platform/desktopBridge"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { EndpointsModal } from "../../ui/EndpointsModal"
 import { useHoldEndpoints } from "../../ui/endpointsHold"
@@ -1250,7 +1249,7 @@ export function EnterAppScreen() {
               notice,
               chooserFirst: chooser,
               busy,
-              onEndpoints: getDesktopL1Bridge() === null ? () => setEndpointsOpen(true) : undefined,
+              onEndpoints: () => setEndpointsOpen(true),
             }}
             onConfirm={login}
             onShowPasskeys={showPasskeys}

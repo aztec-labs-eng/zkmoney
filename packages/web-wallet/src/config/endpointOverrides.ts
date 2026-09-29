@@ -1,8 +1,7 @@
 /**
- * Endpoint overrides the user saves in Settings — the Aztec node with an optional API key, the L1
- * RPC and the enclave — one device-scoped storage record, in this browser only. Config resolution
- * reads it at boot; the desktop launcher's own settings page owns the same endpoints there, so it
- * ignores the record under the bridge.
+ * Endpoint overrides the user saves in the endpoint editor — the Aztec node with an optional API
+ * key, the L1 RPC and the enclave — one device-scoped storage record, in this browser only. Config
+ * resolution reads it at boot, on web and desktop alike.
  */
 import { sha256 } from "@noble/hashes/sha2"
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils"
@@ -99,7 +98,7 @@ export type EndpointWriteResult =
   | { ok: false; reason: "changed" }
   | { ok: false; reason: "storage" }
 
-const sameOverrides = (a: EndpointOverrides, b: EndpointOverrides) =>
+export const sameOverrides = (a: EndpointOverrides, b: EndpointOverrides) =>
   KINDS.every((kind) => a[kind] === b[kind]) && a.nodeApiKey === b.nodeApiKey
 
 /**
