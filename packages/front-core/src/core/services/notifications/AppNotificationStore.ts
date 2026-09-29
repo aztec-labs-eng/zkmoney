@@ -254,6 +254,11 @@ export class AppNotificationStore {
     })
   }
 
+  /** Deletes the entry, where a dismiss would keep its id from being minted again. */
+  remove(id: string): Promise<void> {
+    return this.serialized(() => this.store.removeByKey(id))
+  }
+
   /** `keepPending` leaves live rows, which their producer retires when the work settles. */
   dismissAll(
     dismissedAt: number = Date.now(),

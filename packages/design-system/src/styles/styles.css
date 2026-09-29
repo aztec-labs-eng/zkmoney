@@ -463,6 +463,10 @@
   background: var(--gradient-brand);
   color: #fff;
 }
+.zkm-amount-chip--disabled {
+  opacity: 0.4;
+  cursor: default;
+}
 
 /* ============================================================
    Cards, pills, chips

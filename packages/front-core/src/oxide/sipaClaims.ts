@@ -683,14 +683,13 @@ async function syncOneEvent(
   const settledPhase = (deps.store.get(sipaAddress) ?? record)?.phase
   if (settledPhase === "claimed" || settledPhase === "pendingClaim") await repriceIfUnpriced()
 
-  if (discovered) {
-    const block = fundingBlock ?? sweeps[0]?.blockNumber
-    const startTime =
-      block === undefined ? undefined : await readBlockTimeMs(deps.publicClient, block)
-    if (startTime !== undefined) {
-      const current = deps.store.get(sipaAddress)
-      await deps.store.upsert(sipaAddress, { phase: current?.phase ?? phase, startTime }, fallback)
-    }
+  // A deposit is dated by its L1 funding transfer; a replayed one with none read, by its sweep.
+  const datedBy = fundingBlock ?? (discovered ? sweeps[0]?.blockNumber : undefined)
+  const startTime =
+    datedBy === undefined ? undefined : await readBlockTimeMs(deps.publicClient, datedBy)
+  if (startTime !== undefined) {
+    const current = deps.store.get(sipaAddress)
+    await deps.store.upsert(sipaAddress, { phase: current?.phase ?? phase, startTime }, fallback)
   }
 
   if (sweeps.length === 0) {

@@ -3,8 +3,8 @@
  * card whose Status row names the leg the tracker is on and flips to Paid when the L1 release
  * lands. The sheet stays open on the live store row, so the status updates as phases advance.
  *
- * The re-check, the manual finalize and the swap exit it offers are the row's own, handed back so
- * one owner drives the chain watcher and the exit handoff.
+ * The re-check and the exit it offers are the row's own, handed back so one owner drives the chain
+ * watcher and the exit handoff.
  */
 import {
   swapWithdrawalAmounts,
@@ -79,8 +79,7 @@ export function WithdrawalDetailModal({
   record,
   amount,
   onCheckAgain,
-  onFinalize,
-  swapExit,
+  exit,
   notice,
   onClose,
 }: {
@@ -91,10 +90,8 @@ export function WithdrawalDetailModal({
   amount: string
   /** The re-check the row offers, if any. */
   onCheckAgain?: () => void
-  /** The manual-finalize exit the row offers, if any. */
-  onFinalize?: () => void
-  /** The swap exit the row offers, if any: run the swap yourself, or recover the DAI. */
-  swapExit?: { title: string; onStart: () => void }
+  /** The exit the row offers, if any: finalize manually, run the swap yourself, or recover. */
+  exit?: { title: string; onStart: () => void }
   onClose: () => void
 }) {
   const config = getConfig()
@@ -295,12 +292,11 @@ export function WithdrawalDetailModal({
       {onCheckAgain && (
         <PrimaryGradientButton
           title="Check again"
-          buttonStyle={onFinalize ? "dark" : undefined}
+          buttonStyle={exit ? "dark" : undefined}
           onClick={onCheckAgain}
         />
       )}
-      {onFinalize && <PrimaryGradientButton title="Finalize manually" onClick={onFinalize} />}
-      {swapExit && <PrimaryGradientButton title={swapExit.title} onClick={swapExit.onStart} />}
+      {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
     </Modal>
   )
 }

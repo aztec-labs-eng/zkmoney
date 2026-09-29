@@ -519,6 +519,9 @@ export type WithdrawalPhase =
   | "done" // L1 payout observed (the release on a direct withdrawal, the swap on a swap). Never demotable.
   | "failed" // Terminal — pre-mine local error, or a reorg-dropped burn.
 
+/** The two burns of a fresh-address withdrawal: ETH for gas, then the funds. */
+export type WithdrawalGroupLeg = "gas" | "funds"
+
 /** SIPA deposit lifecycle (L1→L2). */
 export type SIPADepositPhase =
   | "resolved" // self-initiated flow only: the name was resolved to a SIPA address
