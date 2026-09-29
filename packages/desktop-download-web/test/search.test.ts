@@ -28,3 +28,29 @@ describe("searchDocs", () => {
     }
   })
 })
+
+describe("a query of several words", () => {
+  it("wants every word, in any order", () => {
+    const forward = searchDocs("deposit fee").map((hit) => hit.label)
+    const backward = searchDocs("fee deposit").map((hit) => hit.label)
+    expect(forward).toEqual(backward)
+    expect(forward.length).toBeGreaterThan(0)
+  })
+
+  it("leaves out a page that carries only one of the words", () => {
+    expect(searchDocs("passkey arbitration")).toEqual([])
+  })
+
+  it("keeps a snippet inside a sidebar", () => {
+    for (const hit of searchDocs("sanction")) {
+      for (const token of hit.snippet.split(" ")) {
+        expect(token.length).toBeLessThanOrEqual(33)
+      }
+    }
+  })
+
+  it("does not swallow the underscores in an environment variable", () => {
+    const hit = searchDocs("OXIDE_RELAYER_SDN_URL")[0]
+    expect(hit?.snippet).toContain("OXIDE_RELAYER_SDN_URL")
+  })
+})
