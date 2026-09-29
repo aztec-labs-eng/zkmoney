@@ -62,7 +62,13 @@ import { computeSIPAAddress as computeAccountSIPAAddress } from "@oxide/oxide-li
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
 import { depositSipaImplementation, registrationSipaImplementation } from "./sipaImplementations"
-import { NATIVE_ETH, readFirstFunding, readSipaFunding, type SipaFundingToken } from "./sipaFunding"
+import {
+  NATIVE_ETH,
+  readFirstFunding,
+  readSipaFunding,
+  readSweptToken,
+  type SipaFundingToken,
+} from "./sipaFunding"
 import {
   computeStealthRecipientHash,
   deriveRecoveryAddress,
@@ -899,6 +905,26 @@ async function syncOneEvent(
     const settledAt = discovered
       ? await readBlockTimeMs(deps.publicClient, sweep.blockNumber)
       : undefined
+    // The token this sweep took out of the SIPA. A re-used address can be funded again in another
+    // token, and attribution stamps only its first funding, so the sweep names its own. One
+    // accepted token needs no read.
+    const sweptToken = async (): Promise<Partial<SIPADepositRecord>> => {
+      const stored = deps.store.get(sipaAddress)
+      if (stored?.fundingTokenSymbol && stored.sweepTxHash === sweep.txHash) return {}
+      const token =
+        run.fundingTokens.length === 1
+          ? run.fundingTokens[0]
+          : await readSweptToken(
+              deps.publicClient,
+              sweep.txHash,
+              sipaAddress,
+              run.fundingTokens,
+            ).catch((err) => {
+              logger.warn("[sipaClaims] swept token read failed:", err)
+              return undefined
+            })
+      return token ? { fundingTokenSymbol: token.symbol } : {}
+    }
     const markClaimed = async () => {
       claimedIndexes.add(indexKey)
       await deps.store.upsert(sipaAddress, {
@@ -909,12 +935,13 @@ async function syncOneEvent(
         netAmount: sweep.amount.toString(),
         amount: formatUnits(sweep.amount, deps.token.decimals),
         // The sweep swapped-and-credited in `deps.token`, so the amounts are in its units; the
-        // token the funder sent stays in `fundingTokenSymbol`.
+        // token the funder sent is `fundingTokenSymbol`.
         tokenAddress: deps.token.address,
         tokenSymbol: deps.token.symbol,
         tokenDecimals: deps.token.decimals,
         sweepTxHash: sweep.txHash,
         ...(await feeBreakdown()),
+        ...(await sweptToken()),
         // Thread the current epoch so a re-claim after a reorg demote isn't fenced as stale.
         reorgEpoch: deps.store.get(sipaAddress)?.reorgEpoch,
       })
@@ -951,6 +978,7 @@ async function syncOneEvent(
           tokenDecimals: deps.token.decimals,
           sweepTxHash: sweep.txHash,
           ...(await feeBreakdown()),
+          ...(await sweptToken()),
         })
         result.pendingSettlement += 1
         leaveForRetry(sweep.blockNumber)

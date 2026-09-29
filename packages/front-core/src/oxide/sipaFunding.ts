@@ -3,7 +3,14 @@
  * sweep time, so every reader of a SIPA's funding — the deposit rail, the registration tick, the
  * manual sweep — asks here and gets the same answer.
  */
-import { zeroAddress, type Address, type PublicClient } from "viem"
+import {
+  erc20Abi,
+  parseEventLogs,
+  zeroAddress,
+  type Address,
+  type Hash,
+  type PublicClient,
+} from "viem"
 import { SIPA_SWAP_MAX_SLIPPAGE_BPS } from "@obsidion/core/constants"
 import {
   readFundingTransfers,
@@ -152,4 +159,17 @@ export async function readFirstFunding(
       first = { transfer, token: fundingTokens[i] }
   })
   return first
+}
+
+/** Which of `fundingTokens` the sweep `txHash` moved out of `sipa`: what its funder had sent. */
+export async function readSweptToken(
+  publicClient: PublicClient,
+  txHash: Hash,
+  sipa: Address,
+  fundingTokens: readonly SipaFundingToken[],
+): Promise<SipaFundingToken | undefined> {
+  const { logs } = await publicClient.getTransactionReceipt({ hash: txHash })
+  const transfers = parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs })
+  const out = transfers.find((log) => log.args.from.toLowerCase() === sipa.toLowerCase())
+  return out && fundingTokens.find((t) => t.address.toLowerCase() === out.address.toLowerCase())
 }
