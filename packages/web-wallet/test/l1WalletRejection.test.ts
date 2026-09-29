@@ -16,6 +16,7 @@ describe("isWalletRejection", () => {
   it("sees a dismissal worded without the 4001 code", () => {
     for (const message of [
       "User rejected the request",
+      "User has rejected the request",
       "User denied transaction signature.",
       "Transaction cancelled by the user",
     ]) {
