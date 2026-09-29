@@ -23,6 +23,8 @@ export function DepositProcessingNotice({
   help?: (detail: ReactNode) => ReactNode
 }) {
   const [checking, setChecking] = useState(false)
+  if (state.reason.kind === "processing" && !state.blocker) return null
+
   const copy = processingCopy(state, symbol)
   const checkAgain = async () => {
     setChecking(true)
