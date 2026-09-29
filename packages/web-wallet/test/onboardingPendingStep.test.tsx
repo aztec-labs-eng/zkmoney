@@ -4386,6 +4386,8 @@ describe("deposit terms step — before any passkey prompt", () => {
       await click(
         button("Continue with your passkey")
           ? "Continue with your passkey"
+          : button("Sign up with passkey")
+          ? "Sign up with passkey"
           : "Create account with passkey",
       )
     }
@@ -5430,7 +5432,9 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(container.textContent).toContain("Choose your")
         await typeTag("taga")
         await click("Claim tag")
-        await click("Create account with passkey")
+        await click(
+          button("Sign up with passkey") ? "Sign up with passkey" : "Create account with passkey",
+        )
         await settleReads()
         expect(container.textContent).toContain("all-set")
         expect(container.textContent).not.toContain("Don't close this screen")

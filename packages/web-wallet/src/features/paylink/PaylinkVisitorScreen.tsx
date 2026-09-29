@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
+import { parseUnits } from "viem"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { canSelfFinalizeWithdrawal, useAztecContext, withdrawalAmounts } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
+import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { shortAddr, usdFigure } from "../../ui/format"
 import type { EntryOpener, NotificationScope } from "../../ui/NotificationsPanel"
@@ -147,6 +150,15 @@ export function PaylinkVisitorScreen({
         threshold: offer.threshold,
         schedule: offer.schedule,
         ...(link.memo ? { memo: link.memo } : {}),
+        // The note's amount, read for this page's own figure, prices the signup's split at once.
+        ...(link.amount
+          ? {
+              amount: parseUnits(
+                link.amount,
+                tokenDecimalsForNetwork(getConfig().network),
+              ).toString(),
+            }
+          : {}),
       })
     } else clearTicketSignup()
     setTicketSignup(ticket)

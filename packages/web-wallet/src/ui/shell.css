@@ -1581,12 +1581,12 @@
 }
 
 .ww-invite__error {
-  margin: 12px 0 0;
+  margin: 12px 0 16px;
   color: var(--accent-pink);
   font-size: 13px;
 }
 .ww-invite__ok {
-  margin: 12px 0 0;
+  margin: 12px 0 16px;
   color: var(--accent-green);
   font-size: 13px;
 }
@@ -3252,36 +3252,33 @@
   mask-composite: exclude;
   pointer-events: none;
 }
-/* Corner flag: a wedge cut off the top-right, its label lying along the cut. The label sits on
-   the wedge rather than inside it, so the clip never eats a glyph. */
+/* Corner flag: a ribbon across the top-right corner, its label along the band. The square clips
+   the band's ends, the card's own rounded corner clips the square, and the band crosses the right
+   edge above the chevron. */
 .ww-paymethod__flag {
   position: absolute;
   top: 0;
   right: 0;
-  width: 76px;
-  height: 30px;
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  pointer-events: none;
   color: #fff;
   font-family: var(--font-display);
   font-size: 10px;
   font-weight: 600;
 }
-.ww-paymethod__flag::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  clip-path: polygon(0 0, 100% 0, 100% 100%);
-  background: #0693ff;
-}
-/* Seated so a seven-letter label's far end still lies on the wedge, clear of the card's top edge
-   and rounded corner, while the wedge stays above the chevron. */
 .ww-paymethod__flag span {
   position: absolute;
-  top: 16px;
-  right: 6px;
+  top: 8px;
+  right: -26px;
+  width: 96px;
+  padding: 4px 0;
   line-height: 1;
+  text-align: center;
   white-space: nowrap;
-  transform: rotate(21deg);
-  transform-origin: 100% 50%;
+  background: #0693ff;
+  transform: rotate(45deg);
 }
 
 /* Pay sheet: the deposit sheet's stack, tightened. The sheet scrolls, so nothing in it may be

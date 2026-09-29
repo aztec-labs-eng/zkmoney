@@ -64,6 +64,7 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
 /** L2 tip seconds; undefined = the clock has not been read. Links default to an open window. */
 const chain: { now: number | undefined } = { now: 1_000 }
 vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => chain.now }))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 const aztec: { obsidionWallet?: { node: unknown } } = {}
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -376,6 +377,8 @@ describe("PaylinkVisitorScreen", () => {
       threshold: "1",
       schedule: { fee: "5", minDeposit: "0" },
       memo: "Pizza dinner",
+      // The page's own read of the note, in base units, so the signup's split is priced at once.
+      amount: (25n * 10n ** 18n).toString(),
     })
     expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", {
       choice: "account",

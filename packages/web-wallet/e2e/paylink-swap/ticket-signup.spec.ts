@@ -58,6 +58,8 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     forwardBrowserProblems(visitor, "visitor")
     await visitor.goto(link)
     await expect(visitor.getByText("golden ticket")).toBeVisible({ timeout: 120_000 })
+    // The amount read here is what the signup's split is priced on.
+    await expect(visitor.getByText("$20", { exact: true })).toBeVisible({ timeout: 120_000 })
     const receive = visitor.getByRole("button", { name: /Receive to zk.money/ })
     await expect(receive).toBeEnabled({ timeout: 60_000 })
     await expect(receive).toContainText("Private")
@@ -75,11 +77,11 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     expect(kept).toBeGreaterThan(15)
     expect(kept).toBeLessThan(20)
     await expect(visitor.getByTestId("paylink-signup-tag-price")).toHaveText("Waived")
-    await visitor.getByRole("button", { name: "Create account with passkey" }).click()
-    // The gate's sheet carries the same split.
-    await expect(
-      visitor.getByTestId("phone-steps").getByTestId("paylink-signup-you-receive"),
-    ).toBeVisible({ timeout: 60_000 })
+    // One sheet: the passkey's points, the split and its one button, which opens the browser's
+    // prompt with no second sheet between.
+    await expect(visitor.getByRole("button", { name: "Create account with passkey" })).toHaveCount(
+      0,
+    )
     await continuePastPhoneSteps(visitor)
 
     // The reservation is the wizard's last step: "All set!" (transient), the consent prompt, then

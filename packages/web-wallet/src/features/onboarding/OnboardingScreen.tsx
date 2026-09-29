@@ -45,9 +45,10 @@ import {
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import { PasskeyRefusal, refusalFor, type RefusalState } from "../identity/PasskeyRefusal"
-import { GateStep } from "../identity/PhoneSteps"
+import { GateStep, PhoneSteps } from "../identity/PhoneSteps"
 import { signOut } from "../identity/signOut"
 import {
+  currentDevicePosture,
   isPasskeyPolicyError,
   type PasskeyAttemptContext,
   type PasskeyAttemptHandle,
@@ -448,6 +449,9 @@ export function OnboardingScreen({
   const [modalRefusal, setModalRefusal] = useState<RefusalState>()
   const retryRef = useRef<(() => void) | undefined>(undefined)
   const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
+  // The tap that starts a creation came from the ticket signup's own passkey sheet, so the gate
+  // holds no sheet of its own.
+  const unheldGate = useRef(false)
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
   const [inlineNotice, setInlineNotice] = useState<string>()
   // A policy refusal on the pending step's retry, rendered with its own retry.
@@ -958,7 +962,7 @@ export function OnboardingScreen({
         throw new Error("wallet is still starting, try again in a moment")
       }
       const account = await passkeyAttempt(CREATE_PASSKEY, gen, async (own) => {
-        const { route } = await gate({ purpose: "create" })
+        const { route } = await gate({ purpose: "create", unheld: unheldGate.current })
         const ticket = ticketId
           ? await beginTicketSignupAccount(config.rpId, ticketId, handle)
           : null
@@ -2482,6 +2486,14 @@ export function OnboardingScreen({
     </>
   )
   const gateHeld = termsBusy && gateState.kind === "awaiting-action"
+  // A fresh ticket signup on a laptop is the creation sheet itself, shown once: what the passkey
+  // gives, the split, one button. A phone's own passkey needs no route, so its card keeps the CTA.
+  const ticketSheet =
+    fromPaylink &&
+    !!ticketStash &&
+    !resumingTicket &&
+    !isTicketSignupCreating(ticketAttempt) &&
+    currentDevicePosture() === "laptop"
   // What the payment link's signup keeps and what the account costs, before the passkey is made:
   // the claim on Home commits to this split with no review of its own.
   const ticketSplit =
@@ -2511,8 +2523,18 @@ export function OnboardingScreen({
         cancelLabel="Cancel"
         onCancel={adopting ? undefined : cancelModalOp}
       />
-    ) : modalRefusal && !refusalFor(modalRefusal).retry ? null : (
+    ) : modalRefusal && !refusalFor(modalRefusal).retry ? null : ticketSheet ? (
       // A refusal another attempt cannot fix leaves only its exit.
+      <PhoneSteps
+        reach="unknown"
+        handle={handle}
+        details={ticketSplit}
+        onChoose={() => {
+          unheldGate.current = true
+          leaveTerms(false)
+        }}
+      />
+    ) : (
       <div className="ww-deposit-actions">
         <PrimaryGradientButton
           title={
@@ -2547,6 +2569,7 @@ export function OnboardingScreen({
                 return
               }
             }
+            unheldGate.current = false
             leaveTerms(!fromPaylink)
           }}
         />
@@ -2573,7 +2596,7 @@ export function OnboardingScreen({
           <WelcomeStep
             tag={handle}
             resuming={resumingTicket}
-            gated={gateHeld}
+            gated={gateHeld || ticketSheet}
             split={ticketSplit}
             onClose={termsDismissible ? closeToInvite : undefined}
             notices={termsNotices}
