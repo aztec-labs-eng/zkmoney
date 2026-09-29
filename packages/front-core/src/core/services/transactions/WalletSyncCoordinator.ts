@@ -142,10 +142,7 @@ export class WalletSyncCoordinator {
       WalletSyncCoordinator.active = this
       await started
     } finally {
-      if (generation === this.generation) {
-        WalletSyncCoordinator.settlePending()
-        this.boot.notesSynced()
-      }
+      if (generation === this.generation) WalletSyncCoordinator.settlePending()
     }
   }
 

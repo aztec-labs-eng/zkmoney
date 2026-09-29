@@ -30,8 +30,10 @@ export function useBalance() {
       // hydrated balance the cache exists to show. A resolved asset is enough,
       // and so is a completed live fetch that legitimately found none — but an
       // ambiguous cache the selector declined to guess at is NOT, or the
-      // placeholder gives way to a confident $0 that may not be the truth.
-      balanceKnown: liveAssetsLoaded || walletAsset !== null,
+      // placeholder gives way to a confident $0 that may not be the truth. While the boot sync runs
+      // only a live read counts: a cached figure can be high, and the syncing pill says it can
+      // only climb.
+      balanceKnown: liveAssetsLoaded || (!syncing && walletAsset !== null),
       // A fresh device's first balance can still be short of deposits the boot replay has not
       // claimed yet (see `bootPriority`).
       balanceSyncing: syncing,

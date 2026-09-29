@@ -40,6 +40,8 @@ describe("useBalance", () => {
     const ctx = { assets: [live], liveAssetsLoaded: true, activeTokenAddress: "0xlive" }
     const end = globalEventEmitter.beginSyncCatchUp()
     expect(render(ctx)).toMatchObject({ balanceKnown: true, balanceSyncing: true })
+    // A cached figure can be high, so while syncing only a live read counts.
+    expect(render({ ...ctx, liveAssetsLoaded: false }).balanceKnown).toBe(false)
     end()
     expect(render(ctx).balanceSyncing).toBe(true) // outlives the catch-up that opened it
     bootPriority.notesSynced()

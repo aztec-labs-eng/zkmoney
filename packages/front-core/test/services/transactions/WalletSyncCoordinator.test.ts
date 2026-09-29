@@ -299,18 +299,16 @@ describe("WalletSyncCoordinator", () => {
     h.coordinator.stop()
   })
 
-  it("settles the boot notes stage on its first balance, and on a first pass that failed", async () => {
-    const ok = harness({ balance: () => 5n })
-    await ok.coordinator.start(ok.ctx)
-    expect(ok.boot.notesSynced).toHaveBeenCalled()
-    ok.coordinator.stop()
-
-    const failed = harness()
-    failed.source.headBlock.mockRejectedValue(new Error("node down"))
-    await failed.coordinator.start(failed.ctx)
-    expect(failed.writes).toEqual([])
-    expect(failed.boot.notesSynced).toHaveBeenCalled()
-    failed.coordinator.stop()
+  it("settles the boot notes stage on its first published balance only", async () => {
+    const h = harness({ balance: () => 5n })
+    h.source.headBlock.mockRejectedValueOnce(new Error("node down"))
+    await h.coordinator.start(h.ctx)
+    expect(h.writes).toEqual([])
+    expect(h.boot.notesSynced).not.toHaveBeenCalled()
+    await h.coordinator.tickNow()
+    expect(h.writes).toHaveLength(1)
+    expect(h.boot.notesSynced).toHaveBeenCalled()
+    h.coordinator.stop()
   })
 
   it("refreshBalance reads the balance alone and writes it with its anchor", async () => {

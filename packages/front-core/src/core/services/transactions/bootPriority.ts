@@ -89,7 +89,7 @@ export class BootPriority {
     onCatchUp(catchUp.isSyncCatchingUp())
   }
 
-  /** The coordinator published its first balance, or its first pass ended without one. */
+  /** The coordinator published its first balance. */
   notesSynced(): void {
     this.notes.resolve()
   }
