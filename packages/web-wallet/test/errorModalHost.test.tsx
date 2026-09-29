@@ -215,6 +215,30 @@ describe("ErrorModalHost", () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it("ignores the muted error of a cross-origin script, which carries no error object", () => {
+    act(() => {
+      window.dispatchEvent(new ErrorEvent("error", { message: "Script error." }))
+    })
+    expect(container.textContent).toBe("")
+  })
+
+  it("surfaces a thrown error whose message is Script error.", () => {
+    const error = new Error("Script error.")
+    act(() => {
+      window.dispatchEvent(new ErrorEvent("error", { message: error.message, error }))
+    })
+    expect(container.textContent).toContain("errorModalHost.test")
+  })
+
+  it("surfaces an uncaught error event that has a message and no error object", () => {
+    act(() => {
+      window.dispatchEvent(
+        new ErrorEvent("error", { message: "Uncaught ReferenceError: x is not defined" }),
+      )
+    })
+    expect(container.textContent).toContain("Uncaught ReferenceError: x is not defined")
+  })
+
   it("surfaces an error caught by a screen action instead of swallowing it into toast state", async () => {
     function CaughtAction() {
       const { run } = useAsyncAction()

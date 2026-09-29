@@ -6,6 +6,7 @@ import { copyErrorReport, sendErrorReport } from "./shareErrorReport"
 import { isExtensionError } from "./extensionError"
 
 const WALLETCONNECT_PROPOSAL_EXPIRED = "Proposal expired"
+const MUTED_CROSS_ORIGIN_ERROR = "Script error."
 
 /** Uncaught errors and promise rejections — nothing caught them, so no screen Toast owns them. */
 function surfaceUncaught(raw: unknown): void {
@@ -44,6 +45,7 @@ export function ErrorModalHost() {
   useEffect(() => {
     const onError = (e: ErrorEvent) => {
       if (isExtensionError(e.filename, e.error)) return
+      if (e.error == null && e.message === MUTED_CROSS_ORIGIN_ERROR) return
       surfaceUncaught(e.error ?? e.message)
     }
     const onRejection = (e: PromiseRejectionEvent) => {
