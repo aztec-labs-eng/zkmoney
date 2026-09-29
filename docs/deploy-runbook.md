@@ -222,11 +222,12 @@ Every host of this bundle must provide all of these. The desktop launcher's loop
 | --- | --- | --- |
 | COOP + COEP on every response | `same-origin` / `require-corp` via the response-headers policy | no `SharedArrayBuffer` → bb.js threaded proving dies |
 | SPA fallback for extension-less paths ONLY | viewer-request function rewrite; `/assets/*` and extensioned paths 404 when missing | `index.html` served as `sqlite3.wasm` → `WebAssembly.compile` rejects `text/html` → PXE boot hangs forever |
+| Link pages at `/link` and `/request` | exactly those two paths serve `link.html` and `request.html`, copies of `index.html` whose Open Graph tags describe a payment link; every other page carries the zk.money card. Desktop builds emit neither: no crawler reaches the loopback server | a shared link's card describes the home page, or the home page's card describes a payment link |
 | `Content-Type: application/wasm` on `.wasm` | S3 object metadata, set by the publish script | same PXE boot hang |
 | `/svc/*` proxied same-origin, exact-path allowlist | generic Lambda; route table in SSM `web-wallet/PROXY_ROUTES` | Predicate (no CORS headers) unreachable; analytics cross-origin |
 | No CSP | a strict one bricks wasm proving | wasm eval blocked |
 | Basic auth with explicit link-preview and metrics exceptions | `GET`/`HEAD` of exactly `/og.png`, `/favicon.png`, `/link` and `/request` are public on the wallet alias and `wallet-pr-<n>` previews (both preview hosts), so a chat app's crawler can render a shared link's card and a wallet app can fetch the WalletConnect icon; `/claim`, nested paths and other methods stay gated. Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` are public on the exact configured wallet alias; every other method and path retains basic auth. Preview hosts gate on their own KVS key (`preview-basic-auth`) and never disarm; campaign previews send metrics to the canonical staging wallet proxy | wallet pages become public, shared links render as bare URLs, or credential-free metrics return 401 |
-| Cache rules | hashed `/assets/*` immutable; `index.html` + the UNHASHED `assets/sqlite3.wasm` / `assets/sqlite3-opfs-async-proxy.js` no-cache | stale unhashed wasm across releases, or 95 MB re-downloads |
+| Cache rules | hashed `/assets/*` immutable; the HTML pages + the UNHASHED `assets/sqlite3.wasm` / `assets/sqlite3-opfs-async-proxy.js` no-cache | stale unhashed wasm across releases, or 95 MB re-downloads |
 | COOP stays `same-origin` exactly | the X OAuth popup relay depends on it (`xAuthRelay.ts`) | onboarding relay breaks |
 
 `/svc/account` and `/svc/enclave` are NOT proxied on a deployed slot — deployed builds dial both
@@ -276,6 +277,8 @@ role (`iac/zkmoney-app/web-wallet-preview-role.tf`).
 
 ### 3.4 Publish + verify
 
+The viewer-request functions serve `/link` and `/request` from `link.html` and `request.html`, so the bucket must hold a bundle with those pages before the functions are applied: publish first (the publish script refuses a bundle without them), then apply. A `wallet-pr-<n>` preview built from a branch without those pages fails at `/link` and `/request`; republish it from a branch that has them.
+
 Dispatch a publish (prod refuses any ref but main's tip and pauses on the production
 environment's reviewers), then verify against the alias (pre-DNS: the `web_wallet_domain` output,
 minus the passkey/onboarding checks — the RP ID won't match):
@@ -288,7 +291,8 @@ minus the passkey/onboarding checks — the RP ID won't match):
 - `curl -sI -u user:pass https://<host>/settings` → 200 `text/html` (SPA rewrite).
 - `curl -sI https://<host>/og.png` and `curl -sI https://<host>/favicon.png` → 200 `image/png` with no credentials; `curl -sI https://<host>/link`
   and `curl -sI https://<host>/request` → 200 `text/html` with no credentials, and `curl -s https://<host>/link`
-  carries `og:image` naming the baked image URL. `curl -sI https://<host>/claim` and
+  carries `og:title` "You have a zk.money payment link" and `og:image` naming the baked image URL.
+  `curl -s -u user:pass https://<host>/` carries `og:title` "zk.money". `curl -sI https://<host>/claim` and
   `curl -sI https://<host>/link/x` → 401. The same holds on `wallet-pr-<n>.<zone>`.
 - `curl -s -u user:pass -X POST https://<host>/svc/predicate/v2/attestation -d '<probe>'` → an
   upstream verdict (the Lambda injected the key).

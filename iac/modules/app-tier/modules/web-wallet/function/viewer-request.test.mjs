@@ -199,8 +199,8 @@ test("link previews: GET and HEAD of /og.png, /favicon.png, /link and /request p
   const served = [
     ["/og.png", "/og.png"],
     ["/favicon.png", "/favicon.png"],
-    ["/link", "/index.html"],
-    ["/request", "/index.html"],
+    ["/link", "/link.html"],
+    ["/request", "/request.html"],
   ]
   // Gated, key missing, key unreadable: the exemption never reads
   // the credential, so the preview paths serve while every protected path still fails closed.
@@ -275,8 +275,17 @@ test("link previews: GET and HEAD of /og.png, /favicon.png, /link and /request p
   // The credential still opens everything, and a preview key gates a preview's public paths no more
   // than the canonical key does.
   assert.equal((await handler(request(CANONICAL, "/claim", CREDENTIAL))).uri, "/index.html")
+  // The link pages are what the credential opens too; nothing under them is a link page.
+  for (const [host, prefix] of [[CANONICAL, ""], [PREVIEW, "/previews/wallet-pr-12"]]) {
+    assert.equal((await handler(request(host, "/link", CREDENTIAL))).uri, `${prefix}/link.html`)
+    assert.equal((await handler(request(host, "/request", CREDENTIAL))).uri, `${prefix}/request.html`)
+    for (const path of ["/link/", "/link/x", "/request/x", "/links"]) {
+      assert.equal((await handler(request(host, path, CREDENTIAL))).uri, `${prefix}/index.html`, `${host}${path}`)
+    }
+    assert.equal((await handler(request(host, "/link.html", CREDENTIAL))).uri, `${prefix}/link.html`)
+  }
   const previewKeyed = load({ "preview-basic-auth": "Basic cHJldmlldzpwYXNz" }, CANONICAL, false)
-  assert.equal((await previewKeyed(request(PREVIEW, "/link"))).uri, "/previews/wallet-pr-12/index.html")
+  assert.equal((await previewKeyed(request(PREVIEW, "/link"))).uri, "/previews/wallet-pr-12/link.html")
   assert.equal((await previewKeyed(request(PREVIEW, "/og.png"))).uri, "/previews/wallet-pr-12/og.png")
   assert.equal((await previewKeyed(request(PREVIEW, "/claim"))).statusCode, 401)
 })

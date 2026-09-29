@@ -3,9 +3,10 @@
 # Lambda's code (Terraform ships the stub zip; this script owns the real code — the same contract
 # as the paylink Lambdas). Dispatch via `scripts/deployctl web deploy --target <t>`.
 #
-# Upload order is load-bearing: hashed assets first (immutable), the unhashed sqlite pair next,
-# index.html last, so a live index never
-# references a missing asset. A missing asset must 404, never SPA-fallback: index.html served
+# Upload order: hashed assets first (immutable), the unhashed sqlite pair next, the HTML pages last
+# and index.html last of all, so a live page never references a missing asset. The
+# viewer-request function serves /link and /request from link.html and request.html, so a bundle
+# without them is refused. A missing asset must 404, never SPA-fallback: index.html served
 # where sqlite3.wasm was expected hangs the PXE boot (docs/deploy-runbook.md Part 3).
 #
 # With a preview handle the bundle lands under previews/<handle>/ instead of the bucket root and
@@ -29,6 +30,8 @@ case "${3:-}" in
   *) echo "unknown argument '${3}' (only --prod-backed is accepted after the handle)" >&2; exit 1 ;;
 esac
 DIST="packages/web-wallet/dist"
+# index.html's copies with a link card (packages/web-wallet/socialPreview.ts).
+ROUTE_PAGES=(link.html request.html)
 LAMBDA_SRC="iac/modules/app-tier/modules/web-wallet/lambda"
 
 if [ -n "${PREVIEW}" ]; then
@@ -49,6 +52,12 @@ fi
   echo "no ${DIST}/index.html — build the web wallet first (pnpm --filter web-wallet build)" >&2
   exit 1
 }
+for page in "${ROUTE_PAGES[@]}"; do
+  [ -f "${DIST}/${page}" ] || {
+    echo "no ${DIST}/${page} — the edge serves it at /${page%.html}; is this a desktop build?" >&2
+    exit 1
+  }
+done
 [ -f "${DIST}/assets/sqlite3.wasm" ] && [ -f "${DIST}/assets/sqlite3-opfs-async-proxy.js" ] || {
   echo "unhashed sqlite runtime assets missing from ${DIST}/assets — broken build" >&2
   exit 1
@@ -126,11 +135,14 @@ aws s3 cp "${DIST}/assets/sqlite3.wasm" "s3://${BUCKET}/${KEY_PREFIX}assets/sqli
 aws s3 cp "${DIST}/assets/sqlite3-opfs-async-proxy.js" "s3://${BUCKET}/${KEY_PREFIX}assets/sqlite3-opfs-async-proxy.js" \
   --content-type application/javascript --cache-control "${RUNTIME_CACHE_CONTROL}"
 
-echo "== root files, index.html LAST"
-aws s3 sync "${DIST}" "s3://${BUCKET}/${KEY_PREFIX%/}" \
-  --exclude "assets/*" --exclude "index.html" --cache-control "${RUNTIME_CACHE_CONTROL}"
-aws s3 cp "${DIST}/index.html" "s3://${BUCKET}/${KEY_PREFIX}index.html" \
-  --content-type "text/html; charset=utf-8" --cache-control "${RUNTIME_CACHE_CONTROL}"
+echo "== root files, the HTML pages LAST, index.html last of all"
+excludes=(--exclude "assets/*" --exclude "index.html")
+for page in "${ROUTE_PAGES[@]}"; do excludes+=(--exclude "${page}"); done
+aws s3 sync "${DIST}" "s3://${BUCKET}/${KEY_PREFIX%/}" "${excludes[@]}" --cache-control "${RUNTIME_CACHE_CONTROL}"
+for page in "${ROUTE_PAGES[@]}" index.html; do
+  aws s3 cp "${DIST}/${page}" "s3://${BUCKET}/${KEY_PREFIX}${page}" \
+    --content-type "text/html; charset=utf-8" --cache-control "${RUNTIME_CACHE_CONTROL}"
+done
 
 echo "== invalidate"
 if [ -n "${PREVIEW}" ]; then
@@ -139,7 +151,8 @@ if [ -n "${PREVIEW}" ]; then
   echo "preview publish needs no invalidation"
 else
   aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
-    --paths "/" "/index.html" "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
+    --paths "/" "/index.html" "/link" "/link.html" "/request" "/request.html" \
+    "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
     --no-cli-pager >/dev/null
 fi
 
