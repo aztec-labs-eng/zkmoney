@@ -115,6 +115,8 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "campaign_tag_switch_clicked",
   // Sent only by campaign builds from before campaign_wallet_handoff.
   "campaign_launch_app_clicked",
+  // Reminder email clicks (ULT-1048).
+  "campaign_reminder_clicked",
   // The wallet's identifier-free hand-off diagnostics: stored and forwarded only through their own
   // projection and the hourly job, never FORWARDED_PROPS.
   "handoff_received",

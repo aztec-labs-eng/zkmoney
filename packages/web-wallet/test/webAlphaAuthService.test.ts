@@ -1484,6 +1484,29 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
     expect(ceremony.asserts).toEqual([[created.credentialId]])
   })
 
+  it("a discoverable recovery names no passkey, so one this browser never recorded may answer", async () => {
+    const { service, ceremony } = laptop()
+    const created = await service.createPasskey("@bob")
+    await record(service, created, "0xabc")
+    service.clear()
+    const other = await ceremony.create({
+      rpId: "localhost",
+      rpName: "test",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    const asked: unknown[] = []
+    const answer = ceremony.assert.bind(ceremony)
+    ceremony.assert = (request) => {
+      asked.push(request.credentialIds)
+      return answer({ ...request, credentialIds: [other.credentialId] })
+    }
+
+    const begun = await service.beginRecovery({ discover: true })
+    expect(asked).toEqual([undefined])
+    expect(begun.credentialId).toBe(other.credentialId)
+  })
+
   it("adoptKnownPasskey: one assertion on the hinted credential, key checked against the signature", async () => {
     const { service, ceremony } = laptop()
     const created = await service.createPasskey("@alice")

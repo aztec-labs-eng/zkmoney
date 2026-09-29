@@ -520,7 +520,7 @@ describe("BootErrorScreen", () => {
   })
 })
 
-describe("AccountGate", () => {
+describe("BootHold", () => {
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 
   beforeEach(() => {
@@ -539,7 +539,7 @@ describe("AccountGate", () => {
     // Each mount is a new page: the boot runs once per page.
     await resetModulesAsActiveTab()
     const { PxeBootProvider } = await import("../src/ui/PxeBoot")
-    const { AccountGate } = await import("../src/App")
+    const { BootHold } = await import("../src/App")
     const pxeBoot = {
       kind: "pxe" as const,
       store: {} as AztecSQLiteOPFSStore,
@@ -550,7 +550,7 @@ describe("AccountGate", () => {
     await act(async () => {
       root.render(
         <PxeBootProvider node={node} pxeBoot={pxeBoot}>
-          <AccountGate />
+          <BootHold />
         </PxeBootProvider>,
       )
     })

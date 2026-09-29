@@ -22,6 +22,7 @@
     "facts:forward": "tsx scripts/forward-facts.ts",
     "facts:forward:aws": "NODE_OPTIONS=--no-network-family-autoselection tsx scripts/invoke-facts-forward.ts",
     "push:broadcast": "tsx scripts/broadcast-push.ts",
+    "reminders:send": "tsx scripts/send-reminders.ts",
     "secrets:push": "NODE_OPTIONS=--no-network-family-autoselection tsx scripts/push-secrets.ts",
     "deploy:frontend": "tsx scripts/deploy-frontend.ts",
     "publish:frontend": "NODE_OPTIONS=--no-network-family-autoselection tsx scripts/publish-frontend.ts",

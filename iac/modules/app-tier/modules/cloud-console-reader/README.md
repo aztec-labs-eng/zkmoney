@@ -29,7 +29,7 @@ Assumptions:
 
 ## Enabling
 
-Set `cloud_console_reader` in `iac/zkmoney-app` with the console task role ARN from the console repository's applied outputs, the parameter name, and the console environment id and label. `report_environment` is `staging` for staging and `production` for prod.
+`iac/zkmoney-app` passes the input from its checked-in per-tier settings in `environment.tf`, or from an explicit `cloud_console_reader` override. [Its README](../../../../zkmoney-app/README.md#cloud-console-reader) describes the settings, the disable control and the steps after an apply. `report_environment` is `staging` for staging and `production` for prod.
 
 ## Writing and rotating the credential
 

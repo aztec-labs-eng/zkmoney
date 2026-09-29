@@ -438,6 +438,8 @@ neither, or a browser that already holds its own record for the passkey, leaves 
 narrowed pass that anchors nothing is retried over both candidates. The hint orders and narrows; it
 never anchors on its own.
 
+A reminder email's claim link hands off with `choose=1` instead of `cred`, `pk` and the sealed fragment: the link names a tag, not a passkey, and the passkey the campaign last saw may be another account's. The wallet then asks as `/enter?choose=1` does: a discoverable prompt that names no credential, with no answer from the session's key, this browser's recorded root or hand-off material. The anchors decide which account the picked passkey opens, and the claim server decides whether that account may claim the tag.
+
 "Find my passkey by tag" (`/enter`) is the same contract with a public hint. A sign-in prompt that
 closed without a passkey, or a passkey no anchor names, offers the tag; the wallet reads the tag's
 account on L1, takes the credential id from the metadata of its enrolled r1 key, and asks the browser
@@ -701,8 +703,11 @@ compares complete addresses, which tells them apart.
 
 The PRF output is the **source of truth**. The web wallet caches the derived MSK **in the clear** in
 the booted rollup's wallet database (`wallet_<rollupVersion>`, SQLite on OPFS; `webwallet.msk`,
-beside the session pointers). Logout removes the cache and the pointers from every rollup's database
-and from any `localStorage` partition an older build left. This is an accepted risk:
+beside the session pointers). Logout removes the cache and the pointers from every rollup's database.
+Older builds kept them in `localStorage`. A logout deletes what they left there, or fails without
+finishing; each activation of a tab outside demo mode, once its databases are open, also tries to.
+A copy can outlive a failed boot or a still-open older tab until the next logout or activation.
+This is an accepted risk:
 re-deriving costs a ceremony — a Touch ID prompt on a laptop that holds a working synced copy, a QR
 scan or a security key otherwise — and a refresh, a later tab, or a pasted payment link would
 otherwise pay it each time.
