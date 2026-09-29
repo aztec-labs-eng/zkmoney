@@ -172,3 +172,19 @@ test("refuses a caller without CloudFront's origin credential before any upstrea
   assert.equal(response.statusCode, 403)
   assert.equal(sent.length, 0)
 })
+
+// The API edge strips headers it does not list, and zkmoney-api reads one fixed name. A drift in either
+// ends geography without an error, so this check runs with the proxy tests on every CI plan.
+test("uses the header name the API edge forwards and the API reads", () => {
+  const edge = readFileSync(new URL("../../../zkmoney-api.tf", import.meta.url), "utf8")
+  const forwarded = edge
+    .match(/forward_headers\s*=\s*\[([^\]]*)\]/)[1]
+    .split(",")
+    .map((header) => header.trim().replace(/"/g, ""))
+  assert.ok(forwarded.includes("x-viewer-geo"), forwarded.join(", "))
+  const api = readFileSync(
+    new URL("../../../../../../packages/backend/zkmoney-api/src/routes/events.ts", import.meta.url),
+    "utf8",
+  )
+  assert.match(api, /export const VIEWER_GEO_HEADER = "x-viewer-geo"/)
+})

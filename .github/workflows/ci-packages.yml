@@ -156,6 +156,4 @@ jobs:
         run: node --test .github/scripts/dist-cache-keys.test.mjs
 
       - name: Web-wallet edge and proxy tests
-        run: >-
-          node --test iac/modules/app-tier/modules/web-wallet/function/viewer-request.test.mjs
-          iac/modules/app-tier/modules/web-wallet/lambda/index.test.mjs
+        run: node --test "iac/modules/app-tier/modules/web-wallet/*/*.test.mjs"

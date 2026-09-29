@@ -44,8 +44,7 @@ Nothing here can be recovered by replaying earlier behavior after consent, and t
 
 ## Dashboards
 
-Eight dashboards — one per funnel, cross-flow activation, passkey results, and wallet geography.
-Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
+Nine dashboards — one per funnel, cross-flow activation, passkey results, and wallet geography — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
 
 ### 1. Onboarding
 

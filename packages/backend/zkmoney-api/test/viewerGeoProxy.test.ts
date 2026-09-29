@@ -18,8 +18,10 @@ import { createErrorReportsRouter } from "../src/routes/errorReports.js"
 import { createEventsRouter, VIEWER_GEO_HEADER } from "../src/routes/events.js"
 import { createPaylinkEventsRouter } from "../src/routes/paylinkEvents.js"
 
-const IAC = new URL("../../../../iac/modules/app-tier/", import.meta.url)
-const proxySource = readFileSync(new URL("modules/web-wallet/lambda/index.mjs", IAC), "utf8")
+const proxySource = readFileSync(
+  new URL("../../../../iac/modules/app-tier/modules/web-wallet/lambda/index.mjs", import.meta.url),
+  "utf8",
+)
 const INGEST_KEY = "i".repeat(64)
 const ORIGIN_VERIFY = "cloudfront-only"
 const sid = "3b9f2c1a-4d5e-4f60-8a7b-9c0d1e2f3a4b"
@@ -278,12 +280,5 @@ describe("wallet edge to ingest", () => {
     })
     expect(bypass.status).toBe(401)
     expect(inserts).toEqual([])
-  })
-
-  it("names the header the API edge forwards", () => {
-    const edge = readFileSync(new URL("zkmoney-api.tf", IAC), "utf8")
-    const forwarded = edge.match(/forward_headers\s*=\s*\[([^\]]*)\]/)![1]
-    expect(forwarded.split(",").map((h) => h.trim().replace(/"/g, ""))).toContain(VIEWER_GEO_HEADER)
-    expect(proxySource).toContain(`"${VIEWER_GEO_HEADER}"`)
   })
 })
