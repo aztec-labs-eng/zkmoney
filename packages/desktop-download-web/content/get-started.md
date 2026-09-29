@@ -8,8 +8,9 @@ A passkey is a credential that your device or password manager holds. You unlock
 your fingerprint, a PIN, or a security key. It is what proves the wallet is yours, and it should
 never be given out.
 
-Your passkey provider must support the WebAuthn PRF extension. iCloud Keychain, Google Password
-Manager, 1Password and a YubiKey 5 all do.
+zk.money works with a passkey saved in iCloud Keychain, Google Password Manager or 1Password, or
+kept on a YubiKey 5 security key. It refuses others, such as Bitwarden, Proton Pass or Windows
+Hello, because it has not tested that they can open your wallet again on another device.
 
 If you lose every device and credential that can produce your passkey, you lose the wallet. There is
 no escrow and no reset. Read [Trust model](/docs/trust) before you put funds into zk.money.
@@ -37,7 +38,8 @@ Reserved names are the only exception. Every other tag is first come, first serv
 
 ## What you need to get started
 
-- A passkey that supports the WebAuthn PRF extension.
+- A phone that keeps passkeys in iCloud Keychain, Google Password Manager or 1Password, or a YubiKey
+  5 security key. On a Mac, Safari must be version 18 or later, and Firefox version 139 or later.
 - A first deposit of at least $15 in USDC, USDT or DAI. Claiming a tag costs $4.90, and an
   additional $0.10 goes to the fee-paying contract, so $15 in DAI leaves you with $10. USDC and
   USDT are swapped to DAI on the way in, so the opening balance also moves with the swap rate; see
@@ -51,7 +53,9 @@ Reserved names are the only exception. Every other tag is first come, first serv
 
 1. Navigate to the sign-up flow.
 2. You type the tag you want.
-3. You create a passkey. You confirm with your face, your fingerprint, or your key.
+3. You create a passkey. On a phone, you confirm with your face or fingerprint, or tap your security
+   key. On a computer, you scan a QR code with your phone and confirm there, or use your security
+   key. zk.money does not accept a passkey saved on the computer itself at sign-up.
 4. You send a first deposit of at least $15 in USDC, USDT or DAI, and pay the Ethereum gas on it.
    $5 of it covers the tag and the fees, so $15 leaves you with $10. If your tag fee is waived,
    zk.money asks for $5 instead.
@@ -77,8 +81,10 @@ Keeping your passkey is keeping your wallet. No one in the system can restore it
 Do these things today:
 
 - Make sure your passkey provider syncs your passkey to more than one device.
+- If your passkey is on a security key, keep the key safe. It holds the only copy.
 - Test the sign-in on a second device before you put in a large amount.
 - Keep your passkey provider account safe. That account is now the root of your wallet.
 
 The same passkey will give you access to the same wallet on a different computer. Your activity list
-does not follow it, because the web wallet keeps it in browser storage.
+does not follow it, because the web wallet keeps it in browser storage. Until your tag is active, a
+different browser may not find your wallet.

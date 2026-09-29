@@ -22,7 +22,8 @@ For how the app makes your passkey work without the real website, see
 
 In the app's own data folder on your computer, separate from your normal browser. Deleting the app
 or its data does not affect your funds. They live on the network, and signing in with your passkey
-restores everything.
+brings back your accounts and balances. It does not bring back your activity list, which also holds
+what you need to refund a payment link you made in the app.
 
 ## What to watch for
 
@@ -46,10 +47,11 @@ the option that matches where yours lives.
 
 - **iCloud Keychain.** On a Mac it is offered automatically: allow Chrome to use iCloud Keychain the
   first time it asks, then confirm with Touch ID. On any other computer, choose the QR code option
-  and scan it with your iPhone.
+  and scan it with your iPhone. On macOS 26.0 to 26.3, or 15.6.1 to 15.7.4, a Mac's copy of the
+  passkey can give the wrong key because of an Apple bug. If Touch ID does not open your wallet, use
+  the QR code option and your iPhone instead.
 - **Google Password Manager**, for a passkey you created in Chrome. Choose the QR code option and
   scan it with a phone signed in to the same Google account, which syncs the passkey to it.
-- **Windows Hello.** Offered automatically, but only on the machine where the passkey was created.
 - **A hardware security key.** Plug it in. This works on every platform.
 
 The phone and security-key options work everywhere. On Linux, which has no built-in passkey storage,
@@ -139,14 +141,14 @@ If the app does not work, one of these is usually the cause:
   in to the account holding the passkey, that Bluetooth is on for both devices, and that both are
   online. If no QR code appears, look for "More options" or "Use a different device". For Touch ID,
   check that Chrome is allowed to use iCloud Keychain in **System Settings > Privacy & Security >
-  Passkeys Access for Web Browsers**. Windows Hello offers only passkeys created on that machine.
-  If none of the options appear at all, update Chrome, because the passkey features the wallet
-  relies on need a recent version.
+  Passkeys Access for Web Browsers**. If none of the options appear at all, update Chrome, because
+  the passkey features the wallet relies on need a recent version.
 - **A passkey saved in your normal Chrome does not appear.** The app runs its own Chrome profile,
   and its bare window has no way to sign in to Chrome. Use the QR code option instead, which reaches
   the same passkey through your phone.
 - **Your passkey works, but your accounts do not appear.** Either you used a different passkey than
   the one your wallet was created with, or this copy of the app targets a different network than
-  your wallet does. Check that the release you installed matches your wallet and is up to date.
+  your wallet does. Check that the release you installed matches your wallet and is up to date. On
+  a Mac, it can also be the Apple bug described under Reaching your passkey.
 - **The page shows an error or never finishes loading.** Close the Chrome window, quit the app, and
   open it again. If it still fails, restart your computer and try once more.

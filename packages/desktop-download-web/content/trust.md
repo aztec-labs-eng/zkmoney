@@ -111,8 +111,12 @@ soundness fault in the Aztec Network *and* a compromised enclave at the same tim
 ## Losing your passkey
 
 **If you lose your passkey, you lose the wallet.** Your key comes from the passkey and from nothing
-else. No copy is held anywhere, there is no escrow, and no one can restore your account.
+else. zk.money holds no copy, there is no escrow, and no one can restore your account.
 
 zk.money works that key out from your passkey each time you sign in, and holds it in your browser
 until you sign out. The key reads your balance and decrypts your notes.
 It cannot spend: every payment needs your passkey again.
+
+The key is stored unencrypted. Anyone who can read your browser's data, such as a harmful browser
+extension or someone else using your computer, can read it and see your balance and history. Sign
+out when you finish on a computer you share.
