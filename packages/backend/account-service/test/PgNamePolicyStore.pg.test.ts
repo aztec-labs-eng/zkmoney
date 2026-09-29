@@ -154,7 +154,10 @@ describe("PgNamePolicyStore.markIssued / issuedHoldsFor", () => {
 
 describe("PgNamePolicyStore.availability", () => {
   it("is available for an unknown name", async () => {
-    expect(await store.checkAvailability(NAME, NOW)).toEqual({ status: "available", blocked: false })
+    expect(await store.checkAvailability(NAME, NOW)).toEqual({
+      status: "available",
+      blocked: false,
+    })
   })
 
   it("is reserved while any key_id holds a live reservation, available once it lapses", async () => {
@@ -252,6 +255,24 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
       fee: 500n,
       minDeposit: 0n,
       reduced: true,
+    })
+  })
+
+  it("lowers a standard row's minimum to the current standard schedule, keeping nonce and fee", async () => {
+    const older = { fee: 5_000n, minDeposit: 10_000n }
+    const current = { fee: 4_900n, minDeposit: 9_500n }
+    const first = await store.getOrCreateTerms(NAME, nonceA, older, REDUCED, 0, false)
+    expect(first).toEqual({ nonce: nonceA, ...older, reduced: false })
+    // The fee stays committed; the minimum follows the new total down: 4_900 + 9_500 - 5_000.
+    const lowered = await store.getOrCreateTerms(NAME, nonceB, current, REDUCED, 0, false)
+    expect(lowered).toEqual({ nonce: nonceA, fee: 5_000n, minDeposit: 9_400n, reduced: false })
+    // A higher standard schedule never raises it back.
+    expect(await store.getOrCreateTerms(NAME, nonceB, older, REDUCED, 0, false)).toEqual(lowered)
+    // An earned caller kept on the standard row by a full cap follows the same minimum down.
+    const lower = { fee: 4_900n, minDeposit: 9_000n }
+    expect(await store.getOrCreateTerms(NAME, nonceB, lower, REDUCED, 0, true)).toEqual({
+      ...lowered,
+      minDeposit: 8_900n,
     })
   })
 

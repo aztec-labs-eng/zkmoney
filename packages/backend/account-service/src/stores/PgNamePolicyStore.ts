@@ -125,14 +125,14 @@ const rowToGrant = (r: TermsRow): TermsGrant => ({
   ...(r.ticket_nullifier !== null ? { ticket: true as const } : {}),
 })
 /**
- * The minimum a reduced row follows down to, or null when the schedule would not lower it: the fee
+ * The minimum a row follows down to, or null when the schedule would not lower it: the fee
  * is committed into the deposit address, the minimum is not, and a lower minimum cannot strand a
  * deposit made against the higher one. The row only ever moves down, to the schedule's total less
  * its own fee and no further than zero — a ticket's schedule asks no minimum at all, and a total
  * the committed fee already covers asks none either.
  */
-const loweredMinimum = (row: TermsRow, reduced: TermsSchedule): bigint | null => {
-  const total = reduced.fee + reduced.minDeposit
+const loweredMinimum = (row: TermsRow, schedule: TermsSchedule): bigint | null => {
+  const total = schedule.fee + schedule.minDeposit
   const fee = BigInt(row.fee)
   const minDeposit = total > fee ? total - fee : 0n
   return minDeposit < BigInt(row.min_deposit) ? minDeposit : null
@@ -430,10 +430,10 @@ export class PgNamePolicyStore {
         existing = { ...existing, retired_at: new Date() }
       } else if (existing.reduced || !earned) {
         // Sticky quote. An offered ticket takes over a reduced row it did not pay for yet, and a
-        // reduced row follows its minimum down; `LEAST` keeps a concurrent lowering from raising
+        // row follows its minimum down; `LEAST` keeps a concurrent lowering from raising
         // the row back.
         const bind = existing.reduced && ticketBuf !== null && existing.ticket_nullifier === null
-        const lowered = existing.reduced ? loweredMinimum(existing, req.reduced) : null
+        const lowered = loweredMinimum(existing, existing.reduced ? req.reduced : req.standard)
         const updated = await client.query<TermsRow>(
           `UPDATE terms_grants
               SET last_deadline = COALESCE($2, last_deadline),
@@ -455,11 +455,15 @@ export class PgNamePolicyStore {
 
     if (existing) {
       if (existing.retired_at === null && !open) {
-        await client.query(
-          `UPDATE terms_grants SET last_deadline = COALESCE($2, last_deadline) WHERE name_hash = $1`,
-          [buf, deadline],
+        const kept = await client.query<TermsRow>(
+          `UPDATE terms_grants
+              SET last_deadline = COALESCE($2, last_deadline),
+                  min_deposit = LEAST(min_deposit, COALESCE($3::numeric, min_deposit))
+            WHERE name_hash = $1
+            RETURNING ${TERMS_COLUMNS}`,
+          [buf, deadline, loweredMinimum(existing, req.standard)?.toString() ?? null],
         )
-        return rowToGrant(existing)
+        return rowToGrant(kept.rows[0] ?? existing)
       }
       await client.query(
         `UPDATE terms_grants
