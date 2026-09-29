@@ -1,8 +1,8 @@
 # Receive and send
 
 Your tag is how people pay you inside zk.money. You can also open a payment request, so someone
-pays you a set amount. To send funds, you pay another tag directly, or you send a payment claim
-link to someone who has no zk.money wallet.
+pays you a set amount. To send funds, you pay another tag directly, or you send a payment link
+to someone who has no zk.money wallet.
 
 ## How to receive funds
 
@@ -71,8 +71,22 @@ One thing to watch for:
 - **Whoever holds an open link holds the funds.** Treat an open link like cash, and send it over a
   channel you trust.
 
-If a link is never claimed you can take the funds back. For more on how to refund a payment link,
-see the [FAQ](/docs/faq).
+### Refunding a payment link
+
+Until somebody claims a link you can take the funds back, and both kinds of link work the same way.
+A link is never both claimed and refunded: the first of the two to land is the only one that counts.
+
+Before the expiry, cancel the link from your activity list and the funds return to you. The holder
+can still claim during that time, and the first transaction to land wins, so zk.money stops offering
+the cancel about half a minute before the expiry, to leave your refund time to land.
+
+After the expiry, reclaim the link from your activity list. Nobody can claim it any more, so there
+is nothing to race and no deadline.
+
+The expiry is the claim window you chose, which opens about two minutes after you create the link.
+Your refund window opens the moment you create the link and closes at that same expiry; you cannot
+set it separately. zk.money keeps what a refund needs in your activity list, on the browser that
+holds it.
 
 ## Troubleshooting failed payments
 
@@ -87,3 +101,6 @@ If a payment or a claim does not go through, one of these is usually the cause:
   zk.money refuses the claim.
 - **The proving file does not load on an email claim.** The claim cannot finish. Try again on a
   better connection.
+
+If none of these is it, Settings in the web wallet has Report a bug, and a
+place to send feedback.

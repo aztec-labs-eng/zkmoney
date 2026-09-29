@@ -61,12 +61,15 @@ function write(outDir: string, file: string, contents: string): void {
  */
 export function prerender(): Plugin {
   let outDir = "dist"
+  // The build's compile-time constants, so the prerendered modules see the same values.
+  let define: Record<string, unknown> = {}
   return {
     name: "docs-prerender",
     apply: "build",
     enforce: "post",
     configResolved(config) {
       outDir = config.build.outDir
+      define = config.define ?? {}
     },
     async closeBundle() {
       const { createServer } = await import("vite")
@@ -75,6 +78,7 @@ export function prerender(): Plugin {
         logLevel: "error",
         server: { middlewareMode: true },
         appType: "custom",
+        define,
       })
       try {
         const mod = await server.ssrLoadModule("/src/prerenderEntry.tsx")

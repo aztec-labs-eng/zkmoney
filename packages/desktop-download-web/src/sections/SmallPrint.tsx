@@ -1,9 +1,7 @@
 export function SmallPrint() {
   return (
-    <footer className="dlw-smallprint zkm-type-caption">
-      <p>
-        Requires <strong>Google Chrome</strong> — the app opens the wallet in your installed Chrome.
-      </p>
+    <footer className="dlw-smallprint zkm-type-body-sm">
+      <p>Requires Chrome. The desktop app opens the wallet in your installed Google Chrome, locally.</p>
       <p>
         <a className="dlw-link" href="/docs/desktop">
           Read the user guide
