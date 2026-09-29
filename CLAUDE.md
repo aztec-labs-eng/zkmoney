@@ -22,6 +22,18 @@ Always raise pull requests as drafts (`gh pr create --draft`).
 
 If you want to see CI feedback before the PR is ready for review, ask the user whether you may apply the `ci-draft` label. Apply it only after the user explicitly agrees (`gh pr edit --add-label ci-draft`).
 
+## Workflow rule: Figma-driven UI work reuses the design system
+
+`@obsidion/web-ds` (`packages/design-system`) is the component source of truth. Screen work in `web-wallet` composes it; it does not fork it. The Code Connect templates under `packages/design-system/figma/*.figma.ts` map Figma components to these React components (see the README there), and `get_design_context` output that names one of them means "use that component", not "rebuild this layout".
+
+When implementing a Figma frame:
+
+1. **Map before coding.** Post a short table first: Figma node → existing `web-ds` component, or `new`, plus the tokens involved. Wait for the user's approval on that table, then write code.
+2. **Design-system components are read-only during screen work.** If the frame differs from the existing component (spacing, radius, a missing variant), implement the screen with the component as it is and report the delta. Do not edit, wrap-and-override, or create a near-duplicate in `web-wallet`.
+3. **Change a component only when the ticket says so.** Then change it in `packages/design-system`, in the same PR update its story and its `docs/<Component>.md`, and keep the change to what the ticket names.
+4. **Tokens, not literals.** Pull `get_variable_defs` and map to the design-system CSS variables. A value with no token is a question for the user, not a hardcoded color, size, or shadow.
+5. **New component?** It goes in `packages/design-system` with a story, a doc, and a Code Connect file, never inline in a screen.
+
 ## Workflow rule: package graph and CI ownership
 
 The root pnpm manifests are the authority for dependency and CI selection. Do not add product-package groups or source-domain routing rules to `scripts/ci-plan.mjs`; ordinary package relationships belong in `package.json`, and environment-suite relationships belong in graph-only `@obsidion/ci-*` packages. See `docs/conventions/package-graph.md` for the complete model and planner behaviour contract.

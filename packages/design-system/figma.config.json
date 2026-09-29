@@ -1,0 +1,14 @@
+{
+  "codeConnect": {
+    "include": ["figma/**/*.figma.ts"],
+    "exclude": ["dist/**", "node_modules/**"],
+    "label": "React",
+    "language": "tsx",
+    "importPaths": {
+      "src/components/*": "@obsidion/web-ds"
+    },
+    "paths": {
+      "@obsidion/web-ds": "src/components"
+    }
+  }
+}
