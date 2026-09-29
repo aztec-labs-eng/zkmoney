@@ -45,6 +45,9 @@ vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => ({ verdict: null, cleared: true, rescreen: vi.fn() }),
 }))
 
+vi.mock("../src/features/deposit/l1DepositTokenBalance", () => ({
+  readL1DepositTokenBalance: async () => ({ raw: 10n ** 30n }),
+}))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", l1Chain: { name: "Sepolia" }, l1ChainId: 11155111 }),
 }))
