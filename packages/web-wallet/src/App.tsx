@@ -283,7 +283,7 @@ function CampaignBounce() {
   useEffect(() => {
     if (url) void leavePage(url)
   }, [url])
-  return url ? <BootSplash inShell /> : <Navigate to="/claim" replace />
+  return url ? <BootSplash /> : <Navigate to="/claim" replace />
 }
 
 /**
