@@ -129,7 +129,7 @@ While `cloud_console_task_role_arn` is null, neither tier gets a reader from the
 
 Removal deletes the reader role and schedules deletion of its KMS key. The SSM parameter and the database login are not managed by Terraform and stay. If a later run creates the reader again, it has a new key, and the console cannot decrypt the stored credential until an operator runs `cloud-console-reader-secret.sh --rotate`.
 
-- For one run, pass `-var cloud_console_reader_enabled=false`. The next run without it creates the reader again.
+- For one run, pass `-var cloud_console_reader_enabled=false`. A later run creates the reader again only if its inputs select one, as the table above describes.
 - To remove a tier's reader permanently, set that tier's entry to `null` in a reviewed change. Also remove its ARN from both `reader_role_arns` lists and its entry from the console's `ENVIRONMENTS` parameter.
 
 ## moved.tf
