@@ -8,7 +8,7 @@ const slides = (handle: string) => [
   {
     img: slide1,
     title: `You have reserved @${handle}`,
-    body: "Please finish your registration to claim your zkmoney tag",
+    body: "Please finish your registration to claim your zk.money tag",
   },
   {
     img: slide2,
