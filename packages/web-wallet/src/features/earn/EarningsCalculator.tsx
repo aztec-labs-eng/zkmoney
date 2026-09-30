@@ -98,8 +98,10 @@ export function EarningsCalculator({
           <span>Earnings calculator</span>
           <b data-testid="calculator-total">{usdBalance(String(last.total))}</b>
           <small>
-            in {horizon} {horizon === 1 ? "year" : "years"} · {usdBalance(String(earnings))} from
-            earnings · {apy === null ? "rate unavailable" : "at today's rate"}
+            In {horizon} {horizon === 1 ? "year" : "years"}
+            {apy === null
+              ? ", based on contributions only. Rate unavailable."
+              : `, including ${usdBalance(String(earnings))} in earnings at today's rate.`}
           </small>
         </div>
         <div className="ww-earn-calc__inputs">

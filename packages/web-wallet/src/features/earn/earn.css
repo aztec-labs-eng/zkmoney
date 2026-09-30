@@ -452,7 +452,14 @@
   display: flex;
   gap: 6px;
 }
-.ww-earn-stepper button {
+.ww-earn-stepper button.zkm-btn-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0;
+  line-height: 1;
+  text-align: center;
   width: 32px;
   height: 32px;
   border-radius: 999px;
