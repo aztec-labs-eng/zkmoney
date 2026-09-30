@@ -5,6 +5,7 @@ import {
   PhoneUnreachableError,
   currentDevicePosture,
   currentPhoneReach,
+  isExtensionPasskeyError,
   isPasskeyPolicyError,
   mayStartLaptopCeremony,
 } from "@obsidion/passkey-web"
@@ -158,6 +159,10 @@ export function Register({ onClose }: { onClose: () => void }) {
       return
     }
     r?.failed("retry")
+    if (isExtensionPasskeyError(err)) {
+      setStep({ id: "refused", reason: { name: "ExtensionError", message: "" }, cause: err })
+      return
+    }
     if (name === "NotSupportedError") {
       setStep({ id: "refused", reason: { name, message: message ?? "" }, cause: err })
       return

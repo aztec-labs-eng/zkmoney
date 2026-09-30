@@ -29,6 +29,14 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
       "If you opened this link inside another app, open it in your phone's browser instead. " +
       "Otherwise, check that this phone has a screen lock, update the browser, and try again.",
   },
+  ExtensionError: {
+    title: "Your password manager couldn't finish",
+    retry: true,
+    message:
+      "A password manager's browser extension took over the passkey request and couldn't finish " +
+      "it. Turn off the extension's passkey option for this site so your browser can offer " +
+      "another passkey manager, then try again.",
+  },
   NoPrfError: {
     ...REFUSAL_ROWS.NoPrfError!,
     message:
