@@ -1357,7 +1357,7 @@ button {
   text-align: left;
 }
 
-/* The browser's QR dialog, cropped to the code, as drawn. */
+/* The browser's QR dialog, cropped to the code, as drawn: a rounded window on the white strip. */
 .lcw-phone-steps__shot {
   position: relative;
   margin: 0;
@@ -1367,14 +1367,23 @@ button {
   background: #fff;
 }
 
-.lcw-phone-steps__shot img {
+.lcw-phone-steps__crop {
   position: absolute;
   left: 50%;
-  top: calc(50% + 17px);
-  width: 300px;
-  height: 330px;
-  transform: translate(-50%, -50%);
+  top: 8.5px;
+  width: 180px;
+  height: 176px;
+  overflow: hidden;
+  transform: translateX(-50%);
   border-radius: 17px;
+}
+
+.lcw-phone-steps__crop img {
+  position: absolute;
+  left: -62px;
+  top: -95px;
+  width: 304px;
+  height: 333px;
 }
 
 .lcw-phone-steps__label {

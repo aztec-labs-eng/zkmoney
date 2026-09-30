@@ -37,7 +37,9 @@ export function PhoneSteps({
       {phone ? (
         <div className="lcw-phone-steps__preview">
           <figure className="lcw-phone-steps__shot">
-            <img src={qrPreview} alt="The QR code your browser shows" width={300} height={330} />
+            <span className="lcw-phone-steps__crop">
+              <img src={qrPreview} alt="The QR code your browser shows" width={304} height={333} />
+            </span>
             <figcaption className="lcw-phone-steps__label">What you should see next</figcaption>
           </figure>
           <div className="lcw-phone-steps__why">
