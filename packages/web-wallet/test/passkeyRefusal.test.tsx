@@ -97,6 +97,16 @@ describe("PasskeyRefusal", () => {
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
 
+  it("renders a sign-up's own words under the same title", async () => {
+    const error = new errors.PhoneRequiredError("create")
+    await act(async () => root.render(<PasskeyRefusal error={error} onRetry={() => {}} />))
+    const pane = container.querySelector<HTMLElement>('[data-testid="passkey-refused"]')!
+    expect(pane.dataset.reason).toBe("PhoneRequiredError")
+    expect(pane.querySelector("h2")?.textContent).toBe("Use your phone or a security key")
+    expect(pane.querySelector('[role="alert"]')?.textContent).toBe(error.message)
+    expect(error.message).not.toBe(new errors.PhoneRequiredError().message)
+  })
+
   it("hides the retry for a rotated credential", async () => {
     await act(async () =>
       root.render(

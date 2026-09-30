@@ -2,6 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { PHONE_STEPS_COPY } from "@obsidion/passkey-web"
 import type { GateState } from "../src/features/identity/ceremonyGate"
 
 declare global {
@@ -14,13 +15,15 @@ vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
     title,
     testId,
+    isDisabled,
     onClick,
   }: {
     title: string
     testId?: string
+    isDisabled?: boolean
     onClick?: () => void
   }) => (
-    <button data-testid={testId} onClick={onClick}>
+    <button data-testid={testId} disabled={isDisabled} onClick={onClick}>
       {title}
     </button>
   ),
@@ -39,9 +42,13 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  vi.restoreAllMocks()
 })
 
 const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+/** The creation sheet's lines above its button. */
+const stepLines = () =>
+  [...container.querySelectorAll(".ww-phone-steps__hint")].map((line) => line.textContent)
 const click = (testId: string) => act(() => byTestId(testId)!.click())
 
 /** A gate holding with `prompt`, its `proceed` a spy. */
@@ -113,7 +120,7 @@ describe("GateStep", () => {
     const text = container.textContent!
     expect(text).toContain("Welcome alice!")
     expect(text).toContain("No password, no seed phrase.")
-    expect(text).toContain("Use your phone or security key")
+    expect(stepLines()).toEqual([...PHONE_STEPS_COPY.createSteps])
     expect(text).toContain("agree to the Terms & Conditions")
     expect(byTestId("phone-steps-continue")!.textContent).toBe("Sign up with passkey")
     // No steering: with a phone route reachable the sheet offers the phone over QR and a key alike.
@@ -134,6 +141,40 @@ describe("GateStep", () => {
     expect(split.textContent).toBe("You keep $18")
     expect(points.compareDocumentPosition(split) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(split.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(stepLines()).toEqual([...PHONE_STEPS_COPY.createSteps])
+    for (const line of container.querySelectorAll(".ww-phone-steps__hint")) {
+      expect(split.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(line.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+  })
+
+  it("names Windows Hello on Windows", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+    )
+    const { state } = holding("phone-steps")
+    await act(async () => root.render(<GateStep state={state} handle="alice" />))
+    expect(stepLines()).toEqual([
+      PHONE_STEPS_COPY.createSteps[0],
+      PHONE_STEPS_COPY.windowsCreateStep,
+    ])
+  })
+
+  it("never sends a key-only or too-old browser to a phone", async () => {
+    const { state } = holding("phone-steps")
+    await act(async () =>
+      root.render(<GateStep state={{ ...state, reach: "no-hybrid" }} handle="alice" />),
+    )
+    expect(stepLines()).toEqual([...PHONE_STEPS_COPY.noPhone.createSteps])
+    expect(stepLines().join(" ")).not.toMatch(/scan|QR|phone/i)
+    expect((byTestId("phone-steps-continue") as HTMLButtonElement).disabled).toBe(false)
+    // Only the paylink sheet can show a browser below the floor: it is told to update, and the
+    // button that could only lead to a refusal is off.
+    await act(async () =>
+      root.render(<GateStep state={{ ...state, reach: "below-floor" }} handle="alice" />),
+    )
+    expect(stepLines()).toEqual([PHONE_STEPS_COPY.belowFloor])
+    expect((byTestId("phone-steps-continue") as HTMLButtonElement).disabled).toBe(true)
   })
 
   it("a creation that names no tag continues rather than signs up", async () => {

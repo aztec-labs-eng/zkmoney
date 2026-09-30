@@ -5,6 +5,9 @@ import {
   type PasskeyHint,
   type PhoneReach,
   type StepsHero,
+  createStepsFor,
+  currentUserAgentInfoSync,
+  mayStartLaptopCeremony,
   stepsCopyFor,
 } from "@obsidion/passkey-web"
 import type { ReactNode } from "react"
@@ -69,11 +72,11 @@ function WarningMark() {
 
 /**
  * The creation sheet, mirroring the campaign's sign-up sheet so a passkey is offered the same way on
- * both fronts: what the passkey gives in two lines, and one button that opens the browser's sheet on
- * every route the probe found, a phone over QR or a security key. `reach` is required so a new call
- * site cannot silently show a browser the phone route it just said it lacks. Only a phone's passkey
- * is backed up: a security key keeps the only copy of what it holds, so the sheet never promises a
- * backup while it offers a key.
+ * both fronts: what the passkey gives in two lines, what to do in the browser's prompt, and one
+ * button that opens it on every route the probe found, a phone over QR or a security key. `reach`
+ * is required so a new call site cannot silently show a browser the phone route it just said it
+ * lacks. Only a phone's passkey is backed up: a security key keeps the only copy of what it holds,
+ * so the sheet never promises a backup while it offers a key.
  */
 export function PhoneSteps({
   onChoose,
@@ -97,6 +100,7 @@ export function PhoneSteps({
 }) {
   const hints = stepsCopyFor(reach).routes.map((route) => route.hint)
   const phone = hints.includes("hybrid")
+  const lines = createStepsFor(reach, currentUserAgentInfoSync().osFamily)
   return (
     <div className="ww-invite-spinner ww-phone-steps" data-testid="phone-steps">
       <span className="ww-phone-steps__badge">
@@ -124,15 +128,18 @@ export function PhoneSteps({
         </li>
       </ul>
       {details}
+      {lines.map((line) => (
+        <p key={line} className="ww-phone-steps__hint">
+          {line}
+        </p>
+      ))}
       <PrimaryGradientButton
         title={handle ? "Sign up with passkey" : "Continue with passkey"}
         testId="phone-steps-continue"
-        isDisabled={disabled}
+        // A browser below the floor is refused on every route: its one step is the update line.
+        isDisabled={disabled || !mayStartLaptopCeremony(reach)}
         onClick={() => onChoose(hints)}
       />
-      <p className="ww-phone-steps__hint">
-        {phone ? "Use your phone or security key" : "Use your security key"}
-      </p>
       <p className="ww-phone-steps__legal">
         This is experimental software. Use at your own risk. By signing up you agree to the{" "}
         <a href={TERMS_URL} target="_blank" rel="noreferrer">

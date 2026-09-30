@@ -10,6 +10,7 @@ import {
   type PasskeyAssertRequest,
   type PasskeyCeremony,
   type PasskeyRequestScope,
+  PhoneRequiredError,
 } from "@obsidion/passkey-web"
 import { statusForAttempt } from "../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../src/platform/auth/WebAlphaAuthService"
@@ -585,8 +586,10 @@ describe("WebAlphaAuthService.createPasskey", () => {
 
   it("laptop: a passkey answered locally is refused before any further prompt", async () => {
     const { service, ceremony } = makeService({ posture: "laptop", route: "local" })
+    // A sign-up has no passkey yet: the refusal says where to create one.
     await expect(service.createPasskey("@alice")).rejects.toMatchObject({
       name: "PhoneRequiredError",
+      message: new PhoneRequiredError("create").message,
     })
     expect(ceremony.assertRequests).toHaveLength(0)
   })

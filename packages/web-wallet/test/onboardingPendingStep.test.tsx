@@ -76,7 +76,10 @@ const h = vi.hoisted(() => ({
   /** The signing account in the React context, as a host inside the wallet has it. */
   obsidionAccount: { getAddress: () => ({ toString: () => "0xacc" }) } as object | undefined,
   gateHook: () => ({
-    gate: async () => ({ signal: new AbortController().signal, reach: "unknown" as const }),
+    gate: async (_options?: unknown) => ({
+      signal: new AbortController().signal,
+      reach: "unknown" as const,
+    }),
     state: { kind: "idle" },
     cancel: () => {},
     dismiss: () => {},
@@ -218,8 +221,8 @@ vi.mock("../src/features/identity/ceremonyGate", async (importOriginal) => ({
     const hook = h.gateHook()
     return {
       ...hook,
-      gate: () => {
-        const pending = hook.gate()
+      gate: (options?: unknown) => {
+        const pending = hook.gate(options)
         rerender()
         return pending
       },
@@ -1933,13 +1936,15 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
 
   it("a policy refusal on create shows the refusal in the modal with a retry", async () => {
     const { PhoneRequiredError } = await import("@obsidion/passkey-web")
-    h.createAccount.mockRejectedValueOnce(new PhoneRequiredError())
+    const error = new PhoneRequiredError("create")
+    h.createAccount.mockRejectedValueOnce(error)
     await render("/claim/taga")
     await click("landing-signin")
     await clickDeposit()
     const refused = container.querySelector<HTMLElement>('[data-testid="create-refused"]')
     expect(refused?.dataset.reason).toBe("PhoneRequiredError")
-    expect(container.textContent).toContain("Use your phone")
+    expect(refused?.textContent).toContain("Use your phone")
+    expect(refused?.querySelector('[role="alert"]')?.textContent).toBe(error.message)
     expect(container.textContent).not.toContain("passkey prompt was closed")
     expect(h.showReportableError).not.toHaveBeenCalled()
 
@@ -4816,6 +4821,42 @@ describe("deposit terms step — before any passkey prompt", () => {
       await click("Create another passkey")
       expect(h.createAccount).toHaveBeenCalledTimes(2)
       expect(h.claimTag).toHaveBeenCalledTimes(1)
+    })
+
+    it("a laptop sign-up refused for its route restarts through the steps sheet", async () => {
+      const { PHONE_STEPS_COPY } = await import("@obsidion/passkey-web")
+      ticketStash()
+      const refusal = new ScreenPhoneRequiredError("create")
+      h.createAccount.mockRejectedValueOnce(refusal)
+      // The sheet's own button opens the first prompt; any later one holds at the steps sheet.
+      const gate = vi.fn((_options?: unknown) =>
+        gate.mock.calls.length === 1
+          ? Promise.resolve({ signal: new AbortController().signal, reach: "unknown" as const })
+          : new Promise<never>(() => {}),
+      )
+      h.gateHook = () => ({
+        gate,
+        state:
+          gate.mock.calls.length > 1
+            ? { kind: "awaiting-action", prompt: "phone-steps", reach: "ok", proceed: () => {} }
+            : { kind: "idle" },
+        cancel: () => {},
+        dismiss: () => {},
+      })
+      await walkToPasskey()
+      await settleReads()
+      expect(gate.mock.calls[0]?.[0]).toMatchObject({ purpose: "create", unheld: true })
+      const refused = container.querySelector('[data-testid="create-refused"]')
+      expect(refused?.querySelector('[role="alert"]')?.textContent).toBe(refusal.message)
+      // The refused attempt stays saved, so the way on is a restart, which holds at the steps
+      // sheet again before any prompt.
+      await click("Create another passkey")
+      await settleReads()
+      expect(gate.mock.calls[1]?.[0]).toMatchObject({ purpose: "create", unheld: false })
+      const steps = container.querySelector('[data-testid="phone-steps"]')
+      expect(steps?.textContent).toContain(PHONE_STEPS_COPY.createSteps[0])
+      expect(steps?.textContent).toContain(PHONE_STEPS_COPY.createSteps[1])
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
     })
 
     it("an interrupted creation cannot silently create again on reopening", async () => {

@@ -4174,7 +4174,7 @@
 }
 
 /* The creation sheet mirrors the campaign's sign-up sheet: a key badge, what the passkey gives as
-   two points on one card, one button, the routes it opens on under it, and the terms line. */
+   two points on one card, what to do in the browser's prompt, one button, and the terms line. */
 .ww-phone-steps__badge {
   display: flex;
   align-items: center;
