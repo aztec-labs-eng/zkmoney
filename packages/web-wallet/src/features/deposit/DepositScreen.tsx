@@ -54,6 +54,7 @@ import {
   isDepositPrivacyDisclaimerHidden,
 } from "./DepositPrivacyDisclaimer"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
+import { untilAddressPublished } from "./addressPublication"
 import {
   clearUnresolvedSend,
   holdUnresolvedSend,
@@ -448,22 +449,15 @@ export function DepositScreen() {
   useEffect(() => {
     if (!deposit?.deferred || !handle) return
     const { address } = deposit
-    let cancelled = false
-    const timer = setInterval(() => {
-      void gateway
-        .addressPublished(handle, address)
-        .then((published) => {
-          if (cancelled || !published) return
-          cancelled = true
-          setDeposit((d) => (d?.address === address ? { ...d, deferred: false } : d))
-          fireEvent("deposit_address_shown", { pooled: false })
-        })
-        .catch(() => {})
-    }, FUNDING_POLL_MS)
-    return () => {
-      cancelled = true
-      clearInterval(timer)
-    }
+    const attempt = new AbortController()
+    untilAddressPublished(gateway, handle, address, attempt.signal).then(
+      () => {
+        setDeposit((d) => (d?.address === address ? { ...d, deferred: false } : d))
+        fireEvent("deposit_address_shown", { pooled: false })
+      },
+      () => {},
+    )
+    return () => attempt.abort()
   }, [deposit, handle, gateway])
 
   // The warning gates first use, and every use while capacity is zero or unconfirmed: the
