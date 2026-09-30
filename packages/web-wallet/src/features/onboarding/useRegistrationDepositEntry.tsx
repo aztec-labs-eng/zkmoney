@@ -12,7 +12,7 @@ import { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal
 import { useFundingTransfer } from "./registrationFunding"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, usdFigure } from "../../ui/format"
-import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
+import { DETECTING_AMOUNT, neverCreditsL2 } from "../../ui/screens/activityView"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useDepositAdmission } from "../identity/admission"
 import {
@@ -48,6 +48,8 @@ export { DETECTING_AMOUNT }
  * anonymous deposit once they take over.
  */
 export function registrationTagForSipa(sipaAddress: string): string | undefined {
+  // Funds that never paid for the name show as a plain deposit.
+  if (depositReturned(sipaAddress)) return undefined
   const pending = registrationRecordForSipa(sipaAddress)
   if (pending) return pending.tag
   // Discovered from the note on another device: no registration record, but the rail's record
@@ -56,10 +58,17 @@ export function registrationTagForSipa(sipaAddress: string): string | undefined 
   return record?.intent === "registration" ? loadWalletIdentity()?.handle : undefined
 }
 
+/** The address's funds never reach L2 (a wrong asset or a short deposit), so they paid for nothing. */
+function depositReturned(sipaAddress: string): boolean {
+  const deposit = SIPADepositStore.get(webStorage).get(sipaAddress as Address)
+  return !!deposit && neverCreditsL2(deposit.phase)
+}
+
 /**
  * The active wallet's registration the feed should still speak for: the open one, else the latest
  * confirmed one — unless the SIPA rail has taken the deposit over (its record holds the funds; from
  * there the rail's own deposit row and detail show, as for any deposit, instead of a duplicate).
+ * An open registration whose deposit the rail will never credit is still waiting for payment.
  */
 export function registrationForFeed(): PendingRegistrationRecord | null {
   const identity = loadWalletIdentity()
@@ -73,7 +82,8 @@ export function registrationForFeed(): PendingRegistrationRecord | null {
     null
   if (!speaking) return null
   const deposit = SIPADepositStore.get(webStorage).get(speaking.sipaAddress as never)
-  return !deposit || isUnfundedSipaDeposit(deposit) ? speaking : null
+  const open = speaking.phase !== "confirmed" && depositReturned(speaking.sipaAddress)
+  return !deposit || isUnfundedSipaDeposit(deposit) || open ? speaking : null
 }
 
 export interface RegistrationDepositEntry {
@@ -166,7 +176,9 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     funding === undefined ? undefined : funding?.normalized ?? 0n,
     terms?.depositAmount ? BigInt(terms.depositAmount) : 0n,
   )
+  const returned = depositReturned(record.sipaAddress)
   const seen =
+    returned ||
     depositAdmitted ||
     record.phase === "confirmed" ||
     (gross ?? 0n) > 0n ||
@@ -199,14 +211,15 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   })
   // A short deposit credits nothing, so the row names what was deposited, unsigned, the way the
   // rail's own rows name a deposit no sweep will move. An unpriceable one names it the same way.
-  const amountLabel =
-    credit !== undefined
-      ? credit > 0n
-        ? `+${usdFigure(formatUnits(credit, decimals))}`
-        : ""
-      : (short || scheduleUnavailable) && gross !== undefined && gross > 0n
-      ? usdFigure(formatUnits(gross, decimals))
-      : undefined
+  const amountLabel = returned
+    ? ""
+    : credit !== undefined
+    ? credit > 0n
+      ? `+${usdFigure(formatUnits(credit, decimals))}`
+      : ""
+    : (short || scheduleUnavailable) && gross !== undefined && gross > 0n
+    ? usdFigure(formatUnits(gross, decimals))
+    : undefined
   const feeLabel =
     feeOwed === undefined
       ? undefined

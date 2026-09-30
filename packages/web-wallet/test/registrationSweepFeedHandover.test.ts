@@ -11,7 +11,7 @@ vi.mock("../src/config/env", () => ({
 }))
 
 const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
-const { registrationForFeed } = await import(
+const { registrationForFeed, registrationTagForSipa } = await import(
   "../src/features/onboarding/useRegistrationDepositEntry"
 )
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
@@ -86,10 +86,23 @@ describe("registration deposit hands over to the rail exactly once", () => {
   })
 
   it("stays silent through every phase past the sweep", async () => {
-    for (const phase of ["pendingClaim", "claimed", "recoverable", "recovered", "failed"]) {
+    for (const phase of ["pendingClaim", "claimed", "failed"]) {
       await seedDeposit(phase)
       expect(registrationForFeed(), `phase ${phase}`).toBeNull()
     }
+  })
+
+  it("speaks again while open when the rail will never credit the deposit", async () => {
+    for (const phase of ["recoverable", "recovered"]) {
+      await seedDeposit(phase, "0.02")
+      expect(registrationForFeed()?.tag, `phase ${phase}`).toBe("taga")
+    }
+  })
+
+  it("stays silent for a confirmed registration whatever the rail holds", async () => {
+    await getPendingStore().upsert(ACCOUNT, { phase: "confirmed" } as never, record())
+    await seedDeposit("recovered", "0.02")
+    expect(registrationForFeed()).toBeNull()
   })
 
   it("speaks when the rail has no record of the deposit at all", async () => {
@@ -115,6 +128,21 @@ describe("a landed manual sweep advances the rail itself", () => {
       "failed",
     ] as const) {
       expect(sweptPhase(phase), `from ${phase}`).toBe(phase)
+    }
+  })
+})
+
+/** Funds that went back out never paid for the name, so their row drops the registration identity. */
+describe("a returned deposit reads as a plain deposit", () => {
+  it("keeps the tag while the deposit can still pay for the name", async () => {
+    await seedDeposit("sweeping")
+    expect(registrationTagForSipa(SIPA)).toBe("taga")
+  })
+
+  it("drops the tag once the rail will never credit the deposit", async () => {
+    for (const phase of ["recoverable", "recovered"]) {
+      await seedDeposit(phase, "0.02")
+      expect(registrationTagForSipa(SIPA), `phase ${phase}`).toBeUndefined()
     }
   })
 })
