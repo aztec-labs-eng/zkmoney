@@ -340,9 +340,10 @@ export function publishKey(cacheKey: string, entry: CachedSipa): string {
 /**
  * How many broadcast addresses the pool keeps ready. A landed broadcast never expires — its L1
  * operation is on-chain and the relayer watches it with no listen timeout — so pooled entries are
- * good until popped. Each fill burns one sponsored-broadcast slot of the daily quota.
+ * good until popped. Each fill spends one use of the `registered` rail's allowance, which sends,
+ * paylinks and withdrawals share.
  */
-export const SIPA_POOL_TARGET = 1
+export const SIPA_POOL_TARGET = 3
 
 const poolStorageKey = (cacheKey: string) => `${cacheKey}.pool`
 
