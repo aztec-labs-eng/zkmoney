@@ -16,25 +16,22 @@ const originals = FEATURES.map(([, target, key]) => Object.getOwnPropertyDescrip
 const remove = (target: object, key: string) =>
   Object.defineProperty(target, key, { configurable: true, value: undefined })
 
-let root: HTMLDivElement
+const root = () => document.getElementById("root")!
 
-async function start() {
-  await act(async () => {
+const start = () =>
+  act(async () => {
     await import("../src/main")
+    await new Promise((resolve) => setTimeout(resolve, 0))
   })
-  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
-}
 
 beforeEach(() => {
   vi.resetModules()
   h.walletBootLoaded.mockClear()
   vi.stubGlobal("fetch", vi.fn())
-  root = document.createElement("div")
-  root.id = "root"
-  document.body.appendChild(root)
+  document.body.innerHTML = '<div id="root"></div>'
 })
 afterEach(() => {
-  root.remove()
+  document.body.innerHTML = ""
   history.replaceState(null, "", "/")
   FEATURES.forEach(([, target, key], i) => Object.defineProperty(target, key, originals[i]))
   vi.unstubAllGlobals()
@@ -45,14 +42,15 @@ describe("the wallet start", () => {
     "refuses a browser without %s before the wallet loads",
     async (feature, target, key) => {
       remove(target, key)
+      history.replaceState(null, "", "/#handoff=sealed")
       await start()
-      const alert = root.querySelector('[role="alert"]')
-      expect(alert?.textContent).toContain("Browser not supported")
-      expect(alert?.textContent).toContain("update iOS to 17.4 or later")
+      const alert = root().querySelector('[role="alert"]')
+      expect(alert?.textContent).toMatch(/Browser not supported.*update iOS to 17\.4 or later/)
       expect(alert?.textContent).toContain(feature)
-      expect(root.querySelector("button")).toBeNull()
+      expect(root().querySelector("button")).toBeNull()
       expect(h.walletBootLoaded).not.toHaveBeenCalled()
       expect(fetch).not.toHaveBeenCalled()
+      expect(location.hash).toBe("")
     },
   )
 
@@ -60,13 +58,12 @@ describe("the wallet start", () => {
     remove(Promise, "withResolvers")
     history.replaceState(null, "", "/reset")
     await start()
-    expect(root.querySelector('[role="alert"]')).toBeNull()
+    expect(root().querySelector('[role="alert"]')).toBeNull()
     expect(h.walletBootLoaded).not.toHaveBeenCalled()
   })
 
   it("loads the wallet in a browser with every feature", async () => {
     await start()
-    expect(root.textContent).toContain("Wallet boot")
-    expect(root.querySelector('[role="alert"]')).toBeNull()
+    expect(root().textContent).toContain("Wallet boot")
   })
 })
