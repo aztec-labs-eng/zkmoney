@@ -1,10 +1,4 @@
-/**
- * Design-review preferences: Include cents and Every month. Neither adapter can run them (see
- * `EarnCapabilities.centsSweep` and `recurring`), so they live beside the port rather than on it
- * and the real adapter implements nothing for them. One JSON record under
- * `@obsidion/earn/preferences`; the bigint travels as a decimal string, the port's edge rule.
- * Snapshot and listeners are `useSyncExternalStore`-shaped, as `LocalConfigStore`.
- */
+/** Monthly top-up preferences for design review, stored separately from the Earn service. */
 
 import type { IStorageAdapter } from "../../storages/adapter"
 import { logger } from "src/utils/logger"
@@ -12,25 +6,21 @@ import { logger } from "src/utils/logger"
 export const EARN_PREFERENCES_STORAGE_KEY = "@obsidion/earn/preferences"
 
 export interface EarnPreferences {
-  includeCents: boolean
   /** DAI base units to stake on the 1st; null when off. */
   monthlyTopUpAtomic: bigint | null
 }
 
 export const EARN_PREFERENCES_DEFAULTS: Readonly<EarnPreferences> = {
-  includeCents: false,
   monthlyTopUpAtomic: null,
 }
 
 /** The persisted shape. Each field is checked on read; a bad one falls back to its default. */
 interface StoredEarnPreferences {
-  includeCents: boolean
   monthlyTopUpAtomic: string | null
 }
 
 function encode(preferences: EarnPreferences): string {
   const stored: StoredEarnPreferences = {
-    includeCents: preferences.includeCents,
     monthlyTopUpAtomic:
       preferences.monthlyTopUpAtomic === null ? null : preferences.monthlyTopUpAtomic.toString(),
   }
@@ -54,16 +44,12 @@ function decode(raw: string | null): EarnPreferences {
   if (typeof parsed !== "object" || parsed === null) return { ...EARN_PREFERENCES_DEFAULTS }
   const record = parsed as Partial<Record<keyof StoredEarnPreferences, unknown>>
   return {
-    includeCents:
-      typeof record.includeCents === "boolean"
-        ? record.includeCents
-        : EARN_PREFERENCES_DEFAULTS.includeCents,
     monthlyTopUpAtomic: decodeAtomic(record.monthlyTopUpAtomic),
   }
 }
 
 function same(a: EarnPreferences, b: EarnPreferences): boolean {
-  return a.includeCents === b.includeCents && a.monthlyTopUpAtomic === b.monthlyTopUpAtomic
+  return a.monthlyTopUpAtomic === b.monthlyTopUpAtomic
 }
 
 export class EarnPreferencesStore {
@@ -130,7 +116,6 @@ export class EarnPreferencesStore {
   async set(patch: Partial<EarnPreferences>): Promise<void> {
     await this.load()
     const next: EarnPreferences = {
-      includeCents: patch.includeCents ?? this.snapshot.includeCents,
       monthlyTopUpAtomic:
         patch.monthlyTopUpAtomic !== undefined
           ? patch.monthlyTopUpAtomic

@@ -43,7 +43,6 @@ const CAPS: EarnCapabilities = {
   exitToL1: true,
   rawSusds: true,
   recurring: false,
-  centsSweep: false,
   liveEstimate: true,
   growthFigure: true,
   movesFunds: false,
@@ -414,35 +413,28 @@ describe("useEarnPreferences", () => {
     expect(result.current.preferences).toEqual(EARN_PREFERENCES_DEFAULTS)
 
     await act(async () => {
-      await result.current.setPreferences({ includeCents: true })
-    })
-    expect(result.current.preferences.includeCents).toBe(true)
-
-    await act(async () => {
       await result.current.setPreferences({ monthlyTopUpAtomic: 50n * WAD })
     })
     expect(result.current.preferences).toEqual({
-      includeCents: true,
       monthlyTopUpAtomic: 50n * WAD,
     })
     expect(JSON.parse((await storage.getItem(EARN_PREFERENCES_STORAGE_KEY)) ?? "null")).toEqual({
-      includeCents: true,
       monthlyTopUpAtomic: (50n * WAD).toString(),
     })
 
     EarnPreferencesStore.resetForTests()
     const reloaded = EarnPreferencesStore.get(storage)
     await reloaded.load()
-    expect(reloaded.get()).toEqual({ includeCents: true, monthlyTopUpAtomic: 50n * WAD })
+    expect(reloaded.get()).toEqual({ monthlyTopUpAtomic: 50n * WAD })
   })
 
   it("re-renders when the store changes outside the hook", async () => {
     const store = EarnPreferencesStore.get(new InMemoryStorageAdapter())
     const { result } = renderHook(() => useEarnPreferences())
     await act(async () => {
-      await store.set({ includeCents: true })
+      await store.set({ monthlyTopUpAtomic: 50n * WAD })
     })
-    expect(result.current.preferences.includeCents).toBe(true)
+    expect(result.current.preferences.monthlyTopUpAtomic).toBe(50n * WAD)
   })
 })
 
@@ -460,10 +452,7 @@ describe("EarnPreferencesStore", () => {
     expect(malformed.get()).toEqual(EARN_PREFERENCES_DEFAULTS)
 
     EarnPreferencesStore.resetForTests()
-    await storage.setItem(
-      EARN_PREFERENCES_STORAGE_KEY,
-      JSON.stringify({ includeCents: "yes", monthlyTopUpAtomic: -5 }),
-    )
+    await storage.setItem(EARN_PREFERENCES_STORAGE_KEY, JSON.stringify({ monthlyTopUpAtomic: -5 }))
     const mistyped = EarnPreferencesStore.get(storage)
     await mistyped.load()
     expect(mistyped.get()).toEqual(EARN_PREFERENCES_DEFAULTS)
@@ -471,15 +460,12 @@ describe("EarnPreferencesStore", () => {
 
   it("never lets a patch sent before the first read replace the saved record", async () => {
     const storage = new InMemoryStorageAdapter()
-    await storage.setItem(
-      EARN_PREFERENCES_STORAGE_KEY,
-      JSON.stringify({ includeCents: true, monthlyTopUpAtomic: null }),
-    )
+    await storage.setItem(EARN_PREFERENCES_STORAGE_KEY, JSON.stringify({ monthlyTopUpAtomic: "5" }))
     const store = EarnPreferencesStore.get(storage)
-    await store.set({ monthlyTopUpAtomic: 5n })
-    expect(store.get()).toEqual({ includeCents: true, monthlyTopUpAtomic: 5n })
+    await store.set({})
+    expect(store.get()).toEqual({ monthlyTopUpAtomic: 5n })
     await store.set({ monthlyTopUpAtomic: null })
-    expect(store.get()).toEqual({ includeCents: true, monthlyTopUpAtomic: null })
+    expect(store.get()).toEqual({ monthlyTopUpAtomic: null })
   })
 
   it("survives a storage read that throws", async () => {

@@ -29,7 +29,7 @@ The controls at the bottom of Earn change the speed and scripts. Reset mock clea
 | `frozen`      | Disables withdrawals.                                                                 |
 | `reorg`       | Demotes a settled stake into a pending move.                                          |
 | `seeded`      | Adds a completed $1,000 stake on first load.                                          |
-| `figma`       | Enables visual previews of Include cents and Every month; no automatic transfer runs. |
+| `figma`       | Enables a visual preview of Every month; no automatic transfer runs. |
 
 Combine words, for example `?earnMock=fast,stalled,seeded`. The selection is latched in session storage; `?earnMock=off` clears it. Mock records persist in the wallet's browser storage. The development demo reseeds wallet fixtures when reloaded.
 

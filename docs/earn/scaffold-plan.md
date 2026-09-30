@@ -1,5 +1,7 @@
 # Earn scaffold: final plan
 
+> Update 2026-09-30: Harry requested removal of Include cents. Its controls, calculator copy, preference and capability have been removed. This supersedes references to Include cents below; Every month is unchanged.
+
 Base: **port-first** (two of three judges; aggregate 111 vs 109), with the lifecycle-first grafts that make the port honest about time and money, and the minimal-diff grafts that protect Wednesday. Every contractError the judges raised is corrected below. Formatting is `.prettierrc` **100 cols, no semicolons**, not 120.
 
 ## Goal

@@ -152,7 +152,6 @@ export interface EarnCapabilities {
   /** A standing monthly stake. No adapter can schedule a passkey-signed tx; false on both today. */
   recurring: boolean
   /** Sweep Home's loose cents. Below the sweep floor under option 3; false on both today. */
-  centsSweep: boolean
   /** Whether projecting value between reads from `rate.apy` is meaningful to show, as an estimate. */
   liveEstimate: boolean
   /** Whether `costBasisAtomic`, and so a growth figure, can ever be available. */
@@ -369,10 +368,9 @@ export function sharesToDai(sharesAtomic: bigint, sharePriceAtomic: bigint): big
 export function daiToShares(daiAtomic: bigint, sharePriceAtomic: bigint): bigint
 
 // packages/front-core/src/core/services/earn/EarnPreferencesStore.ts
-// Design-review preferences (Include cents, Every month). Shared by both adapters so the port does
+// Design-review preferences (Every month). Shared by both adapters so the port does
 // not carry features the rail cannot run. Key "@obsidion/earn/preferences" through the wallet storage.
 export interface EarnPreferences {
-  includeCents: boolean
   /** DAI base units to stake on the 1st; null when off. */
   monthlyTopUpAtomic: bigint | null
 }

@@ -5,13 +5,7 @@
  * own lines, never folded into a headline, and Home is `useBalance().walletBalance` untouched.
  * What renders, disables or hides follows `capabilities`, never the adapter's identity.
  */
-import {
-  ComingSoonPill,
-  GradientToggle,
-  Icon,
-  PrimaryGradientButton,
-  StatusBadge,
-} from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, StatusBadge } from "@obsidion/web-ds"
 import type {
   EarnCapabilities,
   EarnHealth,
@@ -210,30 +204,6 @@ export function EarnBalanceCard({
             Home balance · <b>{balanceKnown ? usdBalance(walletBalance) : "—"}</b>
             {!capabilities.movesFunds && " · doesn't change on the mock rail"}
           </span>
-          <label>
-            Include cents
-            {capabilities.centsSweep ? (
-              <GradientToggle
-                isOn={preferences.includeCents}
-                onChange={(on) => onPreference({ includeCents: on })}
-              />
-            ) : (
-              <>
-                <ComingSoonPill />
-                {/* The DS toggle has no disabled state; the same markup, natively disabled. */}
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={false}
-                  disabled
-                  className="zkm-btn-reset zkm-toggle"
-                  title="Coming soon"
-                >
-                  <span className="zkm-toggle__knob" />
-                </button>
-              </>
-            )}
-          </label>
         </div>
         <div className="ww-earn-hero__buttons">
           <PrimaryGradientButton

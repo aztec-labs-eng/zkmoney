@@ -77,7 +77,7 @@ describe("EarnMockPanel", () => {
     // A first-load script only; the seed button does the same on demand.
     expect(byTestId("earn-mock-script-seeded")).toBeNull()
     expect(text()).toContain("Stall the relayer")
-    expect(text()).toContain("Design review (Include cents, Every month)")
+    expect(text()).toContain("Design review (Every month)")
   })
 
   it("toggles a script into the service and the session latch in one click", async () => {
@@ -106,9 +106,8 @@ describe("EarnMockPanel", () => {
 
   it("turns design review on through the service's capabilities", async () => {
     await render()
-    expect(service.capabilities.centsSweep).toBe(false)
+    expect(service.capabilities.recurring).toBe(false)
     await click("earn-mock-script-figma")
-    expect(service.capabilities.centsSweep).toBe(true)
     expect(service.capabilities.recurring).toBe(true)
   })
 

@@ -39,7 +39,7 @@ export const EARN_MOCK_SCRIPT_LABELS: Readonly<Record<EarnMockScript, string>> =
   "frozen": "Freeze withdrawals",
   "reorg": "Reorg last stake",
   "seeded": "Seeded",
-  "figma": "Design review (Include cents, Every month)",
+  "figma": "Design review (Every month)",
 }
 
 /** The scripts the panel offers as toggles, in declared order. */

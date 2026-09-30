@@ -1,5 +1,7 @@
 # Earn scaffold: open questions
 
+> Update 2026-09-30: Harry requested removal of Include cents. Its controls, calculator copy, preference and capability have been removed. This supersedes references to Include cents below; Every month is unchanged.
+
 ## For Leila (option-3 adapter)
 
 - Phase vocabulary: does `EarnMovePhase = submitting | l2_mined | awaiting_proven | finalizing_l1 | released | sweeping | pendingClaim | claimed | paid | recoverable | recovered | failed` cover every state a stake, exit-to-L2 and exit-to-L1 can be in (SkyPortal capacity wait, Sky-paused stall)? `paid` is the exit-l1 terminal (withdrawal `done`, no claim); name any extra phase now so `earnPhaseCopy` has its row before your adapter emits it.

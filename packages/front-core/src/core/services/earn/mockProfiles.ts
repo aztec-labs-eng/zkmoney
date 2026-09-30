@@ -14,7 +14,7 @@ export type EarnMockSpeed = "realistic" | "fast" | "instant"
  * hand or recovered. `sky-paused`: exits wait at `finalizing_l1`, never `released`. `cap`: the
  * rail has 400 DAI of capacity. `fail`: the burn is interrupted after proving. `frozen`: the
  * withdrawal portal is frozen. `reorg`: the last claimed stake is demoted for 30 s. `seeded`: one
- * claimed $1,000 stake from yesterday on first load. `figma`: Include cents and Every month are
+ * claimed $1,000 stake from yesterday on first load. `figma`: Every month is
  * live for design review; nothing moves.
  */
 export type EarnMockScript =

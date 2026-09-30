@@ -133,8 +133,6 @@ describe("EarnScreen", () => {
   const pendingRows = () => rows().filter((row) => row.dataset.pending !== undefined)
   const rungs = (row: HTMLElement) =>
     [...row.querySelectorAll<HTMLLIElement>(".ww-earn-row__ladder li")].map((li) => li.textContent)
-  const centsSwitch = () =>
-    host.querySelector<HTMLButtonElement>('section[aria-label="Earn balance"] [role="switch"]')
 
   const click = (testId: string) => {
     const target = byTestId<HTMLButtonElement>(testId)
@@ -334,17 +332,6 @@ describe("EarnScreen", () => {
     expect(balance()).toBe("$0.00")
     expect(byTestId<HTMLButtonElement>("earn-withdraw")?.disabled).toBe(true)
     expect(text()).toContain("Home balance · $1,250.02")
-  })
-
-  it("offers Include cents switched off and disabled, marked coming soon", async () => {
-    await render()
-    expect(service.capabilities.centsSweep).toBe(false)
-    const toggle = centsSwitch()
-    expect(toggle?.disabled).toBe(true)
-    expect(toggle?.getAttribute("aria-checked")).toBe("false")
-    const label = toggle?.closest("label")?.textContent ?? ""
-    expect(label).toContain("Include cents")
-    expect(label).toContain("Coming soon")
   })
 
   it("keeps Home off the port: the snapshot carries no Home debit", async () => {

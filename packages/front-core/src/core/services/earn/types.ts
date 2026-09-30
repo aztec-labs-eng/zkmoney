@@ -180,8 +180,6 @@ export interface EarnCapabilities {
   rawSusds: boolean
   /** A standing monthly stake. No adapter can schedule a passkey-signed tx; false on both today. */
   recurring: boolean
-  /** Sweep Home's loose cents. Below the sweep floor under option 3; false on both today. */
-  centsSweep: boolean
   /**
    * Whether projecting value between reads from `rate.apy` is meaningful to show, as an
    * estimate.

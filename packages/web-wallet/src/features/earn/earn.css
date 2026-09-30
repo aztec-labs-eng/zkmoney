@@ -175,26 +175,6 @@
 .ww-earn-home-row b {
   color: #fff;
 }
-.ww-earn-home-row label {
-  white-space: nowrap;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.ww-earn-home-row .zkm-toggle {
-  width: 34px;
-  height: 20px;
-}
-.ww-earn-home-row .zkm-toggle__knob {
-  width: 16px;
-  height: 16px;
-}
-.ww-earn-home-row .zkm-toggle--on .zkm-toggle__knob {
-  transform: translateX(14px);
-}
 .ww-earn-hero__buttons {
   display: flex;
   align-items: center;
@@ -490,32 +470,6 @@
   font-size: 16px;
   font-weight: 500;
   cursor: pointer;
-}
-.ww-earn-calc__note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: var(--earn-gradient);
-  color: var(--text-primary);
-  font-size: 11px;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-.ww-earn-calc__note svg {
-  flex: none;
-  margin-top: 1px;
-}
-.ww-earn-calc__note:disabled {
-  cursor: default;
-  opacity: 0.85;
-}
-.ww-earn-calc__note .zkm-coming-soon {
-  flex: none;
-  margin-left: auto;
-  background: rgba(255, 255, 255, 0.16);
 }
 .ww-earn-calc__chart {
   flex: 1;

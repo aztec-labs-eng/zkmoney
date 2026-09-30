@@ -305,20 +305,18 @@ describe("MockEarnService", () => {
   })
 
   describe("capabilities and snapshot", () => {
-    it("moves no funds, and only the figma script lights recurring and cents", () => {
+    it("moves no funds, and only the figma script lights recurring", () => {
       const plain = service("instant")
       expect(plain.capabilities).toEqual({
         exitToL1: false,
         rawSusds: false,
         recurring: false,
-        centsSweep: false,
         liveEstimate: true,
         growthFigure: true,
         movesFunds: false,
       })
       const figma = service("instant", ["figma"])
       expect(figma.capabilities.recurring).toBe(true)
-      expect(figma.capabilities.centsSweep).toBe(true)
       expect(figma.capabilities.movesFunds).toBe(false)
     })
 

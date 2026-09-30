@@ -26,7 +26,6 @@ const CAPS: EarnCapabilities = {
   exitToL1: true,
   rawSusds: true,
   recurring: false,
-  centsSweep: false,
   liveEstimate: true,
   growthFigure: true,
   movesFunds: false,

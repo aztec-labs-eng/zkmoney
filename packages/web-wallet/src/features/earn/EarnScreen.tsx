@@ -90,9 +90,6 @@ function EarnPage({ service }: { service: EarnService }) {
         start={calculatorStart}
         onStartChange={setCalculatorStart}
         apy={summary.apy}
-        centsEnabled={capabilities.centsSweep}
-        includeCents={preferences.includeCents}
-        onIncludeCents={(on) => onPreference({ includeCents: on })}
       />
       {untouched && <EarnPreviewCard amount={calculatorStart} apy={summary.apy} />}
       {sheet === "add" && (

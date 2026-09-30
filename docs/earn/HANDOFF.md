@@ -14,7 +14,7 @@ File `zs3tOmdrtUhPbpkREm4Mky` ("zk.money (waitlist user)"). Page `11756:64101` h
 
 ## Product decisions (taken, do not reopen)
 
-CTA "Add $X to Earn" · Include cents / Every month rendered but disabled with a Coming soon pill · "Total rewards" → "Growth", reward rows and the Total rewards|Balance value segment dropped · on the mock Home never moves and the page wears a "Mock rail" pill · fee rows show placeholder numbers with a "Fees are placeholders" note · Thursday cut = no Activity rows, no exit-to-L1 sheet, Finalize/Sweep/Recover visible but disabled, only Check again live · stakes/exits count against the $2,500 per-operation limit · desktop-only, Maria's 640px rules untouched.
+CTA "Add $X to Earn" · Include cents removed at Harry’s request on 2026-09-30; Every month rendered but disabled with a Coming soon pill · "Total rewards" → "Growth", reward rows and the Total rewards|Balance value segment dropped · on the mock Home never moves and the page wears a "Mock rail" pill · fee rows show placeholder numbers with a "Fees are placeholders" note · Thursday cut = no Activity rows, no exit-to-L1 sheet, Finalize/Sweep/Recover visible but disabled, only Check again live · stakes/exits count against the $2,500 per-operation limit · desktop-only, Maria's 640px rules untouched.
 
 ## Architecture in one paragraph
 
@@ -32,6 +32,8 @@ PR: https://github.com/aztec-labs-eng/obsidion-wallet/pull/2198. It remains a dr
 
 P1: T20 Earn rows in Home Transactions/Activity, T21 EarnExitModal (real finalize/sweep/recover/raw-sUSDS), T22 analytics funnel. Leila's real adapter and contracts are outside this scaffold.
 
+After removing Include cents: front-core build, wallet typecheck, 59 Earn service/hook tests and 11 Earn screen/panel tests passed. The local browser preview confirms the balance toggle and calculator prompt are gone.
+
 ## Local toolchain (all working on this Mac as of 2026-09-30)
 
 - Node 22 is installed; `pnpm` and `yarn` are not on PATH. Use corepack shims: `corepack enable --install-directory <dir> pnpm yarn` then put `<dir>` first on PATH (the repo pins pnpm 9.14.4; vendored oxide pins yarn 4.5.2). Foundry is at `~/.foundry/bin` (`forge` needed). `timeout` does not exist on macOS.
@@ -46,7 +48,7 @@ P1: T20 Earn rows in Home Transactions/Activity, T21 EarnExitModal (real finaliz
 1. Commit and push on `harry/earn-scaffold` to existing **draft PR #2198** against `next`.
 2. Ask Harry before adding the `ci-draft` label (repo rule); CI typechecks and runs the suites.
 3. Add the `preview-wallet` label for a `wallet-pr-N.staging.zk.money` preview (basic auth; credentials are in the staging CloudFront KVS key `preview-basic-auth`, not in the repo). The flag is set for staging previews by the workflow change in T8.
-4. Greptile reviews non-draft PRs automatically; address, then ready for review. Share with Graham; questions for Leila/Maria are in `open-questions.md`.
+4. Keep the PR in draft until Harry explicitly asks to make it ready for review. Questions for Leila/Maria are in `open-questions.md`.
 5. Linear: the Earn work has no ticket yet; the QA tickets from 25 Sept are ULT-1123…1140 (Main-net QA cycle, team Ultra).
 
 ## Things not to do

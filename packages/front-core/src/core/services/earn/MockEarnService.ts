@@ -164,7 +164,6 @@ const BASE_CAPABILITIES: EarnCapabilities = {
   exitToL1: false,
   rawSusds: false,
   recurring: false,
-  centsSweep: false,
   liveEstimate: true,
   growthFigure: true,
   movesFunds: false,
@@ -438,7 +437,7 @@ class MockEarnServiceImpl implements MockEarnService {
 
   private capabilitiesFor(profile: EarnMockProfile): EarnCapabilities {
     const figma = profile.scripts.has("figma")
-    return { ...BASE_CAPABILITIES, recurring: figma, centsSweep: figma }
+    return { ...BASE_CAPABILITIES, recurring: figma }
   }
 
   private clock(): Clock {

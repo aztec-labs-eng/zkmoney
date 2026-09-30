@@ -1,5 +1,4 @@
 import { useState } from "react"
-import { ComingSoonPill } from "@obsidion/web-ds"
 import { projectSeries } from "@obsidion/front-core"
 import { usdBalance } from "../../ui/format"
 import { usdKilo } from "./earnFormat"
@@ -65,16 +64,12 @@ function AmountField({
 
 /**
  * Projections at the port's rate. With no rate read yet the bars show contributions alone and the
- * caption says so. The cents note is a switch only where the rail can sweep cents
- * (`centsEnabled`); elsewhere it reads as coming soon and saves nothing.
+ * caption says so.
  */
 export function EarningsCalculator({
   start,
   onStartChange,
   apy,
-  centsEnabled,
-  includeCents = false,
-  onIncludeCents,
   monthly: monthlyProp,
   onMonthlyChange,
   horizon: horizonProp,
@@ -83,9 +78,6 @@ export function EarningsCalculator({
   start: number
   onStartChange: (n: number) => void
   apy: number | null
-  centsEnabled: boolean
-  includeCents?: boolean
-  onIncludeCents?: (on: boolean) => void
   monthly?: number
   onMonthlyChange?: (n: number) => void
   horizon?: Horizon
@@ -98,7 +90,6 @@ export function EarningsCalculator({
   const last = points[points.length - 1]
   const max = Math.max(last.total, 1)
   const earnings = last.total - last.contributions
-  const cents = centsEnabled && includeCents
 
   return (
     <section className="ww-earn-calc" aria-label="Earnings calculator">
@@ -114,22 +105,6 @@ export function EarningsCalculator({
         <div className="ww-earn-calc__inputs">
           <AmountField label="Start with" value={start} step={100} onChange={onStartChange} />
           <AmountField label="Add every month" value={monthly} step={25} onChange={setMonthly} />
-          <button
-            type="button"
-            className="zkm-btn-reset ww-earn-calc__note"
-            aria-pressed={cents}
-            disabled={!centsEnabled}
-            title={centsEnabled ? undefined : "Coming soon"}
-            onClick={() => onIncludeCents?.(!cents)}
-          >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
-              <path d="M12.92 10.07a5.33 5.33 0 0 0-7.56-6.7L4.69 2.21a6.67 6.67 0 0 1 9.83 7.88l1.06.6-3.14 1.5-.42-3.46 .9.5Zm-9.84-4.14a5.33 5.33 0 0 0 7.56 6.7l.67 1.16a6.67 6.67 0 0 1-9.83-7.88l-1.06-.6 3.14-1.5.42 3.46-.9-.5Z" />
-            </svg>
-            {cents
-              ? "Cents from your Home balance top up Earn automatically."
-              : "Easily enable cents for automatic top-ups from your Home balance."}
-            {!centsEnabled && <ComingSoonPill />}
-          </button>
         </div>
       </div>
       <div className="ww-earn-calc__chart">
