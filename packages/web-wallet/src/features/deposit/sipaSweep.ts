@@ -101,6 +101,9 @@ export class SweepRefusedError extends Error {
   }
 }
 
+export const UNTRACKED_TOKEN_EMPTY =
+  "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, report it from Settings before assuming the funds moved."
+
 export class DepositSweptError extends Error {
   constructor() {
     super("This deposit has already been swept. It will appear in your balance shortly.")
@@ -248,7 +251,7 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
   const token = record.tokenAddress ?? manifest.token
   const funding = await deps.readFunding(record.sipaAddress, token)
   if (funding.balance === 0n) {
-    throw new DepositSweptError()
+    throw record.tokenAddress ? new DepositSweptError() : new Error(UNTRACKED_TOKEN_EMPTY)
   }
   if (!funding.sweepable) {
     // The fee and the portal's cut come off first, and the ceiling measures what is forwarded after

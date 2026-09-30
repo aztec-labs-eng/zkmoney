@@ -263,9 +263,16 @@ describe("selfSweepDeposit", () => {
   })
 
   it("aborts on an empty SIPA — the relayer won the race", async () => {
-    await expect(selfSweepDeposit(record(), deps({ balance: 0n }))).rejects.toBeInstanceOf(
-      DepositSweptError,
-    )
+    await expect(
+      selfSweepDeposit(record({ tokenAddress: RECORD_TOKEN }), deps({ balance: 0n })),
+    ).rejects.toBeInstanceOf(DepositSweptError)
+    expect(channel.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it("flags the current-token fallback as inconclusive on a zero balance", async () => {
+    const sweep = selfSweepDeposit(record(), deps({ balance: 0n }))
+    await expect(sweep).rejects.not.toBeInstanceOf(DepositSweptError)
+    await expect(sweep).rejects.toThrow(/predates token tracking/)
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
