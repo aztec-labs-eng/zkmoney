@@ -10,7 +10,7 @@ import { pingOncePerVisit } from "../lib/metrics"
 import { FREE_TAG_WINDOW_MS, freeTagWindowEndsAt } from "../registration/handoff"
 import { buyTagHelper, registrationKind } from "../registration/registrationFee"
 import { openWalletHandoff, prepareWalletHandoff } from "../registration/walletHandoff"
-import { walletHoldsTag } from "../registration/walletPresence"
+import { walletStartedHere } from "../registration/walletPresence"
 import { takeRemindersIntent } from "../reminders"
 import { useApp } from "../state/app"
 
@@ -53,9 +53,9 @@ export function Waitlist() {
   // read the true deadline from the session once the backend exposes it.
   const reservedUntil = freeTagWindowEndsAt(user.handle) ?? Date.now() + FREE_TAG_WINDOW_MS
   const zkVerified = verifiedRoles.includes("past-zk-user")
-  // Either route earns the tag; both still owe the activation deposit, so the CTA stays. A tag
-  // this browser's wallet already holds was bought there: the CTA only returns to it.
-  const inWallet = walletHoldsTag(user.handle)
+  // Either route earns the tag; both still owe the activation deposit, so the CTA stays. A user
+  // who already started in this browser's wallet buys there: the CTA only returns to it.
+  const inWallet = walletStartedHere()
   const helper = inWallet ? null : buyTagHelper(registrationKind(tagEarned))
 
   return (

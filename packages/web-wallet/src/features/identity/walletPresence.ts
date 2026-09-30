@@ -1,6 +1,6 @@
 /**
  * The wallet half of `walletPresence.ts` in `@obsidion/passkey-web`: the campaign's queue page
- * reads the tag written here and offers "Open wallet" rather than "Buy" to a user who already
+ * reads the flag written here and offers "Open wallet" rather than "Buy" to a user who already
  * started in this browser's wallet.
  */
 import { PendingRegistrationStore, isTerminalRegistrationPhase } from "@obsidion/front-core"
@@ -11,26 +11,25 @@ import { loadWalletIdentity } from "./walletIdentity"
 
 const pendingStore = () => PendingRegistrationStore.get(webStorage)
 
-/** The entered account's tag, else a registration still under way in this browser. */
-function heldTag(): string | null {
+/** An entered account, or a registration still under way in this browser. */
+function started(): boolean {
   return (
-    loadWalletIdentity()?.handle ??
+    loadWalletIdentity() !== null ||
     pendingStore()
       .list()
-      .find((r) => !isTerminalRegistrationPhase(r.phase))?.tag ??
-    null
+      .some((r) => !isTerminalRegistrationPhase(r.phase))
   )
 }
 
 /** Never throws: a sign-out or a registration must not fail over it. */
-export function publishWalletPresence(tag?: string | null): void {
+export function publishWalletPresence(present?: boolean): void {
   try {
     const campaignUrl = getConfig().campaignUrl
     if (!campaignUrl) return
     const domain = sharedCookieDomain(location.hostname, new URL(campaignUrl).hostname)
     if (domain === null) return
     document.cookie = walletPresenceCookie(
-      tag === undefined ? heldTag() : tag,
+      present ?? started(),
       domain,
       location.protocol === "https:",
     )

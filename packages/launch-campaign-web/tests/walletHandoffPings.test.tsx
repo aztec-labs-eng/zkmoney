@@ -135,15 +135,14 @@ describe("claim hand-offs report the screen and the route before leaving", () =>
     ])
   })
 
-  it("Open wallet on Tag Reserved once this browser's wallet holds the tag", async () => {
-    document.cookie = "zkm_wallet=bob"
+  it("Open wallet on Tag Reserved once this browser's wallet has started", async () => {
     await render(<Waitlist />)
     const cta = () => container.querySelector(".lcw-waitlist__instant")!.textContent
     expect(cta()).toBe("Buy your tag")
 
     act(() => root.unmount())
     root = createRoot(container)
-    document.cookie = "zkm_wallet=Alice"
+    document.cookie = "zkm_wallet=1"
     await render(<Waitlist />)
     expect(cta()).toBe("Open wallet")
     expect(container.querySelector(".lcw-waitlist__buy-helper")).toBeNull()

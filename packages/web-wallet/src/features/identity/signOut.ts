@@ -34,5 +34,5 @@ export async function signOut(options: SignOutOptions = {}): Promise<void> {
       if (!options.keepPointers) clearActiveStorage()
     })
   })
-  publishWalletPresence(null)
+  publishWalletPresence(false)
 }
