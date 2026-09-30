@@ -10,8 +10,11 @@ export const UNSUPPORTED_BROWSER_MESSAGE =
  * each consumer renders it with its own components, so both web fronts say the same thing.
  */
 
-/** A refusal's title and whether another attempt can help; `message` replaces the error's own body. */
-export type RefusalRow = { title: string; retry: boolean; message?: string }
+/**
+ * A refusal's title and whether another attempt can help; `message` replaces the error's own body.
+ * `openInBrowser` marks a row whose way out is the phone's own browser.
+ */
+export type RefusalRow = { title: string; retry: boolean; message?: string; openInBrowser?: true }
 
 /** One row per policy error, keyed by the error's stable name. */
 export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {

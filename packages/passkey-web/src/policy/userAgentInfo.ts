@@ -137,6 +137,13 @@ export async function currentUserAgentInfo(): Promise<UserAgentInfo> {
   })
 }
 
+/** The live browser's claims from its user-agent string alone, for callers that cannot wait. */
+export function currentUserAgentInfoSync(): UserAgentInfo {
+  return parseUserAgent({
+    userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent ?? "",
+  })
+}
+
 /** Compares dotted version strings numerically, missing components counting as zero. */
 export function versionBelow(reported: string, floor: string): boolean {
   if (reported === UNKNOWN) return false

@@ -40,6 +40,8 @@ import {
   DOMAIN_RESERVATION_PREIMAGE,
   DOMAIN_SIGN_PREIMAGE,
 } from "../src/registration/accountServiceClient"
+import { INVITE_CODE_HEADER } from "../lib/invite/constants"
+import { rememberInviteArrival, resetInviteArrivalForTests } from "../src/lib/inviteArrival"
 
 const OXIDE_ACCOUNT = "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921"
 const CLAIM = { signature: `0x${"ab".repeat(65)}`, nonce: "1", deadline: "1790000000" }
@@ -66,6 +68,8 @@ type Seen = {
   updateCalls: number
   recoverBody?: Record<string, unknown>
   recoverHeaders?: Headers
+  signInBody?: Record<string, unknown>
+  signInHeaders?: Headers
   verifiedAddresses: string[]
   /** Metric pings, as posted. */
   pings: { init: RequestInit; raw: string }[]
@@ -88,6 +92,8 @@ function stubApi(options: ApiOptions = {}): Seen {
         case "/api/auth/siwe/nonce":
           return json({ nonce: "n" })
         case "/api/auth/siwe/verify":
+          seen.signInBody = JSON.parse(String(init?.body))
+          seen.signInHeaders = new Headers(init?.headers)
           return json({})
         case "/api/admission/verify": {
           const body = JSON.parse(String(init?.body)) as { address: string }
@@ -293,6 +299,37 @@ describe("reserveName binds the claim to the wallet's subject", () => {
       retryAfterSec: undefined,
     })
     expect(seen.reserveBody).toBeUndefined()
+  })
+})
+
+describe("sign-in carries the invite the page arrived with", () => {
+  afterEach(() => resetInviteArrivalForTests())
+
+  async function signInSeen(): Promise<Seen> {
+    const seen = stubApi()
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    await selectCampaignIdentity("create", "alice")
+    await reserveName("alice", "oxidestaging.eth")
+    return seen
+  }
+
+  it("sends the arrival code as a header, leaving the body as it was", async () => {
+    rememberInviteArrival("bcd2345")
+    const seen = await signInSeen()
+    expect(seen.signInHeaders?.get(INVITE_CODE_HEADER)).toBe("bcd2345")
+    expect(Object.keys(seen.signInBody ?? {}).sort()).toEqual([
+      "chainId",
+      "message",
+      "signature",
+      "walletAddress",
+    ])
+  })
+
+  it("sends no header without an arrival code", async () => {
+    const seen = await signInSeen()
+    expect(seen.signInHeaders).toBeDefined()
+    expect(seen.signInHeaders?.get(INVITE_CODE_HEADER)).toBeNull()
   })
 })
 

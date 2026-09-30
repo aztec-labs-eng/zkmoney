@@ -95,7 +95,7 @@ export const authSchemaOptions = {
         required: false,
         fieldName: "aztec_token_sale_participant",
       },
-      // Set by the sign-up hook (raw SQL, server/invites.ts) from the invite cookie; frozen
+      // Set by the sign-up hook (raw SQL, src/api/invites.ts) from the invite code; frozen
       // against client writes like the flags above.
       referredByInviteCode: {
         type: "string",
@@ -238,7 +238,7 @@ export function createAuth(config: AuthConfig) {
         create: {
           // Post-sign-up work (invite attribution, invite links, OG card) must
           // never break the OAuth callback; the request headers carry the
-          // invite cookie the attribution reads.
+          // invite code the attribution reads.
           after: async (user, ctx) => {
             if (!config.onUserCreated) return
             const headers = ctx?.request?.headers ?? ctx?.headers ?? null

@@ -4,6 +4,7 @@ import {
   type PasskeyHint as WebAuthnHint,
   PhoneUnreachableError,
   currentDevicePosture,
+  currentIsIosInAppBrowser,
   currentPhoneReach,
   isPasskeyPolicyError,
   mayStartLaptopCeremony,
@@ -12,7 +13,11 @@ import iconUserSearch from "../assets/icon-user-search.svg"
 import { GlassPill, GradientButton } from "../components/Chrome"
 import { IosFloorNotice } from "../components/IosFloorNotice"
 import { Modal, Spinner } from "../components/Modal"
-import { PasskeyRefusal, type RefusalState } from "../components/PasskeyRefusal"
+import {
+  IN_APP_BROWSER_REFUSAL,
+  PasskeyRefusal,
+  type RefusalState,
+} from "../components/PasskeyRefusal"
 import { PhoneSteps } from "../components/PhoneSteps"
 import { ReportErrorLink } from "../components/ReportError"
 import { pingOncePerVisit } from "../lib/metrics"
@@ -143,11 +148,22 @@ export function Register({ onClose }: { onClose: () => void }) {
     tagEarned: false,
   })
 
-  /** A dismissed sheet surfaces as NotAllowedError: return to the name entry, quietly. */
+  /**
+   * A dismissed sheet surfaces as NotAllowedError: return to the name entry, quietly. An iOS app's
+   * built-in browser rejects the same way at once, so there the user is sent to their browser.
+   */
   const onCeremonyError = (err: unknown, r: ReserveAttempt | null) => {
     const { name, message } = (err ?? {}) as { name?: string; message?: string }
     if (name === "NotAllowedError") {
       r?.failed("passkey_cancelled")
+      if (currentIsIosInAppBrowser()) {
+        setStep({
+          id: "refused",
+          reason: { name: IN_APP_BROWSER_REFUSAL, message: message ?? "" },
+          cause: err,
+        })
+        return
+      }
       setStep({ id: "pick" })
       return
     }
