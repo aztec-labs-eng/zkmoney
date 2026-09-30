@@ -3021,7 +3021,6 @@ export function OnboardingScreen({
           </div>
         ) : (
           <OnboardingCarousel
-            handle={handle}
             onDone={finishIntro}
             onStart={passkeyEntry ? startHandoff : undefined}
           />

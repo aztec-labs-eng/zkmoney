@@ -362,17 +362,8 @@ vi.mock("../src/features/onboarding/steps/ClaimTagModal", () => ({
 vi.mock("../src/features/onboarding/steps/OnboardingCarousel", () => ({
   // The real carousel calls `onStart` on the first "Next →", which is the tap a hand-off's prompt
   // needs; the stub keeps both controls so a walk can make that tap.
-  OnboardingCarousel: ({
-    handle,
-    onDone,
-    onStart,
-  }: {
-    handle: string
-    onDone: () => void
-    onStart?: () => void
-  }) => (
+  OnboardingCarousel: ({ onDone, onStart }: { onDone: () => void; onStart?: () => void }) => (
     <>
-      <span>@{handle}.zk.money</span>
       {onStart && (
         <button data-testid="carousel-next" onClick={onStart}>
           Next →
@@ -4178,7 +4169,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     await seedRecord({ tag: "oldtag" })
     await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
-    expect(container.textContent).toContain("@newtag.zk.money")
+    expect(container.querySelector(`[data-testid="carousel-next"]`)).not.toBeNull()
     expect(container.textContent).not.toContain("oldtag")
     // Nothing has moved yet: a refused or unknown hand-off must leave the old record in place.
     expect(getPendingStore().current()?.tag).toBe("oldtag")
@@ -4223,7 +4214,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
       recordDepositAdmission(old, 5n * 10n ** 18n)
       await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
       await settleReads()
-      expect(container.textContent).toContain("@newtag.zk.money")
+      expect(container.querySelector(`[data-testid="carousel-next"]`)).not.toBeNull()
 
       await leaveIntro()
       expect(termsValue("total")).toBe(ask("standard"))
@@ -4243,7 +4234,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     await seedRecord({ tag: "oldtag", fundedAt: Date.now() })
     await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
-    expect(container.textContent).toContain("@newtag.zk.money")
+    expect(container.querySelector(`[data-testid="carousel-next"]`)).not.toBeNull()
     expect(getPendingStore().current()?.tag).toBe("oldtag")
   })
 
@@ -4256,7 +4247,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     auth.rootCredentialId.mockResolvedValue("other-cred")
     await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
-    expect(container.textContent).toContain("@newtag.zk.money")
+    expect(container.querySelector(`[data-testid="carousel-next"]`)).not.toBeNull()
     // Mounting the hand-off clears nothing.
     expect(loadWalletIdentity()?.handle).toBe("someoneelse")
     expect(auth.clear).not.toHaveBeenCalled()
@@ -5757,7 +5748,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     })
     await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
     // The intro, not a screen of its own: the campaign already took the name and the passkey.
-    expect(container.textContent).toContain("@taga.zk.money")
+    expect(container.querySelector(`[data-testid="carousel-next"]`)).not.toBeNull()
     expect(container.textContent).not.toContain("Get instant access")
     // Only the attempt with no tap so far, and it found no material.
     expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
@@ -5875,7 +5866,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
     })
     await render("/claim/taga?entry=passkey&rp=localhost&fee=waived&cred=cred-1&pk=ab12")
-    expect(container.textContent).toContain("@taga.zk.money")
+    expect(container.querySelector(`[data-testid="carousel-next"]`)).not.toBeNull()
 
     await leaveIntro()
     await click("I'll do this later")
