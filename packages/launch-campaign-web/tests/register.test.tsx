@@ -7,6 +7,7 @@ import {
   AmbiguousPasskeyError,
   NoPrfError,
   NoWalletForPasskeyError,
+  PHONE_STEPS_COPY,
   PhoneRequiredError,
 } from "@obsidion/passkey-web"
 
@@ -179,6 +180,13 @@ async function signUp() {
   await flush()
 }
 
+/** The steps sheet's lines above its button. */
+const stepLines = () =>
+  [...container.querySelectorAll(".lcw-phone-steps__hint")].map((line) => line.textContent)
+
+const WINDOWS_CHROME =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+
 describe("laptop preflight", () => {
   it("shows the passkey sheet before any ceremony, and runs it only on its button", async () => {
     await render()
@@ -186,7 +194,7 @@ describe("laptop preflight", () => {
     const steps = container.querySelector('[data-testid="phone-steps"]')
     expect(steps).not.toBeNull()
     expect(steps?.textContent).toContain("Welcome alice!")
-    expect(steps?.textContent).toContain("Use your phone or security key")
+    expect(stepLines()).toEqual([...PHONE_STEPS_COPY.createSteps])
     expect(account.select).not.toHaveBeenCalled()
 
     await act(async () => clickText("Sign up with passkey"))
@@ -201,6 +209,18 @@ describe("laptop preflight", () => {
     )
     expect(account.reserve).toHaveBeenCalled()
     expect(join).toHaveBeenCalled()
+  })
+
+  it("says what to do in the prompt before the button, naming Windows Hello on Windows", async () => {
+    useUserAgent(WINDOWS_CHROME)
+    await render()
+    await signUp()
+    const lines = stepLines()
+    expect(lines).toEqual([PHONE_STEPS_COPY.createSteps[0], PHONE_STEPS_COPY.windowsCreateStep])
+    const button = buttonNamed("Sign up with passkey")!
+    for (const line of container.querySelectorAll(".lcw-phone-steps__hint")) {
+      expect(line.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
   })
 
   // The one button may create the passkey on a security key, which keeps the only copy.
@@ -242,6 +262,7 @@ describe("laptop preflight", () => {
     // The route this browser lacks may be explained, never given as the instruction; and a key
     // keeps the only copy, so nothing here promises a backup.
     expect(steps).not.toMatch(/scan|QR|phone|backed up/i)
+    expect(stepLines()).toEqual([...PHONE_STEPS_COPY.noPhone.createSteps])
 
     await act(async () => clickText("Sign up with passkey"))
     await flush()
@@ -377,39 +398,44 @@ describe("refusals and cancels", () => {
 
   it("a refusal on a computer with no phone route retries back into the key steps", async () => {
     posture.reach = "no-hybrid"
-    account.select.mockRejectedValueOnce(new PhoneRequiredError())
+    account.select.mockRejectedValueOnce(new PhoneRequiredError("create"))
     await render()
     await signUp()
     await act(async () => clickText("Sign up with passkey"))
     await flush()
     await flush()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
-    // The refusal is raised after the ceremony, where the probe's answer is gone, so its words
-    // name both routes and stay true here.
     expect(pane?.getAttribute("data-reason")).toBe("PhoneRequiredError")
-    expect(pane?.textContent).toMatch(/security key/i)
+    // The refusal is raised after the ceremony, where the probe's answer is gone, so its phone
+    // step is conditional and the security key stays the way on.
+    const body = pane?.querySelector('[role="alert"]')?.textContent
+    expect(body).toBe(new PhoneRequiredError("create").message)
+    expect(body).toMatch(/If a QR code appears/)
+    expect(body).toMatch(/use your security key/)
 
     await act(async () => clickText("Try again"))
     await flush()
-    expect(container.querySelector('[data-testid="phone-steps"]')?.textContent).toMatch(
-      /security key/i,
-    )
+    expect(stepLines()).toEqual([...PHONE_STEPS_COPY.noPhone.createSteps])
   })
 
-  it("a laptop sign-up refused for its route says where the passkey must be saved", async () => {
-    account.select.mockRejectedValueOnce(new PhoneRequiredError())
+  it("a laptop sign-up refused for its route says where to create the passkey", async () => {
+    account.select.mockRejectedValueOnce(new PhoneRequiredError("create"))
     await render()
     await signUp()
     await act(async () => clickText("Sign up with passkey"))
     await flush()
     await flush()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
-    expect(pane?.textContent).toContain("Use your phone or a security key")
+    expect(pane?.querySelector("h2")?.textContent).toBe("Use your phone or a security key")
+    // The shared sign-up words, with no campaign copy of its own over them.
     const body = pane?.querySelector('[role="alert"]')?.textContent
-    expect(body).toContain("To create your account, use your phone or a security key")
-    expect(body).toContain("Select Try again")
-    expect(body).toContain("decline it")
-    expect(body).toContain("scan the QR code, or use your security key")
+    expect(body).toBe(new PhoneRequiredError("create").message)
+    expect(body).not.toMatch(/holds your passkey/)
+
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
   })
 
   it.each(["laptop", "phone"] as const)(

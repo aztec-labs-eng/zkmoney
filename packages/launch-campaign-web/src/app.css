@@ -1365,7 +1365,7 @@ button {
   margin-top: 4px;
 }
 
-/* The routes the one button opens on, under it. */
+/* What to do in the browser's prompt, and what not to let answer it, above the button. */
 .lcw-phone-steps__hint {
   margin: -6px 0 0;
   font-size: 12px;

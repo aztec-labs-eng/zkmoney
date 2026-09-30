@@ -218,6 +218,16 @@ describe("creation route and gate refusals leave no identity", () => {
     expect(currentCampaignIdentity()).toBeUndefined()
     expect(localStorage.getItem("lcw.passkey-hint")).toBeNull()
   })
+
+  it("a laptop answered locally is told where to create the passkey", async () => {
+    stubApi()
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("laptop")
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      message: new PhoneRequiredError("create").message,
+    })
+  })
 })
 
 describe("only measured providers may create a campaign account", () => {

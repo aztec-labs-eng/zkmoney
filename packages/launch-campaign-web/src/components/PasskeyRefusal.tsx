@@ -44,14 +44,6 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
       "also open this page in your phone's browser and sign up there. You can delete the " +
       "passkey this attempt saved from the password manager that holds it.",
   },
-  PhoneRequiredError: {
-    ...REFUSAL_ROWS.PhoneRequiredError!,
-    message:
-      "To create your account, use your phone or a security key, not this computer or a password " +
-      "manager's browser extension on it. Select Try again. If a password manager on this computer " +
-      "offers to save the passkey, decline it. Then choose your browser's option for a phone or " +
-      "another device and scan the QR code, or use your security key.",
-  },
 }
 
 export function refusalFor(error: { name: string }): RefusalRow {

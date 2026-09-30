@@ -1,4 +1,10 @@
-import { stepsCopyFor, type PasskeyHint, type PhoneReach } from "@obsidion/passkey-web"
+import {
+  createStepsFor,
+  currentUserAgentInfoSync,
+  stepsCopyFor,
+  type PasskeyHint,
+  type PhoneReach,
+} from "@obsidion/passkey-web"
 import iconKey from "../assets/icon-key.svg"
 import { TERMS_URL } from "../links"
 import { GradientButton } from "./Chrome"
@@ -27,11 +33,11 @@ function CopiesGlyph() {
 }
 
 /**
- * What a laptop sign-up gets before its ceremony: the passkey in two lines, and one button that
- * opens the browser's sheet on every route the probe found, a phone over QR or a security key. The
- * routes come from the package, so both web fronts offer the same ones. Only a phone's passkey is
- * backed up: a security key keeps the only copy of what it holds, so the sheet never promises a
- * backup while it offers a key.
+ * What a laptop sign-up gets before its ceremony: the passkey in two lines, what to do in the
+ * browser's prompt, and one button that opens it on every route the probe found, a phone over QR or
+ * a security key. The routes and the lines come from the package, so both web fronts say the same
+ * thing. Only a phone's passkey is backed up: a security key keeps the only copy of what it holds,
+ * so the sheet never promises a backup while it offers a key.
  */
 export function PhoneSteps({
   handle,
@@ -44,6 +50,7 @@ export function PhoneSteps({
 }) {
   const hints = stepsCopyFor(reach).routes.map((route) => route.hint)
   const phone = hints.includes("hybrid")
+  const lines = createStepsFor(reach, currentUserAgentInfoSync().osFamily)
   return (
     <div className="lcw-phone-steps" data-testid="phone-steps">
       <span className="lcw-sheet-form__badge">
@@ -68,12 +75,14 @@ export function PhoneSteps({
           </span>
         </li>
       </ul>
+      {lines.map((line) => (
+        <p key={line} className="lcw-phone-steps__hint">
+          {line}
+        </p>
+      ))}
       <GradientButton onClick={() => onChoose(hints)} className="lcw-phone-steps__continue">
         Sign up with passkey
       </GradientButton>
-      <p className="lcw-phone-steps__hint">
-        {phone ? "Use your phone or security key" : "Use your security key"}
-      </p>
       <p className="lcw-phone-steps__legal">
         This is experimental software. Use at your own risk. By signing up you agree to the{" "}
         <a href={TERMS_URL} target="_blank" rel="noreferrer">
