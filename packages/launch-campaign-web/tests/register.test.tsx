@@ -412,6 +412,34 @@ describe("refusals and cancels", () => {
     expect(body).toContain("scan the QR code, or use your security key")
   })
 
+  it("a laptop sign-up refusal that names what answered shows that provider's advice", async () => {
+    const refusal = new PhoneRequiredError({ providerName: "Proton Pass" })
+    account.select.mockRejectedValueOnce(refusal)
+    await render()
+    await signUp()
+    await act(async () => clickText("Sign up with passkey"))
+    await flush()
+    await flush()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    expect(pane?.getAttribute("data-reason")).toBe("PhoneRequiredError")
+    expect(pane?.querySelector("h2")?.textContent).toBe("Use your phone or a security key")
+    expect(pane?.querySelector('[role="alert"]')?.textContent).toBe(refusal.message)
+
+    await act(async () => clickText("Try again"))
+    await flush()
+    expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
+  })
+
+  it("keeps the campaign's own words for a route refusal that names no provider", async () => {
+    const { refusalFor } = await import("../src/components/PasskeyRefusal")
+    const own = refusalFor(new PhoneRequiredError()).message
+    expect(own).toContain("To create your account")
+    expect(refusalFor({ name: "PhoneRequiredError" }).message).toBe(own)
+    expect(refusalFor(new PhoneRequiredError({ providerName: "" })).message).toBe(own)
+    const named = new PhoneRequiredError({ providerName: "Bitwarden" })
+    expect(refusalFor(named).message).toBeUndefined()
+  })
+
   it.each(["laptop", "phone"] as const)(
     "a %s sign-up refused for no key material names a route that can give it",
     async (device) => {
@@ -544,6 +572,26 @@ describe("refusals and cancels", () => {
     expect(report).toHaveBeenCalledWith({
       context: "campaign:reserve",
       title: "Passkey refused: NoWalletForPasskeyError",
+      error: shown,
+    })
+  })
+
+  it.each([
+    ["unnamed", new PhoneRequiredError()],
+    ["named", new PhoneRequiredError({ providerName: "Bitwarden" })],
+  ])("a %s route refusal's report carries the words the person saw", async (_, refusal) => {
+    posture.device = "phone"
+    account.select.mockRejectedValue(refusal)
+    await render()
+    await signUp()
+    const shown = container.querySelector(
+      '[data-testid="passkey-refused"] [role="alert"]',
+    )?.textContent
+    expect(shown).toBeTruthy()
+    await act(async () => clickText("Report this issue"))
+    expect(report).toHaveBeenCalledWith({
+      context: "campaign:reserve",
+      title: "Passkey refused: PhoneRequiredError",
       error: shown,
     })
   })

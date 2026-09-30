@@ -1,6 +1,7 @@
 import {
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
+  PhoneRequiredError,
   REFUSAL_ROWS,
   currentIsInAppBrowser,
   currentOpenInBrowserHref,
@@ -58,6 +59,8 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
 }
 
 export function refusalFor(error: { name: string }): RefusalRow {
+  // A refusal that names what answered carries its own advice, which the campaign's text would hide.
+  if (error instanceof PhoneRequiredError && error.providerName) return sharedRefusalFor(error)
   return sharedRefusalFor(error, CAMPAIGN_ROWS)
 }
 
