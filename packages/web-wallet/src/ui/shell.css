@@ -3946,6 +3946,13 @@ summary.ww-withdraw__warning-head {
   cursor: pointer;
   list-style: none;
 }
+/* An untoned warning keeps its title in the body colour; only the icon carries the amber. */
+.ww-withdraw__warning:not([data-tone]) .ww-withdraw__warning-head {
+  color: var(--text-secondary);
+}
+.ww-withdraw__warning:not([data-tone]) .ww-withdraw__warning-head > svg:first-child {
+  color: rgb(var(--tone-rgb));
+}
 summary.ww-withdraw__warning-head::-webkit-details-marker {
   display: none;
 }
