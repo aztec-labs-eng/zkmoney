@@ -612,13 +612,13 @@ export function buildSipaRecoverCall(params: {
 
 /**
  * Build the permissionless deploy-and-sweep transaction (the recipient-side
- * fallback for when no relayer picks a discovered deposit up). Mirrors the
- * relayer's own construction: an undeployed SIPA is deployed and swept
- * atomically through Multicall3 `aggregate3` (both sub-calls all-or-nothing);
- * a deployed SIPA is swept directly — a second `deploySIPA` would
- * revert on the CREATE2 collision. Pass the recipient's own L1 address as
- * `sweepArgs.relayer` so the deposit fee returns to them. Submission is the
- * caller's channel (external wallet pays gas).
+ * fallback for when no relayer picks a discovered deposit up). It claims no
+ * subsidy: an undeployed SIPA is deployed and swept atomically through
+ * Multicall3 `aggregate3` (both sub-calls all-or-nothing); a deployed SIPA is
+ * swept directly — a second `deploySIPA` would revert on the CREATE2
+ * collision. Pass the recipient's own L1 address as `sweepArgs.relayer` so the
+ * deposit fee returns to them. Submission is the caller's channel (external
+ * wallet pays gas).
  */
 export type SipaSweepDeployArgs = SipaDeployArgs | LegacySipaDeployArgs
 
