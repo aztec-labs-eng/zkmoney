@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from "react"
 import {
   type PasskeyAttemptHandle,
   type PasskeyHint as WebAuthnHint,
-  IN_APP_BROWSER_REFUSAL,
   PhoneUnreachableError,
   currentDevicePosture,
-  currentIsIosInAppBrowser,
+  currentInAppUpFront,
   currentPhoneReach,
   isPasskeyPolicyError,
   isUnsupportedAlgorithmError,
@@ -13,6 +12,7 @@ import {
 } from "@obsidion/passkey-web"
 import iconUserSearch from "../assets/icon-user-search.svg"
 import { GlassPill, GradientButton } from "../components/Chrome"
+import { InAppBrowserNotice } from "../components/InAppBrowserNotice"
 import { IosFloorNotice } from "../components/IosFloorNotice"
 import { Modal, Spinner } from "../components/Modal"
 import {
@@ -114,6 +114,10 @@ export function Register({ onClose }: { onClose: () => void }) {
       ? { id: "refused", reason: { name: devRefusalParam, message: "" } }
       : { id: "pick" },
   )
+  // An app's built-in browser is told before any request; "Try here anyway" lasts while the sheet
+  // is open (the sheet unmounts on close).
+  const [inApp] = useState(currentInAppUpFront)
+  const [tryingHere, setTryingHere] = useState(false)
 
   /** The entry in flight: what a retry re-runs, and the passkey attempt it reports as. */
   const attempt = useRef<Entry | null>(null)
@@ -154,22 +158,11 @@ export function Register({ onClose }: { onClose: () => void }) {
     tagEarned: false,
   })
 
-  /**
-   * A dismissed sheet surfaces as NotAllowedError: return to the name entry, quietly. An iOS app's
-   * built-in browser rejects the same way at once, so there the user is sent to their browser.
-   */
+  /** A dismissed sheet surfaces as NotAllowedError: return to the name entry, quietly. */
   const onCeremonyError = (err: unknown, r: ReserveAttempt | null) => {
     const { name, message } = (err ?? {}) as { name?: string; message?: string }
     if (name === "NotAllowedError") {
       r?.failed("passkey_cancelled")
-      if (currentIsIosInAppBrowser()) {
-        setStep({
-          id: "refused",
-          reason: { name: IN_APP_BROWSER_REFUSAL, message: message ?? "" },
-          cause: err,
-        })
-        return
-      }
       setStep({ id: "pick" })
       return
     }
@@ -351,10 +344,7 @@ export function Register({ onClose }: { onClose: () => void }) {
     return (
       <Modal onClose={back}>
         <div className="lcw-sheet-form">
-          <PhoneSteps
-            reach={step.reach}
-            onChoose={(hints) => void runSelectAndReserve(hints)}
-          />
+          <PhoneSteps reach={step.reach} onChoose={(hints) => void runSelectAndReserve(hints)} />
         </div>
       </Modal>
     )
@@ -423,6 +413,14 @@ export function Register({ onClose }: { onClose: () => void }) {
             error={step.cause ?? step.message ?? "reserve failed"}
           />
         </div>
+      </Modal>
+    )
+  }
+
+  if (inApp && !tryingHere) {
+    return (
+      <Modal className="lcw-sheet--result" onClose={onClose}>
+        <InAppBrowserNotice mode={inApp} onTryHere={() => setTryingHere(true)} onBack={onClose} />
       </Modal>
     )
   }

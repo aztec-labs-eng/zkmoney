@@ -39,8 +39,19 @@ export type CampaignEvent =
   // One passkey step's result — props: passkey-web's closed vocabulary, which zkmoney-api stores
   // and forwards through its passkey projection instead of FORWARDED_PROPS.
   | "passkey_ceremony"
+  // The "open this in your browser" card in an app's built-in browser — props: InAppCardProps.
+  | "campaign_in_app_shown" // once per page load per `when`
+  | "campaign_in_app_exit" // one of the card's controls tapped — props: InAppCardProps + control
 
 export type CampaignProps = Record<string, string | number | boolean | undefined>
+
+/** When the in-app card showed: before any request, after a failed try in a browser the rule
+ * matched, or after a failure in a browser the rule missed (Android only). */
+export type InAppCardWhen = "up_front" | "after_override" | "after_miss"
+/** The platform and app whose built-in browser showed the card. */
+export type InAppBrowser = "ios_x" | "ios_other" | "android_x" | "android_other"
+export type InAppCardControl = "open_link" | "copy_link" | "try_anyway"
+export type InAppCardProps = { when: InAppCardWhen; in_app: InAppBrowser }
 
 /** Closed failure vocabulary for campaign_reserve_failed. Never free text. */
 export type ReserveFailureCode =
@@ -143,12 +154,16 @@ export function ping(event: CampaignEvent, props?: CampaignProps): void {
   })
 }
 
-const firedThisVisit = new Set<CampaignEvent>()
+const firedThisVisit = new Set<string>()
 
-/** Once per page load — the funnel steps a re-render or screen bounce must not double-count. */
-export function pingOncePerVisit(event: CampaignEvent, props?: CampaignProps): void {
-  if (firedThisVisit.has(event)) return
-  firedThisVisit.add(event)
+/**
+ * Once per page load — the funnel steps a re-render or screen bounce must not double-count. `key`
+ * splits the once-ness where one event stands for several moments of a visit.
+ */
+export function pingOncePerVisit(event: CampaignEvent, props?: CampaignProps, key?: string): void {
+  const dedupe = key === undefined ? event : `${event}:${key}`
+  if (firedThisVisit.has(dedupe)) return
+  firedThisVisit.add(dedupe)
   ping(event, props)
 }
 

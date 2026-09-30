@@ -3,7 +3,7 @@ import {
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
   REFUSAL_ROWS,
-  currentIsInAppBrowser,
+  currentInAppUpFront,
   currentOpenInBrowserHref,
   refusalFor as sharedRefusalFor,
   type RefusalRow,
@@ -85,12 +85,14 @@ export function PasskeyRefusal({
   busy?: boolean
   cause?: unknown
 }) {
-  // An iOS in-app browser's refusal takes the in-app row. An app's own browser never answers a
-  // passkey request, so there the row offers no retry.
+  // The in-app refusal (raised by the `?refusal=` dev URL) takes the in-app row. An app's own
+  // browser never answers a passkey request, so there the row offers no retry; it also saw the
+  // card before this request, so the visitor chose to try anyway.
   const found = refusalFor(
     error.name === IN_APP_BROWSER_REFUSAL ? { name: "NotSupportedError" } : error,
   )
-  const row = found.openInBrowser && currentIsInAppBrowser() ? { ...found, retry: false } : found
+  const inApp = currentInAppUpFront() !== undefined
+  const row = found.openInBrowser && inApp ? { ...found, retry: false } : found
   const message = row.message ?? error.message
   const escapeUrl = row.openInBrowser ? currentBrowserEscapeUrl() : undefined
   const escapeHref = escapeUrl ? currentOpenInBrowserHref(escapeUrl) : undefined
@@ -113,7 +115,13 @@ export function PasskeyRefusal({
     >
       <h2>{row.title}</h2>
       <p role="alert">{message}</p>
-      {escapeUrl && escapeHref && <OpenInBrowser href={escapeHref} url={escapeUrl} />}
+      {escapeUrl && escapeHref && (
+        <OpenInBrowser
+          href={escapeHref}
+          url={escapeUrl}
+          when={inApp ? "after_override" : "after_miss"}
+        />
+      )}
       {escapeHref ? <div className="lcw-result__actions">{actions}</div> : actions}
       <ReportErrorLink
         context="campaign:reserve"
