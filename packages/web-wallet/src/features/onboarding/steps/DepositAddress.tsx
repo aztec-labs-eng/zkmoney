@@ -1,5 +1,12 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
-import { erc20Abi, formatUnits, type Address, type Hex } from "viem"
+import {
+  erc20Abi,
+  formatUnits,
+  TransactionNotFoundError,
+  WaitForTransactionReceiptTimeoutError,
+  type Address,
+  type Hex,
+} from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
 import {
   addressShareDecision,
@@ -55,6 +62,17 @@ const OVER_LIMIT_COPY: Record<OverLimit | CapacityHold, string> = {
 }
 
 const CAPACITY_UNCONFIRMED = "Paying from your wallet waits until network capacity is confirmed."
+const PAYMENT_UNKNOWN =
+  "We could not find this payment on the network. Check your wallet app. If it shows the payment, do not pay again."
+
+function isUnknownTransaction(hash: Hex): Promise<boolean> {
+  return l1PublicClient(getConfig())
+    .getTransaction({ hash })
+    .then(
+      () => false,
+      (e) => e instanceof TransactionNotFoundError,
+    )
+}
 
 /** What a connected payment to a registration address needs from shared capacity. */
 export interface RegistrationFunding {
@@ -243,7 +261,10 @@ export function DepositPayBlock({
 
 // Session-scoped: closing a sheet or disconnecting must not forget an in-flight payment.
 // The target, not the payer or quoted amount, owns the lock across both registration surfaces.
-type Payment = { state: "checking" | "sending" | "confirming" | "check" | "sent"; hash?: Hex }
+type Payment = {
+  state: "checking" | "sending" | "confirming" | "check" | "unknown" | "sent"
+  hash?: Hex
+}
 const payments = new Map<string, Payment>()
 const paymentListeners = new Set<() => void>()
 function subscribePayments(listener: () => void) {
@@ -267,14 +288,18 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
   const key = `${chainId}:${token.toLowerCase()}:${address.toLowerCase()}`
   const payment = useSyncExternalStore(subscribePayments, () => payments.get(key))
-  const state = payment?.state ?? "idle"
+  const unknown = payment?.state === "unknown"
+  const state = unknown ? "idle" : payment?.state ?? "idle"
   // The last check refused this payment; nothing was sent.
   const [refusal, setRefusal] = useState<string>()
 
   const pay = async () => {
     const current = payments.get(key)
-    if (current && current.state !== "check") return
-    if (!current && (overLimit || !funding.canFund || !l1.account || !cleared || total <= 0n)) {
+    if (current && current.state !== "check" && current.state !== "unknown") return
+    if (
+      current?.state !== "check" &&
+      (overLimit || !funding.canFund || !l1.account || !cleared || total <= 0n)
+    ) {
       return
     }
     let hash = current?.hash
@@ -325,10 +350,23 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
       if (failed) throw new Error("The funding transaction failed or was replaced. Try again.")
       setPayment(key, { state: "sent", hash })
     } catch (e) {
-      // An RPC error or timeout does not prove failure: recheck the same hash, never resend it.
-      setPayment(key, hash && !failed ? { state: "check", hash } : undefined)
+      const timedOut = e instanceof WaitForTransactionReceiptTimeoutError
+      const notFound = timedOut && !!hash && (await isUnknownTransaction(hash))
+      // An RPC error or timeout does not prove failure: recheck a hash the network may know.
+      setPayment(
+        key,
+        notFound ? { state: "unknown" } : hash && !failed ? { state: "check", hash } : undefined,
+      )
       if (e instanceof FundingPreflightError) setRefusal(e.message)
-      else if (isWalletDisconnect(e)) {
+      else if (timedOut) {
+        if (!notFound) {
+          showErrorModal({
+            title: "Payment not confirmed yet",
+            message:
+              "The network has not confirmed your payment. Select Check payment status to check again.",
+          })
+        }
+      } else if (isWalletDisconnect(e)) {
         showErrorModal({
           title: "Wallet disconnected",
           message: "Your wallet disconnected during the payment. Connect it again to pay.",
@@ -367,7 +405,7 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
       (!!l1.account && (!cleared || total === 0n || !funding.canFund)))
   const reason =
     state === "idle" && l1.account && total > 0n && !overLimit
-      ? refusal ?? funding.reason
+      ? refusal ?? (unknown ? PAYMENT_UNKNOWN : funding.reason)
       : undefined
   return (
     <>

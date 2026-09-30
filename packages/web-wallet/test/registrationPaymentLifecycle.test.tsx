@@ -1,9 +1,11 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { beforeEach, afterEach, expect, it, vi } from "vitest"
+import { TransactionNotFoundError, WaitForTransactionReceiptTimeoutError } from "viem"
 const h = vi.hoisted(() => ({
   writeContract: vi.fn(),
   receipt: vi.fn(),
+  transaction: vi.fn(),
   cleared: true,
   report: vi.fn(),
   modal: vi.fn(),
@@ -46,7 +48,7 @@ vi.mock("../src/features/onboarding/registrationFunnel", () => ({
 vi.mock("@obsidion/web-ds", () => ({ Icon: () => null }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ l1ChainId: 11155111 }) }))
 vi.mock("../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
+  l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt, getTransaction: h.transaction }),
 }))
 import { DepositAddressRow, DepositPayBlock } from "../src/features/onboarding/steps/DepositAddress"
 import { createPortalCapacityStore, type RequiredCredit } from "@obsidion/front-core"
@@ -91,6 +93,7 @@ const target: Parameters<typeof DepositPayBlock>[0] = {
 beforeEach(() => {
   h.writeContract.mockReset().mockResolvedValue(`0x${"11".repeat(32)}`)
   h.receipt.mockReset().mockResolvedValue({ status: "success" })
+  h.transaction.mockReset().mockResolvedValue({})
   h.report.mockReset()
   h.modal.mockReset()
   h.account = ACCOUNT
@@ -319,4 +322,42 @@ it("reports a failed balance read, sends nothing, and allows retry", async () =>
   expect(h.writeContract).not.toHaveBeenCalled()
   expect(h.report).toHaveBeenCalledTimes(1)
   expect(button().disabled).toBe(false)
+})
+it.each([
+  ["the network knows it", () => h.transaction.mockResolvedValueOnce({})],
+  ["the lookup fails", () => h.transaction.mockRejectedValueOnce(new Error("RPC down"))],
+])("keeps a timed-out payment to check when %s, without an error report", async (_, lookup) => {
+  h.receipt.mockRejectedValueOnce(
+    new WaitForTransactionReceiptTimeoutError({ hash: `0x${"11".repeat(32)}` }),
+  )
+  lookup()
+  await pay()
+  expect(h.report).not.toHaveBeenCalled()
+  expect(h.modal).toHaveBeenCalledWith(
+    expect.objectContaining({ title: "Payment not confirmed yet" }),
+  )
+  expect(h.modal.mock.calls[0][0].showReport).toBeFalsy()
+  expect(el.textContent).toContain("Check payment status")
+  await pay()
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+  expect(h.receipt.mock.calls[1][0].hash).toBe(h.receipt.mock.calls[0][0].hash)
+  expect(el.textContent).toContain("Payment sent")
+})
+it("allows a new payment when the network does not know a timed-out hash", async () => {
+  const hash = `0x${"11".repeat(32)}` as const
+  h.receipt.mockRejectedValueOnce(new WaitForTransactionReceiptTimeoutError({ hash }))
+  h.transaction.mockRejectedValueOnce(new TransactionNotFoundError({ hash }))
+  await pay()
+  expect(h.transaction).toHaveBeenCalledWith({ hash })
+  expect(h.report).not.toHaveBeenCalled()
+  expect(h.modal).not.toHaveBeenCalled()
+  reopen()
+  expect(el.querySelector('[data-testid="registration-pay-reason"]')?.textContent).toContain(
+    "We could not find this payment on the network.",
+  )
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+  expect(button().disabled).toBe(false)
+  await pay()
+  expect(h.writeContract).toHaveBeenCalledTimes(2)
+  expect(el.textContent).toContain("Payment sent")
 })
