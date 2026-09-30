@@ -81,8 +81,8 @@ on another device.
 ### <span id="old-browser"></span>"Update this browser to continue"
 
 On a Mac, signing up needs Safari 26 or later, or Firefox 139 or later. Older versions can still
-sign in. On an iPhone older than iOS 18.4, zk.money shows a warning instead: passkeys had a bug
-there, so update iOS if sign-up fails.
+sign in. On an iPhone, zk.money needs iOS 18.4 or later, and shows a warning on older versions.
+Update iOS in Settings, or use another device.
 
 ### <span id="leftover-passkey"></span>A passkey is left over
 
@@ -138,7 +138,12 @@ The passkey you used did not open a wallet zk.money can find.
 
 ### <span id="auth-unreachable"></span>"Passkeys unavailable on this site"
 
-Your passkey belongs to `auth.zk.money`, which lists the zk.money sites allowed to use it. The
-browser reads that list before it offers your passkey, on the website and in zk.money Desktop. This
-message means it could not, most often because the browser is too old. Update your browser. If that
-does not help, `auth.zk.money` may be briefly unreachable, so try again later.
+Your passkey belongs to `auth.zk.money`, which lists the zk.money sites allowed to use it. This
+message means the browser refused the passkey request on this site, on the website or in zk.money
+Desktop.
+
+- If the message says zk.money needs iOS 18.4 or later, update iOS in Settings, or use another
+  device.
+- Otherwise, a password manager's browser extension may have blocked the request. Turn off the
+  extension's passkey option for this site, or use another browser. An out-of-date browser can also
+  refuse, so update it. If it still fails, contact support.
