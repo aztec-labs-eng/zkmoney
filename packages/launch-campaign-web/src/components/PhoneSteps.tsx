@@ -48,7 +48,7 @@ export function PhoneSteps({
               Why use the phone?
             </p>
             <p className="lcw-phone-steps__why-body">
-              Saving the key on your phone is safer, and keeps it in sync across your devices.
+              A passkey saved on your phone can sync across your devices.
             </p>
           </div>
         </div>
