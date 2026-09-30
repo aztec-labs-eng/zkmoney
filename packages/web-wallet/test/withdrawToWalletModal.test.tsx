@@ -241,15 +241,11 @@ describe("WithdrawToWalletModal", () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 50))
     })
-    const row = (label: string) =>
-      Array.from(container.querySelectorAll(".ww-deposit__fact"))
-        .find((f) => f.querySelector("span")?.textContent === label)
-        ?.querySelector("b")?.textContent
-    expect(row("Fee")).toBe("-$0.85")
+    expect(row("Withdrawal fee")).toBe("$0.85")
     await type("2")
-    await click("Withdraw funds")
-    expect(row("You receive")).toBe("$1.15")
-    await click("Confirm withdrawal")
+    await click("Review")
+    expect(row("Send")).toBe("$1.15")
+    await clickConfirm()
     expect(submit.mock.calls[0]![7]).toBe(parseUnits("0.5", 18))
   })
 
@@ -261,7 +257,7 @@ describe("WithdrawToWalletModal", () => {
       await new Promise((r) => setTimeout(r, 50))
     })
     expect(input().placeholder).toBe("Minimum $2.35")
-    expect(button("Withdraw funds").disabled).toBe(true)
+    expect(button("Review").disabled).toBe(true)
   })
 
   it("simulates the amount that is burned", async () => {

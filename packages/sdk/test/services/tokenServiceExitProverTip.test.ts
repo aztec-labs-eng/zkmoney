@@ -9,7 +9,8 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 const f = vi.hoisted(() => ({
-  withdraw: vi.fn((..._args: unknown[]) => ({ with: () => ({ __fake: "withdrawCall" }) })),
+  withdraw: vi.fn((...args: unknown[]) => ({ with: () => ({ __fake: "withdrawCall", args }) })),
+  authorize: vi.fn(async (..._args: unknown[]) => ({})),
   buildTee: vi.fn(async (..._args: any[]) => ({ batchCall: {}, sendOpts: {} })),
   buildSponsored: vi.fn(async (..._args: any[]) => ({
     payload: {},
@@ -33,10 +34,12 @@ vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
 vi.mock("../../src/services/claimSponsor.js", () => ({
   chainInfoFields: async () => ({ chainId: new Fr(31337n), version: new Fr(1n) }),
   registerSponsorFpc: async () => ({}),
-  authorizeSponsoredBatch: async () => ({}),
+  authorizeSponsoredBatch: f.authorize,
 }))
+// The intent hash follows the withdraw call's tip argument, so a tip the intent drops shows up.
 vi.mock("@aztec/aztec.js/authorization", () => ({
-  computeAuthWitMessageHash: async () => Fr.ONE,
+  computeAuthWitMessageHash: async ({ action }: { action: { args: unknown[] } }) =>
+    new Fr(1000n + (action.args[4] as bigint)),
 }))
 
 import { TokenService } from "../../src/services/TokenService.js"
@@ -124,4 +127,9 @@ it("the sponsored intent covers the tipped withdraw call", async () => {
   await exitSponsored(3n)
   expect(f.withdraw.mock.calls.every((args) => args[4] === 3n)).toBe(true)
   expect(f.withdraw).toHaveBeenCalled()
+  const signed = (f.authorize.mock.lastCall![5] as Fr[]).map((h) => h.toBigInt())
+  await exitSponsored(4n)
+  const resigned = (f.authorize.mock.lastCall![5] as Fr[]).map((h) => h.toBigInt())
+  expect(signed).toEqual([1003n])
+  expect(resigned).toEqual([1004n])
 })
