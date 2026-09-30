@@ -489,6 +489,46 @@ describe("refusals and cancels", () => {
     expect(container.textContent).toContain("Something went wrong")
   })
 
+  it("an unsupported-algorithm ceremony error names the passkey managers that work", async () => {
+    posture.device = "phone"
+    const err = new Error(
+      "Passkey was created with algorithm 0 by unknown provider, not ES256; the account contract requires P-256",
+    )
+    account.select.mockRejectedValueOnce(err)
+    await render()
+    await signUp()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    expect(pane?.getAttribute("data-reason")).toBe("UnsupportedAlgorithmError")
+    for (const words of [
+      "Update your browser",
+      "Google Password Manager",
+      "iCloud Keychain",
+      "1Password",
+      "delete the passkey",
+    ]) {
+      expect(pane?.textContent).toContain(words)
+    }
+    expect(container.textContent).not.toContain("Something went wrong")
+    expect(report).not.toHaveBeenCalled()
+    expect(campaignPings()).toContainEqual([
+      "campaign_reserve_failed",
+      { code: "passkey_refused", attempt: "1" },
+    ])
+
+    await act(async () => clickText("Report this issue"))
+    expect(report).toHaveBeenCalledWith({
+      context: "campaign:reserve",
+      title: "Passkey refused: UnsupportedAlgorithmError",
+      error: err,
+    })
+
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    expect(account.select).toHaveBeenCalledTimes(2)
+    expect(join).toHaveBeenCalled()
+  })
+
   it("a refusal's report carries the words the person saw", async () => {
     posture.device = "phone"
     const refusal = new NoWalletForPasskeyError()
