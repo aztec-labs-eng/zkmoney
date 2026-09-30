@@ -230,11 +230,12 @@ export interface RegistrationBroadcastPayload {
  * `SIPA` event plus L1-operation broadcast as a deposit — it is just one more intent, the registration
  * record plus its consent/domain/terms proofs packed as the intent payload. Platform-specific (the send
  * rides a sponsored L2 tx): web's impl is `createWebRegistrationBroadcaster`, over `buildSipaBroadcast`
- * in the sdk. `onSubmitted` stamps the hash on the record once the tx reaches the node.
+ * in the sdk. `onSubmitted` stamps the hash, and the operation tracking it, on the record once the
+ * tx reaches the node.
  */
 export type RegistrationBroadcaster = (
   payload: RegistrationBroadcastPayload,
-  onSubmitted?: (txHash: string) => Promise<void>,
+  onSubmitted?: (txHash: string, operationId: string) => Promise<void>,
 ) => Promise<void>
 
 /** A submitted broadcast's fate, as the transaction monitor has it. */
@@ -718,10 +719,10 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   // then went to this address, which the current one records instead of claiming the broadcast.
   const runBroadcast = async () => {
     await pendingStore.upsert(oxideAccount, { broadcastStartedAt: Date.now() }).catch(() => {})
-    const onSubmitted = async (broadcastTxHash: string) => {
+    const onSubmitted = async (broadcastTxHash: string, broadcastOperationId: string) => {
       const current = pendingStore.get(oxideAccount)
       if (current && eqAddr(current.sipaAddress, derivation.sipaAddress))
-        await pendingStore.upsert(oxideAccount, { broadcastTxHash })
+        await pendingStore.upsert(oxideAccount, { broadcastTxHash, broadcastOperationId })
     }
     return deps.broadcast(payload, onSubmitted).then(
       async () => {
@@ -733,6 +734,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
                 lastBroadcastAt: Date.now(),
                 broadcastStartedAt: undefined,
                 broadcastTxHash: undefined,
+                broadcastOperationId: undefined,
               }
             : {
                 broadcastStartedAt: undefined,
@@ -951,6 +953,7 @@ async function resumeTickBody(
           lastBroadcastAt: now(),
           broadcastStartedAt: undefined,
           broadcastTxHash: undefined,
+          broadcastOperationId: undefined,
         })
         .catch(() => {})
       return backoff(RESUME_DETECT_POLL_MS)
@@ -1104,7 +1107,8 @@ async function resumeTickBody(
     await pendingStore.upsert(account, { broadcastStartedAt: now() }).catch(() => {})
     await signDeps.broadcast(
       assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address),
-      async (broadcastTxHash) => void (await pendingStore.upsert(account, { broadcastTxHash })),
+      async (broadcastTxHash, broadcastOperationId) =>
+        void (await pendingStore.upsert(account, { broadcastTxHash, broadcastOperationId })),
     )
     await signDeps.persistStealthScalar?.(derivation.stealthScalar)
     await pendingStore
@@ -1113,6 +1117,7 @@ async function resumeTickBody(
         lastBroadcastAt: now(),
         broadcastStartedAt: undefined,
         broadcastTxHash: undefined,
+        broadcastOperationId: undefined,
       })
       .catch(() => {})
   } catch (err) {
