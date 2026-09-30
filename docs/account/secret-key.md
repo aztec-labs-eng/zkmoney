@@ -327,7 +327,8 @@ this device, and either backup-eligible or a security key". It cannot prove a ph
 it checks eligibility, not whether a backup has happened. A laptop creation names both routes the
 policy accepts, a phone over QR first and a security key beside it (`hybrid`, `security-key`), or
 the key alone where the browser reports no route to a phone. Naming the key is what keeps a password
-manager's extension from answering the creation on the laptop. At sign-in a laptop picks no
+manager's extension from answering the creation on the laptop. The e2e build sends no hints at all
+([Test mode](./README.md#test-mode)). At sign-in a laptop picks no
 route: the sheet is asked to open on this computer's copy first (`client-device`), and a security
 key is named beside it only for a credential this browser recorded as one, so a password manager's
 extension answers for a synced passkey and stands aside for a key; the browser's own prompt offers
