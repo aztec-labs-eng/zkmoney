@@ -444,8 +444,8 @@ async function ceremonyPath(
   own?: PasskeyRequestScope,
 ) {
   if (cancel?.aborted) throw new GateCancelledError()
-  // A hand-off's prompt is asked from the intro, off no button of its own, so the gate holds a
-  // sheet even on a phone: the tap it waits for is the activation the assertion needs.
+  // A hand-off's prompt runs off no button of its own, so the gate holds a sheet even on a phone:
+  // the tap it waits for is the activation the assertion needs.
   const { signal } = await gate(request.handoff ? { anchor: true } : undefined)
   if (cancel?.aborted) throw new GateCancelledError()
   const attempt = attemptFrom(signal)

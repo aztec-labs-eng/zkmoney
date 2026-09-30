@@ -18,6 +18,7 @@ const depositAddress = vi.fn<(...args: unknown[]) => Promise<DepositAddress>>(as
   name: "alice.oxide.eth",
 }))
 const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
+const PREPARING = "Getting your fresh deposit address ready."
 
 // Stable identities so `resolveAddress` keeps one identity across renders.
 const aztec = { obsidionWallet: {} }
@@ -122,8 +123,8 @@ import { seedBootConfig } from "./seedBootConfig"
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
  * tag is unconfirmed, and even a settled one derives nothing until the user hits the primary CTA —
  * every derivation costs a proof and a sponsored-broadcast slot. A confirmed tag whose broadcast no
- * rail can pay for yet still gets its address: the broadcast is deferred to the sync loop, and only
- * the wallet's own funding waits for it.
+ * rail can pay for yet waits: the sync loop sends the broadcast, and the address appears once it
+ * lands.
  */
 describe("DepositScreen — claiming gate", () => {
   beforeAll(seedBootConfig)
@@ -274,7 +275,7 @@ describe("DepositScreen — claiming gate", () => {
     expect(depositAddress).not.toHaveBeenCalled()
   })
 
-  it("keeps a confirmed tag's address when no rail can pay for its broadcast yet, and holds wallet funding", async () => {
+  it("hides a confirmed tag's address until its deferred broadcast lands, and holds wallet funding", async () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
@@ -294,18 +295,22 @@ describe("DepositScreen — claiming gate", () => {
     )
     await act(async () => generate!.click())
     expect(publish).toHaveBeenCalledOnce()
-    expect(container.textContent).toContain("0xdeadbeef")
-    expect(
-      container.querySelector('[data-testid="deposit-publish-deferred"]')?.textContent,
-    ).toContain("still finishing")
+    expect(container.innerHTML).not.toContain("0xdeadbeef")
+    for (const label of ["Show", "Copy"]) {
+      const button = [...container.querySelectorAll("button")].find((b) =>
+        b.textContent?.startsWith(label),
+      )
+      expect(button!.disabled).toBe(true)
+    }
+    expect(container.textContent).toContain(PREPARING)
+    expect(container.querySelector<HTMLButtonElement>(".ww-deposit__generate")!.disabled).toBe(true)
     expect(showReportableError).not.toHaveBeenCalled()
     expect(fireEvent).toHaveBeenCalledWith("address_publish_deferred", { reason: "import" })
     expect(fireEvent).not.toHaveBeenCalledWith("address_publish_failed", expect.anything())
-    expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { pooled: false })
+    expect(fireEvent).not.toHaveBeenCalledWith("deposit_address_shown", expect.anything())
     // Nothing was sent, so no failed operation is left behind.
     expect(getOperationStore().list()).toEqual([])
 
-    // Copy and QR stay open for senders; the wallet's own funding waits for the broadcast.
     const fund = [...container.querySelectorAll("button")].find((b) =>
       b.textContent?.includes("Wallet connected"),
     )
@@ -315,7 +320,7 @@ describe("DepositScreen — claiming gate", () => {
     expect(container.textContent).not.toContain("Deposit funds")
   })
 
-  it("re-enables wallet funding in place once the deferred broadcast lands", async () => {
+  it("shows the same address and re-enables wallet funding once the deferred broadcast lands", async () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
@@ -338,13 +343,21 @@ describe("DepositScreen — claiming gate", () => {
         b.textContent?.includes("Wallet connected"),
       )
       expect(held!.disabled).toBe(true)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(container.innerHTML).not.toContain("0xdeadbeef")
+      expect(readL1TokenBalance).not.toHaveBeenCalled()
 
       // The sync loop finishes the slot in the background; the screen polls and picks it up.
       addressPublished.mockResolvedValue(true)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
 
       expect(addressPublished).toHaveBeenCalledWith("alice", "0xdeadbeef")
-      expect(container.querySelector('[data-testid="deposit-publish-deferred"]')).toBeNull()
+      expect(container.textContent).not.toContain(PREPARING)
+      expect(container.textContent).toContain("0xdeadbeef")
+      expect(depositAddress).toHaveBeenCalledOnce()
+      expect(fireEvent.mock.calls.filter(([e]) => e === "deposit_address_shown")).toEqual([
+        ["deposit_address_shown", { pooled: false }],
+      ])
       const freed = [...container.querySelectorAll("button")].find((b) =>
         b.textContent?.includes("Wallet connected"),
       )
@@ -372,7 +385,7 @@ describe("DepositScreen — claiming gate", () => {
     )
     await act(async () => generate!.click())
     expect(container.textContent).not.toContain("0xdeadbeef")
-    expect(container.querySelector('[data-testid="deposit-publish-deferred"]')).toBeNull()
+    expect(container.textContent).not.toContain(PREPARING)
     expect(showReportableError).toHaveBeenCalledOnce()
     expect(fireEvent).toHaveBeenCalledWith(
       "address_publish_failed",

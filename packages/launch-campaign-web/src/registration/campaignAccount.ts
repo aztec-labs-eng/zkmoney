@@ -31,6 +31,7 @@ import {
   candidatesFrom,
   currentDevicePosture,
   currentMisreportsCrossDevice,
+  currentTrustsAttachmentLabel,
   deriveMskHexFromPrf,
   recordPasskeyEnvironment,
   runPasskeyAssertion,
@@ -118,6 +119,7 @@ let ceremony: PasskeyCeremony = passkeyTelemetry.wrap(
 )
 let posture: () => DevicePosture = currentDevicePosture
 let misreportsCrossDevice: () => boolean = currentMisreportsCrossDevice
+let trustsAttachmentLabel: () => boolean = currentTrustsAttachmentLabel
 /**
  * Chromium's virtual authenticator, admitted on top of the measured providers by an e2e or staging
  * preview build so a headless drive can create passkeys. A prod build refuses the flag: it widens
@@ -140,7 +142,7 @@ export function currentCampaignIdentity(): CampaignIdentity | undefined {
 }
 
 /** Test-only seams: a fake ceremony instead of `navigator.credentials`, wrapped by the tracker like
- * the real one, a fixed posture and a fixed answer on the browser's labeling instead of the user
+ * the real one, a fixed posture and fixed answers on the browser's labeling instead of the user
  * agent's, and provider ids admitted on top of the measured set. */
 export function __setCeremonyForTests(fake: PasskeyCeremony): void {
   ceremony = passkeyTelemetry.wrap(fake)
@@ -153,6 +155,10 @@ export function __setPostureForTests(fixed: DevicePosture | undefined): void {
 
 export function __setMisreportsCrossDeviceForTests(fixed: boolean | undefined): void {
   misreportsCrossDevice = fixed === undefined ? currentMisreportsCrossDevice : () => fixed
+}
+
+export function __setTrustsAttachmentLabelForTests(fixed: boolean | undefined): void {
+  trustsAttachmentLabel = fixed === undefined ? currentTrustsAttachmentLabel : () => fixed
 }
 
 export function __setExtraProvidersForTests(list?: readonly string[]): void {
@@ -195,6 +201,7 @@ async function createIdentity(
     userName: handle,
     extraProviders: extraProviders ?? virtualAuthenticatorsAdmitted(),
     misreportsCrossDevice: misreportsCrossDevice(),
+    attachmentLabelTrusted: trustsAttachmentLabel(),
     challengeForChained: freshChallenge,
     observe: ({ phase, result }) => {
       if (phase !== "created") return

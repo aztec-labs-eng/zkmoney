@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react"
 import type { Address } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { Network, RegistrationKind } from "@obsidion/core/types"
-import { Icon } from "@obsidion/web-ds"
+import { Icon, Spinner } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import type { PaylinkSignupQuote } from "../paylink/paylinkSignupQuote"
 import { OnboardingCard } from "./OnboardingCard"
@@ -27,6 +27,8 @@ import {
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
 import ethIcon from "../../assets/deposit/ethereum.webp"
+
+const PUBLISHING_NOTE = "Getting your fresh deposit address ready."
 
 export interface RegistrationSheetProps {
   /** Bare tag, rendered as the @tag pill. */
@@ -57,12 +59,16 @@ export interface RegistrationSheetProps {
     /** The funding tokens the sweep swaps into the settlement token; unset where none are. */
     swapAssets?: string
     tokenDecimals: number
-    /** The reserved address, once the claim has published one. */
+    /** The reserved address, once the claim has returned one. */
     address?: Address
+    /** The address's broadcast has not landed: nothing sweeps a deposit there, so it is not shown. */
+    publishing?: boolean
     token?: Address
     chainId?: number
     /** Already at the address, in base units; drives the shortfall line. */
     received?: bigint
+    /** The token already at the address: a top-up stays in it, since balances are not summed. */
+    receivedToken?: Address
     /** The machine has the deposit: report rather than ask. */
     funded?: boolean
     /** "Checked just now · Check again · Retry", under the address. */
@@ -140,18 +146,21 @@ export function RegistrationSheet({
 
 /** What to send and where: the summary line, the address, the amounts, and the network warning. */
 function RegistrationSheetPayment({
-  address,
+  address: reserved,
+  publishing,
   token,
   chainId,
   chainLabel,
   network,
   received,
+  receivedToken,
   funded,
   checkNote,
   floor,
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
   const { total, sweepFee, fpcCut, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
+  const address = publishing ? undefined : reserved
   const free = kind === "earned_tag"
   // The relayer's sweep fee and the portal's cut are the network's, on every schedule: one figure.
   const funding = sweepFee === undefined || fpcCut === undefined ? undefined : sweepFee + fpcCut
@@ -255,6 +264,16 @@ function RegistrationSheetPayment({
       </p>
 
       <div className="ww-reg-sheet__details">
+        {publishing && (
+          <>
+            <div className="ww-send-to" data-testid="registration-address-publishing">
+              <div className="ww-send-to__copy" style={{ justifyContent: "center" }}>
+                <Spinner size={12} />
+              </div>
+            </div>
+            <div className="ww-send-to__note">{checkNote ?? PUBLISHING_NOTE}</div>
+          </>
+        )}
         {address && (
           <>
             <DepositAddressRow
@@ -288,6 +307,8 @@ function RegistrationSheetPayment({
             token={token}
             chainId={chainId}
             total={remaining ?? total}
+            heldToken={remaining !== undefined ? receivedToken : undefined}
+            terms={remaining === undefined ? terms : undefined}
             overLimit={overLimit}
             funding={registration.funding}
             note={warning}

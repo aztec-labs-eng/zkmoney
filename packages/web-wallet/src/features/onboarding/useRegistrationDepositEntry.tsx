@@ -137,12 +137,13 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   )
   // Before the sweep the address still holds the deposit; after it, the stamped terms or the
   // funding transfer do.
-  const live = useDepositWatch(
+  const watch = useDepositWatch(
     config,
     record && record.phase === "awaiting_deposit"
       ? { token: record.depositToken as never, address: record.sipaAddress as never }
       : null,
   )
+  const live = watch.balance
   // Stamp the live gross, here and on the rail; the sweep empties the address.
   useEffect(() => {
     if (!record || live <= 0n) return
@@ -229,6 +230,20 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
           total: quote.total,
           tokenSymbol: WALLET_TOKEN_SYMBOL,
           kind,
+          heldToken: live > 0n ? watch.token : undefined,
+          terms:
+            live > 0n || kind === undefined
+              ? undefined
+              : {
+                  total: quote.total,
+                  fee: feeOwed,
+                  sweepFee,
+                  fpcCut: deductions?.fpcCut,
+                  tokenSymbol: WALLET_TOKEN_SYMBOL,
+                  tokenDecimals: decimals,
+                  kind,
+                  scheduleUnavailable,
+                },
         }
       : undefined
   return {

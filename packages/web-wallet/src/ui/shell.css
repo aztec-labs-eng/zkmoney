@@ -428,6 +428,27 @@
   font-weight: 600;
   line-height: normal;
 }
+/* The loading shimmer clipped to the glyphs, in step with the "Syncing deposits" pill: the figure
+   is real but may still rise as replayed deposits land. */
+.ww-home__balance-value--syncing {
+  width: fit-content;
+  color: transparent;
+  background-image:
+    linear-gradient(90deg, transparent 0%, var(--text-primary) 50%, transparent 100%),
+    linear-gradient(rgba(253, 253, 253, 0.55), rgba(253, 253, 253, 0.55));
+  background-size:
+    55% 100%,
+    100% 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: zkm-shimmer-sweep 1.4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-home__balance-value--syncing {
+    animation: none;
+  }
+}
 .ww-home__cta {
   width: 100%;
   display: flex;
@@ -2236,84 +2257,14 @@
   text-align: center;
 }
 
-/* ── Onboarding carousel ───────────────────────────────────────────────────── */
+/* ── Hand-off setup spinner ────────────────────────────────────────────────── */
 
-.ww-carousel {
+.ww-entering {
   display: flex;
   flex-direction: column;
   align-items: center;
   width: min(467px, 100%);
   text-align: center;
-}
-.ww-carousel__art {
-  width: 268px;
-  height: 262px;
-  margin-bottom: 12px;
-  object-fit: contain;
-}
-.ww-carousel__copy {
-  display: grid;
-  width: 100%;
-}
-.ww-carousel__slide {
-  grid-area: 1 / 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.ww-carousel__slide--hidden {
-  visibility: hidden;
-}
-.ww-carousel__title {
-  margin: 0 0 12px;
-  font-family: var(--font-display);
-  /* Slide 1 carries "You're <tag>.zk.money": step down at phone widths so a 12-char tag isn't
-     full-bleed, and break inside an extreme tag rather than overflowing. */
-  font-size: clamp(22px, 6.7vw, 32px);
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: 0.3px;
-  overflow-wrap: anywhere;
-  max-width: 100%;
-  background: var(--gradient-title);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.ww-carousel__body {
-  margin: 0 0 24px;
-  padding: 4px 12px;
-  color: #c2bfbf;
-  font-size: 18px;
-  line-height: normal;
-}
-.ww-carousel__dots {
-  display: flex;
-  gap: 16px;
-  width: 168px;
-  margin-bottom: 24px;
-}
-/* The bar stays 8px; the padding grows the tap target around it without moving the row. */
-.zkm-btn-reset.ww-carousel__dot {
-  position: relative;
-  flex: 1;
-  height: 8px;
-  box-sizing: content-box;
-  padding-block: 8px;
-  margin-block: -8px;
-  cursor: pointer;
-}
-.ww-carousel__dot::after {
-  content: "";
-  position: absolute;
-  inset: 8px 0;
-  border-radius: 999px;
-  background: rgba(253, 253, 253, 0.25);
-}
-/* Position, not elapsed time: the slide you are on and the ones behind it are filled. */
-.ww-carousel__dot--active::after,
-.ww-carousel__dot--complete::after {
-  background: #fdfdfd;
 }
 
 @media (max-width: 640px) {
@@ -3941,6 +3892,34 @@
   color: rgb(var(--tone-rgb));
   font-size: 13px;
   font-weight: 600;
+}
+summary.ww-withdraw__warning-head {
+  cursor: pointer;
+  list-style: none;
+}
+/* An untoned warning keeps its title in the body colour; only the icon carries the amber. */
+.ww-withdraw__warning:not([data-tone]) .ww-withdraw__warning-head {
+  color: var(--text-secondary);
+}
+.ww-withdraw__warning:not([data-tone]) .ww-withdraw__warning-head > svg:first-child {
+  color: rgb(var(--tone-rgb));
+}
+summary.ww-withdraw__warning-head::-webkit-details-marker {
+  display: none;
+}
+.ww-withdraw__warning-chevron {
+  margin-left: auto;
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+details[open] .ww-withdraw__warning-chevron {
+  transform: rotate(180deg);
+}
+.ww-withdraw__warning-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
 }
 .ww-withdraw__estimate {
   display: flex;

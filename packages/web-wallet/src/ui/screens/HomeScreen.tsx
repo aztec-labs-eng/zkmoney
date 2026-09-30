@@ -309,8 +309,9 @@ export function HomeScreen() {
               <span
                 className={`ww-home__balance-value${
                   phone && balanceText.length > 12 ? " ww-home__balance-value--long" : ""
-                }`}
+                }${balanceKnown && balanceSyncing ? " ww-home__balance-value--syncing" : ""}`}
                 data-testid="wallet-balance"
+                aria-busy={balanceKnown && balanceSyncing}
               >
                 {balanceText}
               </span>

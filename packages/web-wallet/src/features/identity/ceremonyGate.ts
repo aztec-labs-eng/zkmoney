@@ -55,8 +55,8 @@ export type GateOptions = {
   /** The attempt whose second passkey prompt this gate precedes. */
   again?: AbortSignal
   /**
-   * Hold the sheet on a phone too, for a ceremony driven off no button of its own (the hand-off,
-   * asked from the intro). The tap the sheet waits for is the user activation the passkey prompt
+   * Hold the sheet on a phone too, for a ceremony driven off no button of its own (the hand-off).
+   * The tap the sheet waits for is the user activation the passkey prompt
    * needs; without it the phone browser refuses the assertion.
    */
   anchor?: boolean
@@ -209,10 +209,9 @@ export function useCeremonyGate(
       attempt.current = controller
       // A sign-in that owns its own screen's tap (EnterAppScreen, `holdsSignIn: false`) asks nothing
       // here; a phone otherwise resolves at once, its own passkey the only route the policy accepts.
-      // The exception is an anchored ceremony: a hand-off's assertion runs off the intro, not a
-      // button of its own, so it asks the gate to hold its "Sign in" sheet on the phone too — the
-      // sheet's tap is the fresh user activation the passkey prompt needs, without which the phone
-      // browser refuses it.
+      // The exception is an anchored ceremony: a hand-off's assertion runs off no button of its own,
+      // so it asks the gate to hold its "Sign in" sheet on the phone too — the sheet's tap is the
+      // fresh user activation the passkey prompt needs, without which the phone browser refuses it.
       const signIn = purpose === "sign-in"
       if (signIn && !holdsSignIn) return { signal: controller.signal, reach: "unknown" }
       if (posture() !== "laptop" && !(signIn && options?.anchor)) {

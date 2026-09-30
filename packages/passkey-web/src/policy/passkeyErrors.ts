@@ -1,3 +1,5 @@
+import { WINDOWS_HELLO } from "./passkeyProviders.js"
+
 /**
  * Typed refusals from the passkey policy. Each carries a plain-language message the screens can
  * show as-is and a stable `name` the screens and tests can branch on.
@@ -20,12 +22,37 @@ export class SecurityKeyRequiredError extends PasskeyPolicyError {
   }
 }
 
-/** A laptop ceremony answered from the laptop's own passkey instead of another device. */
+/**
+ * A laptop ceremony answered from the laptop's own passkey instead of another device. A sign-up
+ * whose answering provider is known names it, so the retry can get past that provider's offer.
+ */
 export class PhoneRequiredError extends PasskeyPolicyError {
-  constructor() {
-    super("Scan the QR code with the phone that holds your passkey, or plug in your security key.")
+  readonly providerName?: string
+
+  constructor(options: { providerName?: string } = {}) {
+    super(phoneRequiredMessage(options.providerName))
+    this.providerName = options.providerName
     this.name = "PhoneRequiredError"
   }
+}
+
+function phoneRequiredMessage(providerName: string | undefined): string {
+  if (providerName === WINDOWS_HELLO) {
+    return (
+      "Windows Hello saved this passkey on this computer, but a sign-up here needs a phone over a " +
+      "QR code, or a security key. When you try again and Windows offers to save it with Windows " +
+      "Hello, choose another way to save it, then pick your phone or a security key."
+    )
+  }
+  // "This device", not "this computer": a phone in desktop mode also counts as a laptop.
+  if (providerName) {
+    return (
+      `${providerName} saved this passkey on this device, but a sign-up here needs a phone over a ` +
+      `QR code, or a security key. When you try again, skip ${providerName}'s offer on this ` +
+      "device. If a QR code appears, scan it with your phone. Or use your security key."
+    )
+  }
+  return "Scan the QR code with the phone that holds your passkey, or plug in your security key."
 }
 
 /** A phone creation was handed to another phone over QR instead of answering on this device. */
