@@ -495,7 +495,8 @@ describe("naming what answered a refused laptop sign-up", () => {
     "6028b017-b1d4-4c02-b4b3-afcdafc96bb2",
   ]
   const trusted = { attachmentLabelTrusted: true }
-  const unnamed = new PhoneRequiredError().message
+  // A sign-up with no name to give says where to create the passkey.
+  const unnamed = new PhoneRequiredError({ ceremony: "create" }).message
 
   it("names a password manager that answered on this device", async () => {
     const { ceremony, run } = create("laptop", { route: "local", aaguid: BITWARDEN }, trusted)
@@ -934,7 +935,11 @@ describe("runPasskeyAssertion", () => {
 
   it("laptop: a local answer is refused, after the observer saw it", async () => {
     const { result, phases } = await assertion("laptop", { route: "local" })
-    await expect(result).rejects.toThrow(named("PhoneRequiredError"))
+    // A sign-in keeps its own wording: its passkey already lives on a phone or a key.
+    await expect(result).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      message: new PhoneRequiredError().message,
+    })
     expect(phases).toEqual(["asserted"])
   })
 

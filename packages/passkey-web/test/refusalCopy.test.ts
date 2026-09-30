@@ -195,6 +195,25 @@ describe("copy", () => {
     expect(unnamed.providerName).toBeUndefined()
   })
 
+  it("tells an unnamed laptop sign-up where to create its passkey, since it has none yet", () => {
+    const signUp = new errors.PhoneRequiredError({ ceremony: "create" })
+    expect(signUp.name).toBe("PhoneRequiredError")
+    expect(refusalFor(signUp)).toBe(REFUSAL_ROWS.PhoneRequiredError)
+    expect(signUp.message).toBe(
+      "To sign up on this computer, create your passkey on your phone or a security key. When you " +
+        "try again, skip any offer from a password manager on this computer. If a QR code appears, " +
+        "scan it with your phone. Or use your security key.",
+    )
+    // A password manager on the phone is accepted, so every one named is this computer's.
+    for (const sentence of signUp.message.split(/(?<=\.) /)) {
+      if (/password manager/.test(sentence)) expect(sentence).toMatch(/this computer/)
+    }
+    // A named provider keeps its own advice on a sign-up.
+    expect(
+      new errors.PhoneRequiredError({ ceremony: "create", providerName: "Bitwarden" }).message,
+    ).toBe(new errors.PhoneRequiredError({ providerName: "Bitwarden" }).message)
+  })
+
   it("tells a laptop sign-up which provider answered and how to get past it next time", () => {
     // 1Password is accepted on a phone, so the skip must be tied to this device and this attempt.
     const named = new errors.PhoneRequiredError({ providerName: "1Password" })

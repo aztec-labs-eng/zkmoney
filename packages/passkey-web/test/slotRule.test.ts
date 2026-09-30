@@ -13,6 +13,8 @@ import {
   slotForAttachment,
 } from "../src/policy/slotRule.js"
 
+const SIGN_UP = new PhoneRequiredError({ ceremony: "create" }).message
+
 describe("the slot rule", () => {
   it("binds a local answer to second and a cross-device answer to first", () => {
     expect(slotForAttachment("platform")).toBe("second")
@@ -183,19 +185,17 @@ describe("the creation route rule", () => {
         message: expect.stringContaining("Bitwarden saved this passkey on this device"),
       }),
     )
-    // An unreported answer says nothing about the device, so the name is dropped.
+    // An unreported answer says nothing about the device, so the name is dropped and the sign-up
+    // wording says where to create the passkey.
     expect(() => checkCreationRoute("laptop", undefined, false, "Bitwarden")).toThrow(
       expect.objectContaining({
         name: "PhoneRequiredError",
         providerName: undefined,
-        message: new PhoneRequiredError().message,
+        message: SIGN_UP,
       }),
     )
     expect(() => checkCreationRoute("laptop", "platform", false)).toThrow(
-      expect.objectContaining({
-        providerName: undefined,
-        message: new PhoneRequiredError().message,
-      }),
+      expect.objectContaining({ providerName: undefined, message: SIGN_UP }),
     )
   })
 })
@@ -206,7 +206,11 @@ describe("the assertion route rule", () => {
     for (const attachment of ["platform", undefined] as const) {
       // A sign-in carries no provider id, so it never names one.
       expect(() => checkAssertionRoute("laptop", attachment)).toThrow(
-        expect.objectContaining({ name: "PhoneRequiredError", providerName: undefined }),
+        expect.objectContaining({
+          name: "PhoneRequiredError",
+          providerName: undefined,
+          message: new PhoneRequiredError().message,
+        }),
       )
     }
   })
