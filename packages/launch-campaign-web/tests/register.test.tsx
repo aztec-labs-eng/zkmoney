@@ -418,7 +418,7 @@ describe("refusals and cancels", () => {
     account.select.mockRejectedValueOnce(refusal)
     await render()
     await signUp()
-    await act(async () => clickText("Sign up with passkey"))
+    await act(async () => clickText("Create account using my phone"))
     await flush()
     await flush()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
