@@ -357,31 +357,31 @@ describe("WithdrawFreshModal", () => {
       expect(sentTips()).toEqual([0n, 0n])
     })
 
-    it("prices Faster at both tips, charges each leg its own and submits them", async () => {
+    it("prices Faster at one tip, on the funds leg alone, and submits it", async () => {
       faster.offer = offer
       await toReview()
       expect(speed()).toBe("Standard")
       const options = await openSpeeds()
       expect(options.map((o) => o.textContent)).toEqual([
         "StandardAbout 44 min",
-        "FasterAbout 12 min · 1 DAI",
+        "FasterAbout 12 min · 0.5 DAI",
       ])
       await act(async () => options[1]!.click())
       expect(speed()).toBe("Faster")
       expect(routes.DAI.amounts.at(-1)).toBe(parseUnits("20.6", 18))
-      expect(routes.ETH.amounts.at(-1)).toBe(parseUnits("5.95", 18))
-      expect(row("Withdrawal fee")).toBe("$1.55")
-      expect(row("Sending total")).toBe("$26.55")
+      expect(routes.ETH.amounts.at(-1)).toBe(parseUnits("5.45", 18))
+      expect(row("Withdrawal fee")).toBe("$1.05")
+      expect(row("Sending total")).toBe("$26.05")
       await click("Withdraw privately")
       expect(submit.mock.calls[0][1].quotes).toEqual({
         funds: quote("DAI", 20_000_000n, 6, TIP),
-        gas: quote("ETH", parseUnits("5", 18) / 3000n, 18, TIP),
+        gas: quote("ETH", parseUnits("5", 18) / 3000n, 18),
       })
     })
 
-    it("disables Faster when the balance can cover one tip but not both", async () => {
-      // $25.55 at Standard leaves $74.45: one $37.50 tip fits, two do not.
-      faster.offer = { ...offer, proverTip: parseUnits("37.5", 18) }
+    it("disables Faster when the balance can't cover the tip", async () => {
+      // $25.55 at Standard leaves $74.45.
+      faster.offer = { ...offer, proverTip: parseUnits("75", 18) }
       await toReview()
       const [, fasterOption] = await openSpeeds()
       expect(fasterOption!.disabled).toBe(true)
@@ -390,12 +390,12 @@ describe("WithdrawFreshModal", () => {
       await click("Withdraw privately")
       expect(sentTips()).toEqual([0n, 0n])
 
-      // A resume burns one leg, so the same tip fits.
       await mount({ groupId: GROUP, fundsDisplay: "20" })
+      faster.offer = { ...offer, proverTip: parseUnits("74", 18) }
       await click("Review")
-      const [, single] = await openSpeeds()
-      expect(single!.disabled).toBe(false)
-      expect(single!.textContent).toBe("FasterAbout 12 min · 37.5 DAI")
+      const [, fits] = await openSpeeds()
+      expect(fits!.disabled).toBe(false)
+      expect(fits!.textContent).toBe("FasterAbout 12 min · 74 DAI")
     })
   })
 

@@ -102,7 +102,8 @@ const legQuote = ({ status, fee, estimate }: WithdrawalQuoteState): FreshLegQuot
  * only while the first leg is still building. A failure or a closed passkey prompt while the sheet
  * is up returns to confirm, unless the gas leg has mined: the sheet then closes and the bell
  * reports the funds leg. `onDone` fires once: at the hand-off, or when the flow ends first.
- * `resume` sends the funds leg alone. Faster tips every leg the same tip, or none.
+ * `resume` sends the funds leg alone. Faster tips the funds leg only: it lands last, and every proof
+ * that releases it releases the gas leg too.
  */
 export function WithdrawFreshModal({
   recipient,
@@ -183,7 +184,6 @@ export function WithdrawFreshModal({
     amountAtomic: resuming ? undefined : freshLegBurnAmount(String(gas), floors.gas),
     recipient,
     network,
-    proverTip: resuming ? 0n : pricedTip,
   })
   // A floor learned this render re-prices the burn at once, before anything is committed.
   const learned = {
@@ -221,14 +221,13 @@ export function WithdrawFreshModal({
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
   // Each burn carries its tip on top, so what can fall short is the balance. Judged on the
   // untipped fees, so the answer holds while a tipped quote loads.
-  const tipsInFee =
-    (fundsQuote.fee?.proverTip ?? 0n) + (resuming ? 0n : ethQuote.fee?.proverTip ?? 0n)
+  const tipInFee = fundsQuote.fee?.proverTip ?? 0n
   const fasterBlocked =
     faster &&
     !fasterSettled &&
     (feeAtomic === undefined ||
       fundsAtomic === undefined ||
-      balance - gasAtomic - (feeAtomic - tipsInFee + BigInt(legs) * faster.proverTip) <
+      balance - gasAtomic - (feeAtomic - tipInFee + faster.proverTip) <
         (maxed ? minimum : fundsAtomic))
       ? FASTER_BLOCKED_COPY
       : undefined
@@ -237,9 +236,8 @@ export function WithdrawFreshModal({
   useEffect(() => {
     if (!faster || fasterBlocked) setSpeed("standard")
   }, [faster, fasterBlocked])
-  // The fees on screen were priced with the tip every burn will carry.
-  const confirmable =
-    fundsQuote.fee?.proverTip === proverTip && (resuming || ethQuote.fee?.proverTip === proverTip)
+  // The fee on screen was priced with the tip the funds burn will carry.
+  const confirmable = fundsQuote.fee?.proverTip === proverTip
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
@@ -480,7 +478,6 @@ export function WithdrawFreshModal({
                     faster={faster}
                     settled={fasterSettled}
                     fasterBlocked={fasterBlocked}
-                    tipTotal={BigInt(legs) * faster.proverTip}
                   />
                 )
               }

@@ -28,7 +28,7 @@ export interface FasterWithdrawal {
 export const fasterIsWorthIt = (offer: FasterWithdrawal) =>
   offer.worstSpeedupSeconds >= FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS
 
-/** `legs` burns sent one after another share one decision, so the window is the last one's. */
+/** For `legs` burns sent one after another the window is the last one's. */
 export type LoadFasterWithdrawal = (
   node: WithdrawalSpeedupNode,
   legs?: number,
@@ -104,7 +104,7 @@ export function useFasterWithdrawal({
 }: {
   active: boolean
   node?: WithdrawalSpeedupNode
-  /** Burns sent one after another, each tipped the offer's tip. */
+  /** Burns sent one after another; the tip rides the last. */
   legs?: number
   load?: LoadFasterWithdrawal
   refreshMs?: number
