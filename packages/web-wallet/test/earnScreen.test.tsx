@@ -1,9 +1,11 @@
 /**
- * The Earn page over the port: mounted under `EarnServiceProvider` with the instant mock rail, so
- * every figure and row on screen comes through `EarnService` and nothing here reads a ledger or
- * browser storage. Home is `useBalance().walletBalance` verbatim and never moves; the mock says so
- * on the page. Fake timers drive the mock's `setTimeout(0)` chain: a confirmed move is on the rail
- * until the clock advances, then landed.
+ * The Earn page over the port: mounted under `EarnServiceProvider` with the mock rail, so every
+ * figure and row on screen comes through `EarnService` and nothing here reads a ledger or browser
+ * storage. Home is `useBalance().walletBalance` verbatim and never moves; the mock says so on the
+ * page. Fake timers drive the mock's clocks: the `instant` profile lands a move on the next turn,
+ * so the static cases run on it; the two flows that must be seen on the rail (a pending row, the
+ * in-flight line, the sheet's hand-off) run on `fast`, whose stage delays and phase clocks are
+ * real timers a test advances through.
  */
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -86,10 +88,13 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 import {
+  EARN_ESTIMATE_TICK_MS,
+  EARN_MOCK_TIMELINES,
   EarnPreferencesStore,
   EarnServiceProvider,
   createMockEarnService,
   type EarnMockProfile,
+  type EarnMockSpeed,
   type MockEarnService,
 } from "@obsidion/front-core"
 import { showReportableError } from "../src/errors/errorModal"
@@ -101,6 +106,12 @@ const WAD = 10n ** 18n
 const HOME = 1250_02n * 10n ** 16n
 const NOW = new Date("2026-09-29T11:58:00Z")
 const INSTANT: EarnMockProfile = { speed: "instant", scripts: new Set() }
+const FAST: EarnMockProfile = { speed: "fast", scripts: new Set() }
+
+/** A whole move on this speed's clock: the sum of its phase times (terminal phases take none). */
+function moveMs(speed: EarnMockSpeed): number {
+  return Object.values(EARN_MOCK_TIMELINES[speed]).reduce((sum, ms) => sum + ms, 0)
+}
 
 function typeInto(input: HTMLInputElement, value: string) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
@@ -111,6 +122,7 @@ describe("EarnScreen", () => {
   let host: HTMLDivElement
   let root: Root | undefined
   let service: MockEarnService
+  let speed: EarnMockSpeed
 
   const text = () => host.textContent ?? ""
   const byTestId = <T extends HTMLElement>(id: string) =>
@@ -135,26 +147,31 @@ describe("EarnScreen", () => {
     if (!input) throw new Error("no amount field in the open sheet")
     return act(async () => typeInto(input, value))
   }
+  const advance = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms)
+    })
+  /** Lets the debounced quote and the mock's reads land. */
+  const settle = () => advance(500)
   /**
-   * Lets the async quote and the mock's reads land. Called only while nothing is on the rail: the
-   * instant profile lands every pending move on any advance.
+   * Through the pre-mine stages: the port call resolves, the sheet hands off and the move is on
+   * the rail. Nothing on the instant profile, a second on fast.
    */
-  const settle = () =>
-    act(async () => {
-      await vi.advanceTimersByTimeAsync(500)
-    })
-  /** Runs the instant profile's `setTimeout(0)` chain: every move on the rail lands. */
-  const land = () =>
-    act(async () => {
-      await vi.advanceTimersByTimeAsync(1)
-    })
+  const sent = () => advance(EARN_MOCK_TIMELINES[speed].submitting + 50)
+  /**
+   * Every move on the rail lands, and the estimate ticks once over the new position: a claimed
+   * position is booked a hair under the quoted net (shares floored twice), and the headline reads
+   * the projection, not the floor, after the first tick.
+   */
+  const land = () => advance(moveMs(speed) + 2 * EARN_ESTIMATE_TICK_MS)
 
-  /** Mounts the page over a fresh instant mock whose stake quote reads `home` as the Home figure. */
-  const render = async (home = HOME) => {
+  /** Mounts the page over a fresh mock whose stake quote reads `home` as the Home figure. */
+  const render = async (home = HOME, profile = INSTANT) => {
     if (root) await act(async () => root!.unmount())
     state.walletBalance = formatUnits(home, 18)
+    speed = profile.speed
     service = createMockEarnService(new InMemoryStorageAdapter(), {
-      profile: INSTANT,
+      profile,
       homeBalanceAtomic: () => home,
     })
     root = createRoot(host)
@@ -175,6 +192,7 @@ describe("EarnScreen", () => {
     await click("earn-add-funds")
     await settle()
     await click("earn-stake-confirm")
+    await sent()
     await land()
     expect(balance()).toMatch(/^\$999\.45/)
   }
@@ -213,7 +231,7 @@ describe("EarnScreen", () => {
   })
 
   it("adds funds through the sheet: a move on the rail, then a landed row and a funded balance", async () => {
-    await render()
+    await render(HOME, FAST)
     await click("earn-add-funds")
     expect(dialog()?.getAttribute("aria-label")).toBe("Add funds to Earn")
     await settle()
@@ -227,15 +245,26 @@ describe("EarnScreen", () => {
     expect(confirm?.disabled).toBe(false)
 
     await click("earn-stake-confirm")
-    // The sheet left through the hand-off. The amount has left Home and is not yet in Earn, so
-    // neither headline moves: the move is its own line.
+    // The move is recorded before the burn is proven: the sheet holds the stage line, the row is
+    // already on the page, and the amount is still in Home so no in-flight line shows yet.
+    expect(dialog()).not.toBeNull()
+    expect(byTestId("earn-stage")?.textContent).toBe("Preparing")
+    expect(pendingRows()).toHaveLength(1)
+    expect(text()).not.toContain("On the way to Earn")
+    await advance(100)
+    expect(byTestId("earn-stage")?.textContent).toBe("Proving privately")
+
+    await sent()
+    // The sheet left through the hand-off and its toast stands in. The amount has left Home and
+    // is not yet in Earn, so neither headline moves: the move is its own line.
     expect(dialog()).toBeNull()
+    expect(byTestId("toast")?.textContent).toContain("Adding $1,000 to Earn")
     expect(showReportableError).not.toHaveBeenCalled()
     expect(pendingRows()).toHaveLength(1)
     const row = pendingRows()[0]
     expect(row.textContent).toContain("Balance transfer")
     expect(row.textContent).toContain("Home → Earn")
-    expect(row.textContent).toContain("+$1,000.00")
+    expect(row.textContent).toContain("≈ +$999.45")
     expect(rungs(row).at(-1)).toBe("Added to Earn")
     expect(text()).toContain("On the way to Earn · $1,000.00")
     expect(balance()).toBe("$0.00")
@@ -245,6 +274,7 @@ describe("EarnScreen", () => {
     await land()
     expect(rows()).toHaveLength(1)
     expect(rows()[0].dataset.phase).toBe("claimed")
+    expect(rows()[0].textContent).toContain("+$999.45")
     expect(rows()[0].dataset.pending).toBeUndefined()
     expect(rungs(rows()[0])).toEqual([])
     expect(text()).not.toContain("On the way to Earn")
@@ -274,7 +304,7 @@ describe("EarnScreen", () => {
   })
 
   it("withdraws to Home through the sheet, with the growth line and the shares named", async () => {
-    await render()
+    await render(HOME, FAST)
     await addThousand()
     await click("earn-withdraw")
     expect(dialog()?.getAttribute("aria-label")).toBe("Withdraw to Home")
@@ -285,17 +315,22 @@ describe("EarnScreen", () => {
     expect(byTestId<HTMLButtonElement>("earn-exit-confirm")?.disabled).toBe(false)
 
     await click("earn-exit-confirm")
+    await sent()
     expect(dialog()).toBeNull()
     expect(showReportableError).not.toHaveBeenCalled()
     expect(pendingRows()).toHaveLength(1)
     expect(pendingRows()[0].textContent).toContain("Earn → Home")
     expect(rungs(pendingRows()[0]).at(-1)).toBe("Back in Home")
+    // Earn's side of the exit is what lands in Home: the quote's net, after the $0.55 of fees.
+    expect(pendingRows()[0].textContent).toContain("≈ −$998.90")
+    expect(text()).toContain("Leaving Earn · $998.90")
     // The exit above the landed stake.
     expect(rows().map((row) => row.dataset.phase === "claimed")).toEqual([false, true])
 
     await land()
     expect(rows().map((row) => row.dataset.phase)).toEqual(["claimed", "claimed"])
     expect(pendingRows()).toEqual([])
+    expect(text()).not.toContain("Leaving Earn")
     expect(balance()).toBe("$0.00")
     expect(byTestId<HTMLButtonElement>("earn-withdraw")?.disabled).toBe(true)
     expect(text()).toContain("Home balance · $1,250.02")

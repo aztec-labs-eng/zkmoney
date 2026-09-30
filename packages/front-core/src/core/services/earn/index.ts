@@ -33,7 +33,7 @@ export {
   fundsLocationFor,
   isEarnMoveDelayed,
 } from "./earnMoveView"
-export type { EarnFundsLocation, EarnMoveView } from "./earnMoveView"
+export type { EarnFundsLocation, EarnMoveView, EarnMoveViewOptions } from "./earnMoveView"
 
 export { earnSummary } from "./earnSummary"
 export type { EarnSummary } from "./earnSummary"

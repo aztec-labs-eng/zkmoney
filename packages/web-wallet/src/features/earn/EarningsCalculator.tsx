@@ -1,14 +1,16 @@
 import { useState } from "react"
+import { ComingSoonPill } from "@obsidion/web-ds"
+import { projectSeries } from "@obsidion/front-core"
 import { usdBalance } from "../../ui/format"
-import { projectSeries, usdCompact, usdKilo } from "./earnMath"
+import { usdKilo } from "./earnFormat"
 
 /** Horizons the chart offers, each drawn as ten bars, or one per month for the year. */
 const HORIZONS = [1, 5, 10, 30] as const
 type Horizon = (typeof HORIZONS)[number]
 const GRID_LINES = 5
 
-function bars(start: number, monthly: number, years: Horizon) {
-  const series = projectSeries(start, monthly, years)
+function bars(start: number, monthly: number, years: Horizon, apy: number) {
+  const series = projectSeries(start, monthly, years, apy)
   const count = years === 1 ? 12 : 10
   const step = series.length / count
   return Array.from({ length: count }, (_, i) => series[Math.round((i + 1) * step) - 1])
@@ -61,10 +63,17 @@ function AmountField({
   )
 }
 
+/**
+ * Projections at the port's rate. With no rate read yet the bars show contributions alone and the
+ * caption says so. The cents note is a switch only where the rail can sweep cents
+ * (`centsEnabled`); elsewhere it reads as coming soon and saves nothing.
+ */
 export function EarningsCalculator({
   start,
   onStartChange,
-  includeCents,
+  apy,
+  centsEnabled,
+  includeCents = false,
   onIncludeCents,
   monthly: monthlyProp,
   onMonthlyChange,
@@ -73,8 +82,10 @@ export function EarningsCalculator({
 }: {
   start: number
   onStartChange: (n: number) => void
-  includeCents: boolean
-  onIncludeCents: (on: boolean) => void
+  apy: number | null
+  centsEnabled: boolean
+  includeCents?: boolean
+  onIncludeCents?: (on: boolean) => void
   monthly?: number
   onMonthlyChange?: (n: number) => void
   horizon?: Horizon
@@ -83,10 +94,11 @@ export function EarningsCalculator({
   // Uncontrolled defaults keep the screen's state to what other cards read (the start amount).
   const [monthly, setMonthly] = useLocal(100, monthlyProp, onMonthlyChange)
   const [horizon, setHorizon] = useLocal<Horizon>(10, horizonProp, onHorizonChange)
-  const points = bars(start, monthly, horizon)
+  const points = bars(start, monthly, horizon, apy ?? 0)
   const last = points[points.length - 1]
   const max = Math.max(last.total, 1)
   const earnings = last.total - last.contributions
+  const cents = centsEnabled && includeCents
 
   return (
     <section className="ww-earn-calc" aria-label="Earnings calculator">
@@ -96,7 +108,7 @@ export function EarningsCalculator({
           <b data-testid="calculator-total">{usdBalance(String(last.total))}</b>
           <small>
             in {horizon} {horizon === 1 ? "year" : "years"} · {usdBalance(String(earnings))} from
-            earnings
+            earnings · {apy === null ? "rate unavailable" : "at today's rate"}
           </small>
         </div>
         <div className="ww-earn-calc__inputs">
@@ -105,15 +117,18 @@ export function EarningsCalculator({
           <button
             type="button"
             className="zkm-btn-reset ww-earn-calc__note"
-            aria-pressed={includeCents}
-            onClick={() => onIncludeCents(!includeCents)}
+            aria-pressed={cents}
+            disabled={!centsEnabled}
+            title={centsEnabled ? undefined : "Coming soon"}
+            onClick={() => onIncludeCents?.(!cents)}
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
               <path d="M12.92 10.07a5.33 5.33 0 0 0-7.56-6.7L4.69 2.21a6.67 6.67 0 0 1 9.83 7.88l1.06.6-3.14 1.5-.42-3.46 .9.5Zm-9.84-4.14a5.33 5.33 0 0 0 7.56 6.7l.67 1.16a6.67 6.67 0 0 1-9.83-7.88l-1.06-.6 3.14-1.5.42 3.46-.9-.5Z" />
             </svg>
-            {includeCents
+            {cents
               ? "Cents from your Home balance top up Earn automatically."
               : "Easily enable cents for automatic top-ups from your Home balance."}
+            {!centsEnabled && <ComingSoonPill />}
           </button>
         </div>
       </div>
@@ -141,7 +156,7 @@ export function EarningsCalculator({
                 <div
                   className="ww-earn-bar"
                   key={p.months}
-                  title={`${monthLabel(p.months)}: ${usdCompact(p.total)}`}
+                  title={`${monthLabel(p.months)}: ${usdBalance(String(p.total))}`}
                 >
                   <i
                     className="ww-earn-bar__growth"

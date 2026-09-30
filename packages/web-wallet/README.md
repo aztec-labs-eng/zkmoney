@@ -132,6 +132,10 @@ persisted, so the wallet never carries a live link to a social account. Allow po
 Testnet additionally needs ClaimFPC deployed and recorded under `claimFpc` in the registry —
 sponsored onboarding and the paylink rail both fail closed without it.
 
+## Earn UI scaffold
+
+Set `VITE_EARN_MOCK_RAIL=true` for the browser-local Earn preview. It moves no funds and is refused on mainnet. See [the Earn preview guide](src/features/earn/README-earn-scaffold.md) for the local demo, test controls and adapter integration.
+
 ## Phone UI captures
 
 Run `pnpm ui:capture --plan scripts/ui-capture/plans/phone.json --preset all` for isolated demo captures at 390×844, 402×879, and 390×667. Add `--record` for matching-size WebM recordings. The command owns its local config and server; generated output stays outside the repository. See [the capture guide](scripts/ui-capture/README.md) for setup, route/interaction plans, safe-area conventions, and the separate real-device verification requirements.

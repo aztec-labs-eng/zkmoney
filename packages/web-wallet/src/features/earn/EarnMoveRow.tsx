@@ -65,13 +65,15 @@ function headingFor(move: EarnMove): { title: string; subtitle: string } {
   }
 }
 
-/**
- * Earn's side of the move: a stake credits it, an exit debits it. An exit's dollar figure is the
- * quote's until the chain events settle it, so it reads `≈` until then; with no figure at all the
- * shares stand in, in their own units.
- */
+/** Net arrival in dollars; quoted figures remain approximate until settlement. */
 function amountFor(move: EarnMove): { text: string; credit: boolean } {
-  if (move.kind === "stake") return { text: `+${usdAtomic(move.inputAtomic)}`, credit: true }
+  if (move.kind === "stake") {
+    const figure = `+${usdAtomic(move.arrival?.daiNetAtomic ?? move.inputAtomic)}`
+    return {
+      text: move.arrival && !move.arrival.settled ? `≈ ${figure}` : figure,
+      credit: true,
+    }
+  }
   const { arrival } = move
   const price = arrival?.sharePriceAtomic
   const dai =

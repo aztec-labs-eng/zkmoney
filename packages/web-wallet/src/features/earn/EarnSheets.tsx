@@ -524,6 +524,9 @@ export function AddFundsSheet({
           {SPONSORSHIP_EXHAUSTED}
         </p>
       )}
+      {!service.capabilities.movesFunds && (
+        <p className="ww-earn-sheet__note">Simulated move. Fees are placeholders.</p>
+      )}
       <p className="ww-earn-sheet__note">
         Leaves Home now and lands in Earn in {landsIn(quote)}. Withdraw back to Home any time.
       </p>
@@ -683,6 +686,9 @@ export function WithdrawSheet({ service, summary, walletBalance, onClose }: With
           <span aria-hidden="true">⚠ </span>
           {SPONSORSHIP_EXHAUSTED}
         </p>
+      )}
+      {!service.capabilities.movesFunds && (
+        <p className="ww-earn-sheet__note">Simulated move. Fees are placeholders.</p>
       )}
       <p className="ww-earn-sheet__note">Lands in Home in {landsIn(quote)}.</p>
       {working && (

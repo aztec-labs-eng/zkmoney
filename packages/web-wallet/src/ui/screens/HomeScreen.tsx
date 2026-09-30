@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { HomeQuickActionsRow, Icon, LiquidGlassPill, PrimaryGradientButton } from "@obsidion/web-ds"
-import { useBalance } from "@obsidion/front-core"
+import { useBalance, useEarn, useEarnService } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
 import { DepositArt } from "../DepositArt"
 import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
@@ -30,7 +30,6 @@ import { useCopy, useLinkSharing } from "../hooks"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
 import { customEndpointsLabel } from "../EndpointsModal"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
-import { APY_LABEL } from "../../features/earn/earnMath"
 
 /**
  * Home. Reached through the identity and unlock gates. Balance comes from
@@ -99,6 +98,37 @@ function CustomEndpointsPill({
       onClick={onOpenSettings}
     >
       <LiquidGlassPill label={label} icon="settings" iconLeading labelFontSize={12} />
+    </button>
+  )
+}
+
+/**
+ * The Earn rail banner. Nothing where no rail is wired for this network (`useEarnService()` is
+ * null, the state the Earn route shows its unavailable card in); otherwise the rate is the port's,
+ * read through the summary so the banner and the Earn page name the same figure.
+ */
+function EarnBanner({ onOpen }: { onOpen: () => void }) {
+  const service = useEarnService()
+  return service ? <EarnBannerCard onOpen={onOpen} /> : null
+}
+
+function EarnBannerCard({ onOpen }: { onOpen: () => void }) {
+  const { summary } = useEarn()
+  const rate = summary.apyLabel ?? "Sky's savings rate"
+  return (
+    <button
+      type="button"
+      className="zkm-btn-reset ww-banner ww-banner--earn"
+      aria-label="Open Earn"
+      onClick={onOpen}
+    >
+      <span className="ww-banner__text">
+        <span className="ww-banner__title">Earn {rate} on your savings</span>
+        <span className="ww-banner__body">
+          Move funds from your balance and watch them grow at Sky's savings rate.
+        </span>
+      </span>
+      <img src={earnCoin} alt="" />
     </button>
   )
 }
@@ -245,20 +275,7 @@ export function HomeScreen() {
 
         {!phone && (
           <aside className="ww-home__rail">
-            <button
-              type="button"
-              className="zkm-btn-reset ww-banner ww-banner--earn"
-              aria-label="Open Earn"
-              onClick={() => navigate("/earn")}
-            >
-              <span className="ww-banner__text">
-                <span className="ww-banner__title">Earn up to {APY_LABEL} on your savings</span>
-                <span className="ww-banner__body">
-                  Move funds from your balance and watch the cents tick up in real time.
-                </span>
-              </span>
-              <img src={earnCoin} alt="" />
-            </button>
+            <EarnBanner onOpen={() => navigate("/earn")} />
 
             <button
               type="button"

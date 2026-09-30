@@ -3,7 +3,7 @@
  * exits it offers and which of them are live, how it signs and qualifies its amount from Earn's
  * side, and that a finished move reads as a plain dated row.
  */
-import React, { act } from "react"
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
@@ -112,6 +112,14 @@ describe("EarnMoveRow", () => {
     expect(button("Finalize manually")!.disabled).toBe(true)
     await act(async () => button("Check again")!.click())
     expect(onCheckAgain).toHaveBeenCalledWith("earn_1")
+  })
+
+  it("shows the net stake credit and marks it approximate until settlement", async () => {
+    const arrival = { daiNetAtomic: 999_450000000000000000n, settled: false }
+    await render(viewOf(move({ phase: "l2_mined", arrival })))
+    expect(amount().textContent).toBe("≈ +$999.45")
+    await render(viewOf(move({ phase: "claimed", arrival: { ...arrival, settled: true } })))
+    expect(amount().textContent).toBe("+$999.45")
   })
 
   it("climbs the ladder from the view's step index", async () => {

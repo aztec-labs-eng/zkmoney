@@ -7,6 +7,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
+import type { EarnMoveViewOptions } from "../../front-core/src/core/services/earn/earnMoveView"
 import type { EarnHealth, EarnMove } from "../../front-core/src/core/services/earn/types"
 
 // The DS drags in liquid-glass optics jsdom can't render; the rows only need the badge's label.
@@ -17,8 +18,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </span>
   ),
 }))
-// front-core has no build here: the Earn modules from source, and fixed date labels in place of
-// paymentsChat, which pulls in the SDK.
+// Read the Earn modules from source with fixed date labels.
 vi.mock("@obsidion/front-core", async () => ({
   ...(await import("../../front-core/src/utils/validate")),
   ...(await import("../../front-core/src/utils/amountInput")),
@@ -75,6 +75,7 @@ describe("EarnHistoryCard", () => {
       health?: EarnHealth
       onCheckAgain?: (id: string) => void
       connectedL1Address?: string
+      viewOptions?: EarnMoveViewOptions
     } = {},
   ) => {
     await act(async () => {
@@ -85,6 +86,7 @@ describe("EarnHistoryCard", () => {
           now={NOW}
           onCheckAgain={props.onCheckAgain ?? vi.fn()}
           connectedL1Address={props.connectedL1Address}
+          viewOptions={props.viewOptions}
         />,
       )
     })
@@ -153,6 +155,21 @@ describe("EarnHistoryCard", () => {
       false,
     ])
     expect(empty()).toBeUndefined()
+  })
+
+  it("uses the mock speed's delayed threshold in history", async () => {
+    await render(
+      [
+        move("fast-stall", {
+          phase: "finalizing_l1",
+          phaseEnteredAt: NOW - 5000,
+          endTime: undefined,
+        }),
+      ],
+      { viewOptions: { thresholds: { release: 1000 } } },
+    )
+    expect(rows()[0].textContent).toContain("Taking longer than usual")
+    expect(button("Check again")?.disabled).toBe(false)
   })
 
   it("filters by when a move started and says so when the period is empty", async () => {

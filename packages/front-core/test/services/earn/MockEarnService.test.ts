@@ -247,6 +247,19 @@ describe("MockEarnService", () => {
       expect((await capped.quote("stake", 300n * DAI)).ok).toBe(true)
     })
 
+    it("caps withdrawal Max at the public limit when the position is larger", async () => {
+      const svc = service("instant")
+      await svc.stake(2000n * DAI)
+      await svc.stake(2000n * DAI)
+      const shares = svc.getSnapshot().position!.sharesAtomic
+      const full = await svc.quote("exit-l2", shares)
+      expect(full.limits.publicLimit).toBe("over")
+      expect(full.limits.maxAtomic).toBeLessThan(shares)
+      const max = await svc.quote("exit-l2", full.limits.maxAtomic!)
+      expect(max.ok).toBe(true)
+      expect(sharesToDai(max.inputAtomic, max.sharePriceAtomic)).toBeLessThanOrEqual(2500n * DAI)
+    })
+
     it("lets an exit spend the shares held and no more", async () => {
       const svc = service("instant")
       await svc.stake(1000n * DAI)

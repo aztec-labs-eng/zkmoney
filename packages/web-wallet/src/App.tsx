@@ -8,6 +8,7 @@ import {
   ConfigProvider,
   LocalConfigStore,
   ContactStorage,
+  EarnPreferencesStore,
   EarnServiceProvider,
   IssuedConnectStorage,
   NameClaimStore,
@@ -296,6 +297,7 @@ function SipaDepositsMount() {
  * wired rail the service is null: the page shows the unavailable card and Home hides the banner.
  */
 function EarnServiceMount({ children }: { children: ReactNode }) {
+  EarnPreferencesStore.get(webStorage)
   const { walletBalance, balanceKnown } = useBalance()
   const homeBalanceAtomic = balanceKnown ? parseUsdToAtomic(walletBalance) : null
   const service = getEarnService({ homeBalanceAtomic: () => homeBalanceAtomic })

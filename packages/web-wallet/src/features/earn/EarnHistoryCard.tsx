@@ -11,6 +11,7 @@ import {
   type EarnMove,
   type EarnMoveExit,
   type EarnMoveView,
+  type EarnMoveViewOptions,
 } from "@obsidion/front-core"
 import { EarnMoveRow } from "./EarnMoveRow"
 
@@ -27,6 +28,7 @@ export interface EarnHistoryCardProps {
   onExit?: (moveId: string, exit: EarnMoveExit) => void
   /** The wallet connected for L1 self-submits; a paused exit offers raw sUSDS only to it. */
   connectedL1Address?: string
+  viewOptions?: EarnMoveViewOptions
 }
 
 /** Pending above settled, newest first within each, as `earnSummary` orders its lists. */
@@ -42,11 +44,17 @@ export function EarnHistoryCard({
   onCheckAgain,
   onExit,
   connectedL1Address,
+  viewOptions,
 }: EarnHistoryCardProps) {
   const [range, setRange] = useState<Range>("all")
   const rows = moves
     .filter((move) => now - move.startTime <= RANGE_MS[range])
-    .map((move) => earnMoveView(move, now, health, { connectedL1Address }))
+    .map((move) =>
+      earnMoveView(move, now, health, {
+        ...viewOptions,
+        connectedL1Address: connectedL1Address ?? viewOptions?.connectedL1Address,
+      }),
+    )
     .sort(rowOrder)
   return (
     <section className="ww-earn-card ww-earn-history" aria-label="Earn history">

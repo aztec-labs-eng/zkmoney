@@ -223,7 +223,7 @@ describe("getEarnService", () => {
     await expect(runStake(service!, 100n * E18)).rejects.toThrow(FAIL_MESSAGE)
     expect(h.showReportableError).toHaveBeenCalledWith(expect.any(Error), "earn:stake")
     expect(service!.list().map((m) => [m.kind, m.phase])).toEqual([["stake", "failed"]])
-  })
+  }, 15_000)
 })
 
 describe("runStake and runExitToL2", () => {

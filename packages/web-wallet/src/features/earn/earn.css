@@ -6,8 +6,8 @@
   flex-direction: column;
   gap: 24px;
   --earn-muted: #8b8fa8;
-  --earn-green: var(--accent-green, #56e79d);
-  --earn-gradient: linear-gradient(90deg, #9c04ff 0%, #0693ff 100%);
+  --earn-green: var(--accent-green);
+  --earn-gradient: var(--gradient-brand);
 }
 .ww-earn-card {
   box-sizing: border-box;
@@ -17,7 +17,7 @@
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
 }
 
-/* Hero: balance, rewards, Home row and the two actions. */
+/* Hero: balance, growth, in-flight lines, the attention strip, Home row and the two actions. */
 .ww-earn-hero {
   display: flex;
   flex-direction: column;
@@ -49,6 +49,16 @@
   height: 6px;
   border-radius: 50%;
   background: currentColor;
+}
+/* No rate read yet, or a rail that moves nothing: the pill keeps its shape and loses the green. */
+.ww-earn-apy[data-muted],
+.ww-earn-pill--mock {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+}
+.ww-earn-hero__note {
+  color: var(--text-secondary);
+  font-size: 16px;
 }
 .ww-earn-hero__stats {
   display: flex;
@@ -96,6 +106,50 @@
 .ww-earn-hero__rewards b[data-positive] {
   color: var(--earn-green);
 }
+.ww-earn-hero__transit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ww-earn-hero__transit > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.ww-earn-hero__status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(254, 112, 139, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(254, 112, 139, 0.35);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+.ww-earn-hero__status > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ww-earn-hero__status .zkm-activity-action,
+.ww-earn-hero__topup .zkm-activity-action {
+  flex: none;
+  height: 30px;
+  padding: 0 14px;
+  font-size: 12px;
+}
+.ww-earn-hero__topup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
 .ww-earn-hero__actions {
   display: flex;
   align-items: stretch;
@@ -122,6 +176,8 @@
   color: #fff;
 }
 .ww-earn-home-row label {
+  white-space: nowrap;
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -144,10 +200,12 @@
   align-items: center;
   gap: 12px;
 }
-.ww-earn-hero__buttons .zkm-btn-primary {
+.ww-earn-hero__buttons .zkm-primary-btn {
+  width: 160px;
   min-width: 160px;
 }
-.ww-earn-btn-secondary {
+.ww-earn-btn-secondary.zkm-btn-reset {
+  box-sizing: border-box;
   min-width: 148px;
   padding: 12px 32px;
   border-radius: 9999px;
@@ -185,7 +243,7 @@
   background: rgba(255, 255, 255, 0.14);
   color: var(--text-primary);
 }
-.ww-earn-chip {
+.ww-earn-chip.zkm-btn-reset {
   padding: 5px 10px;
   border-radius: 999px;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
@@ -217,7 +275,7 @@
   cursor: pointer;
 }
 
-/* History: the ledger's rows. */
+/* History: one row per move; a pending row wraps its ladder and exits beneath the amount. */
 .ww-earn-history {
   display: flex;
   flex-direction: column;
@@ -294,6 +352,48 @@
 }
 .ww-earn-row__amount b[data-positive] {
   color: var(--earn-green);
+}
+.ww-earn-row[data-pending] {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+.ww-earn-row__ladder {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--earn-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+.ww-earn-row__ladder li + li::before {
+  content: "→";
+  margin-right: 6px;
+  color: var(--earn-muted);
+}
+.ww-earn-row__ladder li[data-state="done"] {
+  color: var(--earn-green);
+}
+.ww-earn-row__ladder li[data-state="current"] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.ww-earn-row__exits {
+  flex: 1 1 100%;
+}
+.ww-earn-row__exits .zkm-activity-action {
+  flex: none;
+  height: 32px;
+  padding: 0 16px;
+  font-size: 12px;
+}
+.ww-earn-row__exits .zkm-activity-action:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 .ww-earn-history__empty {
   padding: 12px 0;
@@ -408,6 +508,15 @@
   flex: none;
   margin-top: 1px;
 }
+.ww-earn-calc__note:disabled {
+  cursor: default;
+  opacity: 0.85;
+}
+.ww-earn-calc__note .zkm-coming-soon {
+  flex: none;
+  margin-left: auto;
+  background: rgba(255, 255, 255, 0.16);
+}
 .ww-earn-calc__chart {
   flex: 1;
   min-width: 0;
@@ -491,7 +600,7 @@
   display: flex;
   gap: 4px;
 }
-.ww-earn-calc__horizon .ww-earn-chip {
+.ww-earn-calc__horizon .ww-earn-chip.zkm-btn-reset {
   flex: 1;
 }
 
@@ -519,6 +628,11 @@
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 400;
+}
+.ww-earn-preview__unavailable {
+  padding: 12px 0;
+  color: var(--earn-muted);
+  font-size: 12px;
 }
 .ww-earn-tiles {
   display: flex;
@@ -608,8 +722,8 @@
   flex-direction: column;
   gap: 18px;
   padding: 28px;
-  border-radius: 24px;
-  background: #15151f;
+  border-radius: var(--radius-32);
+  background: var(--surface-sheet);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 .ww-earn-sheet__head {
@@ -726,7 +840,7 @@
   display: flex;
   gap: 6px;
 }
-.ww-earn-sheet__quick .ww-earn-chip {
+.ww-earn-sheet__quick .ww-earn-chip.zkm-btn-reset {
   padding: 6px 12px;
   font-size: 12px;
 }
@@ -772,6 +886,18 @@
   color: var(--earn-green);
   font-weight: 600;
 }
+.ww-earn-sheet__facts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.ww-earn-sheet__facts .zkm-confirm-detail-row {
+  justify-content: space-between;
+}
 .ww-earn-sheet__note {
   margin: 0;
   color: var(--text-secondary);
@@ -780,9 +906,63 @@
 }
 .ww-earn-sheet__error {
   margin: -8px 0 0;
-  color: var(--accent-pink, #fe708b);
+  color: var(--accent-pink);
   font-size: 12px;
   text-align: center;
+}
+
+/* Mock rail controls: speed, scripts and the seed/reset pair. Shown only with the mock service. */
+.ww-earn-mock {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 24px;
+}
+.ww-earn-mock__head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ww-earn-mock__head > span {
+  color: var(--text-secondary);
+  font-size: 16px;
+  font-weight: 500;
+}
+.ww-earn-mock__statement {
+  margin: 0;
+  color: var(--earn-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.ww-earn-mock__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ww-earn-mock__label {
+  flex: none;
+  min-width: 56px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+.ww-earn-mock__scripts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ww-earn-mock__actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ww-earn-mock__actions .ww-earn-btn-secondary.zkm-btn-reset {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 10px 20px;
+  font-size: 14px;
+  line-height: 20px;
 }
 
 @media (max-width: 900px) {
@@ -847,54 +1027,4 @@
   .ww-modal.ww-earn-sheet {
     padding: 24px 20px;
   }
-}
-
-/* Home rail banner. */
-.ww-shell .ww-banner--earn {
-  align-items: flex-start;
-  min-height: 152px;
-  padding: 16px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 0 0 1px rgba(253, 253, 253, 0.1);
-}
-.ww-shell .ww-banner--earn::before {
-  content: "";
-  position: absolute;
-  right: -60px;
-  top: -40px;
-  width: 244px;
-  height: 244px;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    rgba(140, 60, 255, 0.55) 0%,
-    rgba(6, 147, 255, 0.25) 45%,
-    transparent 70%
-  );
-  pointer-events: none;
-}
-.ww-shell .ww-banner--earn .ww-banner__text {
-  position: relative;
-  z-index: 1;
-  gap: 4px;
-  max-width: 234px;
-}
-.ww-shell .ww-banner--earn .ww-banner__title {
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-.ww-shell .ww-banner--earn .ww-banner__body {
-  font-size: 12px;
-  opacity: 1;
-  color: var(--text-secondary);
-}
-.ww-shell .ww-banner--earn img {
-  position: absolute;
-  right: -28px;
-  top: 8px;
-  width: 154px;
-  height: 154px;
-  transform: rotate(-20deg);
 }

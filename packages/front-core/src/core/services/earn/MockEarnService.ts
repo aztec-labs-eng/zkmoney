@@ -791,7 +791,7 @@ class MockEarnServiceImpl implements MockEarnService {
             capacityAtomic,
             ...(home === null ? [] : [home > fees.total ? home - fees.total : 0n]),
           )
-        : shares,
+        : min(shares, daiToShares(PUBLIC_LIMIT_ATOMIC, sharePriceAtomic), PROTOCOL_CEILING_SHARES),
       floorAtomic: FLOOR_ATOMIC,
     }
     const covered = stake
