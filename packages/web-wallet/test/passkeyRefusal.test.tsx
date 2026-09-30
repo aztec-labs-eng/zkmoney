@@ -101,6 +101,13 @@ describe("PasskeyRefusal", () => {
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
 
+  it("shows a refusal's advice for the provider that answered", async () => {
+    const error = new errors.PhoneRequiredError({ providerName: "Bitwarden" })
+    await act(async () => root.render(<PasskeyRefusal error={error} onRetry={() => {}} />))
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(error.message)
+    expect(container.textContent).toContain("Use your phone or a security key")
+  })
+
   it("hides the retry for a rotated credential", async () => {
     await act(async () =>
       root.render(

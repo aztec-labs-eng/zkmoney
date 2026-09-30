@@ -188,7 +188,46 @@ describe("copy", () => {
 
   it("names both routes when the wrong device answered", () => {
     expect(REFUSAL_ROWS.PhoneRequiredError!.title).toContain("security key")
-    expect(new errors.PhoneRequiredError().message).toMatch(/security key/)
+    const unnamed = new errors.PhoneRequiredError()
+    expect(unnamed.message).toBe(
+      "Scan the QR code with the phone that holds your passkey, or plug in your security key.",
+    )
+    expect(unnamed.providerName).toBeUndefined()
+  })
+
+  it("tells a laptop sign-up which provider answered and how to get past it next time", () => {
+    // 1Password is accepted on a phone, so the skip must be tied to this device and this attempt.
+    const named = new errors.PhoneRequiredError({ providerName: "1Password" })
+    expect(named.name).toBe("PhoneRequiredError")
+    expect(named.providerName).toBe("1Password")
+    expect(named.message).toMatch(/^1Password saved this passkey on this device/)
+    expect(named.message).toContain(
+      "a sign-up here needs a phone over a QR code, or a security key",
+    )
+    expect(named.message).toContain("When you try again, skip 1Password's offer on this device.")
+    expect(named.message).toContain("If a QR code appears, scan it with your phone.")
+    expect(named.message).not.toMatch(
+      /must be on your phone|holds your passkey|Select|this computer/,
+    )
+    expect(refusalFor(named)).toBe(REFUSAL_ROWS.PhoneRequiredError)
+  })
+
+  it("points a Windows Hello answer at Windows' own prompt", () => {
+    const windows = new errors.PhoneRequiredError({ providerName: "Windows Hello" })
+    expect(windows.message).toMatch(/^Windows Hello saved this passkey on this computer/)
+    expect(windows.message).toContain("choose another way to save it")
+    expect(windows.message).toMatch(/phone/)
+    expect(windows.message).toMatch(/security key/)
+    expect(windows.message).not.toMatch(/holds your passkey|Select|skip/)
+  })
+
+  it("ties every skip or refusal in the named copy to this device", () => {
+    for (const providerName of ["Bitwarden", "Windows Hello", "Google Password Manager"]) {
+      const sentences = new errors.PhoneRequiredError({ providerName }).message.split(/(?<=\.) /)
+      for (const sentence of sentences.filter((s) => /\bskip\b|\bnot\b/.test(s))) {
+        expect(sentence).toMatch(/this device|this computer/)
+      }
+    }
   })
 
   it("tells an unsupported key from an unsupported manager", () => {

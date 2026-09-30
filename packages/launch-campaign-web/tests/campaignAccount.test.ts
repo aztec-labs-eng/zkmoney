@@ -28,6 +28,7 @@ import {
   __setCeremonyForTests,
   __setMisreportsCrossDeviceForTests,
   __setPostureForTests,
+  __setTrustsAttachmentLabelForTests,
   __setExtraProvidersForTests,
   completeReservation,
   currentCampaignIdentity,
@@ -173,6 +174,7 @@ afterEach(() => {
   __setCeremonyForTests(new FakePasskeyCeremony())
   __setPostureForTests(undefined)
   __setMisreportsCrossDeviceForTests(undefined)
+  __setTrustsAttachmentLabelForTests(undefined)
   __setExtraProvidersForTests(undefined)
   delete (globalThis as { localStorage?: unknown }).localStorage
 })
@@ -217,6 +219,36 @@ describe("creation route and gate refusals leave no identity", () => {
     await expect(selectCampaignIdentity("create", "alice")).rejects.toBeInstanceOf(Err as never)
     expect(currentCampaignIdentity()).toBeUndefined()
     expect(localStorage.getItem("lcw.passkey-hint")).toBeNull()
+  })
+
+  it("names what answered a laptop locally only when the browser's label is trusted", async () => {
+    stubApi()
+    __setPostureForTests("laptop")
+    __setCeremonyForTests(phoneFake({ aaguid: GPM_AAGUID }))
+    __setTrustsAttachmentLabelForTests(true)
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      providerName: "Google Password Manager",
+    })
+    __setCeremonyForTests(phoneFake({ aaguid: GPM_AAGUID }))
+    __setTrustsAttachmentLabelForTests(false)
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      providerName: undefined,
+    })
+  })
+
+  it("with no fixed answer, the live browser decides whether a refusal names the provider", async () => {
+    stubApi()
+    __setPostureForTests("laptop")
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+    })
+    __setCeremonyForTests(phoneFake({ aaguid: GPM_AAGUID }))
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toMatchObject({
+      providerName: "Google Password Manager",
+    })
   })
 })
 

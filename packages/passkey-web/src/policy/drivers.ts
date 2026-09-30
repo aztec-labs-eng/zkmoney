@@ -59,6 +59,8 @@ export type PasskeyCreationOptions = {
   challengeForChained: () => Promise<Uint8Array> | Uint8Array
   /** Inside the window `safariMislabelsCrossDevice` names, from `currentMisreportsCrossDevice`. */
   misreportsCrossDevice?: boolean
+  /** From `currentTrustsAttachmentLabel`; only then may a refusal name the provider that answered. */
+  attachmentLabelTrusted?: boolean
   observe?: CeremonyObserver
 }
 
@@ -70,6 +72,20 @@ export type PasskeyCreation = {
   prfOutput: Uint8Array
   /** A hardware key answered, so this wallet's only copy of the key lives on it. */
   securityKey: boolean
+}
+
+/**
+ * The provider a refused creation may name as having answered on this device. None where the
+ * browser's label can't be trusted, and never a security key, whose local label is a contradiction.
+ */
+function answeringProvider(
+  created: PasskeyCreateResult,
+  securityKey: boolean,
+  options: PasskeyCreationOptions,
+): string | undefined {
+  if (!options.attachmentLabelTrusted || options.misreportsCrossDevice) return undefined
+  if (refusalKindFor(created.aaguid, securityKey) !== "manager") return undefined
+  return providerNameFor(created.aaguid)
 }
 
 /** The same response, read as another device's. */
@@ -107,7 +123,12 @@ export async function runPasskeyCreation(
     misreportsCrossDevice: options.misreportsCrossDevice,
   })
   const created = corrected ? asCrossDevice(reported) : reported
-  checkCreationRoute(posture, created.authenticatorAttachment, securityKey)
+  checkCreationRoute(
+    posture,
+    created.authenticatorAttachment,
+    securityKey,
+    answeringProvider(created, securityKey, options),
+  )
   if (!providerAllowed(created.aaguid, securityKey, options.extraProviders)) {
     throw new UnsupportedProviderError(refusalKindFor(created.aaguid, securityKey), {
       providerName: providerNameFor(created.aaguid),

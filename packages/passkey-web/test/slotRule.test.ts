@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { PhoneRequiredError } from "../src/policy/passkeyErrors.js"
 import {
   checkAssertionRoute,
   checkCreationRoute,
@@ -173,14 +174,39 @@ describe("the creation route rule", () => {
       }
     }
   })
+
+  it("names what answered a laptop only when the browser reported this device", () => {
+    expect(() => checkCreationRoute("laptop", "platform", false, "Bitwarden")).toThrow(
+      expect.objectContaining({
+        name: "PhoneRequiredError",
+        providerName: "Bitwarden",
+        message: expect.stringContaining("Bitwarden saved this passkey on this device"),
+      }),
+    )
+    // An unreported answer says nothing about the device, so the name is dropped.
+    expect(() => checkCreationRoute("laptop", undefined, false, "Bitwarden")).toThrow(
+      expect.objectContaining({
+        name: "PhoneRequiredError",
+        providerName: undefined,
+        message: new PhoneRequiredError().message,
+      }),
+    )
+    expect(() => checkCreationRoute("laptop", "platform", false)).toThrow(
+      expect.objectContaining({
+        providerName: undefined,
+        message: new PhoneRequiredError().message,
+      }),
+    )
+  })
 })
 
 describe("the assertion route rule", () => {
   it("a laptop still needs another device", () => {
     expect(() => checkAssertionRoute("laptop", "cross-platform")).not.toThrow()
     for (const attachment of ["platform", undefined] as const) {
+      // A sign-in carries no provider id, so it never names one.
       expect(() => checkAssertionRoute("laptop", attachment)).toThrow(
-        expect.objectContaining({ name: "PhoneRequiredError" }),
+        expect.objectContaining({ name: "PhoneRequiredError", providerName: undefined }),
       )
     }
   })

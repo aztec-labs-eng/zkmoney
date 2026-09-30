@@ -176,7 +176,8 @@ export function Register({ onClose }: { onClose: () => void }) {
     resume.current = () => void beginEntry(attempt.current!.entry)
     if (isPasskeyPolicyError(err)) {
       r?.failed("passkey_refused")
-      setStep({ id: "refused", reason: { name: err.name, message: err.message } })
+      // The error itself, so the refusal can read what it carries beyond its name and message.
+      setStep({ id: "refused", reason: err })
       return
     }
     if (isUnsupportedAlgorithmError(err)) {
