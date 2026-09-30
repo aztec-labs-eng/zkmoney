@@ -190,6 +190,9 @@ function shownL1Rpc(config: WebWalletConfig): string {
   }
 }
 
+const isCorrupt = (e: unknown): boolean =>
+  e instanceof SqliteCorruptionError || (e instanceof AggregateError && e.errors.some(isCorrupt))
+
 /** Titles name the endpoint at fault — the node, or the L1 RPC — so the user knows which to change. */
 export function describeBootError(e: unknown): BootError {
   if (e instanceof NodeIdentityMismatchError) {
@@ -242,7 +245,7 @@ export function describeBootError(e: unknown): BootError {
       message: "Check the URL and your connection, then retry.",
     }
   }
-  if (e instanceof SqliteCorruptionError) {
+  if (isCorrupt(e)) {
     return {
       kind: "corrupt",
       title: "zk.money's data on this browser is damaged",
