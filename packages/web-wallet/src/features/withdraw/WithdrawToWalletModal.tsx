@@ -33,6 +33,7 @@ import {
   FEE_UNAVAILABLE_COPY,
   swapFloorAtomic,
   SwapFeeNote,
+  SwapGasWarning,
   useSwapSimulation,
   WithdrawalEstimate,
   withdrawalFeeDisplay,
@@ -347,10 +348,11 @@ export function WithdrawToWalletModal({
               quote.status === "unavailable" && <Warning title={FEE_UNAVAILABLE_COPY} />
             ) : (
               <>
-                <SwapFeeNote state={quote} amountAtomic={chargedAtomic} />
+                <SwapFeeNote state={quote} />
                 <div className="ww-fund__label">
                   <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
                 </div>
+                <SwapGasWarning state={quote} amountAtomic={chargedAtomic} />
               </>
             )}
             {recipientIsContract && receiveAsset === "ETH" && (

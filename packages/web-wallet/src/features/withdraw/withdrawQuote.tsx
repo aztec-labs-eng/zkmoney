@@ -344,30 +344,32 @@ function swapGasDetail(gas: SwapGas | undefined): string {
 }
 
 /** What a swap route adds to the fee, and why it closes when it cannot be priced. */
-export function SwapFeeNote({
-  state,
-  amountAtomic,
-}: {
-  state: WithdrawalQuoteState
-  amountAtomic?: bigint
-}) {
+export function SwapFeeNote({ state }: { state: WithdrawalQuoteState }) {
   if (state.status === "unavailable") {
     return <Warning title={SWAP_UNAVAILABLE_COPY} />
   }
   if (!state.fee) return null
   const tip = usdFigure(formatUnits(state.fee.swapRelayerTip, DEFAULT_DECIMALS))
   return (
-    <>
-      <small className="ww-withdraw__fee-note">
-        Includes {tip} for L1 gas{swapGasDetail(state.fee.swapGas)}.
-      </small>
-      {swapTipIsHigh(state, amountAtomic) && (
-        <Warning title="L1 gas is over 20% of this amount">
-          It costs the same whatever you withdraw, so a larger amount loses less of it. Withdrawing
-          DAI costs less.
-        </Warning>
-      )}
-    </>
+    <small className="ww-withdraw__fee-note">
+      Includes {tip} for L1 gas{swapGasDetail(state.fee.swapGas)}.
+    </small>
+  )
+}
+
+export function SwapGasWarning({
+  state,
+  amountAtomic,
+}: {
+  state: WithdrawalQuoteState
+  amountAtomic?: bigint
+}) {
+  if (!swapTipIsHigh(state, amountAtomic)) return null
+  return (
+    <Warning title="L1 gas is over 20% of this amount">
+      It costs the same whatever you withdraw, so a larger amount loses less of it. Withdrawing DAI
+      costs less.
+    </Warning>
   )
 }
 
