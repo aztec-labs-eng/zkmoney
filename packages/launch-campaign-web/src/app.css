@@ -1942,6 +1942,18 @@ button {
   margin-top: 12px;
 }
 
+/* A passkey refusal carries more words than the other results: a smaller, wider body. */
+.lcw-result--refusal h2 {
+  max-width: 300px;
+  font-size: 22px;
+}
+
+.lcw-result.lcw-result--refusal > p {
+  max-width: 300px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
 /* Open in browser, with the manual route and a copyable link under it (OpenInBrowser.tsx). */
 
 .lcw-escape {
@@ -1959,13 +1971,29 @@ button {
 
 .lcw-result .lcw-escape p {
   max-width: 100%;
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.lcw-result .lcw-escape .lcw-escape__hint--lead {
+  max-width: 280px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-primary);
 }
 
 .lcw-result .lcw-escape .lcw-escape__url {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 300px;
+  margin-top: 4px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
   font-family: var(--lcw-mono);
-  font-size: 13px;
-  color: var(--text-primary);
+  font-size: 12px;
+  color: var(--text-secondary);
   overflow-wrap: anywhere;
   -webkit-user-select: all;
   user-select: all;

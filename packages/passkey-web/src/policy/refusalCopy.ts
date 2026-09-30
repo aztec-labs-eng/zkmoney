@@ -61,11 +61,15 @@ export const IN_APP_BROWSER_ROWS: Readonly<Record<string, RefusalRow>> = {
   [IN_APP_BROWSER_REFUSAL]: { ...IN_APP_ROW, retry: false },
 }
 
-/** The words around an Open in browser link. `hintAlone` stands where no link is shown. */
+/**
+ * The words around an Open in browser link. `hintAlone` stands where no link is shown; `xIphone`
+ * stands in for the link in X's iPhone app, which drops it.
+ */
 export const OPEN_IN_BROWSER_COPY = {
   open: "Open in browser",
   hint: "Or tap ⋯ in this app and choose Open in browser.",
   hintAlone: "Tap ⋯ in this app and choose Open in browser.",
+  xIphone: "Tap ⋮ next to zk.money at the bottom, then Open in browser.",
   copyLink: "Copy link",
   copied: "Copied",
   copiedStatus: "Link copied.",

@@ -1,6 +1,10 @@
 import { useRef, useState } from "react"
 import { useLocation } from "react-router-dom"
-import { OPEN_IN_BROWSER_COPY as COPY, currentOpenInBrowserHref } from "@obsidion/passkey-web"
+import {
+  OPEN_IN_BROWSER_COPY as COPY,
+  currentMenuOnlyHint,
+  currentOpenInBrowserHref,
+} from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { useCopy } from "../../ui/hooks"
 import { hasConnectStash } from "../contacts/connectReceive"
@@ -44,6 +48,7 @@ export type EscapeRetry = { onClick: () => void; busy: boolean; testId: string }
 export function OpenInBrowser({ path, retry }: { path?: string; retry?: EscapeRetry }) {
   const { state } = useLocation()
   const way = wayOut(path, state)
+  const menuOnly = currentMenuOnlyHint()
   const { copied, copy } = useCopy()
   const [copyFailed, setCopyFailed] = useState(false)
   /** Bumped per copy: any copy that lands clears the failure, only the latest can report one. */
@@ -62,14 +67,20 @@ export function OpenInBrowser({ path, retry }: { path?: string; retry?: EscapeRe
         <div className="ww-escape" data-testid="open-in-browser" data-escape={way.kind}>
           {way.kind === "link" ? (
             <>
-              <a
-                className="zkm-pressable zkm-primary-btn zkm-primary-btn--gradient ww-escape__open"
-                data-testid="open-in-browser-link"
-                href={way.href}
-              >
-                <span className="zkm-primary-btn__label">{COPY.open}</span>
-              </a>
-              <p className="ww-escape__hint">{COPY.hint}</p>
+              {menuOnly ? (
+                <p className="ww-escape__hint ww-escape__hint--lead">{menuOnly}</p>
+              ) : (
+                <>
+                  <a
+                    className="zkm-pressable zkm-primary-btn zkm-primary-btn--gradient ww-escape__open"
+                    data-testid="open-in-browser-link"
+                    href={way.href}
+                  >
+                    <span className="zkm-primary-btn__label">{COPY.open}</span>
+                  </a>
+                  <p className="ww-escape__hint">{COPY.hint}</p>
+                </>
+              )}
               <p className="ww-escape__url">{way.url}</p>
               <button
                 type="button"
@@ -84,14 +95,16 @@ export function OpenInBrowser({ path, retry }: { path?: string; retry?: EscapeRe
             </>
           ) : (
             <>
-              {way.kind === "hint" && <p className="ww-escape__hint">{COPY.hintAlone}</p>}
+              {way.kind === "hint" && (
+                <p className="ww-escape__hint">{menuOnly ?? COPY.hintAlone}</p>
+              )}
               <p className="ww-escape__hint">{way.kind === "hint" ? REOPEN_AFTER_HINT : REOPEN}</p>
             </>
           )}
         </div>
       )}
       {retry &&
-        (way.kind === "link" ? (
+        (way.kind === "link" && !menuOnly ? (
           <button
             type="button"
             className="zkm-btn-reset zkm-pressable ww-invite-pill"

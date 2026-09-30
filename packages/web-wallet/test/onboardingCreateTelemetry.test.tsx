@@ -744,6 +744,8 @@ describe("signup hand-off in an app's built-in browser", () => {
     android:
       "Mozilla/5.0 (Linux; Android 16; Pixel 9 Build/BP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/154.0.0.0 Mobile Safari/537.36",
     iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
+    iosInstagram:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0 (iPhone15,2; iOS 18_5; en_US; en; scale=3.00; 1179x2556; 000000000)",
   }
   const startUrl = window.location.href
   let ua: { mockRestore: () => void } | undefined
@@ -807,7 +809,7 @@ describe("signup hand-off in an app's built-in browser", () => {
     "an iPhone app browser's instant close during the intro lands on the card, not the terms (strict: %s)",
     async (strict) => {
       const requests = handoffAsks()
-      await open(UA.iosX, strict)
+      await open(UA.iosInstagram, strict)
       await tapThroughSheet()
       await act(async () => requests.at(-1)!.reject(new DOMException("closed", "NotAllowedError")))
       await flush()

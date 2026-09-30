@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { OPEN_IN_BROWSER_COPY as COPY } from "@obsidion/passkey-web"
+import { OPEN_IN_BROWSER_COPY as COPY, currentMenuOnlyHint } from "@obsidion/passkey-web"
 import { carryEscapeParams } from "../lib/browserEscapeUrl"
 import { GlassPill } from "./Chrome"
 
@@ -38,12 +38,19 @@ export function OpenInBrowser({ href, url }: { href: string; url: string }) {
     if (result === "copied") revertTimer.current = window.setTimeout(() => setCopy("idle"), 2000)
   }
 
+  const menuOnly = currentMenuOnlyHint()
   return (
     <div className="lcw-escape" data-testid="open-in-browser">
-      <a className="lcw-btn-gradient lcw-escape__open" href={href}>
-        {COPY.open}
-      </a>
-      <p className="lcw-escape__hint">{COPY.hint}</p>
+      {menuOnly ? (
+        <p className="lcw-escape__hint lcw-escape__hint--lead">{menuOnly}</p>
+      ) : (
+        <>
+          <a className="lcw-btn-gradient lcw-escape__open" href={href}>
+            {COPY.open}
+          </a>
+          <p className="lcw-escape__hint">{COPY.hint}</p>
+        </>
+      )}
       <p className="lcw-escape__url">{url}</p>
       <GlassPill onClick={() => void copyLink()}>
         {copy === "copied" ? COPY.copied : COPY.copyLink}

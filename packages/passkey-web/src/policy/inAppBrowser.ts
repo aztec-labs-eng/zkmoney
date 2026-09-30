@@ -1,4 +1,4 @@
-import { IN_APP_BROWSER_REFUSAL, type RefusalState } from "./refusalCopy.js"
+import { IN_APP_BROWSER_REFUSAL, OPEN_IN_BROWSER_COPY, type RefusalState } from "./refusalCopy.js"
 import { currentUserAgentInfoSync, type OsFamily, type UserAgentInfo } from "./userAgentInfo.js"
 
 /**
@@ -48,6 +48,16 @@ export function currentOpenInBrowserHref(url: string): string | undefined {
   const info = currentUserAgentInfoSync()
   if (info.osFamily !== "android" && !currentIsIosInAppBrowser()) return undefined
   return openInBrowserHref(url, info.osFamily)
+}
+
+/**
+ * The app's own menu, spelled out, where the app drops the Open in browser link: X's iPhone app
+ * does, so there the menu is the way out and no link is offered.
+ */
+export function currentMenuOnlyHint(): string | undefined {
+  if (!currentIsIosInAppBrowser()) return undefined
+  const userAgent = globalThis.navigator?.userAgent ?? ""
+  return /\bTwitter for iPhone\b/.test(userAgent) ? OPEN_IN_BROWSER_COPY.xIphone : undefined
 }
 
 /**

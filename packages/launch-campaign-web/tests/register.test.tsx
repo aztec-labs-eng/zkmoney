@@ -643,6 +643,8 @@ describe("reservation attempt pings", () => {
 /** Shapes of published user agents, not device captures. */
 const UA = {
   iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
+  iosInstagram:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0 (iPhone15,2; iOS 18_5; en_US; en; scale=3.00; 1179x2556; 000000000)",
   ipadWebView:
     "Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
   iosSafari:
@@ -852,14 +854,26 @@ describe("the way out of an app's built-in browser", () => {
 
 describe("an iOS app's built-in browser", () => {
   it("shows the in-app refusal with a Safari link instead of returning quietly", async () => {
-    await failOnPhone(UA.iosX, dismissed())
+    await failOnPhone(UA.iosInstagram, dismissed())
     expect(refused()?.getAttribute("data-reason")).toBe("InAppBrowser")
     expect(refused()?.textContent).toContain("inside another app")
     expect(openLink()).toBe("x-safari-https://launch.zk.money/")
+    expect(escapeBlock()?.textContent).toContain("Or tap ⋯ in this app")
     expect(escapeBlock()?.textContent).toContain("Copy link")
     expect(
       metrics.ping.mock.calls.filter(([event]) => event === "campaign_reserve_failed"),
     ).toEqual([["campaign_reserve_failed", { code: "passkey_cancelled", attempt: "1" }]])
+  })
+
+  it("in X's iPhone app, which drops the link, leads with its menu instead", async () => {
+    await failOnPhone(UA.iosX, dismissed())
+    expect(refused()?.getAttribute("data-reason")).toBe("InAppBrowser")
+    expect(openLink()).toBeUndefined()
+    const block = escapeBlock()?.textContent ?? ""
+    expect(block).toContain("Tap ⋮ next to zk.money at the bottom, then Open in browser.")
+    expect(block).not.toContain("Or tap ⋯")
+    expect(block).toContain("https://launch.zk.money/")
+    expect(block).toContain("Copy link")
   })
 
   it("offers no Try again, and Back returns to the name entry", async () => {

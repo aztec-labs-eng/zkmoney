@@ -78,7 +78,11 @@ export function PasskeyRefusal({
   const escapeHref = escapeUrl ? currentOpenInBrowserHref(escapeUrl) : undefined
   const RetryButton = escapeHref ? GlassPill : GradientButton
   return (
-    <div className="lcw-result" data-testid="passkey-refused" data-reason={error.name}>
+    <div
+      className="lcw-result lcw-result--refusal"
+      data-testid="passkey-refused"
+      data-reason={error.name}
+    >
       <h2>{row.title}</h2>
       <p role="alert">{message}</p>
       {escapeUrl && escapeHref && <OpenInBrowser href={escapeHref} url={escapeUrl} />}
