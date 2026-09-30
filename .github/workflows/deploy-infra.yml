@@ -7,6 +7,14 @@ name: CD — App Tier IAC
 # workstation. See iac/README.md, "Account infra".
 
 on:
+  push:
+    branches: [next]
+    paths:
+      - "iac/zkmoney-app/**"
+      - "iac/modules/**"
+      - ".github/workflows/deploy-infra.yml"
+      # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
+      - "!**.md"
   workflow_dispatch:
     inputs:
       staging_app: { description: "Apply iac/zkmoney-app as staging", type: boolean, default: false }
@@ -28,7 +36,7 @@ jobs:
     # `staging` restricts deployments to next / rc-* / release/*. No required reviewers —
     # branch-gated, not human-gated.
     environment: staging
-    if: inputs.staging_app
+    if: github.event_name == 'push' || inputs.staging_app
     runs-on: ubuntu-latest
     concurrency:
       group: iac-apply-staging-app
