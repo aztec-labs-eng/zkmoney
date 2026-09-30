@@ -63,8 +63,8 @@ describe("runPasskeyCreation", () => {
       bytesToHex(ceremony.prfFor(result.created.credentialId, "first")),
     )
     expect(ceremony.creates[0]).toMatchObject({ authenticatorAttachment: "cross-platform" })
-    // No hint, so the browser's own sheet offers the phone and the security key alike.
-    expect(ceremony.creates[0]!.hints).toBeUndefined()
+    // Opens on the phone, and names a key so a password manager's extension stands aside.
+    expect(ceremony.creates[0]!.hints).toEqual(["hybrid", "security-key"])
     expect(ceremony.creates[0]!.prfSecondSalt).toHaveLength(32)
   })
 
@@ -162,7 +162,8 @@ describe("runPasskeyCreation", () => {
       credentialIds: [result.created.credentialId],
       challenge: CHALLENGE,
     })
-    expect(ceremony.assertRequests[0]!.hints).toBeUndefined()
+    // Asked over the same routes as the creation.
+    expect(ceremony.assertRequests[0]!.hints).toEqual(["hybrid", "security-key"])
     expect(ceremony.assertRequests[0]!.prfSecondSalt).toHaveLength(32)
     expect(phases).toEqual(["created", "chained"])
     expect(bytesToHex(result.prfOutput)).toBe(
@@ -294,11 +295,11 @@ describe("runPasskeyCreation", () => {
     expect((seen[0]!.result as { aaguid?: string }).aaguid).toBe(UNMEASURED)
   })
 
-  it("sends no hints on a laptop, with or without the consumer's null", async () => {
+  it("a laptop names the phone and a key unless the consumer's null asks for no hints", async () => {
     const { ceremony, run } = create("laptop", { route: "cross-device" }, {})
     await run
-    expect(ceremony.creates[0]!.hints).toBeUndefined()
-    const quiet = new FakePasskeyCeremony({ route: "cross-device" })
+    expect(ceremony.creates[0]!.hints).toEqual(["hybrid", "security-key"])
+    const quiet = new FakePasskeyCeremony({ route: "cross-device", prfAtCreate: false })
     await runPasskeyCreation(quiet, {
       posture: "laptop",
       rpId: "localhost",
@@ -308,6 +309,7 @@ describe("runPasskeyCreation", () => {
       challengeForChained: () => CHALLENGE,
     })
     expect(quiet.creates[0]!.hints).toBeUndefined()
+    expect(quiet.assertRequests[0]!.hints).toBeUndefined()
   })
 })
 

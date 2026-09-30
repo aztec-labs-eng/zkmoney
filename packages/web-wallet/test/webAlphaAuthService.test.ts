@@ -552,8 +552,8 @@ describe("WebAlphaAuthService.createPasskey", () => {
     expect(result.pubkey).toHaveLength(128)
     const request = ceremony.creates[0]!
     expect(request.authenticatorAttachment).toBe("cross-platform")
-    // No hint: the browser's own sheet offers the phone and the security key alike.
-    expect(request.hints).toBeUndefined()
+    // No route picked: opens on the phone, and names a key so a manager's extension stands aside.
+    expect(request.hints).toEqual(["hybrid", "security-key"])
     expect(request.prfFirstSalt).toBeDefined()
     expect(request.prfSecondSalt).toBeDefined()
   })
