@@ -79,6 +79,28 @@
     {
       "action": "click",
       "role": "button",
+      "name": "Speed",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "speed-options.png",
+      "state": "speed options"
+    },
+    {
+      "action": "click",
+      "role": "option",
+      "name": "Faster",
+      "exact": false
+    },
+    {
+      "action": "screenshot",
+      "file": "review-faster.png",
+      "state": "review with Faster"
+    },
+    {
+      "action": "click",
+      "role": "button",
       "name": "Confirm withdrawal",
       "exact": true
     },

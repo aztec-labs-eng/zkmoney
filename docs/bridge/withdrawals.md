@@ -43,6 +43,16 @@ The burn transaction also broadcasts, through the manifest's `l2Broadcaster`, an
 
 The burn publishes a 12-field unencrypted withdrawal log: the siloed publishing tag, executor, user payload hash, amount, prover tip, randomness, the plain-executor user payload (recipient, relayer tip), and the 4-field enclave signature. The token does not constrain the recipient and relayer tip against the payload hash; they reach the log through a temporary capsule ([OX-1700](https://linear.app/aztec-labs/issue/OX-1700/solve-user-payload-data-availability)), and readers rebuild the payload and check its hash (`plainWithdrawalUserPayload`). The burn also delivers a private `Withdraw` event to the withdrawer (`from`, `executor`, `amount`, and a 7-field `meta` passthrough). Because the event names the executor rather than the payee, the wallet writes the recipient into `meta` (TLV type `0x07`; a fresh-address withdrawal adds its group id and leg as types `0x08` and `0x09`, see [Fresh-address withdrawal](#fresh-address-withdrawal)) and reads its own events back to rebuild withdrawal records a device never had (see [Swap-on-withdraw](#swap-on-withdraw)).
 
+### Faster withdrawals
+
+On the balance withdrawal's review step the wallet offers a speed choice: Standard (no tip) and Faster (a prover tip), each with its ETA, and Faster with its cost in DAI. The Withdrawal fee and Send rows include the chosen tip, and Confirm waits until the fee on screen was priced with the tip the burn will carry. Standard is the default, and Faster falls back to Standard whenever it stops being offered.
+
+The tip buys an early partial-epoch proof, not a guaranteed one: oxide's provers post it when the tips and prover subsidy of the claims it captures cover its L1 cost, and the portal pays the tip either way. The sdk's `quoteWithdrawalProverTip` prices it with oxide-client's `quoteProverTip` (the relayer's own rule, which values DAI at par with USD) from the L1 gas price, the chain's Chainlink ETH/USD feed and `ProverSubsidy.quoteSubsidy(1)`. The relayer decides minutes after the burn, so the wallet quotes at `PROVER_TIP_GAS_PRICE_BUFFER_BPS` of the gas price it reads and rounds up to a whole cent.
+
+Front-core's `WithdrawalSpeedupEstimator` gives both ETAs from node RPC and recent `L2ProofVerified` logs. Without a tip the burn waits for its epoch's full proof. A partial proof covers the epoch's prefix up to the burn, but it builds on the previous epoch's proof and cannot land before it, so a burn early in an epoch gains the most. The web wallet estimates the burn landing on L1 `BURN_LANDS_IN_SECONDS` after confirm and re-quotes on the swap quote's cadence while the step is open, since waiting moves the burn later in its epoch. The Speed row is hidden when the quote or the estimate fails and when the tip is zero (the subsidy already pays for the proof). Otherwise both speeds are listed with their ETAs, so the user can judge the saving; Faster is disabled, with the reason, when it saves under `FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS` or the amount would not cover the tip.
+
+The choice is offered on every network. Where no prover acts on tips, a tipped burn finalizes with the full epoch proof like any other.
+
 ## Withdrawal phase machine
 
 The normal successful order is:

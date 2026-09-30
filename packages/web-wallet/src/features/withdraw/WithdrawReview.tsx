@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { formatUnits, type Address } from "viem"
 import { tokenAmount } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
@@ -18,6 +19,7 @@ export function WithdrawReview({
   gas,
   fee,
   total,
+  speed,
 }: {
   recipient: Address
   walletName?: string
@@ -27,6 +29,8 @@ export function WithdrawReview({
   gas?: string
   fee: string
   total: string
+  /** The speed choice, where the sheet offers one. */
+  speed?: ReactNode
 }) {
   const token = withdrawalReceiveAsset(asset)
   return (
@@ -53,6 +57,7 @@ export function WithdrawReview({
             <b>{gas}</b>
           </DepositFact>
         )}
+        {speed}
         <DepositFact label="Withdrawal fee">
           <b>{fee}</b>
         </DepositFact>

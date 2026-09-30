@@ -12,7 +12,7 @@ These captures show the production components, route guards, navigation, packet 
 | `send-retry.json` | Failed service response, reportable error above the send sheet, dismissal, retry and handoff. |
 | `send-post-signing-failure.json`, `withdraw-post-signing-failure.json` | Simulated submission failure after the hand-off to the bell; the failure lands only on its notification row. |
 | `send-cancel.json` | Cancel before proving begins; the service reaches the existing cancellation callback. |
-| `withdraw.json`, `withdraw-retry.json` | Recipient and alias, amount and fee, confirmation, simulated signing, the hand-off to the bell and its running row, failure and retry. |
+| `withdraw.json`, `withdraw-retry.json` | Recipient and alias, amount and fee, confirmation with the Standard/Faster speed choice, simulated signing, the hand-off to the bell and its running row, failure and retry. |
 | `deposit.json` | Privacy notice, generated address and nested QR, one-time warning, connected-wallet amount/review, simulated submission and persisted pending deposit detail. |
 | `withdraw-swap.json`, `withdraw-quote-states.json` | Output asset selection, illustrative quote, amount/review, simulated withdrawal handoff, loading and unavailable estimate. |
 | `withdraw-limits.json` | A 5,000 balance: the per-withdrawal limit before typing, MAX at 2,500, one cent over with the limit notice and its disabled action scrolled into view, and Enter on "Use maximum" and "Withdraw funds" reaching the review at the limit. |
