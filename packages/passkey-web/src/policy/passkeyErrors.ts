@@ -3,6 +3,8 @@
  * show as-is and a stable `name` the screens and tests can branch on.
  */
 
+import { IOS_FLOOR_COPY } from "./refusalCopy.js"
+
 /** Every refusal the passkey policy raises; a screen stays put and offers a retry on one. */
 export class PasskeyPolicyError extends Error {}
 
@@ -171,12 +173,15 @@ export class AmbiguousPasskeyError extends PasskeyPolicyError {
   }
 }
 
+/** The browser refused a request for a passkey that belongs to another zk.money site. */
 export class RelatedOriginPasskeyError extends PasskeyPolicyError {
-  constructor(cause?: unknown) {
+  constructor(cause?: unknown, options: { iosBelowFloor?: boolean } = {}) {
     super(
-      "A browser extension, such as a password manager, may have blocked the passkey request on this site. " +
-        "Turn off the extension's passkey option for this site, or use another browser, then try again. " +
-        "If it still fails, contact support.",
+      options.iosBelowFloor
+        ? IOS_FLOOR_COPY
+        : "A browser extension, such as a password manager, may have blocked the passkey request on this site. " +
+            "Turn off the extension's passkey option for this site, or use another browser, then try again. " +
+            "If it still fails, contact support.",
       { cause },
     )
     this.name = "RelatedOriginPasskeyError"

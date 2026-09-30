@@ -11,6 +11,7 @@ import {
   refusalFor,
   stepsCopyFor,
 } from "../src/policy/refusalCopy.js"
+import { IOS_PASSKEY_FLOOR } from "../src/policy/userAgentInfo.js"
 
 const POLICY_ERRORS = [
   errors.PhoneRequiredError,
@@ -119,8 +120,11 @@ describe("copy", () => {
     expect(MISMATCH_COPY["not-reproduced"].retry).toBe(true)
   })
 
-  it("names the iOS floor", () => {
-    expect(IOS_FLOOR_COPY).toContain("18.4")
+  it("names the iOS floor and the two ways past it, and blames nothing else", () => {
+    expect(IOS_FLOOR_COPY).toContain(`iOS ${IOS_PASSKEY_FLOOR} or later`)
+    expect(IOS_FLOOR_COPY).toContain("Update iOS")
+    expect(IOS_FLOOR_COPY).toContain("another device")
+    expect(IOS_FLOOR_COPY).not.toMatch(/bug|extension|another browser/i)
   })
 
   it("offers security-key steps where no phone can be reached", () => {

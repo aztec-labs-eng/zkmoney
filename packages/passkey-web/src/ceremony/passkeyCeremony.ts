@@ -8,6 +8,7 @@
 import { RelatedOriginPasskeyError } from "../policy/passkeyErrors.js"
 import { encodeUserHandle } from "./userHandle.js"
 import { isRpDomainSuffix } from "../policy/relyingParty.js"
+import { iosBelowFloor, parseUserAgent } from "../policy/userAgentInfo.js"
 import { authDataFromAttestation, p256FromAuthData, p256FromSpki } from "./attestation.js"
 import {
   parseAaguid,
@@ -571,7 +572,9 @@ async function withRpError<T>(rpId: string, request: () => Promise<T>): Promise<
       typeof location !== "undefined" &&
       !isRpDomainSuffix(location.hostname, rpId)
     ) {
-      throw new RelatedOriginPasskeyError(error)
+      throw new RelatedOriginPasskeyError(error, {
+        iosBelowFloor: iosBelowFloor(parseUserAgent({ userAgent: navigator.userAgent })),
+      })
     }
     throw error
   }

@@ -1,5 +1,6 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
 import type { PhoneReach } from "./passkeyCapabilities.js"
+import { IOS_PASSKEY_FLOOR } from "./userAgentInfo.js"
 
 export const UNSUPPORTED_BROWSER_MESSAGE =
   "This browser doesn't support passkeys, or the browser features the wallet needs with them. " +
@@ -159,7 +160,7 @@ export const APPROVE_AGAIN_COPY = {
 export const stepsCopyFor = (reach: PhoneReach) =>
   reach === "no-hybrid" ? PHONE_STEPS_COPY.noPhone : PHONE_STEPS_COPY
 
-/** A warning, never a block, for a phone whose browser claims an iOS below the passkey floor. */
+/** Shown before a ceremony, and as its refusal, where the browser claims an iOS below the floor. */
 export const IOS_FLOOR_COPY =
-  "Passkeys on iOS before 18.4 had a known bug in this step. If it fails, check Settings for an " +
-  "iOS update and try again."
+  `zk.money needs iOS ${IOS_PASSKEY_FLOOR} or later to use passkeys. Update iOS in Settings, or ` +
+  "use another device."
