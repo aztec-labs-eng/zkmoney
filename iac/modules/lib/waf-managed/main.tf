@@ -21,19 +21,30 @@ locals {
     }, var.block_anonymous_ips ? {
     AWSManagedRulesAnonymousIpList = { priority = 40, metric = "anon-ip" }
   } : {})
+  managed_rule_names = {
+    for name in keys(local.managed_groups) : name => setunion(
+      lookup(var.managed_rule_overrides, name, []),
+      lookup(var.managed_rule_blocks, name, []),
+    )
+  }
+  # After RateLimitPerIp, so the forwarded-viewer proxy exemption at 99 covers these buckets too.
+  route_rate_rules = [for i, name in keys(var.route_rate_limits) : merge(var.route_rate_limits[name], {
+    name     = name
+    priority = 101 + i
+  })]
 }
 
 # Discover AWS's rule inventory. Existing consumers with default settings need no reads.
 # Reject misspelled overrides: AWS silently ignores unknown managed-rule names.
 data "aws_wafv2_managed_rule_group" "managed" {
-  for_each    = { for name, group in local.managed_groups : name => group if var.count_mode || length(lookup(var.managed_rule_overrides, name, [])) > 0 }
+  for_each    = { for name, group in local.managed_groups : name => group if var.count_mode || length(local.managed_rule_names[name]) > 0 }
   name        = each.key
   scope       = var.scope
   vendor_name = "AWS"
   lifecycle {
     postcondition {
-      condition     = length(setsubtract(toset(lookup(var.managed_rule_overrides, each.key, [])), toset(self.rules[*].name))) == 0
-      error_message = "A managed_rule_overrides entry names a rule absent from ${each.key}."
+      condition     = length(setsubtract(local.managed_rule_names[each.key], toset(self.rules[*].name))) == 0
+      error_message = "A managed_rule_overrides or managed_rule_blocks entry names a rule absent from ${each.key}."
     }
   }
 }
@@ -185,6 +196,15 @@ resource "aws_wafv2_web_acl" "this" {
               name = rule_action_override.value
               action_to_use {
                 count {}
+              }
+            }
+          }
+          dynamic "rule_action_override" {
+            for_each = var.count_mode ? toset([]) : toset(lookup(var.managed_rule_blocks, rule.key, []))
+            content {
+              name = rule_action_override.value
+              action_to_use {
+                block {}
               }
             }
           }
@@ -485,6 +505,48 @@ resource "aws_wafv2_web_acl" "this" {
       sampled_requests_enabled   = var.sampled_requests_enabled
     }
   }
+  dynamic "rule" {
+    for_each = local.route_rate_rules
+    content {
+      name     = rule.value.name
+      priority = rule.value.priority
+      action {
+        dynamic "count" {
+          for_each = local.rate_count ? [1] : []
+          content {}
+        }
+        dynamic "block" {
+          for_each = local.rate_count ? [] : [1]
+          content {}
+        }
+      }
+      statement {
+        rate_based_statement {
+          limit                 = rule.value.limit_per_5min
+          aggregate_key_type    = "IP"
+          evaluation_window_sec = 300
+          scope_down_statement {
+            regex_match_statement {
+              regex_string = rule.value.uri_regex
+              field_to_match {
+                uri_path {}
+              }
+              # The app routes on the decoded path, so an encoded spelling must share the bucket.
+              text_transformation {
+                priority = 0
+                type     = "URL_DECODE"
+              }
+            }
+          }
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${var.name}-${rule.value.name}"
+        sampled_requests_enabled   = var.sampled_requests_enabled
+      }
+    }
+  }
   visibility_config {
     cloudwatch_metrics_enabled = true
     metric_name                = "${var.name}-overall"
@@ -503,6 +565,16 @@ resource "aws_wafv2_web_acl" "this" {
     precondition {
       condition     = length(setsubtract(toset(keys(var.managed_rule_overrides)), toset(keys(local.managed_groups)))) == 0
       error_message = "managed_rule_overrides must name an enabled managed group."
+    }
+    precondition {
+      condition     = length(setsubtract(toset(keys(var.managed_rule_blocks)), toset(keys(local.managed_groups)))) == 0
+      error_message = "managed_rule_blocks must name an enabled managed group."
+    }
+    precondition {
+      condition = alltrue([for name, rules in var.managed_rule_blocks :
+        length(setintersection(toset(rules), toset(lookup(var.managed_rule_overrides, name, [])))) == 0
+      ])
+      error_message = "A managed rule cannot be in both managed_rule_overrides and managed_rule_blocks."
     }
   }
 }
