@@ -36,7 +36,7 @@ describe("showReportableError for a WebAssembly memory failure", () => {
 
   it("tells the person to reload, offers a reload and keeps the report", () => {
     const error = Object.assign(new Error("Out of memory"), { name: "RangeError" })
-    const payload = reported(error, "Out of memory")
+    const payload = reported(error, "The request link wasn't created — try again.")
     expect(payload).toMatchObject({
       title: "Not enough memory",
       message:
