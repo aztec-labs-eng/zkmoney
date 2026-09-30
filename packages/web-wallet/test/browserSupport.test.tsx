@@ -7,10 +7,10 @@ vi.mock("../src/walletBoot", () => {
   return { default: () => <div>Wallet boot</div> }
 })
 
-const FEATURES: [string, object, string][] = [
-  ["Promise.withResolvers", Promise, "withResolvers"],
-  ["Web Locks", navigator, "locks"],
-  ["Set.prototype.intersection", Set.prototype, "intersection"],
+const FEATURES: [string, object, string, string, string][] = [
+  ["Promise.withResolvers", Promise, "withResolvers", "/#h=sealed", ""],
+  ["Web Locks", navigator, "locks", "/link#secret", "#secret"],
+  ["Set.prototype.intersection", Set.prototype, "intersection", "/#h=sealed", ""],
 ]
 const originals = FEATURES.map(([, target, key]) => Object.getOwnPropertyDescriptor(target, key)!)
 const remove = (target: object, key: string) =>
@@ -40,9 +40,9 @@ afterEach(() => {
 describe("the wallet start", () => {
   it.each(FEATURES)(
     "refuses a browser without %s before the wallet loads",
-    async (feature, target, key) => {
+    async (feature, target, key, url, hash) => {
       remove(target, key)
-      history.replaceState(null, "", "/#handoff=sealed")
+      history.replaceState(null, "", url)
       await start()
       const alert = root().querySelector('[role="alert"]')
       expect(alert?.textContent).toMatch(/Browser not supported.*update iOS to 17\.4 or later/)
@@ -50,7 +50,7 @@ describe("the wallet start", () => {
       expect(root().querySelector("button")).toBeNull()
       expect(h.walletBootLoaded).not.toHaveBeenCalled()
       expect(fetch).not.toHaveBeenCalled()
-      expect(location.hash).toBe("")
+      expect(location.hash).toBe(hash)
     },
   )
 
