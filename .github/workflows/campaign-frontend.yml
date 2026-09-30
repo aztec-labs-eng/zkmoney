@@ -1,7 +1,6 @@
 name: Helper — Launch Campaign Frontend
 
-# The campaign's front-end build and publish, as one reusable job. Callers:
-# deploy-launch-campaign.yml (CD, on a push to next) and deploy-new-campaign.yml (dispatch).
+# The campaign's front-end build and publish, as one reusable job. Caller: deploy-new-campaign.yml.
 #
 # The job exports build variables from the target's GitHub environment and selects the passkey
 # policy from the deployment target. It verifies the bundle and production related origins before

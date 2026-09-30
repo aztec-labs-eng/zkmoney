@@ -1,7 +1,7 @@
 name: Helper — Launch Campaign Backend
 
-# The campaign's Lambda code deploy and its post-deploy migration, as one reusable job. Callers:
-# deploy-launch-campaign.yml (CD, on a push to next) and deploy-new-campaign.yml (dispatch).
+# The campaign's Lambda code deploy and its post-deploy migration, as one reusable job. Caller:
+# deploy-new-campaign.yml.
 #
 # Runs under the tier's shared admin role, read from the target environment's AWS_DEPLOY_ROLE_ARN
 # variable. The campaign's own narrow role is the PR-preview path's (AWS_PREVIEW_ROLE_ARN), not

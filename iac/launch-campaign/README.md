@@ -21,7 +21,7 @@ pnpm build:push-lambda   # dist-lambda/push-lambda.zip -> lambda.tf
 pnpm build:facts-lambda  # dist-lambda/facts-lambda.zip -> facts.tf (hosted tiers)
 ```
 
-Staging also applies on a push to `next` (`deploy-launch-campaign-infra.yml`), under the tier's shared `github-actions-admin-staging` — the same identity every other canonical deploy uses, trusted on this root's own `launch-campaign-staging` environment as well as `staging` (`iac/accounts/staging`). Prod stays operator-applied.
+Staging also applies on a push to `next`, ahead of the code deploy (`deploy-launch-campaign.yml`), under the tier's shared `github-actions-admin-staging` — the same identity every other canonical deploy uses, trusted on this root's own `launch-campaign-staging` environment as well as `staging` (`iac/accounts/staging`). Prod stays operator-applied.
 
 Before the first facts-worker apply in either hosted account, inventory EventBridge Scheduler schedules and legacy EventBridge rules/targets for an existing `lcw.facts-forward` payload. Import an exact existing schedule or retire the old trigger so the new schedule cannot run beside it. No Terraform apply or schedule activation is part of local bundle validation.
 
