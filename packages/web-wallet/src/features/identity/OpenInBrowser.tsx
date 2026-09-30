@@ -1,6 +1,10 @@
 import { useRef, useState } from "react"
 import { useLocation } from "react-router-dom"
-import { OPEN_IN_BROWSER_COPY as COPY, currentOpenInBrowserHref } from "@obsidion/passkey-web"
+import {
+  OPEN_IN_BROWSER_COPY as COPY,
+  currentAppDropsOpenLink,
+  currentOpenInBrowserHref,
+} from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { useCopy } from "../../ui/hooks"
 import { hasConnectStash } from "../contacts/connectReceive"
@@ -44,6 +48,7 @@ export type EscapeRetry = { onClick: () => void; busy: boolean; testId: string }
 export function OpenInBrowser({ path, retry }: { path?: string; retry?: EscapeRetry }) {
   const { state } = useLocation()
   const way = wayOut(path, state)
+  const linkDropped = currentAppDropsOpenLink()
   const { copied, copy } = useCopy()
   const [copyFailed, setCopyFailed] = useState(false)
   /** Bumped per copy: any copy that lands clears the failure, only the latest can report one. */
@@ -55,12 +60,32 @@ export function OpenInBrowser({ path, retry }: { path?: string; retry?: EscapeRe
     const ok = await copy(url)
     if (ok || mine === latestCopy.current) setCopyFailed(!ok)
   }
+  const copyLabel = copied ? COPY.copied : COPY.copyLink
+  const status = (
+    <p className="ww-escape__status" aria-live="polite">
+      {copied ? COPY.copiedStatus : copyFailed ? COPY.copyFailed : ""}
+    </p>
+  )
 
   return (
     <>
       {way.kind !== "none" && (
         <div className="ww-escape" data-testid="open-in-browser" data-escape={way.kind}>
-          {way.kind === "link" ? (
+          {way.kind === "link" && linkDropped ? (
+            // Where the app drops the link, Copy link leads and the app's own menu follows.
+            <>
+              <p className="ww-escape__url">{way.url}</p>
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable zkm-primary-btn zkm-primary-btn--gradient ww-escape__open"
+                onClick={() => void copyLink(way.url)}
+              >
+                <span className="zkm-primary-btn__label">{copyLabel}</span>
+              </button>
+              {status}
+              <p className="ww-escape__hint">{COPY.xMenu}</p>
+            </>
+          ) : way.kind === "link" ? (
             <>
               <a
                 className="zkm-pressable zkm-primary-btn zkm-primary-btn--gradient ww-escape__open"
@@ -76,15 +101,15 @@ export function OpenInBrowser({ path, retry }: { path?: string; retry?: EscapeRe
                 className="zkm-btn-reset zkm-pressable ww-invite-pill"
                 onClick={() => void copyLink(way.url)}
               >
-                {copied ? COPY.copied : COPY.copyLink}
+                {copyLabel}
               </button>
-              <p className="ww-escape__status" aria-live="polite">
-                {copied ? COPY.copiedStatus : copyFailed ? COPY.copyFailed : ""}
-              </p>
+              {status}
             </>
           ) : (
             <>
-              {way.kind === "hint" && <p className="ww-escape__hint">{COPY.hintAlone}</p>}
+              {way.kind === "hint" && (
+                <p className="ww-escape__hint">{linkDropped ? COPY.xMenuAlone : COPY.hintAlone}</p>
+              )}
               <p className="ww-escape__hint">{way.kind === "hint" ? REOPEN_AFTER_HINT : REOPEN}</p>
             </>
           )}

@@ -117,6 +117,8 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
     android:
       "Mozilla/5.0 (Linux; Android 16; Pixel 9 Build/BP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/154.0.0.0 Mobile Safari/537.36",
     iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
+    iosInstagram:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0 (iPhone15,2; iOS 18_5; en_US; en; scale=3.00; 1179x2556; 000000000)",
     iosSafari:
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
     laptop:
@@ -184,12 +186,41 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
   })
 
   it("offers Safari in an iPhone app browser, with no retry for the closed-sheet case", async () => {
-    as(UA.iosX, "/claim/alice?entry=passkey&choose=1")
+    as(UA.iosInstagram, "/claim/alice?entry=passkey&choose=1")
     await show(<PasskeyRefusal error={inApp} onRetry={() => {}} />)
     expect(link()!.getAttribute("href")).toBe(
       `x-safari-http://${window.location.host}/claim/alice?entry=passkey&choose=1`,
     )
     expect(byTestId("passkey-retry")).toBeNull()
+  })
+
+  it("in X's iPhone app, which drops the link, leads with Copy link, then its menu", async () => {
+    as(UA.iosX, "/claim/alice?entry=passkey&choose=1")
+    await show(<PasskeyRefusal error={inApp} onRetry={() => {}} />)
+    expect(link()).toBeNull()
+    expect(buttonNamed("Copy link")!.className).toContain("zkm-primary-btn--gradient")
+    const text = escape()!.textContent ?? ""
+    expect(text).toContain("Or tap ⋮ next to the web address at the bottom, then Open in browser.")
+    expect(text).not.toContain("Or tap ⋯")
+    expect(text).toContain(`${window.location.origin}/claim/alice?entry=passkey&choose=1`)
+  })
+
+  it("in X's Android app, which drops the Chrome link too, leads with Copy link and keeps the retry", async () => {
+    as(`${UA.android} TwitterAndroid`, "/enter?handle=alice")
+    await show(<PasskeyRefusal error={notSupported} onRetry={() => {}} />)
+    expect(link()).toBeNull()
+    expect(buttonNamed("Copy link")!.className).toContain("zkm-primary-btn--gradient")
+    expect(escape()!.textContent).toContain("Or tap ⋮ next to the web address at the bottom")
+    expect(byTestId("passkey-retry")!.className).toContain("ww-invite-pill")
+  })
+
+  it("in X's iPhone app, a payment in the fragment gets its menu in place of the generic hint", async () => {
+    as(UA.iosX, "/link#secret-frag")
+    await show(<PasskeyRefusal error={inApp} onRetry={() => {}} />)
+    expect(escape()!.dataset.escape).toBe("hint")
+    expect(escape()!.textContent).toContain("Tap ⋮ next to the web address at the bottom")
+    expect(escape()!.textContent).not.toContain("Tap ⋯ in this app")
+    expect(container.innerHTML).not.toContain("secret")
   })
 
   it.each([

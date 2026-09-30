@@ -1942,38 +1942,103 @@ button {
   margin-top: 12px;
 }
 
-/* Open in browser, with the manual route and a copyable link under it (OpenInBrowser.tsx). */
-
-.lcw-escape {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
+/* A passkey refusal carries more words than the other results: a smaller, wider body. */
+.lcw-result--refusal h2 {
+  max-width: 300px;
+  font-size: 22px;
 }
 
-.lcw-escape__open {
-  padding-inline: 32px;
+.lcw-result.lcw-result--refusal > p {
+  max-width: 300px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* The report link sits just under Back, not a section away. */
+.lcw-result--refusal .lcw-textlink {
+  margin-top: 4px;
+}
+
+/* Open in browser, with the manual route and a copyable link under it (OpenInBrowser.tsx). */
+
+/* One column: every row as wide as the main button. */
+.lcw-escape {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  width: 100%;
+  max-width: 320px;
+  margin: 12px 0;
+}
+
+.lcw-escape__primary {
+  box-sizing: border-box;
+  width: 100%;
+  padding-inline: 24px;
   text-decoration: none;
 }
 
 .lcw-result .lcw-escape p {
   max-width: 100%;
-  font-size: 14px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
 }
 
 .lcw-result .lcw-escape .lcw-escape__url {
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
   font-family: var(--lcw-mono);
-  font-size: 13px;
-  color: var(--text-primary);
+  font-size: 12px;
+  color: var(--text-secondary);
   overflow-wrap: anywhere;
   -webkit-user-select: all;
   user-select: all;
 }
 
+/* The address with its Copy button on one line. */
+.lcw-escape__field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.lcw-result .lcw-escape .lcw-escape__field .lcw-escape__url {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  text-align: left;
+}
+
 .lcw-result .lcw-escape .lcw-btn-glass {
-  min-height: 44px;
+  flex: none;
+  min-height: 36px;
   margin-top: 0;
+  padding-inline: 14px;
+  font-size: 13px;
+}
+
+.lcw-result .lcw-escape .lcw-escape__status:empty {
+  display: none;
+}
+
+/* Try again and Back side by side under the way out. */
+.lcw-result__actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.lcw-result .lcw-result__actions .lcw-btn-glass {
+  margin-top: 4px;
 }
 
 /* ---- Notifications flow -------------------------------------------------- */

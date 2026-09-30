@@ -1405,6 +1405,8 @@ describe("EnterAppScreen in an app's built-in browser", () => {
     android:
       "Mozilla/5.0 (Linux; Android 16; Pixel 9 Build/BP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/154.0.0.0 Mobile Safari/537.36",
     iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
+    iosInstagram:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0 (iPhone15,2; iOS 18_5; en_US; en; scale=3.00; 1179x2556; 000000000)",
   }
   const unsupported = () =>
     new DOMException("Error connecting to Web Authentication service", "NotSupportedError")
@@ -1465,7 +1467,7 @@ describe("EnterAppScreen in an app's built-in browser", () => {
   })
 
   it("Show passkeys in an iPhone app browser, which closes at once, shows the card without a retry", async () => {
-    await arrive(UA.iosX)
+    await arrive(UA.iosInstagram)
     h.enterWithPasskey.mockRejectedValueOnce(closed())
     await click("sign-in-show-passkeys")
     expect(refused()?.dataset.reason).toBe("InAppBrowser")
