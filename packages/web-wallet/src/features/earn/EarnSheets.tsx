@@ -130,26 +130,38 @@ function Route({ from, to }: { from: string; to: string }) {
   )
 }
 
-/**
- * The big amount with quick-fill chips. `max` is the Max chip's figure as plain decimal text; the
- * chip is disabled until the caller knows it.
- */
+/** Dollar input with a slider or presets, bounded by the quote's maximum. */
 function Amount({
   value,
   onChange,
-  chips,
+  chips = [],
+  slider = false,
   max,
   maxPressed,
   onMax,
 }: {
   value: string
   onChange: (text: string) => void
-  chips: readonly number[]
+  chips?: readonly number[]
+  slider?: boolean
   max?: string
   maxPressed: boolean
   onMax: () => void
 }) {
   const parsed = parseAmount(value)
+  const sliderMax = max === undefined ? 0 : Math.max(0, parseAmount(max))
+  const sliderValue = Math.min(Math.max(parsed, 0), sliderMax)
+  const maxButton = (
+    <button
+      type="button"
+      className="zkm-btn-reset ww-earn-chip"
+      aria-pressed={maxPressed}
+      disabled={max === undefined || (slider && sliderMax === 0)}
+      onClick={onMax}
+    >
+      Max
+    </button>
+  )
   // Grouped for reading; the stored text stays plain so the amount helpers can parse it.
   const [whole, fraction] = value.split(".")
   const shown =
@@ -167,28 +179,46 @@ function Amount({
           onChange={(e) => onChange(decimalInput(e.target.value.replace(/,/g, "")))}
         />
       </label>
-      <div className="ww-earn-sheet__quick">
-        {chips.map((chip) => (
-          <button
-            key={chip}
-            type="button"
-            className="zkm-btn-reset ww-earn-chip"
-            aria-pressed={!maxPressed && parsed === chip}
-            onClick={() => onChange(String(chip))}
-          >
-            {usdCompactAtomic(BigInt(chip) * DAI)}
-          </button>
-        ))}
-        <button
-          type="button"
-          className="zkm-btn-reset ww-earn-chip"
-          aria-pressed={maxPressed}
-          disabled={max === undefined}
-          onClick={onMax}
-        >
-          Max
-        </button>
-      </div>
+      {slider ? (
+        <div className="ww-earn-sheet__range">
+          <input
+            type="range"
+            aria-label="Deposit amount"
+            aria-valuetext={usdBalance(String(sliderValue))}
+            min={0}
+            max={sliderMax || 1}
+            step="0.01"
+            value={sliderValue}
+            disabled={max === undefined || sliderMax === 0}
+            style={
+              {
+                "--earn-progress": `${sliderMax > 0 ? (sliderValue / sliderMax) * 100 : 0}%`,
+              } as CSSProperties
+            }
+            onChange={(e) => onChange(e.target.value)}
+          />
+          <div className="ww-earn-sheet__range-labels">
+            <span>$0</span>
+            <span>{max === undefined ? "—" : usdBalance(max)}</span>
+            {maxButton}
+          </div>
+        </div>
+      ) : (
+        <div className="ww-earn-sheet__quick">
+          {chips.map((chip) => (
+            <button
+              key={chip}
+              type="button"
+              className="zkm-btn-reset ww-earn-chip"
+              aria-pressed={!maxPressed && parsed === chip}
+              onClick={() => onChange(String(chip))}
+            >
+              {usdCompactAtomic(BigInt(chip) * DAI)}
+            </button>
+          ))}
+          {maxButton}
+        </div>
+      )}
     </div>
   )
 }
@@ -424,7 +454,7 @@ export function AddFundsSheet({
           setAmount(text)
           setMaxPressed(false)
         }}
-        chips={[100, 500, 1000]}
+        slider
         max={maxText}
         maxPressed={maxPressed && amount === maxText}
         onMax={() => {

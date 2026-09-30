@@ -14,7 +14,7 @@ File `zs3tOmdrtUhPbpkREm4Mky` ("zk.money (waitlist user)"). Page `11756:64101` h
 
 ## Product decisions (taken, do not reopen)
 
-CTA "Add $X to Earn" · Include cents removed at Harry’s request on 2026-09-30; frequency selector and monthly top-up controls removed; Add funds is one-time only · "Total rewards" → "Growth", reward rows and the Total rewards|Balance value segment dropped · on the mock Home never moves and the page wears a "Mock rail" pill · fee rows show placeholder numbers with a "Fees are placeholders" note · Thursday cut = no Activity rows, no exit-to-L1 sheet, Finalize/Sweep/Recover visible but disabled, only Check again live · stakes/exits count against the $2,500 per-operation limit · desktop-only, Maria's 640px rules untouched.
+CTA "Add $X to Earn" · Include cents removed at Harry’s request on 2026-09-30; frequency selector and monthly top-up controls removed; Add funds is one-time only, with a draggable dollar slider, exact typing and Max · "Total rewards" → "Growth", reward rows and the Total rewards|Balance value segment dropped · on the mock Home never moves and the page wears a "Mock rail" pill · fee rows show placeholder numbers with a "Fees are placeholders" note · Thursday cut = no Activity rows, no exit-to-L1 sheet, Finalize/Sweep/Recover visible but disabled, only Check again live · stakes/exits count against the $2,500 per-operation limit · desktop-only, Maria's 640px rules untouched.
 
 ## Architecture in one paragraph
 
@@ -32,7 +32,7 @@ PR: https://github.com/aztec-labs-eng/obsidion-wallet/pull/2198. It remains a dr
 
 P1: T20 Earn rows in Home Transactions/Activity, T21 EarnExitModal (real finalize/sweep/recover/raw-sUSDS), T22 analytics funnel. Leila's real adapter and contracts are outside this scaffold.
 
-After simplifying Earn to one-time transfers: wallet typecheck and 10 Earn screen/panel tests passed. The local browser confirms Add funds opens without a frequency selector and loads its quote. The earlier Include cents removal also passed front-core build and 59 Earn service/hook tests.
+After simplifying Earn to one-time transfers: wallet typecheck and 10 Earn screen/panel tests passed. The local browser confirms Add funds opens without a frequency selector and loads its quote. Deposit presets are replaced by a dollar slider bounded by the quoted maximum; dragging, one-cent keyboard changes, exact entry and Max share the same amount. The slider-selected amount passes the existing five screen flow tests and wallet typecheck. The earlier Include cents removal also passed front-core build and 59 Earn service/hook tests.
 
 ## Local toolchain (all working on this Mac as of 2026-09-30)
 

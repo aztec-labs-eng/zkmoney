@@ -138,9 +138,9 @@ describe("EarnScreen", () => {
     if (!target) throw new Error(`no [data-testid="${testId}"]`)
     return act(async () => target.click())
   }
-  /** The sheet's amount field: the one input a sheet has, the chips being buttons. */
+  /** The editable dollar amount, separate from the deposit slider. */
   const type = (value: string) => {
-    const input = dialog()?.querySelector<HTMLInputElement>("input")
+    const input = dialog()?.querySelector<HTMLInputElement>('input[aria-label="Amount"]')
     if (!input) throw new Error("no amount field in the open sheet")
     return act(async () => typeInto(input, value))
   }
@@ -225,18 +225,26 @@ describe("EarnScreen", () => {
     expect(vi.mocked(fireEvent).mock.calls.map(([event]) => event)).toContain("earn_opened")
   })
 
-  it("adds funds through the sheet: a move on the rail, then a landed row and a funded balance", async () => {
+  it("adds a precise slider amount through the sheet and credits the quoted net", async () => {
     await render(HOME, FAST)
     await click("earn-add-funds")
     expect(dialog()?.getAttribute("aria-label")).toBe("Add funds to Earn")
     await settle()
+    const slider = dialog()?.querySelector<HTMLInputElement>('input[type="range"]')
+    expect(slider?.max).toBe("1249.47")
+    if (!slider) throw new Error("no deposit slider")
+    await act(async () => typeInto(slider, "643.27"))
+    await settle()
+    expect(dialog()?.querySelector<HTMLInputElement>('input[aria-label="Amount"]')?.value).toBe(
+      "643.27",
+    )
     const sheet = dialog()?.textContent ?? ""
     expect(sheet).toContain("Leaving Home fee")
     expect(sheet).toContain("Entering Earn fee")
-    expect(sheet).toMatch(/You'll add\s*≈?\s*\$999\.45/)
+    expect(sheet).toMatch(/You'll add\s*≈?\s*\$642\.72/)
     expect(sheet).toContain("Takes")
     const confirm = byTestId<HTMLButtonElement>("earn-stake-confirm")
-    expect(confirm?.textContent).toBe("Add $1,000 to Earn")
+    expect(confirm?.textContent).toBe("Add $643.27 to Earn")
     expect(confirm?.disabled).toBe(false)
 
     await click("earn-stake-confirm")
@@ -253,15 +261,15 @@ describe("EarnScreen", () => {
     // The sheet left through the hand-off and its toast stands in. The amount has left Home and
     // is not yet in Earn, so neither headline moves: the move is its own line.
     expect(dialog()).toBeNull()
-    expect(byTestId("toast")?.textContent).toContain("Adding $1,000 to Earn")
+    expect(byTestId("toast")?.textContent).toContain("Adding $643.27 to Earn")
     expect(showReportableError).not.toHaveBeenCalled()
     expect(pendingRows()).toHaveLength(1)
     const row = pendingRows()[0]
     expect(row.textContent).toContain("Balance transfer")
     expect(row.textContent).toContain("Home → Earn")
-    expect(row.textContent).toContain("≈ +$999.45")
+    expect(row.textContent).toContain("≈ +$642.72")
     expect(rungs(row).at(-1)).toBe("Added to Earn")
-    expect(text()).toContain("On the way to Earn · $1,000.00")
+    expect(text()).toContain("On the way to Earn · $643.27")
     expect(balance()).toBe("$0.00")
     expect(text()).toContain("Home balance · $1,250.02")
     expect(text()).not.toContain("No transactions yet")
@@ -269,11 +277,11 @@ describe("EarnScreen", () => {
     await land()
     expect(rows()).toHaveLength(1)
     expect(rows()[0].dataset.phase).toBe("claimed")
-    expect(rows()[0].textContent).toContain("+$999.45")
+    expect(rows()[0].textContent).toContain("+$642.72")
     expect(rows()[0].dataset.pending).toBeUndefined()
     expect(rungs(rows()[0])).toEqual([])
     expect(text()).not.toContain("On the way to Earn")
-    expect(balance()).toMatch(/^\$999\.45/)
+    expect(balance()).toMatch(/^\$642\.72/)
     expect(text()).toContain("Home balance · $1,250.02")
     expect(byTestId<HTMLButtonElement>("earn-withdraw")?.disabled).toBe(false)
   })

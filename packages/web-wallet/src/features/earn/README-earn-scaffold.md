@@ -34,7 +34,7 @@ Combine words, for example `?earnMock=fast,stalled,seeded`. The selection is lat
 
 ## Review checklist
 
-- Add funds: both placeholder fee rows, net credited amount, duration, and an operation stage before the sheet closes.
+- Add funds: drag the dollar slider, type an exact amount or choose Max. The slider stops at the quoted maximum. Check both placeholder fee rows, net credited amount, duration, and an operation stage before the sheet closes.
 - Pending stake: Earn's headline remains unchanged; a separate transit line and history ladder show its progress.
 - Completed stake: the headline and history show the credited amount after fees.
 - Withdraw to Home: typed dollars convert to shares; Max respects the $2,500 limit; the quote shows the net arrival.
