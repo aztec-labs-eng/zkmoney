@@ -95,8 +95,11 @@ jobs:
           baked() { grep -rqF -- "$1" "$PKG_DIR/dist" || { echo "::error::$2 ($1) missing from the bundle"; exit 1; }; }
           [ -n "${VITE_SITE_ORIGIN:-}" ] || { echo "::error::VITE_SITE_ORIGIN is not set on this environment"; exit 1; }
           [ -n "${VITE_WALLET_URL:-}" ] || { echo "::error::VITE_WALLET_URL is not set on this environment"; exit 1; }
+          # Without it the queue page never sees a registered tag and never hands it to the wallet.
+          [ -n "${VITE_CONFIG_PROFILE_URL:-}" ] || { echo "::error::VITE_CONFIG_PROFILE_URL is not set on this environment"; exit 1; }
           baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
           baked "$VITE_WALLET_URL" VITE_WALLET_URL
+          baked "$VITE_CONFIG_PROFILE_URL" VITE_CONFIG_PROFILE_URL
           [ -z "${VITE_ENS_DOMAIN:-}" ] || baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
           pnpm --filter "$PKG_NAME" assert:eligibility-artifact
 
