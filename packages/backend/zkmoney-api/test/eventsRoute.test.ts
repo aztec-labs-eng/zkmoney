@@ -314,6 +314,56 @@ describe("POST /events", () => {
         },
       ])
 
+      // The in-app browser card: shown and tapped forward their closed props; a value outside a
+      // set is dropped and the event still forwards.
+      capture.mockClear()
+      await post2({
+        event: "campaign_in_app_shown",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { when: "up_front", in_app: "ios_x" },
+      })
+      await post2({
+        event: "campaign_in_app_exit",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { when: "after_override", in_app: "android_other", control: "copy_link" },
+      })
+      await post2({
+        event: "campaign_in_app_exit",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { when: "later", in_app: "ios_other", control: "https://evil.example/x" },
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "campaign_in_app_shown",
+          distinctId: "anonymous",
+          properties: {
+            when: "up_front",
+            in_app: "ios_x",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_in_app_exit",
+          distinctId: "anonymous",
+          properties: {
+            when: "after_override",
+            in_app: "android_other",
+            control: "copy_link",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_in_app_exit",
+          distinctId: "anonymous",
+          properties: { in_app: "ios_other", platform: "campaign-web", app_version: "1" },
+        },
+      ])
+
       // The reservation attempt and the wallet hand-off forward their closed props; a value
       // outside a prop's set, or a key no campaign event sends, stays in Postgres.
       capture.mockClear()

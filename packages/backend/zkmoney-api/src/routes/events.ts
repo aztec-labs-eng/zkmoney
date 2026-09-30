@@ -118,6 +118,9 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "campaign_launch_app_clicked",
   // Reminder email clicks (ULT-1048).
   "campaign_reminder_clicked",
+  // The "open this in your browser" card in an app's built-in browser: shown, and a control tapped.
+  "campaign_in_app_shown",
+  "campaign_in_app_exit",
   // The wallet's identifier-free hand-off diagnostics: stored and forwarded only through their own
   // projection and the hourly job, never FORWARDED_PROPS.
   "handoff_received",
@@ -264,6 +267,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "other",
   ),
   choice: enumOf("account", "ethereum"),
+  // campaign_in_app_exit: the control tapped on the in-app browser card.
+  control: enumOf("open_link", "copy_link", "try_anyway"),
   custody_to_confirmed_ms: INT,
   duration_ms: INT,
   deposit_intent: BOOL,
@@ -297,6 +302,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // Connected-wallet send vs an external transfer detected by the funding poll.
   funding: enumOf("wallet", "external"),
   has_claim_link: BOOL,
+  // campaign_in_app_*: the platform and app whose built-in browser showed the card.
+  in_app: enumOf("ios_x", "ios_other", "android_x", "android_other"),
   kernel_witgen_ms: INT,
   // registration_deposit_shown: which registration schedule the ask was quoted on;
   // campaign_wallet_handoff: which route the hand-off carries.
@@ -385,6 +392,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   trigger: enumOf("click", "auto"),
   user_witgen_ms: INT,
   viewport: enumOf("sm", "md", "lg"),
+  // campaign_in_app_*: before any passkey request, after a request failed although the visitor
+  // chose to try in an app's browser, or after a request failed in a browser the rule missed.
+  when: enumOf("up_front", "after_override", "after_miss"),
 }
 
 const FORWARDED_INT_MAX = 1e13
