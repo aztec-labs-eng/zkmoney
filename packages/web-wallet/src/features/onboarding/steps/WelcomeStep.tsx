@@ -8,7 +8,7 @@ import { SignupStepper } from "./SignupStepper"
  * tag, the payment's split (the account is paid for out of it, so the person sees what they keep
  * before creating it), then the ceremony. `actions` is the CTA or whatever the ceremony is showing
  * in its place (spinner, device gate, refusal); `notices` sits above it. A `gated` hold shows the
- * gate's own sheet alone: it carries the welcome, the passkey's points and the split itself. While
+ * gate's own sheet alone: it carries the split itself. While
  * the ceremony runs (`busy`) the welcome and the points step aside; the split stays with the spinner.
  */
 export function WelcomeStep({
