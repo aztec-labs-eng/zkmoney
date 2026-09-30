@@ -1434,9 +1434,12 @@ button {
   color: var(--text-primary);
 }
 
+/* Full width, with room for the longer labels to stay on one line. */
 .lcw-phone-steps .lcw-btn-gradient {
   width: 100%;
   margin-top: 4px;
+  padding-left: 8px;
+  padding-right: 8px;
 }
 
 /* The security-key route, as a link under the button. */
