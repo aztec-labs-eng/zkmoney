@@ -108,7 +108,8 @@ export const DROPPED_TX_ATTEMPTS = 3
  * Runs `send` under `operationId`, sending again while the node reports the submitted tx dropped.
  * A failure before submit or a revert is final. An outcome the node cannot yet tell throws
  * `TxInFlightError` so the chain decides. `onSubmitted` stamps each attempt's hash; `onResend` runs
- * before each new attempt, e.g. to make the operation tab-bound again while it proves.
+ * before each new attempt, e.g. to make the operation tab-bound again while it proves, and a
+ * rejection from it stops the retries.
  */
 export async function sendRetryingDrops(
   operationId: string,
@@ -132,8 +133,11 @@ export async function sendRetryingDrops(
       if (receipt.status !== TxStatus.DROPPED)
         throw isFailedSubmission(receipt) ? err : new TxInFlightError(txHash, err)
       if (attempt >= DROPPED_TX_ATTEMPTS) throw err
-      // A failed hook must not stop a re-send of a tx the node dropped.
-      await (async () => onResend?.())().catch(() => {})
+      // A re-send the hook could not guard, e.g. a leave warning that was not saved, is not started:
+      // the drop is reported and the caller's recovery sends it again.
+      await (async () => onResend?.())().catch(() => {
+        throw err
+      })
     } finally {
       await submission.stop()
     }

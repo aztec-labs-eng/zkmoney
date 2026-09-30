@@ -26,9 +26,7 @@ describe("sendRetryingDrops", () => {
   it("sends again while the node reports the tx dropped, stamping each hash", async () => {
     const send = sends([new Error("dropped"), new Error("dropped")])
     const stamped: string[] = []
-    const onResend = vi.fn(() => {
-      throw new Error("a failed hook must not stop the re-send")
-    })
+    const onResend = vi.fn(async () => {})
     await sendRetryingDrops("op", nodeSaying(TxStatus.DROPPED) as never, send, {
       onSubmitted: (h) => stamped.push(h),
       onResend,
@@ -36,6 +34,18 @@ describe("sendRetryingDrops", () => {
     expect(send).toHaveBeenCalledTimes(3)
     expect(onResend).toHaveBeenCalledTimes(2)
     expect(stamped).toEqual([hashOf(1), hashOf(2), hashOf(3)])
+  })
+
+  it("reports the drop, sending nothing more, when the re-send cannot be guarded", async () => {
+    const drop = new Error("dropped")
+    const send = sends([drop])
+    const onResend = vi.fn(async () => {
+      throw new Error("QuotaExceededError")
+    })
+    await expect(
+      sendRetryingDrops("op", nodeSaying(TxStatus.DROPPED) as never, send, { onResend }),
+    ).rejects.toBe(drop)
+    expect(send).toHaveBeenCalledOnce()
   })
 
   it("reports the drop once the attempts run out", async () => {
