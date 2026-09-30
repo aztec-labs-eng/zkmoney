@@ -391,7 +391,7 @@ describe("reportBootFailure", () => {
     expect(h.showReportableError).toHaveBeenCalledWith(boom, "pxe:boot", {
       title: "zk.money failed to start",
       message: "boom",
-      retry: { label: "Retry", run: expect.any(Function) },
+      retry: { label: "Reload page", run: expect.any(Function) },
     })
   })
 })

@@ -21,7 +21,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { getConfig, type WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
 import { showReportableError } from "../errors/errorModal"
-import { isOutOfMemory } from "../errors/outOfMemory"
+import { isOutOfMemory, OUT_OF_MEMORY } from "../errors/outOfMemory"
 import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
 import { fireEvent } from "../lib/analytics"
 import { isActiveTab } from "../platform/storage/activeTab"
@@ -261,12 +261,7 @@ export function describeBootError(e: unknown): BootError {
     }
   }
   if (isOutOfMemory(e)) {
-    return {
-      kind: "other",
-      title: "Not enough memory",
-      message:
-        "The browser could not give zk.money the memory it needs to start. Tap Retry to reload the page.",
-    }
+    return { kind: "other", title: OUT_OF_MEMORY.title, message: OUT_OF_MEMORY.message }
   }
   return {
     kind: "other",
@@ -297,7 +292,7 @@ export function reportBootFailure(
     showReportableError(e, "pxe:boot", {
       title,
       message,
-      retry: { label: "Retry", run: () => void reloadPage() },
+      retry: { label: OUT_OF_MEMORY.reloadLabel, run: () => void reloadPage() },
     })
 }
 

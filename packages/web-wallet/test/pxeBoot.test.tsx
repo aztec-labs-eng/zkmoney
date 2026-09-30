@@ -122,11 +122,15 @@ describe("PxeBootProvider", () => {
     h.initializePXE.mockRejectedValue(error)
     const { bootError } = await mount()
     await flush()
-    const shown = { title: "Not enough memory", message: expect.stringContaining("Tap Retry") }
+    const shown = {
+      title: "Not enough memory",
+      message:
+        "The browser could not give zk.money the memory it needs. Wait a few seconds, then reload the page.",
+    }
     expect(bootError()).toMatchObject({ kind: "other", ...shown })
     expect(h.showReportableError).toHaveBeenCalledWith(error, "pxe:boot", {
       ...shown,
-      retry: { label: "Retry", run: expect.any(Function) },
+      retry: { label: "Reload page", run: expect.any(Function) },
     })
     h.showReportableError.mock.calls[0][2].retry.run()
     expect(h.reloadPage).toHaveBeenCalled()
