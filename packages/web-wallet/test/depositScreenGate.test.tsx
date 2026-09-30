@@ -18,6 +18,7 @@ const depositAddress = vi.fn<(...args: unknown[]) => Promise<DepositAddress>>(as
   name: "alice.oxide.eth",
 }))
 const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
+const PREPARING = "Getting your fresh deposit address ready"
 
 // Stable identities so `resolveAddress` keeps one identity across renders.
 const aztec = { obsidionWallet: {} }
@@ -301,9 +302,8 @@ describe("DepositScreen — claiming gate", () => {
       )
       expect(button!.disabled).toBe(true)
     }
-    expect(
-      container.querySelector('[data-testid="deposit-publish-deferred"]')?.textContent,
-    ).toContain("still finishing")
+    expect(container.textContent).toContain(PREPARING)
+    expect(container.querySelector<HTMLButtonElement>(".ww-deposit__generate")!.disabled).toBe(true)
     expect(showReportableError).not.toHaveBeenCalled()
     expect(fireEvent).toHaveBeenCalledWith("address_publish_deferred", { reason: "import" })
     expect(fireEvent).not.toHaveBeenCalledWith("address_publish_failed", expect.anything())
@@ -352,7 +352,7 @@ describe("DepositScreen — claiming gate", () => {
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
 
       expect(addressPublished).toHaveBeenCalledWith("alice", "0xdeadbeef")
-      expect(container.querySelector('[data-testid="deposit-publish-deferred"]')).toBeNull()
+      expect(container.textContent).not.toContain(PREPARING)
       expect(container.textContent).toContain("0xdeadbeef")
       expect(depositAddress).toHaveBeenCalledOnce()
       expect(fireEvent.mock.calls.filter(([e]) => e === "deposit_address_shown")).toEqual([
@@ -385,7 +385,7 @@ describe("DepositScreen — claiming gate", () => {
     )
     await act(async () => generate!.click())
     expect(container.textContent).not.toContain("0xdeadbeef")
-    expect(container.querySelector('[data-testid="deposit-publish-deferred"]')).toBeNull()
+    expect(container.textContent).not.toContain(PREPARING)
     expect(showReportableError).toHaveBeenCalledOnce()
     expect(fireEvent).toHaveBeenCalledWith(
       "address_publish_failed",

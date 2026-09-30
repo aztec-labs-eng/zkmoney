@@ -65,10 +65,7 @@ import { depositValuation } from "./depositValuation"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 
-const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
-  resolving: "Deriving your deposit address",
-  broadcasting: "Publishing it to the network",
-}
+const PREPARING_NOTE = "Getting your fresh deposit address ready"
 
 /** How often the address on screen is checked for a transfer nobody told us about. */
 const FUNDING_POLL_MS = 10_000
@@ -114,7 +111,6 @@ export function DepositScreen() {
   const manifestUrl = oxideProfile.manifestUrl
 
   const [deposit, setDeposit] = useState<ShownAddress>()
-  const [stage, setStage] = useState<DepositStage>()
   // Covers the gap between the click and the first gateway stage event, so a second click can't
   // buy a second derivation.
   const [generating, setGenerating] = useState(false)
@@ -267,7 +263,6 @@ export function DepositScreen() {
     const onStage = (next: DepositStage) => {
       if (next === "resolving") sawResolving = true
       fireEvent("deposit_resolve_stage", { stage: next, prev_stage_ms: stageLap() })
-      setStage(next)
     }
     // Wait out a live publish before showing. Funds at an unpublished SIPA are not lost, but the
     // relayer will not sweep until the broadcast lands — and a failed publish leaves the user
@@ -319,7 +314,6 @@ export function DepositScreen() {
       })
       .finally(() => {
         setGenerating(false)
-        setStage(undefined)
       })
   }, [gateway, handle, obsidionWallet, contractService, claiming])
 
@@ -347,6 +341,7 @@ export function DepositScreen() {
   }, [fundOnConnect, canFund, l1.pickerOpen, beginFunding])
 
   const shown = deposit?.deferred ? undefined : deposit
+  const preparing = generating || !!deposit?.deferred
   const ready = !!shown && !generating && fee != null
   const qrToken = token.address ?? manifestToken
   // Tokens other than the manifest token are swapped into it before the portal credits them.
@@ -631,9 +626,7 @@ export function DepositScreen() {
               </div>
               <div className="ww-deposit__input">
                 <span>Deposit address</span>
-                {deposit?.deferred ? (
-                  <Spinner size={12} />
-                ) : shown ? (
+                {shown ? (
                   <button
                     type="button"
                     className="zkm-btn-reset ww-deposit__addr"
@@ -649,10 +642,10 @@ export function DepositScreen() {
                   <button
                     type="button"
                     className="zkm-btn-reset zkm-pressable ww-deposit__generate"
-                    disabled={generating || busy || fee == null}
+                    disabled={preparing || busy || fee == null}
                     onClick={resolveAddress}
                   >
-                    {generating ? <Spinner size={12} /> : "Generate"}
+                    {preparing ? <Spinner size={12} /> : "Generate"}
                   </button>
                 )}
               </div>
@@ -683,16 +676,10 @@ export function DepositScreen() {
             </div>
 
             <p className="ww-deposit__note">
-              {generating
-                ? STAGE_LABEL[stage ?? "resolving"] ?? "Publishing it to the network"
+              {preparing
+                ? PREPARING_NOTE
                 : "Each time you open this screen, a new address is created. Use it only once for higher privacy."}
             </p>
-            {deposit?.deferred && (
-              <p className="ww-deposit__note" data-testid="deposit-publish-deferred">
-                Your registration is still finishing. Your deposit address appears here once the
-                network accepts it.
-              </p>
-            )}
           </>
         )}
       </div>
