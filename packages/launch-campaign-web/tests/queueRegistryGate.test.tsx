@@ -139,6 +139,21 @@ describe("the queue page and the Registry", () => {
     expect(container.querySelector('[data-testid="waitlist"]')).not.toBeNull()
   })
 
+  it("reports a check that cannot run, keeps the page, and asks again on return", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    registry.read.mockRejectedValueOnce(new Error("VITE_CONFIG_PROFILE_URL is not set"))
+    await act(async () => root.render(<App />))
+    await act(async () => {})
+
+    expect(error).toHaveBeenCalledWith("[queue] registered-tag check failed", expect.any(Error))
+    expect(container.querySelector('[data-testid="waitlist"]')).not.toBeNull()
+
+    registry.read.mockResolvedValue("registered")
+    await returnToTab()
+    expect(bridge.open).toHaveBeenCalledTimes(1)
+    error.mockRestore()
+  })
+
   it("asks nothing for a signed-out visitor or while a sheet is open", async () => {
     state.user = null
     await show("registered")

@@ -96,14 +96,16 @@ async function sessionAccount(handle: string): Promise<Address | undefined> {
 }
 
 /**
- * Where the signed-in user's `handle` stands on the Registry. `unknown` without a profile URL, when
- * a read fails, or when the owner cannot be matched to this session.
+ * Where the signed-in user's `handle` stands on the Registry. `unknown` when a read fails or the
+ * owner cannot be matched to this session. Throws without a profile URL: that is a broken build,
+ * and read as `unknown` it looks like an unregistered tag.
  */
 export async function readTagRegistration(
   handle: string,
   profileUrl: string | undefined = import.meta.env.VITE_CONFIG_PROFILE_URL || undefined,
 ): Promise<TagRegistration> {
-  if (!profileUrl) return "unknown"
+  if (!profileUrl)
+    throw new Error("VITE_CONFIG_PROFILE_URL is not set: registered tags cannot be read")
   const owner = await sharedOwnerRead(handle, profileUrl)
   if (!owner) return "unknown"
   if (isAddressEqual(owner, zeroAddress)) return "unregistered"

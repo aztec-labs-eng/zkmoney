@@ -173,10 +173,10 @@ describe("readTagRegistration", () => {
     await expect(readTagRegistration("alice", PROFILE_URL)).resolves.toBe("unknown")
   })
 
-  it("is unknown without a profile URL, and touches nothing", async () => {
+  it("refuses to run without a profile URL, and touches nothing", async () => {
     const { fetched } = stubHosts(OWNER)
 
-    await expect(readTagRegistration("alice", undefined)).resolves.toBe("unknown")
+    await expect(readTagRegistration("alice", undefined)).rejects.toThrow("VITE_CONFIG_PROFILE_URL")
 
     expect(fetched).toEqual([])
   })
