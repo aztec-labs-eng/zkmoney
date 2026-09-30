@@ -32,6 +32,8 @@ import {
   canonicalGenerationStack,
   composeWireNameHash,
   NameClaimStore,
+  trackSubmission,
+  TxInFlightError,
   type RegistrationBroadcaster,
   type RegistrationBroadcastPayload,
 } from "@obsidion/front-core"
@@ -41,6 +43,7 @@ import { RAIL_REGISTRATION_BROADCAST } from "./rails"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 import type { WebWalletConfig } from "../../config/env"
+import { runOperation } from "../operations/operations"
 
 export interface WebRegistrationBroadcasterDeps {
   wallet: ObsidionWallet
@@ -52,126 +55,146 @@ export interface WebRegistrationBroadcasterDeps {
 }
 
 /**
- * A {@link RegistrationBroadcaster} bound to this session's wallet + account. Returns after the
- * broadcast tx is submitted; the session machine treats a throw as resumable (the deposit address
- * stays valid and a later tick re-broadcasts), so this never swallows failures.
+ * A {@link RegistrationBroadcaster} bound to this session's wallet + account, run as a user
+ * operation: once the hash is on the record, the transaction monitor settles it across reloads.
+ * The session machine treats a throw as resumable (the deposit address stays valid and a later
+ * tick re-broadcasts), so this never swallows failures.
  */
 export function createWebRegistrationBroadcaster(
   deps: WebRegistrationBroadcasterDeps,
 ): RegistrationBroadcaster {
-  const { wallet, account, contractService, config, handle } = deps
-  return async (payload: RegistrationBroadcastPayload) => {
-    const tuple = await getOxideTuple(config)
-    const address = account.getAddress()
-
-    // Cache the fresh claim so `claimSponsorContext`'s subscribe leg finds it: the name is not yet
-    // registered, so it cannot be recovered from the Registry's NameClaimed log.
-    await NameClaimStore.get().put({
-      address: address.toString(),
-      handle,
-      nameHash: composeWireNameHash(handle, requireTupleField(tuple, "ensDomain")),
-      nonce: String(payload.domainAuth.nonce),
-      deadline: String(payload.domainAuth.deadline),
-      signature: payload.domainAuth.signature,
-      // The signed terms ride the record so a later manual sweep prices the same floor.
-      ...(payload.signedTerms.signature !== "0x"
-        ? {
-            terms: {
-              fee: String(payload.signedTerms.fee),
-              minDeposit: String(payload.signedTerms.minDeposit),
-              nonce: String(payload.signedTerms.nonce),
-              deadline: String(payload.signedTerms.deadline),
-              signature: payload.signedTerms.signature,
-            },
-          }
-        : {}),
-    })
-
-    const sponsor = await claimSponsorContext(
-      { wallet, account, contractService },
-      RAIL_REGISTRATION_BROADCAST,
+  return (payload, onSubmitted) => {
+    const operationId = `registration_${crypto.randomUUID()}`
+    return runOperation(
+      { operationId, flow: "registration", summary: "Registration address" },
+      async () => {
+        const submission = trackSubmission(operationId, onSubmitted)
+        try {
+          await sendBroadcast(deps, payload, operationId)
+        } catch (err) {
+          const inFlight = await submission.survived(deps.wallet.node)
+          throw inFlight ? new TxInFlightError(inFlight, err) : err
+        } finally {
+          await submission.stop()
+        }
+      },
     )
-    const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
-
-    // The PXE only simulates calls into contracts it holds an instance + artifact for, and at
-    // onboarding nothing else has registered the broadcaster yet (the deposit-discovery mount does,
-    // but only once the wallet is open). Upserts, so a repeat is free.
-    const broadcasterAddress = AztecAddress.fromStringUnsafe(
-      requireTupleField(tuple, "l2Broadcaster"),
-    )
-    const artifact = await getWebBroadcasterArtifact(
-      wallet,
-      requireTupleField(tuple, "l2Broadcaster"),
-    )
-    const instance = await wallet.node.getContract(broadcasterAddress)
-    if (!instance) throw new Error(`Broadcaster instance not found at ${broadcasterAddress}`)
-    const pxe = wallet.pxe as never as {
-      registerContractClass: (a: unknown) => Promise<unknown>
-      registerContract: (c: unknown) => Promise<unknown>
-    }
-    if (canonicalGenerationStack() === "v4") {
-      await pxe.registerContract({ instance, artifact })
-    } else {
-      await pxe.registerContractClass(artifact)
-      await pxe.registerContract(instance)
-    }
-    const broadcaster = BroadcasterContract.at(broadcasterAddress, artifact, wallet as never)
-    const token = await getWebOxideToken(
-      wallet,
-      contractService,
-      requireTupleField(tuple, "l2Token"),
-    )
-    const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
-      recipient: AztecAddress.fromStringUnsafe(payload.recipient),
-      sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
-      resweepable: payload.sipaArgs.resweepable,
-      intentHash: payload.sipaArgs.intentHash,
-      sipa: payload.sipaAddress,
-      sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-      deployArgs: payload.sipaArgs,
-      intentData: payload.registrationData,
-      proofs: ("recoveryAddress" in payload.sipaArgs
-        ? encodeLegacyRegistrationProofs
-        : encodeRegistrationProofs)({
-        consentSig: payload.consentSig,
-        bootstrap: payload.bootstrap,
-        domainAuth: payload.domainAuth,
-        signedTerms: payload.signedTerms,
-        r1Install: payload.r1Install,
-      }),
-      operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
-      depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
-      chainId: BigInt(config.l1ChainId),
-      // Send one deploy-and-sweep operation for each token that the registration screen accepts. On
-      // mainnet the SIPA swaps USDC and USDT into DAI, so each of the three needs its own operation.
-      tokens: sipaFundingTokens(config.network, requireTupleField(tuple, "token") as Address).map(
-        (token) => token.address,
-      ),
-    })
-    const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
-      (payload) => payload.calls,
-    )
-
-    const common = {
-      fpcAddress,
-      fpcArtifact,
-      railId,
-      policy,
-      user: address,
-      innerCalls: broadcastCalls,
-      classWitnesses: [],
-    }
-    const txPayload = subscribe
-      ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
-      : await buildClaimSponsorPayload(common)
-
-    // NO_FROM: eligibility is the entrypoint's subscription, not a user signature over the broadcast.
-    // The subscribe leg reads this account's notes, and the `SIPA` event is sent to it.
-    await wallet.sendTx(txPayload, {
-      from: NO_FROM,
-      sendMessagesAs: address,
-      additionalScopes: [address],
-      fee: claimFpcSponsoredFee(policy, common.innerCalls),
-    })
   }
+}
+
+async function sendBroadcast(
+  deps: WebRegistrationBroadcasterDeps,
+  payload: RegistrationBroadcastPayload,
+  operationId: string,
+): Promise<void> {
+  const { wallet, account, contractService, config, handle } = deps
+  const tuple = await getOxideTuple(config)
+  const address = account.getAddress()
+
+  // Cache the fresh claim so `claimSponsorContext`'s subscribe leg finds it: the name is not yet
+  // registered, so it cannot be recovered from the Registry's NameClaimed log.
+  await NameClaimStore.get().put({
+    address: address.toString(),
+    handle,
+    nameHash: composeWireNameHash(handle, requireTupleField(tuple, "ensDomain")),
+    nonce: String(payload.domainAuth.nonce),
+    deadline: String(payload.domainAuth.deadline),
+    signature: payload.domainAuth.signature,
+    // The signed terms ride the record so a later manual sweep prices the same floor.
+    ...(payload.signedTerms.signature !== "0x"
+      ? {
+          terms: {
+            fee: String(payload.signedTerms.fee),
+            minDeposit: String(payload.signedTerms.minDeposit),
+            nonce: String(payload.signedTerms.nonce),
+            deadline: String(payload.signedTerms.deadline),
+            signature: payload.signedTerms.signature,
+          },
+        }
+      : {}),
+  })
+
+  const sponsor = await claimSponsorContext(
+    { wallet, account, contractService },
+    RAIL_REGISTRATION_BROADCAST,
+  )
+  const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
+
+  // The PXE only simulates calls into contracts it holds an instance + artifact for, and at
+  // onboarding nothing else has registered the broadcaster yet (the deposit-discovery mount does,
+  // but only once the wallet is open). Upserts, so a repeat is free.
+  const broadcasterAddress = AztecAddress.fromStringUnsafe(
+    requireTupleField(tuple, "l2Broadcaster"),
+  )
+  const artifact = await getWebBroadcasterArtifact(
+    wallet,
+    requireTupleField(tuple, "l2Broadcaster"),
+  )
+  const instance = await wallet.node.getContract(broadcasterAddress)
+  if (!instance) throw new Error(`Broadcaster instance not found at ${broadcasterAddress}`)
+  const pxe = wallet.pxe as never as {
+    registerContractClass: (a: unknown) => Promise<unknown>
+    registerContract: (c: unknown) => Promise<unknown>
+  }
+  if (canonicalGenerationStack() === "v4") {
+    await pxe.registerContract({ instance, artifact })
+  } else {
+    await pxe.registerContractClass(artifact)
+    await pxe.registerContract(instance)
+  }
+  const broadcaster = BroadcasterContract.at(broadcasterAddress, artifact, wallet as never)
+  const token = await getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token"))
+  const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
+    recipient: AztecAddress.fromStringUnsafe(payload.recipient),
+    sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
+    resweepable: payload.sipaArgs.resweepable,
+    intentHash: payload.sipaArgs.intentHash,
+    sipa: payload.sipaAddress,
+    sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+    deployArgs: payload.sipaArgs,
+    intentData: payload.registrationData,
+    proofs: ("recoveryAddress" in payload.sipaArgs
+      ? encodeLegacyRegistrationProofs
+      : encodeRegistrationProofs)({
+      consentSig: payload.consentSig,
+      bootstrap: payload.bootstrap,
+      domainAuth: payload.domainAuth,
+      signedTerms: payload.signedTerms,
+      r1Install: payload.r1Install,
+    }),
+    operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
+    depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
+    chainId: BigInt(config.l1ChainId),
+    // Send one deploy-and-sweep operation for each token that the registration screen accepts. On
+    // mainnet the SIPA swaps USDC and USDT into DAI, so each of the three needs its own operation.
+    tokens: sipaFundingTokens(config.network, requireTupleField(tuple, "token") as Address).map(
+      (token) => token.address,
+    ),
+  })
+  const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
+    (payload) => payload.calls,
+  )
+
+  const common = {
+    fpcAddress,
+    fpcArtifact,
+    railId,
+    policy,
+    user: address,
+    innerCalls: broadcastCalls,
+    classWitnesses: [],
+  }
+  const txPayload = subscribe
+    ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
+    : await buildClaimSponsorPayload(common)
+
+  // NO_FROM: eligibility is the entrypoint's subscription, not a user signature over the broadcast.
+  // The subscribe leg reads this account's notes, and the `SIPA` event is sent to it.
+  await wallet.sendTx(txPayload, {
+    from: NO_FROM,
+    sendMessagesAs: address,
+    additionalScopes: [address],
+    fee: claimFpcSponsoredFee(policy, common.innerCalls),
+    operationId,
+  })
 }

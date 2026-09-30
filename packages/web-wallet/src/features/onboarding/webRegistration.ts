@@ -22,6 +22,7 @@ import {
   type OxideResumeDeps,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
+  type RegistrationBroadcastOutcome,
   type RegistrationScheduleAnswer,
   type ResumeOptions,
 } from "@obsidion/front-core"
@@ -48,6 +49,7 @@ import {
 } from "../identity/walletIdentity"
 import { syncRegistrationRail } from "./registrationRailSync"
 import { sipaFundingTokens } from "../deposit/loadDepositFacts"
+import { getOperationStore } from "../operations/operations"
 
 export function getPendingStore(): PendingRegistrationStore {
   return PendingRegistrationStore.get(webStorage)
@@ -182,6 +184,17 @@ export async function resolveLocalTag(
   return matchWireNameHash(identity.handle, ensDomain, nameHash)
 }
 
+/** A registration broadcast's fate, read off the operation the transaction monitor settles. */
+export async function registrationBroadcastOutcome(
+  txHash: string,
+): Promise<RegistrationBroadcastOutcome | undefined> {
+  const store = getOperationStore()
+  await store.load()
+  const op = store.list().find((r) => r.txHash === txHash)
+  if (!op) return undefined
+  return op.state === "settled" ? "landed" : op.state === "failed" ? "dropped" : "pending"
+}
+
 /** The resume machine's deps plus the L1 client a confirmed tick reuses for the NameClaim cache. */
 export interface WebDetectionDeps extends OxideResumeDeps {
   publicClient: PublicClient
@@ -223,6 +236,7 @@ export async function buildWebDetectionDeps(
     }),
     pendingStore: getPendingStore(),
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
+    broadcastOutcome: registrationBroadcastOutcome,
     // The boot tick passes no extras and stays unlock-free (registry + deposit reads only); the
     // wallet-bound loop and the pending step's forced retry supply the sign deps and the note read
     // the re-broadcast branch needs.
