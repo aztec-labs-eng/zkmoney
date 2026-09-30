@@ -66,16 +66,22 @@ function Shell() {
     const ask = () => {
       if (asking || handedOver.current) return
       asking = true
-      void readTagRegistration(handle).then((registration) => {
-        asking = false
-        if (!current || handedOver.current || registration !== "registered") return
-        handedOver.current = true
-        openWalletHandoff(handle, tagEarned, {
-          trigger: "auto",
-          account: "existing",
-          screen: queueScreen.current,
-        })
-      })
+      void readTagRegistration(handle).then(
+        (registration) => {
+          asking = false
+          if (!current || handedOver.current || registration !== "registered") return
+          handedOver.current = true
+          openWalletHandoff(handle, tagEarned, {
+            trigger: "auto",
+            account: "existing",
+            screen: queueScreen.current,
+          })
+        },
+        (err: unknown) => {
+          asking = false
+          console.error("[queue] registered-tag check failed", err)
+        },
+      )
     }
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") ask()
