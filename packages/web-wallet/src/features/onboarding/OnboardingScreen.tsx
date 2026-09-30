@@ -2487,17 +2487,24 @@ export function OnboardingScreen({
     !isTicketSignupCreating(ticketAttempt) &&
     currentDevicePosture() === "laptop"
   // The sheet names the device the passkey can live on from the browser's own answer, the one
-  // the gate will probe again before the ceremony.
-  const [sheetReach, setSheetReach] = useState<PhoneReach>("unknown")
+  // the gate will probe again before the ceremony. Its routes wait for that answer, so a phone
+  // pick is never turned into a key after the tap.
+  const [sheetReach, setSheetReach] = useState<PhoneReach>()
   useEffect(() => {
     if (!ticketSheet) return
+    const probe = getAuthService()?.probePhoneReach?.()
+    if (!probe) {
+      setSheetReach("unknown")
+      return
+    }
     let live = true
-    getAuthService()
-      ?.probePhoneReach?.()
+    probe
       .then((reach) => {
-        if (live && reach) setSheetReach(reach)
+        if (live) setSheetReach(reach ?? "unknown")
       })
-      .catch(() => {})
+      .catch(() => {
+        if (live) setSheetReach("unknown")
+      })
     return () => {
       live = false
     }
@@ -2574,9 +2581,9 @@ export function OnboardingScreen({
     ) : modalRefusal && !refusalFor(modalRefusal).retry ? null : ticketSheet ? (
       // A refusal another attempt cannot fix leaves only its exit.
       <PhoneSteps
-        reach={sheetReach}
+        reach={sheetReach ?? "unknown"}
         details={ticketSplit}
-        disabled={!passkeysSupported() || ticketHeld}
+        disabled={!passkeysSupported() || ticketHeld || !sheetReach}
         onChoose={(hints) => {
           unheldGate.current = routeForHints(hints)
           leaveTerms(false)

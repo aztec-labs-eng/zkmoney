@@ -5174,6 +5174,31 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(h.createAccount.mock.calls[0]?.[5]).toMatchObject({ route })
     })
 
+    it("the ticket sheet holds both routes until the browser says whether it reaches a phone", async () => {
+      ticketStash({ amount: 20n * ONE })
+      let answer!: (reach: string) => void
+      h.getAuthService.mockReturnValue({
+        recoverFromCache: async () => undefined,
+        probePhoneReach: () => new Promise((resolve) => (answer = resolve)),
+      })
+      await render("/claim")
+      await typeTag("taga")
+      await click("Claim tag")
+      await settleReads()
+      const phone = () =>
+        container.querySelector<HTMLButtonElement>('[data-testid="phone-steps-continue"]')!
+      const key = () =>
+        container.querySelector<HTMLButtonElement>('[data-testid="phone-steps-security-key"]')
+      expect(phone().disabled).toBe(true)
+      expect(key()?.disabled).toBe(true)
+      // A browser that reaches no phone is offered its key alone, never a phone it cannot use.
+      await act(async () => answer("no-hybrid"))
+      expect(phone().disabled).toBe(false)
+      expect(phone().textContent).toBe("Create account with my security key")
+      expect(key()).toBeNull()
+      expect(h.createAccount).not.toHaveBeenCalled()
+    })
+
     it("a phone's own card starts the creation with no pick of its own", async () => {
       const ua = vi
         .spyOn(navigator, "userAgent", "get")
