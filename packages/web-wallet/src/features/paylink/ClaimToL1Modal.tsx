@@ -25,7 +25,11 @@ import {
   useFasterWithdrawal,
   type FasterWithdrawal,
 } from "../withdraw/useFasterWithdrawal"
-import { WithdrawalSpeedPicker, type WithdrawalSpeed } from "../withdraw/WithdrawalSpeedPicker"
+import {
+  WithdrawalSpeedChecking,
+  WithdrawalSpeedPicker,
+  type WithdrawalSpeed,
+} from "../withdraw/WithdrawalSpeedPicker"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import type { SwapCommit, SwapLeg, WithdrawStage } from "../withdraw/withdrawGateway"
 import {
@@ -233,7 +237,10 @@ export function ClaimToL1Modal({
     const tuple = await readSource()
     return fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
   }, [readSource])
-  const faster = useFasterWithdrawal({ active: phase !== "recipient", node })
+  const { offer: faster, loading: fasterLoading } = useFasterWithdrawal({
+    active: phase !== "recipient",
+    node,
+  })
   const quote = useSwapSimulation({
     receiveAsset,
     amountAtomic,
@@ -529,15 +536,18 @@ export function ClaimToL1Modal({
         </b>
       </div>
       <hr className="ww-divider" />
-      {phase === "confirm" && offer && (
-        <WithdrawalSpeedPicker
-          value={speed}
-          onChange={setSpeed}
-          faster={offer}
-          settled={fasterSettled}
-          fasterBlocked={fasterBlocked}
-        />
-      )}
+      {phase === "confirm" &&
+        (offer ? (
+          <WithdrawalSpeedPicker
+            value={speed}
+            onChange={setSpeed}
+            faster={offer}
+            settled={fasterSettled}
+            fasterBlocked={fasterBlocked}
+          />
+        ) : (
+          fasterLoading && <WithdrawalSpeedChecking />
+        ))}
       <div className="ww-deposit__fact">
         <span>Network fee</span>
         <b>{fee ? usdFigure(fee) : "$--"}</b>

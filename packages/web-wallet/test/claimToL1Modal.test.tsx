@@ -94,10 +94,12 @@ const faster = vi.hoisted(() => ({
         worstSpeedupSeconds: number
       }
     | undefined,
+  loading: false,
 }))
 vi.mock("../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/withdraw/useFasterWithdrawal")>()),
-  useFasterWithdrawal: ({ active }: { active: boolean }) => (active ? faster.offer : undefined),
+  useFasterWithdrawal: ({ active }: { active: boolean }) =>
+    active ? { offer: faster.offer, loading: faster.loading } : { loading: false },
 }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
 vi.mock("../src/ui/format", () => ({
@@ -157,6 +159,7 @@ beforeEach(() => {
   m.config.network = "sandbox"
   route.state = "ready"
   faster.offer = undefined
+  faster.loading = false
   m.verify.mockResolvedValue(proof)
   m.confirm.mockReturnValue(new Promise(() => {}))
   link = {
@@ -492,6 +495,13 @@ describe("external-wallet claim — speed", () => {
 
   beforeEach(() => {
     link.flavor = "direct"
+  })
+
+  it("says it is checking while the first Faster quote loads", async () => {
+    faster.loading = true
+    await review()
+    expect(trigger()).toBeNull()
+    expect(container.querySelector('[aria-busy="true"]')?.textContent).toBe("SpeedChecking…")
   })
 
   it("offers no speed choice without a faster option", async () => {

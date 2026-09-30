@@ -58,10 +58,12 @@ const faster = vi.hoisted(() => ({
         worstSpeedupSeconds: number
       }
     | undefined,
+  loading: false,
 }))
 vi.mock("../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/withdraw/useFasterWithdrawal")>()),
-  useFasterWithdrawal: ({ active }: { active: boolean }) => (active ? faster.offer : undefined),
+  useFasterWithdrawal: ({ active }: { active: boolean }) =>
+    active ? { offer: faster.offer, loading: faster.loading } : { loading: false },
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
