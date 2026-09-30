@@ -58,6 +58,8 @@ function harness(opts: {
   /** Throw from the store write, to exercise a poison event. */
   addThrows?: () => boolean
   onSynced?: (anchor: number) => Promise<void>
+  /** Block time read; defaults to `block * 1000`. Undefined means the node could not serve it. */
+  blockTime?: (block: number) => number | undefined
 }) {
   const rows = new Map<string, TokenTransaction>()
   const adds: NewIncomingTokenTx[] = []
@@ -69,7 +71,7 @@ function harness(opts: {
   const source: TransferEventSource = {
     headBlock: async () => (typeof opts.head === "function" ? opts.head() : opts.head ?? 100),
     listIncoming,
-    blockTimestampMs: async (b) => b * 1000,
+    blockTimestampMs: async (b) => (opts.blockTime ? opts.blockTime(b) : b * 1000),
     ...(opts.anchor ? { anchorBlock: async () => opts.anchor!() } : {}),
   }
   const scheduler = makeScheduler()
@@ -149,6 +151,19 @@ describe("TransferEventScanner", () => {
     await h.scanner.start(h.ctx)
     expect(h.adds).toEqual([])
     expect(h.payouts.map((p) => p.txHash)).toEqual([event().txHash])
+    h.scanner.stop()
+  })
+
+  it("records head and the clock as the join point on the cursorless first pass only", async () => {
+    let head = 100
+    const h = harness({ events: [event()], head: () => head })
+    const joined = async () =>
+      JSON.parse((await h.storage.getItem(`@obsidion/transfer-scan/joined/v1/net/${ME}`))!)
+    await h.scanner.start(h.ctx)
+    expect(await joined()).toEqual({ block: 100, ms: 777 })
+    head = 200
+    await h.scanner.tickNow()
+    expect(await joined()).toEqual({ block: 100, ms: 777 })
     h.scanner.stop()
   })
 
@@ -370,6 +385,19 @@ describe("TransferEventScanner", () => {
     // The chunk completed, so the cursor moved on.
     await h.scanner.tickNow()
     expect(h.listIncoming).toHaveBeenLastCalledWith(100 - TRANSFER_SCAN_REORG_MARGIN, 101)
+    h.scanner.stop()
+  })
+
+  it("defers an event whose block time cannot be read, and dates it by chain once it can", async () => {
+    let blockTime: number | undefined
+    const h = harness({ events: [event()], blockTime: () => blockTime })
+    await h.scanner.start(h.ctx)
+    await h.scanner.tickNow()
+    expect(h.adds).toHaveLength(0)
+    expect(h.listIncoming).toHaveBeenLastCalledWith(1, 101) // cursor held, never stamped 777
+    blockTime = 10_000
+    await h.scanner.tickNow()
+    expect(h.adds.map((a) => a.timestamp)).toEqual([10_000])
     h.scanner.stop()
   })
 
@@ -710,6 +738,8 @@ describe("TransferEventScanner", () => {
 describe("TransferEventScanner cursor scope", () => {
   const UNSCOPED_KEY = `@obsidion/transfer-scan/cursor/v1/net/${ME}`
   const SCOPED_KEY = `@obsidion/transfer-scan/cursor/v1/net/A/${ME}`
+  const cursorKeys = (calls: unknown[][]) =>
+    calls.map(([k]) => k as string).filter((k) => k.startsWith("@obsidion/transfer-scan/cursor/"))
 
   it("keeps the cursor under the scoped key and never touches the unscoped one", async () => {
     const h = harness({ events: [] })
@@ -718,7 +748,7 @@ describe("TransferEventScanner cursor scope", () => {
     await h.scanner.start({ ...h.ctx, endpointScope: "A" })
     await h.scanner.tickNow()
     h.scanner.stop()
-    const keys = [...getItem.mock.calls, ...setItem.mock.calls].map(([k]) => k)
+    const keys = cursorKeys([...getItem.mock.calls, ...setItem.mock.calls])
     expect(keys.length).toBeGreaterThan(0)
     expect(keys.filter((k) => k !== SCOPED_KEY)).toEqual([])
     expect(await h.storage.getItem(SCOPED_KEY)).toBe("100")
@@ -730,7 +760,7 @@ describe("TransferEventScanner cursor scope", () => {
     const setItem = vi.spyOn(h.storage, "setItem")
     await h.scanner.start(h.ctx)
     h.scanner.stop()
-    expect(setItem.mock.calls.map(([k]) => k)).toEqual([UNSCOPED_KEY])
+    expect(cursorKeys(setItem.mock.calls)).toEqual([UNSCOPED_KEY])
     expect(await h.storage.getItem(UNSCOPED_KEY)).toBe("100")
   })
 

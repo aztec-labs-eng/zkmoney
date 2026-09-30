@@ -254,6 +254,19 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
   })
 
   // The front shows a burn that has not mined as its own operation, with whether the tab may close.
+  it("mints no live row for a rebuilt withdrawal until the tracker sees its L1 release", async () => {
+    producer.start()
+    feed.emit([withdrawal({ phase: "l2_mined", rebuilt: true, endTime: undefined })])
+    await producer.flush()
+    expect(notifications.list()).toEqual([])
+    feed.emit([withdrawal({ phase: "finalizing_l1", rebuilt: true, endTime: undefined })])
+    await producer.flush()
+    expect(notifications.list()).toEqual([])
+    feed.emit([withdrawal({ phase: "swapping", rebuilt: true, endTime: undefined })])
+    await producer.flush()
+    expect(notifications.list().map((e) => e.pending)).toEqual([true])
+  })
+
   it("mints no live row for a withdrawal before its burn mines", async () => {
     producer.start()
     feed.emit([withdrawal({ phase: "submitting", endTime: undefined })])

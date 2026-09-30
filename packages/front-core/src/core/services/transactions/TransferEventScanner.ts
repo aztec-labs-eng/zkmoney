@@ -67,16 +67,52 @@ export const TRANSFER_SCAN_SOURCE_TIMEOUT_MS = 30_000
 export const TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS = 300_000
 const MAX_BACKOFF_MS = 60_000
 const CURSOR_STORAGE_KEY = "@obsidion/transfer-scan/cursor/v1"
+const JOINED_STORAGE_KEY = "@obsidion/transfer-scan/joined/v1"
 /** Failed ingests for one txHash before attribution degrades to the raw sender address. */
 const MAX_INGEST_ATTEMPTS = 3
 /** Full rescan cadence while head is static, so a reorg that rebuilt without advancing head lands. */
 const IDLE_TICKS_PER_FULL_PASS = 12
 
-function cursorKey(
-  ctx: Pick<TransferScanContext, "accountAddress" | "networkId" | "endpointScope">,
-): string {
+type ScanScope = Pick<TransferScanContext, "accountAddress" | "networkId">
+
+function cursorKey(ctx: ScanScope & Pick<TransferScanContext, "endpointScope">): string {
   const scope = ctx.endpointScope ? `/${ctx.endpointScope}` : ""
   return `${CURSOR_STORAGE_KEY}/${ctx.networkId}${scope}/${ctx.accountAddress.toLowerCase()}`
+}
+
+function joinedKey(ctx: ScanScope): string {
+  return `${JOINED_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
+}
+
+async function loadBlock(storage: IStorageAdapter, key: string): Promise<number | undefined> {
+  const raw = await storage.getItem(key)
+  const n = raw === null ? NaN : Number(raw)
+  return Number.isFinite(n) && n > 0 ? n : undefined
+}
+
+/**
+ * Where this device first scanned the account: head, and the wall clock then. A transfer at or
+ * below that block AND stamped before that time is history the device replayed; a block a later
+ * reorg replaced at that height is stamped after it, so it still reads as news. Absent on a device
+ * that scanned before the record was kept, which hides nothing.
+ */
+export interface TransferScanJoined {
+  block: number
+  ms: number
+}
+
+export async function loadTransferScanJoined(
+  storage: IStorageAdapter,
+  ctx: ScanScope,
+): Promise<TransferScanJoined | undefined> {
+  const raw = await storage.getItem(joinedKey(ctx))
+  if (raw === null) return undefined
+  try {
+    const { block, ms } = JSON.parse(raw) as Partial<TransferScanJoined>
+    return typeof block === "number" && typeof ms === "number" ? { block, ms } : undefined
+  } catch {
+    return undefined
+  }
 }
 
 export interface TransferScanContext {
@@ -213,6 +249,13 @@ export class TransferEventScanner {
   private async scan(ctx: TransferScanContext): Promise<boolean> {
     const head = await this.bounded(this.opts.source.headBlock(), "headBlock")
     let cursor = await this.loadCursor(ctx)
+    if (
+      cursor === undefined &&
+      (await loadTransferScanJoined(this.opts.storage, ctx)) === undefined
+    ) {
+      const joined: TransferScanJoined = { block: head, ms: this.now() }
+      await this.opts.storage.setItem(joinedKey(ctx), JSON.stringify(joined))
+    }
 
     // A head behind the cursor means the chain was rebuilt shorter than the margin reaches. Pull
     // the cursor back to the surviving head, else the blocks between them are never rescanned and
@@ -442,13 +485,17 @@ export class TransferEventScanner {
     if (inserted) logger.log(`${LOG_PREFIX} ${action} ${event.txHash} ${counterparty}`)
   }
 
+  /**
+   * PXE decrypted this block, so the node has it; a missing header is transient. The row's date is
+   * permanent (the store dedups by hash), so defer and retry rather than stamp the clock.
+   */
   private async timestampOf(event: ScannedTransferEvent): Promise<number> {
-    return (
-      (await this.bounded(
-        Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
-        "blockTimestampMs",
-      )) ?? this.now()
+    const timestamp = await this.bounded(
+      this.opts.source.blockTimestampMs(event.blockNumber),
+      "blockTimestampMs",
     )
+    if (timestamp === undefined) throw new Error(`block ${event.blockNumber} time unavailable`)
+    return timestamp
   }
 
   /**
@@ -502,10 +549,8 @@ export class TransferEventScanner {
     return true
   }
 
-  private async loadCursor(ctx: TransferScanContext): Promise<number | undefined> {
-    const raw = await this.opts.storage.getItem(cursorKey(ctx))
-    const n = raw === null ? NaN : Number(raw)
-    return Number.isFinite(n) && n > 0 ? n : undefined
+  private loadCursor(ctx: TransferScanContext): Promise<number | undefined> {
+    return loadBlock(this.opts.storage, cursorKey(ctx))
   }
 
   private async saveCursor(ctx: TransferScanContext, head: number): Promise<void> {

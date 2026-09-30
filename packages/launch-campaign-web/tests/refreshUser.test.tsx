@@ -26,8 +26,10 @@ const eligibility = vi.hoisted(() => ({
   isNullifierClaimed: vi.fn(),
   ensureFreshChecker: vi.fn(),
 }))
-vi.mock("../src/eligibility", () => ({
+vi.mock("../src/eligibility", async (actual) => ({
   ROLE_CATEGORY: { "past-zk-user": 1 },
+  ClaimRateLimitedError: (await actual<typeof import("../src/eligibility")>())
+    .ClaimRateLimitedError,
   devLatency: vi.fn(),
   devSignOutcome: () => null,
   ensureFreshChecker: eligibility.ensureFreshChecker,
@@ -37,6 +39,7 @@ vi.mock("../src/eligibility", () => ({
   lookupEligibleRoles: eligibility.lookupEligibleRoles,
   prefetchEligibilityTree: vi.fn(),
   rememberClaimedAddress: vi.fn(),
+  SignedOutError: (await actual<typeof import("../src/eligibility")>()).SignedOutError,
   submitClaim: eligibility.submitClaim,
 }))
 // The proving pipeline is the part that cannot run in jsdom (bb.js + a worker); the claim's
@@ -79,9 +82,10 @@ vi.mock("../src/registration/walletHandoff", () => ({
 vi.mock("../src/components/ConfettiBurst", () => ({ ConfettiBurst: () => null }))
 
 const { AppProvider } = await import("../src/state/app")
+const { ClaimRateLimitedError, SignedOutError } = await import("../src/eligibility")
 const { VerifyFlow } = await import("../src/flows/VerifyFlow")
 const { Waitlist } = await import("../src/screens/Waitlist")
-const { setJoined } = await import("../src/mocks")
+const { isJoined, setJoined } = await import("../src/mocks")
 const { depositDollars } = await import("../src/registration/registrationFee")
 
 // The Buy CTA's helper line is where the screen names a figure.
@@ -218,10 +222,10 @@ describe("refreshUser", () => {
     expect(quotedDeposit()).toBe("earned")
   })
 
-  it("keeps the signed-in user when the refresh fails or the session answers nothing", async () => {
+  it("keeps the signed-in user when the refresh fails", async () => {
     await render()
 
-    session.fetch.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(null)
+    session.fetch.mockRejectedValueOnce(new Error("offline"))
     await act(async () => {
       document.dispatchEvent(new Event("visibilitychange"))
       document.dispatchEvent(new Event("visibilitychange"))
@@ -231,6 +235,40 @@ describe("refreshUser", () => {
     expect(session.fetch).toHaveBeenCalledTimes(3)
     expect(container.querySelector(".lcw-tagcard__pill b")!.textContent).toBe("@alice")
     expect(quotedDeposit()).toBe("standard")
+  })
+
+  it("goes to the landing page when the session ended in another tab", async () => {
+    await render()
+
+    const fetch = vi.spyOn(globalThis, "fetch")
+    session.fetch.mockResolvedValueOnce(null)
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")))
+    await flush()
+
+    expect(container.querySelector(".lcw-tagcard__pill")).toBeNull()
+    expect(isJoined()).toBe(false)
+    expect(fetch).not.toHaveBeenCalled()
+    fetch.mockRestore()
+  })
+
+  it("asks the person to sign in again when the claim finds no session", async () => {
+    eligibility.submitClaim.mockRejectedValue(new SignedOutError())
+    await render(true)
+    typeAddress(ADDRESS)
+    await settleLookup()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>(".lcw-verify__sign button")!.click(),
+    )
+    await flush()
+
+    expect(container.querySelector(".lcw-result p")!.textContent).toMatch(/^Your session ended/)
+    const signIn = [...container.querySelectorAll<HTMLButtonElement>(".lcw-result button")].find(
+      (button) => button.textContent === "Sign in again",
+    )!
+    await act(async () => signIn.click())
+    await flush()
+
+    expect(container.querySelector(".lcw-tagcard__pill")).toBeNull()
   })
 
   it("reprices on the poll and re-reads the session once the friends count is enough", async () => {
@@ -272,5 +310,23 @@ describe("refreshUser", () => {
     expect(session.fetch).toHaveBeenCalledTimes(2)
     expect(container.querySelector(".lcw-tagcard__pill b")!.textContent).toBe("@alice")
     expect(quotedDeposit()).toBe("standard")
+  })
+})
+
+describe("a claim over the rate limit", () => {
+  it.each([
+    [2561, "Too many claim attempts. Try again in 43 minutes."],
+    [60, "Too many claim attempts. Try again in 1 minute."],
+    [null, "Too many claim attempts. Try again later."],
+  ])("tells the person when to try again: %s s", async (retryAfterSec, message) => {
+    eligibility.submitClaim.mockRejectedValue(new ClaimRateLimitedError(retryAfterSec))
+    await render(true)
+    typeAddress(ADDRESS)
+    await settleLookup()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>(".lcw-verify__sign button")!.click(),
+    )
+    await flush()
+    expect(container.querySelector(".lcw-result p")!.textContent).toBe(message)
   })
 })

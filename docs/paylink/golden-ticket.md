@@ -26,10 +26,7 @@ flow). Prerequisite reading: [`paylinks.md`](./paylinks.md) for the escrow lifec
 
 ## 1. The recipient's path
 
-1. Open the link as a visitor with no account. The page asks the claim server whether this network
-   issues tickets; when it does, "Receive to zk.money" stashes the link together with the advertised
-   threshold and reduced schedule as a ticket-funded signup. A link stashed any other way is an
-   ordinary link: it is claimed on Home after a normal signup and never spends a ticket.
+1. Open the link as a visitor with no account. The page asks the claim server whether this network issues tickets; when it does, "Receive to zk.money" waits for the note's amount and, when it is at least the advertised threshold, stashes the link with the threshold, the reduced schedule and the amount as a ticket-funded signup. A note below the threshold keeps the choice disabled and names the minimum. A link stashed any other way is an ordinary link: it is claimed on Home after a normal signup and never spends a ticket.
 2. Choose a tag, in the first of three modal steps over the payment (Figma 11118:53472). The claim
    server checks the name.
 3. Create a passkey, from the welcome step that explains what the passkey does and how it is backed
@@ -51,12 +48,7 @@ flow). Prerequisite reading: [`paylinks.md`](./paylinks.md) for the escrow lifec
    with the reduced terms. The remainder bridges back to the recipient as a small L2 deposit. Home
    says "Registration pending" until then: the payment is claimed, the tag is not registered yet.
 
-Steps 1 to 3 were already true for any signup; the ticket, the hold in step 4 and the burn in step 5
-are what this design adds. A link below the threshold, one that cannot cover the slice, or a network
-that stopped issuing tickets refuses the signup before the ticket is spent, with copy that names the
-payment, so the recipient is never quoted a paid deposit their link cannot fund. Every other signup,
-paid or campaign-waived, keeps its own path: no ticket, no broadcast hold, no leftover reservation
-dropped.
+Steps 1 to 3 were already true for any signup; the ticket, the hold in step 4 and the burn in step 5 are what this design adds. A link below the threshold or one that cannot cover the slice is refused before a passkey is created, and `claimTag` checks both again against the live `/domain/info` before the ticket is spent, where a network that stopped issuing tickets is caught too. The copy names the payment, so the recipient is never quoted a paid deposit their link cannot fund. Every other signup, paid or campaign-waived, keeps its own path: no ticket, no broadcast hold, no leftover reservation dropped.
 
 ## 2. What registration costs and what the waiver removes
 
@@ -239,6 +231,7 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   instead, and only a confirmed `null` (none configured, or paused) starts the ordinary signup.
   Leaving the page before the tag is claimed, by Close or by navigation, drops the
   ticket intent (nothing is committed yet) and keeps the link stashed for an ordinary claim on Home.
+- **Threshold before the signup.** With a ticket on offer and a voucher, "Receive to zk.money" also waits for the note's amount from the page's status read and starts the ticket signup only when the amount is at least the advertised threshold (`ticketEligibility`, in base units; equal is eligible). Below it the choice is disabled with the minimum; a status read that stopped without the amount offers a retry; a threshold that is not base units is a failed offer read. The welcome step applies the same check, beside the coverage check, before a new passkey: the CTA on either device and every action behind it, retries included, hold. A link whose ticket signup already has a saved account or a registration (`ticketSignupResumable`) skips the check, so a raised threshold never strands it. The redeem in `claimTag` still compares the witness's note with the live threshold before anything is spent.
 - **Passkey selection.** A new ticket signup creates a new passkey. It does not select an account from a generic key cache or a nameless wallet identity. Before opening the authenticator, the browser saves a creation attempt against the secret-free paylink ID and RP in localStorage. Account creation saves the credential ID, L2 address and requested tag before committing the session, so failure during key collection or account persistence still leaves a recoverable binding. An interruption before that checkpoint leaves an incomplete attempt: reopening it offers an explicit “Create another passkey” action and explains that the previous passkey may remain in the password manager. It never silently creates a second passkey. No redemption runs until the account binding is durable. The binding survives closing the wizard or browser; a different link creates its own account. Campaign handoff and ordinary account recovery keep their own selection rules.
 - **Ticket resumption.** The pending screen selects the registration whose terms name the opened link and whose L2 address matches its saved account binding. An unrelated newer record does not replace it. If another account is active, the visitor first recovers the bound passkey; a session switch reloads the page before reading account stores or making a claim. The pending screen's status, retry and abandonment actions select that registration explicitly. A link with an existing pending registration resumes it without requesting another NameClaim.
 - **Registration preflight.** The wallet checks the requested name and the selected account's existing registered name before redeeming the ticket. A taken name, an account that already owns another name, or a failed L1 read leaves the ticket unspent. Redemption then runs immediately before the NameClaim request so the quote includes the ticket entitlement.

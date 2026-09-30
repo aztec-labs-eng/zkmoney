@@ -358,7 +358,11 @@ describe("TransactionStorage", () => {
       })
       let events = [payout("for the tickets", 5)]
       const scanner = new TransferEventScanner({
-        source: { headBlock: async () => 10, listIncoming: async () => events },
+        source: {
+          headBlock: async () => 10,
+          listIncoming: async () => events,
+          blockTimestampMs: async (b) => b * 1000,
+        },
         storage: new InMemoryStorageAdapter(),
         transactionStore: transactions,
         tags: { resolveL2: async () => null },

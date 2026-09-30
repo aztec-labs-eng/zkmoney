@@ -29,6 +29,14 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
       "If you opened this link inside another app, open it in your phone's browser instead. " +
       "Otherwise, check that this phone has a screen lock, update the browser, and try again.",
   },
+  NoPrfError: {
+    ...REFUSAL_ROWS.NoPrfError!,
+    message:
+      "This passkey didn't return the key the wallet needs. Select Try again, then use a security " +
+      "key or choose a different passkey manager in your browser's prompt. On a computer, you can " +
+      "also open this page in your phone's browser and sign up there. You can delete the " +
+      "passkey this attempt saved from the password manager that holds it.",
+  },
   PhoneRequiredError: {
     ...REFUSAL_ROWS.PhoneRequiredError!,
     message:
