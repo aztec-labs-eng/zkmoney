@@ -15,6 +15,7 @@ import {
   runPasskeyCreation,
 } from "../src/policy/drivers.js"
 import { candidatesFrom } from "../src/policy/evidence.js"
+import { PhoneRequiredError } from "../src/policy/passkeyErrors.js"
 import { hmac } from "@noble/hashes/hmac"
 import { sha256 as nobleSha256 } from "@noble/hashes/sha256"
 import {
@@ -52,6 +53,11 @@ function create(
 }
 
 const named = (name: string) => expect.objectContaining({ name })
+const phoneRequired = (ceremony: "create" | "sign-in") =>
+  expect.objectContaining({
+    name: "PhoneRequiredError",
+    message: new PhoneRequiredError(ceremony).message,
+  })
 
 describe("runPasskeyCreation", () => {
   it("laptop: a phone's answer with both slots binds first", async () => {
@@ -87,7 +93,7 @@ describe("runPasskeyCreation", () => {
 
   it("laptop: a local answer is refused before any provider or gate", async () => {
     const { ceremony, run } = create("laptop", { route: "local", aaguid: UNMEASURED })
-    await expect(run).rejects.toThrow(named("PhoneRequiredError"))
+    await expect(run).rejects.toThrow(phoneRequired("create"))
     expect(ceremony.assertRequests).toHaveLength(0)
   })
 
@@ -190,13 +196,14 @@ describe("runPasskeyCreation", () => {
     })
   })
 
-  it("a chained answer from the wrong route is refused", async () => {
+  it("a chained answer from the wrong route is refused, in the sign-up's words", async () => {
     const { run } = create("laptop", {
       route: "cross-device",
       prfAtCreate: false,
       assertAttachment: "platform",
     })
-    await expect(run).rejects.toThrow(named("PhoneRequiredError"))
+    // Nothing of the refused attempt is kept, so the retry is a new creation.
+    await expect(run).rejects.toThrow(phoneRequired("create"))
   })
 
   it("an unmeasured manager is refused by name before the chained assertion", async () => {
@@ -804,7 +811,7 @@ describe("runPasskeyAssertion", () => {
 
   it("laptop: a local answer is refused, after the observer saw it", async () => {
     const { result, phases } = await assertion("laptop", { route: "local" })
-    await expect(result).rejects.toThrow(named("PhoneRequiredError"))
+    await expect(result).rejects.toThrow(phoneRequired("sign-in"))
     expect(phases).toEqual(["asserted"])
   })
 

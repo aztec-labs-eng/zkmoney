@@ -12,6 +12,10 @@ import {
   signInHintsFor,
   slotForAttachment,
 } from "../src/policy/slotRule.js"
+import { PhoneRequiredError } from "../src/policy/passkeyErrors.js"
+
+const SIGN_UP = new PhoneRequiredError("create").message
+const SIGN_IN = new PhoneRequiredError().message
 
 describe("the slot rule", () => {
   it("binds a local answer to second and a cross-device answer to first", () => {
@@ -136,9 +140,10 @@ describe("the creation route rule", () => {
     for (const securityKey of [true, false]) {
       expect(() => checkCreationRoute("laptop", "cross-platform", securityKey)).not.toThrow()
     }
-    // Each refusal names the device the ceremony was already using.
+    // Each refusal names the device the ceremony was already using; a laptop's says where to
+    // create the passkey, since a sign-up has none yet.
     expect(() => checkCreationRoute("laptop", "platform", false)).toThrow(
-      expect.objectContaining({ name: "PhoneRequiredError" }),
+      expect.objectContaining({ name: "PhoneRequiredError", message: SIGN_UP }),
     )
     expect(() => checkCreationRoute("laptop", "platform", true)).toThrow(
       expect.objectContaining({ name: "SecurityKeyRequiredError" }),
@@ -173,6 +178,11 @@ describe("the creation route rule", () => {
         )
       }
     }
+    // Nothing says which device answered, so the laptop's refusal gives the sign-up wording, which
+    // names no device as the culprit.
+    expect(() => checkCreationRoute("laptop", undefined, false)).toThrow(
+      expect.objectContaining({ name: "PhoneRequiredError", message: SIGN_UP }),
+    )
   })
 })
 
@@ -181,7 +191,7 @@ describe("the assertion route rule", () => {
     expect(() => checkAssertionRoute("laptop", "cross-platform")).not.toThrow()
     for (const attachment of ["platform", undefined] as const) {
       expect(() => checkAssertionRoute("laptop", attachment)).toThrow(
-        expect.objectContaining({ name: "PhoneRequiredError" }),
+        expect.objectContaining({ name: "PhoneRequiredError", message: SIGN_IN }),
       )
     }
   })
@@ -197,7 +207,7 @@ describe("the assertion route rule", () => {
     expect(() => checkAssertionRoute("laptop", "cross-platform", true)).not.toThrow()
     // An unreported attachment is refused even with the opt-in: nothing may pick a slot from it.
     expect(() => checkAssertionRoute("laptop", undefined, true)).toThrow(
-      expect.objectContaining({ name: "PhoneRequiredError" }),
+      expect.objectContaining({ name: "PhoneRequiredError", message: SIGN_IN }),
     )
   })
 })

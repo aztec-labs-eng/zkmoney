@@ -20,10 +20,19 @@ export class SecurityKeyRequiredError extends PasskeyPolicyError {
   }
 }
 
-/** A laptop ceremony answered from the laptop's own passkey instead of another device. */
+/**
+ * A laptop ceremony answered from the laptop's own passkey instead of another device. A sign-up's
+ * wording says where to create the wallet's passkey rather than which phone holds it.
+ */
 export class PhoneRequiredError extends PasskeyPolicyError {
-  constructor() {
-    super("Scan the QR code with the phone that holds your passkey, or plug in your security key.")
+  constructor(ceremony: "create" | "sign-in" = "sign-in") {
+    super(
+      ceremony === "create"
+        ? "To sign up on this computer, create your passkey on your phone or a security key. " +
+            "When you try again, skip any offer from a password manager on this computer. If a " +
+            "QR code appears, scan it with your phone. Or use your security key."
+        : "Scan the QR code with the phone that holds your passkey, or plug in your security key.",
+    )
     this.name = "PhoneRequiredError"
   }
 }

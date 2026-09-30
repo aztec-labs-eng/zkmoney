@@ -83,7 +83,7 @@ export function checkCreationRoute(
   // Each refusal names the device this ceremony was already using: the key it started on, this
   // phone's own passkey, or the phone a laptop is waiting for.
   if (securityKey) throw new SecurityKeyRequiredError()
-  throw posture === "phone" ? new LocalPasskeyRequiredError() : new PhoneRequiredError()
+  throw posture === "phone" ? new LocalPasskeyRequiredError() : new PhoneRequiredError("create")
 }
 
 /** The route rule for a sign-in: a laptop still needs another device, a phone takes any answer. */

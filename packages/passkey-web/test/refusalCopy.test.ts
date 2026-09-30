@@ -165,6 +165,25 @@ describe("copy", () => {
     expect(new errors.PhoneRequiredError().message).toMatch(/security key/)
   })
 
+  it("tells a sign-up where to create its passkey, and a sign-in which phone holds it", () => {
+    const signUp = new errors.PhoneRequiredError("create")
+    expect(signUp.name).toBe("PhoneRequiredError")
+    expect(refusalFor(signUp)).toBe(REFUSAL_ROWS.PhoneRequiredError)
+    expect(signUp.message).toMatch(/^To sign up on this computer, create your passkey on/)
+    expect(signUp.message).toMatch(/When you try again/)
+    // The browser may not have said which device answered, and it may not reach a phone at all.
+    expect(signUp.message).toMatch(/If a QR code appears, scan it with your phone/)
+    expect(signUp.message).toMatch(/security key/)
+    // No passkey exists yet, the retry button differs by screen, and this computer's own passkey
+    // is fine for signing in later.
+    expect(signUp.message).not.toMatch(/holds your passkey|signed up with|can't use|Select/)
+    // A password manager on the phone is accepted, so every one named is this computer's.
+    const managers = signUp.message.split(". ").filter((s) => /password manager/.test(s))
+    expect(managers.length).toBeGreaterThan(0)
+    for (const sentence of managers) expect(sentence).toMatch(/this computer/)
+    expect(new errors.PhoneRequiredError().message).toMatch(/the phone that holds your passkey/)
+  })
+
   it("tells an unsupported key from an unsupported manager", () => {
     // The orphan a key just wrote lives on the key, so the two refusals cannot share advice.
     const key = new errors.UnsupportedProviderError("security-key")
