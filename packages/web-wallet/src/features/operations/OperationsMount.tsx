@@ -10,6 +10,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { slowWhenHidden } from "../../platform/visibilityScheduler"
 import { usePxeBoot } from "../../ui/PxeBoot"
 import { ensureWithdrawalTracker, getWithdrawalStore } from "../withdraw/withdrawGateway"
+import { getPendingStore } from "../onboarding/webRegistration"
 import { getOperationStore } from "./operations"
 
 export const RESOLVE_SENT_MS = 10_000
@@ -41,7 +42,8 @@ async function reconcileHashes(activeSince: number): Promise<void> {
   const ops = getOperationStore()
   const rows = TransactionStorage.get(webStorage)
   const withdrawals = getWithdrawalStore()
-  await Promise.all([ops.load(), withdrawals.load()])
+  const registrations = getPendingStore()
+  await Promise.all([ops.load(), withdrawals.load(), registrations.load()])
   const transactions = await rows.getTransactions()
   const owns = (op: OperationRecord) => (tx: { queueId?: string; operationId?: string }) =>
     tx.queueId === op.operationId || tx.operationId === op.operationId
@@ -64,7 +66,10 @@ async function reconcileHashes(activeSince: number): Promise<void> {
         })
       }
     } else if (op.state === "local" && op.startedAt <= activeSince) {
-      const txHash = row?.txHash || burn?.l2TxHash
+      const registration = registrations
+        .list()
+        .find((r) => r.broadcastOperationId === op.operationId)
+      const txHash = row?.txHash || burn?.l2TxHash || registration?.broadcastTxHash
       if (txHash) await ops.markSent(op.operationId, txHash)
     }
   }

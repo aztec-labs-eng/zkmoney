@@ -1,10 +1,11 @@
 /**
- * A registration SIPA accepts every token the registration screen offers. On mainnet the SIPA swaps
- * USDC and USDT into DAI, so the broadcast must give the relayer one deploy-and-sweep operation for
- * each funding token. If an operation is missing, the relayer waits for a balance that never arrives.
+ * The registration broadcast: one deploy-and-sweep operation per funding token the registration
+ * screen offers, sent as a monitored operation whose hash reaches the record at submit.
  */
-// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { TxStatus } from "@aztec/stdlib/tx"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+import { TxInFlightError } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { Network } from "@obsidion/core/constants"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -61,6 +62,7 @@ vi.mock("../src/features/onboarding/claimSponsorship", () => ({
 }))
 
 import { createWebRegistrationBroadcaster } from "../src/features/onboarding/webRegistrationBroadcast"
+import { getOperationStore } from "../src/features/operations/operations"
 
 const PAYLOAD = {
   sipaAddress: `0x${"9f".repeat(20)}`,
@@ -75,11 +77,13 @@ const PAYLOAD = {
   r1Install: {},
 }
 
-async function broadcastTokens(network: Network): Promise<string[]> {
-  const broadcast = createWebRegistrationBroadcaster({
+const getTxReceipt = vi.fn()
+
+function broadcasterFor(network: Network) {
+  return createWebRegistrationBroadcaster({
     wallet: {
       pxe: { registerContractClass: async () => {}, registerContract: async () => {} },
-      node: { getContract: async () => ({}) },
+      node: { getContract: async () => ({}), getTxReceipt },
       sendTx,
     } as never,
     account: { getAddress: () => AztecAddress.fromStringUnsafe(`0x${"07".repeat(32)}`) } as never,
@@ -87,7 +91,10 @@ async function broadcastTokens(network: Network): Promise<string[]> {
     config: { network, l1ChainId: network === Network.MAINNET ? 1 : 31337 } as never,
     handle: "alice",
   })
-  await broadcast(PAYLOAD as never)
+}
+
+async function broadcastTokens(network: Network): Promise<string[]> {
+  await broadcasterFor(network)(PAYLOAD as never)
   expect(buildSipaSweepBroadcasts).toHaveBeenCalledTimes(1)
   const [, , params] = buildSipaSweepBroadcasts.mock.calls[0]
   return (params.tokens as string[]).map((token) => token.toLowerCase())
@@ -108,5 +115,46 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
 
   it("broadcasts a sweep for the manifest token only on other networks", async () => {
     expect(await broadcastTokens(Network.SANDBOX)).toEqual([MANIFEST_TOKEN.toLowerCase()])
+  })
+})
+
+describe("createWebRegistrationBroadcaster submission", () => {
+  const hash = `0x${"ab".repeat(32)}`
+  /** The wallet's submit boundary: the hash is announced under the caller's operation. */
+  const submits = (after?: () => never) =>
+    sendTx.mockImplementation(async (_payload: unknown, opts: { operationId: string }) => {
+      provingProgress.emitStageStart(ProvingStage.Mining, opts.operationId, hash)
+      after?.()
+    })
+
+  beforeEach(() => {
+    buildSipaSweepBroadcasts.mockReset().mockReturnValue([])
+    sendTx.mockReset()
+    getTxReceipt.mockReset()
+  })
+
+  it("stamps the hash and its operation on the record, and settles the operation", async () => {
+    submits()
+    const onSubmitted = vi.fn(async () => {})
+    await broadcasterFor(Network.SANDBOX)(PAYLOAD as never, onSubmitted)
+    expect(onSubmitted).toHaveBeenCalledWith(hash, expect.stringMatching(/^registration_/))
+    const [, operationId] = onSubmitted.mock.calls[0] as unknown as [string, string]
+    expect(getOperationStore().get(operationId)).toMatchObject({
+      flow: "registration",
+      state: "settled",
+      txHash: hash,
+    })
+  })
+
+  it("leaves a submitted broadcast whose outcome is unknown to the monitor", async () => {
+    submits(() => {
+      throw new Error("timed out waiting for the block")
+    })
+    getTxReceipt.mockResolvedValue({ status: TxStatus.PENDING })
+    const onSubmitted = vi.fn(async () => {})
+    const err = await broadcasterFor(Network.SANDBOX)(PAYLOAD as never, onSubmitted).catch((e) => e)
+    expect(err).toBeInstanceOf(TxInFlightError)
+    const [, operationId] = onSubmitted.mock.calls[0] as unknown as [string, string]
+    expect(getOperationStore().get(operationId)).toMatchObject({ state: "sent", txHash: hash })
   })
 })
