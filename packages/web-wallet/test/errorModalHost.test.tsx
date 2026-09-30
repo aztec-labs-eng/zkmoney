@@ -255,6 +255,17 @@ describe("ErrorModalHost", () => {
     expect(container.textContent).toContain("errorModalHost.test")
   })
 
+  it("ignores the browser's ResizeObserver loop notice, which carries no error object", () => {
+    act(() => {
+      window.dispatchEvent(
+        new ErrorEvent("error", {
+          message: "ResizeObserver loop completed with undelivered notifications.",
+        }),
+      )
+    })
+    expect(container.textContent).toBe("")
+  })
+
   it("surfaces an uncaught error event that has a message and no error object", () => {
     act(() => {
       window.dispatchEvent(
