@@ -71,7 +71,7 @@ export function createWebRegistrationBroadcaster(
           operationId,
           deps.wallet.node,
           () => sendBroadcast(deps, payload, operationId),
-          onSubmitted,
+          onSubmitted && ((txHash) => onSubmitted(txHash, operationId)),
         ),
     )
   }
