@@ -27,6 +27,8 @@ const constants: L1RollupConstants = {
 }
 
 const start = (epoch: number) => GENESIS + epoch * EPOCH
+/** A landing known exactly. */
+const at = (seconds: number) => ({ expected: seconds, earliest: seconds, latest: seconds })
 const fallback: ProofCalibration = { ...DEFAULT_PROOF_LATENCY, confidence: "fallback" }
 
 describe("estimateWithdrawalSpeedup", () => {
@@ -35,7 +37,7 @@ describe("estimateWithdrawalSpeedup", () => {
     const estimate = estimateWithdrawalSpeedup({
       constants,
       now,
-      landsInSeconds: 60,
+      landing: at(60),
       calibration: fallback,
     })
     expect(estimate.epoch).toBe(10)
@@ -50,7 +52,7 @@ describe("estimateWithdrawalSpeedup", () => {
     const estimate = estimateWithdrawalSpeedup({
       constants,
       now,
-      landsInSeconds: 60,
+      landing: at(60),
       predecessorProvenAt: now,
       calibration: fallback,
     })
@@ -59,12 +61,48 @@ describe("estimateWithdrawalSpeedup", () => {
     expect(estimate.speedupSeconds).toBe(start(11) + 900 - (start(10) + 308.25))
   })
 
+  it("takes the worst speedup over a landing window inside one epoch", () => {
+    const now = start(10) + SLOT
+    const estimate = estimateWithdrawalSpeedup({
+      constants,
+      now,
+      landing: { expected: 60, earliest: 30, latest: 600 },
+      predecessorProvenAt: now,
+      calibration: fallback,
+    })
+    const atLatest = estimateWithdrawalSpeedup({
+      constants,
+      now,
+      landing: at(600),
+      predecessorProvenAt: now,
+      calibration: fallback,
+    })
+    expect(estimate.speedupSeconds).toBe(start(11) + 900 - (start(10) + 308.25))
+    expect(estimate.worstSpeedupSeconds).toBe(atLatest.speedupSeconds)
+    expect(estimate.worstSpeedupSeconds).toBeGreaterThan(0)
+  })
+
+  it("buys nothing for certain when the window reaches the epoch's end", () => {
+    const now = start(10) + EPOCH - 400
+    const estimate = estimateWithdrawalSpeedup({
+      constants,
+      now,
+      // Expected mid-way; slow enough and it lands in the epoch's last second.
+      landing: { expected: 100, earliest: 60, latest: 600 },
+      predecessorProvenAt: now,
+      calibration: fallback,
+    })
+    expect(estimate.epoch).toBe(10)
+    expect(estimate.speedupSeconds).toBeGreaterThan(0)
+    expect(estimate.worstSpeedupSeconds).toBe(0)
+  })
+
   it("gains nothing for a burn in the epoch's last slot", () => {
     const now = start(10) + EPOCH - 30
     const estimate = estimateWithdrawalSpeedup({
       constants,
       now,
-      landsInSeconds: 20,
+      landing: at(20),
       predecessorProvenAt: now,
       calibration: fallback,
     })
@@ -78,7 +116,7 @@ describe("estimateWithdrawalSpeedup", () => {
     const estimate = estimateWithdrawalSpeedup({
       constants,
       now,
-      landsInSeconds: 120,
+      landing: at(120),
       calibration: fallback,
     })
     expect(estimate.epoch).toBe(11)
@@ -211,7 +249,7 @@ describe("WithdrawalSpeedupEstimator", () => {
       { node: mockNode(7 * EPOCH_SLOTS + 1, lastOf(6)), publicClient: clientWithoutProofs },
       { now: () => 0 },
     )
-    const provenEstimate = await proven.estimate(60)
+    const provenEstimate = await proven.estimate(at(60))
     expect(provenEstimate.epoch).toBe(7)
     expect(now + provenEstimate.tippedEtaSeconds).toBe(start(7) + 132 + 176.25)
 
@@ -222,7 +260,7 @@ describe("WithdrawalSpeedupEstimator", () => {
       },
       { now: () => 0 },
     )
-    const unprovenEstimate = await unproven.estimate(60)
+    const unprovenEstimate = await unproven.estimate(at(60))
     expect(now + unprovenEstimate.tippedEtaSeconds).toBe(start(7) + 900)
     expect(unprovenEstimate.confidence).toBe("fallback")
   })

@@ -52,13 +52,22 @@ export const DEFAULT_PROOF_LATENCY: ProofLatency = {
   partialProofBaseSeconds: 120,
 }
 
+/** When the burn's checkpoint lands on L1, in seconds from now. */
+export interface BurnLanding {
+  expected: number
+  earliest: number
+  latest: number
+}
+
 export interface WithdrawalSpeedupInput {
   constants: SpeedupRollupConstants
   /** Unix seconds. */
   now: number
-  /** Expected seconds until the burn's checkpoint lands on L1. */
-  landsInSeconds: number
-  /** Unix seconds epoch N−1 was proven at (any time ≤ now works); undefined while unproven. */
+  landing: BurnLanding
+  /**
+   * Unix seconds the epoch before the expected landing's was proven at (any time ≤ now works);
+   * undefined while unproven.
+   */
   predecessorProvenAt?: number
   calibration: ProofCalibration
 }
@@ -71,6 +80,11 @@ export interface WithdrawalSpeedupEstimate {
   /** Seconds from now until the burn is finalizable with a tip. */
   tippedEtaSeconds: number
   speedupSeconds: number
+  /**
+   * The smallest speedup anywhere in the landing window. A tip is fixed before proving starts, so
+   * this is what it buys for certain: a window reaching an epoch's end buys nothing.
+   */
+  worstSpeedupSeconds: number
   confidence: SpeedupConfidence
 }
 
@@ -89,14 +103,12 @@ export function burnPosition(
   return { epoch, checkpointIndex: slot - firstSlot + 1 }
 }
 
-export function estimateWithdrawalSpeedup(
-  input: WithdrawalSpeedupInput,
-): WithdrawalSpeedupEstimate {
+function estimateAt(input: WithdrawalSpeedupInput, landsAt: number) {
   const { constants, now, calibration } = input
-  const landsAt = now + Math.max(0, input.landsInSeconds)
   const { epoch, checkpointIndex } = burnPosition(constants, landsAt)
+  const expectedEpoch = burnPosition(constants, now + Math.max(0, input.landing.expected)).epoch
   const predecessorProvenAt =
-    input.predecessorProvenAt ??
+    (epoch === expectedEpoch ? input.predecessorProvenAt : undefined) ??
     Math.max(now, epochEnd(epoch - 1, constants) + calibration.fullProofSeconds)
   const standard = Math.max(
     epochEnd(epoch, constants) + calibration.fullProofSeconds,
@@ -107,12 +119,38 @@ export function estimateWithdrawalSpeedup(
     calibration.partialProofBaseSeconds +
     (calibration.fullProofSeconds * checkpointIndex) / constants.epochDuration
   const tipped = Math.min(standard, Math.max(partial, predecessorProvenAt))
+  return { epoch, checkpointIndex, standard, tipped }
+}
+
+export function estimateWithdrawalSpeedup(
+  input: WithdrawalSpeedupInput,
+): WithdrawalSpeedupEstimate {
+  const { constants, now, landing } = input
+  const earliest = now + Math.max(0, Math.min(landing.earliest, landing.expected))
+  const latest = now + Math.max(landing.latest, landing.expected, 0)
+  const { epoch, checkpointIndex, standard, tipped } = estimateAt(
+    input,
+    now + Math.max(0, landing.expected),
+  )
+  // Within an epoch the speedup only shrinks as the landing moves later, so its minimum over the
+  // window sits at the window's end or just before an epoch boundary inside it.
+  const ends = [latest]
+  for (let e = burnPosition(constants, earliest).epoch; epochEnd(e, constants) <= latest; e++) {
+    ends.push(epochEnd(e, constants) - 1)
+  }
+  const worstSpeedupSeconds = Math.min(
+    ...ends.map((at) => {
+      const point = estimateAt(input, at)
+      return point.standard - point.tipped
+    }),
+  )
   return {
     epoch,
     standardEtaSeconds: standard - now,
     tippedEtaSeconds: tipped - now,
     speedupSeconds: standard - tipped,
-    confidence: calibration.confidence,
+    worstSpeedupSeconds,
+    confidence: input.calibration.confidence,
   }
 }
 
@@ -167,14 +205,14 @@ export class WithdrawalSpeedupEstimator {
     this.now = options.now ?? (() => Math.floor(Date.now() / 1000))
   }
 
-  async estimate(landsInSeconds: number): Promise<WithdrawalSpeedupEstimate> {
+  async estimate(landing: BurnLanding): Promise<WithdrawalSpeedupEstimate> {
     // The chain's clock, not the device's: epochs are laid out on L1 time.
     const [constants, head] = await Promise.all([
       this.l1Constants(),
       this.deps.publicClient.getBlock({ blockTag: "latest" }),
     ])
     const now = Number(head.timestamp)
-    const { epoch } = burnPosition(constants, now + Math.max(0, landsInSeconds))
+    const { epoch } = burnPosition(constants, now + Math.max(0, landing.expected))
     const [predecessorProven, calibration] = await Promise.all([
       this.isProvenBefore(epoch, constants, now),
       this.calibrate(),
@@ -182,7 +220,7 @@ export class WithdrawalSpeedupEstimator {
     return estimateWithdrawalSpeedup({
       constants,
       now,
-      landsInSeconds,
+      landing,
       predecessorProvenAt: predecessorProven ? now : undefined,
       calibration,
     })

@@ -82,6 +82,7 @@ export {
   estimateWithdrawalSpeedup,
 } from "./withdrawalSpeedup"
 export type {
+  BurnLanding,
   ProofCalibration,
   ProofLatency,
   SpeedupConfidence,
