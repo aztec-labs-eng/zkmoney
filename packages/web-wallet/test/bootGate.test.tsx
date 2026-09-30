@@ -6,7 +6,6 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
 import type { WebBootConfig } from "../src/config/env"
 import { GOOGLE_CALLBACK_PATH } from "../src/features/paylink/googleAuth"
 import { ACTIVE_TAB_LOCK, STALLED_AFTER_MS } from "../src/platform/storage/activeTabLifecycle"
@@ -156,16 +155,6 @@ const button = (label: string) =>
   )
 
 describe("BootGate", () => {
-  it("shows browser guidance without mounting the wallet when Web Locks are missing", async () => {
-    stubLocks(undefined)
-    await render()
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      UNSUPPORTED_BROWSER_MESSAGE,
-    )
-    expect(h.createPxeStore).not.toHaveBeenCalled()
-    expect(h.app).not.toHaveBeenCalled()
-  })
-
   it("opens one store under StrictMode and mounts the wallet once cleanup has written", async () => {
     stubLocks(new FakeLocks())
     let finish!: () => void

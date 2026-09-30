@@ -1,9 +1,8 @@
 import React from "react"
-import { ActiveTabGate, UnsupportedBrowser } from "./ActiveTabGate"
+import { ActiveTabGate } from "./ActiveTabGate"
 import type { WebBootConfig } from "./config/env"
 import { GOOGLE_CALLBACK_PATH, GoogleCallbackScreen } from "./features/paylink/googleAuth"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
-import { WebLocksUnavailableError } from "./platform/storage/webLock"
 import { BootSplash } from "./ui/PxeBoot"
 
 export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<WebBootConfig> }) {
@@ -36,7 +35,6 @@ export function BootGate({ resolveBoot }: { resolveBoot: () => Promise<WebBootCo
     </button>
   )
 
-  if (error instanceof WebLocksUnavailableError) return <UnsupportedBrowser />
   if (error) {
     const settingsPath = getDesktopSettingsPath()
     return (
