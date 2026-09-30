@@ -26,6 +26,7 @@ import { OperationHandOff } from "../operations/OperationHandOff"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
+import { Warning } from "../../ui/Warning"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 import { getConfig } from "../../config/env"
 import {
@@ -343,11 +344,7 @@ export function WithdrawToWalletModal({
               <b style={{ fontSize: 14 }}>{feeFigure}</b>
             </div>
             {receiveOption.direct ? (
-              quote.status === "unavailable" && (
-                <p className="ww-withdraw__warning" role="status">
-                  {FEE_UNAVAILABLE_COPY}
-                </p>
-              )
+              quote.status === "unavailable" && <Warning title={FEE_UNAVAILABLE_COPY} />
             ) : (
               <>
                 <SwapFeeNote state={quote} amountAtomic={chargedAtomic} />
@@ -357,11 +354,11 @@ export function WithdrawToWalletModal({
               </>
             )}
             {recipientIsContract && receiveAsset === "ETH" && (
-              <p className="ww-withdraw__warning" role="status">
-                This address is a contract. The ETH route pays it with a plain transfer, and a
-                contract that rejects ETH would leave the funds stuck at the swap escrow. Pick a
-                different address, or receive USDC or USDT instead.
-              </p>
+              <Warning title="This address is a contract">
+                The ETH route pays it with a plain transfer, and a contract that rejects ETH would
+                leave the funds stuck at the swap escrow. Pick a different address, or receive USDC
+                or USDT instead.
+              </Warning>
             )}
             {!cleared && (
               <ScreeningNotice

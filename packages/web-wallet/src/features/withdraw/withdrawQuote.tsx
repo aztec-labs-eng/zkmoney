@@ -8,6 +8,7 @@ import {
   type SwapOnWithdrawOutput,
 } from "@obsidion/sdk"
 import { formatUnits, type Address, type PublicClient } from "viem"
+import { Warning } from "../../ui/Warning"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { currentFpcFundingCut, fpcFundingCut } from "../fees/fpcFundingCut"
@@ -351,11 +352,7 @@ export function SwapFeeNote({
   amountAtomic?: bigint
 }) {
   if (state.status === "unavailable") {
-    return (
-      <p className="ww-withdraw__warning" role="status">
-        {SWAP_UNAVAILABLE_COPY}
-      </p>
-    )
+    return <Warning title={SWAP_UNAVAILABLE_COPY} />
   }
   if (!state.fee) return null
   const tip = usdFigure(formatUnits(state.fee.swapRelayerTip, DEFAULT_DECIMALS))
@@ -365,10 +362,10 @@ export function SwapFeeNote({
         Includes {tip} for L1 gas{swapGasDetail(state.fee.swapGas)}.
       </small>
       {swapTipIsHigh(state, amountAtomic) && (
-        <p className="ww-withdraw__warning" role="status">
-          L1 gas is over 20% of this amount. It costs the same whatever you withdraw, so a larger
-          amount loses less of it. Withdrawing DAI costs less.
-        </p>
+        <Warning title="L1 gas is over 20% of this amount">
+          It costs the same whatever you withdraw, so a larger amount loses less of it. Withdrawing
+          DAI costs less.
+        </Warning>
       )}
     </>
   )
