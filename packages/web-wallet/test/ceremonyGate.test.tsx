@@ -200,7 +200,7 @@ describe("useCeremonyGate", () => {
     await mount("laptop")
     const result = await act(() => handle.gate({ purpose: "create", unheld: true }))
     expect(h.probePhoneReach).toHaveBeenCalledTimes(1)
-    expect(result.route).toBeUndefined()
+    expect(result.route).toBe("phone")
     expect(container.textContent).toBe("idle")
 
     h.probePhoneReach.mockResolvedValue("no-hybrid")

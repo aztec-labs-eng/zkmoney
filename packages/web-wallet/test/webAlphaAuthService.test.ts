@@ -564,6 +564,15 @@ describe("WebAlphaAuthService.createPasskey", () => {
     expect(ceremony.creates[0]!.hints).toEqual(["security-key"])
   })
 
+  it("laptop: the phone route also names a security key, so a manager's extension stands aside", async () => {
+    const { service, ceremony } = laptop({ prfAtCreate: false, createAuthData: false })
+    await service.createPasskey("@alice", undefined, { route: "phone" })
+    expect(ceremony.creates[0]!.authenticatorAttachment).toBe("cross-platform")
+    expect(ceremony.creates[0]!.hints).toEqual(["hybrid", "security-key"])
+    // The follow-up that reads the key material is steered the same way.
+    expect(ceremony.assertRequests[0]!.hints).toEqual(["hybrid", "security-key"])
+  })
+
   it("phone: a picked route changes nothing — a phone's own two classes are fixed", async () => {
     const { service, ceremony } = phone()
     const result = await service.createPasskey("@alice", undefined, { route: "security-key" })
