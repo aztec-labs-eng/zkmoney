@@ -75,12 +75,12 @@ describe("the wallet start", () => {
     expect(h.walletBootLoaded).not.toHaveBeenCalled()
   })
 
-  it("gives both reasons to an old browser without WebAssembly SIMD", async () => {
+  it("tells an old browser without WebAssembly SIMD to update", async () => {
     remove(Promise, "withResolvers")
     vi.spyOn(WebAssembly, "validate").mockReturnValue(false)
     await start()
     expect(root().querySelector('[role="alert"]')?.textContent).toMatch(
-      /Browser not supported.*update iOS.*WebAssembly SIMD is not available/,
+      /Browser not supported.*update iOS.*Missing: Promise\.withResolvers, WebAssembly SIMD/,
     )
   })
 
