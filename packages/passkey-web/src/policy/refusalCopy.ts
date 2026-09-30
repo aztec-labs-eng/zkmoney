@@ -1,5 +1,5 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
-import type { PhoneReach } from "./passkeyCapabilities.js"
+import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "./passkeyCapabilities.js"
 import { IOS_PASSKEY_FLOOR } from "./userAgentInfo.js"
 
 export const UNSUPPORTED_BROWSER_MESSAGE =
@@ -31,7 +31,7 @@ export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
   SecurityKeyNoPrfError: { title: "This device can't use that security key", retry: true },
   SingleSaltProviderError: { title: "Try a different passkey manager", retry: true },
   UnsupportedProviderError: { title: "That passkey provider isn't supported", retry: true },
-  PhoneUnreachableError: { title: "Update this browser to continue", retry: true },
+  PhoneUnreachableError: { title: "Update this browser, or use Chrome", retry: false },
   NoWalletForPasskeyError: { title: "No wallet for this passkey", retry: true },
   RotatedCredentialError: { title: "This passkey's key changed", retry: false },
   AmbiguousPasskeyError: { title: "Contact support", retry: false },
@@ -167,3 +167,9 @@ export const stepsCopyFor = (reach: PhoneReach) =>
 export const IOS_FLOOR_COPY =
   `zk.money needs iOS ${IOS_PASSKEY_FLOOR} or later to use passkeys. Update iOS in Settings, or ` +
   "use another device."
+
+/** The refusal for a Mac browser below the sign-up floor. Safari updates apart from macOS. */
+export const MAC_BROWSER_FLOOR_COPY =
+  `Signing up on a Mac needs Safari ${MAC_SAFARI_FLOOR} or later, or Firefox ${MAC_FIREFOX_FLOOR} ` +
+  "or later. Update this browser, or sign up in Chrome or on your phone. Safari updates are in " +
+  "System Settings > General > Software Update."

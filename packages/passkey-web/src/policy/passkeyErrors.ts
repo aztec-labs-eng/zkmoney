@@ -3,7 +3,7 @@
  * show as-is and a stable `name` the screens and tests can branch on.
  */
 
-import { IOS_FLOOR_COPY } from "./refusalCopy.js"
+import { IOS_FLOOR_COPY, MAC_BROWSER_FLOOR_COPY } from "./refusalCopy.js"
 
 /** Every refusal the passkey policy raises; a screen stays put and offers a retry on one. */
 export class PasskeyPolicyError extends Error {}
@@ -146,10 +146,7 @@ export class NoWalletForPasskeyError extends PasskeyPolicyError {
 /** This browser is below the floor for creating a wallet passkey on a phone. */
 export class PhoneUnreachableError extends PasskeyPolicyError {
   constructor() {
-    super(
-      "This browser can't create a wallet passkey with your phone. Update it, or open zk.money in " +
-        "a current version of Chrome or Safari.",
-    )
+    super(MAC_BROWSER_FLOOR_COPY)
     this.name = "PhoneUnreachableError"
   }
 }

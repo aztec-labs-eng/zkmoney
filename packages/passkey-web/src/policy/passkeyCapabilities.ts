@@ -24,6 +24,9 @@ export type PhoneReachInput = {
   capabilities?: Record<string, boolean>
 }
 
+export const MAC_SAFARI_FLOOR = "26"
+export const MAC_FIREFOX_FLOOR = "139"
+
 /**
  * Desktop browsers below these versions cannot create a wallet passkey on a phone. Safari 18
  * returns no PRF from a creation over QR, and labels the follow-up assertion as this computer's
@@ -34,8 +37,8 @@ const DESKTOP_FLOORS: {
   browser: UserAgentInfo["browserFamily"]
   floor: string
 }[] = [
-  { os: "macos", browser: "safari", floor: "26" },
-  { os: "macos", browser: "firefox", floor: "139" },
+  { os: "macos", browser: "safari", floor: MAC_SAFARI_FLOOR },
+  { os: "macos", browser: "firefox", floor: MAC_FIREFOX_FLOOR },
 ]
 
 export function probePhoneReach(input: PhoneReachInput): PhoneReach {
