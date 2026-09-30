@@ -1,9 +1,15 @@
 import { useState } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
+import slide1 from "../../../assets/onboarding/slide-1.webp"
 import slide2 from "../../../assets/onboarding/slide-2.webp"
 import slide3 from "../../../assets/onboarding/slide-3.webp"
 
-const slides = [
+const slides = (handle: string) => [
+  {
+    img: slide1,
+    title: `You have reserved @${handle}`,
+    body: "Please finish your registration to claim your zkmoney tag",
+  },
   {
     img: slide2,
     title: "You are in control of your funds",
@@ -17,7 +23,7 @@ const slides = [
 ]
 
 /**
- * Two slides, each waiting for the reader: "Next →" advances, the dots pick one directly so an
+ * Three slides, each waiting for the reader: "Next →" advances, the dots pick one directly so an
  * earlier slide can be re-read, and the last waits for "Let's go!", which lands the user on Home.
  *
  * `onStart` fires on the first advance, once, whichever control makes it. A hand-off enters here
@@ -25,15 +31,18 @@ const slides = [
  * that tap, so the work it begins runs while the user reads on.
  */
 export function OnboardingCarousel({
+  handle,
   onDone,
   onStart,
 }: {
+  handle: string
   onDone: () => void
   onStart?: () => void
 }) {
   const [index, setIndex] = useState(0)
-  const { img } = slides[index]
-  const last = index === slides.length - 1
+  const all = slides(handle)
+  const { img } = all[index]
+  const last = index === all.length - 1
 
   const goTo = (next: number) => {
     // Leaving the first slide by any control is the activation the hand-off needs; a dot that
@@ -48,7 +57,7 @@ export function OnboardingCarousel({
       {/* Every slide's copy is laid out in one shared cell, so the tallest sets the height and the
           art, dots and button stay put between slides. */}
       <div className="ww-carousel__copy">
-        {slides.map((slide, i) => (
+        {all.map((slide, i) => (
           <div
             key={i}
             className={"ww-carousel__slide" + (i === index ? "" : " ww-carousel__slide--hidden")}
@@ -60,7 +69,7 @@ export function OnboardingCarousel({
         ))}
       </div>
       <div className="ww-carousel__dots" data-testid="carousel-dots">
-        {slides.map((_, i) => (
+        {all.map((_, i) => (
           <button
             key={i}
             type="button"
@@ -72,7 +81,7 @@ export function OnboardingCarousel({
             ]
               .filter(Boolean)
               .join(" ")}
-            aria-label={`Slide ${i + 1} of ${slides.length}`}
+            aria-label={`Slide ${i + 1} of ${all.length}`}
             aria-current={i === index || undefined}
             onClick={() => goTo(i)}
           />

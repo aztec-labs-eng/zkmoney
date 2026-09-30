@@ -132,7 +132,7 @@ export async function onboard(
   await expect(page.getByTestId(/^onboarding-slide-/)).toBeVisible({ timeout: 180_000 })
   const letsGo = page.getByRole("button", { name: /Let's go!/ })
   for (
-    let remainingSlides = 1;
+    let remainingSlides = 2;
     remainingSlides > 0 && !(await letsGo.isVisible());
     remainingSlides--
   ) {
