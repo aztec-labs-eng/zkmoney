@@ -185,39 +185,38 @@ describe("laptop preflight", () => {
     await signUp()
     const steps = container.querySelector('[data-testid="phone-steps"]')
     expect(steps).not.toBeNull()
-    expect(steps?.textContent).toContain("Welcome alice!")
-    expect(steps?.textContent).toContain("Use your phone or security key")
+    expect(steps?.textContent).toContain("Create account by saving a passkey on your phone")
+    expect(steps?.textContent).toContain("What you should see next")
     expect(account.select).not.toHaveBeenCalled()
 
-    await act(async () => clickText("Sign up with passkey"))
+    await act(async () => clickText("Create account using my phone"))
     await flush()
     await flush()
-    // Both routes ride into the ceremony, so the browser's sheet offers the phone and the key.
+    // The button is the phone route, so the browser's sheet opens on the QR code.
     expect(account.select).toHaveBeenCalledWith(
       "create",
       "alice",
-      ["hybrid", "security-key"],
+      ["hybrid"],
       expect.any(Function),
     )
     expect(account.reserve).toHaveBeenCalled()
     expect(join).toHaveBeenCalled()
   })
 
-  // The one button may create the passkey on a security key, which keeps the only copy.
-  it("promises a backup only for a phone while it offers a security key", async () => {
+  // The sheet explains the phone and keeps a security key one click away, on its own route.
+  it("offers a security key under the phone button, on the key's own route", async () => {
     await render()
     await signUp()
     const steps = container.querySelector('[data-testid="phone-steps"]')!.textContent ?? ""
-    expect(steps).not.toContain("Backed up automatically")
-    expect(steps).toContain("A phone backs it up automatically")
-    expect(steps).toContain("A security key keeps the only copy")
+    expect(steps).toContain("Why use the phone?")
+    expect(steps).toContain("Have a security key? Use it instead")
 
-    await act(async () => clickText("Sign up with passkey"))
+    await act(async () => clickText("Have a security key? Use it instead"))
     await flush()
     expect(account.select).toHaveBeenCalledWith(
       "create",
       "alice",
-      ["hybrid", "security-key"],
+      ["security-key"],
       expect.any(Function),
     )
   })
@@ -245,7 +244,7 @@ describe("laptop preflight", () => {
     // keeps the only copy, so nothing here promises a backup.
     expect(steps).not.toMatch(/scan|QR|phone|backed up/i)
 
-    await act(async () => clickText("Sign up with passkey"))
+    await act(async () => clickText("Create account with my security key"))
     await flush()
     await flush()
     expect(account.select).toHaveBeenCalledWith(
@@ -382,7 +381,7 @@ describe("refusals and cancels", () => {
     account.select.mockRejectedValueOnce(new PhoneRequiredError())
     await render()
     await signUp()
-    await act(async () => clickText("Sign up with passkey"))
+    await act(async () => clickText("Create account with my security key"))
     await flush()
     await flush()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
@@ -402,7 +401,7 @@ describe("refusals and cancels", () => {
     account.select.mockRejectedValueOnce(new PhoneRequiredError())
     await render()
     await signUp()
-    await act(async () => clickText("Sign up with passkey"))
+    await act(async () => clickText("Create account using my phone"))
     await flush()
     await flush()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
@@ -419,7 +418,7 @@ describe("refusals and cancels", () => {
     account.select.mockRejectedValueOnce(refusal)
     await render()
     await signUp()
-    await act(async () => clickText("Sign up with passkey"))
+    await act(async () => clickText("Create account using my phone"))
     await flush()
     await flush()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
@@ -450,7 +449,7 @@ describe("refusals and cancels", () => {
       await render()
       await signUp()
       if (device === "laptop") {
-        await act(async () => clickText("Sign up with passkey"))
+        await act(async () => clickText("Create account using my phone"))
         await flush()
         await flush()
       }
@@ -660,7 +659,7 @@ describe("reservation attempt pings", () => {
     await render()
     await signUp()
     expect(campaignPings()).toEqual([attempted("1")])
-    await act(async () => clickText("Sign up with passkey"))
+    await act(async () => clickText("Create account using my phone"))
     await flush()
     await flush()
     expect(campaignPings()).toEqual([attempted("1"), started("1"), reserved("1")])
@@ -784,7 +783,7 @@ async function failOnLaptop(userAgent: string, err: unknown) {
   account.select.mockRejectedValueOnce(err)
   await render()
   await signUp()
-  await act(async () => clickText("Sign up with passkey"))
+  await act(async () => clickText("Create account using my phone"))
   await flush()
   await flush()
 }

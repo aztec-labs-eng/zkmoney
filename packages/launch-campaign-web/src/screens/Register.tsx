@@ -353,7 +353,6 @@ export function Register({ onClose }: { onClose: () => void }) {
       <Modal onClose={back}>
         <div className="lcw-sheet-form">
           <PhoneSteps
-            handle={step.handle}
             reach={step.reach}
             onChoose={(hints) => void runSelectAndReserve(hints)}
           />
