@@ -115,7 +115,7 @@ export async function runSwapEscrowRecovery(deps: SwapEscrowRecoveryDeps): Promi
   const target = requireTarget(record)
 
   // Fail closed: an account or salt that does not open the commitment is a guaranteed
-  // SwapEscrow__RecoveryCommitmentMismatch revert.
+  // recovery-commitment-mismatch revert.
   const commitment = deriveRecoveryCommitment(
     recovery.salt,
     EthAddress.fromString(recovery.account),
