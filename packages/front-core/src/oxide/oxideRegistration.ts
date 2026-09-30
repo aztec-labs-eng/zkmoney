@@ -230,9 +230,15 @@ export interface RegistrationBroadcastPayload {
  * `SIPA` event plus L1-operation broadcast as a deposit — it is just one more intent, the registration
  * record plus its consent/domain/terms proofs packed as the intent payload. Platform-specific (the send
  * rides a sponsored L2 tx): web's impl is `createWebRegistrationBroadcaster`, over `buildSipaBroadcast`
- * in the sdk.
+ * in the sdk. `onSubmitted` stamps the hash on the record once the tx reaches the node.
  */
-export type RegistrationBroadcaster = (payload: RegistrationBroadcastPayload) => Promise<void>
+export type RegistrationBroadcaster = (
+  payload: RegistrationBroadcastPayload,
+  onSubmitted?: (txHash: string) => Promise<void>,
+) => Promise<void>
+
+/** A submitted broadcast's fate, as the transaction monitor has it. */
+export type RegistrationBroadcastOutcome = "landed" | "pending" | "dropped"
 
 export type OxideRegistrationStage = "derive" | "claim" | "broadcast"
 
@@ -486,6 +492,9 @@ export interface OxideResumeDeps {
   /** Whether the record's broadcast mined: its discovery `SIPA` event is in the PXE. Throw when it
    *  cannot tell (locked, unseeded, no PXE) — the tick then spends nothing. */
   broadcastSeen?: (record: PendingRegistrationRecord) => Promise<boolean>
+  /** The fate of the record's `broadcastTxHash`; undefined when the monitor does not know it, and
+   *  the in-flight window decides. */
+  broadcastOutcome?: (txHash: string) => Promise<RegistrationBroadcastOutcome | undefined>
   resolveLocalTag?: (nameHash: Hex) => Promise<string | null>
   now?: () => number
 }
@@ -709,12 +718,22 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   // then went to this address, which the current one records instead of claiming the broadcast.
   const runBroadcast = async () => {
     await pendingStore.upsert(oxideAccount, { broadcastStartedAt: Date.now() }).catch(() => {})
-    return deps.broadcast(payload).then(
+    const onSubmitted = async (broadcastTxHash: string) => {
+      const current = pendingStore.get(oxideAccount)
+      if (current && eqAddr(current.sipaAddress, derivation.sipaAddress))
+        await pendingStore.upsert(oxideAccount, { broadcastTxHash })
+    }
+    return deps.broadcast(payload, onSubmitted).then(
       async () => {
         const current = pendingStore.get(oxideAccount)
         const patch: Partial<PendingRegistrationRecord> =
           !current || eqAddr(current.sipaAddress, derivation.sipaAddress)
-            ? { broadcast: true, lastBroadcastAt: Date.now(), broadcastStartedAt: undefined }
+            ? {
+                broadcast: true,
+                lastBroadcastAt: Date.now(),
+                broadcastStartedAt: undefined,
+                broadcastTxHash: undefined,
+              }
             : {
                 broadcastStartedAt: undefined,
                 replaced: {
@@ -919,6 +938,25 @@ async function resumeTickBody(
   // only a forced tick (the user renewing a lapsed claim) runs it.
   const spent = record.replaced?.broadcastSpent === true
   if (spent && !opts.force) return backoff(RESUME_DETECT_POLL_MS)
+  // A broadcast that reached the node is the monitor's to settle: landed, it is stamped; dropped,
+  // it is sent again now rather than after the in-flight window.
+  let dropped = false
+  if (!record.broadcast && record.broadcastTxHash && deps.broadcastOutcome) {
+    const outcome = await deps.broadcastOutcome(record.broadcastTxHash).catch(() => "pending")
+    if (outcome === "pending") return backoff(RESUME_DETECT_POLL_MS)
+    if (outcome === "landed") {
+      await pendingStore
+        .upsert(account, {
+          broadcast: true,
+          lastBroadcastAt: now(),
+          broadcastStartedAt: undefined,
+          broadcastTxHash: undefined,
+        })
+        .catch(() => {})
+      return backoff(RESUME_DETECT_POLL_MS)
+    }
+    dropped = outcome === "dropped"
+  }
   const lastNudge = record.lastBroadcastAt ?? record.fundedAt
   const windowPassed = lastNudge !== undefined && now() - lastNudge > AWAITING_SWEEP_WINDOW_MS
   let needsBroadcast = !record.broadcast
@@ -929,6 +967,7 @@ async function resumeTickBody(
   }
   // A broadcast a session is still proving is not missing: inside its window the tick leaves it.
   const inFlight =
+    !dropped &&
     record.broadcastStartedAt !== undefined &&
     now() - record.broadcastStartedAt < BROADCAST_IN_FLIGHT_MS
   if (needsBroadcast && inFlight && !opts.force) return backoff(RESUME_DETECT_POLL_MS)
@@ -1065,10 +1104,16 @@ async function resumeTickBody(
     await pendingStore.upsert(account, { broadcastStartedAt: now() }).catch(() => {})
     await signDeps.broadcast(
       assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address),
+      async (broadcastTxHash) => void (await pendingStore.upsert(account, { broadcastTxHash })),
     )
     await signDeps.persistStealthScalar?.(derivation.stealthScalar)
     await pendingStore
-      .upsert(account, { broadcast: true, lastBroadcastAt: now(), broadcastStartedAt: undefined })
+      .upsert(account, {
+        broadcast: true,
+        lastBroadcastAt: now(),
+        broadcastStartedAt: undefined,
+        broadcastTxHash: undefined,
+      })
       .catch(() => {})
   } catch (err) {
     await pendingStore.upsert(account, { broadcastStartedAt: undefined }).catch(() => {})

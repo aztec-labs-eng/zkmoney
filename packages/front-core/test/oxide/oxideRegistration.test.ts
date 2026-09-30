@@ -696,6 +696,67 @@ describe("resumeOxideRegistration", () => {
     expect(store.get(OWNER)!.broadcastStartedAt).toBeUndefined()
   })
 
+  describe("a broadcast that reached the node", () => {
+    const TX = `0x${"ab".repeat(32)}`
+    const sent = (
+      outcome: "landed" | "pending" | "dropped" | undefined,
+      broadcast = vi.fn(async (_p: unknown, onSubmitted?: (h: string) => Promise<void>) => {
+        await onSubmitted?.(`0x${"cd".repeat(32)}`)
+      }),
+    ) => {
+      const setup = resumeDeps(
+        // Inside the in-flight window: only the monitor's verdict can move it.
+        { broadcast: false, broadcastStartedAt: 4_000, broadcastTxHash: TX },
+        { getSignDeps: signDepsWith(broadcast), broadcastOutcome: async () => outcome },
+      )
+      return { ...setup, broadcast }
+    }
+
+    it("is stamped broadcast once the monitor settles it", async () => {
+      const { deps, store, broadcast } = sent("landed")
+      expect(await resumeOxideRegistration(deps)).toBe("pending")
+      expect(broadcast).not.toHaveBeenCalled()
+      expect(store.get(OWNER)).toMatchObject({ broadcast: true, lastBroadcastAt: 5_000 })
+      expect(store.get(OWNER)!.broadcastTxHash).toBeUndefined()
+    })
+
+    it("is left alone while the monitor has it pending, even when forced", async () => {
+      const { deps, store, broadcast } = sent("pending")
+      expect(await resumeOxideRegistration(deps, { force: true })).toBe("pending")
+      expect(broadcast).not.toHaveBeenCalled()
+      expect(store.get(OWNER)!.broadcast).toBe(false)
+    })
+
+    it("is sent again at once when the monitor saw it dropped", async () => {
+      const { deps, store, broadcast } = sent("dropped")
+      await resumeOxideRegistration(deps)
+      expect(broadcast).toHaveBeenCalledOnce()
+      expect(store.get(OWNER)!.broadcast).toBe(true)
+      expect(store.get(OWNER)!.broadcastTxHash).toBeUndefined()
+    })
+
+    it("falls back to the in-flight window when the monitor does not know it", async () => {
+      const { deps, broadcast } = sent(undefined)
+      expect(await resumeOxideRegistration(deps)).toBe("pending")
+      expect(broadcast).not.toHaveBeenCalled()
+    })
+
+    it("keeps the new hash when the re-broadcast throws after submit", async () => {
+      const { deps, store } = sent(
+        "dropped",
+        vi.fn(async (_p: unknown, onSubmitted?: (h: string) => Promise<void>) => {
+          await onSubmitted?.(`0x${"ef".repeat(32)}`)
+          throw new Error("timed out waiting for the block")
+        }),
+      )
+      await resumeOxideRegistration(deps)
+      expect(store.get(OWNER)).toMatchObject({
+        broadcast: false,
+        broadcastTxHash: `0x${"ef".repeat(32)}`,
+      })
+    })
+  })
+
   it("does not re-broadcast a record whose predecessor spent the account's one-shot rail", async () => {
     const broadcast = vi.fn(async () => {})
     const { deps, store } = resumeDeps(

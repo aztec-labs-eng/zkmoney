@@ -73,6 +73,8 @@ export interface PendingRegistrationRecord {
   /** ms epoch a session began proving a broadcast that has not landed. A tick inside the in-flight
    *  window leaves the record to that session instead of proving again. */
   broadcastStartedAt?: number
+  /** The unlanded broadcast that reached the node. The transaction monitor decides its fate. */
+  broadcastTxHash?: string
   /** ms epoch a funding transfer at/above the floor was first seen at the SIPA. */
   fundedAt?: number
   /** The L1 transfer that funded the SIPA (self-initiated deposits only; a third-party's is invisible). */

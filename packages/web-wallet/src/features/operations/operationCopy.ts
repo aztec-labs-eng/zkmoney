@@ -128,6 +128,15 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     thrown: "Nothing moved. You can try again.",
     describeError: () => "Nothing moved. You can try again.",
   },
+  "registration": {
+    live: "Publishing your registration address",
+    failed: "Couldn't publish your registration address",
+    busy: "Waiting for your registration address",
+    icon: "arrow.down.left",
+    // The registration screens report it, and the resume tick sends it again.
+    outcome: "record",
+    ...failures(false),
+  },
 }
 
 export function flowCopy(flow: string): FlowCopy {
