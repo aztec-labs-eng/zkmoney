@@ -273,6 +273,38 @@ describe("MockEarnService", () => {
   })
 
   describe("position", () => {
+    it("keeps a streak through top-ups, partial exits and reload, then restarts after an empty balance", async () => {
+      const svc = service("instant")
+      const first = await svc.stake(1000n * DAI)
+      expect(svc.getSnapshot().position?.earningSince).toBe(first.endTime)
+      vi.setSystemTime(T0 + 7 * 24 * HOUR)
+      await svc.refresh()
+      await svc.stake(100n * DAI)
+      await svc.exitToL2(svc.getSnapshot().position!.sharesAtomic / 2n)
+      expect(svc.getSnapshot().position?.earningSince).toBe(first.endTime)
+
+      const restored = service("instant")
+      await restored.load()
+      expect(restored.getSnapshot().position?.earningSince).toBe(first.endTime)
+      await restored.exitToL2(restored.getSnapshot().position!.sharesAtomic)
+      expect(restored.getSnapshot().position?.earningSince).toBeUndefined()
+      vi.setSystemTime(T0 + 8 * 24 * HOUR)
+      const next = await restored.stake(100n * DAI)
+      expect(restored.getSnapshot().position?.earningSince).toBe(next.endTime)
+      expect(next.endTime).toBeGreaterThan(first.endTime!)
+    })
+
+    it("starts only after arrival and can preview milestone ages on the fast profile", async () => {
+      const svc = service("fast")
+      await fastStake(svc)
+      expect(svc.getSnapshot().position?.earningSince).toBeUndefined()
+      for (const days of [7, 30, 100]) {
+        await svc.seed(days)
+        await svc.refresh()
+        expect(svc.getSnapshot().position?.earningSince).toBe(Date.now() - days * 24 * HOUR)
+      }
+    })
+
     it("books cost basis at claim and takes a pro rata slice on exit", async () => {
       const svc = service("instant")
       const stake = await svc.stake(1000n * DAI)

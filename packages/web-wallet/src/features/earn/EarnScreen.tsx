@@ -13,6 +13,7 @@ import { EarnBalanceCard } from "./EarnBalanceCard"
 import { EarnHistoryCard } from "./EarnHistoryCard"
 import { EarnMockPanel, isMockEarnService } from "./EarnMockPanel"
 import { EarnPreviewCard } from "./EarnPreviewCard"
+import { EarnStreak } from "./EarnStreak"
 import { AddFundsSheet, WithdrawSheet } from "./EarnSheets"
 import { EarnUnavailableCard } from "./EarnUnavailableCard"
 import { EarningsCalculator } from "./EarningsCalculator"
@@ -48,6 +49,7 @@ function EarnPage({ service }: { service: EarnService }) {
   const funded = summary.funded
   // Nothing has ever moved: the preview stands where history will.
   const untouched = hydrated && !funded && moves.length === 0
+  const streak = <EarnStreak summary={summary} hydrated={hydrated} />
   const mock = earnMockRailEnabled && isMockEarnService(service) ? service : null
 
   // A re-poll of one move; the record carries the outcome, as the withdrawal tracker's retry does.
@@ -66,6 +68,7 @@ function EarnPage({ service }: { service: EarnService }) {
         onWithdraw={() => setSheet("withdraw")}
         onCheckAgain={onCheckAgain}
       />
+      {!untouched && streak}
       {(funded || moves.length > 0) && (
         <EarnHistoryCard
           moves={moves}
@@ -80,7 +83,11 @@ function EarnPage({ service }: { service: EarnService }) {
         onStartChange={setCalculatorStart}
         apy={summary.apy}
       />
-      {untouched && <EarnPreviewCard amount={calculatorStart} apy={summary.apy} />}
+      {untouched && (
+        <EarnPreviewCard amount={calculatorStart} apy={summary.apy}>
+          {streak}
+        </EarnPreviewCard>
+      )}
       {sheet === "add" && (
         <AddFundsSheet
           service={service}

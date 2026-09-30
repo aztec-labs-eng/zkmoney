@@ -15,6 +15,8 @@ import { earnMoveView, type EarnMoveView, type EarnMoveViewOptions } from "./ear
 export interface EarnSummary {
   /** A position with shares behind it. */
   funded: boolean
+  /** Completed days funded; null when the adapter cannot establish the start date. */
+  streakDays: number | null
   /** Value at the last read. */
   valueAtomic: bigint
   /** Value carried to `now` at the rate when `capabilities.liveEstimate`; else `valueAtomic`. */
@@ -97,6 +99,13 @@ export function earnSummary(
 
   return {
     funded,
+    streakDays:
+      funded &&
+      position.earningSince !== undefined &&
+      Number.isFinite(position.earningSince) &&
+      position.earningSince <= now
+        ? Math.floor((now - position.earningSince) / 86_400_000)
+        : null,
     valueAtomic,
     estimatedValueAtomic,
     growthAtomic,

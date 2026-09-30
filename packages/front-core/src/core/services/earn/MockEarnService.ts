@@ -64,8 +64,8 @@ export interface MockEarnService extends EarnService {
   getProfile(): EarnMockProfile
   /** Drop every move. The `seeded` script's stake comes back on the next load. */
   reset(): Promise<void>
-  /** One claimed $1,000 stake dated yesterday, what the `seeded` script adds on first load. */
-  seed(): Promise<void>
+  /** A claimed $1,000 stake with the requested number of completed earning days. */
+  seed(days?: number): Promise<void>
   /** The delayed/stuck clocks and expected phase times on this profile's scale, for `useEarn`. */
   viewOptions(): EarnMoveViewOptions
 }
@@ -368,14 +368,22 @@ function signatureOf(move: EarnMove): string {
  * Shares and cost basis replayed from the moves that landed, oldest first: a claimed stake books
  * its net DAI at cost, an exit takes its shares and a pro rata slice of the cost with them.
  */
-function bookPosition(moves: EarnMove[]): { sharesAtomic: bigint; costBasisAtomic: bigint } {
+function bookPosition(moves: EarnMove[]): {
+  sharesAtomic: bigint
+  costBasisAtomic: bigint
+  earningSince?: number
+} {
   const landed = moves
     .filter((move) => move.phase === "claimed" || move.phase === "paid")
     .sort((a, b) => (a.endTime ?? 0) - (b.endTime ?? 0))
   let sharesAtomic = 0n
   let costBasisAtomic = 0n
+  let earningSince: number | undefined
   for (const move of landed) {
     if (move.kind === "stake") {
+      if (sharesAtomic === 0n && (move.arrival?.sharesAtomic ?? 0n) > 0n) {
+        earningSince = move.endTime
+      }
       sharesAtomic += move.arrival?.sharesAtomic ?? 0n
       costBasisAtomic += move.arrival?.daiNetAtomic ?? 0n
       continue
@@ -384,8 +392,9 @@ function bookPosition(moves: EarnMove[]): { sharesAtomic: bigint; costBasisAtomi
     const shares = min(move.inputAtomic, sharesAtomic)
     costBasisAtomic -= (costBasisAtomic * shares) / sharesAtomic
     sharesAtomic -= shares
+    if (sharesAtomic === 0n) earningSince = undefined
   }
-  return { sharesAtomic, costBasisAtomic }
+  return { sharesAtomic, costBasisAtomic, earningSince }
 }
 
 class MockEarnServiceImpl implements MockEarnService {
@@ -518,9 +527,13 @@ class MockEarnServiceImpl implements MockEarnService {
     this.rebuild(this.now())
   }
 
-  async seed(): Promise<void> {
+  async seed(days = 1): Promise<void> {
+    if (!Number.isInteger(days) || days < 0 || days > 36500)
+      throw new Error("Invalid streak length")
     const now = this.now()
-    const startTime = now - 24 * HOUR
+    const timeline = this.clock().timeline
+    const duration = DEPOSIT_LADDER.reduce((total, phase) => total + timeline[phase], 0)
+    const startTime = now - days * 24 * HOUR - duration
     const id = newId(startTime)
     const fees = feesFor("stake")
     const price = priceAt(startTime)
@@ -622,7 +635,7 @@ class MockEarnServiceImpl implements MockEarnService {
 
   private buildSnapshot(): EarnSnapshot {
     const readAt = this.readAt
-    const { sharesAtomic, costBasisAtomic } = bookPosition(this.moves)
+    const { sharesAtomic, costBasisAtomic, earningSince } = bookPosition(this.moves)
     const sharePriceAtomic = priceAt(readAt)
     const position: EarnPosition = {
       token: TOKEN,
@@ -630,6 +643,7 @@ class MockEarnServiceImpl implements MockEarnService {
       sharePriceAtomic,
       valueAtomic: sharesToDai(sharesAtomic, sharePriceAtomic),
       costBasisAtomic,
+      earningSince,
       readAt,
       live: true,
     }
@@ -659,6 +673,7 @@ class MockEarnServiceImpl implements MockEarnService {
       position?.readAt ?? "",
       position?.sharesAtomic ?? "",
       position?.costBasisAtomic ?? "",
+      position?.earningSince ?? "",
       health.sky,
       health.withdrawalPortal,
     ].join(":")

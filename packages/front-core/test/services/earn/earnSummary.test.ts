@@ -251,3 +251,22 @@ describe("earnSummary", () => {
     expect(earnSummary(snapshot(), [stake], CAPS, NOW).attention).toEqual([])
   })
 })
+
+describe("earning streak", () => {
+  it.each([0, 1, 7, 30, 100])("counts %i completed days from the verified start", (days) => {
+    const snap = snapshot({ position: position({ earningSince: NOW - days * 86_400_000 - 1234 }) })
+    expect(earnSummary(snap, [], CAPS, NOW).streakDays).toBe(days)
+  })
+
+  it("does not invent a streak without a funded position and a valid date", () => {
+    for (const pos of [
+      null,
+      position(),
+      position({ sharesAtomic: 0n, earningSince: NOW - 86_400_000 }),
+      position({ earningSince: NOW + 1 }),
+      position({ earningSince: NaN }),
+    ]) {
+      expect(earnSummary(snapshot({ position: pos }), [], CAPS, NOW).streakDays).toBeNull()
+    }
+  })
+})

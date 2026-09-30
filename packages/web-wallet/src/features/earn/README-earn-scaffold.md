@@ -14,7 +14,7 @@ Open [the local Earn preview](http://127.0.0.1:5178/earn?demo=recovery&earnMock=
 
 ## Try the states
 
-The controls at the bottom of Earn change the speed and scripts. Reset mock clears the simulated positions; Seed a $1,000 stake creates a funded state. Home's displayed balance stays unchanged.
+The controls at the bottom of Earn change the speed and scripts. Reset mock clears the simulated positions; Seed a $1,000 stake creates a funded state. Home's displayed balance stays unchanged. Streak preview buttons replace the simulated history with a funded 7, 30 or 100-day example.
 
 | Query word    | State                                                                                 |
 | ------------- | ------------------------------------------------------------------------------------- |
@@ -40,11 +40,12 @@ Combine words, for example `?earnMock=fast,stalled,seeded`. The selection is lat
 - Withdraw to Home: typed dollars convert to shares; Max respects the $2,500 limit; the quote shows the net arrival.
 - Home: its real balance stays unchanged on the mock; the banner uses the same rate as Earn.
 - Add funds is always a one-time transfer. Manual recovery actions stay disabled.
+- Earning streaks count completed days with a funded balance. Top-ups and partial withdrawals keep the start date; a full withdrawal ends the current streak. Milestones at 7, 30 and 100 days award no extra yield.
 
 ## Connect the real adapter
 
 Implement `EarnService` in place of the mock in `earnGateway.ts`. Supply private sUSDS shares, their DAI value, the current rate and health, quotes and paired withdrawal/deposit records. Amounts crossing the port are base-unit `bigint`. Stake inputs are DAI; exit inputs are shares.
 
-Follow `EARN_SWITCHOVER_CHECKLIST` in the gateway: enable Earn from the actual adapter, gate the route on activation and sponsored-rail eligibility, and remove the mock flag from preview builds. The real adapter must validate each submitted move against current fees, balances, limits and sponsorship. Optional capabilities control which UI actions appear.
+Follow `EARN_SWITCHOVER_CHECKLIST` in the gateway: enable Earn from the actual adapter, gate the route on activation and sponsored-rail eligibility, and remove the mock flag from preview builds. The real adapter must validate each submitted move against current fees, balances, limits and sponsorship. Optional capabilities control which UI actions appear. Supply `EarnPosition.earningSince` as the verified Unix-millisecond start of the current uninterrupted funded period. Omit it when the date is unknown; the UI shows a neutral earning state without inventing a streak. Daily app visits are not required.
 
 Global Activity integration, real manual recovery, and an exit-to-Ethereum sheet remain follow-ups. No Sky contracts, deployment or real adapter are implemented here. See [the handoff](../../../../../docs/earn/HANDOFF.md) and [the option-3 spec](../../../../../docs/earn/option3-spec.md).

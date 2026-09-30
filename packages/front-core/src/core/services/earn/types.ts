@@ -157,6 +157,8 @@ export interface EarnPosition {
    * figures.
    */
   costBasisAtomic?: bigint
+  /** Verified start of the current uninterrupted funded period, in Unix milliseconds. */
+  earningSince?: number
   readAt: number
   /** False while the figure comes from the cache, the mirror of `useBalance().balanceKnown`. */
   live: boolean

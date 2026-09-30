@@ -58,7 +58,7 @@ export interface EarnMockPanelProps {
 
 export function EarnMockPanel({ service }: EarnMockPanelProps) {
   const [profile, setProfile] = useState<EarnMockProfile>(() => service.getProfile())
-  const [busy, setBusy] = useState<null | "seed" | "reset">(null)
+  const [busy, setBusy] = useState<null | "seed" | "reset" | number>(null)
 
   const apply = (next: EarnMockProfile) => {
     writeEarnMockProfile(next)
@@ -73,10 +73,13 @@ export function EarnMockPanel({ service }: EarnMockPanelProps) {
     apply({ speed: profile.speed, scripts })
   }
   // The seed writes a record; the refresh rebuilds the list now rather than on the next tick.
-  const run = async (action: "seed" | "reset") => {
+  const run = async (action: "seed" | "reset" | number) => {
     setBusy(action)
     try {
-      if (action === "seed") await service.seed()
+      if (typeof action === "number") {
+        await service.reset()
+        await service.seed(action)
+      } else if (action === "seed") await service.seed()
       else await service.reset()
       await service.refresh()
     } finally {
@@ -133,6 +136,22 @@ export function EarnMockPanel({ service }: EarnMockPanelProps) {
               onClick={() => toggleScript(script)}
             >
               {EARN_MOCK_SCRIPT_LABELS[script]}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="ww-earn-mock__row">
+        <span className="ww-earn-mock__label">Streak preview</span>
+        <div className="ww-earn-mock__scripts" role="group" aria-label="Streak preview">
+          {[7, 30, 100].map((days) => (
+            <button
+              key={days}
+              type="button"
+              className="zkm-btn-reset ww-earn-chip"
+              disabled={busy !== null}
+              onClick={() => void run(days)}
+            >
+              {days} days
             </button>
           ))}
         </div>

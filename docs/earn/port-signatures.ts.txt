@@ -131,6 +131,7 @@ export interface EarnPosition {
   valueAtomic: bigint
   /** App-booked from claimed stakes less exits; absent when any stake behind the shares lacks figures. */
   costBasisAtomic?: bigint
+  earningSince?: number
   readAt: number
   /** False while the figure comes from the cache, the mirror of `useBalance().balanceKnown`. */
   live: boolean

@@ -1,4 +1,5 @@
-import { apyLabel, daysToEarn, simpleEarnings } from "@obsidion/front-core"
+import type { ReactNode } from "react"
+import { apyLabel, simpleEarnings } from "@obsidion/front-core"
 import { usdBalance } from "../../ui/format"
 import { usdCompactAtomic } from "./earnFormat"
 
@@ -11,9 +12,16 @@ const usdWhole = (amount: number) => usdCompactAtomic(BigInt(Math.round(amount))
  * What the calculator's start amount would pay at today's rate, shown until the first move. The
  * rate is the port's; with none read yet the tiles give way to one line rather than a guess.
  */
-export function EarnPreviewCard({ amount, apy }: { amount: number; apy: number | null }) {
+export function EarnPreviewCard({
+  amount,
+  apy,
+  children,
+}: {
+  amount: number
+  apy: number | null
+  children: ReactNode
+}) {
   const per = apy === null ? null : simpleEarnings(amount, apy)
-  const days = apy === null ? Infinity : daysToEarn(amount, apy)
   const tiles = per && [
     { label: "Every day", value: per.day, note: "pays out while you sleep" },
     { label: "Every month", value: per.month, note: "about a coffee" },
@@ -38,24 +46,7 @@ export function EarnPreviewCard({ amount, apy }: { amount: number; apy: number |
       ) : (
         <span className="ww-earn-preview__unavailable">Rate unavailable</span>
       )}
-      <div className="ww-earn-milestone">
-        <div className="ww-earn-milestone__row">
-          <span>
-            Next milestone
-            <b>First $1.00 in growth</b>
-          </span>
-          <em>
-            {apy === null
-              ? "Rate unavailable"
-              : Number.isFinite(days)
-              ? `${days} ${days === 1 ? "day" : "days"} after you add ${usdWhole(amount)}`
-              : "Add funds to start"}
-          </em>
-        </div>
-        <div className="ww-earn-milestone__bar">
-          <i style={{ width: "4px" }} />
-        </div>
-      </div>
+      {children}
       <div className="ww-earn-preview__divider" />
       <div className="ww-earn-preview__history">
         History
