@@ -97,6 +97,17 @@ export type AnalyticsEvent =
   | "deposit_swept"
   | "deposit_self_swept"
   | "deposit_recovered"
+  // ── Earn funnel ── The screen emits `earn_opened`; each sheet emits its confirmed and submitted
+  // pair, `flow` set to `earn-stake` or `earn-exit`. The two `*_settled` events ride the move
+  // record's own timestamps, so a move that outlives the tab still reports on the next mount.
+  // Amount ranges only, never a figure.
+  | "earn_opened"
+  | "earn_stake_confirmed"
+  | "earn_stake_submitted"
+  | "earn_stake_settled"
+  | "earn_exit_confirmed"
+  | "earn_exit_submitted"
+  | "earn_exit_settled"
   // ── Campaign crossing + admission gate (ULT-777) ── One emit per admission verify resolution
   // (`outcome`), tagged with the surface that asked (`gate` is the WalletGate bounce, which runs
   // no verify and reports `unknown`). The `entry` prop on onboarding_started and wallet_entered is

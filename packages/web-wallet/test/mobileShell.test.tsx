@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   admitted: true,
   launcher: false,
   phone: true,
+  earnEnabled: true,
   listeners: new Set<() => void>(),
   markAllRead: vi.fn(),
   logout: vi.fn(),
@@ -19,6 +20,14 @@ const state = vi.hoisted(() => ({
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
 )
+// Earn ships behind its flag; the getter lets one case turn it off without a module reset.
+vi.mock("../src/config/features", () => ({
+  get earnEnabled() {
+    return state.earnEnabled
+  },
+  earnMockRailEnabled: true,
+  emailLockedLinksEnabled: false,
+}))
 vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
   RegistrationDepositPrompt: () => null,
   useAwaitingDepositRecord: () => null,
@@ -149,6 +158,7 @@ beforeEach(() => {
   state.onboarded = true
   state.admitted = true
   state.launcher = false
+  state.earnEnabled = true
   state.listeners.clear()
   state.markAllRead.mockClear()
   state.logout.mockClear()
@@ -185,6 +195,20 @@ describe("phone shell", () => {
     expect([...host.querySelectorAll(".ww-sidebar__menu .ww-nav-item")].map((b) => b.textContent)).toEqual([
       "Home", "Contacts", "Deposit", ...(phone ? ["Receive", "Send"] : ["Send", "Receive"]),
       "Withdraw", "Earn", "Activity", "Settings",
+    ])
+  })
+  it.each([true, false])("ships no Earn entry without its flag when phone=%s", (phone) => {
+    state.phone = phone
+    state.earnEnabled = false
+    render()
+    if (phone) click("Open menu")
+    const labels = [...host.querySelectorAll(".ww-sidebar__menu .ww-nav-item")].map(
+      (b) => b.textContent,
+    )
+    expect(labels).not.toContain("Earn")
+    expect(labels).toEqual([
+      "Home", "Contacts", "Deposit", ...(phone ? ["Receive", "Send"] : ["Send", "Receive"]),
+      "Withdraw", "Activity", "Settings",
     ])
   })
   it("scopes the new Home composition to the exact phone Home route", () => {

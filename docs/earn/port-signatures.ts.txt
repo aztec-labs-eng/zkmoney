@@ -1,0 +1,449 @@
+// packages/front-core/src/core/services/earn/types.ts
+// The Earn port. Front-core owns the vocabulary; adapters fill it. No contract calls live here.
+//
+// Units: every amount that crosses this port is a base-unit bigint (18 dec DAI or shares). Adapters
+// convert at their edge: the mock's persisted record and a WithdrawalRecord.rawAmount are strings,
+// and both become bigint inside list(). The UI formats bigints in one place (earnFormat.ts).
+import type { Address, Hex } from "viem"
+import type { CachedRecordSource } from "../../../hooks/useCachedRecords"
+
+export type EarnMoveKind = "stake" | "exit-l2" | "exit-l1"
+
+/**
+ * The withdrawal half first (WithdrawalPhase minus swapping/done), then the deposit half
+ * (SIPADepositPhase from sweeping on). `released`: DAI reached the SIPA, sweep not seen yet.
+ * `claimed` ends a stake or an exit-l2; `paid` ends an exit-l1 (withdrawal `done`, no claim).
+ */
+export type EarnMovePhase =
+  | "submitting"
+  | "l2_mined"
+  | "awaiting_proven"
+  | "finalizing_l1"
+  | "released"
+  | "sweeping"
+  | "pendingClaim"
+  | "claimed"
+  | "paid"
+  | "recoverable"
+  | "recovered"
+  | "failed"
+
+export const EARN_TERMINAL_PHASES: ReadonlySet<EarnMovePhase> = new Set<EarnMovePhase>([
+  "claimed",
+  "paid",
+  "recovered",
+  "failed",
+])
+
+/** Phases each kind can occupy; the copy table and the mock are checked against this. */
+export const EARN_PHASES_BY_KIND: Readonly<Record<EarnMoveKind, readonly EarnMovePhase[]>> = {
+  "stake": [
+    "submitting", "l2_mined", "awaiting_proven", "finalizing_l1", "released", "sweeping",
+    "pendingClaim", "claimed", "recoverable", "recovered", "failed",
+  ],
+  "exit-l2": [
+    "submitting", "l2_mined", "awaiting_proven", "finalizing_l1", "released", "sweeping",
+    "pendingClaim", "claimed", "recoverable", "recovered", "failed",
+  ],
+  "exit-l1": ["submitting", "l2_mined", "awaiting_proven", "finalizing_l1", "paid", "failed"],
+}
+
+/** Same words as `WithdrawStage`; the sheet's stage line reads them unchanged. */
+export type EarnStage = "building" | "proving" | "submitting"
+/** Same words as `L1ExitStage`; self-submits through the L1 exit channel report them. */
+export type EarnExitStage = "signing" | "awaiting-browser" | "confirming"
+
+/** Every deduction on a move, DAI base units. Absent until each part is known, never guessed. */
+export interface EarnFees {
+  exitTip: bigint
+  exitCut: bigint
+  /** Stake and exit-l2 only: the arriving deployment's SIPA fee plus its portal cut. */
+  arrivalFee?: bigint
+  total: bigint
+}
+
+/** What lands. From the quote at submit; overwritten from Sweep/Deposit events at claim. */
+export interface EarnArrival {
+  daiNetAtomic?: bigint
+  sharesAtomic?: bigint
+  /** DAI per 1e18 shares when the figures were fixed. */
+  sharePriceAtomic?: bigint
+  /** True once the figures come from chain events rather than the quote. */
+  settled: boolean
+}
+
+export interface EarnMoveHashes {
+  l2Tx?: Hex
+  l1Release?: Hex
+  sweep?: Hex
+  claim?: string
+  finalize?: Hex
+  recovery?: Hex
+}
+
+/** A stored move. No derived state here: `earnMoveView()` adds delayed/exits/location at read. */
+export interface EarnMove {
+  /** `earn_<base36 ts>_<rand>` on the mock; the withdrawal `localId` on the real adapter. */
+  id: string
+  kind: EarnMoveKind
+  phase: EarnMovePhase
+  /** Pre-mine sub-state, only while `phase === "submitting"`. */
+  stage?: EarnStage
+  startTime: number
+  phaseEnteredAt: number
+  endTime?: number
+  /** Stake: DAI burned. Exit: shares burned. */
+  inputAtomic: bigint
+  inputSymbol: string
+  inputDecimals: number
+  fees?: EarnFees
+  arrival?: EarnArrival
+  /** SIPA (stake, exit-l2) or the user's L1 address (exit-l1). */
+  recipient?: Address
+  hashes: EarnMoveHashes
+  recoveryTarget?: Address
+  error?: string
+  operationId?: string
+  /** Incremented on each reorg demote, as SIPADepositStore does. */
+  reorgEpoch?: number
+}
+
+export interface EarnToken {
+  l2Address: string
+  symbol: string
+  decimals: number
+}
+
+export interface EarnRate {
+  /** Sky's per-second savings rate, RAY (1e27). The mock derives it from a fixed APY. */
+  ssrRay: bigint
+  /** Yearly, as a fraction: 0.055 is 5.5%. */
+  apy: number
+  readAt: number
+}
+
+export interface EarnPosition {
+  token: EarnToken
+  sharesAtomic: bigint
+  /** DAI per 1e18 shares at `readAt`. */
+  sharePriceAtomic: bigint
+  /** `sharesAtomic * sharePriceAtomic / 1e18`, DAI base units. */
+  valueAtomic: bigint
+  /** App-booked from claimed stakes less exits; absent when any stake behind the shares lacks figures. */
+  costBasisAtomic?: bigint
+  readAt: number
+  /** False while the figure comes from the cache, the mirror of `useBalance().balanceKnown`. */
+  live: boolean
+}
+
+export type EarnHealthState = "ok" | "paused" | "frozen" | "unknown"
+
+export interface EarnHealth {
+  sky: EarnHealthState
+  depositPortal: EarnHealthState
+  withdrawalPortal: EarnHealthState
+  readAt: number
+}
+
+/** What this adapter can do. The UI shows, disables or hides from these, never from adapter identity. */
+export interface EarnCapabilities {
+  exitToL1: boolean
+  rawSusds: boolean
+  /** A standing monthly stake. No adapter can schedule a passkey-signed tx; false on both today. */
+  recurring: boolean
+  /** Sweep Home's loose cents. Below the sweep floor under option 3; false on both today. */
+  centsSweep: boolean
+  /** Whether projecting value between reads from `rate.apy` is meaningful to show, as an estimate. */
+  liveEstimate: boolean
+  /** Whether `costBasisAtomic`, and so a growth figure, can ever be available. */
+  growthFigure: boolean
+  /** Whether moves debit and credit real balances. The mock says false and the UI says so on screen. */
+  movesFunds: boolean
+}
+
+export interface EarnLimitCheck {
+  publicLimit: "within" | "over" | "valuation-unavailable"
+  protocolCeiling: "within" | "over" | "credit-unknown"
+  floor: "within" | "below"
+  capacity?: { status: "fits" | "short" | "unavailable"; availableAtomic?: bigint; refillMs?: number }
+  /** Each stake or exit spends two ClaimFPC-sponsored txs (SIPA publish, burn). */
+  sponsorship: "ok" | "exhausted" | "unknown"
+  /** The largest input that passes every check, when known. */
+  maxAtomic?: bigint
+  /** The smallest input the rail will sweep, DAI base units. */
+  floorAtomic: bigint
+}
+
+export interface EarnDurationStep {
+  label: string
+  expectedMs: number
+}
+
+export interface EarnQuote {
+  kind: EarnMoveKind
+  inputAtomic: bigint
+  fees: EarnFees
+  /** DAI that lands; an exit's figure is at `sharePriceAtomic`. */
+  netAtomic: bigint
+  sharesEstimateAtomic?: bigint
+  sharePriceAtomic: bigint
+  limits: EarnLimitCheck
+  /** Sum of `steps`; the adapter owns the number, the UI only words it (`durationCopy`). */
+  expectedDurationMs: number
+  steps: EarnDurationStep[]
+  quotedAt: number
+  /** Every check passed; the CTA enables on this alone. */
+  ok: boolean
+}
+
+export type EarnMoveExit =
+  | { kind: "check-again" }
+  | { kind: "finalize" }
+  | { kind: "sweep" }
+  | { kind: "recover" }
+  | { kind: "raw-susds" }
+
+export interface EarnSnapshot {
+  position: EarnPosition | null
+  rate: EarnRate | null
+  health: EarnHealth
+  /** Position and rate have been read at least once, from cache or live. */
+  hydrated: boolean
+}
+
+export interface EarnActionOptions {
+  onStage?: (stage: EarnStage) => void
+  operationId?: string
+}
+
+export interface EarnExitOptions {
+  destination?: Address
+  onStage?: (stage: EarnExitStage) => void
+  onHelperOpened?: (url: string) => void
+}
+
+/**
+ * The port. Moves are a `CachedRecordSource`, so `useCachedRecords` consumes them unchanged; the
+ * snapshot is `useSyncExternalStore`-shaped. `stake`/`exit*` resolve once the move is recorded and
+ * the burn is on its way; the real adapter may resolve later (runBurn returns at l2_mined). The UI
+ * keys nothing on the resolution point: sheets close through OperationHandOff and read progress
+ * from the record.
+ */
+export interface EarnService extends CachedRecordSource<EarnMove> {
+  readonly capabilities: EarnCapabilities
+  getSnapshot(): EarnSnapshot
+  subscribe(listener: () => void): () => void
+  /** Re-read position, rate and health now; trackers keep their own cadence. */
+  refresh(): Promise<void>
+  /** Begin polling and timers. The returned function stops them. */
+  start(): () => void
+  get(moveId: string): EarnMove | undefined
+  quote(kind: EarnMoveKind, inputAtomic: bigint, recipient?: Address): Promise<EarnQuote>
+  stake(inputDaiAtomic: bigint, opts?: EarnActionOptions): Promise<EarnMove>
+  exitToL2(sharesAtomic: bigint, opts?: EarnActionOptions): Promise<EarnMove>
+  exitToL1(sharesAtomic: bigint, recipient: Address, opts?: EarnActionOptions): Promise<EarnMove>
+  /** Post-mine "Check again": an immediate re-poll of one move (`tracker.retry` on the real rail). */
+  checkAgain(moveId: string): Promise<void>
+  runExit(moveId: string, exit: EarnMoveExit, opts?: EarnExitOptions): Promise<Hex | void>
+}
+
+// packages/front-core/src/core/services/earn/earnMoveView.ts
+import type { EarnHealth, EarnMove, EarnMoveExit, EarnMovePhase } from "./types"
+
+export const EARN_SUBMIT_TIMEOUT_MS = 10 * 60 * 1000 // WITHDRAWAL_SUBMIT_TIMEOUT_MS
+export const EARN_RELEASE_DELAYED_MS = 60 * 60 * 1000 // WITHDRAWAL_DELAYED_THRESHOLD_MS
+export const EARN_SWEEP_STUCK_MS = 4 * 60 * 1000 // STUCK_SWEEP_MS
+export const EARN_CREDIT_DELAYED_MS = 5 * 60 * 1000
+
+/** Where the amount sits. Every pending row states this; the balance card sums it. */
+export type EarnFundsLocation = "source" | "in-transit" | "destination"
+
+export interface EarnMoveView {
+  move: EarnMove
+  fundsLocation: EarnFundsLocation
+  /** Derived, non-terminal: past the clock for the current phase. */
+  delayed: boolean
+  exits: EarnMoveExit[]
+  /** Index into `earnSteps(kind)`. */
+  stepIndex: number
+  /** Remaining expected time for this phase; undefined once delayed or terminal. */
+  etaMs?: number
+}
+
+export function fundsLocationFor(phase: EarnMovePhase): EarnFundsLocation
+export function isEarnMoveDelayed(move: EarnMove, now: number, thresholds?: {
+  release?: number
+  sweep?: number
+  credit?: number
+}): boolean
+export function earnMoveView(
+  move: EarnMove,
+  now: number,
+  health: EarnHealth,
+  opts?: { connectedL1Address?: string; thresholds?: { release?: number; sweep?: number; credit?: number } },
+): EarnMoveView
+
+// packages/front-core/src/core/services/earn/earnSummary.ts
+// The one view-model the screens read. Pure; tested in front-core.
+import type { EarnCapabilities, EarnMove, EarnMoveView, EarnSnapshot } from "./types"
+
+export interface EarnSummary {
+  funded: boolean
+  /** Value at the last read. */
+  valueAtomic: bigint
+  /** Value carried to `now` at the rate when `capabilities.liveEstimate`; else `valueAtomic`. */
+  estimatedValueAtomic: bigint
+  /** `valueAtomic − costBasisAtomic`, null when the cost basis is unknown or growthFigure is off. */
+  growthAtomic: bigint | null
+  apy: number | null
+  /** "5.5% APY" or null while the rate is unknown. */
+  apyLabel: string | null
+  /** Non-terminal moves, newest first, with their views. */
+  pending: EarnMoveView[]
+  /** Delayed, recoverable or failed moves the user should look at. */
+  attention: EarnMoveView[]
+  /** Sums of in-transit moves, shown as lines, never folded into a headline. */
+  inTransitToEarnAtomic: bigint
+  inTransitToHomeAtomic: bigint
+  canStake: boolean
+  canExit: boolean
+}
+
+export function earnSummary(
+  snapshot: EarnSnapshot,
+  moves: EarnMove[],
+  capabilities: EarnCapabilities,
+  now: number,
+  opts?: { connectedL1Address?: string },
+): EarnSummary
+
+// packages/front-core/src/core/services/earn/earnCopy.ts
+import type { EarnMoveKind, EarnMovePhase } from "./types"
+
+export interface EarnPhaseCopy {
+  pill?: string
+  status: string
+  /** Stage line while `submitting` with stage `proving`. */
+  proving?: string
+  /** Detail note: where the amount is and what is being waited on. A complete sentence. */
+  note: string
+  /** Note once `delayed`; undefined where nothing changes. */
+  delayedNote?: string
+  /** "usually about 15 minutes"; undefined on terminal phases. */
+  expected?: string
+}
+
+/** Partial per kind: exit-l1 has no deposit-half rows, stakes no `paid`. Throws on an impossible pair. */
+export function earnPhaseCopy(kind: EarnMoveKind, phase: EarnMovePhase): EarnPhaseCopy
+export const EARN_DELAYED_SUBLINE = "Taking longer than usual"
+export const EARN_RECOVER_NOTE =
+  "Recovery sends the DAI to an Ethereum address you choose, not back to Home."
+/** < 2 min "About a minute", < 20 min "About {n} minutes", else "About an hour". */
+export function durationCopy(ms: number): string
+export function apyLabel(apy: number): string // "5.5% APY"
+
+// packages/front-core/src/core/services/earn/earnSteps.ts
+import type { EarnMoveKind, EarnMovePhase } from "./types"
+
+export interface EarnStep {
+  phase: EarnMovePhase
+  label: string
+}
+/** stake: Sent on Aztec → Releasing to Ethereum → Converting to savings → Added to Earn;
+ *  exit-l2: … → Converting to DAI → Back in Home; exit-l1: Sent on Aztec → Releasing → Paid. */
+export function earnSteps(kind: EarnMoveKind): readonly EarnStep[]
+/** `failed` parks on the releasing rung, as `withdrawalStepIndex` does. */
+export function earnStepIndex(kind: EarnMoveKind, phase: EarnMovePhase): number
+
+// packages/front-core/src/core/services/earn/earnMath.ts  (Maria's, apy now a parameter)
+export function apyFromSsr(ssrRay: bigint): number
+export function ssrFromApy(apy: number): bigint
+export function grow(balance: number, ms: number, apy: number): number
+export function projectLumpSum(amount: number, years: number, apy: number): number
+export type ProjectionPoint = { months: number; contributions: number; total: number }
+export function projectSeries(start: number, monthly: number, years: number, apy: number): ProjectionPoint[]
+export function simpleEarnings(amount: number, apy: number): { day: number; month: number; year: number }
+export function daysToEarn(amount: number, apy: number, target?: number): number
+export function projectValueAtomic(valueAtomic: bigint, readAt: number, now: number, apy: number): bigint
+export function sharesToDai(sharesAtomic: bigint, sharePriceAtomic: bigint): bigint
+export function daiToShares(daiAtomic: bigint, sharePriceAtomic: bigint): bigint
+
+// packages/front-core/src/core/services/earn/EarnPreferencesStore.ts
+// Design-review preferences (Include cents, Every month). Shared by both adapters so the port does
+// not carry features the rail cannot run. Key "@obsidion/earn/preferences" through the wallet storage.
+export interface EarnPreferences {
+  includeCents: boolean
+  /** DAI base units to stake on the 1st; null when off. */
+  monthlyTopUpAtomic: bigint | null
+}
+export class EarnPreferencesStore {
+  static get(storage?: IStorageAdapter): EarnPreferencesStore
+  load(): Promise<void>
+  get(): EarnPreferences
+  set(patch: Partial<EarnPreferences>): Promise<void>
+  subscribe(listener: () => void): () => void
+}
+
+// packages/front-core/src/core/services/earn/mockProfiles.ts
+export type EarnMockSpeed = "realistic" | "fast" | "instant"
+export type EarnMockScript =
+  | "stalled" | "stuck-sweep" | "sky-paused" | "cap" | "fail" | "frozen" | "reorg" | "seeded" | "figma"
+export interface EarnMockProfile {
+  speed: EarnMockSpeed
+  scripts: ReadonlySet<EarnMockScript>
+}
+/** Per-phase durations in ms, cumulative offsets computed by `phaseAt(kind, startTime, now)`. */
+export const EARN_MOCK_TIMELINES: Readonly<Record<EarnMockSpeed, Readonly<Record<EarnMovePhase, number>>>>
+/** Placeholders from dev/demoFixtures.ts (0.10 tip, 0.10 cut, 0.25 SIPA fee, 0.10 Sky cut). Not deployed values. */
+export const EARN_MOCK_FEES: { exitTip: bigint; exitCut: bigint; arrivalFee: bigint }
+export const EARN_MOCK_APY = 0.055
+
+// packages/front-core/src/core/services/earn/MockEarnService.ts
+export interface MockEarnOptions {
+  profile: EarnMockProfile
+  /** The real Home figure, so stake `maxAtomic` and the overspend check are honest. */
+  homeBalanceAtomic: () => bigint | null
+  /** Panel and scripts read/write these at runtime. */
+  connectedL1Address?: () => string | undefined
+  now?: () => number
+}
+/** A factory, not a `get(storage, opts)` singleton: later options must not be silently dropped. */
+export function createMockEarnService(storage: IStorageAdapter, options: MockEarnOptions): MockEarnService
+export interface MockEarnService extends EarnService {
+  setProfile(profile: EarnMockProfile): void
+  getProfile(): EarnMockProfile
+  reset(): Promise<void>
+}
+
+// packages/front-core/src/hooks/useEarn.tsx
+import type { ReactNode } from "react"
+import type React from "react"
+
+export function EarnServiceProvider(props: {
+  service: EarnService | null
+  children: ReactNode
+}): React.JSX.Element
+/** null when no adapter is wired: the route renders the unavailable card, Home hides the banner. */
+export function useEarnService(): EarnService | null
+export function useEarn(opts?: { connectedL1Address?: string }): {
+  service: EarnService
+  snapshot: EarnSnapshot
+  moves: EarnMove[]
+  hydrated: boolean
+  summary: EarnSummary
+  /** Ticks every 120 ms while `liveEstimate` and funded, else once a second while a move is pending. */
+  now: number
+}
+export function useEarnPreferences(): {
+  preferences: EarnPreferences
+  setPreferences: (patch: Partial<EarnPreferences>) => Promise<void>
+}
+
+// packages/web-wallet/src/features/earn/earnFormat.ts  (the only bigint→display module for Earn)
+export function usdAtomic(atomic: bigint): string // usdBalance(formatUnits(atomic, 18))
+export function usdFigureAtomic(atomic: bigint): string // usdFigure(...)
+export function usdCompactAtomic(atomic: bigint): string // "$1,000" / "$1,000.02"
+export function usdKilo(n: number): string
+export function splitTicking(atomic: bigint): { whole: string; ticking: string }
+export function sharesLabel(atomic: bigint, token: EarnToken): string // tokenAmount + symbol
+export function parseUsdToAtomic(text: string): bigint | null

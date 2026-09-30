@@ -23,6 +23,10 @@ export type OperationFlow =
   | "request-link"
   | "migration"
   | "migration-arrival"
+  // Earn: a stake burns Home DAI toward the savings rail; an exit burns shares back. Both exit
+  // kinds share one flow, since the operation is the share burn either way.
+  | "earn-stake"
+  | "earn-exit"
 
 /** The user stopped the flow before anything was sent: a closed passkey prompt, or a cancel. */
 export function isFlowCancelled(err: unknown): boolean {

@@ -25,11 +25,16 @@ interface FlowCopy {
 }
 
 /**
- * `balanceKept`: the amount came out of the balance, so the user needs to hear it is still there.
- * `interrupted` is the activity row's own tab-close text, where the flow writes one.
+ * `balanceKept`: the amount came out of the balance, so the user needs to hear it is still there;
+ * `where` names that balance when it is not Home's. `interrupted` is the activity row's own
+ * tab-close text, where the flow writes one.
  */
-function failures(balanceKept: boolean, interrupted?: string): Pick<FlowCopy, "causes" | "thrown"> {
-  const kept = balanceKept ? " The amount is still in your balance." : ""
+function failures(
+  balanceKept: boolean,
+  interrupted?: string,
+  where = "your balance",
+): Pick<FlowCopy, "causes" | "thrown"> {
+  const kept = balanceKept ? ` The amount is still in ${where}.` : ""
   return {
     causes: {
       interrupted: interrupted ?? `The tab closed before it was sent.${kept}`,
@@ -127,6 +132,26 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     causes: { interrupted: null, dropped: null },
     thrown: "Nothing moved. You can try again.",
     describeError: () => "Nothing moved. You can try again.",
+  },
+  // Both Earn flows end on their move record's own rows, so the panel writes no settled row; the
+  // settled titles are for those rows.
+  "earn-stake": {
+    live: "Adding to Earn",
+    settled: "Added to Earn",
+    failed: "Adding to Earn failed",
+    busy: "Waiting for your funds to move to Earn",
+    icon: "earn",
+    outcome: "record",
+    ...failures(true),
+  },
+  "earn-exit": {
+    live: "Withdrawing from Earn",
+    settled: "Back in Home",
+    failed: "Withdrawing from Earn failed",
+    busy: "Waiting for your funds to leave Earn",
+    icon: "earn",
+    outcome: "record",
+    ...failures(true, undefined, "Earn"),
   },
 }
 

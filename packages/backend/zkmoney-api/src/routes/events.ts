@@ -77,6 +77,14 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "deposit_swept",
   "deposit_self_swept",
   "deposit_recovered",
+  // Earn funnel: opened, then a confirmed/submitted/settled trio per direction (stake, exit).
+  "earn_opened",
+  "earn_stake_confirmed",
+  "earn_stake_submitted",
+  "earn_stake_settled",
+  "earn_exit_confirmed",
+  "earn_exit_submitted",
+  "earn_exit_settled",
   // paylink-web's identifier-free landing beacon.
   "paylink_landing_view",
   // launch-campaign-web's identifier-free waitlist funnel (ULT-774).
@@ -283,6 +291,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "request-link",
     "migration",
     "migration-arrival",
+    // The Earn sheets' confirmed/submitted events and any proving event over an Earn operation.
+    "earn-stake",
+    "earn-exit",
   ),
   fresh: BOOL,
   fulfills_request: BOOL,

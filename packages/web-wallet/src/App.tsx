@@ -1,13 +1,14 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { ContractService, Network } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import { lazy, Suspense, useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 import {
   AccountProvider,
   AssetProvider,
   ConfigProvider,
   LocalConfigStore,
   ContactStorage,
+  EarnServiceProvider,
   IssuedConnectStorage,
   NameClaimStore,
   RequestStorage,
@@ -18,6 +19,7 @@ import {
   createOxideTeeSignerSource,
   passThroughScreener,
   useAztecContext,
+  useBalance,
   useContractServiceContext,
 } from "@obsidion/front-core"
 import {
@@ -31,6 +33,7 @@ import {
 } from "react-router-dom"
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import { getConfig, type WebBootConfig } from "./config/env"
+import { earnEnabled } from "./config/features"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
@@ -66,6 +69,8 @@ import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { EarnScreen } from "./features/earn/EarnScreen"
+import { parseUsdToAtomic } from "./features/earn/earnFormat"
+import { getEarnService } from "./features/earn/earnGateway"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
@@ -285,6 +290,19 @@ function SipaDepositsMount() {
 }
 
 /**
+ * The one `EarnService` Home and the Earn page share, so a move started on one is pending on the
+ * other. The gateway memoizes it per page load and re-reads Home through the thunk on every render,
+ * so a stake's ceiling is the latest known figure, null while the balance is unknown. Without a
+ * wired rail the service is null: the page shows the unavailable card and Home hides the banner.
+ */
+function EarnServiceMount({ children }: { children: ReactNode }) {
+  const { walletBalance, balanceKnown } = useBalance()
+  const homeBalanceAtomic = balanceKnown ? parseUsdToAtomic(walletBalance) : null
+  const service = getEarnService({ homeBalanceAtomic: () => homeBalanceAtomic })
+  return <EarnServiceProvider service={service}>{children}</EarnServiceProvider>
+}
+
+/**
  * A visitor with no identity reached a wallet route directly — the campaign hand-off lands on
  * /claim and a returning sign-in on /enter, so neither passes through here. Send them to the
  * campaign to sign up, rather than the wallet's own "you're in" invite. With no campaign URL
@@ -336,7 +354,9 @@ function WalletGate() {
       {!isDemoMode() && <TransferScannerMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
-      <Outlet />
+      <EarnServiceMount>
+        <Outlet />
+      </EarnServiceMount>
       {/* Funds-gated: pops "Migration detected" when a retired deployment still holds value.
           Last so it stacks above any route-level sheet (same z-index, later in DOM). */}
       <MigrationDetectionMount />
@@ -528,7 +548,13 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                         </Route>
                                         <Route element={<NameGate />}>
                                           <Route path="deposit" element={<DepositScreen />} />
-                                          <Route path="earn" element={<EarnScreen />} />
+                                          {/* Off `ACTIVATION_GATED` and `SponsoredRailGate` while
+                                              the mock is the only rail: it moves no funds, so it
+                                              must not raise the activation sheet (see
+                                              EARN_SWITCHOVER_CHECKLIST in earnGateway.ts). */}
+                                          {earnEnabled && (
+                                            <Route path="earn" element={<EarnScreen />} />
+                                          )}
                                           <Route element={<SponsoredRailGate />}>
                                             <Route path="links/new" element={<NewLinkScreen />} />
                                             <Route

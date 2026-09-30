@@ -203,6 +203,8 @@ jobs:
           # A headless drive of a staging preview creates passkeys with Chromium's virtual
           # authenticator; the wallet refuses the flag on mainnet, so prod-preview leaves it unset.
           VITE_E2E_VIRTUAL_AUTHENTICATORS: ${{ needs.guard.outputs.target == 'staging' && 'true' || '' }}
+          # The Earn page's browser-local mock rail moves no funds; the wallet refuses it on mainnet.
+          VITE_EARN_MOCK_RAIL: ${{ needs.guard.outputs.target == 'staging' && 'true' || '' }}
         run: |
           pnpm --filter @obsidion/web-wallet build
           node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "$VITE_PASSKEY_ENVIRONMENT"

@@ -1,48 +1,59 @@
+/**
+ * The Earn page's history: one `EarnMoveRow` per move between Home and Earn, the ones still on
+ * their way first. Each row's view is derived here at render from `now` and the rail's health, so
+ * the card keeps no clock and stores nothing. The range picker filters by when a move started.
+ */
 import { useState } from "react"
-import { rowTimestamp, usdBalance } from "../../ui/format"
-import type { EarnEntry } from "./earnLedger"
+import {
+  EARN_TERMINAL_PHASES,
+  earnMoveView,
+  type EarnHealth,
+  type EarnMove,
+  type EarnMoveExit,
+  type EarnMoveView,
+} from "@obsidion/front-core"
+import { EarnMoveRow } from "./EarnMoveRow"
 
-const METRICS = ["Total rewards", "Balance value"] as const
-type Metric = (typeof METRICS)[number]
 const RANGES = { "all": "All time", "30d": "30 days", "7d": "7 days" } as const
 type Range = keyof typeof RANGES
 const RANGE_MS: Record<Range, number> = { "all": Infinity, "30d": 30 * 864e5, "7d": 7 * 864e5 }
 
-const ROW: Record<EarnEntry["kind"], { title: string; route: string; sign: "+" | "-" }> = {
-  "transfer-in": { title: "Balance transfer", route: "Home → Earn", sign: "+" },
-  "transfer-out": { title: "Balance transfer", route: "Earn → Home", sign: "-" },
-  "reward": { title: "Earn", route: "Rewards → Earn", sign: "+" },
+export interface EarnHistoryCardProps {
+  moves: EarnMove[]
+  health: EarnHealth
+  now: number
+  onCheckAgain: (moveId: string) => void
+  /** Reaches every row unchanged; nothing fires until the exit sheet lands. */
+  onExit?: (moveId: string, exit: EarnMoveExit) => void
+  /** The wallet connected for L1 self-submits; a paused exit offers raw sUSDS only to it. */
+  connectedL1Address?: string
 }
 
-/** The ledger's rows: every move between Home and Earn, and each booked reward. */
+/** Pending above settled, newest first within each, as `earnSummary` orders its lists. */
+function rowOrder(a: EarnMoveView, b: EarnMoveView): number {
+  const settled = (view: EarnMoveView) => (EARN_TERMINAL_PHASES.has(view.move.phase) ? 1 : 0)
+  return settled(a) - settled(b) || b.move.startTime - a.move.startTime
+}
+
 export function EarnHistoryCard({
-  entries,
-  now = Date.now(),
-}: {
-  entries: EarnEntry[]
-  now?: number
-}) {
-  const [metric, setMetric] = useState<Metric>("Total rewards")
+  moves,
+  health,
+  now,
+  onCheckAgain,
+  onExit,
+  connectedL1Address,
+}: EarnHistoryCardProps) {
   const [range, setRange] = useState<Range>("all")
-  const visible = entries.filter(
-    (e) => now - e.at <= RANGE_MS[range] && (metric === "Total rewards" || e.kind !== "reward"),
-  )
+  const rows = moves
+    .filter((move) => now - move.startTime <= RANGE_MS[range])
+    .map((move) => earnMoveView(move, now, health, { connectedL1Address }))
+    .sort(rowOrder)
   return (
     <section className="ww-earn-card ww-earn-history" aria-label="Earn history">
       <div className="ww-earn-history__controls">
-        <div className="ww-earn-seg" role="group" aria-label="Show">
-          {METRICS.map((m) => (
-            <button
-              key={m}
-              type="button"
-              className="zkm-btn-reset"
-              aria-pressed={metric === m}
-              onClick={() => setMetric(m)}
-            >
-              {m}
-            </button>
-          ))}
-        </div>
+        {/* Holds the left of the row where the Figma's metric segment sat; styled as the hero's
+            heading until earn.css grows a history one. */}
+        <span className="ww-earn-hero__head">History</span>
         <select
           className="ww-earn-range"
           aria-label="Period"
@@ -57,29 +68,13 @@ export function EarnHistoryCard({
         </select>
       </div>
       <div className="ww-earn-history__list">
-        {visible.map((entry) => {
-          const row = ROW[entry.kind]
-          const amount = usdBalance(String(Math.round(entry.amount * 100) / 100))
-          return (
-            <div className="ww-earn-row" key={entry.id}>
-              <span className="ww-earn-row__who">
-                <span className="ww-earn-row__avatar" aria-hidden>
-                  E
-                </span>
-                <span className="ww-earn-row__text">
-                  <b>{row.title}</b>
-                  <span>{row.route}</span>
-                </span>
-              </span>
-              <span className="ww-earn-row__amount">
-                <b data-positive={entry.kind === "reward" || undefined}>{`${row.sign}${amount}`}</b>
-                <span>{rowTimestamp(entry.at)}</span>
-              </span>
-            </div>
-          )
-        })}
-        {visible.length === 0 && (
-          <span className="ww-earn-history__empty">Nothing in this period.</span>
+        {rows.map((view) => (
+          <EarnMoveRow key={view.move.id} view={view} onCheckAgain={onCheckAgain} onExit={onExit} />
+        ))}
+        {rows.length === 0 && (
+          <span className="ww-earn-history__empty">
+            {moves.length === 0 ? "No transactions yet" : "Nothing in this period."}
+          </span>
         )}
       </div>
     </section>

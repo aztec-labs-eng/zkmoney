@@ -98,6 +98,12 @@ export type WebWalletConfig = {
    */
   accountServiceTestMode: boolean
   /**
+   * The Earn page runs on its browser-local mock rail (`VITE_EARN_MOCK_RAIL`), which moves no
+   * funds. `features.ts` reads the same flag at module scope for the route and nav; this is where
+   * the boot refuses it on mainnet. Staging previews only, until the Sky adapter lands.
+   */
+  earnMockRail: boolean
+  /**
    * TEE enclave base URL (co-signer for oxide-token operations); `/rpc` is
    * appended. Empty means "use the manifest's own enclaveUrl verbatim".
    */
@@ -165,6 +171,19 @@ function resolveAccountServiceTestMode(
     )
   }
   return testMode
+}
+
+/**
+ * Off unless set to "true", like the other build flags. The mock rail shows a simulated Earn
+ * position and stake/exit ladders; a mainnet build wearing it would present funds that never moved,
+ * so mainnet refuses the flag outright.
+ */
+function resolveEarnMockRail(env: Record<string, string | undefined>, network: Network): boolean {
+  const mockRail = env.VITE_EARN_MOCK_RAIL === "true"
+  if (mockRail && network === Network.MAINNET) {
+    throw new Error("VITE_EARN_MOCK_RAIL=true simulates the Earn rail — not valid on mainnet")
+  }
+  return mockRail
 }
 
 /**
@@ -323,6 +342,7 @@ export function loadConfig(
     campaignUrl: resolveCampaignUrl(env),
     admissionGate: false,
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
+    earnMockRail: resolveEarnMockRail(env, network),
     enclaveUrl: defaultEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
     xmtpEnv: resolveXmtpEnv(env, network),

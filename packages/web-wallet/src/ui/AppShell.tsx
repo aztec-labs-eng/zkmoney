@@ -28,6 +28,7 @@ import { useNotificationsPanelOpen } from "./NotificationsPanel"
 import { NotificationsBell } from "./NotificationsBell"
 import { ContactStorage, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { isDemoMode } from "../dev/demoFlag"
+import { earnEnabled } from "../config/features"
 import { createContext, useContext, useMemo } from "react"
 import "./shell.css"
 
@@ -68,6 +69,8 @@ const NAV_PHONE: NavItem[] = [
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
 const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
+/** The entries this build ships: Earn only behind its flag, so `next` without it carries none. */
+const shipped = (items: NavItem[]) => items.filter(({ path }) => earnEnabled || path !== "/earn")
 /** Phone tab bar: Home and the four payment actions, in the menu's order. */
 const NAV_TABS: NavItem[] = NAV_PHONE.filter(
   ({ path }) => path !== "/contacts" && path !== "/activity" && path !== "/earn",
@@ -292,7 +295,7 @@ export function SidebarLayout({
       </div>
       <hr className="ww-divider" />
       <div className="ww-sidebar__menu">
-        {(phone ? NAV_PHONE : NAV_MAIN).map(navButton)}
+        {shipped(phone ? NAV_PHONE : NAV_MAIN).map(navButton)}
         <hr className="ww-divider" />
         {navButton(NAV_SETTINGS)}
       </div>
