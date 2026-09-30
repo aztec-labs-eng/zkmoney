@@ -21,7 +21,6 @@ import {
   checkAssertionRoute,
   checkCreationRoute,
   creationHintsFor,
-  hintsFor,
   isSecurityKey,
   offerableTransports,
   requestedAttachment,
@@ -52,7 +51,7 @@ export type PasskeyCreationOptions = {
   rpId: string
   rpName: string
   userName: string
-  /** Steering for laptop ceremonies; `null` sends none. */
+  /** The route a laptop creation opens on; absent opens on the phone, `null` sends no hints. */
   laptopHints?: readonly PasskeyHint[] | null
   /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
   extraProviders?: readonly string[]
@@ -132,13 +131,14 @@ export async function runPasskeyCreation(
     // from the create result is kept.
     const challenge = await options.challengeForChained()
     // A security key that just answered is asked again as itself: its transports send the browser
-    // straight back to it, and naming it keeps the sheet off the phone route.
+    // straight back to it, and naming it keeps the sheet off the phone route. A laptop otherwise
+    // asks over the routes it created on; a phone names none.
     const again = securityKey
       ? {
           hints: ["security-key"] as const,
           ...(created.transports?.length ? { transports: created.transports } : {}),
         }
-      : { hints: hintsFor(posture, options.laptopHints) }
+      : { hints: posture === "laptop" ? hints : undefined }
     chained = await ceremony.assert({
       rpId,
       challenge,
