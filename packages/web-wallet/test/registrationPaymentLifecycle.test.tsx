@@ -30,7 +30,26 @@ vi.mock("../src/ui/hooks", () => ({ useCopy: () => ({ copied: false, copy: vi.fn
 vi.mock("../src/features/onboarding/registrationFunnel", () => ({
   reportRegistrationDepositShown: vi.fn(),
 }))
-vi.mock("@obsidion/web-ds", () => ({ Icon: () => null }))
+vi.mock("@obsidion/web-ds", () => ({
+  Icon: () => null,
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+  PrimaryGradientButton: ({
+    title,
+    onClick,
+    isDisabled,
+    isLoading,
+  }: {
+    title: string
+    onClick?: () => void
+    isDisabled?: boolean
+    isLoading?: boolean
+  }) => (
+    <button type="button" onClick={onClick} disabled={isDisabled || isLoading}>
+      {title}
+    </button>
+  ),
+  TopNavIconButton: () => null,
+}))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ l1ChainId: 11155111 }) }))
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
@@ -93,10 +112,19 @@ afterEach(() => {
   act(() => root.unmount())
   el.remove()
 })
+/** The row opens the confirmation for a new payment; a recheck runs from the row itself. */
 const pay = async () => {
   await act(async () => {
     el.querySelector<HTMLButtonElement>(".ww-deposit__connect")!.click()
   })
+  const confirm = [...el.querySelectorAll<HTMLButtonElement>("dialog button")].find(
+    (b) => b.textContent === "Confirm payment",
+  )
+  if (confirm) {
+    await act(async () => {
+      confirm.click()
+    })
+  }
 }
 const button = () => el.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
 const reopen = () => {

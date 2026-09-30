@@ -84,6 +84,28 @@ export interface DepositTerms {
   swapAssets?: string
 }
 
+/** What the total covers; each part is unknown until its inputs are read. */
+export function depositTermsSplit({ total, fee, sweepFee, fpcCut }: DepositTerms): {
+  price?: bigint
+  funding?: bigint
+  opening?: bigint
+} {
+  const spent = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
+  return {
+    // The tag price is what the fee carries above the sweep.
+    price:
+      fee === undefined || sweepFee === undefined
+        ? undefined
+        : fee > sweepFee
+        ? fee - sweepFee
+        : 0n,
+    // The relayer's sweep fee funds the network like the portal's cut, on every schedule: one figure.
+    funding: sweepFee === undefined || fpcCut === undefined ? undefined : sweepFee + fpcCut,
+    opening:
+      spent === undefined || total === undefined ? undefined : total > spent ? total - spent : 0n,
+  }
+}
+
 /** Every figure carries its own test id, so a check reads the figure, not the sentence around it. */
 function TermsRow({ id, label, value }: { id: string; label: string; value: ReactNode }) {
   return (
@@ -114,19 +136,11 @@ export function DepositTermsRows({
   /** Opens the limit's details. */
   limitInfo?: ReactNode
 }) {
-  const { total, fee, sweepFee, tokenDecimals, kind, fpcCut, scheduleUnavailable } = terms
-  const { tokenSymbol, swapAssets } = terms
+  const { total, tokenDecimals, kind, scheduleUnavailable, tokenSymbol, swapAssets } = terms
   const amount = (v: bigint) => formatDepositAmount(v, tokenDecimals)
-  const spent = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
-  const opening =
-    spent === undefined || total === undefined ? undefined : total > spent ? total - spent : 0n
+  const { price, funding, opening } = depositTermsSplit(terms)
   const priced = !scheduleUnavailable
   const free = kind === "earned_tag"
-  // The relayer's sweep fee funds the network like the portal's cut, on every schedule: one row
-  // names both, and the tag price is what the fee carries above the sweep.
-  const funding = sweepFee === undefined || fpcCut === undefined ? undefined : sweepFee + fpcCut
-  const price =
-    fee === undefined || sweepFee === undefined ? undefined : fee > sweepFee ? fee - sweepFee : 0n
   return (
     <div className="ww-deposit-terms">
       <TermsRow
