@@ -30,7 +30,7 @@ import { useHoldEndpoints } from "../../ui/endpointsHold"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission, type AdmissionCheck } from "../identity/admission"
 import { campaignSignedOutUrl } from "../identity/campaignReturn"
-import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { type CeremonyGate, isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
   ADMISSION_UNAVAILABLE,
@@ -298,6 +298,12 @@ export function EnterAppScreen() {
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate(currentDevicePosture, {
     holdsSignIn: false,
   })
+  // A sign-in reaches the gate only on its way to a prompt; a key this browser holds skips both.
+  const [prompted, setPrompted] = useState(false)
+  const promptGate: CeremonyGate = (options) => {
+    setPrompted(true)
+    return gate(options)
+  }
   // A recovered-but-unnamed claim + its rebuilt account, threaded to the confirm step.
   const claimRef = useRef<EnteredClaim | undefined>(undefined)
   const accountRef = useRef<ObsidionAccount | undefined>(undefined)
@@ -327,6 +333,7 @@ export function EnterAppScreen() {
     attemptRef.current?.superseded()
     attemptRef.current = attempt
     opRef.current?.abort()
+    setPrompted(false)
     const op = new AbortController()
     opRef.current = op
     return op
@@ -831,7 +838,7 @@ export function EnterAppScreen() {
             enterWithPasskey(obsidionWallet!, config, handle || undefined, {
               contractService: contractService!,
               ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
-              gate,
+              gate: promptGate,
               strictTag: strict,
               signal: op.signal,
               cacheOnly: true,
@@ -884,7 +891,7 @@ export function EnterAppScreen() {
             enterWithPasskey(obsidionWallet!, config, tag || undefined, {
               contractService: contractService!,
               ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
-              gate,
+              gate: promptGate,
               chooser: chooserRef.current,
               strictTag: strict,
               signal: op.signal,
@@ -950,7 +957,7 @@ export function EnterAppScreen() {
               enterWithPasskey(obsidionWallet!, config, target.tag, {
                 contractService: contractService!,
                 ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
-                gate,
+                gate: promptGate,
                 hints: target.candidate,
                 signal: op.signal,
                 restoreCache: false,
@@ -1276,7 +1283,7 @@ export function EnterAppScreen() {
               </p>
             )}
             <OnboardingSpinnerBody
-              label="Signing in with passkey…"
+              label={prompted ? "Signing in with passkey…" : "Signing in…"}
               cancelLabel="Cancel sign-in"
               onCancel={cancelSignIn}
             />
