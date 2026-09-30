@@ -334,8 +334,8 @@ sits at `pendingClaim`.
   threshold into `account-service/.env.sandbox`; the token, node URL and paylink class ids come from
   the generated sandbox profile and the sandbox oxide manifest. The service does not migrate at
   boot: run `pnpm db:migrate` in `packages/backend/account-service` (migrations 021 and 022) and
-  restart it after regenerating the env. Vite reads `ACCOUNT_SERVICE_TARGET` from `.env.local` so
-  the sandbox service on 5060 is reachable through `/svc/account`.
+  restart it after regenerating the env. Vite's `/svc/account` proxy targets the sandbox service
+  on 5060 by default.
 - **Ticket schedule.** With tickets accepted, `ACCOUNT_GOLDEN_TICKET_FEE` must be above 0 and at
   least `ACCOUNT_REGISTRATION_SWEEP_FEE` (the sweep fee the RegistrationSIPA was deployed with;
   `deploySandboxOxide` writes it), or the service refuses to boot; the earned schedule has its own

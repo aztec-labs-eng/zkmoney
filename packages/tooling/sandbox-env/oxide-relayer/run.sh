@@ -23,9 +23,8 @@
 #   ./run.sh [--rebuild | --build-only] [extra relayer args…]
 #   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts,
 #   which sets OXIDE_RELAYER_MODES=l1-operations — the mode submits broadcast L1
-#   operations such as withdrawal completions and swap-on-withdraw escrow deploys,
-#   with the caveat on --allow-unprofitable below); inline env vars still override
-#   it. Withdrawal completion needs a registered enclave (FleetSigner.connect fails
+#   operations such as withdrawal completions and swap-on-withdraw escrow deploys);
+#   inline env vars still override it. Withdrawal completion needs a registered enclave (FleetSigner.connect fails
 #   without one; start-servers-sandbox.sh --with-enclave registers the mock TEE).
 #
 # Env (any of these can live in .env.sandbox instead of the command line):
@@ -151,14 +150,8 @@ echo "== state db tag: $DEPLOYMENT_TAG =="
 # The sandbox deploys the manifest entry's subsidy contracts unfunded, so --allow-unprofitable
 # lets the relayer sweep deposits and release withdrawals at its own gas cost.
 #
-# The flag also removes the floor for l1-operations, and there it is currently HARMFUL: the
-# submitter accepts a zero-payout quote, so it fires the escrow `deploy` while the withdrawal is
-# still in flight. That call is a balance-gated no-op, mines successfully, and the operation is
-# marked `executed` for good — so the swap never runs once the funds land. It cannot simply be
-# turned off either: ChainlinkPriceOracle resolves to the MAINNET feed address on a local devnet
-# and nothing etches a stub there, so pricing a minPayout would throw. The fix is upstream (defer a
-# zero-payout operation under every policy); until the pin carries it, complete a sandbox swap by
-# calling SwapEscrowFactory.deploy yourself.
+# The flag also zeroes the l1-operations payout floor. A swap-on-withdraw operation waits on its
+# escrow's DAI balance, so the relayer runs the swap only once the release has funded the escrow.
 #
 # l1-operations is the only mode the sandbox needs; it requires a registered enclave.
 MODES="${OXIDE_RELAYER_MODES:-l1-operations}"

@@ -24,14 +24,13 @@ const crossOriginIsolation = {
 
 // The app reaches account-service same-origin through this proxy (CORS-free); the
 // mock TEE enclave rides the same pattern. Production fronts both behind the app
-// origin the same way. account-service listens on 8060 — off the SIP ports 5060/5061,
-// which browsers and undici fetch reject (net::ERR_UNSAFE_PORT / "bad port"). The
-// sandbox launcher still binds 5060; set ACCOUNT_SERVICE_TARGET in `.env.local`.
+// origin the same way. The default is the sandbox launcher's account-service port: the
+// browser only sees `/svc/account`, so 5060 being a WHATWG "bad port" never reaches it.
 function backendProxies(fileEnv: Record<string, string>) {
   const target = (name: string, fallback: string) => process.env[name] || fileEnv[name] || fallback
   return {
     "/svc/account": {
-      target: target("ACCOUNT_SERVICE_TARGET", "http://localhost:8060"),
+      target: target("ACCOUNT_SERVICE_TARGET", "http://localhost:5060"),
       changeOrigin: true,
       rewrite: (path: string) => path.replace(/^\/svc\/account/, ""),
     },

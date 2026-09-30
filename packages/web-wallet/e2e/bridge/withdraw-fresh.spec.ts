@@ -1,9 +1,6 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { execSync } from "node:child_process"
-import { dirname, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
-import { expect, test } from "@playwright/test"
-import { createPublicClient, erc20Abi, http, parseAbi, type Address } from "viem"
+import { expect, test, type Page } from "@playwright/test"
+import { createPublicClient, erc20Abi, http, parseAbi, type Address, type PublicClient } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { mineBlocks } from "../support/chain"
 import { depositIntoWallet, navigateTo } from "../support/wallet"
@@ -16,21 +13,13 @@ import {
 import { L1_RPC, pinnedDeployment } from "../support/l1"
 import { onboard } from "../support/onboarding"
 
-// A history-free L1 address receives USDC and a share of ETH for gas through two sponsored burns to
-// two swap escrows, the ETH leg first. L1 is held to what the wallet committed: both escrows
-// execute, and the recipient's ETH and USDC gains are the two simulated outputs to the wei.
+// A history-free L1 address receives a withdrawal through sponsored withdrawal to swap escrows. L1 is held
+// to what the wallet committed: the sandbox relayer runs every swap through the operation executor
+// once the release funds its escrow, and the recipient's gains are the simulated outputs to the wei.
 //
-// One passkey signature covers both burns, and the sheet closes as that ceremony ends: the burns
-// run on under the bell.
-//
-// The sandbox relayer runs each escrow once its release lands. A leg still parked at `swapping`
-// after the release is completed through the operator script, the permissionless path the wallet's
-// own "Run swap manually" takes; either way the assertion is the swap, not the release.
+// One passkey signature covers the withdrawals, and the sheet closes as that ceremony ends: the burns run
+// on under the bell.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 1_200_000)
-const SANDBOX_ENV_DIR = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  "../../../tooling/sandbox-env",
-)
 const WALLET_NAME = "Ghost in mempool"
 const WITHDRAWALS_KEY = "@obsidion/withdrawals/records"
 
@@ -46,12 +35,99 @@ interface StoredLeg {
   groupLeg?: string
   swapOutput?: string
   swapEscrow?: string
-  swapNonce?: string
-  swapRecoveryCommitment?: string
   swapRelayerTip?: string
   swapEstimatedOut?: string
   swapExecuteTxHash?: string
   recipient: string
+}
+
+/** The pinned deployment's swap factory, the executor the relayer runs operations through, and USDC. */
+async function swapStack(l1: PublicClient) {
+  const deployment = await pinnedDeployment()
+  const factory = deployment.swapEscrowFactory as Address | undefined
+  expect(factory, "the pinned sandbox deployment must publish a swapEscrowFactory").toBeTruthy()
+  const executor = deployment.operationExecutor as Address | undefined
+  expect(executor, "the pinned sandbox deployment must publish an operationExecutor").toBeTruthy()
+  const implementation = await l1.readContract({
+    address: factory!,
+    abi: SWAP_ESCROW_FACTORY_ABI,
+    functionName: "IMPLEMENTATION",
+  })
+  const usdc = await l1.readContract({
+    address: implementation,
+    abi: SWAP_ESCROW_ABI,
+    functionName: "USDC",
+  })
+  return { factory: factory!, executor: executor!, usdc }
+}
+
+/** Onboard, fund, and open the amount sheet for `recipient` through the fresh-address branch. */
+async function openFreshSheet(page: Page, handle: string, deposit: bigint, recipient: Address) {
+  await onboard(page, handle, FLOW_TIMEOUT)
+  await depositIntoWallet(page, deposit)
+
+  await navigateTo(page, "Withdraw")
+  await expect(page.getByText("Select withdrawal method")).toBeVisible({ timeout: 60_000 })
+  await page.getByRole("button", { name: /Withdraw to a fresh address/ }).click()
+
+  // Paste screen: the verdict reads the address on L1 and the screener clears it.
+  const addressInput = page.getByPlaceholder("0x")
+  await expect(addressInput).toBeVisible({ timeout: 30_000 })
+  await addressInput.fill(recipient)
+  await expect(page.getByText("Looks fresh")).toBeVisible({ timeout: 60_000 })
+  await page.getByPlaceholder("e.g. Ghost in mempool").fill(WALLET_NAME)
+  const proceed = page.getByRole("button", { name: "Continue" })
+  await expect(proceed).toBeEnabled({ timeout: 60_000 })
+  await proceed.click()
+
+  const sheet = page.getByRole("dialog", { name: "Withdraw", exact: true })
+  await expect(sheet.getByRole("textbox", { name: "Amount" })).toBeVisible({ timeout: 30_000 })
+  return sheet
+}
+
+/**
+ * The persisted records to `recipient` once each has settled `done`. The tracker moves a record past
+ * `finalizing_l1` only after the relayer's L1 release, and to `done` only once its escrow is emptied;
+ * the proven tip only advances with mined L2 blocks, so drive between checks.
+ */
+async function settledRecords(page: Page, recipient: Address, count: number) {
+  const records = async () =>
+    Object.values(
+      (await readAccountStorage<Record<string, StoredLeg>>(page, WITHDRAWALS_KEY)) ?? {},
+    ).filter((r) => r.recipient.toLowerCase() === recipient.toLowerCase())
+  let rows = await records()
+  for (
+    let i = 0;
+    i < 60 && !(rows.length === count && rows.every((r) => r.phase === "done"));
+    i++
+  ) {
+    await mineBlocks(1)
+    await page.waitForTimeout(10_000)
+    rows = await records()
+  }
+  expect(rows.map((r) => r.phase)).toEqual(Array(count).fill("done"))
+  return rows
+}
+
+/** The relayer ran the record's swap: the escrow executed in the recorded tx, tipping the executor. */
+async function expectRelayedSwap(
+  l1: PublicClient,
+  { factory, executor }: { factory: Address; executor: Address },
+  record: StoredLeg,
+) {
+  expect(record.swapRelayerTip).toMatch(/^[1-9]\d*$/)
+  expect(record.swapEstimatedOut).toMatch(/^[1-9]\d*$/)
+  const [executed] = await l1.getLogs({
+    address: factory,
+    event: SWAP_ESCROW_FACTORY_ABI[1],
+    args: { escrow: record.swapEscrow as Address },
+    fromBlock: 0n,
+  })
+  expect(executed, `no SwapEscrowExecuted for the ${record.swapOutput} escrow`).toBeTruthy()
+  expect(executed!.transactionHash.toLowerCase()).toBe(record.swapExecuteTxHash!.toLowerCase())
+  expect(executed!.args.tipRecipient!.toLowerCase(), "the relayer ran the swap").toBe(
+    executor.toLowerCase(),
+  )
 }
 
 test("fresh address: two sponsored burns land USDC and ETH", async ({ context, page }) => {
@@ -63,49 +139,14 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
   // wei that lands is the withdrawal's.
   const recipient = privateKeyToAccount(generatePrivateKey()).address
   const l1 = createPublicClient({ transport: http(L1_RPC) })
+  const stack = await swapStack(l1)
 
-  const factory = (await pinnedDeployment()).swapEscrowFactory as Address | undefined
-  expect(factory, "the pinned sandbox deployment must publish a swapEscrowFactory").toBeTruthy()
-  const implementation = await l1.readContract({
-    address: factory!,
-    abi: SWAP_ESCROW_FACTORY_ABI,
-    functionName: "IMPLEMENTATION",
-  })
-  const usdc = await l1.readContract({
-    address: implementation,
-    abi: SWAP_ESCROW_ABI,
-    functionName: "USDC",
-  })
-  const usdcBalance = () =>
-    l1.readContract({ address: usdc, abi: erc20Abi, functionName: "balanceOf", args: [recipient] })
-
-  await onboard(page, suiteHandle("wf"), FLOW_TIMEOUT)
   // Enough for the funds leg, the gas leg and both routes' fees at sandbox gas prices.
-  await depositIntoWallet(page, 200n)
+  const sheet = await openFreshSheet(page, suiteHandle("wf"), 200n, recipient)
 
-  // Method step: each card opens its branch.
-  await navigateTo(page, "Withdraw")
-  await expect(page.getByText("Select withdrawal method")).toBeVisible({ timeout: 60_000 })
-  await page.getByRole("button", { name: /Withdraw to a fresh address/ }).click()
-
-  // Paste screen: the verdict reads the address on L1 and the screener clears it.
-  const addressInput = page.getByPlaceholder("0x")
-  await expect(addressInput).toBeVisible({ timeout: 30_000 })
-  await addressInput.fill(recipient)
-  await expect(page.getByText("Looks fresh")).toBeVisible({
-    timeout: 60_000,
-  })
-  await page.getByPlaceholder("e.g. Ghost in mempool").fill(WALLET_NAME)
-  const proceed = page.getByRole("button", { name: "Continue" })
-  await expect(proceed).toBeEnabled({ timeout: 60_000 })
-  await proceed.click()
-
-  // Amount sheet: USDC picked over the DAI default, the typed amount plus the default $5 gas chip;
-  // both routes price live.
-  const sheet = page.getByRole("dialog", { name: "Withdraw", exact: true })
-  const amountInput = sheet.getByRole("textbox", { name: "Amount" })
-  await expect(amountInput).toBeVisible({ timeout: 30_000 })
-  await amountInput.fill("50")
+  // USDC picked over the DAI default, the typed amount plus the default $5 gas chip; both routes
+  // price live.
+  await sheet.getByRole("textbox", { name: "Amount" }).fill("50")
   await sheet.getByRole("button", { name: "Receive as" }).click()
   await sheet.getByRole("option", { name: /USDC/ }).click()
   const review = sheet.getByRole("button", { name: "Review" })
@@ -119,75 +160,33 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
   const signedBefore = await assertionCount(authenticator)
   await confirm.click()
 
-  // The persisted records are the signal: both legs share a group id, and the tracker moves each
-  // past `finalizing_l1` only after the relayer's real L1 release. The proven tip only advances
-  // with mined L2 blocks, so drive between checks.
-  const legs = async () =>
-    Object.values(
-      (await readAccountStorage<Record<string, StoredLeg>>(page, WITHDRAWALS_KEY)) ?? {},
-    ).filter((r) => r.groupId)
-  const released = (phase: string) => phase === "swapping" || phase === "done"
-
-  // The sheet leaves before a burn has mined; no record yet passes too.
+  // The sheet leaves before a burn has mined.
   await expect(sheet).toBeHidden({ timeout: 180_000 })
   expect(new URL(page.url()).pathname).toBe("/")
-  expect((await legs()).filter((r) => r.phase !== "submitting")).toEqual([])
 
-  let rows = await legs()
-  for (let i = 0; i < 48 && !(rows.length === 2 && rows.every((r) => released(r.phase))); i++) {
-    await mineBlocks(1)
-    await page.waitForTimeout(10_000)
-    rows = await legs()
-  }
-  expect(rows.length, "both legs must be recorded").toBe(2)
+  const rows = await settledRecords(page, recipient, 2)
   expect(
     (await assertionCount(authenticator)) - signedBefore,
     "passkey signatures for both burns",
   ).toBe(1)
   const gas = rows.find((r) => r.groupLeg === "gas")!
   const funds = rows.find((r) => r.groupLeg === "funds")!
+  expect(gas.groupId).toBeTruthy()
   expect(gas.groupId).toBe(funds.groupId)
   expect(gas.swapOutput).toBe("ETH")
   expect(funds.swapOutput).toBe("USDC")
-  for (const leg of [gas, funds]) {
-    expect(released(leg.phase), `${leg.groupLeg} leg released (${leg.phase})`).toBe(true)
-    expect(leg.recipient.toLowerCase()).toBe(recipient.toLowerCase())
-    expect(leg.swapEscrow).toBeTruthy()
-    expect(leg.swapRelayerTip).toMatch(/^[1-9]\d*$/)
-    expect(leg.swapEstimatedOut).toMatch(/^[1-9]\d*$/)
-    // A leg the relayer has not run yet is completed by hand, the way the wallet's own button does.
-    if (leg.phase !== "swapping") continue
-    const out = execSync(
-      `pnpm exec tsx scripts/executeSandboxSwapEscrow.ts ${leg.swapOutput} ${leg.recipient} ` +
-        `${leg.swapRecoveryCommitment} ${leg.swapRelayerTip} ${leg.swapNonce}`,
-      { cwd: SANDBOX_ENV_DIR, stdio: "pipe", timeout: 300_000 },
-    ).toString()
-    // An empty escrow means the relayer ran the swap between the record read and this call; the
-    // executed log and the recipient's balances below still hold it to the estimate.
-    expect(out, `no ESCROW_DAI in:\n${out.slice(-800)}`).toMatch(/ESCROW_DAI: \d+/)
-  }
+  expect(gas.swapEscrow).not.toBe(funds.swapEscrow)
 
-  // Whoever ran them, the tracker settles each record off its emptied escrow.
-  for (let i = 0; i < 12 && (rows.length !== 2 || rows.some((r) => r.phase !== "done")); i++) {
-    await mineBlocks(1)
-    await page.waitForTimeout(10_000)
-    rows = await legs()
-  }
-  expect(rows.map((r) => `${r.groupLeg} ${r.phase}`).sort()).toEqual(["funds done", "gas done"])
-
-  // What L1 paid, against what the wallet simulated: each escrow executed, and the recipient's
-  // gains are the two estimates. The ETH leg unwraps to native ETH, so the balance is the measure.
-  for (const leg of rows) {
-    const [executed] = await l1.getLogs({
-      address: factory!,
-      event: SWAP_ESCROW_FACTORY_ABI[1],
-      args: { escrow: leg.swapEscrow as Address },
-      fromBlock: 0n,
-    })
-    expect(executed, `no SwapEscrowExecuted for the ${leg.groupLeg} escrow`).toBeTruthy()
-    expect(executed!.transactionHash.toLowerCase()).toBe(leg.swapExecuteTxHash!.toLowerCase())
-  }
-  expect(await usdcBalance()).toBe(BigInt(funds.swapEstimatedOut!))
+  // What L1 paid, against what the wallet simulated. The ETH leg unwraps to native ETH, so the
+  // balance is the measure.
+  for (const leg of rows) await expectRelayedSwap(l1, stack, leg)
+  const usdcBalance = await l1.readContract({
+    address: stack.usdc,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: [recipient],
+  })
+  expect(usdcBalance).toBe(BigInt(funds.swapEstimatedOut!))
   expect(await l1.getBalance({ address: recipient })).toBe(BigInt(gas.swapEstimatedOut!))
 
   // The feed shows the pair as one withdrawal to the named address.
@@ -197,4 +196,51 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
   await expect(
     page.locator(".ww-home__wallet").getByText("Fresh address", { exact: true }).first(),
   ).toBeVisible()
+})
+
+test("fresh address: ETH funds land in one withdrawal, with no gas leg", async ({
+  context,
+  page,
+}) => {
+  test.setTimeout(FLOW_TIMEOUT)
+  forwardBrowserProblems(page)
+  const authenticator = await addVirtualAuthenticator(context, page)
+
+  const recipient = privateKeyToAccount(generatePrivateKey()).address
+  const l1 = createPublicClient({ transport: http(L1_RPC) })
+  const stack = await swapStack(l1)
+
+  const sheet = await openFreshSheet(page, suiteHandle("wfe"), 100n, recipient)
+
+  // ETH funds are the address's gas: the gas share goes away with the pick.
+  await expect(sheet.getByText("Gas for the address")).toBeVisible()
+  await sheet.getByRole("button", { name: "Receive as" }).click()
+  await sheet.getByRole("option", { name: /ETH/ }).click()
+  await expect(sheet.getByText("Gas for the address")).toBeHidden()
+  await sheet.getByRole("textbox", { name: "Amount" }).fill("30")
+  const review = sheet.getByRole("button", { name: "Review" })
+  await expect(review).toBeEnabled({ timeout: 300_000 })
+  await review.click()
+
+  await expect(sheet.getByText("1 withdrawal")).toBeVisible()
+  await expect(sheet.getByText("Arrives as gas")).toBeHidden()
+  const confirm = sheet.getByRole("button", { name: "Withdraw privately" })
+  await expect(confirm).toBeEnabled({ timeout: 180_000 })
+  const signedBefore = await assertionCount(authenticator)
+  await confirm.click()
+  await expect(sheet).toBeHidden({ timeout: 180_000 })
+
+  const [record] = await settledRecords(page, recipient, 1)
+  expect((await assertionCount(authenticator)) - signedBefore).toBe(1)
+  expect(record!.swapOutput).toBe("ETH")
+  expect(record!.groupId).toBeUndefined()
+  await expectRelayedSwap(l1, stack, record!)
+  expect(await l1.getBalance({ address: recipient })).toBe(BigInt(record!.swapEstimatedOut!))
+
+  // A plain withdrawal row to the named address, not a fresh-address group.
+  await navigateTo(page, "Home")
+  await expect(page.getByText(WALLET_NAME).first()).toBeVisible({ timeout: 60_000 })
+  await expect(
+    page.locator(".ww-home__wallet").getByText("Fresh address", { exact: true }),
+  ).toHaveCount(0)
 })

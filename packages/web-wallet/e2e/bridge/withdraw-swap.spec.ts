@@ -1,7 +1,4 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { execSync } from "node:child_process"
-import { dirname, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
 import {
   createPublicClient,
@@ -26,17 +23,10 @@ import { onboard } from "../support/onboarding"
 // finalization together — and that what it committed to is what L1 paid: the escrow's tip is the one
 // the simulation priced, and the recipient receives the simulated output to the wei.
 //
-// The sandbox relayer normally runs the swap itself once the escrow is funded, and the tracker
-// settles the record `done` off the emptied escrow. If it has not by the time the release lands,
-// the swap is completed by calling SwapEscrowFactory.deploy directly — the permissionless
-// self-execution path the wallet's own "Run swap manually" button takes, reached here through the
-// operator script because this browser has no injected L1 wallet. Either way the assertion is the
+// The sandbox relayer runs the swap through the operation executor once the release funds the
+// escrow, and the tracker settles the record `done` off the emptied escrow. The assertion is the
 // swap itself, not the release: a "Paid" phase alone would pass with the swap never happening.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
-const SANDBOX_ENV_DIR = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  "../../../tooling/sandbox-env",
-)
 // The balance is the registration deposit's change: the asked total less the schedule fee, which the
 // sweep's own cut is carved out of, and less the portal's funding cut, zero in the sandbox — ≈$10.
 // `webwallet.pendingDeposits` is redeemed by the paylink rail only, so a parked portal deposit would
@@ -145,8 +135,6 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
           phase: string
           swapOutput?: string
           swapEscrow?: string
-          swapNonce?: string
-          swapRecoveryCommitment?: string
           swapRelayerTip?: string
           swapEstimatedOut?: string
           swapExecuteTxHash?: string
@@ -156,55 +144,25 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
     )
     return records.find((r) => r.swapOutput) ?? null
   }
-  // The release parks a swap record at `swapping` (the tracker now watches the escrow itself);
-  // `done` means a relayer already ran the swap. Either proves the burn was released to the escrow.
-  const released = (phase?: string) => phase === "swapping" || phase === "done"
   let swap = await swapRecord()
-  for (let i = 0; i < 40 && !released(swap?.phase); i++) {
+  for (let i = 0; i < 60 && swap?.phase !== "done"; i++) {
     await mineBlocks(1)
     await page.waitForTimeout(10_000)
     swap = await swapRecord()
   }
   expect(swap, "the withdrawal record must carry the escrow plan").toBeTruthy()
-  expect(released(swap!.phase)).toBe(true)
   expect(swap!.swapEscrow).toBeTruthy()
-  expect(swap!.swapNonce).toBeTruthy()
-  expect(swap!.swapRecoveryCommitment).toBeTruthy()
   // Both figures come from the confirm-time simulation and are what L1 is held to below.
   expect(swap!.swapRelayerTip).toMatch(/^[1-9]\d*$/)
   expect(swap!.swapEstimatedOut).toMatch(/^[1-9]\d*$/)
-
-  if (swap!.phase === "swapping") {
-    const out = execSync(
-      `pnpm exec tsx scripts/executeSandboxSwapEscrow.ts ${swap!.swapOutput} ${swap!.recipient} ` +
-        `${swap!.swapRecoveryCommitment} ${swap!.swapRelayerTip} ${swap!.swapNonce}`,
-      { cwd: SANDBOX_ENV_DIR, stdio: "pipe", timeout: 300_000 },
-    ).toString()
-
-    // The escrow must have been funded by the release, and the swap must have paid the recipient.
-    const escrowDai = out.match(/ESCROW_DAI: (\d+)/)
-    expect(escrowDai, `no ESCROW_DAI in:\n${out.slice(-800)}`).toBeTruthy()
-    expect(BigInt(escrowDai![1]!)).toBeGreaterThan(0n)
-
-    const delta = out.match(/SWAP_OUTPUT_DELTA: (\d+)/)
-    expect(delta, `no SWAP_OUTPUT_DELTA in:\n${out.slice(-800)}`).toBeTruthy()
-    expect(BigInt(delta![1]!)).toBeGreaterThan(0n)
-  }
-
-  // Whoever ran it, the tracker settles the record off the emptied escrow and stamps the swap tx.
-  for (let i = 0; i < 12 && swap?.phase !== "done"; i++) {
-    await mineBlocks(1)
-    await page.waitForTimeout(10_000)
-    swap = await swapRecord()
-  }
   expect(swap!.phase).toBe("done")
   expect(swap!.swapExecuteTxHash).toBeTruthy()
   await expect(page.getByText(/Withdrawal complete/)).toBeVisible({ timeout: 30_000 })
 
-  // What L1 paid, against what the wallet simulated. The execution log names the tip recipient;
-  // the escrow's DAI transfer to it in that tx is the tip, and it must be the committed one — the
-  // relayer takes nothing more, and a self-run takes exactly the same. The recipient's USDC gain is
-  // the simulated output: the simulation ran the executed route on the same pools.
+  // What L1 paid, against what the wallet simulated. The execution log names the tip recipient,
+  // which is the operation executor the relayer runs through; the escrow's DAI transfer to it in
+  // that tx is the tip, and it must be the committed one. The recipient's USDC gain is the simulated
+  // output: the simulation ran the executed route on the same pools.
   const [executed] = await l1.getLogs({
     address: factory!,
     event: SWAP_ESCROW_FACTORY_ABI[1],
@@ -213,6 +171,9 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   })
   expect(executed, "SwapEscrowExecuted must have fired for the record's escrow").toBeTruthy()
   expect(executed!.transactionHash.toLowerCase()).toBe(swap!.swapExecuteTxHash!.toLowerCase())
+  expect(executed!.args.tipRecipient!.toLowerCase(), "the relayer ran the swap").toBe(
+    deployment.operationExecutor!.toLowerCase(),
+  )
   const receipt = await l1.getTransactionReceipt({ hash: executed!.transactionHash as Hex })
   const tipTransfer = parseEventLogs({ abi: [TRANSFER], logs: receipt.logs }).find(
     (log) =>
