@@ -1143,7 +1143,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       operationId?: string
     } = {},
   ): Promise<void> {
-    const { onStage, sponsor: prebuiltSponsor, operationId } = opts
     const { day } = entry
     const { address, resolution, user, intent, sipaArgs } = await this.deriveSipa(
       wallet,
@@ -1158,6 +1157,41 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       throw new Error("derived deposit address changed — refusing to broadcast a different one")
     }
 
+    await this.sendSweepBroadcast(
+      wallet,
+      contractService,
+      tuple,
+      keys,
+      {
+        recipient: user,
+        sharedSecretSalt: resolution.messageSecret,
+        resweepable: sipaArgs.resweepable,
+        intentHash: intent.intentHash,
+        sipa: address,
+        deployArgs: sipaArgs,
+        intentData: intent.intentData,
+        proofs: intent.proofs,
+      },
+      opts,
+    )
+  }
+
+  private async sendSweepBroadcast(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    tuple: OxideEnvTuple,
+    keys: { account: ObsidionAccount; msk: Fr },
+    sweep: Omit<
+      Parameters<typeof buildSipaSweepBroadcasts>[2],
+      "deployed" | "sipaFactory" | "operationExecutor" | "depositSubsidy" | "chainId" | "tokens"
+    >,
+    opts: {
+      onStage?: (stage: DepositStage) => void
+      sponsor?: ClaimSponsorContext
+      operationId?: string
+    },
+  ): Promise<void> {
+    const { onStage, sponsor: prebuiltSponsor, operationId } = opts
     // The sponsor leg first: a registration the rollup has not imported yet throws here, before
     // anything slow.
     const sponsor =
@@ -1176,16 +1210,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     )
     const broadcaster = await this.broadcasterFor(wallet, tuple)
     const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
-      recipient: user,
-      sharedSecretSalt: resolution.messageSecret,
-      resweepable: sipaArgs.resweepable,
-      intentHash: intent.intentHash,
-      sipa: address,
-      deployed: await readSipaDeployed(this.publicClient, address),
+      ...sweep,
+      deployed: await readSipaDeployed(this.publicClient, sweep.sipa),
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-      deployArgs: sipaArgs,
-      intentData: intent.intentData,
-      proofs: intent.proofs,
       operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
       depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
       chainId: BigInt(this.config.l1ChainId),
@@ -1205,7 +1232,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       fpcArtifact,
       railId,
       policy,
-      user,
+      user: sweep.recipient,
       innerCalls: broadcastCalls,
       // The broadcast matches by address or the `ByAny` entry — no class witness.
       classWitnesses: [],
@@ -1218,8 +1245,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // `SIPA` event is sent to this account, so this PXE discovers what it just broadcast.
     await wallet.sendTx(payload, {
       from: NO_FROM,
-      sendMessagesAs: user,
-      additionalScopes: [user],
+      sendMessagesAs: sweep.recipient,
+      additionalScopes: [sweep.recipient],
       fee: claimFpcSponsoredFee(policy, common.innerCalls),
       operationId,
     })
