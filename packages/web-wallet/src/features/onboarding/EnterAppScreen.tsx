@@ -19,6 +19,7 @@ import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import {
   NoWalletForPasskeyError,
   currentDevicePosture,
+  inAppBrowserRefusal,
   isPasskeyPolicyError,
   type PasskeyAttemptHandle,
   type PasskeyClassification,
@@ -906,12 +907,17 @@ export function EnterAppScreen() {
         if (reloadIfSwitched({ tag, action: "enter" })) return
         // Ended by the user's cancel or by unmount: whoever ended it navigated, or must not.
         if (op.signal.aborted || isGateCancelled(e)) return
+        const unusable = inAppBrowserRefusal(e)
         if (isPasskeyNotOffered(e)) {
           fireEvent("action_failed", { action: "enter", code: "passkey_prompt_closed" })
-          setRefusal({
-            name: PASSKEY_NOT_OFFERED,
-            message: "The prompt closed without a passkey for zk.money.",
-          })
+          setRefusal(
+            unusable
+              ? { ...unusable, cause: e }
+              : {
+                  name: PASSKEY_NOT_OFFERED,
+                  message: "The prompt closed without a passkey for zk.money.",
+                },
+          )
           return
         }
         // A record we hold no longer reproduces from this passkey: the wallet's own card, its copy
@@ -930,6 +936,11 @@ export function EnterAppScreen() {
           lastAction.current = { kind: "probe" }
           setRefusal({ name: "error", message: NETWORK_MESSAGE, probeCommitted: true })
           throw e
+        }
+        if (unusable) {
+          fireEvent("action_failed", { action: "enter", code: failureCode(e) })
+          setRefusal({ ...unusable, cause: e })
+          return
         }
         // Reported, but the user stays: /claim would mint a second account for someone who has one.
         setRefusal({ name: "error", message: NETWORK_MESSAGE })
@@ -968,12 +979,17 @@ export function EnterAppScreen() {
         } catch (e) {
           if (reloadIfSwitched({ tag: target.tag, action: "enter:by-tag" })) return
           if (op.signal.aborted || isGateCancelled(e)) return
+          const unusable = inAppBrowserRefusal(e)
           if (isPasskeyNotOffered(e)) {
             failByTag("promptClosed")
-            setRefusal({
-              name: PASSKEY_NOT_ON_DEVICE,
-              message: `This device was asked for @${target.tag}'s passkey by name and didn't offer it.`,
-            })
+            setRefusal(
+              unusable
+                ? { ...unusable, cause: e }
+                : {
+                    name: PASSKEY_NOT_ON_DEVICE,
+                    message: `This device was asked for @${target.tag}'s passkey by name and didn't offer it.`,
+                  },
+            )
             return
           }
           if (e instanceof PasskeyMismatchError) {
@@ -989,6 +1005,11 @@ export function EnterAppScreen() {
             lastAction.current = { kind: "probe" }
             setRefusal({ name: "error", message: NETWORK_MESSAGE, probeCommitted: true })
             throw e
+          }
+          if (unusable) {
+            fireEvent("action_failed", { action: "enter:by-tag", code: failureCode(e) })
+            setRefusal({ ...unusable, cause: e })
+            return
           }
           setRefusal({ name: "error", message: NETWORK_MESSAGE })
           throw e
@@ -1185,6 +1206,7 @@ export function EnterAppScreen() {
             busy={busy}
             causes={causes}
             verdict={refusal.verdict}
+            reportContext="enter"
             primary={
               wrongKey
                 ? { title: "Show passkeys", onClick: showPasskeys, testId: "enter-show-passkeys" }
