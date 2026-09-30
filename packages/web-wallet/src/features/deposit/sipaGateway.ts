@@ -72,7 +72,7 @@ import {
   setupSipaDiscovery,
   syncSipaDeposits,
   SIPADepositStore,
-  trackSubmission,
+  sendRetryingDrops,
   upsertDepositL1WalletContact,
   WalletSyncCoordinator,
   bootPriority,
@@ -1131,20 +1131,24 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const keys = await this.unlockedKeys(wallet)
     if (!keys) throw new Error("no account for this session — enter with your passkey first")
     const { operationId } = opts
-    const submission =
-      operationId && opts.saveHash
-        ? trackSubmission(operationId, (txHash) =>
-            writeCachedSipa(cacheKey, { ...entry, broadcastTxHash: txHash }),
-          )
-        : undefined
-    try {
-      await this.broadcastSipa(wallet, contractService, tuple, keys, entry, {
+    const send = () =>
+      this.broadcastSipa(wallet, contractService, tuple, keys, entry, {
         onStage: opts.onStage,
         sponsor: opts.sponsor,
         operationId,
       })
-    } finally {
-      await submission?.stop()
+    // ponytail: a pool fill has no operation to track, so a drop waits out the refill cooldown.
+    if (operationId) {
+      await sendRetryingDrops(
+        operationId,
+        wallet.node,
+        send,
+        opts.saveHash
+          ? (txHash) => writeCachedSipa(cacheKey, { ...entry, broadcastTxHash: txHash })
+          : undefined,
+      )
+    } else {
+      await send()
     }
     await markPublished(cacheKey, entry)
   }

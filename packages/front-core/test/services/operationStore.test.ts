@@ -102,6 +102,17 @@ it("owns an operation only once its record is written", async () => {
   expect(store.isLive("op")).toBe(true)
 })
 
+it("takes the new hash when a flow sends a dropped tx again, and never reopens an ended one", async () => {
+  const resent = `0x${"22".repeat(32)}`
+  await begin("op")
+  await store.markSent("op", hash)
+  await store.markSent("op", resent)
+  expect(store.get("op")).toMatchObject({ state: "sent", txHash: resent })
+  await store.settle("op")
+  await store.markSent("op", hash)
+  expect(store.get("op")).toMatchObject({ state: "settled", txHash: resent })
+})
+
 it("never fails a sent record at boot: the chain decides it", async () => {
   await begin("op", "acct", 1_000)
   await store.markSent("op", hash)

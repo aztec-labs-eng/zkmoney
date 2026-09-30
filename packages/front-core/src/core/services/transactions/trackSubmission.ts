@@ -100,3 +100,36 @@ export function trackSubmission(
     },
   }
 }
+
+/** Sends per operation before a drop is reported: a dropped tx is sent again, not failed. */
+export const DROPPED_TX_ATTEMPTS = 3
+
+/**
+ * Runs `send` under `operationId`, sending again while the node reports the submitted tx dropped.
+ * A failure before submit or a revert is final. An outcome the node cannot yet tell throws
+ * `TxInFlightError` so the chain decides. `onSubmitted` stamps each attempt's hash.
+ */
+export async function sendRetryingDrops(
+  operationId: string,
+  node: Pick<AztecNode, "getTxReceipt">,
+  send: () => Promise<void>,
+  onSubmitted?: (txHash: Hex) => unknown,
+): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    const submission = trackSubmission(operationId, onSubmitted)
+    try {
+      return await send()
+    } catch (err) {
+      const txHash = submission.txHash
+      if (!txHash) throw err
+      const receipt = await node.getTxReceipt(TxHash.fromString(txHash)).catch(() => undefined)
+      if (!receipt) throw new TxInFlightError(txHash, err)
+      // A revert is final; a tx still pending is the chain's to decide.
+      if (receipt.status !== TxStatus.DROPPED)
+        throw isFailedSubmission(receipt) ? err : new TxInFlightError(txHash, err)
+      if (attempt >= DROPPED_TX_ATTEMPTS) throw err
+    } finally {
+      await submission.stop()
+    }
+  }
+}

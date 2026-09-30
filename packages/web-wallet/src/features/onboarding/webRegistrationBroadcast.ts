@@ -32,8 +32,7 @@ import {
   canonicalGenerationStack,
   composeWireNameHash,
   NameClaimStore,
-  trackSubmission,
-  TxInFlightError,
+  sendRetryingDrops,
   type RegistrationBroadcaster,
   type RegistrationBroadcastPayload,
 } from "@obsidion/front-core"
@@ -67,17 +66,13 @@ export function createWebRegistrationBroadcaster(
     const operationId = `registration_${crypto.randomUUID()}`
     return runOperation(
       { operationId, flow: "registration", summary: "Registration address" },
-      async () => {
-        const submission = trackSubmission(operationId, onSubmitted)
-        try {
-          await sendBroadcast(deps, payload, operationId)
-        } catch (err) {
-          const inFlight = await submission.survived(deps.wallet.node)
-          throw inFlight ? new TxInFlightError(inFlight, err) : err
-        } finally {
-          await submission.stop()
-        }
-      },
+      () =>
+        sendRetryingDrops(
+          operationId,
+          deps.wallet.node,
+          () => sendBroadcast(deps, payload, operationId),
+          onSubmitted,
+        ),
     )
   }
 }

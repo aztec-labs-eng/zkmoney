@@ -178,10 +178,15 @@ export class OperationStore {
     )
   }
 
-  /** Sent: the chain settles it. Without a hash the flow's own reads end it; `resolveSent` skips it. */
+  /**
+   * Sent: the chain settles it. Without a hash the flow's own reads end it; `resolveSent` skips it.
+   * A flow that sends a dropped tx again replaces the hash.
+   */
   async markSent(operationId: string, txHash?: string): Promise<void> {
     await this.store.updateRecord(operationId, (r) =>
-      r?.state === "local" ? { ...r, state: "sent", txHash } : null,
+      r?.state === "local" || (r?.state === "sent" && txHash && r.txHash !== txHash)
+        ? { ...r, state: "sent", txHash }
+        : null,
     )
   }
 
