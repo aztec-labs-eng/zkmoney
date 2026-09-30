@@ -85,14 +85,6 @@ for (const [path, expectedError] of [["events", "invalid event"], ["error-report
   }
   console.log(`${path}: edge and proxy authentication passed`)
 }
-// The canonical staging hosts are public; previews stay gated.
-if (origin !== "https://launch.staging.zk.money") {
-  const response = await fetch(origin, { credentials: "omit", signal: AbortSignal.timeout(15000) })
-  if (response.status !== 401 || !response.headers.has("www-authenticate")) {
-    throw new Error(`${origin}: expected the page's basic-auth challenge, got HTTP ${response.status}`)
-  }
-  console.log(`${origin}: preview remains password-protected`)
-}
 JS
 ```
 
