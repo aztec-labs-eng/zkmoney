@@ -1,10 +1,17 @@
 import { Modal } from "../ui/Modal"
 import { useEffect, useRef, useState } from "react"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { showReportableError, subscribeErrorModal, type ErrorModalPayload } from "./errorModal"
+import {
+  showErrorModal,
+  showReportableError,
+  subscribeErrorModal,
+  type ErrorModalPayload,
+} from "./errorModal"
 import { copyErrorReport, sendErrorReport } from "./shareErrorReport"
 import { isExtensionError } from "./extensionError"
 import { isWalletConnectChainSwitchError } from "./walletConnectError"
+import { isModuleDownloadFailure } from "./moduleDownloadError"
+import { reloadPage } from "../platform/storage/walletStorage"
 
 const WALLETCONNECT_PROPOSAL_EXPIRED = "Proposal expired"
 const MUTED_CROSS_ORIGIN_ERROR = "Script error."
@@ -54,6 +61,14 @@ export function ErrorModalHost() {
       e.preventDefault() // handled: keep the default console spam down
       if (e.reason instanceof Error && e.reason.message === WALLETCONNECT_PROPOSAL_EXPIRED) return
       if (isWalletConnectChainSwitchError(e.reason)) return
+      if (isModuleDownloadFailure(e.reason)) {
+        showErrorModal({
+          title: "Connection problem",
+          message: "Part of the app did not download. Check your connection, then reload the page.",
+          retry: { label: "Reload page", run: () => void reloadPage() },
+        })
+        return
+      }
       surfaceUncaught(e.reason)
     }
     window.addEventListener("error", onError)

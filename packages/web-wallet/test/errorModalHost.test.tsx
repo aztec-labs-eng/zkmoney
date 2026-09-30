@@ -11,6 +11,11 @@ import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony"
 
 const DISCLOSURE = "The report includes your device type, OS, browser and passkey provider."
 
+const reloadPage = vi.hoisted(() => vi.fn())
+vi.mock("../src/platform/storage/walletStorage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/platform/storage/walletStorage")>()),
+  reloadPage,
+}))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 // Pin the API URL and session id; keep fireEvent/failureCode real (consent-gated off in tests).
 vi.mock("../src/lib/analytics", async (importOriginal) => ({
@@ -237,6 +242,28 @@ describe("ErrorModalHost", () => {
     })
     expect(event.defaultPrevented).toBe(true)
     expect(container.textContent).toBe("")
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    "Failed to fetch dynamically imported module: https://wallet.zk.money/assets/metamask-sdk-Bg4Upy-a.js",
+    "Importing a module script failed.",
+    "error loading dynamically imported module: https://wallet.zk.money/assets/metamask-sdk-Bg4Upy-a.js",
+  ])("asks for a reload, with no report, when a script does not download: %s", (message) => {
+    const event = new Event("unhandledrejection", { cancelable: true }) as Event & {
+      reason: unknown
+    }
+    event.reason = new TypeError(message)
+    act(() => {
+      window.dispatchEvent(event)
+    })
+    expect(event.defaultPrevented).toBe(true)
+    expect(container.textContent).toContain("Connection problem")
+    expect(container.textContent).not.toContain("Unexpected error")
+    expect(button("Report")).toBeUndefined()
+    act(() => button("Reload page")!.click())
+    expect(reloadPage).toHaveBeenCalledOnce()
+    reloadPage.mockClear()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
