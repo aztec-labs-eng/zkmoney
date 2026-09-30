@@ -31,6 +31,7 @@ const h = vi.hoisted(() => ({
   collectOnboardingKeys: vi.fn(async () => ({})),
   saveTerms: vi.fn(),
   openActivationPrompt: vi.fn(),
+  bridge: null as unknown,
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -114,6 +115,14 @@ vi.mock("../src/lib/analytics", async (importOriginal) => ({
 }))
 vi.mock("../src/features/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+}))
+vi.mock("../src/platform/desktopBridge", () => ({ getDesktopL1Bridge: () => h.bridge }))
+vi.mock("../src/ui/EndpointsModal", () => ({
+  EndpointsModal: ({ onClose }: { onClose: () => void }) => (
+    <div data-testid="endpoints-modal">
+      <button data-testid="endpoints-close" onClick={onClose} />
+    </div>
+  ),
 }))
 vi.mock("../src/features/onboarding/OnboardingCard", () => ({
   OnboardingSpinnerBody: ({
@@ -204,6 +213,9 @@ vi.mock("../src/features/onboarding/steps/ConfirmTagModal", () => ({
           onClick={onShowPasskeys}
         />
         <button type="button" data-testid="sign-in-close" onClick={onClose} />
+        {start.onEndpoints && (
+          <button type="button" data-testid="sign-in-endpoints" onClick={start.onEndpoints} />
+        )}
       </form>
     )
   },
@@ -333,6 +345,9 @@ const nameless = () => ({
 })
 
 const MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"
+/** The campaign claim notices owed on this browser (front-core CampaignClaimNotices). */
+const owedClaimNotices = () =>
+  JSON.parse(walletStorage.getItem("obsidion.obsidion_campaign_claim_notices") ?? "{}")
 /** This browser's root record for an account, with the tag it claimed. */
 function remember(credentialId: string, usertag: string, createdAt = 1) {
   const raw = walletStorage.getItem(MAP_KEY)
@@ -394,6 +409,7 @@ beforeEach(() => {
   })
   h.saveTerms.mockClear()
   h.openActivationPrompt.mockClear()
+  h.bridge = null
   h.getConfig.mockReturnValue({
     rpId: "localhost",
     campaignUrl: "https://launch.test.invalid",
@@ -439,6 +455,15 @@ describe("the arrival", () => {
     expect(screen()).toBeNull()
     expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("an entry with a name owes the campaign its claim notice", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(named())
+    await render()
+    await flush()
+    expect(owedClaimNotices()).toEqual({
+      [L2]: { l2Address: L2, tag: "alice", owedAt: expect.any(Number), attempts: 0 },
+    })
   })
 
   it("the arrival handle seeds the field and resolves it once; Login is then one click", async () => {
@@ -862,6 +887,60 @@ describe("Show passkeys and the cancels", () => {
   })
 })
 
+describe("the endpoint editor", () => {
+  it("opens beside the screen; closing it keeps the screen, with no sign-in and no cancel", async () => {
+    await arrive()
+    await click("sign-in-endpoints")
+    expect(byTestId("endpoints-modal")).not.toBeNull()
+    expect(screen()).not.toBeNull()
+    expect(screen()!.contains(byTestId("endpoints-modal"))).toBe(false)
+    await click("endpoints-close")
+    expect(byTestId("endpoints-modal")).toBeNull()
+    expect(screen()).not.toBeNull()
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
+    expect(h.navigate).not.toHaveBeenCalled()
+    expect(leftForCampaign()).toBe(false)
+  })
+
+  it("is offered under the desktop bridge too", async () => {
+    h.bridge = { l1SubmitPath: "/desktop/l1-submit" }
+    await arrive()
+    await click("sign-in-endpoints")
+    expect(byTestId("endpoints-modal")).not.toBeNull()
+  })
+
+  it("a running sign-in holds the endpoints pill; the screen and a refusal card do not", async () => {
+    await reachFound()
+    const { endpointsHeld } = await import("../src/ui/endpointsHold")
+    expect(endpointsHeld()).toBe(false)
+    let refuse!: (err: unknown) => void
+    h.enterWithPasskey.mockImplementationOnce(
+      () => new Promise((_resolve, reject) => (refuse = reject)),
+    )
+    await click("sign-in-login")
+    expect(byTestId("spinner")).not.toBeNull()
+    expect(endpointsHeld()).toBe(true)
+    await act(async () => refuse(closed()))
+    await flush()
+    expect(refused()).not.toBeNull()
+    expect(endpointsHeld()).toBe(false)
+  })
+
+  it("the second prompt's approve step holds the endpoints pill too", async () => {
+    await reachFound()
+    const { endpointsHeld } = await import("../src/ui/endpointsHold")
+    h.enterWithPasskey.mockImplementationOnce(async (_w, _c, _h, options: EnterOptions) => {
+      const { signal } = await options.gate()
+      const again = options.gate as (o: { again: AbortSignal }) => Promise<unknown>
+      await again({ again: signal })
+      await new Promise(() => {})
+    })
+    await click("sign-in-login")
+    expect(byTestId("approve-again")).not.toBeNull()
+    expect(endpointsHeld()).toBe(true)
+  })
+})
+
 describe("the pinned sign-in", () => {
   it("a write that failed after the pinned answer committed shows the re-probe card, no Back", async () => {
     await reachFound()
@@ -1178,10 +1257,13 @@ describe("the pinned sign-in", () => {
     expect(failures().at(-1)).toEqual(["enter:by-tag", "passkey_key_mismatch"])
   })
 
-  it("a pinned prompt that closed names the device with no retry; Back returns to a blank screen", async () => {
+  it.each([
+    ["that closed", closed],
+    ["with no credential", () => new Error("Passkey assertion returned no credential")],
+  ])("a pinned prompt %s names the device with no retry; Back returns to a blank screen", async (_name, missing) => {
     onPhone()
     await reachFound()
-    h.enterWithPasskey.mockRejectedValueOnce(closed())
+    h.enterWithPasskey.mockRejectedValueOnce(missing())
     await click("sign-in-login")
     expect(refused()?.dataset.reason).toBe("PasskeyNotOnDeviceError")
     expect(container.textContent).toContain("asked for @alice's passkey")
@@ -1194,6 +1276,7 @@ describe("the pinned sign-in", () => {
     expect(byTestId("enter-back")).not.toBeNull()
     expect(byTestId("enter-cancel")).not.toBeNull()
     expect(failures().at(-1)).toEqual(["enter:by-tag", "passkey_not_on_device"])
+    expect(h.showReportableError).not.toHaveBeenCalled()
 
     await click("enter-back")
     expect(refused()).toBeNull()
@@ -1322,6 +1405,7 @@ describe("the pinned sign-in", () => {
     h.confirmTag.mockReturnValueOnce({ handle: "alice", address: L2 })
     await click("confirm-tag-submit")
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(owedClaimNotices()[L2]).toMatchObject({ tag: "alice" })
   })
 
   it("closing the confirm modal after a pinned entry cancels through the shared cancel", async () => {
@@ -1441,6 +1525,7 @@ describe("the completion writes", () => {
     expect(h.fireEvent).not.toHaveBeenCalledWith("admission_checked", expect.anything())
     expect(refused()).toBeNull()
     expect(navigatedTo("/")).toBe(false)
+    expect(owedClaimNotices()).toEqual({})
   })
 
   it("a late verify failure after a cancel opens no error modal", async () => {

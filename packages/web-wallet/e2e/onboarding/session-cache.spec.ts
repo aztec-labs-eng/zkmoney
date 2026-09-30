@@ -6,6 +6,7 @@ import {
   continueSignIn,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
+  profileRollupVersion,
   readWalletKey,
   signInPrompt,
   waitForWalletHook,
@@ -25,8 +26,7 @@ const SESSION_KEYS = [
 // The cached master key: once a session has committed with its passkey, a reload and a later tab
 // open the wallet with no ceremony, and a logout in one tab ends the session in every tab. Logging
 // back in on the page the logout left reloads it, so the wallet reads this account's records rather
-// than the ones loaded while signed out. The wallet database admits one tab per rollup, so the
-// tabs take turns holding it.
+// than the ones loaded while signed out. Only one tab runs the wallet, so the tabs take turns.
 test("a committed session reopens without a prompt, logs back in after a logout, and a logout removes it", async ({
   context,
   page,
@@ -73,8 +73,8 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   expect(await page.evaluate(() => "signedOutPage" in window)).toBe(false)
   expect(await readWalletKey(page, "webwallet.storageId")).toBe(storageId)
 
-  // Close the first tab so its storage locks are released before the next tab boots. Navigating
-  // away does not guarantee the old document's workers and their OPFS handles are gone in time.
+  // Close the first tab so the next one boots as the active tab. Navigating away does not
+  // guarantee the old document's workers and their OPFS handles are gone in time.
   await page.close()
   const other = await context.newPage()
   forwardBrowserProblems(other, "other tab")
@@ -83,8 +83,8 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   await expect(signInPrompt(other)).toHaveCount(0)
 
   // Logging out removes the whole session tuple, so nothing is left for another tab to reopen
-  // from. A tab already open keeps its key in memory: the store admits one tab per rollup, and
-  // nothing watches the pointers on behalf of the others — the session is single-tab by design.
+  // from. A tab already open keeps its key in memory: only one tab runs the wallet, and nothing
+  // watches the pointers on behalf of the others — the session is single-tab by design.
   await other.getByRole("button", { name: "Log out" }).click()
   await other.getByRole("button", { name: "Log out" }).last().click()
   await expect(other).toHaveURL(/\/claim$/, { timeout: 60_000 })
@@ -96,9 +96,7 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   ])
 })
 
-// A logout clears the session from every other rollup's database too, or, while another tab holds
-// one of them, removes nothing and says to close the other tabs.
-test("a logout clears another rollup's database, and refuses while that database is held", async ({
+test("a logout clears the session from every other rollup's database", async ({
   context,
   page,
 }) => {
@@ -123,93 +121,70 @@ test("a logout clears another rollup's database, and refuses while that database
     async ({ tuple }) => {
       await window.__zkmWalletStorage!.seedOther("999998", tuple)
       await window.__zkmWalletStorage!.seedOther("999999", tuple)
-      await window.__zkmWalletStorage!.holdOther("999999")
     },
     { tuple },
   )
 
-  const logOut = async () => {
-    await page.getByRole("button", { name: "Log out" }).click()
-    await page.getByRole("button", { name: "Log out" }).last().click()
-  }
-  await logOut()
-  await expect(page.getByText("Couldn't sign out. Try again.")).toBeVisible({ timeout: 60_000 })
-  await expect(page).not.toHaveURL(/\/claim$/)
-  await page.evaluate(() => window.__zkmWalletStorage!.releaseOther("999999"))
-  expect(await other("999998")).toMatchObject({ "webwallet.msk": "other-key" })
-  // The refused logout left the session saved; a reload reopens it from the cache.
-  await page.reload()
-  await expect(home(page)).toBeVisible({ timeout: 180_000 })
-
-  await logOut()
+  await page.getByRole("button", { name: "Log out" }).click()
+  await page.getByRole("button", { name: "Log out" }).last().click()
   await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
   for (const version of ["999998", "999999"]) {
     expect(await other(version)).toEqual({ "obsidion.other-sid.contacts": "[]" })
   }
 })
 
-// The wallet database admits one document per rollup: a second tab stops at boot with Retry, and
-// Retry opens it once the first tab has closed.
-test("a second tab on the same rollup stops at boot and opens after the first closes", async ({
+// A browser that last ran a build keeping wallet state in localStorage starts signed out: none of
+// that state reaches the wallet database, and the boot removes it. The PXE store stays, and the
+// passkey reopens the same account.
+test("an upgraded browser starts fresh and the passkey finds the account", async ({
   context,
   page,
+  request,
 }) => {
   test.setTimeout(FLOW_TIMEOUT)
+  const handle = suiteHandle("su")
+  await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
-  const logIn = (p: import("@playwright/test").Page) =>
-    p.getByRole("button", { name: "Log in", exact: true })
-  await page.goto("/claim")
-  await expect(logIn(page)).toBeVisible({ timeout: 180_000 })
+  await onboard(page, handle, FLOW_TIMEOUT)
+  const rollup = await profileRollupVersion(request)
+  const session = await walletEntries(page)
+  const address = (JSON.parse(session["webwallet.identity"]) as { address: string }).address
 
-  const second = await context.newPage()
-  forwardBrowserProblems(second, "second tab")
-  await second.goto("/claim")
-  await expect(second.getByText("zk.money is already open")).toBeVisible({ timeout: 60_000 })
+  // The next document opens an empty wallet database, as on a browser that never ran this build,
+  // and finds the session where older builds kept it: in this rollup's partition and at the top level.
+  const legacy: Record<string, string> = {}
+  for (const [key, value] of Object.entries(session)) {
+    legacy[`rollup.${rollup}.${key}`] = value
+    if (/^(webwallet\.|obsidion\.)/.test(key)) legacy[key] = value
+  }
+  await page.addInitScript(
+    ({ keys, legacy }) => {
+      if (sessionStorage.getItem("zkm-e2e-upgraded")) return
+      sessionStorage.setItem("zkm-e2e-upgraded", "1")
+      window.__zkmWalletSeed = Object.fromEntries(keys.map((key) => [key, null]))
+      for (const [key, value] of Object.entries(legacy)) localStorage.setItem(key, value)
+    },
+    { keys: Object.keys(session), legacy },
+  )
+  await page.reload()
+  await expect(page).toHaveURL(/\/claim$/, { timeout: 180_000 })
+  const entries = await walletEntries(page)
+  const signedIn = [...SESSION_KEYS, "obsidion.obsidion_web_passkey_identity_map"]
+  expect(signedIn.filter((key) => key in entries)).toEqual([])
+  expect(
+    await page.evaluate(
+      (keys) => keys.filter((key) => localStorage.getItem(key) !== null),
+      Object.keys(legacy),
+    ),
+  ).toEqual([])
 
-  // The closed tab's lock is released shortly after `close()` returns, so Retry until it opens.
-  await page.close()
-  const alreadyOpen = second.getByText("zk.money is already open")
-  await expect(async () => {
-    if (await alreadyOpen.isVisible()) await second.getByRole("button", { name: "Retry" }).click()
-    await expect(logIn(second)).toBeVisible({ timeout: 5_000 })
-  }).toPass({ timeout: 180_000, intervals: [1_000] })
+  // Leave the wallet origin first so the old document releases its OPFS handles.
+  await page.goto("about:blank")
+  await page.goto("/enter")
+  await continueSignIn(page, 120_000)
+  await expect(home(page)).toBeVisible({ timeout: 180_000 })
+  const identity = JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as {
+    address: string
+  }
+  expect(identity.address).toBe(address)
 })
-
-// A browser that last ran a build without rollup partitions holds its session at the top level.
-// The first boot with a wallet database adopts everything but the cached key, so the account is
-// remembered and one passkey prompt reopens it.
-test(
-  "a pre-partition session is adopted and reopens after one unlock",
-  async ({ context, page }) => {
-    test.setTimeout(FLOW_TIMEOUT)
-    const handle = suiteHandle("su")
-    const authenticator = await addVirtualAuthenticator(context, page)
-    forwardBrowserProblems(page)
-    await onboard(page, handle, FLOW_TIMEOUT)
-
-    // A browser from before rollup partitions: everything at the top level, no wallet database.
-    const session = await walletEntries(page)
-    await page.evaluate(async (entries) => {
-      await window.__zkmWalletStorage!.drop()
-      for (const [key, value] of Object.entries(entries)) {
-        if (key !== "webwallet.msk") localStorage.setItem(key, value)
-      }
-    }, session)
-
-    const before = await assertionCount(authenticator)
-    await page.reload()
-    await expect(page.getByRole("button", { name: "Unlock with passkey" })).toBeVisible({
-      timeout: 180_000,
-    })
-    await continueSignIn(page, 120_000)
-    await expect(home(page)).toBeVisible({ timeout: 180_000 })
-    expect(await assertionCount(authenticator)).toBe(before + 1)
-    // The adopted keys left the top level; device keys such as the passkey environment stay there.
-    expect(
-      await page.evaluate(
-        (keys) => keys.map((k) => localStorage.getItem(k)),
-        [...SESSION_KEYS, "webwallet.identity"],
-      ),
-    ).toEqual([null, null, null, null, null])
-  },
-)

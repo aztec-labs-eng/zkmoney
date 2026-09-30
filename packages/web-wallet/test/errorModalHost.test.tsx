@@ -200,6 +200,70 @@ describe("ErrorModalHost", () => {
     expect(container.textContent).toBe("")
   })
 
+  it("ignores the TypeError that a WalletConnect chain change throws under switchEthereumChain", () => {
+    const reason = new TypeError("Cannot read properties of undefined (reading 'request')")
+    reason.stack = `TypeError: ${reason.message}\n    at e.request (https://wallet.zk.money/assets/dist-abc.js:11:159174)\n    at e.switchEthereumChain (https://wallet.zk.money/assets/dist-abc.js:11:173625)`
+    const event = new Event("unhandledrejection", { cancelable: true }) as Event & {
+      reason: unknown
+    }
+    event.reason = reason
+    act(() => {
+      window.dispatchEvent(event)
+    })
+    expect(event.defaultPrevented).toBe(true)
+    expect(container.textContent).toBe("")
+  })
+
+  it("surfaces the same TypeError when no switchEthereumChain frame threw it", () => {
+    const reason = new TypeError("Cannot read properties of undefined (reading 'request')")
+    reason.stack = `TypeError: ${reason.message}\n    at sendDeposit (https://wallet.zk.money/assets/index-abc.js:3:100)`
+    const event = new Event("unhandledrejection") as Event & { reason: unknown }
+    event.reason = reason
+    act(() => {
+      window.dispatchEvent(event)
+    })
+    expect(container.textContent).toContain("sendDeposit")
+  })
+
+  it("ignores an uncaught expired WalletConnect proposal", () => {
+    const reason = new Error("Proposal expired")
+    reason.stack = `Error: ${reason.message}\n    at https://wallet.zk.money/assets/index.es-abc.js:2:4111`
+    const event = new Event("unhandledrejection", { cancelable: true }) as Event & {
+      reason: unknown
+    }
+    event.reason = reason
+    act(() => {
+      window.dispatchEvent(event)
+    })
+    expect(event.defaultPrevented).toBe(true)
+    expect(container.textContent).toBe("")
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("ignores the muted error of a cross-origin script, which carries no error object", () => {
+    act(() => {
+      window.dispatchEvent(new ErrorEvent("error", { message: "Script error." }))
+    })
+    expect(container.textContent).toBe("")
+  })
+
+  it("surfaces a thrown error whose message is Script error.", () => {
+    const error = new Error("Script error.")
+    act(() => {
+      window.dispatchEvent(new ErrorEvent("error", { message: error.message, error }))
+    })
+    expect(container.textContent).toContain("errorModalHost.test")
+  })
+
+  it("surfaces an uncaught error event that has a message and no error object", () => {
+    act(() => {
+      window.dispatchEvent(
+        new ErrorEvent("error", { message: "Uncaught ReferenceError: x is not defined" }),
+      )
+    })
+    expect(container.textContent).toContain("Uncaught ReferenceError: x is not defined")
+  })
+
   it("surfaces an error caught by a screen action instead of swallowing it into toast state", async () => {
     function CaughtAction() {
       const { run } = useAsyncAction()
@@ -285,13 +349,15 @@ describe("the device a report says it came from", () => {
   const button = (label: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === label)
 
-  /** Reports the modal on screen, then closes it; the provider its report sent. */
-  async function reportedProvider(): Promise<string> {
+  /** Reports the modal on screen, then closes it; the device its report sent. */
+  async function reportedEnv(): Promise<Record<string, unknown>> {
     await act(async () => button("Report")!.click())
     const [, init] = fetchMock.mock.calls.filter(([url]) => url.endsWith("/error-reports")).at(-1)!
     act(() => button("Close")!.click())
-    return JSON.parse(String(init!.body)).env.provider
+    return JSON.parse(String(init!.body)).env
   }
+
+  const reportedProvider = async () => (await reportedEnv()).provider
 
   const recordEarlierVisit = (aaguid: string | undefined) =>
     localStorage.setItem(
@@ -317,6 +383,22 @@ describe("the device a report says it came from", () => {
     expect(await reportedProvider()).toBe("icloud_keychain")
     expect(container.textContent).toContain("Second")
     expect(await reportedProvider()).toBe("1password")
+  })
+
+  it("keeps on a queued report the AAGUID of the other provider current when it was raised", async () => {
+    const unnamed = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"
+    const { fake, ceremony } = await load()
+    fake.opts.aaguid = unnamed
+    await ceremony.create(CREATE)
+    raise("First")
+    fake.opts.aaguid = ONEPASSWORD_AAGUID
+    await ceremony.create(CREATE)
+    raise("Second")
+
+    expect(await reportedEnv()).toMatchObject({ provider: "other", aaguid: unnamed })
+    const second = await reportedEnv()
+    expect(second.provider).toBe("1password")
+    expect(second).not.toHaveProperty("aaguid")
   })
 
   it.each([

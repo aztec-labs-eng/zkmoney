@@ -1942,6 +1942,40 @@ button {
   margin-top: 12px;
 }
 
+/* Open in browser, with the manual route and a copyable link under it (OpenInBrowser.tsx). */
+
+.lcw-escape {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.lcw-escape__open {
+  padding-inline: 32px;
+  text-decoration: none;
+}
+
+.lcw-result .lcw-escape p {
+  max-width: 100%;
+  font-size: 14px;
+}
+
+.lcw-result .lcw-escape .lcw-escape__url {
+  font-family: var(--lcw-mono);
+  font-size: 13px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  -webkit-user-select: all;
+  user-select: all;
+}
+
+.lcw-result .lcw-escape .lcw-btn-glass {
+  min-height: 44px;
+  margin-top: 0;
+}
+
 /* ---- Notifications flow -------------------------------------------------- */
 
 .lcw-notif {

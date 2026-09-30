@@ -1,5 +1,7 @@
+import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
 import {
   expect,
+  type APIRequestContext,
   type BrowserContext,
   type CDPSession,
   type Locator,
@@ -264,16 +266,15 @@ type WalletStorageHook = {
   write(key: string, value: string): Promise<void>
   remove(key: string): Promise<void>
   flush(): Promise<void>
-  drop(): Promise<void>
   seedOther(version: string, entries: Record<string, string>): Promise<void>
   readOther(version: string): Promise<Record<string, string>>
-  holdOther(version: string): Promise<void>
-  releaseOther(version: string): Promise<void>
 }
 
 declare global {
   interface Window {
     __zkmWalletStorage?: WalletStorageHook
+    /** Written into the wallet database as it opens, before any read; `null` removes a key. */
+    __zkmWalletSeed?: Record<string, string | null>
   }
 }
 
@@ -308,6 +309,13 @@ export async function walletEntries(page: Page, prefix = ""): Promise<Record<str
     },
     { prefix, noHook: NO_HOOK },
   )
+}
+
+/** The rollup the e2e build's config profile names, whose wallet database a page opens. */
+export async function profileRollupVersion(request: APIRequestContext): Promise<string> {
+  const response = await request.get(e2eBuildEnv.VITE_CONFIG_PROFILE_URL)
+  const profile = (await response.json()) as { shared: { rollupVersion: string | number } }
+  return String(profile.shared.rollupVersion)
 }
 
 export async function walletStorageKeys(page: Page): Promise<string[]> {

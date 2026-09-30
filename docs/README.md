@@ -52,16 +52,18 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `ops` | [`deploy-runbook.md`](deploy-runbook.md) | Mainnet operator procedure for deploying the L2 Obsidion contracts, funding, validating, and handing off registry state (the L1 `OxideAccountFactory` is oxide's, read from their manifest — not a deploy step). |
+| `ops` | [`deploy-dev-tier.md`](deploy-dev-tier.md) | Full dev wallet tier, feature-branch deployment, account setup, and the separate dev campaign host. |
 | `ops` | [`mainnet-migration-checklist.md`](mainnet-migration-checklist.md) | Mainnet activation checklist: owner/value matrix, runtime configuration, cutover blockers, and what only the staged-mainnet smoke can validate. |
 | `ops` | [`reorg-verification.md`](reorg-verification.md) | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior. |
 | `ops` | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md) | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, health assertion, onboarding, DAI funding, swap-on-withdraw as the worked example, teardown, and the failure modes that surface as silence. |
 | `ops` | [`ci-shared-e2e.md`](ci-shared-e2e.md) | Single-job shared E2E stack, native parallel lanes, suite isolation and reporting. |
-| `ops` | [`analytics/environments.md`](analytics/environments.md) | Staging/production metrics routing, project credentials, dashboard seeding, and release verification. |
-| `ops` | [`analytics/dashboards.md`](analytics/dashboards.md) | Usage-metrics reporting layer: the ULT-719 outcome → PostHog panel / k=5 view mapping, five funnel dashboards, cross-cutting panels, the gated Postgres precision views, and error reports read from Postgres through the cloud-console. |
+| `ops` | [`analytics/environments.md`](analytics/environments.md) | Staging/production metrics routing, project credentials, dashboard seeding, release verification, and the wallet geography rollout checks. |
+| `ops` | [`analytics/dashboards.md`](analytics/dashboards.md) | Usage-metrics reporting layer: the ULT-719 outcome → PostHog panel / k=5 view mapping, five funnel dashboards, cross-cutting panels, the country and region on consented wallet events, the gated Postgres precision views, and error reports read from Postgres through the cloud-console. |
 | `ops` | [`cloud-console-read-contract.md`](cloud-console-read-contract.md) | Error-report read contract v1 for consoles: the restricted view and its columns, environment and 90-day visibility, the per-database reader login and its privileges, provisioning effects, migration prerequisites and the change policy. |
 | `ops` | [`cloud-console-maintenance.md`](cloud-console-maintenance.md) | Manual error-report purge and legacy classification: read visibility versus physical deletion and backups, preview and execute commands, Fargate one-off runs, evidence gates, retries and owners. |
 | `ops` | [`cloud-console-cutover.md`](cloud-console-cutover.md) | Per-environment removal of the error-report PostHog export after console readiness: release gates, deployment and worker shutdown check, zero-export checks, rollback, PostHog report object retirement and the historical event decision. |
 | `ops` | [`limits-validation.md`](limits-validation.md) | Validation of the wallet limits: per-operation limit, shared deposit capacity, pending-deposit reasons and recovery, sponsorship allowance and limits help, with evidence kinds, commands, results, known failures and external gates. |
+| `current` | [`web-wallet/custom-endpoints.md`](web-wallet/custom-endpoints.md) | User-set node, L1 RPC and enclave URLs: what a node can and cannot do to the wallet, the L1 boot check and its refusals, per-node stores and scan cursors, and the desktop launcher's role. |
 
 ## Conventions
 

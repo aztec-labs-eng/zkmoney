@@ -28,6 +28,7 @@ import { getSipaDepositGateway, type DepositAddress, type DepositStage } from ".
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useL1TokenBalance } from "./useL1TokenBalance"
 import { FundingCapacityPanel } from "./FundingCapacityPanel"
+import type { UnknownCapacityPolicy } from "./fundingCapacity"
 import { FundingPreflightError, runFundingPreflight } from "./fundingPreflight"
 import { useFundingCapacity } from "./useFundingCapacity"
 import { UnresolvedSendHeldError, UnresolvedSendStorageError } from "./unresolvedSend"
@@ -47,6 +48,9 @@ const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "confirming": "Waiting for Ethereum confirmation",
   "done": "Done",
 }
+
+/** Only capacity known not to take the deposit holds it: an unread bucket or an unknown conversion credit does not. */
+const UNKNOWN_CAPACITY: UnknownCapacityPolicy = "proceed"
 
 /** Wallet-side amount: what the user wants to land plus the fee, decimal-safe. */
 export function chargedAmount(amount: string, fee: string, decimals: number): string | undefined {
@@ -84,6 +88,7 @@ export function DepositFromWalletModal({
   onSendFailed,
   onSendUnresolved,
   onApproving,
+  onNotApproved,
   onFeeChanged,
 }: {
   l1: ReturnType<typeof useL1Wallet>
@@ -103,10 +108,12 @@ export function DepositFromWalletModal({
    */
   onSendUnresolved: () => void
   /**
-   * Runs before the desktop helper is approved to send, with the desktop submission id; it must durably record that a
-   * send may follow, or throw so nothing is approved.
+   * Runs before the desktop helper is approved to send, with the desktop submission id; it must resolve once it has
+   * durably recorded that a send may follow, or reject so nothing is approved.
    */
-  onApproving: (submission: string) => void
+  onApproving: (submission: string) => Promise<void>
+  /** The desktop submission `onApproving` ran for ended before any approval: nothing was sent under it. */
+  onNotApproved: (submission: string) => void
   /** The fee read for a send differed from `fee`; the caller reloads it. */
   onFeeChanged?: () => void
 }) {
@@ -180,6 +187,7 @@ export function DepositFromWalletModal({
     symbol: capacitySymbol,
     sentSymbol: token.symbol,
     minimumAtomic: parseUnits(String(minimum), token.decimals),
+    unknownCapacity: UNKNOWN_CAPACITY,
   })
   const canSubmit = gatesPass && capacity.view.canFund
   // A capacity hold is said once, by the capacity line.
@@ -196,6 +204,7 @@ export function DepositFromWalletModal({
     const elapsed = lapTimer()
     // Once the transfer is broadcast the caller owns the UI; this modal is gone.
     let submitted = false
+    let approving: string | undefined
     const { store, required } = capacity
     try {
       await getSipaDepositGateway().deposit({
@@ -208,13 +217,18 @@ export function DepositFromWalletModal({
         mint: isSandbox && !bridgeMode,
         onStage: setStage,
         onBrowserSubmit: setSubmitUrl,
-        beforeApprove: onApproving,
-        preflight: async (fresh) => {
-          if (!store) {
-            throw new FundingPreflightError("capacity", "Network capacity could not be checked.")
-          }
-          await runFundingPreflight({ store, required, shownFee: fee, freshFee: fresh.feeDisplay })
+        beforeApprove: (submission) => {
+          approving = submission
+          return onApproving(submission)
         },
+        preflight: (fresh) =>
+          runFundingPreflight({
+            store,
+            required,
+            unknownCapacity: UNKNOWN_CAPACITY,
+            shownFee: fee,
+            freshFee: fresh.feeDisplay,
+          }),
         onSubmitted: (txHash) => {
           submitted = true
           onSent({
@@ -233,6 +247,9 @@ export function DepositFromWalletModal({
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
     } catch (e) {
+      if (approving && !submitted && !(e instanceof DesktopSendUnresolvedError)) {
+        onNotApproved(approving)
+      }
       if (!submitted && isWalletRejection(e)) {
         setPhase("confirm")
         return

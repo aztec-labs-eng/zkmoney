@@ -23,7 +23,7 @@ function fixture(tier) {
       ZKMONEY_METRICS_KEY: key,
       PROXY_ROUTES: JSON.stringify({
         usage: {
-          upstream: `https://api.${tier === "prod" ? "" : "staging."}zk.money/v1/usage`,
+          upstream: `https://api.${tier === "prod" ? "" : `${tier}.`}zk.money/v1/usage`,
           paths: ["/events", "/paylink-events", "/error-reports", "/feedback"],
           headers: { "x-metrics-key": "ZKMONEY_METRICS_KEY" },
         },
@@ -37,6 +37,7 @@ function read(tier, f = fixture(tier)) {
 
 test("distinct database, proxy, and PostHog destinations pass", () => {
   assert.doesNotThrow(() => validateSeparation(read("staging"), read("prod")))
+  assert.equal(read("dev").environment, "staging")
 })
 
 test("the provisioning gate defers database placeholders but the release check rejects them", () => {

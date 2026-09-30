@@ -1,9 +1,10 @@
 // Prod-backed preview distribution: wallet-pr-<n> → previews/<label>/, launch-pr-<n> →
 // campaign/previews/<label>/, other hosts 404. Gate = KVS "preview-basic-auth", no public mode. Campaign
-// hosts mirror iac/launch-campaign's edge (admission/card paths ungated, API requests stamped with
+// hosts mirror iac/launch-campaign's edge (admission/card/unsubscribe paths ungated, API requests stamped with
 // "origin-secret"); wallet hosts exempt GET/HEAD of exactly /og.png, /favicon.png, /link and /request
 // for the crawler behind a shared link's chat card and the wallet app fetching the WalletConnect icon
-// (same list as the canonical wallet function). Cross-app paths 404.
+// (same list as the canonical wallet function). Wallet /link and /request serve link.html and
+// request.html, as on the canonical host. Cross-app paths 404.
 // The cookie viewer-response.js issues after a header login passes the gate in place of the header.
 import crypto from 'crypto';
 import cf from 'cloudfront';
@@ -62,10 +63,13 @@ function isCampaignApiPath(uri) {
   return uri.startsWith('/api/') || uri.startsWith('/invite/');
 }
 
-function isCampaignPublicPath(uri) {
+function isCampaignPublicPath(request) {
+  const uri = request.uri;
+  if (uri === '/api/reminders/unsubscribe') return request.method === 'GET' || request.method === 'POST';
   return (
     uri === '/og.png' ||
     uri === '/api/admission/verify' ||
+    uri === '/api/registration/claimed' ||
     uri.startsWith('/api/og-images/')
   );
 }
@@ -82,6 +86,10 @@ function spaRewrite(prefix, uri) {
   return prefix + (spa ? '/index.html' : uri);
 }
 
+function walletRewrite(prefix, uri) {
+  return uri === '/link' || uri === '/request' ? prefix + uri + '.html' : spaRewrite(prefix, uri);
+}
+
 async function wallet(request, label) {
   const uri = request.uri;
   if (isCampaignApiPath(uri)) return notFound();
@@ -89,14 +97,14 @@ async function wallet(request, label) {
     const denied = await challenge(request, 'zk.money wallet');
     if (denied) return denied;
   }
-  if (!uri.startsWith('/svc/')) request.uri = spaRewrite('/previews/' + label, uri);
+  if (!uri.startsWith('/svc/')) request.uri = walletRewrite('/previews/' + label, uri);
   return request;
 }
 
 async function campaign(event, request, label, host) {
   const uri = request.uri;
   if (uri.startsWith('/svc/')) return notFound();
-  if (!isCampaignPublicPath(uri)) {
+  if (!isCampaignPublicPath(request)) {
     const denied = await challenge(request, 'zk.money launch campaign');
     if (denied) return denied;
   }

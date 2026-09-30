@@ -8,7 +8,9 @@ import { resolveCamp } from "./campaignStatus"
 import type { CryptoAdapter } from "./crypto"
 import type { Db } from "./db"
 import { createDb } from "./db"
+import { resolveEmailSender, type EmailSender } from "./email"
 import { loadServerEnv, type ServerEnv } from "./env"
+import { createPosthogEventSender, type EventCapture } from "./posthog"
 import {
   createInlineBackgroundTasks,
   handleSignUp,
@@ -93,7 +95,7 @@ export const authSchemaOptions = {
         required: false,
         fieldName: "aztec_token_sale_participant",
       },
-      // Set by the sign-up hook (raw SQL, server/invites.ts) from the invite cookie; frozen
+      // Set by the sign-up hook (raw SQL, src/api/invites.ts) from the invite code; frozen
       // against client writes like the flags above.
       referredByInviteCode: {
         type: "string",
@@ -236,7 +238,7 @@ export function createAuth(config: AuthConfig) {
         create: {
           // Post-sign-up work (invite attribution, invite links, OG card) must
           // never break the OAuth callback; the request headers carry the
-          // invite cookie the attribution reads.
+          // invite code the attribution reads.
           after: async (user, ctx) => {
             if (!config.onUserCreated) return
             const headers = ctx?.request?.headers ?? ctx?.headers ?? null
@@ -324,6 +326,10 @@ export interface CampaignContext {
   entitlementsToken: string
   /** Bound on one entitlement push (src/api/registration.ts); the push runs inside user requests. */
   entitlementsTimeoutMs: number
+  /** Sender for the reminder emails (src/api/reminders.ts); null = email unconfigured. */
+  reminderMailer: EmailSender | null
+  /** Server-side PostHog capture (reminder_email_sent); null = PostHog unconfigured. */
+  serverEvents: EventCapture | null
   /** True only for the in-process vite dev server, which is what gates the dev-only routes. */
   localDev: boolean
 }
@@ -389,6 +395,8 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
     rateLimitPepper: env.authSecret,
     entitlementsToken: env.entitlementsToken,
     entitlementsTimeoutMs: ENTITLEMENT_PUSH_TIMEOUT_MS,
+    reminderMailer: resolveEmailSender() ?? null,
+    serverEvents: createPosthogEventSender(),
     localDev: !env.deployed,
   }
   return { auth, db, campaign }

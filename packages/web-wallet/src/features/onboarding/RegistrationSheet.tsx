@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react"
 import type { Address } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import type { RegistrationKind } from "@obsidion/core/types"
+import type { Network, RegistrationKind } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import type { PaylinkSignupQuote } from "../paylink/paylinkSignupQuote"
@@ -22,8 +22,11 @@ import {
   formatDepositAmount,
   formatDepositDue,
   formatDepositSeen,
+  fundingAssetsLabel,
 } from "./steps/DepositTermsRows"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
+import { depositTokensFor } from "../deposit/loadDepositFacts"
+import ethIcon from "../../assets/deposit/ethereum.webp"
 
 export interface RegistrationSheetProps {
   /** Bare tag, rendered as the @tag pill. */
@@ -49,8 +52,8 @@ export interface RegistrationSheetProps {
     /** The schedule this registration is quoted on. */
     kind: RegistrationKind
     tokenSymbol: string
-    /** What the user may send: the settlement token and anything the sweep swaps into it. */
-    fundingAssets: string
+    /** Picks what the user may send: the settlement token and anything the sweep swaps into it. */
+    network: Network
     /** The funding tokens the sweep swaps into the settlement token; unset where none are. */
     swapAssets?: string
     tokenDecimals: number
@@ -143,7 +146,7 @@ function RegistrationSheetPayment({
   token,
   chainId,
   chainLabel,
-  fundingAssets,
+  network,
   received,
   receivedToken,
   funded,
@@ -193,22 +196,11 @@ function RegistrationSheetPayment({
     )
   }
 
-  const warning = (
-    <>
-      <p className="ww-reg-sheet__warn">
-        <Icon name="info-circle" size={16} color="var(--text-secondary)" />
-        <span>
-          Fund with {fundingAssets} on {chainLabel}. Other tokens or networks can&apos;t be
-          recovered.
-        </span>
-      </p>
-      {tokenSymbol !== WALLET_TOKEN_SYMBOL && (
-        <p className="ww-reg-sheet__warn">
-          <Icon name="info-circle" size={16} color="var(--text-secondary)" />
-          <span>Your opening balance is set when your {tokenSymbol} arrives.</span>
-        </p>
-      )}
-    </>
+  const warning = tokenSymbol !== WALLET_TOKEN_SYMBOL && (
+    <p className="ww-reg-sheet__warn">
+      <Icon name="info-circle" size={16} color="var(--text-secondary)" />
+      <span>Your opening balance is set when your {tokenSymbol} arrives.</span>
+    </p>
   )
 
   return (
@@ -245,6 +237,23 @@ function RegistrationSheetPayment({
           ) : (
             <>Send at least {due(total)} to claim your tag and activate your account.</>
           )}
+          {/* What and where, with logos, right under the ask: readers looked for it here. */}
+          <span className="ww-reg-sheet__fund" data-testid="registration-sheet-funding">
+            <span className="ww-reg-sheet__fund-row">
+              <span className="ww-reg-sheet__fund-logos">
+                {depositTokensFor(network).map((t) => (
+                  <img key={t.symbol} src={t.icon} alt="" width={20} height={20} />
+                ))}
+              </span>
+              {fundingAssetsLabel(network)}
+            </span>
+            <span className="ww-reg-sheet__fund-row">
+              on <img src={ethIcon} alt="" width={20} height={20} /> {chainLabel}
+            </span>
+            <span className="ww-reg-sheet__fund-note">
+              Other tokens or networks can&apos;t be recovered.
+            </span>
+          </span>
         </span>
       </p>
 
@@ -318,8 +327,8 @@ function PaylinkSettlementBlock({
       <p className="ww-reg-sheet__summary">
         <Icon name="coins" size={20} color="#fff" />
         <span>
-          This payment covers your account. Network fees come out of the link; the rest lands in
-          your wallet.
+          The fees come out of the payment to register your tag; the remainder stays in your wallet.
+          Registration can take up to 40 minutes.
         </span>
       </p>
       <div className="ww-reg-sheet__details">
@@ -330,14 +339,6 @@ function PaylinkSettlementBlock({
             tokenDecimals={tokenDecimals}
           />
         </div>
-        <p className="ww-reg-sheet__warn">
-          <Icon name="info-circle" size={16} color="var(--text-secondary)" />
-          <span>
-            What is left of the link opens your wallet at once, and the sweep returns a little more
-            once the name registers. The network fee covers the L1 sweep, both portal cuts and
-            processing; the proving fee buys faster withdrawal proving.
-          </span>
-        </p>
       </div>
     </>
   )

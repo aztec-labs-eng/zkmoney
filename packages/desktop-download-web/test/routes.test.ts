@@ -31,11 +31,14 @@ const EXPECTED_ROUTES = [
   "/docs/withdraw",
   "/docs/limits",
   "/docs/trust",
+  "/docs/passkeys",
   "/docs/privacy",
   "/docs/exit",
   "/docs/glossary",
   "/docs/desktop",
   "/docs/how-it-works",
+  "/docs/run-an-enclave",
+  "/docs/run-a-relayer",
   "/privacy-policy",
   "/terms",
 ]
@@ -48,11 +51,17 @@ const EXPECTED_NAV = [
   },
   {
     group: "About the system",
-    labels: ["Limits", "Trust model", "Privacy", "Exiting zk.money", "Glossary"],
+    labels: ["Limits", "Trust model", "Passkeys", "Privacy", "Exiting zk.money", "Glossary"],
   },
   {
     group: "Run zk.money locally",
-    labels: ["Using the desktop app", "How the local app works"],
+    labels: [
+      "Download the desktop app",
+      "How to run the desktop app",
+      "How the desktop app works",
+      "How to run an enclave",
+      "How to run a relayer",
+    ],
   },
   { group: "Legal", labels: ["Privacy Policy", "Terms of Use"] },
 ]
@@ -197,30 +206,65 @@ describe("downloadPageHref", () => {
 describe("docNav", () => {
   it("builds exactly the published sidebar, in order", () => {
     expect(
-      docNav().map((group) => ({ group: group.group, labels: group.items.map((i) => i.label) })),
+      docNav(DOCS_HOST).map((group) => ({
+        group: group.group,
+        labels: group.items.map((i) => i.label),
+      })),
     ).toEqual(EXPECTED_NAV)
   })
 
   it("lists every page, because nav is not optional", () => {
-    const listed = docNav().flatMap((group) => group.items.map((item) => item.path))
+    const listed = docNav(DOCS_HOST)
+      .flatMap((group) => group.items)
+      .filter((item) => !item.external)
+      .map((item) => item.path)
     expect(listed.sort()).toEqual([...EXPECTED_ROUTES].sort())
   })
 
-  it("resolves every path it lists", () => {
-    for (const group of docNav()) {
+  it("resolves every path it lists but the one that leaves", () => {
+    for (const group of docNav(DOCS_HOST)) {
       for (const item of group.items) {
+        if (item.external) continue
         expect(resolveRoute(item.path, DOCS_HOST).kind).toBe("doc")
       }
+    }
+  })
+
+  it("sends the download item to the download host of the environment it is read on", () => {
+    for (const environment of ENVIRONMENTS) {
+      const item = docNav(environment.docs)
+        .flatMap((group) => group.items)
+        .find((entry) => entry.external)
+      expect(item?.path).toBe(`https://${environment.download}/`)
     }
   })
 })
 
 describe("bundled markdown", () => {
+  const internalLinks = (markdown: string) =>
+    [...markdown.matchAll(/\]\((\/[^)\s]*)\)/g)].map((match) => match[1])
+
   it("has no internal link that leads nowhere", () => {
     for (const [path, page] of Object.entries(DOC_PAGES)) {
-      const links = [...page.markdown.matchAll(/\]\((\/[^)\s]*)\)/g)].map((match) => match[1])
-      for (const link of links) {
+      for (const link of internalLinks(page.markdown)) {
         expect(resolveRoute(link, DOCS_HOST).kind, `${path} links to ${link}`).not.toBe("not-found")
+      }
+    }
+  })
+
+  it("names an anchor that the target page carries", () => {
+    for (const [path, page] of Object.entries(DOC_PAGES)) {
+      for (const link of internalLinks(page.markdown)) {
+        const fragment = link.split("#")[1]
+        if (!fragment) continue
+        const target = resolveRoute(link, DOCS_HOST)
+        expect(target.kind, `${path} links to ${link}`).toBe("doc")
+        const anchors = [
+          ...(target as { page: { markdown: string } }).page.markdown.matchAll(
+            /<span id="([^"]+)"><\/span>/g,
+          ),
+        ].map((match) => match[1])
+        expect(anchors, `${path} links to ${link}`).toContain(fragment)
       }
     }
   })

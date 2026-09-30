@@ -31,7 +31,7 @@ resource "aws_kms_alias" "api_crypto" {
 }
 
 # Static production secrets as one JSON document (BETTER_AUTH_SECRET, X_CLIENT_ID/SECRET,
-# DATABASE_URL, BETTER_AUTH_URL, invite settings, XAI_API_KEY,
+# DATABASE_URL, BETTER_AUTH_URL, invite settings,
 # VAPID_PUBLIC_KEY, BASIC_AUTH_*, CAMPAIGN_ORIGIN_SECRET, ...). The Lambda merges it into process.env on cold start
 # (src/api/aws/secrets.ts). The value is set out-of-band so no secret enters TF state:
 #   aws secretsmanager put-secret-value \
@@ -225,8 +225,8 @@ resource "aws_apigatewayv2_stage" "api_default" {
 
   # The stamp gate rejects direct requests; the stage throttle also bounds authorizer traffic.
   default_route_settings {
-    throttling_burst_limit = 200
-    throttling_rate_limit  = 100
+    throttling_burst_limit = var.environment == "prod" ? 700 : 200
+    throttling_rate_limit  = var.environment == "prod" ? 350 : 100
   }
 
   access_log_settings {

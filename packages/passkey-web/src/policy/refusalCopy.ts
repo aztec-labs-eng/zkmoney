@@ -1,5 +1,6 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
 import type { PhoneReach } from "./passkeyCapabilities.js"
+import { IOS_PASSKEY_FLOOR } from "./userAgentInfo.js"
 
 export const UNSUPPORTED_BROWSER_MESSAGE =
   "This browser doesn't support passkeys, or the browser features the wallet needs with them. " +
@@ -10,8 +11,11 @@ export const UNSUPPORTED_BROWSER_MESSAGE =
  * each consumer renders it with its own components, so both web fronts say the same thing.
  */
 
-/** A refusal's title and whether another attempt can help; `message` replaces the error's own body. */
-export type RefusalRow = { title: string; retry: boolean; message?: string }
+/**
+ * A refusal's title and whether another attempt can help; `message` replaces the error's own body.
+ * `openInBrowser` marks a row whose way out is the phone's own browser.
+ */
+export type RefusalRow = { title: string; retry: boolean; message?: string; openInBrowser?: true }
 
 /** One row per policy error, keyed by the error's stable name. */
 export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
@@ -34,6 +38,39 @@ export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
 }
 
 export const REFUSAL_FALLBACK: RefusalRow = { title: "Couldn't use this passkey", retry: true }
+
+/** An iOS app's built-in browser rejected the passkey the way a closed sheet does. */
+export const IN_APP_BROWSER_REFUSAL = "InAppBrowser"
+
+const IN_APP_ROW: RefusalRow = {
+  title: "This browser couldn't use a passkey",
+  retry: true,
+  openInBrowser: true,
+  message:
+    "If you opened this link inside another app, open it in your phone's browser instead. " +
+    "Otherwise, check that this phone has a screen lock, update the browser, and try again.",
+}
+
+/**
+ * A browser that cannot run a passkey, most often an app's built-in one. Apart from
+ * `REFUSAL_ROWS` because neither is a policy error. The iOS in-app row offers no retry: that
+ * browser has never answered a passkey request.
+ */
+export const IN_APP_BROWSER_ROWS: Readonly<Record<string, RefusalRow>> = {
+  NotSupportedError: IN_APP_ROW,
+  [IN_APP_BROWSER_REFUSAL]: { ...IN_APP_ROW, retry: false },
+}
+
+/** The words around an Open in browser link. `hintAlone` stands where no link is shown. */
+export const OPEN_IN_BROWSER_COPY = {
+  open: "Open in browser",
+  hint: "Or tap ⋯ in this app and choose Open in browser.",
+  hintAlone: "Tap ⋯ in this app and choose Open in browser.",
+  copyLink: "Copy link",
+  copied: "Copied",
+  copiedStatus: "Link copied.",
+  copyFailed: "Couldn't copy. Press and hold the address above to select and copy it.",
+} as const
 
 /** What a screen keeps of a refusal: the error's stable name and its own words. */
 export type RefusalState = { name: string; message: string }
@@ -159,7 +196,7 @@ export const APPROVE_AGAIN_COPY = {
 export const stepsCopyFor = (reach: PhoneReach) =>
   reach === "no-hybrid" ? PHONE_STEPS_COPY.noPhone : PHONE_STEPS_COPY
 
-/** A warning, never a block, for a phone whose browser claims an iOS below the passkey floor. */
+/** Shown before a ceremony, and as its refusal, where the browser claims an iOS below the floor. */
 export const IOS_FLOOR_COPY =
-  "Passkeys on iOS before 18.4 had a known bug in this step. If it fails, check Settings for an " +
-  "iOS update and try again."
+  `zk.money needs iOS ${IOS_PASSKEY_FLOOR} or later to use passkeys. Update iOS in Settings, or ` +
+  "use another device."

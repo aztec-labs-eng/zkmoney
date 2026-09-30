@@ -170,7 +170,7 @@ export function useEndedOperations(): { ended: OperationRecord[]; loaded: boolea
 
 /**
  * A `local` operation this page is running: closing, reloading or logging out would lose it. A
- * `local` record no flow owns belongs to an earlier page and fails at boot.
+ * `local` record no flow owns belongs to a page that no longer runs the wallet, and fails at boot.
  */
 export function tabBoundOperation(records: OperationRecord[]): OperationRecord | undefined {
   const store = getOperationStore()

@@ -132,7 +132,7 @@ describe("a waiting deposit's reason", () => {
   }
 
   it("reads the same on the row, the sheet and the bell once stated", async () => {
-    for (const [kind, state] of Object.entries(states)) {
+    for (const [kind, state] of Object.entries(states).filter(([kind]) => kind !== "unavailable")) {
       const copy = SIPA_PROCESSING_COPY[kind as keyof typeof states]
       expect(depositRowSubline(state, STUCK, true)).toBe(copy.short)
       expect(sipaReasonShown(state, STUCK)).toBe(true)
@@ -160,5 +160,10 @@ describe("a waiting deposit's reason", () => {
   it("keeps the stuck wording where no reason is known", () => {
     expect(depositRowSubline(undefined, STUCK, true)).toBe(STUCK_SUBLINE)
     expect(depositRowSubline(undefined, FRESH, false)).toBeUndefined()
+    expect(depositRowSubline(states.unavailable, STUCK, true)).toBe(STUCK_SUBLINE)
+  })
+
+  it("keeps the phase wording on the bell for an unavailable reason", async () => {
+    expect(await bell(STUCK, states.unavailable)).toBe("$100 · Receiving")
   })
 })

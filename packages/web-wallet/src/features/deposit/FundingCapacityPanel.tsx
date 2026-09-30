@@ -11,9 +11,9 @@ const TONE_ICON: Record<FundingCapacityView["tone"], string | undefined> = {
 }
 
 /**
- * Shared deposit capacity next to an amount or address. Healthy capacity adds nothing; any other state
- * is one short line with its actions. The figure, check time and rules are in the About limits sheet.
- * The status stays mounted, so a change is announced.
+ * Shared deposit capacity next to an amount or address. Healthy capacity, and unknown capacity that does not
+ * hold funding, add nothing; any other state is one short line with its actions. The figure, check time and rules
+ * are in the About limits sheet. The status stays mounted, so a change is announced.
  */
 export function FundingCapacityPanel({
   view,

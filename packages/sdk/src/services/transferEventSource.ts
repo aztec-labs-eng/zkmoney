@@ -48,15 +48,22 @@ export interface WalletSyncSnapshot {
 }
 
 export interface WalletSyncSource extends TransferEventSource {
-  readSnapshot(fromBlock: number, toBlockExclusive: number): Promise<WalletSyncSnapshot>
+  /** `assumeSynced` reads at PXE's current anchor, for a later range of an already-synced pass. */
+  readSnapshot(
+    fromBlock: number,
+    toBlockExclusive: number,
+    opts?: { assumeSynced?: boolean },
+  ): Promise<WalletSyncSnapshot>
+  /** The balance alone, on one sync. */
+  readBalanceSnapshot(): Promise<{ balance: bigint; anchorBlock: number }>
 }
 
 export interface TransferEventSource {
   headBlock(): Promise<number>
   /** Events in `[fromBlock, toBlockExclusive)` scoped to the account. */
   listIncoming(fromBlock: number, toBlockExclusive: number): Promise<ScannedTransferEvent[]>
-  /** Block timestamp (ms); `undefined` falls back to the scan time. */
-  blockTimestampMs?(blockNumber: number): Promise<number | undefined>
+  /** Block timestamp (ms); `undefined` when the node cannot serve the block, and the scanner retries. */
+  blockTimestampMs(blockNumber: number): Promise<number | undefined>
   /**
    * PXE's synced block — the highest block whose events `listIncoming` can actually see. The
    * scanner never persists its cursor past this. 0 before the first sync; rejects on an
@@ -121,7 +128,7 @@ export function createWalletSyncSource(deps: {
 }): WalletSyncSource {
   return {
     ...createTransferEventSource(deps),
-    async readSnapshot(fromBlock, toBlockExclusive) {
+    async readSnapshot(fromBlock, toBlockExclusive, opts) {
       const { events, projection, anchorBlock } = await deps.wallet.getPrivateEventsSnapshot<
         TransferEvent,
         bigint
@@ -134,12 +141,17 @@ export function createWalletSyncSource(deps: {
           scopes: [AztecAddress.fromStringUnsafe(deps.accountAddress)],
         },
         deps.readBalance,
+        opts,
       )
       return {
         events: await decodeEvents(events, deps.contractService),
         balance: projection,
         anchorBlock,
       }
+    },
+    async readBalanceSnapshot() {
+      const { value, anchorBlock } = await deps.wallet.getSnapshot(deps.readBalance)
+      return { balance: value, anchorBlock }
     },
   }
 }

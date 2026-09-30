@@ -39,3 +39,6 @@ export const WITHDRAWAL_PHASE_COPY: Readonly<Record<WithdrawalPhase, WithdrawalP
   done: { status: "Paid" },
   failed: { pill: "Failed", status: "Failed" },
 }
+
+/** A group whose gas went out and whose funds leg never followed. */
+export const WITHDRAWAL_FUNDS_UNSENT = "Funds not sent"

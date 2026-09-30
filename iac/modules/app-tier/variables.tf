@@ -45,6 +45,11 @@ variable "db_multi_az" {
   type        = bool
 }
 
+variable "db_apply_immediately" {
+  description = "Apply RDS instance changes at terraform apply instead of the next maintenance window."
+  type        = bool
+}
+
 variable "db_instance_class" {
   description = "RDS instance class."
   type        = string
@@ -179,6 +184,20 @@ variable "account_service_test_mode" {
   }
 }
 
+variable "account_service_cpu" {
+  description = "Fargate CPU units for account-service."
+  type        = number
+}
+
+variable "account_service_autoscale" {
+  description = "Replica bounds and CPU target for account-service."
+  type = object({
+    min        = number
+    max        = number
+    target_cpu = number
+  })
+}
+
 variable "account_service_origin_read_timeout" {
   description = "CloudFront origin read timeout for the account-service edge. null = cloudfront-origin module default (30). Prod raises it for long onboarding/proving requests (120 = the current per-origin quota; AWS max 180 by request)."
   type        = number
@@ -206,6 +225,25 @@ variable "zkmoney_api_image_tag" {
   description = "Container tag for zkmoney-api. CI sets this to the commit SHA; used on bring-up while track_deployed_image is false."
   type        = string
   default     = "latest"
+}
+
+variable "zkmoney_api_cpu" {
+  description = "Fargate CPU units for zkmoney-api."
+  type        = number
+}
+
+variable "zkmoney_api_memory" {
+  description = "Fargate memory in MiB for zkmoney-api."
+  type        = number
+}
+
+variable "zkmoney_api_autoscale" {
+  description = "Replica bounds and CPU target for zkmoney-api."
+  type = object({
+    min        = number
+    max        = number
+    target_cpu = number
+  })
 }
 
 variable "zkmoney_api_track_deployed_image" {

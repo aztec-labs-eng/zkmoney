@@ -14,13 +14,13 @@ Deposits come from Ethereum only. A token on any other chain cannot reach a depo
 ## How much you can move
 
 Every deposit, every payment and every withdrawal must stay below **$2,500**. The cap is
-on each transaction, not on your balance: you can hold more than that, and move it in separate
+on each transaction, not on your balance. You can hold more than that, and move it in separate
 transactions. Only deposits warn you first — zk.money stops a deposit that is over the cap before
 you send it, while a payment or a withdrawal over the cap fails when you make it.
 
 Deposits also share one limit of **$50,000 per day, across all users**. Every deposit
-draws from the same bucket, and it fills again as time passes: there is no daily reset, and no share
-reserved for you. If a deposit is larger than the space left, zk.money does not check before it
+draws from the same bucket, and it fills again as time passes. There is no daily reset, and no
+share reserved for you. If a deposit is larger than the space left, zk.money does not check before it
 tries and the Ethereum transaction fails. Your funds stay at the deposit address and are not lost.
 Try again later, or send them back to an Ethereum address you control from your activity list.
 
@@ -35,7 +35,7 @@ you're eligible; see [Get started](/docs/get-started). If your tag claim fee is 
 $0.60 in fees in your first deposit.
 
 **Deposits.** A deposit costs $0.35. Of that, $0.25 goes to the relayers who move your deposit into
-zk.money, to subsidise their Ethereum gas, and $0.10 tops up the fee-paying contract.
+zk.money, to subsidize their Ethereum gas, and $0.10 tops up the fee-paying contract.
 
 **Withdrawals.** A withdrawal costs $0.20 — $0.10 for the Ethereum transaction that releases your
 funds on the portal side, and $0.10 to top up the fee-paying contract.

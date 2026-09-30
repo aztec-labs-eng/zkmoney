@@ -7,6 +7,7 @@
 import {
   depositAmounts,
   depositPhaseCopy,
+  isNativeEth,
   type SIPADepositPhase,
   type SIPADepositRecord,
 } from "@obsidion/front-core"
@@ -27,7 +28,12 @@ import { PendingLimitsLink } from "../../features/limits/AboutLimitsSheet"
 import { l2TxUrl } from "../../lib/explorer"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
 import { shortAddr, usdFigure } from "../format"
-import { depositAttribution, depositHeadline, neverCreditsL2 } from "./activityView"
+import {
+  depositAttribution,
+  depositGrossFigure,
+  depositHeadline,
+  neverCreditsL2,
+} from "./activityView"
 import { DepositFact } from "./DepositFact"
 import { DepositHashFact } from "./DepositHashFact"
 import { DepositStatusValue } from "./DepositStatusValue"
@@ -76,7 +82,7 @@ export function DepositDetailModal({
   const status = depositStatus(record)
   const { fundingTxHash } = depositAttribution(record)
   const { title, address } = depositHeadline(record)
-  const sentFigure = amounts.grossAtomic > 0n ? usdFigure(amounts.grossDisplay) : "--"
+  const sentFigure = amounts.grossAtomic > 0n ? depositGrossFigure(record) : "--"
   // The sheet leads with what lands on L2; the gross the wallet was charged is the Sent row. A
   // deposit that never credits L2 has no net anyone is owed, so it leads with that gross instead.
   const headline =
@@ -86,7 +92,9 @@ export function DepositDetailModal({
   const funderUrl = address ? l1AddressUrl(address) : undefined
   const sipaUrl = l1AddressUrl(record.sipaAddress)
   const depositTokens = depositTokensFor(config.network)
-  const tokenIcon = depositTokens.find((t) => t.symbol === record.tokenSymbol)?.icon
+  // What the funder sent; a swept record's `tokenSymbol` is the credited token.
+  const fundingSymbol = record.fundingTokenSymbol ?? record.tokenSymbol
+  const tokenIcon = depositTokens.find((t) => t.symbol === fundingSymbol)?.icon
   const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
   const settlementSymbol = depositTokens[0]?.symbol ?? record.tokenSymbol
 
@@ -157,13 +165,13 @@ export function DepositDetailModal({
         <DepositFact label="Token">
           <b>
             {tokenIcon && <img src={tokenIcon} alt="" width={16} height={16} />}
-            {record.tokenSymbol}
+            {fundingSymbol}
           </b>
         </DepositFact>
         <DepositFact label="Network">
           <b>
             <img src={ethIcon} alt="" width={16} height={16} />
-            Ethereum (ERC20)
+            {isNativeEth(record.tokenAddress) ? "Ethereum" : "Ethereum (ERC20)"}
           </b>
         </DepositFact>
         <DepositFact label="Sent">

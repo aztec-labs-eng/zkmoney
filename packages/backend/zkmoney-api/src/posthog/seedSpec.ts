@@ -43,6 +43,8 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   // Wallet /events passthrough.
   "pxe_boot_completed",
   "pxe_boot_failed",
+  "node_identity_unverified",
+  "profile_rollup_skew",
   "tx_timing",
   "onboarding_started",
   "onboarding_handle_checked",
@@ -113,6 +115,8 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "campaign_wallet_handoff",
   "campaign_tag_switch_clicked",
   "campaign_launch_app_clicked",
+  // Reminder email clicks (ULT-1048).
+  "campaign_reminder_clicked",
   // Campaign forwarded facts (ULT-776).
   "campaign_signup",
   "campaign_access_granted",
@@ -203,6 +207,9 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "os_major",
   "browser",
   "browser_major",
+  // Set by the API on consented wallet events only (routes/events.ts VIEWER_GEO_PROPS).
+  "geo_country",
+  "geo_region",
 ])
 
 /** `passkey_ceremony` prop values (and platforms) that seeded HogQL quotes. */
@@ -301,6 +308,7 @@ export const CAMPAIGN_EVENT_PROPS: Readonly<Record<string, readonly string[]>> =
   ],
   campaign_tag_switch_clicked: [...PING_ENVELOPE, "screen"],
   campaign_launch_app_clicked: PING_ENVELOPE,
+  campaign_reminder_clicked: [...PING_ENVELOPE, "source"],
   campaign_signup: [...FACT_ENVELOPE, "source", "referred"],
   campaign_access_granted: [...FACT_ENVELOPE, "lane"],
   campaign_tag_earned: [...FACT_ENVELOPE, "camp"],
@@ -1351,6 +1359,91 @@ order by week desc`,
     ],
   },
   {
+    name: "Wallet geography",
+    description:
+      "Country and first-level region of consented wallet events (docs/analytics/dashboards.md §8). The API adds them from the wallet's edge; campaign, paylink page, signup and delayed paylink streams carry none, and events before the rollout have none. unknown rows are events with no recorded country. Groups under 5 devices are hidden on screen only.",
+    insights: [
+      {
+        name: "Active wallet devices by country",
+        description:
+          "Devices that booted the wallet (pxe_boot_completed) with analytics on in the range, by the country on that boot. A device seen in two countries, or before and after the country was recorded, counts in each. unknown: boots with no country. Countries under 5 devices are hidden.",
+        query: hogql(
+          `
+select ifNull(properties.geo_country, 'unknown') as country,
+  uniq(distinct_id) as active_devices
+from events
+where event = 'pxe_boot_completed' and {filters}
+group by country
+having active_devices >= 5 or country = 'unknown'
+order by active_devices desc, country`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Active wallet devices by region",
+        description:
+          "The same boots by first-level region (CC-RRR), for boots that carry one; a region is missing when the edge gave only a country. Regions under 5 devices are hidden on screen; the events keep them.",
+        query: hogql(
+          `
+select properties.geo_country as country,
+  properties.geo_region as region,
+  uniq(distinct_id) as active_devices
+from events
+where event = 'pxe_boot_completed' and properties.geo_region is not null and {filters}
+group by country, region
+having active_devices >= 5
+order by active_devices desc, region`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Entries, deposits and sends by country",
+        description:
+          "Per country, devices with each event in the range, counted separately: wallet_entered (signups entering the wallet with analytics on), deposit_swept and send_submitted. Not a funnel and not a conversion rate. First signups before consent and campaign visitors are not counted. A count under 5 devices is blank.",
+        query: hogql(
+          `
+select country,
+  if(entered >= 5 or country = 'unknown', entered, null) as entered_devices,
+  if(swept >= 5 or country = 'unknown', swept, null) as swept_deposit_devices,
+  if(sending >= 5 or country = 'unknown', sending, null) as sending_devices
+from (
+  select ifNull(properties.geo_country, 'unknown') as country,
+    uniqIf(distinct_id, event = 'wallet_entered') as entered,
+    uniqIf(distinct_id, event = 'deposit_swept') as swept,
+    uniqIf(distinct_id, event = 'send_submitted') as sending
+  from events
+  where event in ('wallet_entered', 'deposit_swept', 'send_submitted') and {filters}
+  group by country
+  having greatest(entered, swept, sending) >= 5 or country = 'unknown'
+)
+order by entered_devices desc, country`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Wallet events with a country, weekly",
+        description:
+          "Share of wallet events (platform web) that carry a country, per week. Events before the rollout, events whose edge gave no country and passkey results without an analytics id have none, so read the other panels as covering this share.",
+        query: hogql(
+          `
+select toStartOfWeek(timestamp) as week,
+  count() as wallet_events,
+  countIf(properties.geo_country is not null) as with_country,
+  round(countIf(properties.geo_country is not null) / nullIf(count(), 0), 3) as country_share
+from events
+where properties.platform = 'web' and {filters}
+group by week
+order by week`,
+          "-90d",
+          { display: "line", x: "week", y: ["country_share"], percent: true },
+        ),
+      },
+    ],
+  },
+  {
     name: "Health",
     formerNames: ["Cross-cutting"],
     description:
@@ -1444,6 +1537,15 @@ order by week desc`,
         query: trends([
           ev("pxe_boot_completed", { label: "Boot completed" }),
           ev("pxe_boot_failed", { label: "Boot failed" }),
+        ]),
+      },
+      {
+        name: "Boot identity checks",
+        description:
+          "Boots where L1 gave no identity and the default node was taken at its word, and boots refused because the config profile's rollup version disagrees with the pinned one.",
+        query: trends([
+          ev("node_identity_unverified", { label: "L1 gave no identity" }),
+          ev("profile_rollup_skew", { label: "Profile rollup skew" }),
         ]),
       },
     ],
@@ -1624,6 +1726,12 @@ group by day order by day desc`,
         query: trends([ev("campaign_tag_switch_clicked", { label: "Tag switches" })], {
           breakdown: ["screen"],
         }),
+      },
+      {
+        name: "Reminder email clicks",
+        description:
+          "Opens of the reminder emails' claim link per day. Reopening the email counts again; a reload does not. Clicks, not people (pings share one id). No delivery count exists, so no click-through rate.",
+        query: trends([ev("campaign_reminder_clicked", { label: "Reminder email clicks" })]),
       },
     ],
   },

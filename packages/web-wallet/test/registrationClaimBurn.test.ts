@@ -173,7 +173,7 @@ describe("a registration-funding claim's burn record", () => {
       recipient: "0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC",
       source: "paylink",
       intent: "registration",
-      amount: "0.61",
+      amount: "1.81",
       rawAmount: BURN.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
       proverTip: GOLDEN_TICKET_PROVER_TIP.toString(),

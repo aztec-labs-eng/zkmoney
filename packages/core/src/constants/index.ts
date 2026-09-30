@@ -112,6 +112,7 @@ export const PASSKEY_RP_NAME = "zk.money"
 
 export const WEB_PASSKEY_RP_IDS = {
   "production": "auth.zk.money",
+  "dev": "dev.zk.money",
   "staging": "staging.zk.money",
   "preview": "staging.zk.money",
   "prod-preview": "preview.zk.money",
@@ -268,6 +269,21 @@ export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
  * the campaign's admission check.
  */
 export const CAMPAIGN_ADMISSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:ADMISSION:"
+
+/**
+ * Prefix of the timestamped preimage the wallet personal-signs to tell the campaign a reserved tag
+ * was claimed (the reminder-email stop signal).
+ */
+export const CAMPAIGN_TAG_CLAIMED_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:TAG_CLAIMED:"
+
+/** The bytes the wallet signs and the campaign's `POST /api/registration/claimed` verifies. */
+export function campaignTagClaimedPreimage(
+  address: string,
+  handle: string,
+  timestamp: number,
+): string {
+  return `${CAMPAIGN_TAG_CLAIMED_PREIMAGE_PREFIX}${address.toLowerCase()}:${handle.toLowerCase()}:${timestamp}`
+}
 
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
@@ -522,13 +538,13 @@ export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
 export const SWAP_ON_WITHDRAW_OUTPUTS = ["USDC", "USDT", "ETH"] as const
 
 /**
- * The swap-on-withdraw relayer tip as a share of the relayer's break-even, in basis points: 1.5x
- * what its own quote says the deploy-and-swap costs in L1 gas. The break-even is simulated per
- * withdrawal (sdk `SwapOnWithdrawSimulator`); the margin covers gas moving between the simulation
- * and the relayer's send. A tip below the relayer's floor delays the swap (it re-quotes every poll),
- * it never fails it.
+ * The swap-on-withdraw relayer tip as a share of the relayer's own floor, in basis points: 1.1x what
+ * its `minPayout` demands for the deploy-and-swap, simulated per withdrawal (sdk
+ * `SwapOnWithdrawSimulator`). The burn is proven and mined before the relayer prices the swap, so the
+ * tip must still clear the floor if gas moves in between; a tip that does not clear it is deferred,
+ * not lost.
  */
-export const SWAP_ON_WITHDRAW_TIP_MARGIN_BPS = 15_000n
+export const SWAP_ON_WITHDRAW_TIP_MARGIN_BPS = 11_000n
 
 // ── Local config ─────────────────────────────────────────────────────
 

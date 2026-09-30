@@ -29,20 +29,26 @@
     },
     {
       "action": "waitFor",
-      "selector": "dialog:modal [data-testid=\"funding-capacity-retry\"]"
+      "selector": "dialog[open] button:enabled:has-text(\"Deposit funds\")"
     },
     {
       "action": "waitFor",
-      "selector": "dialog[open] button:disabled:has-text(\"Deposit funds\")"
+      "selector": "dialog:modal [data-testid=\"funding-capacity-panel\"].ww-capacity--quiet",
+      "state": "attached"
+    },
+    {
+      "action": "waitFor",
+      "selector": "dialog:modal [data-testid=\"funding-capacity-retry\"]",
+      "state": "detached"
     },
     {
       "action": "hover",
-      "selector": "dialog:modal [data-testid=\"funding-capacity-status\"]"
+      "selector": "dialog[open] button:enabled:has-text(\"Deposit funds\")"
     },
     {
       "action": "screenshot",
       "file": "clock-ahead.png",
-      "state": "device clock ahead: the capacity read looks old, Check again offered, funding paused"
+      "state": "device clock ahead: the capacity read looks old, so capacity is unknown; nothing is said and Deposit funds stays available"
     }
   ],
   "finalScreenshot": false,

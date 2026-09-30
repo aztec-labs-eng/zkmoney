@@ -1,21 +1,22 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import envelope from "../assets/envelope.webp"
 import { GradientButton, GlassPill } from "../components/Chrome"
 import { BackButton, Modal } from "../components/Modal"
 import { saveContactEmail } from "../auth"
+import { enableReminderEmails, fetchReminderContact } from "../reminders"
 import { ReportErrorLink } from "../components/ReportError"
 import { enableWebPush, isWebPushSupported, lastPushFailure } from "../push"
 import { useApp } from "../state/app"
 import { useInvalidateAdmission } from "../state/useAdmission"
 
 type Step = "main" | "email" | "thanks"
-type EmailError = null | "empty" | "invalid" | "failed"
+type EmailError = null | "empty" | "invalid" | "failed" | "reminders"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /**
- * How to remind the user before their reservation ends (push or email); opened only from Tag
- * Reserved's deadline pill.
+ * How to remind the user before their reservation ends (push or email); opened from Tag Reserved's
+ * deadline pill, and once on the unsubscribe page's way back (`captureRemindersIntent`).
  */
 export function NotificationsFlow() {
   const { closeFlow } = useApp()
@@ -25,6 +26,9 @@ export function NotificationsFlow() {
   const [pushState, setPushState] = useState<"idle" | "enabled" | "denied" | "retry">("idle")
   const [emailFailure, setEmailFailure] = useState<unknown>(null)
   const [saving, setSaving] = useState(false)
+  /** The contact email the account holds: submitting it unchanged only turns the reminders on. */
+  const [savedEmail, setSavedEmail] = useState<string | null>(null)
+  const contactAsked = useRef(false)
   const invalidateAdmission = useInvalidateAdmission()
   // No push row where push can never work (iOS browser tabs, legacy browsers): prompting there
   // auto-denies without user input, so email is the only option shown.
@@ -43,24 +47,44 @@ export function NotificationsFlow() {
     else setPushState("idle")
   }
 
+  const openEmailStep = () => {
+    setStep("email")
+    if (contactAsked.current) return
+    contactAsked.current = true
+    void fetchReminderContact().then((saved) => {
+      if (!saved) return
+      setSavedEmail((known) => known ?? saved)
+      setEmail((typed) => typed || saved)
+    })
+  }
+
   const submitEmail = async () => {
     if (saving) return
-    if (!email.trim()) {
+    const address = email.trim()
+    if (!address) {
       setError("empty")
       return
     }
-    if (!EMAIL_RE.test(email.trim())) {
+    if (!EMAIL_RE.test(address)) {
       setError("invalid")
       return
     }
     setSaving(true)
+    let saved = address === savedEmail
     try {
-      await saveContactEmail(email.trim())
+      if (!saved) {
+        await saveContactEmail(address)
+        saved = true
+        setSavedEmail(address)
+      }
+      // Adding an email from the reminder entry point is asking for the reservation reminders; the
+      // backend sends the confirmation email. The success sheet waits for the opt-in itself.
+      await enableReminderEmails()
       void invalidateAdmission()
       setStep("thanks")
     } catch (err) {
       setEmailFailure(err)
-      setError("failed")
+      setError(saved ? "reminders" : "failed")
     } finally {
       setSaving(false)
     }
@@ -119,6 +143,18 @@ export function NotificationsFlow() {
             {error === "empty" && <p className="lcw-field__error">Almost! Just need your email</p>}
             {error === "invalid" && (
               <p className="lcw-field__error">That email doesn&rsquo;t look right</p>
+            )}
+            {error === "reminders" && (
+              <>
+                <p className="lcw-field__error">
+                  Your email is saved, but reminders didn&rsquo;t switch on. Try again.
+                </p>
+                <ReportErrorLink
+                  context="campaign:queue"
+                  title="Turning on reminder emails failed"
+                  error={emailFailure ?? "enabling reminders failed"}
+                />
+              </>
             )}
             {error === "failed" && (
               <>
@@ -191,7 +227,7 @@ export function NotificationsFlow() {
             </svg>
           </span>
           <b>Email</b>
-          <GlassPill className="lcw-notif__cta" onClick={() => setStep("email")}>
+          <GlassPill className="lcw-notif__cta" onClick={openEmailStep}>
             Add
           </GlassPill>
         </div>

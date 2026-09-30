@@ -3,11 +3,6 @@
  * surface that says whether the tab may close (the flow's modal, the bell, the leave guard) reads
  * it, the notifications panel lists it running and ended, and one boot pass settles it after a
  * reload.
- *
- * `local`: proving or submitting in this tab, which closing loses. `sent`: the hash is on the flow's
- * own record, so the chain decides from here and the tab may close. Only a page that is still
- * running an operation can advance it past `local`, so a `local` record from an earlier page was
- * interrupted.
  */
 import {
   provingProgress,
@@ -21,6 +16,12 @@ import { RecordStorage } from "../bridge/RecordStorage"
 import { logger } from "src/utils/logger"
 import { isFailedSubmission } from "../transactions/trackSubmission"
 
+/**
+ * `local`: proving or submitting in this tab, which closing loses. `sent`: the hash is on the flow's
+ * own record, so the chain decides from here and the tab may close. Only a page that is still
+ * running an operation can advance it past `local`, so a `local` record from a page that no longer
+ * runs the wallet was interrupted.
+ */
 export type OperationState = "local" | "sent" | "settled" | "failed"
 
 /**
@@ -239,11 +240,12 @@ export class OperationStore {
   }
 
   /**
-   * End every `local` record that started before this page loaded, whatever its scope: one tab runs
-   * the wallet, so the page that owned it is gone. One that began proving fails; one that did not
-   * lost nothing and is dropped. Drops ended records past retention.
+   * End every `local` record that started by `activeSince`, whatever its scope: one tab runs the
+   * wallet and starts nothing before it becomes the active tab at `activeSince`, so the tab that
+   * owned the record has stopped. One that began proving fails; one that did not lost nothing and
+   * is dropped. Drops ended records past retention.
    */
-  async failInterrupted(pageLoadedAt: number, now: number = Date.now()): Promise<void> {
+  async failInterrupted(activeSince: number, now: number = Date.now()): Promise<void> {
     await this.store.load()
     for (const record of this.list()) {
       try {
@@ -251,7 +253,7 @@ export class OperationStore {
           await this.store.removeByKey(record.operationId)
           continue
         }
-        if (record.state !== "local" || record.startedAt >= pageLoadedAt) continue
+        if (record.state !== "local" || record.startedAt > activeSince) continue
         if (record.provingStartedAt === undefined) {
           await this.store.removeByKey(record.operationId)
           continue

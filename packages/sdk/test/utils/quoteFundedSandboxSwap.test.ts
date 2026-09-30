@@ -23,6 +23,9 @@ const tip = (relayerTip: bigint): RelayerTipEstimate => ({
   gasLimit: 1n,
   maxFeePerGas: 1n,
   ethUsd: 1n,
+  gasEstimate: 1n,
+  baseFee: 1n,
+  priorityFee: 0n,
 })
 const quote = (relayerTip: bigint): SwapSimulation => ({
   ...tip(relayerTip),

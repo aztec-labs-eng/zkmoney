@@ -377,6 +377,16 @@ describe("sipaReasonShown", () => {
   it("holds any other reason until the stuck clock, so a fresh deposit is not called delayed", () => {
     for (const reason of [
       { kind: "processing", availableAtomic: 1n, decimals: 18, observedAt: T },
+      { kind: "checking" },
+    ] as SipaProcessingReason[]) {
+      expect(sipaReasonShown({ reason }, fresh, later - 1)).toBe(false)
+      expect(sipaReasonShown({ reason }, fresh, later)).toBe(true)
+    }
+    expect(sipaReasonShown(undefined, fresh, later)).toBe(false)
+  })
+
+  it("never states an unavailable reason without a blocker", () => {
+    for (const reason of [
       {
         kind: "unavailable",
         cause: "amount-unknown",
@@ -385,11 +395,9 @@ describe("sipaReasonShown", () => {
         observedAt: T,
       },
       { kind: "unavailable", cause: "capacity-unread" },
-      { kind: "checking" },
+      { kind: "unavailable", cause: "portal-unknown" },
     ] as SipaProcessingReason[]) {
-      expect(sipaReasonShown({ reason }, fresh, later - 1)).toBe(false)
-      expect(sipaReasonShown({ reason }, fresh, later)).toBe(true)
+      expect(sipaReasonShown({ reason }, fresh, later)).toBe(false)
     }
-    expect(sipaReasonShown(undefined, fresh, later)).toBe(false)
   })
 })

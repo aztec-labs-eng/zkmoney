@@ -51,6 +51,15 @@ export const INVITE_COOKIE_NAME = "lcw_invite"
 
 export const INVITE_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30
 
+/** The invite code in a cookie string (a `Cookie` header or `document.cookie`), not yet checked. */
+export function inviteCodeFromCookies(cookies: string | null): string | null {
+  return cookies?.match(new RegExp(`(?:^|;\\s*)${INVITE_COOKIE_NAME}=([^;]+)`))?.[1] ?? null
+}
+
+/** Request header carrying the invite code the page arrived with; sign-up prefers it over the
+ * cookie, which may be an older, `HttpOnly` one this browser's script cannot replace. */
+export const INVITE_CODE_HEADER = "x-lcw-invite"
+
 // ---------------------------------------------------------------------------
 // OpenGraph card image (one per user, shared by both of their invite links).
 // ---------------------------------------------------------------------------
@@ -58,26 +67,13 @@ export const INVITE_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30
 export const OG_IMAGE_WIDTH = 1200
 export const OG_IMAGE_HEIGHT = 630
 
-/** S3 key for a handle's card; one image per handle, generated once. */
+/** The static site card, public/og.png, which index.html also describes. */
+export const SITE_CARD = { width: 1200, height: 600, alt: "zk.money, your money is your business" }
+
+/** Bumped when the card design changes; a link whose stored key is not current gets a new card. */
+export const OG_IMAGE_VERSION = 2
+
+/** S3 key for a handle's card at the current design version. */
 export function ogImageKey(handle: string): string {
-  return `og/${handle.toLowerCase()}.png`
+  return `og/v${OG_IMAGE_VERSION}/${handle.toLowerCase()}.png`
 }
-
-/** Base template the xAI edit starts from, relative to the package root. */
-export const OG_TEMPLATE_PATH = "lib/invite/og-template.png"
-
-/** Prompt sent to the xAI image edit API; "{handle}" is replaced with the user's bare X handle
- * (the leading @ is part of the prompt text). */
-export const OG_IMAGE_PROMPT =
-  "Edit the attached zk.money invitation card template. Keep the layout, background, colors and " +
-  "branding exactly as they are. Render the payment tag \"@{handle}\" prominently in bold in the " +
-  "card's central tag area, in the same clean sans-serif style as the template. Reproduce " +
-  "\"@{handle}\" verbatim, character for character: it must begin with a single \"@\" followed by " +
-  "the handle's exact spelling and casing, with nothing dropped, added or restyled. Do not add " +
-  "any other text, logos or decorations. The result must be a crisp 1200x630 social share card."
-
-export const XAI_IMAGE_EDIT_URL = "https://api.x.ai/v1/images/edits"
-
-/** Imagine Image 2.0 (the August 2026 release); override per environment with XAI_IMAGE_MODEL
- * (grok-imagine-image-quality is the fallback if 2.0 rejects an edits call). */
-export const XAI_IMAGE_MODEL_DEFAULT = "grok-imagine-image-2.0"

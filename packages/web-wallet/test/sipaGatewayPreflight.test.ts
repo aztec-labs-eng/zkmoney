@@ -1,15 +1,24 @@
 /**
  * The gateway's last check runs immediately before any transfer request, on the injected-wallet path and on the
- * desktop hand-off, and again each time the desktop helper is about to send. A failed check requests nothing.
+ * desktop hand-off, and again each time the desktop helper is about to send. A failed check requests nothing. With the
+ * connected-deposit check, capacity that cannot be established does not stop a USDC or USDT transfer.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
+import { createPortalCapacityStore, type PortalCapacityStore } from "@obsidion/front-core"
+import type { PortalCapacitySnapshot } from "@obsidion/sdk"
+import {
+  FundingPreflightError,
+  runFundingPreflight,
+} from "../src/features/deposit/fundingPreflight"
 import { seedBootConfig } from "./seedBootConfig"
 
 const TOKEN = `0x${"ee".repeat(20)}` as Address
 const SIPA = `0x${"ab".repeat(20)}` as Address
 const HASH = `0x${"11".repeat(32)}` as Hex
 const order = vi.hoisted(() => [] as string[])
+/** Each wallet write: the contract called and its arguments. */
+const writes = vi.hoisted(() => [] as { address: string; args: unknown[] }[])
 const bridge = vi.hoisted(() => ({ active: false, submit: vi.fn() }))
 
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
@@ -37,8 +46,9 @@ vi.mock("../src/features/deposit/l1Wallet", async (importOriginal) => ({
     account: `0x${"aa".repeat(20)}`,
     chain: {},
     walletClient: {
-      writeContract: async ({ functionName }: { functionName: string }) => {
-        order.push(functionName)
+      writeContract: async (call: { functionName: string; address: string; args: unknown[] }) => {
+        order.push(call.functionName)
+        writes.push({ address: call.address, args: call.args })
         return `0x${"11".repeat(32)}`
       },
     },
@@ -64,13 +74,14 @@ beforeAll(async () => {
 
 beforeEach(() => {
   order.length = 0
+  writes.length = 0
   bridge.active = false
   bridge.submit.mockReset()
 })
 
 const send = (
   preflight: (fresh: { feeDisplay: string }) => Promise<void>,
-  beforeApprove?: () => void,
+  beforeApprove?: () => Promise<void>,
 ) =>
   gateway.deposit({
     target: { address: SIPA, name: "alice.oxide.eth" },
@@ -132,6 +143,84 @@ describe("sipaGateway deposit preflight", () => {
   it("never opens the desktop helper when the first check fails", async () => {
     bridge.active = true
     await expect(send(async () => Promise.reject(new Error("stop")))).rejects.toThrow("stop")
+    expect(bridge.submit).not.toHaveBeenCalled()
+  })
+})
+
+describe.each([
+  ["USDC", `0x${"a0".repeat(20)}`],
+  ["USDT", `0x${"da".repeat(20)}`],
+] as const)("sipaGateway deposit of %s with the connected-deposit check", (symbol, token) => {
+  const KEY = { chainId: 1, portal: `0x${"11".repeat(20)}`, token: TOKEN } as const
+  const storeReading = (read: () => Promise<PortalCapacitySnapshot>) =>
+    createPortalCapacityStore(KEY, {
+      read,
+      visibility: { isVisible: () => true, onResume: () => () => {} },
+    })
+  const unreadable = () =>
+    storeReading(async () => {
+      throw new Error("rpc down")
+    })
+  const empty = () =>
+    storeReading(async () => ({
+      ...KEY,
+      decimals: 18,
+      blockNumber: 1n,
+      blockTimestamp: BigInt(Math.floor(Date.now() / 1000)),
+      rateAtomicPerSecond: 10n ** 18n,
+      globalLimitAtomic: 50_000n * 10n ** 18n,
+      availableAtomic: 0n,
+    }))
+  // What the connected deposit form passes: a conversion credit is not known before the swap.
+  const connectedCheck = (store?: PortalCapacityStore) => (fresh: { feeDisplay: string }) =>
+    runFundingPreflight({
+      store,
+      required: { status: "unknown" },
+      unknownCapacity: "proceed",
+      shownFee: "0.5",
+      freshFee: fresh.feeDisplay,
+    })
+  const sendStable = (preflight: (fresh: { feeDisplay: string }) => Promise<void>) =>
+    gateway.deposit({
+      target: { address: SIPA, name: "alice.oxide.eth" },
+      amountDisplay: "2.5",
+      from: `0x${"aa".repeat(20)}`,
+      tokenSymbol: symbol,
+      token: { address: token, decimals: 6 },
+      preflight,
+      beforeApprove: async () => {},
+    })
+
+  it.each([
+    ["cannot be read", unreadable],
+    ["has no known bucket", () => undefined],
+  ])("transfers from the connected wallet when capacity %s", async (_case, store) => {
+    await sendStable(connectedCheck(store()))
+    expect(order).toEqual(["balance", "balance", "transfer"])
+    expect(writes).toEqual([{ address: token, args: [SIPA, parseUnits("2.5", 6)] }])
+  })
+
+  it("hands off to the desktop helper and passes its recheck when capacity cannot be read", async () => {
+    bridge.active = true
+    let recheck: Promise<void> | undefined
+    bridge.submit.mockImplementation(
+      async (submission: { recheck: () => Promise<void>; tx: { to: string } }) => {
+        order.push(`handoff:${submission.tx.to}`)
+        recheck = submission.recheck()
+        await recheck
+        return HASH
+      },
+    )
+    await sendStable(connectedCheck(unreadable()))
+    expect(order).toEqual(["balance", `handoff:${token}`])
+    await expect(recheck).resolves.toBeUndefined()
+  })
+
+  it("requests no transfer against an empty bucket, on either path", async () => {
+    await expect(sendStable(connectedCheck(empty()))).rejects.toBeInstanceOf(FundingPreflightError)
+    expect(order).not.toContain("transfer")
+    bridge.active = true
+    await expect(sendStable(connectedCheck(empty()))).rejects.toBeInstanceOf(FundingPreflightError)
     expect(bridge.submit).not.toHaveBeenCalled()
   })
 })

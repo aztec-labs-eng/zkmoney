@@ -10,14 +10,20 @@ import {
   type RequiredCredit,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { getConfig } from "../../../config/env"
+import { getConfig, l1ChainFor } from "../../../config/env"
 import { l1PublicClient } from "../../../config/oxideTuple"
-import { showReportableError } from "../../../errors/errorModal"
+import { showErrorModal, showReportableError } from "../../../errors/errorModal"
 import { shortAddr } from "../../../ui/format"
 import { useCopy } from "../../../ui/hooks"
 import { Modal } from "../../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
-import { getL1Clients, isWalletRejection, useL1Wallet } from "../../deposit/l1Wallet"
+import {
+  getL1Clients,
+  isWalletDisconnect,
+  isWalletRejection,
+  isWrongNetwork,
+  useL1Wallet,
+} from "../../deposit/l1Wallet"
 import { depositTokensFor, type DepositTokenOption } from "../../deposit/loadDepositFacts"
 import {
   capacityHold,
@@ -26,10 +32,11 @@ import {
   useTargetCapacity,
   type CapacityHold,
   type TargetCapacity,
-} from "../../deposit/addressCapacity"
+} from "../../deposit/targetCapacity"
 import { capacityShareWarning } from "../../deposit/AddressCapacity"
 import { fundingCapacityView, type FundingCapacityView } from "../../deposit/fundingCapacity"
 import { FundingPreflightError, runFundingPreflight } from "../../deposit/fundingPreflight"
+import { readL1DepositTokenBalance } from "../../deposit/l1DepositTokenBalance"
 import { OneTimeAddressWarning } from "../../deposit/OneTimeAddressWarning"
 import { formatPublicLimit } from "../../limits/publicLimit"
 import { reportRegistrationDepositShown } from "../registrationFunnel"
@@ -326,6 +333,19 @@ function ConnectedWalletPay({
       if (config.l1ChainId !== chainId) throw new Error("Switch to the registration network first.")
       const publicClient = l1PublicClient(config)
       if (!hash) {
+        const balance = await readL1DepositTokenBalance(l1.account!, pick.address ?? token)
+        if (balance.raw < amount) {
+          setPayment(key, undefined)
+          setRefusal(
+            `This wallet holds ${balance.display}, and this payment needs ${formatUnits(
+              amount,
+              balance.decimals,
+            )} ${balance.symbol}. Add ${
+              balance.symbol
+            } to it, or send from another wallet to the address above.`,
+          )
+          return
+        }
         // A new read of the address's own bucket right before the wallet prompt. It reserves nothing.
         if (!funding.store) throw new FundingPreflightError("capacity", CAPACITY_UNCONFIRMED)
         await runFundingPreflight({ store: funding.store, required: funding.required })
@@ -356,7 +376,15 @@ function ConnectedWalletPay({
       // An RPC error or timeout does not prove failure: recheck the same hash, never resend it.
       setPayment(key, hash && !failed ? { state: "check", hash } : undefined)
       if (e instanceof FundingPreflightError) setRefusal(e.message)
-      else if (!isWalletRejection(e)) showReportableError(e, "registration:fund")
+      else if (isWalletDisconnect(e)) {
+        showErrorModal({
+          title: "Wallet disconnected",
+          message: "Your wallet disconnected during the payment. Connect it again to pay.",
+        })
+      } else if (isWrongNetwork(e)) {
+        const network = l1ChainFor(chainId).name
+        setRefusal(`Your wallet is on another network. Switch it to ${network} and try again.`)
+      } else if (!isWalletRejection(e)) showReportableError(e, "registration:fund")
     }
   }
 

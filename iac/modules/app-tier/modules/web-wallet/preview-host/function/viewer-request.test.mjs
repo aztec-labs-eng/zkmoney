@@ -96,8 +96,8 @@ test("wallet hosts: GET and HEAD of /og.png, /favicon.png, /link and /request pa
   const served = [
     ["/og.png", "/previews/wallet-pr-812/og.png"],
     ["/favicon.png", "/previews/wallet-pr-812/favicon.png"],
-    ["/link", "/previews/wallet-pr-812/index.html"],
-    ["/request", "/previews/wallet-pr-812/index.html"],
+    ["/link", "/previews/wallet-pr-812/link.html"],
+    ["/request", "/previews/wallet-pr-812/request.html"],
   ]
   // The exemption never reads the key, so it holds while a missing or unreadable key still 503s the rest.
   for (const handler of [load(KEYS), load({}), load(KEYS, new Error("KVS"))]) {
@@ -144,6 +144,17 @@ test("wallet hosts: GET and HEAD of /og.png, /favicon.png, /link and /request pa
     assert.equal(await status(handler, WALLET, u), 401, u)
   }
   assert.equal(await uri(handler, WALLET, "/claim", CREDENTIAL), "/previews/wallet-pr-812/index.html")
+  // The link pages are what the credential opens too; nothing under them is a link page, and a
+  // campaign host has none.
+  assert.equal(await uri(handler, WALLET, "/link", CREDENTIAL), "/previews/wallet-pr-812/link.html")
+  assert.equal(await uri(handler, WALLET, "/request", CREDENTIAL), "/previews/wallet-pr-812/request.html")
+  for (const u of ["/link/", "/link/x", "/request/x", "/links"]) {
+    assert.equal(await uri(handler, WALLET, u, CREDENTIAL), "/previews/wallet-pr-812/index.html", u)
+  }
+  assert.equal(await uri(handler, WALLET, "/link.html", CREDENTIAL), "/previews/wallet-pr-812/link.html")
+  for (const u of ["/link", "/request"]) {
+    assert.equal(await uri(handler, CAMPAIGN, u, CREDENTIAL), "/campaign/previews/launch-pr-812/index.html", u)
+  }
 })
 
 test("campaign hosts: credential required except on the campaign's public paths; /svc does not exist", async () => {
@@ -154,7 +165,7 @@ test("campaign hosts: credential required except on the campaign's public paths;
     assert.equal(out.headers["www-authenticate"].value, 'Basic realm="zk.money launch campaign"')
   }
   assert.equal(await uri(handler, CAMPAIGN, "/og.png"), "/campaign/previews/launch-pr-812/og.png")
-  for (const u of ["/api/admission/verify", "/api/og-images/abc.png"]) {
+  for (const u of ["/api/admission/verify", "/api/registration/claimed", "/api/og-images/abc.png"]) {
     assert.equal(await uri(handler, CAMPAIGN, u), u, u)
   }
   for (const u of ["/invite/bcdfghj", "/api/invite-visit/bcdfghj"]) {
@@ -163,6 +174,24 @@ test("campaign hosts: credential required except on the campaign's public paths;
   assert.equal(await uri(handler, CAMPAIGN, "/invites", CREDENTIAL), "/campaign/previews/launch-pr-812/index.html")
   assert.equal(await uri(handler, CAMPAIGN, "/assets/i.js", CREDENTIAL), "/campaign/previews/launch-pr-812/assets/i.js")
   assert.equal(await status(handler, CAMPAIGN, "/svc/usage", CREDENTIAL), 404)
+})
+
+test("campaign hosts: the reminder emails' unsubscribe GET and one-click POST pass uncredentialed, stamped; nothing else there", async () => {
+  const handler = load(KEYS)
+  for (const method of ["GET", "POST"]) {
+    const out = await handler(request(CAMPAIGN, "/api/reminders/unsubscribe", null, {}, {}, method))
+    assert.equal(out.uri, "/api/reminders/unsubscribe", method)
+    assert.equal(out.headers["x-campaign-origin-verify"].value, ORIGIN_SECRET, method)
+  }
+  for (const method of ["HEAD", "OPTIONS", "PUT"]) {
+    const out = await handler(request(CAMPAIGN, "/api/reminders/unsubscribe", null, {}, {}, method))
+    assert.equal(out.statusCode, 401, method)
+  }
+  for (const [method, u] of [["GET", "/api/reminders"], ["POST", "/api/reminders"], ["GET", "/api/reminders/unsubscribe/"], ["POST", "/api/auth/update-user"]]) {
+    const out = await handler(request(CAMPAIGN, u, null, {}, {}, method))
+    assert.equal(out.statusCode, 401, `${method} ${u}`)
+  }
+  assert.equal(await status(handler, WALLET, "/api/reminders/unsubscribe"), 404)
 })
 
 test("campaign API requests carry the stamp, the viewer address and the forwarded host; nothing else does", async () => {

@@ -9,7 +9,7 @@ variable "github_repo" {
 }
 
 locals {
-  web_wallet_prod_preview_publish_enabled = var.environment != "prod"
+  web_wallet_prod_preview_publish_enabled = var.environment == "staging"
   web_wallet_prod_preview_bucket_arn      = "arn:aws:s3:::obsidion-${var.environment}-web-wallet-prod-previews"
 }
 

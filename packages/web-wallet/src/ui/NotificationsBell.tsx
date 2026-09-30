@@ -49,18 +49,15 @@ export function NotificationsBell({
   const close = useCallback(() => setOpen(false), [setOpen])
 
   // Entries minted after hydration pop a toast, one at a time; the stored backlog stays behind the
-  // bell. An id leaves the queue once its toast has shown.
+  // bell. An id leaves the queue once its toast has shown. `seen` holds the listed entries' keys
+  // only, so an entry removed and minted again under its id toasts again.
   const seen = useRef<Set<string> | null>(null)
   const [queue, setQueue] = useState<AppNotificationEntry[]>([])
   const toast = queue[0] ?? null
   useEffect(() => {
     if (!hydrated) return
-    if (!seen.current) {
-      seen.current = new Set(entries.map(toastKey))
-      return
-    }
-    const fresh = freshToasts(entries, seen.current)
-    fresh.forEach((e) => seen.current!.add(toastKey(e)))
+    const fresh = seen.current ? freshToasts(entries, seen.current) : []
+    seen.current = new Set(entries.map(toastKey))
     if (fresh.length) setQueue((q) => [...q, ...fresh])
   }, [entries, hydrated])
   const dropToast = useCallback(() => setQueue((q) => q.slice(1)), [])
@@ -101,7 +98,7 @@ export function NotificationsBell({
     <div className="ww-notifications__anchor" ref={anchorRef}>
       <button
         type="button"
-        className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
+        className="zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
         aria-label={
           spinning
             ? running

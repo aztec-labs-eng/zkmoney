@@ -46,6 +46,10 @@ vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: allowance.snapshot, refresh: allowance.refresh }),
 }))
 vi.mock("../src/ui/ContractAddressesModal", () => ({ ContractAddressesModal: () => null }))
+vi.mock("../src/ui/EndpointsModal", () => ({
+  EndpointsModal: () => null,
+  customEndpointsLabel: () => undefined,
+}))
 vi.mock("../src/ui/ResetScreen", () => ({ RESET_PATH: "/reset" }))
 // The wallet container reads the chain; the row only needs a real sheet to open and close.
 vi.mock("../src/features/limits/AboutLimitsSheet", async () => {

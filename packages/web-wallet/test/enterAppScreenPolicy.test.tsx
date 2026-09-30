@@ -27,6 +27,8 @@ const h = vi.hoisted(() => ({
   navigate: vi.fn(),
   enterWithPasskey: vi.fn(),
   diagnoseMiss: vi.fn(),
+  /** The payment link waiting in this browser, if any. */
+  claimStash: undefined as string | undefined,
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
   saveWalletIdentity: vi.fn(),
@@ -106,7 +108,7 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
 vi.mock("../src/features/onboarding/webRegistration", () => ({
   getPendingStore: () => ({ list: () => [] }),
 }))
-vi.mock("../src/features/paylink/claimStash", () => ({ peekClaimStash: () => undefined }))
+vi.mock("../src/features/paylink/claimStash", () => ({ peekClaimStash: () => h.claimStash }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn() }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../src/lib/analytics", () => ({
@@ -251,6 +253,12 @@ const gatedEntry = (result: unknown) =>
 const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 
 const leaveAssign = vi.fn()
+/** The browser's address for `path`, as the screen and its refusal card read it. */
+const addressed = (path: string) => {
+  const url = new URL(path, "https://wallet.test")
+  const { origin, host, href, pathname, search, hash } = url
+  return { assign: leaveAssign, origin, host, href, pathname, search, hash }
+}
 /**
  * The screen exited to where signing in starts: the campaign when this build names one, which ends
  * its own session on arrival, else the wallet's own /claim.
@@ -307,6 +315,7 @@ beforeEach(() => {
   h.boundNameGrantOwner.mockReset().mockResolvedValue(false)
   h.confirmTag.mockReset()
   h.typedTag = undefined
+  h.claimStash = undefined
   h.recordsStale = false
   h.reach = "unknown"
   h.getConfig.mockReturnValue({
@@ -317,7 +326,7 @@ beforeEach(() => {
   })
   fetchMock.mockReset()
   leaveAssign.mockClear()
-  vi.stubGlobal("location", { assign: leaveAssign, origin: "https://wallet.test" })
+  vi.stubGlobal("location", addressed("/enter"))
   vi.stubGlobal("fetch", fetchMock)
   localStorage.clear()
   container = document.createElement("div")
@@ -550,12 +559,16 @@ describe("EnterAppScreen refusals", () => {
     )
   })
 
-  it.each(["NotAllowedError", "AbortError"])(
+  it.each([
+    ["NotAllowedError", () => new DOMException("closed", "NotAllowedError")],
+    ["AbortError", () => new DOMException("closed", "AbortError")],
+    ["no credential", () => new Error("Passkey assertion returned no credential")],
+  ])(
     "a chooser closed with %s stays here with Back to the screen, nothing reported",
-    async (name) => {
+    async (_name, closed) => {
       needsCeremony()
       await render()
-      h.enterWithPasskey.mockRejectedValueOnce(new DOMException("closed", name))
+      h.enterWithPasskey.mockRejectedValueOnce(closed())
       await click("sign-in-show-passkeys")
       expect(h.showReportableError).not.toHaveBeenCalled()
       expect(refused()?.dataset.reason).toBe("PasskeyNotOfferedError")
@@ -1383,6 +1396,158 @@ describe("EnterAppScreen account switch", () => {
     await render()
     expect(assign).toHaveBeenCalledWith("/enter")
     expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+  })
+})
+
+/** A browser that can't run passkeys, most often an app's own: the card and its way out. */
+describe("EnterAppScreen in an app's built-in browser", () => {
+  const UA = {
+    android:
+      "Mozilla/5.0 (Linux; Android 16; Pixel 9 Build/BP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/154.0.0.0 Mobile Safari/537.36",
+    iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
+  }
+  const unsupported = () =>
+    new DOMException("Error connecting to Web Authentication service", "NotSupportedError")
+  const closed = () => new DOMException("closed", "NotAllowedError")
+  const failures = () =>
+    h.fireEvent.mock.calls.filter(([event]) => event === "action_failed").map(([, props]) => props)
+
+  let ua: { mockRestore: () => void } | undefined
+  /** The sign-in screen at `path`, in a browser with this user agent. */
+  const arrive = async (userAgent: string, path = "/enter?handle=alice") => {
+    ua?.mockRestore()
+    ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
+    vi.stubGlobal("location", addressed(path))
+    needsCeremony()
+    await render(path)
+    expect(screen()).not.toBeNull()
+    h.fireEvent.mockClear()
+  }
+  /** The same, with @alice's passkey read off L1 so Login is the pinned sign-in. */
+  const arriveFound = async (userAgent: string) => {
+    h.lookup.mockResolvedValue({
+      kind: "resolved",
+      tag: "alice",
+      candidate: { credentialId: "cred-alice", pubkeyHex: "ab" },
+      l2Address: L2,
+      moreKeys: false,
+    })
+    await arrive(userAgent)
+    expect(byTestId("sign-in-login")!.hasAttribute("disabled")).toBe(false)
+  }
+
+  afterEach(() => {
+    ua?.mockRestore()
+    ua = undefined
+  })
+
+  it("Show passkeys refused as not supported shows the card with Chrome, a retry and the exits", async () => {
+    await arrive(UA.android)
+    const error = unsupported()
+    h.enterWithPasskey.mockRejectedValueOnce(error)
+    await click("sign-in-show-passkeys")
+    expect(refused()?.dataset.reason).toBe("NotSupportedError")
+    expect(container.textContent).toContain("open it in your phone's browser")
+    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toBe(
+      "intent://wallet.test/enter?handle=alice#Intent;scheme=https;package=com.android.chrome;end",
+    )
+    expect(retry().className).toContain("ww-invite-pill")
+    expect(byTestId("enter-back")).not.toBeNull()
+    expect(byTestId("enter-cancel")).not.toBeNull()
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(failures()).toEqual([
+      { action: "enter", code: error instanceof Error ? error.name : "err" },
+    ])
+
+    h.enterWithPasskey.mockRejectedValueOnce(unsupported())
+    await click("enter-retry")
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(3)
+  })
+
+  it("Show passkeys in an iPhone app browser, which closes at once, shows the card without a retry", async () => {
+    await arrive(UA.iosX)
+    h.enterWithPasskey.mockRejectedValueOnce(closed())
+    await click("sign-in-show-passkeys")
+    expect(refused()?.dataset.reason).toBe("InAppBrowser")
+    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toBe(
+      "x-safari-https://wallet.test/enter?handle=alice",
+    )
+    expect(container.querySelector('[data-testid="enter-retry"]')).toBeNull()
+    expect(byTestId("passkey-causes")).toBeNull()
+    expect(byTestId("enter-back")).not.toBeNull()
+    expect(byTestId("enter-cancel")).not.toBeNull()
+    expect(failures()).toEqual([{ action: "enter", code: "passkey_prompt_closed" }])
+  })
+
+  it("the pinned sign-in shows the same cards, with its own events", async () => {
+    await arriveFound(UA.android)
+    const error = unsupported()
+    h.enterWithPasskey.mockRejectedValueOnce(error)
+    await click("sign-in-login")
+    expect(refused()?.dataset.reason).toBe("NotSupportedError")
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(failures()).toEqual([
+      { action: "enter:by-tag", code: error instanceof Error ? error.name : "err" },
+    ])
+
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await arriveFound(UA.iosX)
+    h.enterWithPasskey.mockRejectedValueOnce(closed())
+    await click("sign-in-login")
+    expect(refused()?.dataset.reason).toBe("InAppBrowser")
+    expect(failures()).toEqual([{ action: "enter:by-tag", code: "passkey_not_on_device" }])
+  })
+
+  it("a payment link waiting in this browser asks for the link again instead of a button", async () => {
+    h.claimStash = "paylink-frag"
+    await arrive(UA.android)
+    h.enterWithPasskey.mockRejectedValueOnce(unsupported())
+    await click("sign-in-show-passkeys")
+    expect(byTestId("open-in-browser")?.dataset.escape).toBe("reopen")
+    expect(byTestId("open-in-browser-link")).toBeNull()
+  })
+
+  it("a closed prompt in a Home Screen web app is the ordinary closed prompt, with Back", async () => {
+    // The web app sends a bare web view's user agent; `standalone` is what sets it apart.
+    Object.defineProperty(navigator, "standalone", { value: true, configurable: true })
+    try {
+      await arrive(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+      )
+      h.enterWithPasskey.mockRejectedValueOnce(closed())
+      await click("sign-in-show-passkeys")
+      expect(refused()?.dataset.reason).toBe("PasskeyNotOfferedError")
+      expect(container.textContent).toContain("Your passkey wasn't offered")
+      expect(byTestId("open-in-browser")).toBeNull()
+      expect(byTestId("enter-back")).not.toBeNull()
+    } finally {
+      delete (navigator as { standalone?: boolean }).standalone
+    }
+  })
+
+  it("an abort in an iPhone app browser is still the closed prompt", async () => {
+    await arrive(UA.iosX)
+    h.enterWithPasskey.mockRejectedValueOnce(new DOMException("aborted", "AbortError"))
+    await click("sign-in-show-passkeys")
+    expect(refused()?.dataset.reason).toBe("PasskeyNotOfferedError")
+  })
+
+  it("a not-supported failure after the passkey committed keeps the re-probe card", async () => {
+    await arrive(UA.android)
+    h.enterWithPasskey.mockRejectedValueOnce(Object.assign(unsupported(), { committed: true }))
+    await click("sign-in-show-passkeys")
+    expect(refused()?.dataset.reason).toBe("error")
+    expect(byTestId("open-in-browser")).toBeNull()
+    expect(h.showReportableError).toHaveBeenCalledTimes(1)
+  })
+
+  it("any other failure still shows the network card and the report", async () => {
+    await arrive(UA.android)
+    h.enterWithPasskey.mockRejectedValueOnce(new Error("boom"))
+    await click("sign-in-show-passkeys")
+    expect(refused()?.dataset.reason).toBe("error")
+    expect(h.showReportableError).toHaveBeenCalledTimes(1)
   })
 })
 

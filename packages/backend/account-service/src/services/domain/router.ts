@@ -122,7 +122,7 @@ const EntitlementSchema = z.object({
 export function createDomainRouter(
   service: DomainService,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
-  limiters: Pick<AccountServiceLimiters, "onboardingGated" | "onboardingRequests">,
+  limiters: Pick<AccountServiceLimiters, "onboardingGated" | "onboardingRequests" | "availability">,
   entitlementsToken: string,
   goldenTicket?: GoldenTicketDeps,
 ): Router {
@@ -230,13 +230,18 @@ export function createDomainRouter(
 
   // Unauthenticated pre-commit probe: no claim, no signature — just the global blocklist +
   // reservation state, so the campaign can show "taken" before the passkey ceremony.
-  router.get("/available", validateRequest(AvailableSchema, "query"), async (req, res) => {
-    try {
-      res.json(await service.checkAvailability(String(req.query.nameHash) as Hex))
-    } catch (err) {
-      respondHttpError(res, err, "domain/available")
-    }
-  })
+  router.get(
+    "/available",
+    limiters.availability,
+    validateRequest(AvailableSchema, "query"),
+    async (req, res) => {
+      try {
+        res.json(await service.checkAvailability(String(req.query.nameHash) as Hex))
+      } catch (err) {
+        respondHttpError(res, err, "domain/available")
+      }
+    },
+  )
 
   router.post(
     "/available",

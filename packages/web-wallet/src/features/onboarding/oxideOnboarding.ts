@@ -544,6 +544,7 @@ async function withinBudget<T>(
 async function installedKeyFor(
   recovered: UnsettledRecovery,
   l1: OxideL1Reader,
+  registry: Hex,
   accountFactories: readonly Hex[],
   cancels: readonly AbortSignal[],
 ): Promise<string | undefined> {
@@ -554,6 +555,7 @@ async function installedKeyFor(
     (stop) =>
       readInstalledPasskeyKey(masterKeys, recovered.pubkeyCandidates, {
         reader: l1,
+        registry,
         accountFactories,
         stop,
       }),
@@ -1403,7 +1405,13 @@ export async function enterWithPasskey(
   if (isUnsettled(begun)) {
     throwIfEnded()
     const cancels = [options.signal, attempt].filter((s): s is AbortSignal => s !== undefined)
-    installedKey = await installedKeyFor(begun, l1, generationFactories(generations), cancels)
+    installedKey = await installedKeyFor(
+      begun,
+      l1,
+      generations.registry,
+      generationFactories(generations),
+      cancels,
+    )
     throwIfEnded()
   }
   const recovered = await settleRecovery(begun, options.gate, attemptFrom(attempt), installedKey)

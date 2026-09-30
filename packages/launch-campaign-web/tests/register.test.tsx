@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
+// @vitest-environment-options {"url":"https://launch.zk.money/"}
 import { StrictMode, act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   AmbiguousPasskeyError,
+  NoPrfError,
   NoWalletForPasskeyError,
   PhoneRequiredError,
 } from "@obsidion/passkey-web"
@@ -65,10 +67,16 @@ vi.mock("../src/lib/metrics", () => ({
   pingOncePerVisit: metrics.pingOncePerVisit,
 }))
 const join = vi.hoisted(() => vi.fn())
+const report = vi.hoisted(() => vi.fn())
+vi.mock("../src/lib/errorReport", () => ({ sendCampaignErrorReport: report }))
 vi.mock("../src/state/app", () => ({ useApp: () => ({ join }) }))
 
 const { Register } = await import("../src/screens/Register")
 const { resetReserveAttemptsForTests } = await import("../src/lib/reserveAttempts")
+const { resetInviteArrivalForTests } = await import("../src/lib/inviteArrival")
+const { arrivedSignedOut } = await import("../src/signedOut")
+const { captureTrafficSource } = await import("../src/lib/trafficSource")
+const { captureInviteParam } = await import("../src/invites")
 
 let container: HTMLDivElement
 let root: Root
@@ -108,6 +116,14 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  vi.restoreAllMocks()
+  delete (navigator as { clipboard?: unknown }).clipboard
+  window.history.replaceState(null, "", "/")
+  document.cookie = "lcw_invite=; path=/; max-age=0"
+  document.cookie = "lcw_src=; path=/; max-age=0"
+  resetInviteArrivalForTests()
+  // Back to a direct visit: the source is module state set by the capture.
+  captureTrafficSource()
 })
 
 const flush = () =>
@@ -380,6 +396,47 @@ describe("refusals and cancels", () => {
     )
   })
 
+  it("a laptop sign-up refused for its route says where the passkey must be saved", async () => {
+    account.select.mockRejectedValueOnce(new PhoneRequiredError())
+    await render()
+    await signUp()
+    await act(async () => clickText("Sign up with passkey"))
+    await flush()
+    await flush()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    expect(pane?.textContent).toContain("Use your phone or a security key")
+    const body = pane?.querySelector('[role="alert"]')?.textContent
+    expect(body).toContain("To create your account, use your phone or a security key")
+    expect(body).toContain("Select Try again")
+    expect(body).toContain("decline it")
+    expect(body).toContain("scan the QR code, or use your security key")
+  })
+
+  it.each(["laptop", "phone"] as const)(
+    "a %s sign-up refused for no key material names a route that can give it",
+    async (device) => {
+      posture.device = device
+      account.select.mockRejectedValueOnce(new NoPrfError())
+      await render()
+      await signUp()
+      if (device === "laptop") {
+        await act(async () => clickText("Sign up with passkey"))
+        await flush()
+        await flush()
+      }
+      const pane = container.querySelector('[data-testid="passkey-refused"]')
+      expect(pane?.querySelector("h2")?.textContent).toBe("Try a different passkey manager")
+      expect(pane?.querySelector('[role="alert"]')?.textContent).toBe(
+        "This passkey didn't return the key the wallet needs. Select Try again, then use a " +
+          "security key or choose a different passkey manager in your browser's prompt. On a " +
+          "computer, you can also open this page in your phone's browser and sign up " +
+          "there. You can delete the passkey this attempt saved from the password manager that " +
+          "holds it.",
+      )
+      expect(pane?.textContent).toContain("Try again")
+    },
+  )
+
   it("the no-account refusal uses the campaign's body and Back returns to name entry", async () => {
     posture.device = "phone"
     account.select.mockRejectedValue(new NoWalletForPasskeyError())
@@ -391,6 +448,64 @@ describe("refusals and cancels", () => {
     await act(async () => clickText("Back"))
     await flush()
     expect(container.textContent).toContain("Choose your zk.money")
+  })
+
+  it("a browser that cannot reach its passkey service says where to open the page", async () => {
+    posture.device = "phone"
+    const err = new DOMException(
+      "Error connecting to Web Authentication service.",
+      "NotSupportedError",
+    )
+    account.select.mockRejectedValueOnce(err)
+    await render()
+    await signUp()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    expect(pane?.getAttribute("data-reason")).toBe("NotSupportedError")
+    expect(pane?.textContent).toContain("inside another app")
+    expect(pane?.textContent).not.toContain("Web Authentication service")
+    expect(metrics.ping).toHaveBeenCalledWith("campaign_reserve_failed", {
+      code: "retry",
+      attempt: "1",
+    })
+
+    await act(async () => clickText("Report this issue"))
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ error: err }))
+
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    expect(account.select).toHaveBeenCalledTimes(2)
+    expect(join).toHaveBeenCalled()
+  })
+
+  it("another browser error keeps the generic sheet", async () => {
+    posture.device = "phone"
+    account.select.mockRejectedValueOnce(
+      new DOMException("already registered", "InvalidStateError"),
+    )
+    await render()
+    await signUp()
+    expect(container.querySelector('[data-testid="passkey-refused"]')).toBeNull()
+    expect(container.textContent).toContain("Something went wrong")
+  })
+
+  it("a refusal's report carries the words the person saw", async () => {
+    posture.device = "phone"
+    const refusal = new NoWalletForPasskeyError()
+    account.select.mockRejectedValue(refusal)
+    await render()
+    await signUp()
+    const shown = container.querySelector(
+      '[data-testid="passkey-refused"] [role="alert"]',
+    )?.textContent
+    expect(shown).toContain("No campaign account was found")
+    expect(shown).not.toBe(refusal.message)
+    await act(async () => clickText("Report this issue"))
+    expect(report).toHaveBeenCalledWith({
+      context: "campaign:reserve",
+      title: "Passkey refused: NoWalletForPasskeyError",
+      error: shown,
+    })
   })
 
   it("an ambiguity refusal offers no retry", async () => {
@@ -522,6 +637,268 @@ describe("reservation attempt pings", () => {
     await render()
     await signUp()
     expect(campaignPings()).toEqual([attempted("1"), started("1"), failed("taken")])
+  })
+})
+
+/** Shapes of published user agents, not device captures. */
+const UA = {
+  iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
+  ipadWebView:
+    "Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+  iosSafari:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+  iosInAppClaimingSafari:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1 SomeApp/1.0",
+  androidWebView:
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36",
+  androidChrome:
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.71 Mobile Safari/537.36",
+  macSafari:
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+}
+
+function useUserAgent(userAgent: string) {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
+}
+
+function useClipboard(clipboard: unknown) {
+  Object.defineProperty(navigator, "clipboard", { value: clipboard, configurable: true })
+}
+
+const refused = () => container.querySelector('[data-testid="passkey-refused"]')
+const escapeBlock = () => container.querySelector('[data-testid="open-in-browser"]')
+const openLink = () => escapeBlock()?.querySelector("a")?.getAttribute("href")
+const buttonNamed = (text: string) =>
+  [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text))
+const attempts = () =>
+  campaignPings().filter(([event]) => event === "campaign_reserve_attempted").length
+const notSupported = () =>
+  new DOMException("Error connecting to Web Authentication service.", "NotSupportedError")
+const dismissed = () =>
+  new DOMException("The operation either timed out or was not allowed.", "NotAllowedError")
+
+/** A phone sign-up whose ceremony fails with `err`. */
+async function failOnPhone(userAgent: string, err: unknown) {
+  posture.device = "phone"
+  useUserAgent(userAgent)
+  account.select.mockRejectedValueOnce(err)
+  await render()
+  await signUp()
+}
+
+/** A laptop sign-up through the steps sheet whose ceremony fails with `err`. */
+async function failOnLaptop(userAgent: string, err: unknown) {
+  useUserAgent(userAgent)
+  account.select.mockRejectedValueOnce(err)
+  await render()
+  await signUp()
+  await act(async () => clickText("Sign up with passkey"))
+  await flush()
+  await flush()
+}
+
+describe("the way out of an app's built-in browser", () => {
+  it("an Android in-app failure offers Chrome, the manual route and a copyable link", async () => {
+    document.cookie = "lcw_invite=bcd2345; path=/"
+    await failOnPhone(UA.androidWebView, notSupported())
+    expect(refused()?.getAttribute("data-reason")).toBe("NotSupportedError")
+    expect(openLink()).toBe(
+      "intent://launch.zk.money/?invite=bcd2345#Intent;scheme=https;package=com.android.chrome;end",
+    )
+    const block = escapeBlock()?.textContent ?? ""
+    expect(block).toContain("https://launch.zk.money/?invite=bcd2345")
+    expect(block).toContain("choose Open in browser")
+    expect(buttonNamed("Copy link")).toBeDefined()
+    // The way out leads; retrying the same browser is the lesser action.
+    expect(buttonNamed("Try again")?.className).toContain("lcw-btn-glass")
+    expect(buttonNamed("Back")).toBeDefined()
+  })
+
+  it("carries the invite in the page's address while shown, and takes it back on Back", async () => {
+    document.cookie = "lcw_invite=bcd2345; path=/"
+    await failOnPhone(UA.androidWebView, notSupported())
+    expect(new URL(window.location.href).searchParams.get("invite")).toBe("bcd2345")
+    await act(async () => clickText("Back"))
+    await flush()
+    expect(window.location.search).toBe("")
+  })
+
+  it("carries the source and invite captured on arrival through the link, the copy and the address", async () => {
+    const writeText = vi.fn(async () => {})
+    useClipboard({ writeText })
+    window.history.replaceState(null, "", "/?invite=bcd2345&utm_source=x-post")
+    captureTrafficSource()
+    captureInviteParam()
+    // The server's HttpOnly invite cookie is invisible to script.
+    document.cookie = "lcw_invite=; path=/; max-age=0"
+    expect(window.location.search).toBe("")
+    await failOnPhone(UA.androidWebView, notSupported())
+    const carried = "launch.zk.money/?invite=bcd2345&utm_source=x-post"
+    expect(openLink()).toBe(
+      `intent://${carried}#Intent;scheme=https;package=com.android.chrome;end`,
+    )
+    await act(async () => clickText("Copy link"))
+    await flush()
+    expect(writeText).toHaveBeenCalledWith(`https://${carried}`)
+    expect(window.location.search).toBe("?invite=bcd2345&utm_source=x-post")
+    await act(async () => clickText("Back"))
+    await flush()
+    expect(window.location.search).toBe("")
+  })
+
+  it("keeps a pending sign-out marker in the address", async () => {
+    window.history.replaceState(null, "", "/?signedout=1")
+    document.cookie = "lcw_invite=bcd2345; path=/"
+    await failOnPhone(UA.androidWebView, notSupported())
+    expect(arrivedSignedOut()).toBe(true)
+    expect(new URL(window.location.href).searchParams.get("invite")).toBe("bcd2345")
+    await act(async () => clickText("Back"))
+    await flush()
+    expect(window.location.search).toBe("?signedout=1")
+  })
+
+  it("on Back removes only what it added, keeping other changes made meanwhile", async () => {
+    window.history.replaceState(null, "", "/?signedout=1")
+    document.cookie = "lcw_invite=bcd2345; path=/"
+    await failOnPhone(UA.androidWebView, notSupported())
+    const cleared = new URL(window.location.href)
+    cleared.searchParams.delete("signedout")
+    window.history.replaceState(null, "", cleared)
+    await act(async () => clickText("Back"))
+    await flush()
+    expect(window.location.search).toBe("")
+  })
+
+  it("Copy link writes the page's link and says so", async () => {
+    const writeText = vi.fn(async () => {})
+    useClipboard({ writeText })
+    document.cookie = "lcw_invite=bcd2345; path=/"
+    await failOnPhone(UA.androidWebView, notSupported())
+    await act(async () => clickText("Copy link"))
+    await flush()
+    expect(writeText).toHaveBeenCalledWith("https://launch.zk.money/?invite=bcd2345")
+    expect(escapeBlock()?.textContent).toContain("Link copied.")
+  })
+
+  it.each([
+    ["no", undefined],
+    [
+      "a throwing",
+      {
+        writeText: () => {
+          throw new Error("denied")
+        },
+      },
+    ],
+    [
+      "a rejecting",
+      { writeText: async () => Promise.reject(new DOMException("denied", "NotAllowedError")) },
+    ],
+  ])("with %s clipboard, Copy link says to select the address", async (_name, clipboard) => {
+    useClipboard(clipboard)
+    await failOnPhone(UA.androidWebView, notSupported())
+    await act(async () => clickText("Copy link"))
+    await flush()
+    const block = escapeBlock()?.textContent ?? ""
+    expect(block).toContain("Press and hold the address above to select and copy it.")
+    expect(block).toContain("https://launch.zk.money/")
+    expect(refused()).not.toBeNull()
+  })
+
+  it("Copy link and the report link start no attempt; Try again and Back, Continue start one each", async () => {
+    useClipboard({ writeText: vi.fn(async () => {}) })
+    posture.device = "phone"
+    useUserAgent(UA.androidWebView)
+    account.select.mockRejectedValue(notSupported())
+    await render()
+    await signUp()
+    expect(attempts()).toBe(1)
+    await act(async () => clickText("Copy link"))
+    await act(async () => clickText("Report this issue"))
+    await flush()
+    expect(attempts()).toBe(1)
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    expect(attempts()).toBe(2)
+    await act(async () => clickText("Back"))
+    await flush()
+    await act(async () => clickText("Continue"))
+    await flush()
+    await flush()
+    expect(attempts()).toBe(3)
+  })
+
+  it("a laptop gets the message with Try again, no way out and an untouched address", async () => {
+    await failOnLaptop(UA.macSafari, notSupported())
+    expect(refused()?.getAttribute("data-reason")).toBe("NotSupportedError")
+    expect(escapeBlock()).toBeNull()
+    expect(buttonNamed("Try again")?.className).toContain("lcw-btn-gradient")
+    expect(window.location.search).toBe("")
+  })
+
+  it("a recognized iPhone browser gets no Safari link", async () => {
+    await failOnPhone(UA.iosSafari, notSupported())
+    expect(refused()?.getAttribute("data-reason")).toBe("NotSupportedError")
+    expect(escapeBlock()).toBeNull()
+  })
+
+  it("a refusal that is not about the browser never offers the way out", async () => {
+    await failOnPhone(UA.androidWebView, new PhoneRequiredError())
+    expect(refused()?.getAttribute("data-reason")).toBe("PhoneRequiredError")
+    expect(escapeBlock()).toBeNull()
+  })
+})
+
+describe("an iOS app's built-in browser", () => {
+  it("shows the in-app refusal with a Safari link instead of returning quietly", async () => {
+    await failOnPhone(UA.iosX, dismissed())
+    expect(refused()?.getAttribute("data-reason")).toBe("InAppBrowser")
+    expect(refused()?.textContent).toContain("inside another app")
+    expect(openLink()).toBe("x-safari-https://launch.zk.money/")
+    expect(escapeBlock()?.textContent).toContain("Copy link")
+    expect(
+      metrics.ping.mock.calls.filter(([event]) => event === "campaign_reserve_failed"),
+    ).toEqual([["campaign_reserve_failed", { code: "passkey_cancelled", attempt: "1" }]])
+  })
+
+  it("offers no Try again, and Back returns to the name entry", async () => {
+    await failOnPhone(UA.iosX, dismissed())
+    expect(buttonNamed("Try again")).toBeUndefined()
+    await act(async () => clickText("Back"))
+    await flush()
+    expect(refused()).toBeNull()
+    expect(container.textContent).toContain("Choose your zk.money")
+  })
+
+  it("covers an iPad in-app browser, which takes the laptop steps first", async () => {
+    await failOnLaptop(UA.ipadWebView, dismissed())
+    expect(refused()?.getAttribute("data-reason")).toBe("InAppBrowser")
+    expect(openLink()).toBe("x-safari-https://launch.zk.money/")
+  })
+
+  it("the report link sends the original browser error", async () => {
+    const err = dismissed()
+    await failOnPhone(UA.iosX, err)
+    await act(async () => clickText("Report this issue"))
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ error: err }))
+  })
+
+  it.each([
+    ["iPhone Safari", UA.iosSafari],
+    ["Android Chrome", UA.androidChrome],
+    // A known miss: an in-app browser that claims to be Safari keeps the quiet return.
+    ["an in-app browser claiming Safari", UA.iosInAppClaimingSafari],
+  ])("%s still returns quietly on a dismissed sheet", async (_name, userAgent) => {
+    await failOnPhone(userAgent, dismissed())
+    expect(refused()).toBeNull()
+    expect(container.textContent).toContain("Choose your zk.money")
+  })
+
+  it("a laptop still returns quietly on a dismissed sheet", async () => {
+    await failOnLaptop(UA.macSafari, dismissed())
+    expect(refused()).toBeNull()
+    expect(container.textContent).toContain("Choose your zk.money")
   })
 })
 

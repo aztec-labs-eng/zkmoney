@@ -1,7 +1,7 @@
 # Deposit
 
 You can get funds into zk.money by sending USDC, USDT, or DAI on Ethereum to a new deposit
-address. That includes the deposit that claims your tag: any of the three works.
+address. That includes the deposit that claims your tag, which any of the three covers.
 
 ## What you need
 
@@ -31,7 +31,7 @@ treats the deposit as late and offers you the exit described in Troubleshooting 
 ## What a deposit costs
 
 A deposit costs $0.35. Of that, $0.25 goes to the relayers who move your deposit into zk.money, to
-subsidise their Ethereum gas, and $0.10 tops up the fee-paying contract. The deposit screen shows
+subsidize their Ethereum gas, and $0.10 tops up the fee-paying contract. The deposit screen shows
 the $0.35 as a single number before you send.
 
 Note that USDC and USDT are swapped to DAI on entry, so the Curve exchange rate applies as well.
@@ -41,7 +41,7 @@ Note that USDC and USDT are swapped to DAI on entry, so the Curve exchange rate 
 - **Each deposit must stay below $2,500.** All deposits share a daily system limit as well. Read
   [Limits](/docs/limits) for more details.
 - **Every visit to the deposit screen makes a new address.** Do not save one, and do not use one
-  twice: a second payment lowers your privacy.
+  twice. A second payment lowers your privacy.
 - **Send only USDC, USDT or DAI, on Ethereum.** Other tokens, and tokens on other networks, may not
   be recoverable.
 
@@ -51,13 +51,16 @@ If a deposit does not arrive, one of these is usually the cause:
 
 - **No relayer picked up the transaction.** After 30 minutes, a "Sweep now" option becomes
   available, which allows you to send the transaction from your own Ethereum wallet and pay the
-  gas. The pool tip goes to you.
+  gas. The [tip](/docs/glossary#tip) goes to you.
 - **The amount is at or below the deposit fee, or above the cap, or the address was used before.**
   zk.money marks the deposit recoverable, and you send the funds back out to an Ethereum address
   that you provide.
 - **The deposit is larger than the space left in the shared daily limit.** The Ethereum transaction
-  fails and your funds stay at the deposit address. It is not lost: try again later, or send it
-  back to an Ethereum address you control from the activity list.
+  fails and your funds stay at the deposit address. They are not lost. Try again later, or send
+  them back to an Ethereum address you control from the activity list.
 
 Every exit above needs your own Ethereum wallet and Ether for gas. These exits are in the web wallet
 and in zk.money Desktop.
+
+If none of these is it, Settings in the web wallet has Report a bug, and a
+place to send feedback.

@@ -31,6 +31,22 @@ function bundleContains(webDir, needle) {
   return false
 }
 
+// Only a desktop build carries the settings screen and honors the launcher's configuration.
+// Anything but exactly "true" is refused. Returns the problem, or null.
+function desktopBuildProblem(buildTargetPath) {
+  let buildTarget
+  try {
+    buildTarget = readJson(buildTargetPath)
+  } catch (error) {
+    return `build-target.json is unreadable: ${error.message}`
+  }
+  const flag = buildTarget?.VITE_DESKTOP_BUILD
+  return flag === "true"
+    ? null
+    : `build-target.json does not mark a desktop build (VITE_DESKTOP_BUILD is ` +
+        `${JSON.stringify(flag) ?? "missing"}, not "true") — rebuild with scripts/build-web.sh`
+}
+
 function assertPackagingInputs(root) {
   const problems = []
   const webDir = path.join(root, "web")
@@ -41,6 +57,12 @@ function assertPackagingInputs(root) {
     if (!fs.existsSync(path.join(webDir, rel))) {
       problems.push(`web/${rel} is missing — run scripts/build-web.sh`)
     }
+  }
+
+  const buildTargetPath = path.join(webDir, "build-target.json")
+  if (fs.existsSync(buildTargetPath)) {
+    const problem = desktopBuildProblem(buildTargetPath)
+    if (problem) problems.push(`web/${problem}`)
   }
 
   let metadata = null
@@ -124,3 +146,4 @@ module.exports = () => {
   console.log(`preflight: packaging ${pageHostname} (RP ${passkeyRpId})`)
 }
 module.exports.assertPackagingInputs = assertPackagingInputs
+module.exports.desktopBuildProblem = desktopBuildProblem

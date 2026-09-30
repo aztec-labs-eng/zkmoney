@@ -1,12 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { signOut } from "../src/features/identity/signOut"
-import { MIGRATION_LOCK, setActiveRollup } from "../src/platform/storage/rollupStorage"
+import { setActiveRollup } from "../src/platform/storage/rollupStorage"
 import {
   closeWalletStore,
   openWalletStore,
   walletStorage,
 } from "../src/platform/storage/walletStorage"
-import { withWebLock } from "../src/platform/storage/webLock"
 import { sandboxProfile } from "./fixtures/sandboxProfile"
 import { testWalletDbs } from "./support/fakeWalletDb"
 
@@ -26,9 +25,7 @@ beforeEach(async () => {
   await closeWalletStore()
   seedSession(dbs.db("7").state)
   seedSession(dbs.db("8").state)
-  dbs.db("9").imported = true
   seedSession(dbs.db("9").state)
-  localStorage.setItem("zkm_wallet_imported.9", "done")
   setActiveRollup("9")
   await openWalletStore("9", { persistent: true })
 })
@@ -39,25 +36,60 @@ afterEach(() => {
 })
 
 describe("signOut across rollups", () => {
-  it("clears the session from every rollup's database and localStorage partition", async () => {
-    localStorage.setItem("rollup.7.webwallet.msk", "k7")
-    localStorage.setItem("rollup.9.webwallet.msk", "late")
+  it("clears the session from every rollup's database and from older builds' localStorage", async () => {
+    // An older-build tab's late writes, beside keys that are not old wallet state.
+    for (const key of ["webwallet.msk", "rollup.9.webwallet.msk", "rollup.7.webwallet.msk"]) {
+      localStorage.setItem(key, "late")
+    }
+    const kept = { "zkm_bid": "device", "rollup.analytics.setting": "third-party" }
+    for (const [key, value] of Object.entries(kept)) localStorage.setItem(key, value)
     await signOut()
     for (const version of ["7", "8", "9"]) expect(hasTuple(dbs.db(version).state)).toBe(false)
     expect(dbs.db("7").state.get("obsidion.s.contacts")).toBe("[1]")
-    expect(localStorage.getItem("rollup.7.webwallet.msk")).toBeNull()
-    expect(localStorage.getItem("rollup.9.webwallet.msk")).toBeNull()
+    expect(Object.fromEntries(Object.entries(localStorage))).toEqual(kept)
     expect(walletStorage.getItem("webwallet.msk")).toBeNull()
     expect(dbs.db("7").held).toBe(false)
   })
 
-  it("removes nothing anywhere when another tab holds a rollup's database", async () => {
-    const tab7 = await dbs.open("7", true)
-    localStorage.setItem("rollup.8.webwallet.msk", "k8")
+  it("fails and keeps this rollup's session when an old localStorage key cannot be removed", async () => {
+    localStorage.setItem("webwallet.msk", "late")
+    const remove = Storage.prototype.removeItem
+    const refuse = vi
+      .spyOn(Storage.prototype, "removeItem")
+      .mockImplementation(function (this: Storage, key) {
+        if (key === "webwallet.msk") throw new Error("SecurityError")
+        remove.call(this, key)
+      })
+    await expect(signOut()).rejects.toThrow("SecurityError")
+    expect(walletStorage.getItem("webwallet.msk")).toBe("k")
+    refuse.mockRestore()
+    await signOut()
+    expect(localStorage.getItem("webwallet.msk")).toBeNull()
+    expect(walletStorage.getItem("webwallet.msk")).toBeNull()
+  })
+
+  it("is not held up by an old key outside the session it cannot remove", async () => {
+    localStorage.setItem("wagmi.store", "{}")
+    const remove = Storage.prototype.removeItem
+    const refuse = vi
+      .spyOn(Storage.prototype, "removeItem")
+      .mockImplementation(function (this: Storage, key) {
+        if (key === "wagmi.store") throw new Error("SecurityError")
+        remove.call(this, key)
+      })
     try {
-      await expect(signOut()).rejects.toThrow(/Close your other zk.money tabs/)
+      await signOut()
+      expect(walletStorage.getItem("webwallet.msk")).toBeNull()
+    } finally {
+      refuse.mockRestore()
+    }
+  })
+
+  it("removes nothing anywhere when a rollup's database cannot open", async () => {
+    const tab7 = await dbs.open("7", true)
+    try {
+      await expect(signOut()).rejects.toMatchObject({ name: "SqlitePoolBusyError" })
       for (const version of ["7", "8", "9"]) expect(hasTuple(dbs.db(version).state)).toBe(true)
-      expect(localStorage.getItem("rollup.8.webwallet.msk")).toBe("k8")
       expect(walletStorage.getItem("webwallet.msk")).toBe("k")
       expect(dbs.db("8").held).toBe(false)
     } finally {
@@ -108,41 +140,5 @@ describe("signOut across rollups", () => {
     await signOut()
     expect(hasTuple(dbs.db("7").state)).toBe(true)
     expect(localStorage.getItem("rollup.7.webwallet.msk")).toBe("k7")
-  })
-
-  describe("racing another tab's first boot", () => {
-    const otherTabBoot = () =>
-      withWebLock(MIGRATION_LOCK, async () => {
-        const db = await dbs.open("6", true)
-        const session = TUPLE.map((key) => localStorage.getItem(`rollup.6.${key}`))
-        await db.apply(
-          TUPLE.flatMap((key, i) => (session[i] === null ? [] : [[key, session[i]] as const])),
-          true,
-        )
-        return db
-      })
-
-    beforeEach(() => {
-      localStorage.setItem("rollup.6.webwallet.storageId", "s")
-      localStorage.setItem("rollup.6.webwallet.msk", "k6")
-    })
-
-    it("rejects when the other tab's import got there first", async () => {
-      const tab6 = await otherTabBoot()
-      try {
-        await expect(signOut()).rejects.toThrow(/Close your other zk.money tabs/)
-      } finally {
-        await tab6.close()
-      }
-    })
-
-    it("leaves no session for the other tab to import when logout got there first", async () => {
-      const logout = signOut()
-      const boot = otherTabBoot()
-      await logout
-      const tab6 = await boot
-      await tab6.close()
-      expect(hasTuple(dbs.db("6").state)).toBe(false)
-    })
   })
 })

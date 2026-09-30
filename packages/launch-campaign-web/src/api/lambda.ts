@@ -9,6 +9,7 @@ import { createApiApp } from "./app"
 import { isBackgroundInvoke, runBackgroundTask } from "./aws/background"
 import { getLambdaServerContext } from "./aws/context"
 import { isDbAdminInvoke, runDbAdminTask } from "./aws/db-admin"
+import { isReminderSweepInvoke, runReminderSweep } from "./reminder-sweep"
 
 type HttpHandler = ReturnType<typeof handle>
 
@@ -32,6 +33,10 @@ export async function handler(
   if (isBackgroundInvoke(event)) {
     await runBackgroundTask(await getLambdaServerContext(), event)
     return { ok: true }
+  }
+  if (isReminderSweepInvoke(event)) {
+    const summary = await runReminderSweep(await getLambdaServerContext())
+    return { ok: true, ...summary }
   }
   // Standalone on purpose: operator tasks need only DATABASE_URL, never the server context.
   if (isDbAdminInvoke(event)) return runDbAdminTask(event)

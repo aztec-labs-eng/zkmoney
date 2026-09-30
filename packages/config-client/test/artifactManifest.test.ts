@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   artifactBlobUrl,
   artifactManifestUrl,
+  assertProfileUrlShape,
   createArtifactPinResolver,
   fetchArtifactManifest,
   parseArtifactManifest,
@@ -54,6 +55,27 @@ describe("artifactManifestUrl", () => {
     "http://cdn.zk.money/profiles/v5/current.json",
   ])("rejects an unexpected profile URL instead of guessing: %s", (profileUrl) => {
     expect(() => artifactManifestUrl(profileUrl, VERSION_ID)).toThrow()
+  })
+})
+
+describe("assertProfileUrlShape", () => {
+  it.each([
+    "https://cdn.example/profiles/v5/current.json",
+    "https://cdn.example/profiles/v5/1.2.3.json",
+  ])("accepts %s", (profileUrl) => {
+    expect(() => assertProfileUrlShape(profileUrl)).not.toThrow()
+  })
+
+  it.each([
+    ["http://cdn.example/profiles/v5/current.json", /plain HTTPS/],
+    ["https://cdn.example/profiles/v5/current.json?cache=1", /plain HTTPS/],
+    ["https://cdn.example/profiles/v5/current.json#top", /plain HTTPS/],
+    ["https://user:secret@cdn.example/profiles/v5/current.json", /plain HTTPS/],
+    ["https://cdn.example/profiles/sandbox.json", /profiles\/<generation>/],
+    ["https://cdn.example/other/v5/current.json", /profiles\/<generation>/],
+    ["not a url", /invalid profile URL/],
+  ])("refuses %s, naming the rule", (profileUrl, rule) => {
+    expect(() => assertProfileUrlShape(profileUrl)).toThrow(rule)
   })
 })
 

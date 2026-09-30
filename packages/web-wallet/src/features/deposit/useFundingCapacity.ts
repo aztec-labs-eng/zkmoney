@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import {
-  evaluateCapacityEligibility,
+  DEFAULT_PORTAL_CAPACITY_POLICY,
   type CapacityEligibility,
   type PortalCapacityKey,
   type PortalCapacityState,
@@ -9,7 +9,13 @@ import {
 } from "@obsidion/front-core"
 import { SOURCE_OPERATION_CAP } from "@obsidion/sdk"
 import { activeCapacityKey, depositCapacityStore } from "./capacityStore"
-import { fundingCapacityView, type FundingCapacityView, type FundingMode } from "./fundingCapacity"
+import {
+  fundingCapacityView,
+  fundingEligibility,
+  type FundingCapacityView,
+  type FundingMode,
+  type UnknownCapacityPolicy,
+} from "./fundingCapacity"
 
 const noSubscribe = () => () => {}
 const noState = () => undefined
@@ -37,6 +43,7 @@ export function useFundingCapacity(input: {
   symbol: string
   sentSymbol: string
   minimumAtomic?: bigint
+  unknownCapacity?: UnknownCapacityPolicy
 }): FundingCapacity {
   const [key, setKey] = useState<PortalCapacityKey>()
   const [keyFailed, setKeyFailed] = useState(false)
@@ -44,18 +51,27 @@ export function useFundingCapacity(input: {
 
   useEffect(() => {
     let stale = false
-    setKeyFailed(false)
+    let again: ReturnType<typeof setTimeout> | undefined
     activeCapacityKey().then(
       (next) => {
-        if (!stale) setKey(next)
+        if (stale) return
+        setKeyFailed(false)
+        setKey(next)
       },
       (err) => {
         console.warn("[capacity] could not resolve the deployment's capacity key", err)
-        if (!stale) setKeyFailed(true)
+        if (stale) return
+        setKeyFailed(true)
+        // Tries again on the store's poll interval, so a failed manifest fetch does not stick until a reload.
+        again = setTimeout(
+          () => setKeyAttempt((n) => n + 1),
+          DEFAULT_PORTAL_CAPACITY_POLICY.refreshMs,
+        )
       },
     )
     return () => {
       stale = true
+      clearTimeout(again)
     }
   }, [keyAttempt])
 
@@ -76,12 +92,13 @@ export function useFundingCapacity(input: {
 
   const eligibility: CapacityEligibility =
     store && state
-      ? evaluateCapacityEligibility({
+      ? fundingEligibility({
           state,
           required,
           operationCap: SOURCE_OPERATION_CAP,
           now: Date.now(),
           staleAfterMs: store.policy.staleAfterMs,
+          unknownCapacity: input.unknownCapacity,
         })
       : keyFailed
       ? { kind: "unavailable", error: new Error("capacity key unavailable") }

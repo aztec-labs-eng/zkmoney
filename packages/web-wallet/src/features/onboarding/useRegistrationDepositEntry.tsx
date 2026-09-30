@@ -78,6 +78,8 @@ export function registrationForFeed(): PendingRegistrationRecord | null {
 
 export interface RegistrationDepositEntry {
   ts: number
+  /** The registration's address, so the feed can tell a burn from this wallet funded it. */
+  sipaAddress: string
   node: ReactNode
   /** The detail the row opens; hosted with the feed's other modals. */
   modal: ReactNode
@@ -233,6 +235,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
       : undefined
   return {
     ts,
+    sipaAddress: record.sipaAddress,
     node: (
       <ActivityListRow
         key={`registration:${record.sipaAddress}`}

@@ -25,6 +25,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "desktop-settings",
+    "runner": "playwright",
+    "path": "desktop/settingsPage.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "onboarding-smoke",
     "runner": "playwright",
     "path": "onboarding/smoke.spec.ts",
@@ -73,6 +79,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "payments-takeover",
+    "runner": "playwright",
+    "path": "payments/takeover.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "bridge-deposit",
     "runner": "playwright",
     "path": "bridge/deposit.spec.ts",
@@ -95,6 +107,12 @@
     "id": "bridge-withdraw-swap",
     "runner": "playwright",
     "path": "bridge/withdraw-swap.spec.ts",
+    "phase": "ordinary"
+  },
+  {
+    "id": "bridge-withdraw-fresh",
+    "runner": "playwright",
+    "path": "bridge/withdraw-fresh.spec.ts",
     "phase": "ordinary"
   },
   {
@@ -129,6 +147,13 @@
     "path": "paylink-swap/visitor-claim.spec.ts",
     "phase": "expiry",
     "order": 3
+  },
+  {
+    "id": "paylink-swap-ticket",
+    "runner": "playwright",
+    "path": "paylink-swap/ticket-signup.spec.ts",
+    "phase": "expiry",
+    "order": 4
   },
   {
     "id": "migration",

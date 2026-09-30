@@ -147,6 +147,27 @@ To rebuild a project's dashboards from scratch, add `--reset`. It soft-deletes e
 
 Provide `POSTHOG_PERSONAL_API_KEY` with dashboard/insight read and write permissions restricted to the intended projects. Environment-specific `POSTHOG_STAGING_PERSONAL_API_KEY` and `POSTHOG_PRODUCTION_PERSONAL_API_KEY` override it. The private API uses `POSTHOG_API_HOST` (`https://us.posthog.com` by default), or `POSTHOG_STAGING_API_HOST` / `POSTHOG_PRODUCTION_API_HOST`. Match the projects' regions. Personal keys are operator credentials and do not belong in the application secrets.
 
+## Wallet geography rollout
+
+Consented wallet events carry a country and region only when three parts are live: the API that reads `x-viewer-geo` (zkmoney-api), the API edge that forwards it (the `zkmoney_api_cloudfront` forward list in `iac/modules/app-tier`), and the `/svc` proxy Lambda that sets it. The proxy sends the header on every usage event, including the campaign, landing-page and signup events the API keeps no geography for, and the API edge's WAF logs every request. The WAF must therefore redact `x-viewer-geo` (`redacted_headers` of `waf_cloudfront` in `iac/modules/app-tier/waf.tf`) before the proxy starts sending it:
+
+1. Apply the app-tier Terraform for the tier. This adds the WAF log redaction and the API edge forward list.
+2. Roll zkmoney-api.
+3. Publish the wallet. The publish script rolls the proxy Lambda code.
+4. Run the acceptance checks below on staging, then seed the dashboards ([Dashboards](#dashboards)).
+
+To roll back, restore the previous proxy code first; remove the redaction only after the proxy has stopped sending the header.
+
+Acceptance on staging, with a probe session id that can be excluded later:
+
+- A consented wallet event stores `geo_country` and, where CloudFront has one, `geo_region` in the row's payload, and its PostHog event has the same two values and no `$geoip_*` properties.
+- With consent off, and with `?demo`, nothing is sent.
+- A campaign ping, a paylink-web landing beacon, a signup passkey result, a hand-off diagnostic, a paylink lifecycle event and an error report store no `geo_*` keys.
+- The API edge's WAF log entries for those requests show `x-viewer-geo` as redacted.
+- Forged headers: send a wallet event with `CloudFront-Viewer-Country: FR`, `CloudFront-Viewer-Country-Region: IDF` and `x-viewer-geo: FR-IDF` from a client outside France and outside AWS. The row must show the client's real country and region. Repeat from a client inside the AWS network, such as an EC2 instance, for which CloudFront adds no region. The row must show the real country and either no region or the real one. If a forged region is stored, change the proxy to send the country only before releasing to production.
+
+These checks need hosted requests; the repository tests cover the proxy and the API with fixed CloudFront headers only.
+
 ## Pause forwarding
 
 Unset the selected environment’s capture token to stop PostHog exports while retaining Postgres ingestion. Preserve database contents, peppers, and cursors. Restoring the token resumes normal forwarding. Error reports are not exported with or without the token.

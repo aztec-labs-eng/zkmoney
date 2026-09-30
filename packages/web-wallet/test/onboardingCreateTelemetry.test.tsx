@@ -736,3 +736,197 @@ describe("signup hand-off — health report", () => {
     expect(h.reportHandoffAdopted).not.toHaveBeenCalled()
   })
 })
+
+/** A reminder-email hand-off opened inside an app: the intro's passkey fails, the card follows it. */
+describe("signup hand-off in an app's built-in browser", () => {
+  const REMINDER = "/claim/taga?entry=passkey&rp=localhost&choose=1"
+  const UA = {
+    android:
+      "Mozilla/5.0 (Linux; Android 16; Pixel 9 Build/BP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/154.0.0.0 Mobile Safari/537.36",
+    iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
+  }
+  const startUrl = window.location.href
+  let ua: { mockRestore: () => void } | undefined
+  const refused = () => byTestId("create-refused")
+  const failures = () =>
+    h.fireEvent.mock.calls.filter(([event]) => event === "action_failed").map(([, props]) => props)
+
+  type Gate = (options: { anchor: boolean }) => Promise<{ signal: AbortSignal }>
+  /**
+   * The silent attempt finds no material; the tap's attempt waits at the gate's sheet, then asks
+   * `asks` times, each request held for the test.
+   */
+  const handoffAsks = (asks = 1) => {
+    const requests: HeldRequest[] = []
+    h.resolveHandoff.mockImplementation(async (...args: unknown[]) => {
+      const { CeremonyRequiredError } = await import("../src/features/onboarding/oxideOnboarding")
+      if (args[6]) throw new CeremonyRequiredError()
+      const { signal } = await (args[4] as Gate)({ anchor: true })
+      for (let i = 0; i < asks; i++) {
+        const request = harness.request("assert", signal, args[7] as never)
+        requests.push(request)
+        await request.settled
+      }
+      return RESOLVED
+    })
+    return requests
+  }
+  const open = async (userAgent: string, strict = false) => {
+    ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
+    window.history.replaceState(null, "", REMINDER)
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    const tree = (
+      <MemoryRouter initialEntries={[REMINDER]}>
+        <Routes>
+          <Route path="/claim/:handle?" element={<OnboardingScreen />} />
+        </Routes>
+      </MemoryRouter>
+    )
+    await act(async () => root.render(strict ? <React.StrictMode>{tree}</React.StrictMode> : tree))
+    await flush()
+  }
+  /** The intro's tap, then Continue on the gate's sheet: the request is now in the browser. */
+  const tapThroughSheet = async () => {
+    await startHandoff()
+    expect(byTestId("sign-in-continue")).not.toBeNull()
+    await press(() => byTestId("sign-in-continue"))
+  }
+
+  beforeEach(() => {
+    h.adoptHandoff.mockResolvedValue(fakeKeys)
+  })
+  afterEach(() => {
+    ua?.mockRestore()
+    ua = undefined
+    window.history.replaceState(null, "", startUrl)
+    h.resolveHandoff.mockReset()
+  })
+
+  it.each([false, true])(
+    "an iPhone app browser's instant close during the intro lands on the card, not the terms (strict: %s)",
+    async (strict) => {
+      const requests = handoffAsks()
+      await open(UA.iosX, strict)
+      await tapThroughSheet()
+      await act(async () => requests.at(-1)!.reject(new DOMException("closed", "NotAllowedError")))
+      await flush()
+      await leaveIntro()
+      expect(refused()?.dataset.reason).toBe("InAppBrowser")
+      expect(byTestId("open-in-browser-link")!.getAttribute("href")).toBe(
+        `x-safari-http://${window.location.host}${REMINDER}`,
+      )
+      expect(byTestId("create-start-over")).not.toBeNull()
+      expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(false)
+      expect(failures()).toEqual([{ action: "enter_passkey", code: "err" }])
+      expect(events()).toEqual([
+        expect.objectContaining({ flow: "handoff", outcome: "cancelled", reason: "prompt_closed" }),
+      ])
+    },
+  )
+
+  it("a failure that lands after Let's go! lands on the same card", async () => {
+    const requests = handoffAsks()
+    await open(UA.iosX)
+    await tapThroughSheet()
+    await leaveIntro()
+    await act(async () => requests.at(-1)!.reject(new DOMException("closed", "NotAllowedError")))
+    await flush()
+    expect(refused()?.dataset.reason).toBe("InAppBrowser")
+  })
+
+  it("a not-supported second approval lands on the card with its retry on the sheet", async () => {
+    const requests = handoffAsks(2)
+    await open(UA.android)
+    await tapThroughSheet()
+    await act(async () => requests[0]!.answer())
+    await flush()
+    await act(async () =>
+      requests[1]!.reject(
+        new DOMException("Error connecting to Web Authentication service", "NotSupportedError"),
+      ),
+    )
+    await flush()
+    await leaveIntro()
+    expect(refused()?.dataset.reason).toBe("NotSupportedError")
+    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
+    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
+    expect(events()).toEqual([
+      expect.objectContaining({ flow: "handoff", outcome: "failed", reason: "not_supported" }),
+    ])
+
+    // The sheet's button runs the hand-off again, never a create, and lands on the same card.
+    const calls = h.resolveHandoff.mock.calls.length
+    h.fireEvent.mockClear()
+    await deposit()
+    expect(byTestId("sign-in-continue")).not.toBeNull()
+    await press(() => byTestId("sign-in-continue"))
+    expect(h.resolveHandoff).toHaveBeenCalledTimes(calls + 1)
+    await act(async () => requests.at(-1)!.reject(new DOMException("again", "NotSupportedError")))
+    await flush()
+    expect(h.createAccount).not.toHaveBeenCalled()
+    expect(refused()?.dataset.reason).toBe("NotSupportedError")
+    expect(
+      h.fireEvent.mock.calls.filter(([e]) => e === "registration_terms_accepted"),
+    ).toHaveLength(1)
+    expect(failures()).toEqual([{ action: "enter_passkey", code: "err" }])
+  })
+})
+
+describe("signup create in an app's built-in browser", () => {
+  it("a create Cancel ended shows nothing when it then fails as not supported", async () => {
+    const ua = vi
+      .spyOn(navigator, "userAgent", "get")
+      .mockReturnValue(
+        "Mozilla/5.0 (Linux; Android 16; Pixel 9 Build/BP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/154.0.0.0 Mobile Safari/537.36",
+      )
+    try {
+      const held = heldCreate()
+      await pressLabel("landing-signin")
+      // A phone has no steps to pass: Deposit asks the browser.
+      await deposit()
+      expect(held.request).toBeDefined()
+      await pressLabel("Cancel")
+      await act(async () => held.request!.reject(new DOMException("late", "NotSupportedError")))
+      await flush()
+      expect(byTestId("create-refused")).toBeNull()
+      expect(h.fireEvent.mock.calls.filter(([e]) => e === "action_failed")).toEqual([])
+    } finally {
+      ua.mockRestore()
+    }
+  })
+})
+
+/** Saving endpoints reloads the page, so the pill waits out "Unlock access" wherever it renders. */
+describe("the endpoints hold", () => {
+  const renderEmbedded = async () => {
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/claim/taga"]}>
+          <Routes>
+            <Route path="/claim/:handle?" element={<OnboardingScreen embedded />} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+    await flush()
+  }
+
+  it.each([false, true])(
+    "holds while Unlock access reads the claim status (embedded: %s)",
+    async (embedded) => {
+      if (embedded) await renderEmbedded()
+      const { endpointsHeld } = await import("../src/ui/endpointsHold")
+      let settle!: (status: string) => void
+      h.getClaimStatus.mockImplementationOnce(() => new Promise((resolve) => (settle = resolve)))
+      expect(endpointsHeld()).toBe(false)
+      await pressLabel("landing-signin")
+      expect(endpointsHeld()).toBe(true)
+      await act(async () => settle("claimed"))
+      await flush()
+      expect(endpointsHeld()).toBe(false)
+    },
+  )
+})

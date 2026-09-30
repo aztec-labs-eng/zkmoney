@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest"
 import * as errors from "../src/policy/passkeyErrors.js"
 import {
+  IN_APP_BROWSER_REFUSAL,
+  IN_APP_BROWSER_ROWS,
   IOS_FLOOR_COPY,
   MISMATCH_COPY,
   PHONE_STEPS_COPY,
@@ -11,6 +13,7 @@ import {
   refusalFor,
   stepsCopyFor,
 } from "../src/policy/refusalCopy.js"
+import { IOS_PASSKEY_FLOOR } from "../src/policy/userAgentInfo.js"
 
 const POLICY_ERRORS = [
   errors.PhoneRequiredError,
@@ -46,7 +49,7 @@ describe("refusalFor", () => {
       new errors.UnsupportedProviderError("manager").name,
       new errors.SecurityKeyNoPrfError().name,
       new errors.SecurityKeyRequiredError().name,
-      new errors.RelatedOriginPasskeyError("auth.zk.money").name,
+      new errors.RelatedOriginPasskeyError().name,
     ]
     expect(Object.keys(REFUSAL_ROWS).sort()).toEqual(names.sort())
   })
@@ -70,6 +73,16 @@ describe("refusalFor", () => {
     expect(refusalFor(new errors.NoWalletForPasskeyError(), extra)).toBe(noAccount)
     expect(refusalFor(new errors.PhoneRequiredError(), extra)).toBe(REFUSAL_ROWS.PhoneRequiredError)
     expect(refusalFor({ name: "PasskeyMismatchError" })).toBe(REFUSAL_FALLBACK)
+  })
+
+  it("sends a browser that can't run passkeys to the phone's browser, retrying only where it can help", () => {
+    const unsupported = refusalFor({ name: "NotSupportedError" }, IN_APP_BROWSER_ROWS)
+    const inApp = refusalFor({ name: IN_APP_BROWSER_REFUSAL }, IN_APP_BROWSER_ROWS)
+    expect(unsupported).toMatchObject({ retry: true, openInBrowser: true })
+    expect(unsupported.message).toContain("open it in your phone's browser")
+    expect(inApp).toEqual({ ...unsupported, retry: false })
+    // Neither is a policy error, so the shared rows never answer for them.
+    expect(refusalFor({ name: "NotSupportedError" })).toBe(REFUSAL_FALLBACK)
   })
 })
 
@@ -119,8 +132,11 @@ describe("copy", () => {
     expect(MISMATCH_COPY["not-reproduced"].retry).toBe(true)
   })
 
-  it("names the iOS floor", () => {
-    expect(IOS_FLOOR_COPY).toContain("18.4")
+  it("names the iOS floor and the two ways past it, and blames nothing else", () => {
+    expect(IOS_FLOOR_COPY).toContain(`iOS ${IOS_PASSKEY_FLOOR} or later`)
+    expect(IOS_FLOOR_COPY).toContain("Update iOS")
+    expect(IOS_FLOOR_COPY).toContain("another device")
+    expect(IOS_FLOOR_COPY).not.toMatch(/bug|extension|another browser/i)
   })
 
   it("offers security-key steps where no phone can be reached", () => {

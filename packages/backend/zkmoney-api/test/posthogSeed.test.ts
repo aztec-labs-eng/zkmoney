@@ -4,7 +4,12 @@ import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_TELEMETRY_PLATFORMS,
 } from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
-import { FORWARDED_EVENTS, FORWARDED_PROPS, HANDOFF_EVENT_PROPS } from "../src/routes/events.js"
+import {
+  FORWARDED_EVENTS,
+  FORWARDED_PROPS,
+  HANDOFF_EVENT_PROPS,
+  WALLET_USAGE_EVENTS,
+} from "../src/routes/events.js"
 import { PAYLINK_AMOUNT_BUCKETS, PaylinkEventSchema } from "../src/routes/paylinkEvents.js"
 import { isSubset, planReset, runSeed, type SeedTarget } from "../src/posthog/seed.js"
 import {
@@ -1114,6 +1119,7 @@ const LEGACY_CAMPAIGN_SEEDS = [
       "Plain hand-off reasons",
       "Hand-off receipt rejections",
       "Tag switches by screen",
+      "Reminder email clicks",
       "Campaign signups, running total",
       "Tags earned by route",
       "Entry routes per day",
@@ -1153,9 +1159,71 @@ const LEGACY_CAMPAIGN_SEEDS = [
     },
     renamed: RENAMED_AT_2012,
     replaced: [],
-    created: ["Campaign signups, running total"],
+    created: ["Reminder email clicks", "Campaign signups, running total"],
   },
 ]
+
+describe("wallet geography dashboard", () => {
+  const geography = DASHBOARDS.find((d) => d.name === "Wallet geography")!
+  const readsGeography = (insight: { query: Json }) =>
+    JSON.stringify(insight.query).includes("geo_")
+
+  it("holds every panel that reads geography, so other panels are unchanged", () => {
+    expect(geography.insights.length).toBeGreaterThan(0)
+    for (const dashboard of DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        expect(readsGeography(insight), `${dashboard.name} / ${insight.name}`).toBe(
+          dashboard === geography,
+        )
+      }
+    }
+  })
+
+  it("reads only consented wallet events", () => {
+    for (const insight of geography.insights) {
+      const query = hogqlText(insight.query)
+      const events = [...query.matchAll(/'([^']+)'/g)]
+        .map(([, token]) => token)
+        .filter((token) => KNOWN_EVENTS.has(token))
+      if (events.length === 0) {
+        expect(query, insight.name).toContain("properties.platform = 'web'")
+      }
+      for (const event of events) expect(WALLET_USAGE_EVENTS.has(event), event).toBe(true)
+    }
+  })
+
+  it("shows events without a country as unknown instead of dropping them", () => {
+    for (const insight of geography.insights) {
+      const query = hogqlText(insight.query)
+      if (!/as country\b/.test(query) || query.includes("geo_region is not null")) continue
+      expect(query, insight.name).toContain("ifNull(properties.geo_country, 'unknown') as country")
+    }
+  })
+
+  it("hides groups under 5 devices on every table", () => {
+    for (const insight of geography.insights) {
+      const query = hogqlText(insight.query)
+      if (!query.includes("group by country")) continue
+      expect(query, insight.name).toMatch(/having .*>= 5/)
+    }
+  })
+
+  it("blanks each count under 5 devices on a table with several counts", () => {
+    let multiCount = 0
+    for (const insight of geography.insights) {
+      const query = hogqlText(insight.query)
+      const counts = [...query.matchAll(/uniqIf\(.*\) as (\w+)/g)].map(([, alias]) => alias)
+      if (counts.length < 2) continue
+      multiCount++
+      for (const count of counts) {
+        expect(query, `${insight.name} / ${count}`).toContain(
+          `if(${count} >= 5 or country = 'unknown', ${count}, null)`,
+        )
+      }
+    }
+    expect(multiCount).toBeGreaterThan(0)
+  })
+})
 
 describe("campaign dashboards", () => {
   it("apply the dashboard filters in every events scope, with an explicit default window", () => {
