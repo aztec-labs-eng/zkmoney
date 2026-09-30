@@ -83,12 +83,22 @@ function assertProfileAgrees(config: WebWalletConfig, identity: ChainIdentity): 
   throw new ProfileRollupSkewError(skew.profile, skew.l1)
 }
 
-/** The node did not answer `getNodeInfo()`; the transport error rides as `cause`. */
+/** The node did not answer a request; the transport error rides as `cause`. */
 class NodeUnreachableError extends Error {
   constructor(cause: unknown) {
-    super("node did not answer getNodeInfo", { cause })
+    super("node did not answer", { cause })
     this.name = "NodeUnreachableError"
   }
+}
+
+function isNodeFetchFailure(e: unknown): boolean {
+  const rpcError = e instanceof Error ? e.cause : undefined
+  return (
+    typeof rpcError === "object" &&
+    rpcError !== null &&
+    "data" in rpcError &&
+    rpcError.data instanceof Error
+  )
 }
 
 function identityFromNode(info: NodeIdentityInfo): ChainIdentity {
@@ -188,6 +198,8 @@ function bootOnce(
       proverEnabled: getConfig().proverEnabled,
       store,
       chainIdentity: identity,
+    }).catch((e: unknown) => {
+      throw isNodeFetchFailure(e) ? new NodeUnreachableError(e) : e
     })
     fireEvent("pxe_boot_completed", {
       duration_ms: Math.round(performance.now() - bootStartedAt),
