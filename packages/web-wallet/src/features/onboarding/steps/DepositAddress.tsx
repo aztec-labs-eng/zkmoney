@@ -588,7 +588,7 @@ function PayConfirmModal({
                 {pick.symbol}
               </b>
             )}
-            {pickerOpen && (
+            {pickerOpen && !busy && (
               <div
                 className="ww-deposit__picker"
                 role="listbox"
