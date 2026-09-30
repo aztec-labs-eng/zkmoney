@@ -134,6 +134,7 @@ import {
   cacheConfirmedNameClaim,
   getPendingStore,
   hasCustody,
+  registrationAddressPublished,
   registrationTermsAreInUse,
   runDetectionTick,
 } from "./webRegistration"
@@ -2805,6 +2806,7 @@ export function OnboardingScreen({
             gateState.kind !== "awaiting-action"
               ? {
                   address: record.sipaAddress as Address,
+                  publishing: !registrationAddressPublished(record),
                   token: record.depositToken as Address,
                   chainId: record.l1ChainId,
                   chainLabel,

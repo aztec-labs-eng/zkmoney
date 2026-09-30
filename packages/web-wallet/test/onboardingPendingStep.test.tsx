@@ -1227,7 +1227,7 @@ describe("pending step — a resumed signup's wallet entry", () => {
   })
 })
 
-describe("pending step — deferred broadcast behind the revealed address", () => {
+describe("pending step — deferred broadcast behind the held address", () => {
   const walkDeferred = async (done: Promise<boolean>) => {
     h.claimTag.mockImplementation(async (tag: string) => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, broadcast: false }))
@@ -1242,18 +1242,26 @@ describe("pending step — deferred broadcast behind the revealed address", () =
     )
   }
 
-  it("reveals the address while publishing, holds the retry, then relaxes when it lands", async () => {
+  it("holds the address and the retry while publishing, then shows the address when it lands", async () => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     let release!: (ok: boolean) => void
     await walkDeferred(new Promise<boolean>((r) => (release = r)))
-    // Address on screen, broadcast still in flight: publishing note, no retry pill.
-    expect(container.textContent).toContain("0x000000...0000c3")
+    // Nothing sweeps a deposit at the address until its broadcast lands, so nothing shows it.
+    expect(container.innerHTML).not.toContain(`0x${"0".repeat(38)}c3`)
+    expect(container.textContent).not.toContain("0x000000...0000c3")
+    expect(
+      container.querySelector('[data-testid="registration-address-publishing"]'),
+    ).not.toBeNull()
+    expect(container.textContent).not.toContain("Send to")
     expect(container.textContent).toContain("Publishing your deposit address…")
     expect(button("Retry")).toBeUndefined()
     await act(async () => {
       await getPendingStore().upsert(ACCOUNT, { broadcast: true })
       release(true)
     })
+    expect(container.textContent).toContain("0x000000...0000c3")
+    expect(container.textContent).toContain("Send to")
+    expect(container.querySelector('[data-testid="registration-address-publishing"]')).toBeNull()
     expect(container.textContent).not.toContain("Publishing your deposit address…")
     expect(h.buildRetrySignDeps).not.toHaveBeenCalled()
   })
@@ -1278,8 +1286,8 @@ describe("pending step — deferred broadcast behind the revealed address", () =
         .find((b) => b.textContent?.startsWith("Deposit"))!
         .click(),
     )
-    // The address is on screen and the proof behind it has begun: the step reports the publishing.
-    expect(container.textContent).toContain("0x000000...0000c3")
+    // The proof behind the address has begun; the address waits for it.
+    expect(container.textContent).not.toContain("0x000000...0000c3")
     expect(start).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain("Publishing your deposit address…")
   })
@@ -2963,6 +2971,8 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
         "earned_tag",
       )} total, then choose Sweep manually`,
     )
+    // Never broadcast, yet shown: only a manual sweep registers it.
+    expect(container.querySelector('[aria-label^="Copy deposit address"]')).not.toBeNull()
     expect(button("Sweep manually")).toBeDefined()
     expect(button("Retry")).toBeUndefined()
     expect(button("Register at earned price")).toBeUndefined()

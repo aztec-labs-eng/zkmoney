@@ -34,6 +34,7 @@ import { ticketActivation } from "../paylink/ticketContinuation"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import {
   getPendingStore,
+  registrationAddressPublished,
   registrationSwept,
   useRegistrationPublishStalled,
 } from "./webRegistration"
@@ -276,6 +277,7 @@ export function RegistrationDepositPrompt() {
           ? undefined
           : {
               address: record.sipaAddress as Address,
+              publishing: !registrationAddressPublished(record),
               token: record.depositToken as Address,
               chainId: record.l1ChainId,
               chainLabel: depositChainLabel(config),

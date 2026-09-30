@@ -476,15 +476,24 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
 
-  it("an unpublished registration still being re-sent in the background asks for its deposit", async () => {
+  it("an unpublished registration still being re-sent in the background holds its address until it lands", async () => {
     await pendingName({ broadcast: false, retries: 1 })
     paidTerms()
     await render()
     await settleReads()
     expect(container.textContent).toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
     expect(container.textContent).not.toContain("was not published")
-    expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
+    expect(container.textContent).toContain("Getting your fresh deposit address ready.")
+    expect(container.innerHTML).not.toContain(SIPA)
+    expect(button("Connect your wallet")).toBeUndefined()
     expect(button("Check registration")).toBeUndefined()
+
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, { broadcast: true })
+    })
+    await settleReads()
+    expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
+    expect(container.textContent).not.toContain("Getting your fresh deposit address ready.")
   })
 
   it("an unpublished registration whose reservation ended leads to registering again", async () => {

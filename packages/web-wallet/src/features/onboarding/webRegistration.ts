@@ -574,6 +574,14 @@ export function useRegistrationPublishStalled(record: PendingRegistrationRecord 
   return record !== null && !record.broadcast && escalated
 }
 
+/**
+ * Whether a surface may show the record's address. Until its broadcast lands nothing sweeps a deposit
+ * there. A record whose predecessor spent the rail is never broadcast; only a manual sweep registers it.
+ */
+export function registrationAddressPublished(record: PendingRegistrationRecord): boolean {
+  return record.broadcast || record.replaced?.broadcastSpent === true
+}
+
 // ── Logout gate ────────────────────────────────────────────────────────────────
 
 /**
