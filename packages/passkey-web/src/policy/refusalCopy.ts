@@ -1,6 +1,6 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
 import type { PhoneReach } from "./passkeyCapabilities.js"
-import { IOS_PASSKEY_FLOOR } from "./userAgentInfo.js"
+import { IOS_PASSKEY_FLOOR, type OsFamily } from "./userAgentInfo.js"
 
 export const UNSUPPORTED_BROWSER_MESSAGE =
   "This browser doesn't support passkeys, or the browser features the wallet needs with them. " +
@@ -62,6 +62,9 @@ export type StepsHero = { glyph: "phone" | "security-key"; title: string }
  */
 export type StepsRoute = { hint: PasskeyHint; label: string }
 
+/** What a laptop sign-up must not let answer: this computer, whose own passkey it refuses. */
+const NOT_THIS_COMPUTER = "Don't let this computer or a password manager on it save the passkey."
+
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
  * phone or on a security key and the screens cannot tell which, so the steps name both routes
@@ -70,13 +73,20 @@ export type StepsRoute = { hint: PasskeyHint; label: string }
 export const PHONE_STEPS_COPY = {
   hero: { glyph: "phone", title: "Have your phone or security key ready" } as StepsHero,
   /**
-   * Shown where the routes are offered, which is only a creation: it asks for a cross-device
-   * authenticator outright, so the prompt opens on the route the user picks.
+   * The two lines above a laptop creation's button: what to do in the browser's prompt, then what
+   * not to let answer it. They are read before the click, where the refused answers are chosen.
    */
   createSteps: [
-    "Your new passkey will be saved on your phone or a security key.",
-    "Choose one below, then follow your browser's prompts.",
+    "Next, choose your phone and scan the QR code with its camera, or use a security key.",
+    NOT_THIS_COMPUTER,
   ],
+  /** The second line on Windows, whose own prompt offers its passkey as Windows Hello. */
+  windowsCreateStep:
+    "Don't let this computer (Windows Hello) or a password manager on it save the passkey.",
+  /** The only line for a browser below the floor, which is refused before any prompt on every route. */
+  belowFloor:
+    "This browser can't create a wallet passkey. Update it, or open zk.money in a current " +
+    "version of Chrome or Safari.",
   continueLabel: "Continue",
   routes: [
     { hint: "hybrid", label: "Scan a QR code with my phone" },
@@ -92,10 +102,7 @@ export const PHONE_STEPS_COPY = {
    */
   noPhone: {
     hero: { glyph: "security-key", title: "Have your security key ready" } as StepsHero,
-    createSteps: [
-      "Plug in the security key that will hold your new passkey.",
-      "Tap below, then follow your browser's prompts.",
-    ],
+    createSteps: ["Next, use your security key.", NOT_THIS_COMPUTER],
     routes: [
       { hint: "security-key", label: "Continue with my security key" },
     ] as readonly StepsRoute[],
@@ -162,6 +169,13 @@ export const APPROVE_AGAIN_COPY = {
  */
 export const stepsCopyFor = (reach: PhoneReach) =>
   reach === "no-hybrid" ? PHONE_STEPS_COPY.noPhone : PHONE_STEPS_COPY
+
+/** The lines above a laptop creation's button, for the phone reach and the OS it runs on. */
+export function createStepsFor(reach: PhoneReach, os: OsFamily): readonly string[] {
+  if (reach === "below-floor") return [PHONE_STEPS_COPY.belowFloor]
+  const [todo, avoid] = stepsCopyFor(reach).createSteps
+  return [todo, os === "windows" ? PHONE_STEPS_COPY.windowsCreateStep : avoid]
+}
 
 /** Shown before a ceremony, and as its refusal, where the browser claims an iOS below the floor. */
 export const IOS_FLOOR_COPY =

@@ -8,10 +8,12 @@ import {
   REFUSAL_FALLBACK,
   REFUSAL_ROWS,
   SIGN_IN_SHEET_COPY,
+  createStepsFor,
   refusalFor,
   stepsCopyFor,
 } from "../src/policy/refusalCopy.js"
-import { IOS_PASSKEY_FLOOR } from "../src/policy/userAgentInfo.js"
+import type { PhoneReach } from "../src/policy/passkeyCapabilities.js"
+import { IOS_PASSKEY_FLOOR, type OsFamily } from "../src/policy/userAgentInfo.js"
 
 const POLICY_ERRORS = [
   errors.PhoneRequiredError,
@@ -151,6 +153,60 @@ describe("copy", () => {
     // The hero is the loudest line on the sheet, so it may not name one route when both are open.
     expect(PHONE_STEPS_COPY.hero.title).toMatch(/phone/i)
     expect(PHONE_STEPS_COPY.hero.title).toMatch(/security key/i)
+  })
+
+  it("a laptop creation's lines say what to do in the prompt, then what not to let answer", () => {
+    const [todo, avoid] = createStepsFor("ok", "macos")
+    expect(todo).toMatch(/choose your phone and scan the QR code/)
+    expect(todo).toMatch(/security key/)
+    expect(avoid).toBe("Don't let this computer or a password manager on it save the passkey.")
+    // Where the browser may still reach a phone, the lines are the same.
+    expect(createStepsFor("unknown", "macos")).toEqual(createStepsFor("ok", "macos"))
+    // Windows' own prompt calls this computer's passkey Windows Hello.
+    expect(createStepsFor("ok", "windows")).toEqual([todo, PHONE_STEPS_COPY.windowsCreateStep])
+    expect(PHONE_STEPS_COPY.windowsCreateStep).toMatch(/this computer \(Windows Hello\)/)
+  })
+
+  it("a laptop that can't reach a phone is told to use its key, and one below the floor to update", () => {
+    for (const os of ["macos", "windows", "linux"] as const) {
+      const lines = createStepsFor("no-hybrid", os)
+      expect(lines[0]).toMatch(/security key/)
+      expect(lines.join(" ")).not.toMatch(/scan|QR|phone/i)
+    }
+    expect(createStepsFor("no-hybrid", "windows")[1]).toBe(PHONE_STEPS_COPY.windowsCreateStep)
+    // A browser below the floor is refused before any prompt, on every route and whatever it runs
+    // on, so its one line names no route.
+    for (const os of ["macos", "windows"] as const) {
+      expect(createStepsFor("below-floor", os)).toEqual([PHONE_STEPS_COPY.belowFloor])
+    }
+    expect(PHONE_STEPS_COPY.belowFloor).toMatch(/^This browser can't create a wallet passkey\./)
+    expect(PHONE_STEPS_COPY.belowFloor).not.toMatch(/phone|QR|security key/i)
+  })
+
+  it("every browser that may reach a prompt is warned off this computer, and only this computer", () => {
+    const reaches: PhoneReach[] = ["ok", "unknown", "no-hybrid"]
+    // A phone can be read as a laptop (desktop mode, a tablet), so every family is covered.
+    const families: OsFamily[] = [
+      "ios",
+      "macos",
+      "android",
+      "windows",
+      "linux",
+      "chromeos",
+      "unknown",
+    ]
+    for (const reach of reaches) {
+      for (const os of families) {
+        const lines = createStepsFor(reach, os)
+        expect(lines).toHaveLength(2)
+        for (const line of lines) {
+          if (/password manager/.test(line)) expect(line).toMatch(/this computer/)
+          expect(/Windows Hello/.test(line)).toBe(os === "windows" && line === lines[1])
+        }
+        // The passkey, named: after "a security key" a bare "it" would read as the key.
+        expect(lines[1]).toMatch(/^Don't let this computer .* save the passkey\.$/)
+      }
+    }
   })
 
   it("picks the steps from what the browser said about reaching a phone", () => {
