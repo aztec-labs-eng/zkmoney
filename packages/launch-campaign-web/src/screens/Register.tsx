@@ -8,13 +8,18 @@ import {
   currentIsIosInAppBrowser,
   currentPhoneReach,
   isPasskeyPolicyError,
+  isUnsupportedAlgorithmError,
   mayStartLaptopCeremony,
 } from "@obsidion/passkey-web"
 import iconUserSearch from "../assets/icon-user-search.svg"
 import { GlassPill, GradientButton } from "../components/Chrome"
 import { IosFloorNotice } from "../components/IosFloorNotice"
 import { Modal, Spinner } from "../components/Modal"
-import { PasskeyRefusal, type RefusalState } from "../components/PasskeyRefusal"
+import {
+  PasskeyRefusal,
+  type RefusalState,
+  UNSUPPORTED_ALGORITHM_REFUSAL,
+} from "../components/PasskeyRefusal"
 import { PhoneSteps } from "../components/PhoneSteps"
 import { ReportErrorLink } from "../components/ReportError"
 import { pingOncePerVisit } from "../lib/metrics"
@@ -168,6 +173,15 @@ export function Register({ onClose }: { onClose: () => void }) {
     if (isPasskeyPolicyError(err)) {
       r?.failed("passkey_refused")
       setStep({ id: "refused", reason: { name: err.name, message: err.message } })
+      return
+    }
+    if (isUnsupportedAlgorithmError(err)) {
+      r?.failed("passkey_refused")
+      setStep({
+        id: "refused",
+        reason: { name: UNSUPPORTED_ALGORITHM_REFUSAL, message: "" },
+        cause: err,
+      })
       return
     }
     r?.failed("retry")

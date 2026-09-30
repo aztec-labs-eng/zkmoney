@@ -14,6 +14,8 @@ import { ReportErrorLink } from "./ReportError"
 
 export type { RefusalState }
 
+export const UNSUPPORTED_ALGORITHM_REFUSAL = "UnsupportedAlgorithmError"
+
 /**
  * The campaign's own refusal rows beside the shared ones: a wallet-created passkey the campaign has
  * never seen is refused here with copy that points at creating an account, not the wallet's "no
@@ -43,6 +45,14 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
       "manager's browser extension on it. Select Try again. If a password manager on this computer " +
       "offers to save the passkey, decline it. Then choose your browser's option for a phone or " +
       "another device and scan the QR code, or use your security key.",
+  },
+  [UNSUPPORTED_ALGORITHM_REFUSAL]: {
+    title: "This passkey can't protect a wallet",
+    retry: true,
+    message:
+      "Your passkey manager made a type of key that the wallet can't use. Update your browser, then " +
+      "select Try again and save the passkey in Google Password Manager, iCloud Keychain or " +
+      "1Password. You can delete the passkey this attempt saved from the passkey manager that holds it.",
   },
 }
 
