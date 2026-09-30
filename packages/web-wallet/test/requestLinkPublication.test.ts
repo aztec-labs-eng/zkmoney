@@ -43,7 +43,7 @@ it("stores the link only after the deferred broadcast lands, outside the flow ga
   expect(onWaiting).toHaveBeenCalledOnce()
   expect(rows).toEqual([])
   await vi.advanceTimersByTimeAsync(10_000)
-  expect(rows).toEqual([{ sipaAddress: SIPA }])
+  expect(rows).toEqual([{ sipaAddress: SIPA, now: Date.now() }])
   expect(gateOpen).toEqual([true, true])
 })
 

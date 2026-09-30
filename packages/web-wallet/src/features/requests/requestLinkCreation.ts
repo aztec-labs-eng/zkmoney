@@ -27,7 +27,7 @@ export async function createAndStoreRequestLink(
 
 export async function createPublishedRequestLink(
   deps: { handle: string; obsidionWallet: ObsidionWallet; contractService: ContractService },
-  input: Omit<MintRequestLinkArgs, "sipaAddress">,
+  input: Omit<MintRequestLinkArgs, "sipaAddress" | "now">,
   opts: { onStage: (stage: DepositStage) => void; onWaiting: () => void; signal: AbortSignal },
   store: RequestLinkStore,
 ): Promise<MintedRequestLink> {
@@ -56,5 +56,5 @@ export async function createPublishedRequestLink(
     await untilAddressPublished(gateway, deps.handle, address, opts.signal)
   }
   opts.signal.throwIfAborted()
-  return createAndStoreRequestLink({ ...input, sipaAddress: address }, store)
+  return createAndStoreRequestLink({ ...input, now: Date.now(), sipaAddress: address }, store)
 }
