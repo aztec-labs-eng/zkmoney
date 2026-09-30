@@ -238,14 +238,15 @@ describe("refreshUser", () => {
   it("goes to the landing page when the session ended in another tab", async () => {
     await render()
 
+    const fetch = vi.spyOn(globalThis, "fetch")
     session.fetch.mockResolvedValueOnce(null)
-    await act(async () => {
-      document.dispatchEvent(new Event("visibilitychange"))
-    })
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")))
     await flush()
 
     expect(container.querySelector(".lcw-tagcard__pill")).toBeNull()
     expect(isJoined()).toBe(false)
+    expect(fetch).not.toHaveBeenCalled()
+    fetch.mockRestore()
   })
 
   it("asks the person to sign in again when the claim finds no session", async () => {
