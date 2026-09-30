@@ -1285,12 +1285,13 @@ export function OnboardingScreen({
     return () => clearTimeout(timer)
   }, [awaitingEntry])
   useEffect(() => {
-    if (!awaitingEntry || notReady()) return
-    setAwaitingEntry(false)
+    if (!awaitingEntry || !enterWhenReady.current || notReady()) return
     if (handoffDone()) {
+      // The spinner stays up behind the consent prompt: the slides already ended.
       enterWhenReady.current = false
       return finishOnboarding()
     }
+    setAwaitingEntry(false)
     // Given up on work still running: what it decides still applies, and a completion enters.
     enterWhenReady.current = modalBusy
     const held = heldStep.current

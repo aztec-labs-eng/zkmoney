@@ -6056,6 +6056,28 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(h.navigate).toHaveBeenCalled()
   })
 
+  it("the consent prompt after the wait rides over the spinner, not the slides again", async () => {
+    h.asked = false
+    let release!: () => void
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await new Promise<void>((r) => (release = r))
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
+    })
+    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await enterHandoff()
+    await leaveIntro()
+    await act(async () => {
+      release()
+      await new Promise((r) => setTimeout(r, 0))
+    })
+
+    expect(container.textContent).toContain("Share anonymous data")
+    expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="carousel-next"]')).toBeNull()
+    expect(h.navigate).not.toHaveBeenCalled()
+  })
+
   it("the hand-off's I'll do this later reserves the name and defers only the deposit", async () => {
     // The deployment's own earned schedule, which a claim signing none falls back to.
     h.amounts = { min: 44n * 10n ** 17n, fee: 5n * 10n ** 17n }
