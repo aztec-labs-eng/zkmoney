@@ -2,7 +2,7 @@
  * The pool proves a new deposit address in the background only once the registration SIPA is out,
  * nothing is queued, and the user has been idle for a minute.
  */
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { PendingRegistrationStore } from "@obsidion/front-core"
 import { POOL_FILL_IDLE_MS, poolFillReady } from "../src/features/deposit/sipaGateway"
@@ -45,10 +45,15 @@ describe("poolFillReady", () => {
   })
 
   it("waits for a minute without input", () => {
-    window.dispatchEvent(new Event("pointerdown"))
-    expect(poolFillReady(L2)).toBe(false)
-    expect(poolFillReady(L2, Date.now() + POOL_FILL_IDLE_MS - 1)).toBe(false)
-    expect(poolFillReady(L2, idle())).toBe(true)
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 })
+    try {
+      window.dispatchEvent(new Event("pointerdown"))
+      expect(poolFillReady(L2)).toBe(false)
+      expect(poolFillReady(L2, 1_000_000 + POOL_FILL_IDLE_MS - 1)).toBe(false)
+      expect(poolFillReady(L2, 1_000_000 + POOL_FILL_IDLE_MS)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("waits for the registration SIPA's broadcast", async () => {
