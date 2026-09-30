@@ -1262,6 +1262,8 @@ export function EnterAppScreen() {
     )
   }
   if (!confirming) {
+    // Only a tap opens a prompt; the arrival probe and the retries after a commit use a key this browser holds.
+    const prompting = lastAction.current.kind === "enter" || lastAction.current.kind === "pinned"
     return (
       <InvitationChrome>
         <div className="ww-passkey-sheet">
@@ -1276,7 +1278,7 @@ export function EnterAppScreen() {
               </p>
             )}
             <OnboardingSpinnerBody
-              label="Signing in with passkey…"
+              label={prompting ? "Signing in with passkey…" : "Signing in…"}
               cancelLabel="Cancel sign-in"
               onCancel={cancelSignIn}
             />
