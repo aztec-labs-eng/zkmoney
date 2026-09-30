@@ -52,6 +52,7 @@ import {
   fetchSipaResolverOperators,
   type ObsidionAccount,
   type ObsidionWallet,
+  readClaimFpcAllowance,
   readDepositFee,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
@@ -62,8 +63,11 @@ import {
   SipaSelfResolver,
   type TokenService,
   TX_AMOUNT_CAP,
+  type ClaimFpcAllowance,
 } from "@obsidion/sdk"
 import {
+  allowanceCovers,
+  deriveAllowanceState,
   deploymentScanRange,
   depositSipaImplementation,
   deriveStealthKey,
@@ -309,17 +313,18 @@ export function poolFillReady(l2Address: string, now: number = Date.now()): bool
 /**
  * Derives and publishes pool entries while `ready` holds and the pool is not `full`. `ready` is
  * checked again after each derive, in the same synchronous block as the publish, so input or a
- * user flow during the derive stops the fill before a proof starts.
+ * user flow during the derive stops the fill before a proof starts. A `derive` that returns null
+ * ends the fill.
  */
 export async function fillPool<T>(steps: {
   ready: () => boolean
   full: () => boolean
-  derive: () => Promise<T>
+  derive: () => Promise<T | null>
   publish: (derived: T) => Promise<void>
 }): Promise<void> {
   while (steps.ready() && !steps.full()) {
     const derived = await steps.derive()
-    if (!steps.ready()) return
+    if (derived === null || !steps.ready()) return
     await steps.publish(derived)
   }
 }
@@ -345,6 +350,14 @@ export function publishKey(cacheKey: string, entry: CachedSipa): string {
  * paylinks and withdrawals share.
  */
 export const SIPA_POOL_TARGET = 3
+
+/** Uses of the `registered` allowance a pool fill always leaves for the user's own transactions. */
+export const POOL_FILL_ALLOWANCE_RESERVE = 2
+
+/** Whether the allowance pays for one more pool fill and still holds the user's reserve. */
+export function poolFillAffordable(allowance: ClaimFpcAllowance): boolean {
+  return allowanceCovers(deriveAllowanceState(allowance), 1 + POOL_FILL_ALLOWANCE_RESERVE)
+}
 
 const poolStorageKey = (cacheKey: string) => `${cacheKey}.pool`
 
@@ -1002,6 +1015,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         full: () => readSipaPool(cacheKey).length >= SIPA_POOL_TARGET,
         derive: async () => {
           const sponsor = await sponsorFor()
+          const allowance = await readClaimFpcAllowance(
+            wallet,
+            sponsor.fpcAddress,
+            sponsor.fpcArtifact,
+            keys.account.getAddress(),
+            sponsor.railId,
+          )
+          if (!poolFillAffordable(allowance)) return null
           const day = await chainEpochDay(wallet)
           const { address, nonce } = await this.deriveSipa(
             wallet,
