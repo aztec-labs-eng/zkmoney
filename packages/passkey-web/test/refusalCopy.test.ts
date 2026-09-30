@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest"
 import * as errors from "../src/policy/passkeyErrors.js"
 import {
+  IN_APP_BROWSER_REFUSAL,
+  IN_APP_BROWSER_ROWS,
   IOS_FLOOR_COPY,
   MISMATCH_COPY,
   PHONE_STEPS_COPY,
@@ -71,6 +73,16 @@ describe("refusalFor", () => {
     expect(refusalFor(new errors.NoWalletForPasskeyError(), extra)).toBe(noAccount)
     expect(refusalFor(new errors.PhoneRequiredError(), extra)).toBe(REFUSAL_ROWS.PhoneRequiredError)
     expect(refusalFor({ name: "PasskeyMismatchError" })).toBe(REFUSAL_FALLBACK)
+  })
+
+  it("sends a browser that can't run passkeys to the phone's browser, retrying only where it can help", () => {
+    const unsupported = refusalFor({ name: "NotSupportedError" }, IN_APP_BROWSER_ROWS)
+    const inApp = refusalFor({ name: IN_APP_BROWSER_REFUSAL }, IN_APP_BROWSER_ROWS)
+    expect(unsupported).toMatchObject({ retry: true, openInBrowser: true })
+    expect(unsupported.message).toContain("open it in your phone's browser")
+    expect(inApp).toEqual({ ...unsupported, retry: false })
+    // Neither is a policy error, so the shared rows never answer for them.
+    expect(refusalFor({ name: "NotSupportedError" })).toBe(REFUSAL_FALLBACK)
   })
 })
 

@@ -51,11 +51,14 @@ import {
   isPasskeyNotOffered,
   refusalFor,
   type RefusalState,
+  type RouteRefusal,
 } from "../identity/PasskeyRefusal"
 import { GateStep, PhoneSteps } from "../identity/PhoneSteps"
 import { signOut } from "../identity/signOut"
 import {
   currentDevicePosture,
+  currentOpenInBrowserHref,
+  inAppBrowserRefusal,
   isPasskeyPolicyError,
   type PasskeyAttemptContext,
   type PasskeyAttemptHandle,
@@ -465,8 +468,9 @@ export function OnboardingScreen({
     setAdopting(value)
   }
   const [modalError, setModalError] = useState<string>()
-  // A policy refusal renders as its own state with a retry; anything else is `modalError` text.
-  const [modalRefusal, setModalRefusal] = useState<RefusalState>()
+  // A refusal renders as its own state, with a retry where it has one; anything else is
+  // `modalError` text.
+  const [modalRefusal, setModalRefusal] = useState<RouteRefusal>()
   const retryRef = useRef<(() => void) | undefined>(undefined)
   const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
   // The tap that starts a creation came from the ticket signup's own passkey sheet, so the gate
@@ -576,6 +580,8 @@ export function OnboardingScreen({
   // The passkey attempts still running, each with the generation it belongs to. Whatever ends one
   // marks why before it touches the gate.
   const passkeyAttempts = useRef(new Map<PasskeyAttemptHandle, number>())
+  // Which kind of attempt ran last, so a failure can tell a reuse from a create or a hand-off.
+  const lastAttempt = useRef<PasskeyAttemptContext | undefined>(undefined)
   const passkeyAttempt = <T,>(
     context: PasskeyAttemptContext,
     gen: number,
@@ -584,6 +590,7 @@ export function OnboardingScreen({
     // The gate this attempt takes cancels whatever was waiting on it, so the older ones are
     // replaced, not cancelled by the user.
     markAttempts("superseded")
+    lastAttempt.current = context
     const attempt = passkeyTelemetry.begin(context)
     passkeyAttempts.current.set(attempt, gen)
     return attempt.run(fn).finally(() => passkeyAttempts.current.delete(attempt))
@@ -816,6 +823,7 @@ export function OnboardingScreen({
     const gen = ++opGen.current
     const signal = startOp()
     const previousStorageId = getActiveStorageId()
+    lastAttempt.current = undefined
     setCreateBusyPhase("passkey")
     setModalBusy(true)
     try {
@@ -858,7 +866,17 @@ export function OnboardingScreen({
           action: mode === "create" ? "create_account" : "enter_passkey",
           code: failureCode(err),
         })
-        if (isPasskeyPolicyError(err)) {
+        // Only a fresh create or hand-off can start again in another browser: a reuse, or any
+        // attempt in a browser that holds an account, needs an account that browser doesn't have.
+        const portable =
+          (lastAttempt.current === CREATE_PASSKEY || lastAttempt.current === HANDOFF_PASSKEY) &&
+          !loadWalletIdentity()
+        const unusable = portable ? inAppBrowserRefusal(err) : undefined
+        if (unusable) {
+          setModalRefusal({ ...unusable, cause: err })
+          // Held during a hand-off's intro, so the intro ends on the card rather than the terms.
+          setStep("create")
+        } else if (isPasskeyPolicyError(err)) {
           setModalRefusal({ name: err.name, message: err.message })
         } else {
           setModalError(mode === "create" ? passkeyErrorMessage(err) : enterErrorMessage(err))
@@ -1206,7 +1224,8 @@ export function OnboardingScreen({
   /**
    * The intro's first tap: the ceremony the hand-off needs. A wallet still booting has nothing to
    * run yet, so the tap is not spent and the last slide asks again — `handoffDone` says whether an
-   * account exists. A refusal falls back to the terms sheet, which carries the retry.
+   * account exists. A refusal falls back to the terms sheet, which carries the retry; the in-app
+   * browser card holds the create step instead.
    */
   // A saved identity: an intro that enters on one still being written could land with none.
   const handoffDone = () => loadOnboardedIdentity({ saved: true })?.handle === handle
@@ -2464,6 +2483,13 @@ export function OnboardingScreen({
     termsQuote === undefined
       ? undefined
       : formatDepositDue(termsQuote.total, tokenDecimalsForNetwork(config.network))
+  const refusalRow = modalRefusal && refusalFor(modalRefusal)
+  const inAppRefusal = !!refusalRow?.openInBrowser
+  // The in-app card with no retry: nothing more can be created in this browser.
+  const inAppDeadEnd = inAppRefusal && !refusalRow?.retry
+  // Open in browser is the one bright action while this device has a browser to go to.
+  const ctaStyle =
+    inAppRefusal && currentOpenInBrowserHref(window.location.href) ? "dark" : "gradient"
 
   // The ceremony's own surface, shared by the terms sheet and the ticket signup's welcome step:
   // refusals and errors above, then the CTA or whatever the ceremony shows in its place.
@@ -2474,7 +2500,7 @@ export function OnboardingScreen({
           {REGISTRATIONS_PAUSED_NOTICE}
         </p>
       )}
-      {fromPaylink && isTicketSignupCreating(ticketAttempt) && !termsBusy && (
+      {fromPaylink && isTicketSignupCreating(ticketAttempt) && !termsBusy && !inAppDeadEnd && (
         <p className="ww-invite-modal-error" role="alert">
           The previous attempt did not finish saving this signup. No ticket was redeemed. Creating
           another passkey starts a new account; the previous passkey may remain in your password
@@ -2485,8 +2511,11 @@ export function OnboardingScreen({
       {step === "create" && modalRefusal && (
         <PasskeyRefusal
           error={modalRefusal}
-          onRetry={() => retryRef.current?.()}
+          // The sheet's own button is the in-app card's retry: it also restarts an interrupted
+          // payment-link signup.
+          onRetry={inAppRefusal ? undefined : () => retryRef.current?.()}
           busy={modalBusy}
+          reportContext="onboarding"
           testId="create-refused"
           retryTestId="create-retry"
           exits={
@@ -2634,6 +2663,7 @@ export function OnboardingScreen({
               ? `Deposit ${termsTotalLabel}`
               : "Deposit to register"
           }
+          buttonStyle={ctaStyle}
           isDisabled={!passkeysSupported() || ticketHeld}
           onClick={() => {
             if (ticketHeld) return

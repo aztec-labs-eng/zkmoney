@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import {
   type PasskeyAttemptHandle,
   type PasskeyHint as WebAuthnHint,
+  IN_APP_BROWSER_REFUSAL,
   PhoneUnreachableError,
   currentDevicePosture,
   currentIsIosInAppBrowser,
@@ -13,11 +14,7 @@ import iconUserSearch from "../assets/icon-user-search.svg"
 import { GlassPill, GradientButton } from "../components/Chrome"
 import { IosFloorNotice } from "../components/IosFloorNotice"
 import { Modal, Spinner } from "../components/Modal"
-import {
-  IN_APP_BROWSER_REFUSAL,
-  PasskeyRefusal,
-  type RefusalState,
-} from "../components/PasskeyRefusal"
+import { PasskeyRefusal, type RefusalState } from "../components/PasskeyRefusal"
 import { PhoneSteps } from "../components/PhoneSteps"
 import { ReportErrorLink } from "../components/ReportError"
 import { pingOncePerVisit } from "../lib/metrics"

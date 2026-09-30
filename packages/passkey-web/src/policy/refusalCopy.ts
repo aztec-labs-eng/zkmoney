@@ -39,6 +39,39 @@ export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
 
 export const REFUSAL_FALLBACK: RefusalRow = { title: "Couldn't use this passkey", retry: true }
 
+/** An iOS app's built-in browser rejected the passkey the way a closed sheet does. */
+export const IN_APP_BROWSER_REFUSAL = "InAppBrowser"
+
+const IN_APP_ROW: RefusalRow = {
+  title: "This browser couldn't use a passkey",
+  retry: true,
+  openInBrowser: true,
+  message:
+    "If you opened this link inside another app, open it in your phone's browser instead. " +
+    "Otherwise, check that this phone has a screen lock, update the browser, and try again.",
+}
+
+/**
+ * A browser that cannot run a passkey, most often an app's built-in one. Apart from
+ * `REFUSAL_ROWS` because neither is a policy error. The iOS in-app row offers no retry: that
+ * browser has never answered a passkey request.
+ */
+export const IN_APP_BROWSER_ROWS: Readonly<Record<string, RefusalRow>> = {
+  NotSupportedError: IN_APP_ROW,
+  [IN_APP_BROWSER_REFUSAL]: { ...IN_APP_ROW, retry: false },
+}
+
+/** The words around an Open in browser link. `hintAlone` stands where no link is shown. */
+export const OPEN_IN_BROWSER_COPY = {
+  open: "Open in browser",
+  hint: "Or tap ⋯ in this app and choose Open in browser.",
+  hintAlone: "Tap ⋯ in this app and choose Open in browser.",
+  copyLink: "Copy link",
+  copied: "Copied",
+  copiedStatus: "Link copied.",
+  copyFailed: "Couldn't copy. Press and hold the address above to select and copy it.",
+} as const
+
 /** What a screen keeps of a refusal: the error's stable name and its own words. */
 export type RefusalState = { name: string; message: string }
 

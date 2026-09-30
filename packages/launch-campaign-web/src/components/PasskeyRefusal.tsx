@@ -1,4 +1,6 @@
 import {
+  IN_APP_BROWSER_REFUSAL,
+  IN_APP_BROWSER_ROWS,
   REFUSAL_ROWS,
   currentOpenInBrowserHref,
   refusalFor as sharedRefusalFor,
@@ -11,9 +13,6 @@ import { OpenInBrowser } from "./OpenInBrowser"
 import { ReportErrorLink } from "./ReportError"
 
 export type { RefusalState }
-
-/** An iOS app's built-in browser rejected the passkey the way a closed sheet does. */
-export const IN_APP_BROWSER_REFUSAL = "InAppBrowser"
 
 /**
  * The campaign's own refusal rows beside the shared ones: a wallet-created passkey the campaign has
@@ -28,14 +27,7 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
       "No campaign account was found for this passkey. Create an account to reserve a tag, or " +
       "open zk.money on the device you signed up on.",
   },
-  NotSupportedError: {
-    title: "This browser couldn't use a passkey",
-    retry: true,
-    openInBrowser: true,
-    message:
-      "If you opened this link inside another app, open it in your phone's browser instead. " +
-      "Otherwise, check that this phone has a screen lock, update the browser, and try again.",
-  },
+  NotSupportedError: IN_APP_BROWSER_ROWS.NotSupportedError!,
   NoPrfError: {
     ...REFUSAL_ROWS.NoPrfError!,
     message:

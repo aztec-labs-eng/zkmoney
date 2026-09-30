@@ -1,6 +1,13 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from "react-router-dom"
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  type NavigateFunction,
+} from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   encodeRequestInline,
@@ -117,6 +124,10 @@ describe("RequestLandingScreen accountless landing", () => {
     navigate = useNavigate()
     return null
   }
+  function EnterProbe() {
+    const { state } = useLocation()
+    return <div data-testid="enter-next">{(state as { next?: string } | null)?.next}</div>
+  }
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -151,6 +162,7 @@ describe("RequestLandingScreen accountless landing", () => {
               <Route index element={<div>signup</div>} />
             </Route>
             <Route path="/contacts/:tag/send" element={<div>send-sheet</div>} />
+            <Route path="/enter" element={<EnterProbe />} />
           </Routes>
         </MemoryRouter>
       )
@@ -417,6 +429,20 @@ describe("RequestLandingScreen accountless landing", () => {
     expect(container.textContent).not.toContain("Choose a method to pay")
     await click("Create account")
     expect(container.textContent).toContain("signup")
+  })
+
+  it.each([
+    ["the footer's", async () => {}],
+    ["the payment options'", () => click("Pay with zk.money")],
+  ])("%s Log in carries the request through sign-in", async (_name, open) => {
+    resolve.mockReturnValue(new Promise(() => {}))
+    const fragment = fragmentFor()
+    await render(fragment)
+    await open()
+    await click("Log in")
+    expect(container.querySelector('[data-testid="enter-next"]')?.textContent).toBe(
+      `/request#${fragment}`,
+    )
   })
 
   it("offers a signed-in payer the send sheet back instead of a log-in prompt", async () => {
