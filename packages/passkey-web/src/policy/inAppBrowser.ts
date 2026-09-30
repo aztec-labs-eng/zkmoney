@@ -1,3 +1,4 @@
+import { IN_APP_BROWSER_REFUSAL, type RefusalState } from "./refusalCopy.js"
 import { currentUserAgentInfoSync, type OsFamily, type UserAgentInfo } from "./userAgentInfo.js"
 
 /**
@@ -42,4 +43,19 @@ export function currentOpenInBrowserHref(url: string): string | undefined {
   const info = currentUserAgentInfoSync()
   if (info.osFamily !== "android" && !isIosInAppBrowser(info)) return undefined
   return openInBrowserHref(url, info.osFamily)
+}
+
+/**
+ * The in-app refusal a failed passkey request calls for, if any: a browser that cannot run
+ * passkeys, or an iOS app's web view, whose rejection looks like a closed sheet. Matched by name,
+ * because a `DOMException` is not an `Error` in every realm.
+ */
+export function inAppBrowserRefusal(err: unknown): RefusalState | undefined {
+  const { name, message } = (err ?? {}) as { name?: unknown; message?: unknown }
+  const text = typeof message === "string" ? message : ""
+  if (name === "NotSupportedError") return { name, message: text }
+  if (name === "NotAllowedError" && currentIsIosInAppBrowser()) {
+    return { name: IN_APP_BROWSER_REFUSAL, message: text }
+  }
+  return undefined
 }
