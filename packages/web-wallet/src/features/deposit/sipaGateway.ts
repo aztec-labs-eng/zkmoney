@@ -94,7 +94,8 @@ import { RegistrationPendingError } from "../onboarding/registrationRail"
 import { getPendingStore, registrationScheduleForSipa } from "../onboarding/webRegistration"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { trackBackgroundProve, userFlowActive, userIdleFor } from "../provingGate"
-import { getOperationsInProgress, sentOutcome } from "../operations/operations"
+import { getOperationStore, sentOutcome } from "../operations/operations"
+import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
 import { sipaFundingTokens } from "./loadDepositFacts"
@@ -296,8 +297,31 @@ export function poolFillReady(l2Address: string, now: number = Date.now()): bool
   const registration = getPendingStore().current(l2Address)
   if (registration && !registration.broadcast && !registration.replaced?.broadcastSpent)
     return false
-  if (userFlowActive() || getOperationsInProgress().length > 0) return false
-  return userIdleFor(POOL_FILL_IDLE_MS, now)
+  if (userFlowActive()) return false
+  // The store, not the panel's snapshot: the snapshot reads empty until its first load lands.
+  const scope = getActiveStorageId()
+  const queued = getOperationStore()
+    .list()
+    .some((r) => r.scope === scope && (r.state === "local" || r.state === "sent"))
+  return !queued && userIdleFor(POOL_FILL_IDLE_MS, now)
+}
+
+/**
+ * Derives and publishes pool entries while `ready` holds and the pool is not `full`. `ready` is
+ * checked again after each derive, in the same synchronous block as the publish, so input or a
+ * user flow during the derive stops the fill before a proof starts.
+ */
+export async function fillPool<T>(steps: {
+  ready: () => boolean
+  full: () => boolean
+  derive: () => Promise<T>
+  publish: (derived: T) => Promise<void>
+}): Promise<void> {
+  while (steps.ready() && !steps.full()) {
+    const derived = await steps.derive()
+    if (!steps.ready()) return
+    await steps.publish(derived)
+  }
 }
 
 export function writeCachedSipa(key: string, entry: CachedSipa): void {
@@ -970,26 +994,29 @@ class RealSipaDepositGateway implements SipaDepositGateway {
           console.warn("[sipaGateway] could not finish the slot", slot.key, err)
         }
       }
-      await getPendingStore().load()
+      await Promise.all([getPendingStore().load(), getOperationStore().load()])
       const l2Address = keys.account.getAddress().toString()
-      while (this.publishing.size === 0 && poolFillReady(l2Address)) {
-        if (readSipaPool(cacheKey).length >= SIPA_POOL_TARGET) return
-        const sponsor = await sponsorFor()
-        const day = await chainEpochDay(wallet)
-        const { address, nonce } = await this.deriveSipa(
-          wallet,
-          tuple,
-          keys,
-          day,
-          await this.nextNonce(wallet, tuple, keys, day),
-        )
-        const entry: CachedSipa = { address, day, nonce, published: false }
-        // Same synchronous block as the publish below — a user flow or input during the derive
-        // above bails here, before a proof is committed to.
-        if (!poolFillReady(l2Address)) return
-        await this.publish(wallet, contractService, tuple, entry, cacheKey, { sponsor })
-        appendToSipaPool(cacheKey, { ...entry, published: true })
-      }
+      await fillPool({
+        ready: () => this.publishing.size === 0 && poolFillReady(l2Address),
+        full: () => readSipaPool(cacheKey).length >= SIPA_POOL_TARGET,
+        derive: async () => {
+          const sponsor = await sponsorFor()
+          const day = await chainEpochDay(wallet)
+          const { address, nonce } = await this.deriveSipa(
+            wallet,
+            tuple,
+            keys,
+            day,
+            await this.nextNonce(wallet, tuple, keys, day),
+          )
+          const entry: CachedSipa = { address, day, nonce, published: false }
+          return { entry, sponsor }
+        },
+        publish: async ({ entry, sponsor }) => {
+          await this.publish(wallet, contractService, tuple, entry, cacheKey, { sponsor })
+          appendToSipaPool(cacheKey, { ...entry, published: true })
+        },
+      })
     } catch (err) {
       // A registration message the rollup has not imported yet is the one error that resolves on
       // its own. Cooling down would make a freshly registered wallet sit out the whole window
