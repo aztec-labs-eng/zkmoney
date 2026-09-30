@@ -117,9 +117,17 @@ function robotsTxt(request) {
   }
 }
 
+// Previews serve PR-authored bundles under the environment's passkey RP, so they never disarm: they
+// read "preview-basic-auth", fall back to "basic-auth" only while that key is absent, and answer 503
+// with neither whatever BASIC_AUTH_REQUIRED says.
+async function readCredential() {
+  if (MODE !== "preview") return readKey("basic-auth")
+  return (await readKey("preview-basic-auth")) || readKey("basic-auth")
+}
+
 async function basicAuth(request, publicPath) {
-  const expected = await readKey("basic-auth")
-  if (!expected && BASIC_AUTH_REQUIRED) return unavailable()
+  const expected = await readCredential()
+  if (!expected && (BASIC_AUTH_REQUIRED || MODE === "preview")) return unavailable()
   if (expected && !publicPath) {
     const authorization = request.headers.authorization
     if (!(authorization && authorization.value === expected) && !remembered(request, expected)) {

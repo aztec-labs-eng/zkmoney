@@ -91,7 +91,7 @@ variable "invite_domain" {
 }
 
 variable "basic_auth_required" {
-  description = "Whether the front end answers 503 without its KeyValueStore basic-auth key. Null requires the key on dev and staging, but permits its removal on prod. A present key still gates every environment."
+  description = "Whether the front end answers 503 without its KeyValueStore basic-auth key. Null requires the key on dev only. A present key still gates every environment; previews ignore this and always require a credential."
   type        = bool
   default     = null
 }

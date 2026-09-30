@@ -61,7 +61,7 @@ The hosted facts schedule targets `launch-campaign-facts-<env>` with `{"lcwTask"
 
 ## Campaign delivery diagnostic
 
-The edge fix requires a staging infrastructure apply through `iac/zkmoney-app`; publishing a campaign or wallet bundle does not update the CloudFront function. Keep `basic_auth_required` enabled and keep both KVS credentials. After the apply, run this check from an operator shell. It sends the campaign's credential-free, CORS-simple POST shape with an intentionally invalid body. The expected API validation errors prove that both requests passed the edge and proxy authentication without adding analytics rows or error reports. They do not prove database writes or PostHog ingestion.
+The edge fix requires a staging infrastructure apply through `iac/zkmoney-app`; publishing a campaign or wallet bundle does not update the CloudFront function. After the apply, run this check from an operator shell. It sends the campaign's credential-free, CORS-simple POST shape with an intentionally invalid body. The expected API validation errors prove that both requests passed the edge and proxy authentication without adding analytics rows or error reports. They do not prove database writes or PostHog ingestion.
 
 ```sh
 # Repeat for the preview flavor under test:
@@ -85,12 +85,13 @@ for (const [path, expectedError] of [["events", "invalid event"], ["error-report
   }
   console.log(`${path}: edge and proxy authentication passed`)
 }
-for (const url of [wallet, origin]) {
-  const response = await fetch(url, { credentials: "omit", signal: AbortSignal.timeout(15000) })
+// The canonical staging hosts are public; previews stay gated.
+if (origin !== "https://launch.staging.zk.money") {
+  const response = await fetch(origin, { credentials: "omit", signal: AbortSignal.timeout(15000) })
   if (response.status !== 401 || !response.headers.has("www-authenticate")) {
-    throw new Error(`${url}: expected the page's basic-auth challenge, got HTTP ${response.status}`)
+    throw new Error(`${origin}: expected the page's basic-auth challenge, got HTTP ${response.status}`)
   }
-  console.log(`${url}: page remains password-protected`)
+  console.log(`${origin}: preview remains password-protected`)
 }
 JS
 ```

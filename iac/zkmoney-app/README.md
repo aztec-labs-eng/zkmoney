@@ -87,7 +87,8 @@ tier's map entry to `false` while leaving its KVS value present, so the existing
 to return `401`. After verifying the new CloudFront function is live, delete the obsolete
 `basic-auth` key; only that second operation opens the wallet. To re-arm, put the key first (which
 immediately restores the challenge even while the setting is false), then change the tier entry
-back to `true`.
+back to `true`. On staging, write `preview-basic-auth` into the same KeyValueStore before deleting
+`basic-auth`: the `wallet-pr-<n>` hosts read it and answer `503` once neither key exists.
 
 ### First-time apply: chicken-and-egg with ECR
 

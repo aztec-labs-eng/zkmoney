@@ -364,6 +364,36 @@ describe("preview host", () => {
     expect(result.headers[ORIGIN_VERIFY_HEADER]?.value).toBe(SECRET)
   })
 
+  it("never disarms: 503 without a credential even when the site gate is off", async () => {
+    const open = loadHandler(
+      { "origin-secret": SECRET },
+      { basicAuthRequired: false, mode: "preview", previewHostSuffix: PREVIEW_HOST_SUFFIX },
+    )
+    for (const uri of ["/", "/api/auth/get-session"]) {
+      const result = await open(previewRequest(uri))
+      expect(isResponse(result) && result.statusCode, uri).toBe(503)
+    }
+  })
+
+  it("gates on preview-basic-auth ahead of the site key", async () => {
+    const previewBasic = `Basic ${Buffer.from("preview:pass").toString("base64")}`
+    for (const keys of [
+      { "preview-basic-auth": previewBasic, "origin-secret": SECRET },
+      { ...ALL_KEYS, "preview-basic-auth": previewBasic },
+    ]) {
+      const gated = loadHandler(keys, {
+        basicAuthRequired: false,
+        mode: "preview",
+        previewHostSuffix: PREVIEW_HOST_SUFFIX,
+      })
+      const siteLogin = await gated(previewRequest("/"))
+      expect(isResponse(siteLogin) && siteLogin.statusCode).toBe(401)
+      const event = previewRequest("/")
+      event.request.headers.authorization = { value: previewBasic }
+      expect(isResponse(await gated(event))).toBe(false)
+    }
+  })
+
   it("rejects hosts outside the exact PR pattern", async () => {
     for (const host of [
       PREVIEW_HOST_SUFFIX,
