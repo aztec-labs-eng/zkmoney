@@ -64,10 +64,17 @@ describe("broadcastState with an operation holding the hash", () => {
     return store
   }
 
-  it("takes the monitor's settled verdict over the receipt", async () => {
+  it("confirms a settled verdict against the live receipt, which a reorg can undo", async () => {
     const txHash = `0x${"21".repeat(32)}`
     await (await sentOp("dep-settled", txHash)).settle("dep-settled", txHash)
-    expect(await broadcastState(pendingReceipt, txHash)).toBe("included")
+    const included = wallet(async () => ({
+      status: TxStatus.PROVEN,
+      executionResult: TxExecutionResult.SUCCESS,
+      blockNumber: 12,
+    }))
+    expect(await broadcastState(included, txHash)).toBe("included")
+    const reorged = wallet(async () => ({ status: TxStatus.DROPPED }))
+    expect(await broadcastState(reorged, txHash)).toBe("dropped")
   })
 
   it("reads an operation the monitor failed as dropped", async () => {

@@ -20,6 +20,7 @@ import {
 } from "../../src/oxide/oxideRegistrationData"
 import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
 import { AccountServiceError } from "../../src/oxide/accountServiceClient"
+import { TxInFlightError } from "../../src/core/services/transactions/trackSubmission"
 import {
   startOxideRegistrationSession,
   type RegistrationBroadcastPayload,
@@ -739,6 +740,20 @@ describe("resumeOxideRegistration", () => {
       const { deps, broadcast } = sent(undefined)
       expect(await resumeOxideRegistration(deps)).toBe("pending")
       expect(broadcast).not.toHaveBeenCalled()
+    })
+
+    it("keeps an in-flight hash whose write at submit was lost", async () => {
+      const { deps, store } = sent(
+        "dropped",
+        vi.fn(async () => {
+          throw new TxInFlightError(`0x${"12".repeat(32)}`, new Error("timed out"))
+        }),
+      )
+      await resumeOxideRegistration(deps)
+      expect(store.get(OWNER)).toMatchObject({
+        broadcast: false,
+        broadcastTxHash: `0x${"12".repeat(32)}`,
+      })
     })
 
     it("keeps the new hash when the re-broadcast throws after submit", async () => {

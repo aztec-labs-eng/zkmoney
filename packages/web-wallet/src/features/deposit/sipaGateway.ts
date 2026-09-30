@@ -219,16 +219,16 @@ async function markPublished(cacheKey: string, entry: CachedSipa): Promise<void>
 export type BroadcastState = "included" | "pending" | "dropped"
 
 /**
- * The transaction monitor's verdict when an operation holds the hash; else the receipt, for a
- * background slot broadcast. An unreachable node reads as `pending`: nothing is repeated, and
- * nothing is marked, on a guess.
+ * The transaction monitor's pending or dropped verdict when an operation holds the hash; else the
+ * receipt, which also confirms a landed verdict a reorg may since have undone. An unreachable node
+ * reads as `pending`: nothing is repeated, and nothing is marked, on a guess.
  */
 export async function broadcastState(
   wallet: Pick<ObsidionWallet, "node">,
   txHash: string,
 ): Promise<BroadcastState> {
   const outcome = await sentOutcome(txHash)
-  if (outcome) return outcome === "landed" ? "included" : outcome
+  if (outcome === "pending" || outcome === "dropped") return outcome
   try {
     const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash))
     if (isFailedSubmission(receipt)) return "dropped"

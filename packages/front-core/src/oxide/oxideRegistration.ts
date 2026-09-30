@@ -61,6 +61,7 @@ import { consentDigest } from "./oxideRegistrationData"
 import { signAccountDigest, type AccountPasskey } from "./accountSignature"
 import type { SipaOrigin } from "../core/services/deposits/SIPADepositStore"
 import { logger } from "src/utils/logger"
+import { TxInFlightError } from "../core/services/transactions/trackSubmission"
 
 /**
  * The shared L1 reader (`createOxideL1Reader`) — used by registration, the passkey-first enter flow,
@@ -749,7 +750,14 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       },
       async (err) => {
         logger.warn("[oxideRegistration] broadcast failed; deposit address still valid:", err)
-        await pendingStore.upsert(oxideAccount, { broadcastStartedAt: undefined }).catch(() => {})
+        const current = pendingStore.get(oxideAccount)
+        const ours = current !== null && eqAddr(current.sipaAddress, derivation.sipaAddress)
+        await pendingStore
+          .upsert(oxideAccount, {
+            broadcastStartedAt: undefined,
+            ...(ours ? inFlightHash(err) : {}),
+          })
+          .catch(() => {})
         return false
       },
     )
@@ -1121,8 +1129,16 @@ async function resumeTickBody(
       })
       .catch(() => {})
   } catch (err) {
-    await pendingStore.upsert(account, { broadcastStartedAt: undefined }).catch(() => {})
+    await pendingStore
+      .upsert(account, { broadcastStartedAt: undefined, ...inFlightHash(err) })
+      .catch(() => {})
     return backoff(retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS))
   }
   return backoff(RESUME_DETECT_POLL_MS)
+}
+
+/** A sent broadcast of unknown fate keeps its hash for the monitor, even if the write at submit
+ *  was lost. */
+function inFlightHash(err: unknown): Pick<PendingRegistrationRecord, "broadcastTxHash"> {
+  return err instanceof TxInFlightError ? { broadcastTxHash: err.txHash } : {}
 }
