@@ -10,7 +10,7 @@ import {
   type RequiredCredit,
 } from "@obsidion/front-core"
 import { Icon } from "@obsidion/web-ds"
-import { getConfig } from "../../../config/env"
+import { getConfig, l1ChainFor } from "../../../config/env"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import { showErrorModal, showReportableError } from "../../../errors/errorModal"
 import { shortAddr } from "../../../ui/format"
@@ -20,6 +20,7 @@ import {
   getL1Clients,
   isWalletDisconnect,
   isWalletRejection,
+  isWrongNetwork,
   useL1Wallet,
 } from "../../deposit/l1Wallet"
 import {
@@ -333,6 +334,9 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
           title: "Wallet disconnected",
           message: "Your wallet disconnected during the payment. Connect it again to pay.",
         })
+      } else if (isWrongNetwork(e)) {
+        const network = l1ChainFor(chainId).name
+        setRefusal(`Your wallet is on another network. Switch it to ${network} and try again.`)
       } else if (!isWalletRejection(e)) showReportableError(e, "registration:fund")
     }
   }

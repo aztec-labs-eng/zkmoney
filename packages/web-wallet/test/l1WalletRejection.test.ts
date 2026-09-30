@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest"
-import { ContractFunctionExecutionError, UserRejectedRequestError, type Hex } from "viem"
+import { ContractFunctionExecutionError, UserRejectedRequestError, erc20Abi, type Hex } from "viem"
 
 vi.mock("wagmi/actions", () => ({ getAccount: () => ({}), switchChain: vi.fn() }))
 vi.mock("../src/features/deposit/wagmi", () => ({ wagmiConfig: () => ({}) }))
 
-const { getL1Clients, isWalletRejection } = await import("../src/features/deposit/l1Wallet")
+const { getL1Clients, isWalletRejection, isWrongNetwork } = await import(
+  "../src/features/deposit/l1Wallet"
+)
 
 describe("isWalletRejection", () => {
   it("sees a rejection wrapped by writeContract", () => {
@@ -37,6 +39,49 @@ describe("isWalletRejection", () => {
         message: "User transaction rejected by network: insufficient funds",
       }),
     ).toBe(false)
+  })
+})
+
+describe("isWrongNetwork", () => {
+  it("sees viem refuse a transfer from a wallet that stays on another chain after the switch", async () => {
+    const account = `0x${"11".repeat(20)}` as Hex
+    const sent = vi.fn()
+    window.ethereum = {
+      request: async ({ method }: { method: string }) => {
+        if (method === "eth_chainId") return "0x38"
+        if (method === "eth_requestAccounts") return [account]
+        if (method === "wallet_switchEthereumChain") return null
+        if (method === "eth_sendTransaction") sent()
+        throw new Error(`unexpected request: ${method}`)
+      },
+    } as never
+    const { walletClient, chain } = await getL1Clients(1)
+    const err = await walletClient
+      .writeContract({
+        address: account,
+        abi: erc20Abi,
+        functionName: "transfer",
+        args: [account, 1n],
+        account,
+        chain,
+      })
+      .catch((e: unknown) => e)
+    delete (window as { ethereum?: unknown }).ethereum
+    expect(isWrongNetwork(err)).toBe(true)
+    expect(sent).not.toHaveBeenCalled()
+  })
+
+  it("ignores rejections and other errors", () => {
+    const rejection = new UserRejectedRequestError(new Error("User denied transaction signature."))
+    expect(
+      isWrongNetwork(
+        new ContractFunctionExecutionError(rejection, { abi: [], functionName: "transfer" }),
+      ),
+    ).toBe(false)
+    expect(
+      isWrongNetwork(new Error("The current chain of the wallet (id: 56) does not match")),
+    ).toBe(false)
+    expect(isWrongNetwork(undefined)).toBe(false)
   })
 })
 
