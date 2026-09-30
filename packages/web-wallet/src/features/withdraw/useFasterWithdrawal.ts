@@ -90,12 +90,18 @@ export function useFasterWithdrawal({
     if (!active || !node) return
     let live = true
     let inFlight = false
+    let loadedAt = Date.now()
     const run = async () => {
-      if (inFlight) return
+      if (inFlight) {
+        // A read slower than two refreshes leaves an offer for a burn that would now land later.
+        if (Date.now() - loadedAt > 2 * refreshMs) setOffer(undefined)
+        return
+      }
       inFlight = true
       try {
         const { estimate, quote } = await load(node)
         if (!live) return
+        loadedAt = Date.now()
         setOffer(
           quote.proverTip > 0n
             ? {

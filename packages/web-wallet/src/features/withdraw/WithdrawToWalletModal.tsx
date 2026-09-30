@@ -126,11 +126,12 @@ export function WithdrawToWalletModal({
   })
   // No tip would help: the burn is already as fast as it can be, so Faster shows as settled.
   const fasterSettled = !!faster && !fasterIsWorthIt(faster)
+  // Judged only on a priced fee: an unread one blocks Confirm on its own.
   const fasterBlocked =
     faster &&
     !fasterSettled &&
-    (!quote.fee ||
-      chargedAtomic === undefined ||
+    quote.fee &&
+    (chargedAtomic === undefined ||
       chargedAtomic <= quote.fee.floorAtomic - quote.fee.proverTip + faster.proverTip)
       ? "The amount can't cover the tip"
       : undefined

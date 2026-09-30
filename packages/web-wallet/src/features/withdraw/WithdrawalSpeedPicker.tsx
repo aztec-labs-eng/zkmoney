@@ -10,6 +10,8 @@ export type WithdrawalSpeed = "standard" | "faster"
 
 export const FASTER_WITHDRAWAL_NOTE = "Usually faster, not guaranteed. The tip is paid either way."
 
+export const FASTER_WITHDRAWAL_SETTLED_NOTE = "Already as fast as it can be, so no tip is needed."
+
 export function etaLabel(seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60))
   if (minutes < 60) return `About ${minutes} min`
@@ -101,8 +103,12 @@ export function WithdrawalSpeedPicker({
           </div>
         )}
       </div>
-      {value === "faster" && !settled && (
-        <small className="ww-withdraw__fee-note">{FASTER_WITHDRAWAL_NOTE}</small>
+      {settled ? (
+        <small className="ww-withdraw__fee-note">{FASTER_WITHDRAWAL_SETTLED_NOTE}</small>
+      ) : (
+        value === "faster" && (
+          <small className="ww-withdraw__fee-note">{FASTER_WITHDRAWAL_NOTE}</small>
+        )
       )}
     </>
   )

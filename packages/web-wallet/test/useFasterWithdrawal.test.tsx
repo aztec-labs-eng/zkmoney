@@ -143,6 +143,35 @@ describe("useFasterWithdrawal", () => {
   })
 })
 
+it("drops the offer when a re-quote runs past two refreshes", async () => {
+  // Kept outside the suite above: it needs its own root and fake timers from the first render.
+  vi.useFakeTimers()
+  const container = document.createElement("div")
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  let offer: Offer
+  let calls = 0
+  const load: Load = () => (++calls === 1 ? resolves(1_200)(NODE) : new Promise(() => {}))
+  function Harness() {
+    offer = useFasterWithdrawal({ active: true, node: NODE, load, refreshMs: 1_000 })
+    return null
+  }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  await act(async () => root.render(<Harness />))
+  expect(offer?.proverTip).toBe(TIP)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2_000)
+  })
+  expect(offer?.proverTip).toBe(TIP)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1_000)
+  })
+  expect(offer).toBeUndefined()
+  await act(async () => root.unmount())
+  container.remove()
+  vi.useRealTimers()
+})
+
 describe("loadFasterWithdrawal", () => {
   it("estimates the burn's landing and quotes the tip for its checkpoint and the deployment's subsidy", async () => {
     estimate.mockResolvedValue(speedup(1_200))

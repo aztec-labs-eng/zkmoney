@@ -361,6 +361,7 @@ describe("WithdrawToWalletModal", () => {
       const trigger = container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!
       expect(trigger.disabled).toBe(true)
       expect(container.textContent).not.toContain("The tip is paid either way")
+      expect(container.textContent).toContain("Already as fast as it can be, so no tip is needed.")
       expect(row("Withdrawal fee")).toBe(`$${FEE}`)
       await clickConfirm()
       expect(submit.mock.calls[0]![7]).toBe(0n)
