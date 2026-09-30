@@ -18,7 +18,7 @@ const depositAddress = vi.fn<(...args: unknown[]) => Promise<DepositAddress>>(as
   name: "alice.oxide.eth",
 }))
 const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
-const PREPARING = "Getting your fresh deposit address ready"
+const PREPARING = "Getting your fresh deposit address ready."
 
 // Stable identities so `resolveAddress` keeps one identity across renders.
 const aztec = { obsidionWallet: {} }

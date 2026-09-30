@@ -65,7 +65,7 @@ import { depositValuation } from "./depositValuation"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 
-const PREPARING_NOTE = "Getting your fresh deposit address ready"
+const PREPARING_NOTE = "Getting your fresh deposit address ready."
 
 /** How often the address on screen is checked for a transfer nobody told us about. */
 const FUNDING_POLL_MS = 10_000
