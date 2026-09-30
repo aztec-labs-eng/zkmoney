@@ -41,6 +41,7 @@ import { reusePasskeyAccount } from "./oxideOnboarding"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
+import { DepositSweptError } from "../deposit/sipaSweep"
 import type { RegistrationTerms, SweepDeductions } from "./registrationTerms"
 import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
@@ -457,6 +458,10 @@ export function ManualSweepAction({
     } catch (err) {
       setStage("idle")
       if (isGateCancelled(err)) return
+      if (err instanceof DepositSweptError) {
+        setError(err.message)
+        return
+      }
       fireEvent("action_failed", { action: "registration_deposit", code: failureCode(err) })
       if (isPasskeyPolicyError(err)) {
         setRefusal({ name: err.name, message: err.message })

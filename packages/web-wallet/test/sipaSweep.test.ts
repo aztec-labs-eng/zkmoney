@@ -56,6 +56,7 @@ const {
 } = await import("@obsidion/sdk")
 const {
   canSelfSweep,
+  DepositSweptError,
   selfSweepDeposit,
   sweepChannel,
   sweepDeployArgs,
@@ -262,8 +263,8 @@ describe("selfSweepDeposit", () => {
   })
 
   it("aborts on an empty SIPA — the relayer won the race", async () => {
-    await expect(selfSweepDeposit(record(), deps({ balance: 0n }))).rejects.toThrow(
-      /already been swept/,
+    await expect(selfSweepDeposit(record(), deps({ balance: 0n }))).rejects.toBeInstanceOf(
+      DepositSweptError,
     )
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })

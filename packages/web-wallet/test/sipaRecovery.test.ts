@@ -50,6 +50,7 @@ const {
 } = await import("../src/features/deposit/sipaRecovery")
 type L1ExitStage = import("../src/features/deposit/sipaRecovery").L1ExitStage
 const { unsweepableCopy } = await import("../src/features/deposit/unsweepableCopy")
+const { DepositSweptError } = await import("../src/features/deposit/sipaSweep")
 
 const NOW = 1_700_000_000_000
 
@@ -201,7 +202,7 @@ describe("recoverSipaDeposit", () => {
     // nothing while marking the record recovered.
     await expect(
       recoverSipaDeposit(record({ tokenAddress: RECORD_TOKEN }), deps(holding(0n))),
-    ).rejects.toThrow(/already been swept/)
+    ).rejects.toBeInstanceOf(DepositSweptError)
     expect(run).not.toHaveBeenCalled()
   })
 

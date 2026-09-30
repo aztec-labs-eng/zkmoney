@@ -101,6 +101,13 @@ export class SweepRefusedError extends Error {
   }
 }
 
+export class DepositSweptError extends Error {
+  constructor() {
+    super("This deposit has already been swept. It will appear in your balance shortly.")
+    this.name = "DepositSweptError"
+  }
+}
+
 const RECOVER_INSTEAD = "Recover it to an Ethereum address instead."
 
 const BLOCKED: Record<SipaSweepBlocker["kind"], string> = {
@@ -241,7 +248,7 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
   const token = record.tokenAddress ?? manifest.token
   const funding = await deps.readFunding(record.sipaAddress, token)
   if (funding.balance === 0n) {
-    throw new Error("This deposit has already been swept. It will appear in your balance shortly.")
+    throw new DepositSweptError()
   }
   if (!funding.sweepable) {
     // The fee and the portal's cut come off first, and the ceiling measures what is forwarded after

@@ -913,6 +913,19 @@ describe("RegistrationDepositDetailModal", () => {
     expect(byTestId("sign-in-sheet")).toBeNull()
   })
 
+  it("a sweep that won the race shows in place and is not counted as a failure", async () => {
+    const { DepositSweptError } = await import("../src/features/deposit/sipaSweep")
+    h.manualRegistrationSweep.mockRejectedValueOnce(new DepositSweptError())
+    gatedRecovery(() => ({ secretKey: "0x1" }))
+    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    await clickManualSweep()
+    await flush()
+    await act(async () => byTestId("sign-in-continue")!.click())
+    await flush()
+    expect(byTestId("manual-sweep-error")?.textContent).toBe(new DepositSweptError().message)
+    expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
+  })
+
   it("a policy refusal on the manual sweep renders in place with a retry", async () => {
     const { PhoneRequiredError } = await import("@obsidion/passkey-web")
     gatedRecovery(() => {

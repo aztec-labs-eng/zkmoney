@@ -55,7 +55,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getL1Clients } from "./l1Wallet"
-import { readSipaDeployed } from "./sipaSweep"
+import { DepositSweptError, readSipaDeployed } from "./sipaSweep"
 import { sipaFundingTokens } from "./loadDepositFacts"
 
 /** The stuck-sweep clock the activity feed and both exits share. */
@@ -150,12 +150,11 @@ export async function recoverSipaDeposit(
       : deps.tokens
   const { token, status } = await deps.readHolding(record.sipaAddress, tokens)
   if (status.balance === 0n) {
+    if (named) throw new DepositSweptError()
     // A record without its own token read the CURRENT deployment's token — on a historic-generation
     // SIPA that read is against the wrong contract, so zero is inconclusive there.
     throw new Error(
-      named
-        ? "This deposit has already been swept. It will appear in your balance shortly."
-        : "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, report it from Settings before assuming the funds moved.",
+      "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, report it from Settings before assuming the funds moved.",
     )
   }
   const moved =

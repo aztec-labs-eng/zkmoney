@@ -49,7 +49,7 @@ import {
 } from "../onboarding/registrationSweep"
 import { isWalletRejection, useL1Wallet } from "./l1Wallet"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
-import { selfSweep, SweepRefusedError } from "./sipaSweep"
+import { DepositSweptError, selfSweep, SweepRefusedError } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
 import { DepositProcessingNotice } from "./DepositProcessingNotice"
 import { useSipaProcessing } from "./sipaProcessing"
@@ -250,6 +250,10 @@ export function DepositExitModal({
     } catch (e) {
       setPhase("form")
       if (isGateCancelled(e) || isPasskeyCancelled(e) || isWalletRejection(e)) return
+      if (e instanceof DepositSweptError) {
+        setRefused(e.message)
+        return
+      }
       const scope = next === "sweep" ? "deposit:self-sweep" : "deposit:recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
       if (isPasskeyPolicyError(e)) {

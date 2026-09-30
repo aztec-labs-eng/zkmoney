@@ -36,6 +36,7 @@ import { getConfig, l1Transport } from "../../config/env"
 import { oxideEnvFor } from "../../config/oxideTuple"
 import {
   assertSweepCapacity,
+  DepositSweptError,
   readSipaDeployed,
   revertedSweepMessage,
   submitSweep,
@@ -178,7 +179,7 @@ export async function manualRegistrationSweep(
     decided: floor !== undefined,
   })
   if (status.balance === 0n) {
-    throw new Error("This deposit has already been swept. It will appear in your balance shortly.")
+    throw new DepositSweptError()
   }
   if (!priced) {
     // A signed schedule naming another fee is the price this address is shut out of; a claim that

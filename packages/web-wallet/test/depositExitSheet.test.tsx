@@ -142,7 +142,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { DepositExitModal, waitedLabel } = await import("../src/features/deposit/DepositExitModal")
-const { SweepRefusedError } = await import("../src/features/deposit/sipaSweep")
+const { DepositSweptError, SweepRefusedError } = await import("../src/features/deposit/sipaSweep")
 const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
 
 declare global {
@@ -806,6 +806,18 @@ describe("DepositExitModal — opened from Recover", () => {
     await render(true)
     expect(button("Sweep now")).toBeUndefined()
     expect(button("Recover to 0x0000…00aa")).toBeDefined()
+  })
+
+  it("shows a sweep that won the race beside the action instead of reporting a fault", async () => {
+    const { recoverDeposit } = await import("../src/features/deposit/sipaRecovery")
+    vi.mocked(recoverDeposit).mockRejectedValueOnce(new DepositSweptError())
+    await render()
+    await act(async () => button("Recover to 0x0000…00aa")!.click())
+    expect(container.querySelector('[data-testid="deposit-sweep-refused"]')?.textContent).toBe(
+      "This deposit has already been swept. It will appear in your balance shortly.",
+    )
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
   })
 
   it("leads with recovery and states the capacity reason, with no sweep to wait on", async () => {
