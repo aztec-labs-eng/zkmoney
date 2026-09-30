@@ -3113,6 +3113,14 @@
 .zkm-btn-reset.ww-deposit__pill--label {
   padding: 4px 6px 4px 10px;
 }
+.ww-deposit__pill.ww-deposit__pill--pending {
+  display: inline-flex;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
 .ww-deposit__actions {
   display: flex;
   gap: 8px;

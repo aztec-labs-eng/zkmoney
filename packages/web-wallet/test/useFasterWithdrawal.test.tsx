@@ -34,7 +34,7 @@ const { loadFasterWithdrawal, useFasterWithdrawal } = await import(
   "../src/features/withdraw/useFasterWithdrawal"
 )
 type Load = NonNullable<Parameters<typeof useFasterWithdrawal>[0]["load"]>
-type Offer = ReturnType<typeof useFasterWithdrawal>
+type Offer = ReturnType<typeof useFasterWithdrawal>["offer"]
 
 declare global {
   // eslint-disable-next-line no-var
@@ -66,9 +66,12 @@ describe("useFasterWithdrawal", () => {
   let container: HTMLDivElement
   let root: Root
   let offer: Offer
+  let loading: boolean
 
   function Harness(props: Parameters<typeof useFasterWithdrawal>[0]) {
-    offer = useFasterWithdrawal(props)
+    const state = useFasterWithdrawal(props)
+    offer = state.offer
+    loading = state.loading
     return null
   }
   const render = (props: Partial<Parameters<typeof useFasterWithdrawal>[0]>) =>
@@ -108,6 +111,24 @@ describe("useFasterWithdrawal", () => {
       tippedEtaSeconds: 2_700,
       worstSpeedupSeconds: 0,
     })
+  })
+
+  it("is loading until the first quote answers, and not after a failure", async () => {
+    let answer: (v: Awaited<ReturnType<Load>>) => void = () => {}
+    await render({ load: () => new Promise((r) => (answer = r)) })
+    expect(loading).toBe(true)
+    expect(offer).toBeUndefined()
+    await act(async () => answer(await resolves(1_200)(NODE)))
+    expect(loading).toBe(false)
+    expect(offer?.proverTip).toBe(TIP)
+
+    await render({ load: async () => Promise.reject(new Error("feed stale")), refreshMs: 5_000 })
+    expect(loading).toBe(false)
+  })
+
+  it("is not loading while the step is closed", async () => {
+    await render({ active: false })
+    expect(loading).toBe(false)
   })
 
   it("hides a zero tip: the subsidy already pays for the early proof", async () => {
@@ -153,7 +174,7 @@ it("drops the offer when a re-quote runs past two refreshes", async () => {
   let calls = 0
   const load: Load = () => (++calls === 1 ? resolves(1_200)(NODE) : new Promise(() => {}))
   function Harness() {
-    offer = useFasterWithdrawal({ active: true, node: NODE, load, refreshMs: 1_000 })
+    offer = useFasterWithdrawal({ active: true, node: NODE, load, refreshMs: 1_000 }).offer
     return null
   }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true

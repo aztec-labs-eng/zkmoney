@@ -10,5 +10,5 @@ const OFFER: actual.FasterWithdrawal = {
 export const useFasterWithdrawal: typeof actual.useFasterWithdrawal = (opts) => {
   const fixture = fixtureState() !== null
   const live = actual.useFasterWithdrawal(fixture ? { ...opts, active: false } : opts)
-  return fixture && opts.active ? OFFER : live
+  return fixture && opts.active ? { offer: OFFER, loading: false } : live
 }

@@ -67,9 +67,15 @@ export const loadFasterWithdrawal: LoadFasterWithdrawal = async (node) => {
   return { estimate, quote }
 }
 
+/** The faster option, and whether its first quote is still being worked out. */
+export interface FasterWithdrawalState {
+  offer?: FasterWithdrawal
+  loading: boolean
+}
+
 /**
  * The faster option while `active`, re-quoted every {@link SWAP_QUOTE_REFRESH_MS}: waiting moves the burn
- * later in its epoch. Undefined while loading, when a read fails, and when the tip is zero.
+ * later in its epoch. No offer while loading, when a read fails, and when the tip is zero.
  */
 export function useFasterWithdrawal({
   active,
@@ -81,12 +87,14 @@ export function useFasterWithdrawal({
   node?: WithdrawalSpeedupNode
   load?: LoadFasterWithdrawal
   refreshMs?: number
-}): FasterWithdrawal | undefined {
+}): FasterWithdrawalState {
   const [offer, setOffer] = useState<FasterWithdrawal | undefined>(undefined)
+  const [answered, setAnswered] = useState(false)
   const on = active && node !== undefined
 
   useEffect(() => {
     setOffer(undefined)
+    setAnswered(false)
     if (!active || !node) return
     let live = true
     let inFlight = false
@@ -94,7 +102,10 @@ export function useFasterWithdrawal({
     const run = async () => {
       if (inFlight) {
         // A read slower than two refreshes leaves an offer for a burn that would now land later.
-        if (Date.now() - loadedAt > 2 * refreshMs) setOffer(undefined)
+        if (Date.now() - loadedAt > 2 * refreshMs) {
+          setOffer(undefined)
+          setAnswered(true)
+        }
         return
       }
       inFlight = true
@@ -116,6 +127,7 @@ export function useFasterWithdrawal({
         if (live) setOffer(undefined)
       } finally {
         inFlight = false
+        if (live) setAnswered(true)
       }
     }
     void run()
@@ -126,5 +138,5 @@ export function useFasterWithdrawal({
     }
   }, [active, node, load, refreshMs])
 
-  return on ? offer : undefined
+  return on ? { offer, loading: !answered } : { loading: false }
 }

@@ -43,7 +43,11 @@ import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
 import { estimateText, WithdrawReview } from "./WithdrawReview"
 import { recordBurnDuration } from "./burnTiming"
 import { fasterIsWorthIt, useFasterWithdrawal } from "./useFasterWithdrawal"
-import { WithdrawalSpeedPicker, type WithdrawalSpeed } from "./WithdrawalSpeedPicker"
+import {
+  WithdrawalSpeedChecking,
+  WithdrawalSpeedPicker,
+  type WithdrawalSpeed,
+} from "./WithdrawalSpeedPicker"
 import {
   LimitNotice,
   OperationLimits,
@@ -115,7 +119,10 @@ export function WithdrawToWalletModal({
   const charged = chargedAmount(amount, "0", DEFAULT_DECIMALS)
   const chargedAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
   // Kept through the working phase, so a failed or cancelled burn comes back to the same choice.
-  const faster = useFasterWithdrawal({ active: phase !== "amount", node: obsidionWallet?.node })
+  const { offer: faster, loading: fasterLoading } = useFasterWithdrawal({
+    active: phase !== "amount",
+    node: obsidionWallet?.node,
+  })
   // A swap simulation nets its own fees off its input, so it is priced on the burn.
   const quote = useSwapSimulation({
     receiveAsset,
@@ -423,7 +430,7 @@ export function WithdrawToWalletModal({
               fee={feeFigure}
               total={charged ? usdFigure(charged) : "$--"}
               speed={
-                faster && (
+                faster ? (
                   <WithdrawalSpeedPicker
                     value={speed}
                     onChange={setSpeed}
@@ -431,6 +438,8 @@ export function WithdrawToWalletModal({
                     settled={fasterSettled}
                     fasterBlocked={fasterBlocked}
                   />
+                ) : (
+                  fasterLoading && <WithdrawalSpeedChecking />
                 )
               }
             />

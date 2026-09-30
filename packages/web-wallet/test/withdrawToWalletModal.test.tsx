@@ -107,10 +107,12 @@ const faster = vi.hoisted(() => ({
         worstSpeedupSeconds: number
       }
     | undefined,
+  loading: false,
 }))
 vi.mock("../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/withdraw/useFasterWithdrawal")>()),
-  useFasterWithdrawal: ({ active }: { active: boolean }) => (active ? faster.offer : undefined),
+  useFasterWithdrawal: ({ active }: { active: boolean }) =>
+    active ? { offer: faster.offer, loading: faster.loading } : { loading: false },
 }))
 
 const { FEE_UNAVAILABLE_COPY } = await import("../src/features/withdraw/withdrawQuote")
@@ -179,6 +181,7 @@ describe("WithdrawToWalletModal", () => {
     portalControl.cut = CUT
     portalControl.fail = false
     faster.offer = undefined
+    faster.loading = false
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -273,6 +276,13 @@ describe("WithdrawToWalletModal", () => {
       await click("Review")
       await settle()
     }
+
+    it("says it is checking while the first Faster quote loads", async () => {
+      faster.loading = true
+      await toConfirm("2")
+      expect(speed()).toBeUndefined()
+      expect(container.querySelector('[aria-busy="true"]')?.textContent).toBe("SpeedChecking…")
+    })
 
     it("offers Standard alone when there is no faster option", async () => {
       await toConfirm("2")

@@ -20,6 +20,20 @@ export function etaLabel(seconds: number): string {
   return rest ? `About ${hours} h ${rest} min` : `About ${hours} h`
 }
 
+export const FASTER_WITHDRAWAL_CHECKING = "Checking…"
+
+/** The Speed row while the first Faster quote is worked out. */
+export function WithdrawalSpeedChecking() {
+  return (
+    <div className="ww-deposit__fact" aria-busy="true">
+      <span>Speed</span>
+      <span className="ww-deposit__pill ww-deposit__pill--label ww-deposit__pill--pending">
+        {FASTER_WITHDRAWAL_CHECKING}
+      </span>
+    </div>
+  )
+}
+
 /** Standard (no tip) or Faster (a prover tip), each with its ETA. */
 export function WithdrawalSpeedPicker({
   value,
