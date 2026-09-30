@@ -231,6 +231,19 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
           tokenSymbol: WALLET_TOKEN_SYMBOL,
           kind,
           heldToken: live > 0n ? watch.token : undefined,
+          terms:
+            live > 0n || kind === undefined
+              ? undefined
+              : {
+                  total: quote.total,
+                  fee: feeOwed,
+                  sweepFee,
+                  fpcCut: deductions?.fpcCut,
+                  tokenSymbol: WALLET_TOKEN_SYMBOL,
+                  tokenDecimals: decimals,
+                  kind,
+                  scheduleUnavailable,
+                },
         }
       : undefined
   return {

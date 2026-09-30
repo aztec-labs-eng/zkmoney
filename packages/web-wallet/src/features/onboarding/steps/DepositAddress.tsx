@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { erc20Abi, formatUnits, type Address, type Hex } from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
+import { SIPA_SWAP_MAX_SLIPPAGE_BPS } from "@obsidion/core/constants"
 import {
   addressShareDecision,
   depositTokenValuation,
@@ -256,17 +257,21 @@ export function DepositPayBlock({
   )
 }
 
+const ceilDiv = (a: bigint, b: bigint) => (a + b - 1n) / b
+
 /**
- * `total` (fee-token base units) in `pick`'s base units, rounded up so a coarser token never
- * underpays. The ask sits above the floor by more than the sweep swap's slippage, so parity holds.
+ * `total` (fee-token base units) in `pick`'s base units, rounded up. A swapped token is padded by the
+ * sweep's conversion allowance, which values it below parity against the floor; any excess lands in
+ * the opening balance.
  */
 export function pickedAmount(
   total: bigint,
   feeDecimals: number,
   pick: { decimals: number },
+  swapped: boolean,
 ): bigint {
-  const scale = 10n ** BigInt(Math.max(feeDecimals - pick.decimals, 0))
-  return (total + scale - 1n) / scale
+  const gross = swapped ? ceilDiv(total * 10_000n, 10_000n - SIPA_SWAP_MAX_SLIPPAGE_BPS) : total
+  return ceilDiv(gross, 10n ** BigInt(Math.max(feeDecimals - pick.decimals, 0)))
 }
 
 // Session-scoped: closing a sheet or disconnecting must not forget an in-flight payment.
@@ -316,7 +321,9 @@ function ConnectedWalletPay({
     ? tokens.find((t) => (t.address ?? token).toLowerCase() === heldToken.toLowerCase())
     : undefined
   const pick = held ?? picked
-  const amount = pickedAmount(total, tokens[0].decimals, pick)
+  // By symbol: off mainnet the list is rebuilt each render.
+  const swapped = pick.symbol !== tokens[0].symbol
+  const amount = pickedAmount(total, tokens[0].decimals, pick, swapped)
 
   const pay = async () => {
     const current = payments.get(key)
@@ -478,6 +485,8 @@ function ConnectedWalletPay({
           pick={pick}
           onPick={setPicked}
           amount={amount}
+          swapped={swapped}
+          topUp={!!held}
           terms={terms}
           state={state as keyof typeof PAY_STAGE_LABEL}
           canStart={!overLimit && cleared && funding.canFund}
@@ -509,6 +518,8 @@ function PayConfirmModal({
   pick,
   onPick,
   amount,
+  swapped,
+  topUp,
   terms,
   state,
   canStart,
@@ -526,6 +537,8 @@ function PayConfirmModal({
   onPick: (token: DepositTokenOption) => void
   /** `total` in `pick`'s base units. */
   amount: bigint
+  swapped: boolean
+  topUp: boolean
   terms?: DepositTerms
   state: keyof typeof PAY_STAGE_LABEL
   /** A new payment may start. */
@@ -558,7 +571,7 @@ function PayConfirmModal({
           {formatDepositDue(total, feeToken.decimals)}
         </GradientText>
         <div className="ww-fund__addr">
-          {terms ? "Registration payment" : "Registration top-up"}
+          {topUp ? "Registration top-up" : "Registration payment"}
         </div>
       </div>
       <div className="ww-fund__fields">
@@ -600,7 +613,7 @@ function PayConfirmModal({
                     type="button"
                     role="option"
                     className="zkm-btn-reset ww-deposit__picker-row"
-                    aria-selected={t === pick}
+                    aria-selected={t.symbol === pick.symbol}
                     onClick={() => {
                       onPick(t)
                       setPickerOpen(false)
@@ -657,9 +670,10 @@ function PayConfirmModal({
               </div>
             </>
           )}
-          {pick !== feeToken && (
+          {swapped && (
             <p className="ww-limits__note">
-              {pick.symbol} is swapped to {feeToken.symbol} at the market rate
+              Includes up to {Number(SIPA_SWAP_MAX_SLIPPAGE_BPS) / 100}% for swapping {pick.symbol}{" "}
+              to {feeToken.symbol} at the market rate
               {split ? ", so the opening balance can differ" : ""}.
             </p>
           )}
