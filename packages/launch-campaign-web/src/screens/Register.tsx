@@ -31,7 +31,7 @@ import {
 import { toWaitlistUser } from "../auth"
 import { ensDomain, rememberReservation } from "../registration/handoff"
 import { openWalletSignIn } from "../registration/walletHandoff"
-import { tagForHandle, type WaitlistUser } from "../mocks"
+import { devRefusalParam, tagForHandle, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
 import { bareTagError, isBareTag } from "../tagShape"
 
@@ -104,7 +104,11 @@ function useLiveAvailability(handle: string, valid: boolean) {
 export function Register({ onClose }: { onClose: () => void }) {
   const { join } = useApp()
   const [handle, setHandle] = useState("")
-  const [step, setStep] = useState<Step>({ id: "pick" })
+  const [step, setStep] = useState<Step>(() =>
+    devRefusalParam
+      ? { id: "refused", reason: { name: devRefusalParam, message: "" } }
+      : { id: "pick" },
+  )
 
   /** The entry in flight: what a retry re-runs, and the passkey attempt it reports as. */
   const attempt = useRef<Entry | null>(null)
