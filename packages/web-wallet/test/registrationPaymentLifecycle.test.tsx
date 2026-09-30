@@ -120,6 +120,7 @@ const pay = async () => {
   })
 }
 const button = () => el.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
+const payReason = () => el.querySelector('[data-testid="registration-pay-reason"]')?.textContent
 const reopen = () => {
   act(() => root.render(null))
   act(() => root.render(<DepositPayBlock {...target} />))
@@ -164,7 +165,8 @@ it("keeps the broadcast lock until confirmation, including after reopening", asy
 it("allows retry after a reverted receipt", async () => {
   h.receipt.mockResolvedValueOnce({ status: "reverted" })
   await pay()
-  expect(h.report).toHaveBeenCalledTimes(1)
+  expect(h.report).not.toHaveBeenCalled()
+  expect(payReason()).toContain("failed or was replaced")
   expect(button().disabled).toBe(false)
   await pay()
   expect(h.writeContract).toHaveBeenCalledTimes(2)
@@ -176,7 +178,8 @@ it.each(["cancelled", "replaced"])("allows retry after a %s transaction", async 
     return { status: "success" }
   })
   await pay()
-  expect(h.report).toHaveBeenCalledTimes(1)
+  expect(h.report).not.toHaveBeenCalled()
+  expect(payReason()).toContain("failed or was replaced")
   expect(button().disabled).toBe(false)
   await pay()
   expect(h.writeContract).toHaveBeenCalledTimes(2)
@@ -352,9 +355,7 @@ it("allows a new payment when the network does not know a timed-out hash", async
   expect(h.report).not.toHaveBeenCalled()
   expect(h.modal).not.toHaveBeenCalled()
   reopen()
-  expect(el.querySelector('[data-testid="registration-pay-reason"]')?.textContent).toContain(
-    "We could not find this payment on the network.",
-  )
+  expect(payReason()).toContain("We could not find this payment on the network.")
   expect(h.writeContract).toHaveBeenCalledTimes(1)
   expect(button().disabled).toBe(false)
   await pay()

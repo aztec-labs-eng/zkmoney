@@ -62,6 +62,7 @@ const OVER_LIMIT_COPY: Record<OverLimit | CapacityHold, string> = {
 }
 
 const CAPACITY_UNCONFIRMED = "Paying from your wallet waits until network capacity is confirmed."
+const PAYMENT_FAILED = "The funding transaction failed or was replaced. Try again."
 const PAYMENT_UNKNOWN =
   "We could not find this payment on the network. Check your wallet app. If it shows the payment, do not pay again."
 
@@ -347,7 +348,7 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
         },
       })
       failed ||= receipt.status !== "success"
-      if (failed) throw new Error("The funding transaction failed or was replaced. Try again.")
+      if (failed) throw new Error(PAYMENT_FAILED)
       setPayment(key, { state: "sent", hash })
     } catch (e) {
       const timedOut = e instanceof WaitForTransactionReceiptTimeoutError
@@ -358,6 +359,7 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
         notFound ? { state: "unknown" } : hash && !failed ? { state: "check", hash } : undefined,
       )
       if (e instanceof FundingPreflightError) setRefusal(e.message)
+      else if (failed) setRefusal(PAYMENT_FAILED)
       else if (timedOut) {
         if (!notFound) {
           showErrorModal({
