@@ -93,6 +93,7 @@ import { RegistrationPendingError } from "../onboarding/registrationRail"
 import { registrationScheduleForSipa } from "../onboarding/webRegistration"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { trackBackgroundProve, userFlowActive } from "../provingGate"
+import { sentOutcome } from "../operations/operations"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
 import { sipaFundingTokens } from "./loadDepositFacts"
@@ -216,11 +217,17 @@ async function markPublished(cacheKey: string, entry: CachedSipa): Promise<void>
 /** Where a broadcast already sent stands. Only `dropped` calls for a second one. */
 export type BroadcastState = "included" | "pending" | "dropped"
 
-/** An unreachable node reads as `pending`: nothing is repeated, and nothing is marked, on a guess. */
+/**
+ * The transaction monitor's verdict when an operation holds the hash; else the receipt, for a
+ * background slot broadcast. An unreachable node reads as `pending`: nothing is repeated, and
+ * nothing is marked, on a guess.
+ */
 export async function broadcastState(
   wallet: Pick<ObsidionWallet, "node">,
   txHash: string,
 ): Promise<BroadcastState> {
+  const outcome = await sentOutcome(txHash)
+  if (outcome) return outcome === "landed" ? "included" : outcome
   try {
     const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash))
     if (isFailedSubmission(receipt)) return "dropped"

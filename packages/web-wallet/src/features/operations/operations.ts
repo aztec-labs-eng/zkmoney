@@ -107,6 +107,17 @@ export function runOperation<T>(
   })
 }
 
+/** A sent transaction's fate as the monitor settles it; undefined when no operation holds the hash. */
+export async function sentOutcome(
+  txHash: string,
+): Promise<"landed" | "pending" | "dropped" | undefined> {
+  const store = getOperationStore()
+  await store.load()
+  const op = store.list().find((r) => r.txHash === txHash)
+  if (!op) return undefined
+  return op.state === "settled" ? "landed" : op.state === "failed" ? "dropped" : "pending"
+}
+
 /** This scope's operations that have not ended, newest first. */
 const inProgress = createExternalState<OperationRecord[]>([])
 /** This scope's ended operations the notifications panel still lists, newest first. */

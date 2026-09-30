@@ -10,10 +10,11 @@ import {
   makePublish,
   type BroadcastState,
 } from "../src/features/deposit/sipaGateway"
+import { getOperationStore } from "../src/features/operations/operations"
 
 const hash = `0x${"11".repeat(32)}`
 const wallet = (receipt: () => Promise<unknown>) =>
-  ({ node: { getTxReceipt: receipt } }) as unknown as Parameters<typeof broadcastState>[0]
+  ({ node: { getTxReceipt: receipt } } as unknown as Parameters<typeof broadcastState>[0])
 
 describe("broadcastState", () => {
   it("reads an included broadcast as included", async () => {
@@ -31,9 +32,12 @@ describe("broadcastState", () => {
   })
 
   it("reads a dropped or reverted broadcast as dropped", async () => {
-    expect(await broadcastState(wallet(async () => ({ status: TxStatus.DROPPED })), hash)).toBe(
-      "dropped",
-    )
+    expect(
+      await broadcastState(
+        wallet(async () => ({ status: TxStatus.DROPPED })),
+        hash,
+      ),
+    ).toBe("dropped")
     const reverted = wallet(async () => ({
       status: TxStatus.PROVEN,
       executionResult: TxExecutionResult.REVERTED,
@@ -47,6 +51,40 @@ describe("broadcastState", () => {
       throw new Error("ECONNREFUSED")
     })
     expect(await broadcastState(w, hash)).toBe("pending")
+  })
+})
+
+describe("broadcastState with an operation holding the hash", () => {
+  const pendingReceipt = wallet(async () => ({ status: TxStatus.PENDING }))
+  const sentOp = async (id: string, txHash: string) => {
+    const store = getOperationStore()
+    await store.begin({ operationId: id, flow: "deposit", summary: "Deposit address", scope: null })
+    await store.markSent(id, txHash)
+    store.release(id)
+    return store
+  }
+
+  it("takes the monitor's settled verdict over the receipt", async () => {
+    const txHash = `0x${"21".repeat(32)}`
+    await (await sentOp("dep-settled", txHash)).settle("dep-settled", txHash)
+    expect(await broadcastState(pendingReceipt, txHash)).toBe("included")
+  })
+
+  it("reads an operation the monitor failed as dropped", async () => {
+    const txHash = `0x${"22".repeat(32)}`
+    await (await sentOp("dep-failed", txHash)).fail("dep-failed", "dropped")
+    expect(await broadcastState(pendingReceipt, txHash)).toBe("dropped")
+  })
+
+  it("waits on an operation the monitor has not settled", async () => {
+    const txHash = `0x${"23".repeat(32)}`
+    await sentOp("dep-sent", txHash)
+    const included = wallet(async () => ({
+      status: TxStatus.PROVEN,
+      executionResult: TxExecutionResult.SUCCESS,
+      blockNumber: 12,
+    }))
+    expect(await broadcastState(included, txHash)).toBe("pending")
   })
 })
 
