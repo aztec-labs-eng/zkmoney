@@ -235,7 +235,7 @@ locals {
   } : name => alarm if local.facts_enabled && (name != "facts-worker-absent" || local.facts_schedule_enabled) }
 
   # 80 percent of each class's default max_connections. Another class fails here until its threshold is derived.
-  rds_connections_warning = local.rds_enabled ? { "db.t4g.micro" = 70, "db.m7g.large" = 665, "db.m7g.xlarge" = 1340 }[var.rds_instance_class] : null
+  rds_connections_warning = local.rds_enabled ? { "db.t4g.micro" = 70, "db.m7g.large" = 665, "db.m7g.xlarge" = 1340 }[local.rds_instance_class] : null
 
   campaign_database_alarms = local.rds_enabled ? {
     database-storage-low = {
@@ -284,7 +284,7 @@ locals {
       service             = "launch-campaign-database"
     }
     database-connections-high = {
-      description         = "The campaign database held over 80 percent of its ${var.rds_instance_class} connection limit for fifteen minutes."
+      description         = "The campaign database held over 80 percent of its ${local.rds_instance_class} connection limit for fifteen minutes."
       namespace           = "AWS/RDS"
       metric_name         = "DatabaseConnections"
       dimensions          = { DBInstanceIdentifier = aws_db_instance.campaign[0].identifier }

@@ -77,8 +77,7 @@ module "app_tier" {
   db_multi_az        = var.environment == "prod" ? true : false
   # Prod applies are run by an operator, so an instance change lands then, not in a later window.
   db_apply_immediately = var.environment == "prod"
-  # Non-burstable in both tiers so staging load runs measure the production class.
-  db_instance_class = "db.m7g.large"
+  db_instance_class    = var.environment == "prod" ? "db.m7g.large" : "db.t4g.micro"
   # Prod pins on-demand; null = core-backend default (spot allowed).
   ecs_enable_fargate_spot = var.environment == "prod" ? false : null
   # 180 for prod's long account-service onboarding/proving, keep >= CloudFront
@@ -145,10 +144,12 @@ module "app_tier" {
 
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image
-  # Staging mirrors production so launch load runs exercise the same shape. At 200% rollout overlap
-  # six account-service tasks can use 180 connections and eight zkmoney-api tasks 160.
-  account_service_cpu       = 1024
-  account_service_autoscale = { min = 2, max = 6, target_cpu = 50 }
+  # Prod is sized for launch load: at 200% rollout overlap six account-service tasks can use 180
+  # connections and eight zkmoney-api tasks 160. Staging runs one task of each.
+  account_service_cpu = var.environment == "prod" ? 1024 : 512
+  account_service_autoscale = (
+    var.environment == "prod" ? { min = 2, max = 6, target_cpu = 50 } : { min = 1, max = 1, target_cpu = 60 }
+  )
   # "domain" is the whole claim server; config.ts refuses any other sub-service name.
   account_service_enabled_services = coalesce(var.account_service_enabled_services, "domain")
   # Full auth bypass on the registration signer (any tag, no bootstrap-key credential, no rate
@@ -164,9 +165,11 @@ module "app_tier" {
   domain_owner_key_mode = "kms"
 
   zkmoney_api_image_tag = var.zkmoney_api_image_tag
-  zkmoney_api_cpu       = 512
-  zkmoney_api_memory    = 1024
-  zkmoney_api_autoscale = { min = 2, max = 8, target_cpu = 50 }
+  zkmoney_api_cpu       = var.environment == "prod" ? 512 : 256
+  zkmoney_api_memory    = var.environment == "prod" ? 1024 : 512
+  zkmoney_api_autoscale = (
+    var.environment == "prod" ? { min = 2, max = 8, target_cpu = 50 } : { min = 1, max = 1, target_cpu = 60 }
+  )
   # Both tiers have registered task definitions; CI roll jobs own the image.
   zkmoney_api_track_deployed_image = coalesce(var.zkmoney_api_track_deployed_image, true)
 

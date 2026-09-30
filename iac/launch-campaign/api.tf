@@ -225,8 +225,8 @@ resource "aws_apigatewayv2_stage" "api_default" {
 
   # The stamp gate rejects direct requests; the stage throttle also bounds authorizer traffic.
   default_route_settings {
-    throttling_burst_limit = 700
-    throttling_rate_limit  = 350
+    throttling_burst_limit = var.environment == "prod" ? 700 : 200
+    throttling_rate_limit  = var.environment == "prod" ? 350 : 100
   }
 
   access_log_settings {
