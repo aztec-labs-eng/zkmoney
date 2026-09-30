@@ -223,7 +223,7 @@ describe("loadFasterWithdrawal", () => {
     await loadFasterWithdrawal(NODE, 2)
 
     expect(estimate).toHaveBeenCalledWith({
-      earliest: DEFAULT_BURN_LANDING.earliest,
+      earliest: 2 * DEFAULT_BURN_LANDING.earliest,
       expected: DEFAULT_BURN_LANDING.expected * 2,
       latest: DEFAULT_BURN_LANDING.latest * 2,
     })

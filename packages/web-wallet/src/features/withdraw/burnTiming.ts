@@ -51,7 +51,7 @@ export async function burnLanding(storage: IStorageAdapter = webStorage): Promis
 export function sequentialLanding(single: BurnLanding, legs: number): BurnLanding {
   if (legs <= 1) return single
   return {
-    earliest: single.earliest,
+    earliest: single.earliest * legs,
     expected: single.expected * legs,
     latest: single.latest * legs,
   }

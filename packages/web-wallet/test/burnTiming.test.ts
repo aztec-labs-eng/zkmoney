@@ -57,7 +57,7 @@ describe("sequentialLanding", () => {
     expect(sequentialLanding(single, 1)).toBe(single)
   })
 
-  it("lands the last of two burns no sooner than the first, and up to twice as late", () => {
-    expect(sequentialLanding(single, 2)).toEqual({ expected: 400, earliest: 60, latest: 1_000 })
+  it("lands the last of two burns after both have run", () => {
+    expect(sequentialLanding(single, 2)).toEqual({ expected: 400, earliest: 120, latest: 1_000 })
   })
 })
