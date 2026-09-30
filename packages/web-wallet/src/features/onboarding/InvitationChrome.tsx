@@ -16,7 +16,7 @@ export function InvitationChrome({
   actions,
   children,
 }: {
-  /** The onboarding carousel hides the bar (its frames carry only the gradient). */
+  /** The hand-off's setup spinner hides the bar (its frame carries only the gradient). */
   topBar?: boolean
   /** Controls at the bar's end, after the pill. */
   actions?: ReactNode

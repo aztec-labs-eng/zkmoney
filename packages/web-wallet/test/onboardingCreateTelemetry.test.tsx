@@ -147,19 +147,6 @@ vi.mock("../src/features/onboarding/steps/ClaimTagModal", () => ({
   ),
   AllSetModal: () => <div>all-set</div>,
 }))
-// The real carousel spends the first "Next →" on the hand-off's prompt and ends on "Let's go!".
-vi.mock("../src/features/onboarding/steps/OnboardingCarousel", () => ({
-  OnboardingCarousel: ({ onDone, onStart }: { onDone: () => void; onStart?: () => void }) => (
-    <>
-      {onStart && (
-        <button data-testid="carousel-next" onClick={onStart}>
-          Next
-        </button>
-      )}
-      <button onClick={onDone}>Let's go!</button>
-    </>
-  ),
-}))
 vi.mock("../src/features/onboarding/oxideOnboarding", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/oxideOnboarding")>()),
   getClaimStatus: h.getClaimStatus,
@@ -203,9 +190,6 @@ const press = async (find: () => HTMLElement | undefined | null) => {
 const pressLabel = (label: string) => press(() => buttons().find((b) => b.textContent === label))
 const deposit = () => press(() => buttons().find((b) => b.textContent?.startsWith("Deposit")))
 const continueAtSteps = () => press(() => byTestId("phone-steps-continue"))
-/** The intro's first tap, which is what a hand-off's prompt rides on. */
-const startHandoff = () => press(() => byTestId("carousel-next"))
-const leaveIntro = () => pressLabel("Let's go!")
 
 const HANDOFF = "/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12"
 const RESOLVED = { recovered: {}, msk: fakeKeys.secretKey, slot: "first" }
@@ -479,9 +463,9 @@ describe("signup create step — passkey telemetry", () => {
 })
 
 /**
- * The campaign hand-off as it ships: a silent attempt on mount, the intro's first tap spending a
- * prompt when the bridge material was not enough, and the terms sheet as the fallback that can ask
- * again. A run that asks nothing reports nothing — a prompt-free success is no ceremony.
+ * The campaign hand-off as it ships: a silent attempt on mount, and the terms sheet's Deposit
+ * spending a prompt when the bridge material was not enough. A run that asks nothing reports
+ * nothing — a prompt-free success is no ceremony.
  */
 describe("signup hand-off — passkey telemetry", () => {
   /** A fresh page for a hand-off URL, since the silent attempt fires on mount. */
@@ -523,11 +507,11 @@ describe("signup hand-off — passkey telemetry", () => {
     expect(events()).toEqual([])
   })
 
-  it("the intro's first tap spends the hand-off's one prompt and reports it", async () => {
+  it("the terms sheet's Deposit spends the hand-off's one prompt and reports it", async () => {
     await silentRefuses()
     await openHandoff()
     handoffAsks()
-    await startHandoff()
+    await deposit()
     expect(h.resolveHandoff).toHaveBeenCalledTimes(2)
     expect(h.resolveHandoff.mock.calls[1][6]).toBeFalsy()
     expect(events()).toEqual([
@@ -544,23 +528,9 @@ describe("signup hand-off — passkey telemetry", () => {
   it("entering the wallet on a claim the silent attempt won sends no passkey event at all", async () => {
     h.resolveHandoff.mockResolvedValueOnce(RESOLVED)
     await openHandoff()
-    await leaveIntro()
-    // The identity the claim saved is what the wallet's gate reads: the intro ends inside it.
+    // The identity the claim saved is what the wallet's gate reads: the spinner enters on it.
     expect(h.navigate).toHaveBeenCalled()
     expect(events()).toEqual([])
-  })
-
-  it("the terms sheet is the fallback, and its Deposit is a second hand-off attempt", async () => {
-    await silentRefuses()
-    await openHandoff()
-    // The intro ends with no account, so the sheet that can ask again takes over.
-    await leaveIntro()
-    handoffAsks()
-    await deposit()
-    expect(h.resolveHandoff).toHaveBeenCalledTimes(2)
-    expect(events()).toEqual([
-      expect.objectContaining({ ceremony: "sign_in", flow: "handoff", outcome: "succeeded" }),
-    ])
   })
 
   it("a prompt the user closes is reported as the browser's close, once", async () => {
@@ -569,7 +539,7 @@ describe("signup hand-off — passkey telemetry", () => {
     handoffAsks(() => {
       throw new DOMException("closed", "NotAllowedError")
     })
-    await startHandoff()
+    await deposit()
     expect(events()).toEqual([
       expect.objectContaining({
         ceremony: "sign_in",
@@ -588,7 +558,7 @@ describe("signup hand-off — passkey telemetry", () => {
       await (args[4] as () => Promise<unknown>)()
       return RESOLVED
     })
-    await startHandoff()
+    await deposit()
     expect(byTestId("sign-in-cancel")).not.toBeNull()
     act(() => {
       byTestId("sign-in-cancel")!.click()
@@ -621,7 +591,7 @@ describe("signup hand-off — passkey telemetry", () => {
       await silentRefuses()
       await openHandoff()
       handoffAsks()
-      await startHandoff()
+      await deposit()
       expect(events()).toEqual([
         expect.objectContaining({
           ceremony: "sign_in",
@@ -639,7 +609,7 @@ describe("signup hand-off — passkey telemetry", () => {
     }
   })
 
-  it("leaving the intro while the tap's hand-off is still asking sends nothing", async () => {
+  it("leaving while the hand-off's prompt is still asking sends nothing", async () => {
     await silentRefuses()
     await openHandoff()
     const held: { request?: HeldRequest } = {}
@@ -648,7 +618,7 @@ describe("signup hand-off — passkey telemetry", () => {
       await held.request.settled
       return RESOLVED
     })
-    await startHandoff()
+    await deposit()
     expect(held.request).toBeDefined()
     act(() => {
       root.unmount()
@@ -676,7 +646,6 @@ describe("signup hand-off — health report", () => {
   it("reports the key source of a campaign hand-off's adoption, once", async () => {
     h.resolveHandoff.mockResolvedValueOnce(resolvedFrom("handoff"))
     await open()
-    await leaveIntro()
     expect(h.reportHandoffAdopted.mock.calls).toEqual([["handoff"]])
   })
 
@@ -687,13 +656,13 @@ describe("signup hand-off — health report", () => {
     expect(h.reportHandoffAdopted).not.toHaveBeenCalled()
   })
 
-  it("reports nothing for a silent run that needs a prompt, then once for the tap's ceremony", async () => {
+  it("reports nothing for a silent run that needs a prompt, then once for the Deposit's ceremony", async () => {
     const { CeremonyRequiredError } = await import("../src/features/onboarding/oxideOnboarding")
     h.resolveHandoff.mockRejectedValueOnce(new CeremonyRequiredError())
     await open()
     expect(h.reportHandoffAdopted).not.toHaveBeenCalled()
     h.resolveHandoff.mockResolvedValueOnce(resolvedFrom("ceremony"))
-    await startHandoff()
+    await deposit()
     expect(h.reportHandoffAdopted.mock.calls).toEqual([["ceremony"]])
   })
 

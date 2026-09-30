@@ -29,14 +29,14 @@ export function reloadIfSessionSwitched(
 const ONBOARDING_RESUME_KEY = "webwallet.onboarding.resumed"
 
 /**
- * Stamp that the reload above is a hand-off resume, so the reloaded wizard shows its setup spinner
- * and enters, rather than replaying the intro it already ran before the switch.
+ * Stamp that the reload above is a hand-off resume, so the reloaded wizard waits on the work it
+ * already started before the switch.
  */
 function markOnboardingResume(): void {
   try {
     sessionStorage.setItem(ONBOARDING_RESUME_KEY, "1")
   } catch {
-    // Without it the reloaded wizard replays the intro: a worse view, not a broken one.
+    // Without it the reloaded wizard starts the hand-off afresh: slower, not broken.
   }
 }
 

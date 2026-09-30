@@ -4,7 +4,7 @@ import { addVirtualAuthenticator, FLOW_TIMEOUT } from "../support/browser"
 import { onboard } from "../support/onboarding"
 
 // The consent gate end to end, through the REAL modal → config → fireEvent transport. The prompt
-// is the last step of signup ("Let's go!" on the carousel), so these specs drive onboard() and
+// is the last step of signup (after "All set!"), so these specs drive onboard() and
 // intercept the ingest baked by playwright.config.ts — nothing listens on it. The gate covers
 // everything except a passkey step the signup flow opened, which carries no identifier and is sent
 // whatever the answer.
