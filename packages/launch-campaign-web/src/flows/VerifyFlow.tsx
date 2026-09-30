@@ -242,12 +242,8 @@ export function VerifyFlow() {
     } catch (err) {
       const offline = err instanceof ProofNetworkError || isNetworkError(err)
       const message =
-        err instanceof ClaimRateLimitedError
-          ? retryLaterMessage(err.retryAfterSec)
-          : offline
-          ? NETWORK_FAILURE
-          : undefined
-      setStep({ id: "error", cause: err, message })
+        err instanceof ClaimRateLimitedError ? retryLaterMessage(err.retryAfterSec) : undefined
+      setStep({ id: "error", cause: err, message: offline ? NETWORK_FAILURE : message })
     }
   }
 
