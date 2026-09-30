@@ -26,10 +26,15 @@ describe("sendRetryingDrops", () => {
   it("sends again while the node reports the tx dropped, stamping each hash", async () => {
     const send = sends([new Error("dropped"), new Error("dropped")])
     const stamped: string[] = []
-    await sendRetryingDrops("op", nodeSaying(TxStatus.DROPPED) as never, send, (h) =>
-      stamped.push(h),
-    )
+    const onResend = vi.fn(() => {
+      throw new Error("a failed hook must not stop the re-send")
+    })
+    await sendRetryingDrops("op", nodeSaying(TxStatus.DROPPED) as never, send, {
+      onSubmitted: (h) => stamped.push(h),
+      onResend,
+    })
     expect(send).toHaveBeenCalledTimes(3)
+    expect(onResend).toHaveBeenCalledTimes(2)
     expect(stamped).toEqual([hashOf(1), hashOf(2), hashOf(3)])
   })
 

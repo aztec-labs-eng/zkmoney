@@ -1166,14 +1166,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       })
     // ponytail: a pool fill has no operation to track, so a drop waits out the refill cooldown.
     if (operationId) {
-      await sendRetryingDrops(
-        operationId,
-        wallet.node,
-        send,
-        opts.saveHash
+      await sendRetryingDrops(operationId, wallet.node, send, {
+        onSubmitted: opts.saveHash
           ? (txHash) => writeCachedSipa(cacheKey, { ...entry, broadcastTxHash: txHash })
           : undefined,
-      )
+        onResend: () => getOperationStore().reopen(operationId),
+      })
     } else {
       await send()
     }

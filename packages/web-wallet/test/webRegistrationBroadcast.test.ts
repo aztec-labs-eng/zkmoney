@@ -149,7 +149,10 @@ describe("createWebRegistrationBroadcaster submission", () => {
   it("sends a dropped broadcast again, and settles on the one that lands", async () => {
     const resent = `0x${"22".repeat(32)}`
     let sends = 0
+    const statesAtResend: (string | undefined)[] = []
     sendTx.mockImplementation(async (_payload: unknown, opts: { operationId: string }) => {
+      // The re-send proves before its hash exists: leaving must warn again.
+      if (sends) statesAtResend.push(getOperationStore().get(opts.operationId)?.state)
       provingProgress.emitStageStart(ProvingStage.Mining, opts.operationId, sends ? resent : hash)
       if (sends++ === 0) throw new Error("tx dropped")
     })
@@ -159,6 +162,7 @@ describe("createWebRegistrationBroadcaster submission", () => {
     expect(sendTx).toHaveBeenCalledTimes(2)
     const [, operationId] = onSubmitted.mock.calls[0]
     expect(onSubmitted.mock.calls.map(([h]) => h)).toEqual([hash, resent])
+    expect(statesAtResend).toEqual(["local"])
     expect(getOperationStore().get(operationId)).toMatchObject({ state: "settled", txHash: resent })
   })
 

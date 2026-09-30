@@ -42,7 +42,7 @@ import { RAIL_REGISTRATION_BROADCAST } from "./rails"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 import type { WebWalletConfig } from "../../config/env"
-import { runOperation } from "../operations/operations"
+import { getOperationStore, runOperation } from "../operations/operations"
 
 export interface WebRegistrationBroadcasterDeps {
   wallet: ObsidionWallet
@@ -71,7 +71,10 @@ export function createWebRegistrationBroadcaster(
           operationId,
           deps.wallet.node,
           () => sendBroadcast(deps, payload, operationId),
-          onSubmitted && ((txHash) => onSubmitted(txHash, operationId)),
+          {
+            onSubmitted: onSubmitted && ((txHash) => onSubmitted(txHash, operationId)),
+            onResend: () => getOperationStore().reopen(operationId),
+          },
         ),
     )
   }

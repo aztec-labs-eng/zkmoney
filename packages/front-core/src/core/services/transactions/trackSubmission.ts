@@ -107,14 +107,16 @@ export const DROPPED_TX_ATTEMPTS = 3
 /**
  * Runs `send` under `operationId`, sending again while the node reports the submitted tx dropped.
  * A failure before submit or a revert is final. An outcome the node cannot yet tell throws
- * `TxInFlightError` so the chain decides. `onSubmitted` stamps each attempt's hash.
+ * `TxInFlightError` so the chain decides. `onSubmitted` stamps each attempt's hash; `onResend` runs
+ * before each new attempt, e.g. to make the operation tab-bound again while it proves.
  */
 export async function sendRetryingDrops(
   operationId: string,
   node: Pick<AztecNode, "getTxReceipt">,
   send: () => Promise<void>,
-  onSubmitted?: (txHash: Hex) => unknown,
+  hooks: { onSubmitted?: (txHash: Hex) => unknown; onResend?: () => unknown } = {},
 ): Promise<void> {
+  const { onSubmitted, onResend } = hooks
   for (let attempt = 1; ; attempt++) {
     const submission = trackSubmission(operationId, onSubmitted)
     try {
@@ -130,6 +132,8 @@ export async function sendRetryingDrops(
       if (receipt.status !== TxStatus.DROPPED)
         throw isFailedSubmission(receipt) ? err : new TxInFlightError(txHash, err)
       if (attempt >= DROPPED_TX_ATTEMPTS) throw err
+      // A failed hook must not stop a re-send of a tx the node dropped.
+      await (async () => onResend?.())().catch(() => {})
     } finally {
       await submission.stop()
     }

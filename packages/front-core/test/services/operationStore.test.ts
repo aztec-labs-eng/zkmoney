@@ -76,7 +76,13 @@ it("ends a record that started in the millisecond the tab became active", async 
 })
 
 it("keeps the parent a child operation runs inside", async () => {
-  await store.begin({ operationId: "child", flow: "deposit", summary: "x", scope: null, parent: "root" })
+  await store.begin({
+    operationId: "child",
+    flow: "deposit",
+    summary: "x",
+    scope: null,
+    parent: "root",
+  })
   expect(store.get("child")?.parent).toBe("root")
 })
 
@@ -113,6 +119,19 @@ it("takes the new hash when a flow sends a dropped tx again, and never reopens a
   expect(store.get("op")).toMatchObject({ state: "settled", txHash: resent })
 })
 
+it("reopens a sent record only while its flow runs, until the re-send's hash is saved", async () => {
+  const resent = `0x${"22".repeat(32)}`
+  await begin("op")
+  await store.markSent("op", hash)
+  await store.reopen("op")
+  expect(store.get("op")?.state).toBe("local")
+  await store.markSent("op", resent)
+  expect(store.get("op")).toMatchObject({ state: "sent", txHash: resent })
+  store.release("op")
+  await store.reopen("op")
+  expect(store.get("op")?.state).toBe("sent")
+})
+
 it("never fails a sent record at boot: the chain decides it", async () => {
   await begin("op", "acct", 1_000)
   await store.markSent("op", hash)
@@ -121,9 +140,17 @@ it("never fails a sent record at boot: the chain decides it", async () => {
 })
 
 it.each([
-  ["included", { status: TxStatus.PROPOSED, executionResult: TxExecutionResult.SUCCESS, blockNumber: 7 }, "settled"],
+  [
+    "included",
+    { status: TxStatus.PROPOSED, executionResult: TxExecutionResult.SUCCESS, blockNumber: 7 },
+    "settled",
+  ],
   ["dropped", { status: TxStatus.DROPPED }, "failed"],
-  ["reverted", { status: TxStatus.PROVEN, executionResult: TxExecutionResult.REVERTED, blockNumber: 7 }, "failed"],
+  [
+    "reverted",
+    { status: TxStatus.PROVEN, executionResult: TxExecutionResult.REVERTED, blockNumber: 7 },
+    "failed",
+  ],
   ["pending", { status: TxStatus.PENDING }, "sent"],
 ])("resolves an unowned sent record from a %s receipt", async (_label, receipt, state) => {
   await begin("op")
@@ -158,7 +185,9 @@ it("keeps a record when the node is unreachable", async () => {
   await begin("op")
   await store.markSent("op", hash)
   store.release("op")
-  await store.resolveSent({ getTxReceipt: vi.fn(async () => Promise.reject(new Error("down"))) } as never)
+  await store.resolveSent({
+    getTxReceipt: vi.fn(async () => Promise.reject(new Error("down"))),
+  } as never)
   expect(store.get("op")?.state).toBe("sent")
 })
 

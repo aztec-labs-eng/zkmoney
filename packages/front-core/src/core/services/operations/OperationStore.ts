@@ -190,6 +190,16 @@ export class OperationStore {
     )
   }
 
+  /**
+   * Back to `local` while the flow running a `sent` record proves a dropped tx again, so leaving
+   * warns until the new hash is saved.
+   */
+  async reopen(operationId: string): Promise<void> {
+    await this.store.updateRecord(operationId, (r) =>
+      r?.state === "sent" && this.live.has(operationId) ? { ...r, state: "local" } : null,
+    )
+  }
+
   async settle(operationId: string, txHash?: string, now: number = Date.now()): Promise<void> {
     await this.end(operationId, { state: "settled", txHash }, now)
   }
