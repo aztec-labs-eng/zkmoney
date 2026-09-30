@@ -1508,6 +1508,24 @@ describe("EnterAppScreen in an app's built-in browser", () => {
     expect(byTestId("open-in-browser-link")).toBeNull()
   })
 
+  it("a closed prompt in a Home Screen web app is the ordinary closed prompt, with Back", async () => {
+    // The web app sends a bare web view's user agent; `standalone` is what sets it apart.
+    Object.defineProperty(navigator, "standalone", { value: true, configurable: true })
+    try {
+      await arrive(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+      )
+      h.enterWithPasskey.mockRejectedValueOnce(closed())
+      await click("sign-in-show-passkeys")
+      expect(refused()?.dataset.reason).toBe("PasskeyNotOfferedError")
+      expect(container.textContent).toContain("Your passkey wasn't offered")
+      expect(byTestId("open-in-browser")).toBeNull()
+      expect(byTestId("enter-back")).not.toBeNull()
+    } finally {
+      delete (navigator as { standalone?: boolean }).standalone
+    }
+  })
+
   it("an abort in an iPhone app browser is still the closed prompt", async () => {
     await arrive(UA.iosX)
     h.enterWithPasskey.mockRejectedValueOnce(new DOMException("aborted", "AbortError"))

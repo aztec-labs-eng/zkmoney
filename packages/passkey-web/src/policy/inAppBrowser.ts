@@ -33,15 +33,20 @@ export function openInBrowserHref(url: string, osFamily: OsFamily): string | und
   return undefined
 }
 
-/** The live browser's answer from its user-agent string alone. */
+/** A Home Screen web app: it sends an app web view's user agent, but runs passkeys as Safari does. */
+function isHomeScreenWebApp(): boolean {
+  return (globalThis.navigator as { standalone?: boolean } | undefined)?.standalone === true
+}
+
+/** The live browser's answer: its user-agent string, less a Home Screen web app. */
 export function currentIsIosInAppBrowser(): boolean {
-  return isIosInAppBrowser(currentUserAgentInfoSync())
+  return isIosInAppBrowser(currentUserAgentInfoSync()) && !isHomeScreenWebApp()
 }
 
 /** The way out for this device: on Android, or in an iOS in-app browser; nothing elsewhere. */
 export function currentOpenInBrowserHref(url: string): string | undefined {
   const info = currentUserAgentInfoSync()
-  if (info.osFamily !== "android" && !isIosInAppBrowser(info)) return undefined
+  if (info.osFamily !== "android" && !currentIsIosInAppBrowser()) return undefined
   return openInBrowserHref(url, info.osFamily)
 }
 

@@ -158,6 +158,16 @@ describe("the live browser", () => {
     expect(currentIsIosInAppBrowser()).toBe(false)
     expect(currentOpenInBrowserHref(page)).toBeUndefined()
   })
+
+  it("takes a Home Screen web app, which sends a web view's user agent, for Safari", () => {
+    vi.stubGlobal("navigator", { userAgent: UA.iosWebView, standalone: true })
+    expect(currentIsIosInAppBrowser()).toBe(false)
+    expect(currentOpenInBrowserHref(page)).toBeUndefined()
+    expect(inAppBrowserRefusal({ name: "NotAllowedError", message: "closed" })).toBeUndefined()
+
+    vi.stubGlobal("navigator", { userAgent: UA.iosWebView, standalone: false })
+    expect(currentIsIosInAppBrowser()).toBe(true)
+  })
 })
 
 describe("inAppBrowserRefusal", () => {
