@@ -202,6 +202,8 @@ export function isAddressKnownClaimed(address: string): boolean {
   }
 }
 
+export class SignedOutError extends Error {}
+
 /** Submit a generated proof; awarded=false means this (category, nullifier) was already claimed. */
 export async function submitClaim(result: ProofResult): Promise<{ awarded: boolean }> {
   const res = await fetch("/api/eligibility/claim", {
@@ -214,6 +216,7 @@ export async function submitClaim(result: ProofResult): Promise<{ awarded: boole
       category: result.category,
     }),
   })
+  if (res.status === 401) throw new SignedOutError(`claim rejected: ${res.status}`)
   if (!res.ok) throw new Error(`claim rejected: ${res.status}`)
   const data = (await res.json()) as { awarded: boolean }
   return { awarded: data.awarded }
