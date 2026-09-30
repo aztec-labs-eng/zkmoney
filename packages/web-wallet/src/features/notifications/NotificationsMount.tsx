@@ -16,6 +16,8 @@ import {
   TransactionStorage,
   TransferReceiveNotificationProducer,
   createReorgMonitor,
+  getActiveNetworkId,
+  loadTransferScanJoined,
   useAztecContext,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -37,8 +39,18 @@ export function NotificationsMount(): null {
     producers.register(
       BridgeNotificationProducer.get(bridgeActivityFeed(), notificationStore, { liveRows: true }),
     )
+    const joined = async () => {
+      const identity = loadWalletIdentity()
+      const networkId = getActiveNetworkId()
+      if (!identity || !networkId) return undefined
+      return loadTransferScanJoined(webStorage, { accountAddress: identity.address, networkId })
+    }
     producers.register(
-      TransferReceiveNotificationProducer.getOrCreate({ notificationStore, accountTransactions }),
+      TransferReceiveNotificationProducer.getOrCreate({
+        notificationStore,
+        accountTransactions,
+        joined,
+      }),
     )
     producers.register(
       PaylinkClaimedNotificationProducer.getOrCreate({ notificationStore, accountTransactions }),
