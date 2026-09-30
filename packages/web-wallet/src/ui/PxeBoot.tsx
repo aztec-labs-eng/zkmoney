@@ -174,6 +174,35 @@ function bootOnce(
   return bootPromise
 }
 
+const DOWNLOAD_RELOADS_KEY = "pxeBoot.downloadReloads"
+const MAX_DOWNLOAD_RELOADS = 2
+const MODULE_DOWNLOAD_FAILURE =
+  /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/
+
+function isModuleDownloadFailure(e: unknown): boolean {
+  if (e instanceof AggregateError) return e.errors.some(isModuleDownloadFailure)
+  return e instanceof TypeError && MODULE_DOWNLOAD_FAILURE.test(e.message)
+}
+
+function takeDownloadReload(): boolean {
+  try {
+    const reloads = Number(sessionStorage.getItem(DOWNLOAD_RELOADS_KEY)) || 0
+    if (reloads >= MAX_DOWNLOAD_RELOADS) return false
+    sessionStorage.setItem(DOWNLOAD_RELOADS_KEY, String(reloads + 1))
+    return true
+  } catch {
+    return false
+  }
+}
+
+function clearDownloadReloads(): void {
+  try {
+    sessionStorage.removeItem(DOWNLOAD_RELOADS_KEY)
+  } catch {
+    return
+  }
+}
+
 /** The default L1 RPC carries its provider key in the path; a URL the user typed is theirs to see. */
 function shownL1Rpc(config: WebWalletConfig): string {
   if (!config.endpoints.l1Rpc.isDefault) return config.l1RpcUrl
@@ -309,9 +338,13 @@ export function PxeBootProvider({
     bootOnce(initializePXE, node, pxeBoot)
       // A tab another tab took over while this one booted publishes nothing: it is reloading, and
       // closed the store under the PXE, so a failure is expected.
-      .then(() => !cancelled && isActiveTab() && setState({ bootStatus: "ready" }))
+      .then(() => {
+        clearDownloadReloads()
+        if (!cancelled && isActiveTab()) setState({ bootStatus: "ready" })
+      })
       .catch((e: unknown) => {
         if (cancelled || !isActiveTab()) return
+        if (isModuleDownloadFailure(e) && takeDownloadReload()) return void reloadPage()
         reportBootFailure(e, pxeBoot)
         setState({ bootStatus: "error", bootError: describeBootError(e) })
       })
