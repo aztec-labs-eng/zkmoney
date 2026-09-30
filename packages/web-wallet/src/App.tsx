@@ -47,6 +47,7 @@ import {
 } from "./features/onboarding/webRegistration"
 import { campaignClaimSigner, walletResumeExtras } from "./features/onboarding/registrationResume"
 import { startCampaignClaimNoticeLoop } from "./features/identity/campaignClaimNotice"
+import { watchWalletPresence } from "./features/identity/walletPresence"
 import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
@@ -190,6 +191,7 @@ function RegistrationDetectionMount() {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
   useEffect(() => watchRegistrationRail(), [])
+  useEffect(() => watchWalletPresence(), [])
   useEffect(() => {
     const config = getConfig()
     return startDetectionLoop(

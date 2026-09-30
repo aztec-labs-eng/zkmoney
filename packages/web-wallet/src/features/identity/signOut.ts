@@ -7,6 +7,7 @@ import {
 } from "../../platform/storage/activeStorage"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { clearWalletIdentity } from "./walletIdentity"
+import { publishWalletPresence } from "./walletPresence"
 
 export type SignOutOptions = {
   keepPointers?: boolean
@@ -33,4 +34,5 @@ export async function signOut(options: SignOutOptions = {}): Promise<void> {
       if (!options.keepPointers) clearActiveStorage()
     })
   })
+  publishWalletPresence(null)
 }
