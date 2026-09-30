@@ -389,6 +389,54 @@ describe("ClaimToL1Modal email swap speed", () => {
       expect.any(Function),
     )
   })
+
+  const speedRow = () =>
+    [...container.querySelectorAll(".ww-deposit__fact")].find(
+      (f) => f.querySelector("span")?.textContent === "Speed",
+    )
+  const fasterDetail = async () => {
+    await act(async () => speedRow()!.querySelector("button")!.click())
+    const detail = [...container.querySelectorAll('[role="option"]')].find((o) =>
+      o.textContent?.startsWith("Faster"),
+    )!.textContent
+    await act(async () => speedRow()!.querySelector("button")!.click())
+    return detail
+  }
+
+  it("keeps a held tip on the Speed row after the offer goes, and Standard re-plans", async () => {
+    await confirmSheet("25", "email", "USDC")
+    planSwap.mockResolvedValueOnce(tippedLeg as never)
+    await chooseSpeed("Faster")
+    await click("Verify email with Google")
+    faster.offer = undefined
+    await renderSheet("25", "email")
+    expect(speedRow()!.querySelector("button")!.textContent).toBe("Faster")
+    expect(await fasterDetail()).toContain("0.5 DAI")
+    await chooseSpeed("Standard")
+    expect(planSwap).toHaveBeenCalledTimes(3)
+    expect((planSwap.mock.calls[2] as unknown[])[4]).toBe(0n)
+    expect(button("Confirm and claim")).toBeUndefined()
+    expect(button("Verify email with Google")).toBeTruthy()
+  })
+
+  it("keeps a verified leg's tip when a new quote's tip exceeds the link", async () => {
+    await confirmSheet("25", "email", "USDC")
+    planSwap.mockResolvedValueOnce(tippedLeg as never)
+    await chooseSpeed("Faster")
+    await click("Verify email with Google")
+    faster.offer = { ...faster.offer!, proverTip: 30n * 10n ** 18n }
+    await renderSheet("25", "email")
+    expect(planSwap).toHaveBeenCalledTimes(2)
+    expect(speedRow()!.querySelector("button")!.textContent).toBe("Faster")
+    // The row names the tip the burn carries, not the newer quote.
+    expect(await fasterDetail()).toContain("0.5 DAI")
+    expect(button("Confirm and claim").disabled).toBe(false)
+    await click("Confirm and claim")
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ swap: tippedLeg, zkProof: proof, proverTip: TIP }),
+      expect.any(Function),
+    )
+  })
 })
 
 describe("ClaimToL1Modal receive asset", () => {

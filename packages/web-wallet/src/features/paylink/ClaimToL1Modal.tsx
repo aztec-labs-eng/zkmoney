@@ -20,7 +20,11 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { useSavedL1Wallets, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
-import { fasterIsWorthIt, useFasterWithdrawal } from "../withdraw/useFasterWithdrawal"
+import {
+  fasterIsWorthIt,
+  useFasterWithdrawal,
+  type FasterWithdrawal,
+} from "../withdraw/useFasterWithdrawal"
 import { WithdrawalSpeedPicker, type WithdrawalSpeed } from "../withdraw/WithdrawalSpeedPicker"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import type { SwapCommit, SwapLeg, WithdrawStage } from "../withdraw/withdrawGateway"
@@ -136,6 +140,8 @@ export function ClaimToL1Modal({
     quote: SwapCommit
     display: WithdrawalQuoteState
     proverTip: bigint
+    /** The offer a tipped leg was planned on. */
+    offer?: FasterWithdrawal
   }>()
   const [emailCaller, setEmailCaller] = useState<{ payee: Address; caller: Fr }>()
   const isEmail = link.flavor === "email"
@@ -241,22 +247,27 @@ export function ClaimToL1Modal({
   // A planned leg fixes the escrow the proof binds to, so the sheet keeps showing the quote that
   // leg was planned on; a fresher simulation would show figures the burn does not commit to.
   const displayQuote = swapLeg?.display ?? quote
-  const fasterSettled = !!faster && !fasterIsWorthIt(faster)
+  // The proof binds a tipped leg's escrow, so the leg keeps its tip and offer until the user
+  // picks Standard, whatever later quotes say.
+  const heldOffer = swapLeg && swapLeg.proverTip > 0n ? swapLeg.offer : undefined
+  const offer = heldOffer ?? faster
+  const fasterSettled = !heldOffer && !!faster && !fasterIsWorthIt(faster)
+  // Judged only on a priced fee: an unread one blocks Confirm on its own.
   const fasterBlocked =
+    !heldOffer &&
     faster &&
     !fasterSettled &&
-    (!displayQuote.fee ||
-      amountAtomic === undefined ||
+    displayQuote.fee &&
+    (amountAtomic === undefined ||
       amountAtomic <= displayQuote.fee.floorAtomic - displayQuote.fee.proverTip + faster.proverTip)
       ? "The amount can't cover the tip"
       : undefined
-  const proverTip =
+  const liveTip =
     speed === "faster" && faster && !fasterSettled && !fasterBlocked ? faster.proverTip : 0n
-  // A tipped leg keeps Faster through a failed re-quote: dropping it would drop the proof.
-  const held = !!swapLeg && swapLeg.proverTip > 0n
+  const proverTip = heldOffer ? swapLeg!.proverTip : liveTip
   useEffect(() => {
-    if ((!faster || fasterBlocked) && !held) setSpeed("standard")
-  }, [faster, fasterBlocked, held])
+    if ((!faster || fasterBlocked) && !heldOffer) setSpeed("standard")
+  }, [faster, fasterBlocked, heldOffer])
   const swapMinimumAtomic = swapFloorAtomic(displayQuote)
   const belowSwapFloor =
     !receiveOption.direct && amountAtomic !== undefined && amountAtomic <= swapMinimumAtomic
@@ -294,10 +305,10 @@ export function ClaimToL1Modal({
     }
   }, [emailPayee, readSource])
 
-  // Choosing or losing the tip moves the escrow, so its plan and the proof bound to it go.
-  const tipped = proverTip > 0n
+  // A speed choice that changes the tip moves the escrow, so its plan and the proof bound to it go.
+  const replan = !!swapLeg && (heldOffer ? speed === "standard" : liveTip > 0n)
   useEffect(() => {
-    if (!swapLeg || !faster || swapLeg.proverTip > 0n === tipped) return
+    if (!replan) return
     emailAbort.current?.abort()
     attempt.current++
     planningAttempt.current++
@@ -306,7 +317,7 @@ export function ClaimToL1Modal({
     setSwapLeg(undefined)
     setZkProof(undefined)
     setEmailStage(undefined)
-  }, [tipped, swapLeg, faster])
+  }, [replan])
 
   // A failed plan stays failed until the address or asset changes: re-planning on every quote
   // refresh would loop on a persistent error.
@@ -318,10 +329,11 @@ export function ClaimToL1Modal({
     const owned = planningAttempt.current
     const commit = swapCommit
     const tip = proverTip
+    const plannedOffer = tip > 0n ? faster : undefined
     planSwap(getAddress(recipient), receiveAsset, commit, amountAtomic, tip)
       .then((leg) => {
         if (planningAttempt.current === owned && leg)
-          setSwapLeg({ leg, quote: commit, display: quote, proverTip: tip })
+          setSwapLeg({ leg, quote: commit, display: quote, proverTip: tip, offer: plannedOffer })
       })
       .catch((e) => {
         if (planningAttempt.current === owned)
@@ -341,6 +353,7 @@ export function ClaimToL1Modal({
     receiveAsset,
     planSwap,
     proverTip,
+    faster,
   ])
 
   const leave = () => {
@@ -516,11 +529,11 @@ export function ClaimToL1Modal({
         </b>
       </div>
       <hr className="ww-divider" />
-      {phase === "confirm" && faster && (
+      {phase === "confirm" && offer && (
         <WithdrawalSpeedPicker
           value={speed}
           onChange={setSpeed}
-          faster={faster}
+          faster={offer}
           settled={fasterSettled}
           fasterBlocked={fasterBlocked}
         />
