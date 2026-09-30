@@ -32,6 +32,7 @@ import {
 } from "@oxide/l1-contracts"
 import {
   buildRegistrationSweepCall,
+  buildSipaRecoverCall,
   buildSipaSweepCall,
   EMPTY_SIGNED_TERMS,
   encodeRecoverCall,
@@ -357,6 +358,59 @@ describe("encodeRecoverCall", () => {
     expect(String(decoded.args[3]).toLowerCase()).toBe(common.target)
     expect(() => encodeRecoverCall({ ...common, protocol: "legacy-eoa" })).toThrow(
       /account-protocol/,
+    )
+  })
+})
+
+describe("buildSipaRecoverCall", () => {
+  const recovery = (token: Address, nonce: Hex) => ({
+    protocol: "account" as const,
+    sipa: SIPA,
+    signature: `0x${"cd".repeat(65)}` as Hex,
+    target: "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b" as Address,
+    token,
+    nonce,
+    account: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address,
+    sharedSecretSalt: `0x${"01".repeat(32)}` as Hex,
+  })
+  const eth = recovery("0x0000000000000000000000000000000000000000", `0x${"01".repeat(32)}`)
+  const usdc = recovery("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", `0x${"02".repeat(32)}`)
+
+  it("sends one recovery to the SIPA directly", () => {
+    expect(buildSipaRecoverCall({ deployed: true, recoveries: [usdc] })).toEqual(
+      encodeRecoverCall(usdc),
+    )
+  })
+
+  it("recovers several tokens after the deploy in one aggregate3", () => {
+    const sipaFactory = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
+    const args: SipaDeployArgs = {
+      implementation: "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4",
+      intentHash: `0x${"22".repeat(32)}`,
+      recoveryCommitment: `0x${"44".repeat(32)}`,
+      rollupVersion: 1n,
+      resweepable: false,
+    }
+    const call = buildSipaRecoverCall({
+      deployed: false,
+      deployment: { protocol: "account", sipaFactory, args },
+      recoveries: [eth, usdc],
+    })
+    expect(call.to).toBe(MULTICALL3_ADDRESS)
+    const [calls] = decodeFunctionData({ abi: multicall3Abi, data: call.data }).args as [
+      { target: Address; allowFailure: boolean; callData: Hex }[],
+    ]
+    expect(calls.map((c) => [c.target.toLowerCase(), c.allowFailure, c.callData])).toEqual([
+      [sipaFactory, false, encodeDeploySIPA(args)],
+      [SIPA, false, encodeRecoverCall(eth).data],
+      [SIPA, false, encodeRecoverCall(usdc).data],
+    ])
+  })
+
+  it("refuses recoveries of two protocols in one transaction", () => {
+    const legacy = { ...usdc, protocol: "legacy-eoa" as const }
+    expect(() => buildSipaRecoverCall({ deployed: true, recoveries: [usdc, legacy] })).toThrow(
+      /one protocol/,
     )
   })
 })

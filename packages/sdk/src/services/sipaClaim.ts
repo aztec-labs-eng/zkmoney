@@ -405,20 +405,21 @@ type RecoveryDeployment =
   | { protocol: "legacy-eoa"; sipaFactory: Address; args: LegacySipaDeployArgs }
   | { protocol: "account"; sipaFactory: Address; args: SipaDeployArgs }
 
+/** One transaction that recovers each of `recoveries`, one token each, from the same SIPA. */
 export function buildSipaRecoverCall(params: {
   deployed: boolean
   deployment?: RecoveryDeployment
-  recover: RecoveryCall
+  recoveries: readonly [RecoveryCall, ...RecoveryCall[]]
   accountInitCode?: Hex
   multicall3?: Address
 }): SipaSweepCall {
-  const recoverCall = encodeRecoverCall(params.recover)
+  const protocol = params.recoveries[0].protocol
+  if (params.recoveries.some((r) => r.protocol !== protocol)) {
+    throw new Error("All SIPA recoveries in one transaction must use one protocol")
+  }
   const calls: { target: Address; allowFailure: boolean; callData: Hex }[] = []
   if (params.accountInitCode) {
-    if (
-      params.recover.protocol !== "account" ||
-      !/^0x[0-9a-fA-F]{48,}$/.test(params.accountInitCode)
-    ) {
+    if (protocol !== "account" || !/^0x[0-9a-fA-F]{48,}$/.test(params.accountInitCode)) {
       throw new Error("Account initialization is only valid for account recovery")
     }
     calls.push({
@@ -429,7 +430,7 @@ export function buildSipaRecoverCall(params: {
   }
   if (!params.deployed) {
     const deployment = params.deployment
-    if (!deployment || deployment.protocol !== params.recover.protocol) {
+    if (!deployment || deployment.protocol !== protocol) {
       throw new Error("Matching SIPA recovery and deployment protocols are required")
     }
     calls.push({
@@ -441,8 +442,12 @@ export function buildSipaRecoverCall(params: {
           : encodeDeploySIPA(deployment.args),
     })
   }
-  if (!calls.length) return recoverCall
-  calls.push({ target: recoverCall.to, allowFailure: false, callData: recoverCall.data })
+  if (!calls.length && params.recoveries.length === 1)
+    return encodeRecoverCall(params.recoveries[0])
+  for (const recovery of params.recoveries) {
+    const call = encodeRecoverCall(recovery)
+    calls.push({ target: call.to, allowFailure: false, callData: call.data })
+  }
   return {
     to: params.multicall3 ?? MULTICALL3_ADDRESS,
     data: encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] }),

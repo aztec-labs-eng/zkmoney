@@ -185,7 +185,7 @@ async function runRecovery(record: SIPADepositRecord, token: Address, deps: Reco
     signAccount: deps.signAccount,
     accountInitCode: deps.accountInitCode,
     target: deps.channel.target,
-    token,
+    tokens: [token],
     chainId: deps.chainId,
     deployment: deps.deployment,
     sendTransaction: deps.channel.sendTransaction,
