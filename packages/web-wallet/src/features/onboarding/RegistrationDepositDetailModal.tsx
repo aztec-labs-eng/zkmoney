@@ -51,7 +51,7 @@ import {
   registrationOverLimit,
   useRegistrationFunding,
 } from "./steps/DepositAddress"
-import { ADDRESS_RECHECK_NOTE, AddressCapacityPanel } from "../deposit/AddressCapacity"
+import { ADDRESS_RECHECK_NOTE, AddressCapacityPanel } from "../deposit/AddressCapacityPanel"
 import { PendingLimitsLink, WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../limits/capacitySources"
 import { DepositLimitRows } from "./steps/DepositTermsRows"

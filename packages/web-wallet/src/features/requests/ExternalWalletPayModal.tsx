@@ -37,7 +37,7 @@ import {
   ADDRESS_RECHECK_NOTE,
   AddressCapacityPanel,
   capacityShareWarning,
-} from "../deposit/AddressCapacity"
+} from "../deposit/AddressCapacityPanel"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../limits/capacitySources"
 import type { LimitsTopic } from "../limits/aboutLimitsView"

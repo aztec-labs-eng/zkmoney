@@ -25,7 +25,7 @@ import {
   type CapacityHold,
   type TargetCapacity,
 } from "../../deposit/addressCapacity"
-import { capacityShareWarning } from "../../deposit/AddressCapacity"
+import { capacityShareWarning } from "../../deposit/AddressCapacityPanel"
 import { fundingCapacityView, type FundingCapacityView } from "../../deposit/fundingCapacity"
 import { FundingPreflightError, runFundingPreflight } from "../../deposit/fundingPreflight"
 import { OneTimeAddressWarning } from "../../deposit/OneTimeAddressWarning"
