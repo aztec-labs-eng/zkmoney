@@ -1,4 +1,5 @@
 import {
+  currentDevicePosture,
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
   REFUSAL_ROWS,
@@ -49,8 +50,21 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
   },
 }
 
+const LAPTOP_ROWS: Record<string, RefusalRow> = {
+  DeviceBoundPasskeyError: {
+    ...REFUSAL_ROWS.DeviceBoundPasskeyError!,
+    message:
+      "This passkey can't be backed up, so it can't protect an account. Select Try again, choose " +
+      "your browser's option for a phone or another device, and scan the QR code. Save the passkey " +
+      "in a passkey manager that syncs on that phone, such as iCloud Keychain or Google Password " +
+      "Manager. Or use your security key. If a password manager on this computer offers to save " +
+      "the passkey, decline it.",
+  },
+}
+
 export function refusalFor(error: { name: string }): RefusalRow {
-  return sharedRefusalFor(error, CAMPAIGN_ROWS)
+  const laptopRow = currentDevicePosture() === "laptop" ? LAPTOP_ROWS[error.name] : undefined
+  return laptopRow ?? sharedRefusalFor(error, CAMPAIGN_ROWS)
 }
 
 /**

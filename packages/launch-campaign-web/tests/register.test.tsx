@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   AmbiguousPasskeyError,
   NoPrfError,
+  DeviceBoundPasskeyError,
   NoWalletForPasskeyError,
   PhoneRequiredError,
 } from "@obsidion/passkey-web"
@@ -468,6 +469,31 @@ describe("refusals and cancels", () => {
       expect(pane?.textContent).toContain("Try again")
     },
   )
+
+  it("a laptop sign-up refused for backup names the phone and security key routes", async () => {
+    account.select.mockRejectedValueOnce(new DeviceBoundPasskeyError())
+    await render()
+    await signUp()
+    await act(async () => clickText("Create account using my phone"))
+    await flush()
+    await flush()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    expect(pane?.getAttribute("data-reason")).toBe("DeviceBoundPasskeyError")
+    const body = pane?.querySelector('[role="alert"]')?.textContent
+    expect(body).toContain("scan the QR code")
+    expect(body).toContain("passkey manager that syncs on that phone")
+    expect(body).toContain("use your security key")
+    expect(body).toContain("decline it")
+  })
+
+  it("a phone sign-up refused for backup keeps the shared words", async () => {
+    posture.device = "phone"
+    account.select.mockRejectedValueOnce(new DeviceBoundPasskeyError())
+    await render()
+    await signUp()
+    const body = container.querySelector('[data-testid="passkey-refused"] [role="alert"]')
+    expect(body?.textContent).toBe(new DeviceBoundPasskeyError().message)
+  })
 
   it("the no-account refusal uses the campaign's body and Back returns to name entry", async () => {
     posture.device = "phone"
