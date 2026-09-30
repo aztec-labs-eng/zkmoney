@@ -1,7 +1,6 @@
 import {
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
-  PhoneRequiredError,
   REFUSAL_ROWS,
   currentIsInAppBrowser,
   currentOpenInBrowserHref,
@@ -40,14 +39,6 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
       "also open this page in your phone's browser and sign up there. You can delete the " +
       "passkey this attempt saved from the password manager that holds it.",
   },
-  PhoneRequiredError: {
-    ...REFUSAL_ROWS.PhoneRequiredError!,
-    message:
-      "To create your account, use your phone or a security key, not this computer or a password " +
-      "manager's browser extension on it. Select Try again. If a password manager on this computer " +
-      "offers to save the passkey, decline it. Then choose your browser's option for a phone or " +
-      "another device and scan the QR code, or use your security key.",
-  },
   [UNSUPPORTED_ALGORITHM_REFUSAL]: {
     title: "This passkey can't protect a wallet",
     retry: true,
@@ -59,8 +50,6 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
 }
 
 export function refusalFor(error: { name: string }): RefusalRow {
-  // A refusal that names what answered carries its own advice, which the campaign's text would hide.
-  if (error instanceof PhoneRequiredError && error.providerName) return sharedRefusalFor(error)
   return sharedRefusalFor(error, CAMPAIGN_ROWS)
 }
 

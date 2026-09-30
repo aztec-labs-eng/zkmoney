@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import { walletStorage } from "../src/platform/storage/walletStorage"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import type { SignInRoute } from "@obsidion/core/types"
 import { AccountStorage, PendingRegistrationStore, SIPADepositStore } from "@obsidion/front-core"
 import {
   beginTicketSignupAccount,
@@ -76,7 +77,10 @@ const h = vi.hoisted(() => ({
   /** The signing account in the React context, as a host inside the wallet has it. */
   obsidionAccount: { getAddress: () => ({ toString: () => "0xacc" }) } as object | undefined,
   gateHook: () => ({
-    gate: async () => ({ signal: new AbortController().signal, reach: "unknown" as const }),
+    gate: async (_options?: unknown) => ({
+      signal: new AbortController().signal,
+      reach: "unknown" as const,
+    }),
     state: { kind: "idle" },
     cancel: () => {},
     dismiss: () => {},
@@ -218,8 +222,8 @@ vi.mock("../src/features/identity/ceremonyGate", async (importOriginal) => ({
     const hook = h.gateHook()
     return {
       ...hook,
-      gate: () => {
-        const pending = hook.gate()
+      gate: (options?: unknown) => {
+        const pending = hook.gate(options)
         rerender()
         return pending
       },
@@ -1968,8 +1972,8 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     // The source stage answers first (no held key here), then the gate opens.
     await settleReads()
     expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
-    // The campaign's sign-up sheet, mirrored: what the passkey gives, not the sign-in copy.
-    expect(container.textContent).toContain("No password, no seed phrase")
+    // The campaign's sign-up sheet, mirrored: what the browser shows next, not the sign-in copy.
+    expect(container.textContent).toContain("Create account by saving a passkey on your phone")
     expect(container.textContent).not.toContain("signed up with")
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(container.querySelector('button[aria-label="Close"]')).toBeNull()
@@ -4579,20 +4583,26 @@ describe("deposit terms step — before any passkey prompt", () => {
         setValue.call(input, tag)
         input.dispatchEvent(new Event("input", { bubbles: true }))
       })
+    /** The welcome step: the card's welcome on a phone, the creation sheet on a laptop. */
+    const expectWelcomeStep = () =>
+      expect(
+        container.textContent!.includes("Welcome taga!") ||
+          container.querySelector('[data-testid="phone-steps"]') !== null,
+      ).toBe(true)
     /** Tag step → welcome step → the ceremony's CTA. */
     const walkToPasskey = async () => {
       await render("/claim")
       if (container.querySelector('input[aria-label="Your tag"]')) {
         await typeTag("taga")
         await click("Claim tag")
-        expect(container.textContent).toContain("Welcome taga!")
+        expectWelcomeStep()
       }
       expect(container.textContent).not.toContain("Deposit")
       await click(
         button("Continue with your passkey")
           ? "Continue with your passkey"
-          : button("Sign up with passkey")
-          ? "Sign up with passkey"
+          : button("Create account using my phone")
+          ? "Create account using my phone"
           : "Create account with passkey",
       )
     }
@@ -4611,7 +4621,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         await typeTag("taga")
         await click("Claim tag")
         await settleReads()
-        expect(container.textContent).toContain("Welcome taga!")
+        expectWelcomeStep()
         const split = (id: string) =>
           container.querySelector(`[data-testid="paylink-signup-${id}"]`)?.textContent
         expect(split("paylink")).toBe("20 DAI")
@@ -4628,7 +4638,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     describe("the threshold, before any passkey", () => {
       /** The CTA on either posture: a laptop's creation sheet, a phone's card. */
       const passkeyCta = () =>
-        button("Sign up with passkey") ??
+        button("Create account using my phone") ??
         button("Create account with passkey") ??
         button("Create another passkey")
       const walkToWelcome = async () => {
@@ -4636,7 +4646,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         await typeTag("taga")
         await click("Claim tag")
         await settleReads()
-        expect(container.textContent).toContain("Welcome taga!")
+        expectWelcomeStep()
       }
       const PHONE_UA =
         "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
@@ -5134,6 +5144,129 @@ describe("deposit terms step — before any passkey prompt", () => {
       pendingClaim(TICKET_CLAIM)
       await click("Create another passkey")
       expect(h.createAccount).toHaveBeenCalledTimes(2)
+    })
+
+    /** The route a gate call was handed by the screen's own sheet. */
+    const pickOf = (options: unknown) => (options as { unheld?: SignInRoute } | undefined)?.unheld
+    /** A gate that resolves on the route the sheet picked, as the real one does where a phone is reachable. */
+    const pickingGate = () =>
+      vi.fn(async (options?: unknown) => ({
+        signal: new AbortController().signal,
+        reach: "unknown" as const,
+        route: pickOf(options),
+      }))
+
+    it.each([
+      ["Create account using my phone", "phone"],
+      ["Have a security key? Use it instead", "security-key"],
+    ] as const)("the ticket sheet's %s creates the account on its route", async (label, route) => {
+      ticketStash({ amount: 20n * ONE })
+      h.getAuthService.mockReturnValue({ recoverFromCache: async () => undefined })
+      pendingClaim(TICKET_CLAIM)
+      const gate = pickingGate()
+      h.gateHook = () => ({ gate, state: { kind: "idle" }, cancel: () => {}, dismiss: () => {} })
+      await render("/claim")
+      await typeTag("taga")
+      await click("Claim tag")
+      await settleReads()
+      await click(label)
+      expect(gate.mock.calls[0]?.[0]).toMatchObject({ purpose: "create", unheld: route })
+      expect(h.createAccount.mock.calls[0]?.[5]).toMatchObject({ route })
+    })
+
+    it("the ticket sheet holds both routes until the browser says whether it reaches a phone", async () => {
+      ticketStash({ amount: 20n * ONE })
+      let answer!: (reach: string) => void
+      h.getAuthService.mockReturnValue({
+        recoverFromCache: async () => undefined,
+        probePhoneReach: () => new Promise((resolve) => (answer = resolve)),
+      })
+      await render("/claim")
+      await typeTag("taga")
+      await click("Claim tag")
+      await settleReads()
+      const phone = () =>
+        container.querySelector<HTMLButtonElement>('[data-testid="phone-steps-continue"]')!
+      const key = () =>
+        container.querySelector<HTMLButtonElement>('[data-testid="phone-steps-security-key"]')
+      expect(phone().disabled).toBe(true)
+      expect(key()?.disabled).toBe(true)
+      // A browser that reaches no phone is offered its key alone, never a phone it cannot use.
+      await act(async () => answer("no-hybrid"))
+      expect(phone().disabled).toBe(false)
+      expect(phone().textContent).toBe("Create account with my security key")
+      expect(key()).toBeNull()
+      expect(h.createAccount).not.toHaveBeenCalled()
+    })
+
+    it("a phone's own card starts the creation with no pick of its own", async () => {
+      const ua = vi
+        .spyOn(navigator, "userAgent", "get")
+        .mockReturnValue(
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1",
+        )
+      try {
+        ticketStash({ amount: 20n * ONE })
+        h.getAuthService.mockReturnValue({ recoverFromCache: async () => undefined })
+        pendingClaim(TICKET_CLAIM)
+        const gate = pickingGate()
+        h.gateHook = () => ({ gate, state: { kind: "idle" }, cancel: () => {}, dismiss: () => {} })
+        await walkToPasskey()
+        expect(container.querySelector('[data-testid="phone-steps"]')).toBeNull()
+        expect(pickOf(gate.mock.calls[0]?.[0])).toBeUndefined()
+      } finally {
+        ua.mockRestore()
+      }
+    })
+
+    it("a laptop retry after a key pick holds the sheet again instead of reusing the pick", async () => {
+      ticketStash({ amount: 20n * ONE })
+      h.getAuthService.mockReturnValue({ recoverFromCache: async () => undefined })
+      h.createAccount.mockRejectedValueOnce(new ScreenPhoneRequiredError({ ceremony: "create" }))
+      const signal = new AbortController().signal
+      let proceedHeld!: (route?: SignInRoute) => void
+      type Opened = { signal: AbortSignal; reach: "unknown"; route?: SignInRoute }
+      const gate = vi.fn(
+        (options?: unknown): Promise<Opened> =>
+          gate.mock.calls.length === 1
+            ? Promise.resolve({ signal, reach: "unknown", route: pickOf(options) })
+            : new Promise((resolve) => {
+                proceedHeld = (route) => resolve({ signal, reach: "unknown", route })
+              }),
+      )
+      h.gateHook = () => ({
+        gate,
+        state:
+          gate.mock.calls.length > 1
+            ? {
+                kind: "awaiting-action",
+                prompt: "phone-steps",
+                reach: "ok",
+                proceed: (route?: SignInRoute) => proceedHeld(route),
+              }
+            : { kind: "idle" },
+        cancel: () => {},
+        dismiss: () => {},
+      })
+      await render("/claim")
+      await typeTag("taga")
+      await click("Claim tag")
+      await settleReads()
+      await click("Have a security key? Use it instead")
+      await settleReads()
+      expect(gate.mock.calls[0]?.[0]).toMatchObject({ purpose: "create", unheld: "security-key" })
+      expect(container.querySelector('[data-testid="create-refused"]')).not.toBeNull()
+      // The refused attempt stays saved, so the way on is a restart: the sheet asks again.
+      pendingClaim(TICKET_CLAIM)
+      await click("Create another passkey")
+      await settleReads()
+      expect(gate.mock.calls[1]?.[0]).toMatchObject({ purpose: "create" })
+      expect(pickOf(gate.mock.calls[1]?.[0])).toBeUndefined()
+      expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      await click("Create account using my phone")
+      await settleReads()
+      expect(h.createAccount.mock.calls[1]?.[5]).toMatchObject({ route: "phone" })
     })
 
     it.each([false, true])(
@@ -5864,7 +5997,9 @@ describe("deposit terms step — before any passkey prompt", () => {
         await typeTag("taga")
         await click("Claim tag")
         await click(
-          button("Sign up with passkey") ? "Sign up with passkey" : "Create account with passkey",
+          button("Create account using my phone")
+            ? "Create account using my phone"
+            : "Create account with passkey",
         )
         await settleReads()
         expect(container.textContent).toContain("all-set")

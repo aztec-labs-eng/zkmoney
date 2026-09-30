@@ -88,7 +88,10 @@ export function checkCreationRoute(
   // phone's own passkey, or the phone a laptop is waiting for.
   if (securityKey) throw new SecurityKeyRequiredError()
   if (posture === "phone") throw new LocalPasskeyRequiredError()
-  throw new PhoneRequiredError(attachment === "platform" ? { providerName } : {})
+  throw new PhoneRequiredError({
+    ceremony: "create",
+    providerName: attachment === "platform" ? providerName : undefined,
+  })
 }
 
 /** The route rule for a sign-in: a laptop still needs another device, a phone takes any answer. */

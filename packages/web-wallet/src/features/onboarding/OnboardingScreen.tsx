@@ -26,6 +26,7 @@ import {
 } from "@obsidion/front-core"
 import { AUTH_TYPE, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import type { SignInRoute } from "@obsidion/core/types"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
@@ -44,7 +45,7 @@ import {
   useDepositAdmission,
 } from "../identity/admission"
 import { oweCampaignClaimNotice } from "../identity/campaignClaimNotice"
-import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { isGateCancelled, routeForHints, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
   PasskeyRefusal,
@@ -474,9 +475,9 @@ export function OnboardingScreen({
   const [modalRefusal, setModalRefusal] = useState<RouteRefusal>()
   const retryRef = useRef<(() => void) | undefined>(undefined)
   const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
-  // The tap that starts a creation came from the ticket signup's own passkey sheet, so the gate
-  // holds no sheet of its own.
-  const unheldGate = useRef(false)
+  // The route the ticket signup's own passkey sheet picked, when that sheet took the tap: the gate
+  // then holds no sheet of its own.
+  const unheldGate = useRef<SignInRoute | undefined>(undefined)
   // The ticket signup's passkey CTA is held; its actions read this, so a retry holds too.
   const ticketHeldRef = useRef(false)
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
@@ -2477,8 +2478,8 @@ export function OnboardingScreen({
     </>
   )
   const gateHeld = termsBusy && gateState.kind === "awaiting-action"
-  // A fresh ticket signup on a laptop is the creation sheet itself, shown once: what the passkey
-  // gives, the split, one button. A phone's own passkey needs no route, so its card keeps the CTA.
+  // A fresh ticket signup on a laptop is the creation sheet itself, shown once: what comes next, the
+  // split, the phone and the key. A phone's own passkey needs no route, so its card keeps the CTA.
   const ticketSheet =
     fromPaylink &&
     !!ticketStash &&
@@ -2486,17 +2487,24 @@ export function OnboardingScreen({
     !isTicketSignupCreating(ticketAttempt) &&
     currentDevicePosture() === "laptop"
   // The sheet names the device the passkey can live on from the browser's own answer, the one
-  // the gate will probe again before the ceremony.
-  const [sheetReach, setSheetReach] = useState<PhoneReach>("unknown")
+  // the gate will probe again before the ceremony. Its routes wait for that answer, so a phone
+  // pick is never turned into a key after the tap.
+  const [sheetReach, setSheetReach] = useState<PhoneReach>()
   useEffect(() => {
     if (!ticketSheet) return
+    const probe = getAuthService()?.probePhoneReach?.()
+    if (!probe) {
+      setSheetReach("unknown")
+      return
+    }
     let live = true
-    getAuthService()
-      ?.probePhoneReach?.()
+    probe
       .then((reach) => {
-        if (live && reach) setSheetReach(reach)
+        if (live) setSheetReach(reach ?? "unknown")
       })
-      .catch(() => {})
+      .catch(() => {
+        if (live) setSheetReach("unknown")
+      })
     return () => {
       live = false
     }
@@ -2553,7 +2561,7 @@ export function OnboardingScreen({
     ) : undefined
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
-      <GateStep state={gateState} onCancel={cancelModalOp} handle={handle} details={ticketSplit} />
+      <GateStep state={gateState} onCancel={cancelModalOp} details={ticketSplit} />
     ) : termsBusy ? (
       <OnboardingSpinnerBody
         label={
@@ -2573,12 +2581,11 @@ export function OnboardingScreen({
     ) : modalRefusal && !refusalFor(modalRefusal).retry ? null : ticketSheet ? (
       // A refusal another attempt cannot fix leaves only its exit.
       <PhoneSteps
-        reach={sheetReach}
-        handle={handle}
+        reach={sheetReach ?? "unknown"}
         details={ticketSplit}
-        disabled={!passkeysSupported() || ticketHeld}
-        onChoose={() => {
-          unheldGate.current = true
+        disabled={!passkeysSupported() || ticketHeld || !sheetReach}
+        onChoose={(hints) => {
+          unheldGate.current = routeForHints(hints)
           leaveTerms(false)
         }}
       />
@@ -2619,7 +2626,7 @@ export function OnboardingScreen({
                 return
               }
             }
-            unheldGate.current = false
+            unheldGate.current = undefined
             leaveTerms(!fromPaylink)
           }}
         />
@@ -2791,7 +2798,6 @@ export function OnboardingScreen({
                     markAttempts("userCancelled", true)
                     cancelGate()
                   }}
-                  handle={handle}
                 />
               )}
               {(quoteMismatch || replaceUnfunded || depositAdmitted || needsRefund) &&

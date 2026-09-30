@@ -90,13 +90,16 @@ export function refusalFor(
 export type StepsHero = { glyph: "phone" | "security-key"; title: string }
 
 /**
- * One button on the sheet: which authenticator the user says will answer, and the hint that steers
- * the browser towards it. A creation asks for a cross-device authenticator outright, so the sheet
- * opens on the route the hint names. A sign-in cannot: the browser weighs the hint against the
+ * One control on the sheet: which authenticator the user says will answer, and the hint that steers
+ * the browser towards it. The first route is the sheet's button; a second is the link under it. A
+ * creation asks for a cross-device authenticator outright, so the sheet opens on the route the hint
+ * names. A sign-in cannot: the browser weighs the hint against the
  * passkeys it can already reach, and may open its own list instead, which is why the steps ask the
  * user to choose the route there rather than promise it is chosen for them.
  */
 export type StepsRoute = { hint: PasskeyHint; label: string }
+
+const SHEET_SUBTITLE = "One-time setup. About 20 seconds."
 
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
@@ -114,9 +117,17 @@ export const PHONE_STEPS_COPY = {
     "Choose one below, then follow your browser's prompts.",
   ],
   continueLabel: "Continue",
+  /** The laptop sign-up sheet: what the browser shows next, and why the phone. */
+  title: "Create account by saving a passkey on your phone",
+  subtitle: SHEET_SUBTITLE,
+  previewLabel: "What you should see next",
+  why: {
+    title: "Why use the phone?",
+    body: "A passkey saved on your phone can sync across your devices.",
+  },
   routes: [
-    { hint: "hybrid", label: "Scan a QR code with my phone" },
-    { hint: "security-key", label: "Use my security key" },
+    { hint: "hybrid", label: "Create account using my phone" },
+    { hint: "security-key", label: "Have a security key? Use it instead" },
   ] as readonly StepsRoute[],
   caption:
     "Transactions are approved with your passkey: on this computer when it holds a synced copy, " +
@@ -132,8 +143,11 @@ export const PHONE_STEPS_COPY = {
       "Plug in the security key that will hold your new passkey.",
       "Tap below, then follow your browser's prompts.",
     ],
+    title: "Create account with your security key",
+    subtitle: SHEET_SUBTITLE,
+    note: "The passkey is saved on your security key, which keeps the only copy. Keep it safe.",
     routes: [
-      { hint: "security-key", label: "Continue with my security key" },
+      { hint: "security-key", label: "Create account with my security key" },
     ] as readonly StepsRoute[],
     caption:
       "This computer can't reach a phone, so a security key is the only passkey it can use, and a " +

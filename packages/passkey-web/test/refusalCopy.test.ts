@@ -108,12 +108,34 @@ describe("copy", () => {
     )
   })
 
-  it("offers one button per route a laptop may take, each with the hint that opens it", () => {
-    expect(PHONE_STEPS_COPY.routes.map((route) => route.hint)).toEqual(["hybrid", "security-key"])
-    expect(PHONE_STEPS_COPY.routes[0]!.label).toMatch(/QR/i)
-    expect(PHONE_STEPS_COPY.routes[1]!.label).toMatch(/security key/i)
-    // The browser this cannot reach a phone has one route, so it gets one button.
-    expect(PHONE_STEPS_COPY.noPhone.routes.map((route) => route.hint)).toEqual(["security-key"])
+  it("offers one control per route a laptop may take, each with the hint that opens it", () => {
+    expect(PHONE_STEPS_COPY.routes).toEqual([
+      { hint: "hybrid", label: "Create account using my phone" },
+      { hint: "security-key", label: "Have a security key? Use it instead" },
+    ])
+    // The browser that cannot reach a phone has one route, so it gets one button.
+    expect(PHONE_STEPS_COPY.noPhone.routes).toEqual([
+      { hint: "security-key", label: "Create account with my security key" },
+    ])
+  })
+
+  it("says what the browser shows next, and why the phone, before the prompt opens", () => {
+    expect(PHONE_STEPS_COPY.title).toBe("Create account by saving a passkey on your phone")
+    expect(PHONE_STEPS_COPY.subtitle).toBe("One-time setup. About 20 seconds.")
+    expect(PHONE_STEPS_COPY.previewLabel).toBe("What you should see next")
+    expect(PHONE_STEPS_COPY.why).toEqual({
+      title: "Why use the phone?",
+      body: "A passkey saved on your phone can sync across your devices.",
+    })
+    const { noPhone } = PHONE_STEPS_COPY
+    expect(noPhone.title).toBe("Create account with your security key")
+    expect(noPhone.subtitle).toBe(PHONE_STEPS_COPY.subtitle)
+    expect(noPhone.note).toBe(
+      "The passkey is saved on your security key, which keeps the only copy. Keep it safe.",
+    )
+    // Nothing on the key-only sheet names a route this browser lacks.
+    const shown = [noPhone.title, noPhone.subtitle, noPhone.note, noPhone.routes[0]!.label]
+    expect(shown.join(" ")).not.toMatch(/scan|QR|phone/i)
   })
 
   it("the sign-in sheet names one action and promises no device", () => {
@@ -193,6 +215,25 @@ describe("copy", () => {
       "Scan the QR code with the phone that holds your passkey, or plug in your security key.",
     )
     expect(unnamed.providerName).toBeUndefined()
+  })
+
+  it("tells an unnamed laptop sign-up where to create its passkey, since it has none yet", () => {
+    const signUp = new errors.PhoneRequiredError({ ceremony: "create" })
+    expect(signUp.name).toBe("PhoneRequiredError")
+    expect(refusalFor(signUp)).toBe(REFUSAL_ROWS.PhoneRequiredError)
+    expect(signUp.message).toBe(
+      "To sign up on this computer, create your passkey on your phone or a security key. When you " +
+        "try again, skip any offer from a password manager on this computer. If a QR code appears, " +
+        "scan it with your phone. Or use your security key.",
+    )
+    // A password manager on the phone is accepted, so every one named is this computer's.
+    for (const sentence of signUp.message.split(/(?<=\.) /)) {
+      if (/password manager/.test(sentence)) expect(sentence).toMatch(/this computer/)
+    }
+    // A named provider keeps its own advice on a sign-up.
+    expect(
+      new errors.PhoneRequiredError({ ceremony: "create", providerName: "Bitwarden" }).message,
+    ).toBe(new errors.PhoneRequiredError({ providerName: "Bitwarden" }).message)
   })
 
   it("tells a laptop sign-up which provider answered and how to get past it next time", () => {

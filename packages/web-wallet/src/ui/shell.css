@@ -4122,17 +4122,20 @@ details[open] .ww-withdraw__warning-chevron {
   margin-right: 7px;
 }
 
-/* The second route: quieter than the phone, so the common answer stays the obvious one. */
+/* The second route: a link under the button, so the common answer stays the obvious one. */
 .zkm-btn-reset.ww-phone-steps__alt {
-  width: 100%;
-  padding: 13px 20px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-  background: transparent;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: normal;
+  text-align: center;
+  text-decoration: underline;
   color: var(--text-primary);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.3;
+  cursor: pointer;
+}
+.zkm-btn-reset.ww-phone-steps__alt:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 .ww-phone-steps__hero-title {
   margin: 0;
@@ -4152,8 +4155,14 @@ details[open] .ww-withdraw__warning-chevron {
   text-align: center;
 }
 
-/* The creation sheet mirrors the campaign's sign-up sheet: a key badge, what the passkey gives as
-   two points on one card, one button, the routes it opens on under it, and the terms line. */
+/* The creation sheet mirrors the campaign's sign-up sheet: a key badge, the title and its promise,
+   the QR preview and the reason for the phone on one card, the button, the key link, the terms. */
+.ww-phone-steps--create {
+  gap: 20px;
+}
+.ww-phone-steps--create .ww-phone-steps__hero-title {
+  font-size: 20px;
+}
 .ww-phone-steps__badge {
   display: flex;
   align-items: center;
@@ -4163,31 +4172,97 @@ details[open] .ww-withdraw__warning-chevron {
   border-radius: 50%;
   background: linear-gradient(135deg, #7c3aed 0%, #3b82f6 100%);
 }
-.ww-phone-steps__points {
+.ww-phone-steps__heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.ww-phone-steps__sub {
+  margin: 0;
+  font-size: 14px;
+  line-height: normal;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.ww-phone-steps__preview {
   box-sizing: border-box;
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  margin: 0;
-  padding: 18px 20px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.06);
-  list-style: none;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #303030;
   text-align: left;
 }
-.ww-phone-steps__point {
-  display: flex;
-  gap: 12px;
-  font-size: 14px;
-  line-height: 1.4;
-  color: var(--text-primary);
+/* The browser's QR dialog, cropped to the code: a rounded window on the white strip. The strip
+   hides the code's lower part, so it cannot be scanned from the screen. */
+.ww-phone-steps__shot {
+  position: relative;
+  margin: 0;
+  height: 140px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #fff;
 }
-.ww-phone-steps__point > svg {
+.ww-phone-steps__crop {
+  position: absolute;
+  left: 50%;
+  top: 8.5px;
+  width: 180px;
+  height: 176px;
+  overflow: hidden;
+  transform: translateX(-50%);
+  border-radius: 17px;
+}
+.ww-phone-steps__crop img {
+  position: absolute;
+  left: -62px;
+  top: -95px;
+  width: 304px;
+  height: 333px;
+  max-width: none;
+}
+.ww-phone-steps__label {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #303030;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: normal;
+  white-space: nowrap;
+  color: #fff;
+}
+.ww-phone-steps__why {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 16px;
+  border: 1px solid rgba(86, 231, 157, 0.25);
+  border-radius: 12px;
+  background: rgba(86, 231, 157, 0.05);
+}
+.ww-phone-steps__why-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--accent-green);
+}
+.ww-phone-steps__why-title > svg {
   flex: none;
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
+}
+.ww-phone-steps__why-body {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.3;
   color: var(--text-primary);
 }
 .ww-phone-steps__hint {

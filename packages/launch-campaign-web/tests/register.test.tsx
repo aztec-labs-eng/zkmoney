@@ -397,20 +397,22 @@ describe("refusals and cancels", () => {
     )
   })
 
-  it("a laptop sign-up refused for its route says where the passkey must be saved", async () => {
-    account.select.mockRejectedValueOnce(new PhoneRequiredError())
+  it("a laptop sign-up refused for its route says where to create the passkey", async () => {
+    const refusal = new PhoneRequiredError({ ceremony: "create" })
+    account.select.mockRejectedValueOnce(refusal)
     await render()
     await signUp()
     await act(async () => clickText("Create account using my phone"))
     await flush()
     await flush()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
-    expect(pane?.textContent).toContain("Use your phone or a security key")
-    const body = pane?.querySelector('[role="alert"]')?.textContent
-    expect(body).toContain("To create your account, use your phone or a security key")
-    expect(body).toContain("Select Try again")
-    expect(body).toContain("decline it")
-    expect(body).toContain("scan the QR code, or use your security key")
+    expect(pane?.querySelector("h2")?.textContent).toBe("Use your phone or a security key")
+    // The shared sign-up words, with no campaign copy of its own over them.
+    expect(pane?.querySelector('[role="alert"]')?.textContent).toBe(refusal.message)
+
+    await act(async () => clickText("Try again"))
+    await flush()
+    expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
   })
 
   it("a laptop sign-up refusal that names what answered shows that provider's advice", async () => {
@@ -431,14 +433,15 @@ describe("refusals and cancels", () => {
     expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
   })
 
-  it("keeps the campaign's own words for a route refusal that names no provider", async () => {
+  it("shows a route refusal's own words, named or not", async () => {
     const { refusalFor } = await import("../src/components/PasskeyRefusal")
-    const own = refusalFor(new PhoneRequiredError()).message
-    expect(own).toContain("To create your account")
-    expect(refusalFor({ name: "PhoneRequiredError" }).message).toBe(own)
-    expect(refusalFor(new PhoneRequiredError({ providerName: "" })).message).toBe(own)
-    const named = new PhoneRequiredError({ providerName: "Bitwarden" })
-    expect(refusalFor(named).message).toBeUndefined()
+    for (const refusal of [
+      new PhoneRequiredError({ ceremony: "create" }),
+      new PhoneRequiredError({ providerName: "Bitwarden" }),
+      new PhoneRequiredError(),
+    ]) {
+      expect(refusalFor(refusal).message).toBeUndefined()
+    }
   })
 
   it.each(["laptop", "phone"] as const)(

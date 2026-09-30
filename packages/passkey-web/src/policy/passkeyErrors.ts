@@ -24,19 +24,23 @@ export class SecurityKeyRequiredError extends PasskeyPolicyError {
 
 /**
  * A laptop ceremony answered from the laptop's own passkey instead of another device. A sign-up
- * whose answering provider is known names it, so the retry can get past that provider's offer.
+ * whose answering provider is known names it, so the retry can get past that provider's offer; an
+ * unnamed sign-up is told where to create the passkey, since it has none yet.
  */
 export class PhoneRequiredError extends PasskeyPolicyError {
   readonly providerName?: string
 
-  constructor(options: { providerName?: string } = {}) {
-    super(phoneRequiredMessage(options.providerName))
+  constructor(options: { providerName?: string; ceremony?: "create" | "sign-in" } = {}) {
+    super(phoneRequiredMessage(options.providerName, options.ceremony ?? "sign-in"))
     this.providerName = options.providerName
     this.name = "PhoneRequiredError"
   }
 }
 
-function phoneRequiredMessage(providerName: string | undefined): string {
+function phoneRequiredMessage(
+  providerName: string | undefined,
+  ceremony: "create" | "sign-in",
+): string {
   if (providerName === WINDOWS_HELLO) {
     return (
       "Windows Hello saved this passkey on this computer, but a sign-up here needs a phone over a " +
@@ -50,6 +54,13 @@ function phoneRequiredMessage(providerName: string | undefined): string {
       `${providerName} saved this passkey on this device, but a sign-up here needs a phone over a ` +
       `QR code, or a security key. When you try again, skip ${providerName}'s offer on this ` +
       "device. If a QR code appears, scan it with your phone. Or use your security key."
+    )
+  }
+  if (ceremony === "create") {
+    return (
+      "To sign up on this computer, create your passkey on your phone or a security key. When you " +
+      "try again, skip any offer from a password manager on this computer. If a QR code appears, " +
+      "scan it with your phone. Or use your security key."
     )
   }
   return "Scan the QR code with the phone that holds your passkey, or plug in your security key."
