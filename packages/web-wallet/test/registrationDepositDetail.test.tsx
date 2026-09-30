@@ -317,7 +317,12 @@ describe("RegistrationDepositDetailModal", () => {
     for (let i = 0; i < 6; i++) await act(async () => {})
     await act(async () =>
       buttons()
-        .find((b) => b.textContent?.includes("Pay from Rainbow"))!
+        .find((b) => b.textContent?.includes("from Rainbow"))!
+        .click(),
+    )
+    await act(async () =>
+      buttons()
+        .find((b) => b.textContent === "Confirm payment")!
         .click(),
     )
     expect(h.getL1Clients).toHaveBeenCalledWith(11155111, h.l1.account)
@@ -387,7 +392,7 @@ describe("RegistrationDepositDetailModal", () => {
       expect(
         container.querySelector("[data-testid='registration-over-limit']")?.textContent,
       ).toContain("over the $2,500 limit")
-      const payButton = buttons().find((b) => b.textContent?.includes("Pay from Rainbow"))!
+      const payButton = buttons().find((b) => b.textContent?.includes("from Rainbow"))!
       expect(payButton.disabled).toBe(true)
       await act(async () => payButton.click())
       expect(h.writeContract).not.toHaveBeenCalled()
@@ -408,7 +413,7 @@ describe("RegistrationDepositDetailModal", () => {
       for (let i = 0; i < 6; i++) await act(async () => {})
     }
     const panel = () => container.querySelector("[data-testid='funding-capacity-panel']")
-    const payButton = () => buttons().find((b) => b.textContent?.includes("Pay from Rainbow"))!
+    const payButton = () => buttons().find((b) => b.textContent?.includes("from Rainbow"))!
     // Each test pays its own address: the payment lock and the terms read are session-wide.
     let next = 0xd0
     const openFor = async (

@@ -16,8 +16,8 @@ it("does not grant a new address the previously observed balance while its read 
   const first = "0x0000000000000000000000000000000000000002" as Address
   const second = "0x0000000000000000000000000000000000000003" as Address
   function View({ address }: { address?: Address }) {
-    const value = useDepositWatch(config, address ? { token, address } : null)
-    return <span>{String(value)}</span>
+    const { balance } = useDepositWatch(config, address ? { token, address } : null)
+    return <span>{String(balance)}</span>
   }
   try {
     readContract.mockResolvedValueOnce(5n * 10n ** 18n)
@@ -40,7 +40,8 @@ it("reads a USDC-funded address in the manifest token's units", async () => {
   const token = "0x0000000000000000000000000000000000000001" as Address
   const address = "0x0000000000000000000000000000000000000002" as Address
   function View() {
-    return <span>{String(useDepositWatch(config, { token, address }))}</span>
+    const { balance, token: held } = useDepositWatch(config, { token, address })
+    return <span>{`${balance}:${held}`}</span>
   }
   try {
     readContract.mockReset()
@@ -48,7 +49,7 @@ it("reads a USDC-funded address in the manifest token's units", async () => {
       erc20.toLowerCase() === "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" ? 15_000_000n : 0n,
     )
     await act(async () => root.render(<View />))
-    expect(el.textContent).toBe("15000000000000000000")
+    expect(el.textContent).toBe("15000000000000000000:0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
   } finally {
     await act(async () => root.unmount())
   }

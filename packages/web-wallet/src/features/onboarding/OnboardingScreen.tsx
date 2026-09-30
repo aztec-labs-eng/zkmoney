@@ -168,6 +168,7 @@ import {
 import { RegistrationRefundAction } from "./RegistrationRefundAction"
 import { ManualSweepAction } from "./RegistrationDepositDetailModal"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
+import { depositTokensFor } from "../deposit/loadDepositFacts"
 import { heldDepositLine } from "../deposit/processingCopy"
 import { canManualRegistrationSweep } from "./registrationSweep"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
@@ -2215,7 +2216,7 @@ export function OnboardingScreen({
       : null,
   )
   // The preview seeds what the address holds, so its panel, celebration and title agree.
-  const depositSeen = mock ? mock.received ?? 0n : watchedDeposit
+  const depositSeen = mock ? mock.received ?? 0n : watchedDeposit.balance
   // Seen here first: the rail carries it from now on.
   useEffect(() => {
     if (!mock && record && depositSeen > 0n) {
@@ -2822,6 +2823,12 @@ export function OnboardingScreen({
                   swapAssets: swapAssetsLabel(config.network),
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
                   received: depositSeenAny ? depositSeen : undefined,
+                  receivedToken: !depositSeenAny
+                    ? undefined
+                    : mock
+                    ? depositTokensFor(config.network).find((t) => t.symbol === mock.tokenSymbol)
+                        ?.address ?? (record.depositToken as Address)
+                    : watchedDeposit.token,
                   funded: record.phase === "funded",
                   checkNote,
                 }
