@@ -29,7 +29,8 @@ vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({}),
 }))
 
-const { BURN_LANDS_IN_SECONDS, loadFasterWithdrawal, useFasterWithdrawal } = await import(
+const { DEFAULT_BURN_LANDING } = await import("../src/features/withdraw/burnTiming")
+const { loadFasterWithdrawal, useFasterWithdrawal } = await import(
   "../src/features/withdraw/useFasterWithdrawal"
 )
 type Load = NonNullable<Parameters<typeof useFasterWithdrawal>[0]["load"]>
@@ -47,6 +48,7 @@ const speedup = (speedupSeconds: number): WithdrawalSpeedupEstimate => ({
   checkpointIndex: 3,
   standardEtaSeconds: 2_700,
   tippedEtaSeconds: 2_700 - speedupSeconds,
+  worstSpeedupSeconds: speedupSeconds,
   speedupSeconds,
   confidence: "measured",
 })
@@ -90,12 +92,22 @@ describe("useFasterWithdrawal", () => {
 
   it("offers the tip and both ETAs when the tip saves enough", async () => {
     await render({})
-    expect(offer).toEqual({ proverTip: TIP, standardEtaSeconds: 2_700, tippedEtaSeconds: 1_500 })
+    expect(offer).toEqual({
+      proverTip: TIP,
+      standardEtaSeconds: 2_700,
+      tippedEtaSeconds: 1_500,
+      worstSpeedupSeconds: 1_200,
+    })
   })
 
   it("offers a tip that saves nothing too, so the sheet can say so", async () => {
     await render({ load: resolves(0) })
-    expect(offer).toEqual({ proverTip: TIP, standardEtaSeconds: 2_700, tippedEtaSeconds: 2_700 })
+    expect(offer).toEqual({
+      proverTip: TIP,
+      standardEtaSeconds: 2_700,
+      tippedEtaSeconds: 2_700,
+      worstSpeedupSeconds: 0,
+    })
   })
 
   it("hides a zero tip: the subsidy already pays for the early proof", async () => {
@@ -138,7 +150,7 @@ describe("loadFasterWithdrawal", () => {
 
     const result = await loadFasterWithdrawal(NODE)
 
-    expect(estimate).toHaveBeenCalledWith(BURN_LANDS_IN_SECONDS)
+    expect(estimate).toHaveBeenCalledWith(DEFAULT_BURN_LANDING)
     expect(sdkQuote).toHaveBeenCalledWith(expect.anything(), {
       chainId: 1n,
       proverSubsidy: PROVER_SUBSIDY,

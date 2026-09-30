@@ -41,7 +41,8 @@ import {
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
 import { estimateText, WithdrawReview } from "./WithdrawReview"
-import { FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS, useFasterWithdrawal } from "./useFasterWithdrawal"
+import { recordBurnDuration } from "./burnTiming"
+import { fasterIsWorthIt, useFasterWithdrawal } from "./useFasterWithdrawal"
 import { WithdrawalSpeedPicker, type WithdrawalSpeed } from "./WithdrawalSpeedPicker"
 import {
   LimitNotice,
@@ -121,18 +122,20 @@ export function WithdrawToWalletModal({
     amountAtomic: chargedAtomic,
     recipient,
     network: getConfig().network,
-    proverTip: speed === "faster" && faster ? faster.proverTip : 0n,
+    proverTip: speed === "faster" && faster && fasterIsWorthIt(faster) ? faster.proverTip : 0n,
   })
-  const fasterBlocked = !faster
-    ? undefined
-    : faster.standardEtaSeconds - faster.tippedEtaSeconds < FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS
-    ? "No faster right now"
-    : !quote.fee ||
+  // No tip would help: the burn is already as fast as it can be, so Faster shows as settled.
+  const fasterSettled = !!faster && !fasterIsWorthIt(faster)
+  const fasterBlocked =
+    faster &&
+    !fasterSettled &&
+    (!quote.fee ||
       chargedAtomic === undefined ||
-      chargedAtomic <= quote.fee.floorAtomic - quote.fee.proverTip + faster.proverTip
-    ? "The amount can't cover the tip"
-    : undefined
-  const proverTip = speed === "faster" && faster && !fasterBlocked ? faster.proverTip : 0n
+      chargedAtomic <= quote.fee.floorAtomic - quote.fee.proverTip + faster.proverTip)
+      ? "The amount can't cover the tip"
+      : undefined
+  const proverTip =
+    speed === "faster" && faster && !fasterSettled && !fasterBlocked ? faster.proverTip : 0n
   useEffect(() => {
     if (!faster || fasterBlocked) setSpeed("standard")
   }, [faster, fasterBlocked])
@@ -251,11 +254,14 @@ export function WithdrawToWalletModal({
       outcome.finish()
       // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
       // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
-      if (record.phase !== "submitting")
+      if (record.phase !== "submitting") {
+        const durationMs = elapsed()
+        void recordBurnDuration(durationMs)
         fireEvent("withdraw_submitted", {
-          duration_ms: elapsed(),
+          duration_ms: durationMs,
           amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
         })
+      }
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
       if (!left.current) onDone()
     } catch (e) {
@@ -421,6 +427,7 @@ export function WithdrawToWalletModal({
                     value={speed}
                     onChange={setSpeed}
                     faster={faster}
+                    settled={fasterSettled}
                     fasterBlocked={fasterBlocked}
                   />
                 )

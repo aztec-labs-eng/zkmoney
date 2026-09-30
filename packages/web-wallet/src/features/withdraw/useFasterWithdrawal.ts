@@ -10,11 +10,9 @@ import type { Address, PublicClient } from "viem"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { SWAP_QUOTE_REFRESH_MS } from "./withdrawQuote"
+import { burnLanding } from "./burnTiming"
 
-/** Seconds from confirm until the burn's checkpoint lands on L1: in-browser proving, L2 inclusion, publish. */
-export const BURN_LANDS_IN_SECONDS = 180
-
-/** A tip that saves less than this cannot be chosen. */
+/** A tip that saves less than this for certain is not worth paying. */
 export const FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS = 60
 
 /** The faster option: its tip and both ETAs, in seconds from now. */
@@ -22,7 +20,13 @@ export interface FasterWithdrawal {
   proverTip: bigint
   standardEtaSeconds: number
   tippedEtaSeconds: number
+  /** What the tip saves wherever in this device's landing window the burn lands. */
+  worstSpeedupSeconds: number
 }
+
+/** Whether a tip buys at least {@link FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS} for certain. */
+export const fasterIsWorthIt = (offer: FasterWithdrawal) =>
+  offer.worstSpeedupSeconds >= FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS
 
 export type LoadFasterWithdrawal = (
   node: WithdrawalSpeedupNode,
@@ -53,7 +57,7 @@ export const loadFasterWithdrawal: LoadFasterWithdrawal = async (node) => {
   const tuple = await getOxideTuple(config)
   const publicClient = l1PublicClient(config)
   const estimate = await speedupEstimator(config.network, node, publicClient).estimate(
-    BURN_LANDS_IN_SECONDS,
+    await burnLanding(),
   )
   const quote = await quoteWithdrawalProverTip(publicClient, {
     chainId: BigInt(config.l1ChainId),
@@ -98,6 +102,7 @@ export function useFasterWithdrawal({
                 proverTip: quote.proverTip,
                 standardEtaSeconds: estimate.standardEtaSeconds,
                 tippedEtaSeconds: estimate.tippedEtaSeconds,
+                worstSpeedupSeconds: estimate.worstSpeedupSeconds,
               }
             : undefined,
         )

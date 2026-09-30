@@ -100,7 +100,12 @@ vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => {
 // The faster option the confirm step offers; undefined offers Standard alone.
 const faster = vi.hoisted(() => ({
   offer: undefined as
-    | { proverTip: bigint; standardEtaSeconds: number; tippedEtaSeconds: number }
+    | {
+        proverTip: bigint
+        standardEtaSeconds: number
+        tippedEtaSeconds: number
+        worstSpeedupSeconds: number
+      }
     | undefined,
 }))
 vi.mock("../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
@@ -242,7 +247,12 @@ describe("WithdrawToWalletModal", () => {
 
   describe("speed", () => {
     const TIP = parseUnits("0.5", 18)
-    const offer = { proverTip: TIP, standardEtaSeconds: 44 * 60, tippedEtaSeconds: 12 * 60 }
+    const offer = {
+      proverTip: TIP,
+      standardEtaSeconds: 44 * 60,
+      tippedEtaSeconds: 12 * 60,
+      worstSpeedupSeconds: 30 * 60,
+    }
     const speed = () => container.querySelector('[aria-haspopup="listbox"]')?.textContent
     const settle = () =>
       act(async () => {
@@ -344,12 +354,14 @@ describe("WithdrawToWalletModal", () => {
       expect(fasterOption!.textContent).toBe("FasterThe amount can't cover the tip")
     })
 
-    it("disables Faster when it saves under a minute", async () => {
-      faster.offer = { ...offer, tippedEtaSeconds: offer.standardEtaSeconds - 59 }
+    it("shows Faster settled, with no tip, when a tip would not save a minute for certain", async () => {
+      faster.offer = { ...offer, worstSpeedupSeconds: 59 }
       await toConfirm("2")
-      const [, fasterOption] = await openSpeeds()
-      expect(fasterOption!.disabled).toBe(true)
-      expect(fasterOption!.textContent).toBe("FasterNo faster right now")
+      expect(speed()).toBe("Faster")
+      const trigger = container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!
+      expect(trigger.disabled).toBe(true)
+      expect(container.textContent).not.toContain("The tip is paid either way")
+      expect(row("Withdrawal fee")).toBe(`$${FEE}`)
       await clickConfirm()
       expect(submit.mock.calls[0]![7]).toBe(0n)
     })
@@ -484,7 +496,9 @@ describe("WithdrawToWalletModal", () => {
   it("hands off to the bell after the passkey and resets the form only then", async () => {
     onDone.mockImplementation(() => root.render(null))
     let settle: (record: unknown) => void = () => {}
-    submit.mockImplementation(asOperation(() => new Promise((resolve) => (settle = resolve)), "withdraw"))
+    submit.mockImplementation(
+      asOperation(() => new Promise((resolve) => (settle = resolve)), "withdraw"),
+    )
     await type("2")
     await click("Review")
     await click("Confirm withdrawal")

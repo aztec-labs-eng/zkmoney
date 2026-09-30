@@ -23,11 +23,14 @@ export function WithdrawalSpeedPicker({
   value,
   onChange,
   faster,
+  settled,
   fasterBlocked,
 }: {
   value: WithdrawalSpeed
   onChange: (speed: WithdrawalSpeed) => void
   faster: FasterWithdrawal
+  /** No tip would help: Faster shows as chosen and the choice is closed. */
+  settled?: boolean
   /** Why Faster cannot be chosen now; it is listed but disabled. */
   fasterBlocked?: string
 }) {
@@ -46,7 +49,7 @@ export function WithdrawalSpeedPicker({
       disabled: fasterBlocked !== undefined,
     },
   ]
-  const selected = options.find((o) => o.id === value) ?? options[0]
+  const selected = options.find((o) => o.id === (settled ? "faster" : value)) ?? options[0]
 
   usePickerDismiss(open, setOpen, anchorRef, triggerRef)
 
@@ -62,12 +65,13 @@ export function WithdrawalSpeedPicker({
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-controls={listboxId}
+          disabled={settled}
           onClick={() => setOpen((current) => !current)}
         >
           {selected.name}
-          <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />
+          {!settled && <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />}
         </button>
-        {open && (
+        {open && !settled && (
           <div
             id={listboxId}
             className="ww-deposit__picker"
@@ -97,7 +101,7 @@ export function WithdrawalSpeedPicker({
           </div>
         )}
       </div>
-      {value === "faster" && (
+      {value === "faster" && !settled && (
         <small className="ww-withdraw__fee-note">{FASTER_WITHDRAWAL_NOTE}</small>
       )}
     </>
