@@ -1252,6 +1252,7 @@ describe("pending step — deferred broadcast behind the held address", () => {
     expect(
       container.querySelector('[data-testid="registration-address-publishing"]'),
     ).not.toBeNull()
+    expect(container.textContent).not.toContain("Send to")
     expect(container.textContent).toContain("Publishing your deposit address…")
     expect(button("Retry")).toBeUndefined()
     await act(async () => {
@@ -1259,6 +1260,7 @@ describe("pending step — deferred broadcast behind the held address", () => {
       release(true)
     })
     expect(container.textContent).toContain("0x000000...0000c3")
+    expect(container.textContent).toContain("Send to")
     expect(container.querySelector('[data-testid="registration-address-publishing"]')).toBeNull()
     expect(container.textContent).not.toContain("Publishing your deposit address…")
     expect(h.buildRetrySignDeps).not.toHaveBeenCalled()

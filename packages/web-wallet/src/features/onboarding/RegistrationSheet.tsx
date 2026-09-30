@@ -264,11 +264,8 @@ function RegistrationSheetPayment({
         {publishing && (
           <>
             <div className="ww-send-to" data-testid="registration-address-publishing">
-              <div className="ww-send-to__copy">
-                <span className="ww-send-to__label">Send to</span>
-                <span className="ww-send-to__value">
-                  <Spinner size={12} />
-                </span>
+              <div className="ww-send-to__copy" style={{ justifyContent: "center" }}>
+                <Spinner size={12} />
               </div>
             </div>
             <div className="ww-send-to__note">{checkNote ?? PUBLISHING_NOTE}</div>
