@@ -1,6 +1,5 @@
 import { type PasskeyReportEnv, passkeyReportEnvFor } from "@obsidion/passkey-web"
 import { passkeyTelemetry } from "../lib/passkeyTelemetry"
-import { reloadPage } from "../platform/storage/walletStorage"
 import { sponsorshipErrorCopy } from "../features/allowance/sponsorshipError"
 
 /**
@@ -52,7 +51,11 @@ const OUT_OF_MEMORY = {
   title: "Not enough memory",
   message:
     "The browser could not give zk.money the memory it needs. Wait a few seconds, then reload the page.",
-  retry: { label: "Reload page", run: () => void reloadPage() },
+  retry: {
+    label: "Reload page",
+    run: () =>
+      void import("../platform/storage/walletStorage").then(({ reloadPage }) => reloadPage()),
+  },
 }
 
 /** Normalize a caught value into the reportable modal used for unexpected failures. */

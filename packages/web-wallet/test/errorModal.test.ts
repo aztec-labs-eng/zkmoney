@@ -34,7 +34,7 @@ describe("showReportableError for a WebAssembly memory failure", () => {
     return payload!
   }
 
-  it("tells the person to reload, offers a reload and keeps the report", () => {
+  it("tells the person to reload, offers a reload and keeps the report", async () => {
     const error = Object.assign(new Error("Out of memory"), { name: "RangeError" })
     const payload = reported(error, "The request link wasn't created — try again.")
     expect(payload).toMatchObject({
@@ -48,7 +48,7 @@ describe("showReportableError for a WebAssembly memory failure", () => {
     expect(payload.retry?.label).toBe("Reload page")
 
     payload.retry!.run()
-    expect(reloadPage).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(reloadPage).toHaveBeenCalledOnce())
   })
 
   it("keeps the unexpected-error modal for another failure", () => {
