@@ -7,7 +7,7 @@ const h = vi.hoisted(() => ({
   pending: null as PendingRegistrationRecord | null,
   derive: vi.fn(),
   makeDeriver: vi.fn(),
-  run: vi.fn<(deps: SipaRecoveryDeps) => Promise<Hex>>(),
+  run: vi.fn<(deps: SipaRecoveryDeps) => Promise<{ hash: Hex; deployed: null }>>(),
   readDeployed: vi.fn(async () => true),
   readContract: vi.fn(async () => 10n),
   tuple: { token: `0x${"11".repeat(20)}`, sipaFactory: `0x${"22".repeat(20)}` },
@@ -87,7 +87,7 @@ beforeEach(() => {
   }
   h.makeDeriver.mockReturnValue(h.derive)
   h.derive.mockResolvedValue({ sipaArgs })
-  h.run.mockResolvedValue(nameHash)
+  h.run.mockResolvedValue({ hash: nameHash, deployed: null })
 })
 
 describe("registration recovery derivation", () => {

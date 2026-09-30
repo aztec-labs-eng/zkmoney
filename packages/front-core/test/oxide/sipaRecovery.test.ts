@@ -74,9 +74,9 @@ beforeEach(() => {
 describe("runSipaRecovery", () => {
   it("derives, signs, submits, waits, and flips the record to recovered", async () => {
     const { deps, store, send } = makeDeps()
-    const hash = await runSipaRecovery(deps)
+    const result = await runSipaRecovery(deps)
 
-    expect(hash).toBe(HASH)
+    expect(result).toEqual({ hash: HASH, deployed: null })
     expect(mocks.deriveRecoveryPrivateKey).toHaveBeenCalledWith(
       0x5eedn,
       expect.objectContaining({ toString: expect.any(Function) }),
@@ -210,12 +210,13 @@ describe("runSipaRecovery", () => {
         predict,
       },
     })
-    await runSipaRecovery(deps)
+    const result = await runSipaRecovery(deps)
     expect(mocks.buildSipaRecoverCall).toHaveBeenCalledWith(
       expect.objectContaining({
         deployed: false,
         deployment: candidate,
       }),
     )
+    expect(result).toEqual({ hash: HASH, deployed: candidate })
   })
 })

@@ -108,6 +108,7 @@ export interface RecoveryDeps {
   stealthKey: () => Promise<SipaRecoveryDeps["stealthKey"]>
   signAccount?: SipaRecoveryDeps["signAccount"]
   accountInitCode?: Hex
+  rebroadcast?: (record: SIPADepositRecord, candidate: SipaRecoverCandidate) => void
   /** Injectable for tests. */
   run?: typeof runSipaRecovery
 }
@@ -179,7 +180,7 @@ export async function recoverSipaDeposit(
 }
 
 async function runRecovery(record: SIPADepositRecord, token: Address, deps: RecoveryDeps) {
-  return await (deps.run ?? runSipaRecovery)({
+  const { hash, deployed } = await (deps.run ?? runSipaRecovery)({
     record,
     stealthKey: await deps.stealthKey(),
     signAccount: deps.signAccount,
@@ -192,6 +193,8 @@ async function runRecovery(record: SIPADepositRecord, token: Address, deps: Reco
     waitForReceipt: deps.channel.waitForReceipt,
     store: deps.store,
   })
+  if (deployed && record.intent !== "registration") deps.rebroadcast?.(record, deployed)
+  return hash
 }
 
 /**
@@ -289,6 +292,7 @@ export interface RecoverDepositOptions {
   from?: Hex
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
+  rebroadcast?: RecoveryDeps["rebroadcast"]
 }
 
 /** Recover `record` over whichever channel this build has. Resolves to the L1 recovery tx hash. */
@@ -360,6 +364,7 @@ export async function recoverDeposit(
     store: SIPADepositStore.get(new WebStorageAdapter()),
     stealthKey: webStealthKey,
     accountInitCode,
+    rebroadcast: opts.rebroadcast,
     signAccount: (account, hash) =>
       signAccountDigest({ account, hash, chainId: config.l1ChainId, bootstrap, reader, passkey }),
   })

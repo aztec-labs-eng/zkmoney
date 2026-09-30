@@ -595,7 +595,7 @@ describe("refund then restart the earned registration", () => {
     await rail.upsert(OLD, { phase: "recoverable", recoveryTxHash: undefined })
     const run = vi.fn(async () => {
       await rail.upsert(OLD, { phase: "recovered", recoveryTxHash: HASH })
-      return HASH
+      return { hash: HASH, deployed: null }
     })
     // The rest of the 15 DAI landed after the balance read; the receipt says what moved.
     h.receipt.mockResolvedValue({
@@ -669,7 +669,7 @@ describe("refund then restart the earned registration", () => {
         stealthKey: async () => ({} as never),
         run: vi.fn(async () => {
           await rail.upsert(OLD, { phase: "recovered", recoveryTxHash: HASH })
-          return HASH
+          return { hash: HASH, deployed: null }
         }),
       }),
     ).resolves.toBe(HASH)
@@ -712,7 +712,7 @@ describe("refund then restart the earned registration", () => {
         stealthKey: async () => ({} as never),
         run: vi.fn(async () => {
           await rail.upsert(OLD, { phase: "recovered", recoveryTxHash: later })
-          return later
+          return { hash: later, deployed: null }
         }),
       }),
     ).resolves.toBe(later)

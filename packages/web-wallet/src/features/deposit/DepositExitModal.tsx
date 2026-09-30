@@ -15,7 +15,9 @@ import {
   depositAmounts,
   sipaSweepAllowed,
   useAztecContext,
+  useContractServiceContext,
   type SIPADepositRecord,
+  type SipaRecoverCandidate,
 } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -50,6 +52,7 @@ import {
 import { isWalletRejection, useL1Wallet } from "./l1Wallet"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
 import { selfSweep, SweepRefusedError } from "./sipaSweep"
+import { getSipaDepositGateway } from "./sipaGateway"
 import { unsweepableCopy } from "./unsweepableCopy"
 import { DepositProcessingNotice } from "./DepositProcessingNotice"
 import { useSipaProcessing } from "./sipaProcessing"
@@ -122,6 +125,7 @@ export function DepositExitModal({
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const { obsidionWallet } = useAztecContext()
+  const { contractService } = useContractServiceContext()
   const { copied, copy } = useCopy()
   // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ.
   const registration = registrationRecordForSipa(record.sipaAddress)
@@ -204,11 +208,32 @@ export function DepositExitModal({
     setNotice(undefined)
     setSubmitUrl(undefined)
     const elapsed = lapTimer()
+    const rebroadcast = (recovered: SIPADepositRecord, candidate: SipaRecoverCandidate): void => {
+      const send = async () => {
+        if (!obsidionWallet || !contractService)
+          throw new Error(
+            "The wallet is still starting, so the sweep of the other tokens did not start. Try again in a moment.",
+          )
+        await getSipaDepositGateway().broadcastRecoveredSipa(
+          obsidionWallet,
+          contractService,
+          recovered,
+          candidate,
+        )
+      }
+      void send().catch((e) =>
+        showReportableError(e, "deposit:rebroadcast", {
+          title: "Sweep not scheduled",
+          retry: { label: "Try again", run: () => rebroadcast(recovered, candidate) },
+        }),
+      )
+    }
     const opts = {
       destination: bridgeMode ? (destination as Address) : undefined,
       from: l1.account ?? undefined,
       onHelperOpened: setSubmitUrl,
       onStage: setStage,
+      rebroadcast,
     }
     // One passkey assertion recovers the keys the registration sweep re-derives and signs with.
     // The registration is re-read at submit: the detection tick can settle it (swept, failed_taken)

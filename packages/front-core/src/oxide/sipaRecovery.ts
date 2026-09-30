@@ -139,7 +139,9 @@ async function matchDeployArgs(
   return null
 }
 
-export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
+export async function runSipaRecovery(
+  deps: SipaRecoveryDeps,
+): Promise<{ hash: Hex; deployed: SipaRecoverCandidate | null }> {
   const { record } = deps
   const messageSecret = Fr.fromHexString(record.messageSecret)
 
@@ -238,5 +240,5 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
     ...(record.tokenDecimals !== undefined ? { tokenDecimals: record.tokenDecimals } : {}),
   })
   logger.log(`[sipaRecovery] recovered ${record.sipaAddress.slice(0, 10)}… in tx ${hash}`)
-  return hash
+  return { hash, deployed: origin }
 }

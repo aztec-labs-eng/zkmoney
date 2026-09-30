@@ -34,6 +34,8 @@ const h = vi.hoisted(() => ({
   showReportableError: vi.fn(),
   // Swapped per describe: undefined for the plain-deposit tests, truthy for the registration ones.
   wallet: { current: undefined as unknown },
+  contractService: { current: undefined as unknown },
+  broadcastRecoveredSipa: vi.fn(),
   processing: { current: undefined as unknown },
   retry: vi.fn(async (_sipa: string) => undefined),
   capacityKey: { current: undefined as unknown },
@@ -89,6 +91,10 @@ vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({ obsidionWallet: h.wallet.current }),
+  useContractServiceContext: () => ({ contractService: h.contractService.current }),
+}))
+vi.mock("../src/features/deposit/sipaGateway", () => ({
+  getSipaDepositGateway: () => ({ broadcastRecoveredSipa: h.broadcastRecoveredSipa }),
 }))
 // The passkey helper drags the onboarding flow in; the registration tests only need its keys.
 vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
@@ -734,6 +740,8 @@ describe("DepositExitModal — opened from Recover", () => {
     await act(async () => root.unmount())
     container.remove()
     h.processing.current = undefined
+    h.wallet.current = undefined
+    h.contractService.current = undefined
     vi.clearAllMocks()
   })
 
@@ -806,6 +814,34 @@ describe("DepositExitModal — opened from Recover", () => {
     await render(true)
     expect(button("Sweep now")).toBeUndefined()
     expect(button("Recover to 0x0000…00aa")).toBeDefined()
+  })
+
+  it("keeps a confirmed recovery done when the sweep of the tokens left behind fails", async () => {
+    const { recoverDeposit } = await import("../src/features/deposit/sipaRecovery")
+    const candidate = { protocol: "account" } as never
+    vi.mocked(recoverDeposit).mockImplementationOnce(async (record, opts) => {
+      opts?.rebroadcast?.(record, candidate)
+      return SWEEP_HASH
+    })
+    h.wallet.current = {}
+    h.contractService.current = {}
+    h.broadcastRecoveredSipa.mockRejectedValueOnce(new Error("sponsor down"))
+    h.processing.current = held
+    await render(true)
+    await act(async () => button("Recover to 0x0000…00aa")!.click())
+    expect(h.broadcastRecoveredSipa).toHaveBeenCalledWith(
+      h.wallet.current,
+      h.contractService.current,
+      stuck,
+      candidate,
+    )
+    expect(container.textContent).toContain("Deposit recovered")
+    expect(h.showReportableError).toHaveBeenCalledOnce()
+    expect(h.showReportableError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "sponsor down" }),
+      "deposit:rebroadcast",
+      expect.objectContaining({ retry: expect.anything() }),
+    )
   })
 
   it("leads with recovery and states the capacity reason, with no sweep to wait on", async () => {

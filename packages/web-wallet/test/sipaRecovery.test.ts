@@ -139,7 +139,10 @@ describe("recoverSipaDeposit", () => {
     sendTransaction: vi.fn(async () => HASH),
     waitForReceipt: vi.fn(async () => true),
   }
-  const run = vi.fn(async () => HASH)
+  const run = vi.fn(
+    async (): Promise<{ hash: Hex; deployed: unknown }> => ({ hash: HASH, deployed: null }),
+  )
+  const rebroadcast = vi.fn()
   const store = { get: vi.fn(() => null), upsert: vi.fn() }
   const stealthKey = { scalar: 7n, publicKey: { x: 1n, y: 2n } }
 
@@ -181,10 +184,41 @@ describe("recoverSipaDeposit", () => {
     store,
     stealthKey: async () => stealthKey as never,
     run: run as never,
+    rebroadcast,
   })
 
   beforeEach(() => {
     run.mockClear()
+    rebroadcast.mockClear()
+  })
+
+  describe("after a recovery that deploys the SIPA", () => {
+    const candidate = { protocol: "account", sipaFactory: WALLET, args: {} }
+
+    it("sends a new sweep broadcast for the tokens left in it", async () => {
+      run.mockResolvedValueOnce({ hash: HASH, deployed: candidate })
+      const rec = record({ tokenAddress: TUPLE_TOKEN })
+      await expect(recoverSipaDeposit(rec, deps(holding(5n)))).resolves.toBe(HASH)
+      expect(rebroadcast).toHaveBeenCalledWith(rec, candidate)
+    })
+
+    it("sends one after an ETH recovery too", async () => {
+      run.mockResolvedValueOnce({ hash: HASH, deployed: candidate })
+      const rec = record({ tokenAddress: zeroAddress, tokenSymbol: "ETH", tokenDecimals: 18 })
+      await recoverSipaDeposit(rec, deps(holding(0n), [DAI], 1n))
+      expect(rebroadcast).toHaveBeenCalledWith(rec, candidate)
+    })
+
+    it("sends none for a registration SIPA", async () => {
+      run.mockResolvedValueOnce({ hash: HASH, deployed: candidate })
+      await recoverSipaDeposit(record({ intent: "registration" }), deps(holding(5n)))
+      expect(rebroadcast).not.toHaveBeenCalled()
+    })
+  })
+
+  it("sends no new broadcast when the SIPA already had code", async () => {
+    await recoverSipaDeposit(record(), deps(holding(5n)))
+    expect(rebroadcast).not.toHaveBeenCalled()
   })
 
   it("refuses a deposit whose note has not been discovered", async () => {
