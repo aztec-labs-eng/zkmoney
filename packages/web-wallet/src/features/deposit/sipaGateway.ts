@@ -22,7 +22,7 @@ import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classA
  * asset layer's balance reflects the credit.
  */
 import { NO_FROM } from "@aztec/aztec.js/account"
-import type { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxHash } from "@aztec/stdlib/tx"
 import {
@@ -40,6 +40,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
+  buildDepositIntent,
   buildSipaSweepBroadcasts,
   predictAccountAddress,
   deriveSharedSecret,
@@ -78,6 +79,7 @@ import {
   bootPriority,
   type SIPADepositRecord,
   type SipaDepositSyncResult,
+  type SipaRecoverCandidate,
 } from "@obsidion/front-core"
 import { getConfig, l1ChainFor } from "../../config/env"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
@@ -508,6 +510,12 @@ export interface SipaDepositGateway {
     contractService: ContractService,
     sipa: SelfResolvedSipa,
     operationId?: string,
+  ): Promise<void>
+  broadcastRecoveredSipa(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    record: SIPADepositRecord,
+    candidate: SipaRecoverCandidate,
   ): Promise<void>
 }
 
@@ -1252,6 +1260,54 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     })
     if (subscribe) noteSubscribed(keys.account, fpcAddress, railId)
     maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
+  }
+
+  async broadcastRecoveredSipa(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    record: SIPADepositRecord,
+    candidate: SipaRecoverCandidate,
+  ): Promise<void> {
+    this.bind(wallet)
+    const tuple = await getOxideTuple(this.config)
+    const keys = await this.unlockedKeys(wallet)
+    if (!keys) throw new Error("no account for this session — enter with your passkey first")
+    const user = keys.account.getAddress()
+    const implementation = await this.depositImplementation(tuple)
+    const intent = buildDepositIntent({
+      implementation,
+      recipientCommitment: record.recipientHash as Hex,
+    })
+    const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+    if (
+      !same(user.toString(), record.recipientL2Address) ||
+      !same(candidate.sipaFactory, requireTupleField(tuple, "sipaFactory")) ||
+      !same(candidate.args.implementation, implementation) ||
+      !same(candidate.args.intentHash, intent.intentHash) ||
+      candidate.args.rollupVersion !== BigInt(requireTupleField(tuple, "rollupVersion"))
+    ) {
+      throw new Error(
+        "The recovery finished, but the wallet could not schedule a sweep for the other tokens at this deposit " +
+          "address, because the address belongs to another account or network version. Contact support to move them.",
+      )
+    }
+    await this.sendSweepBroadcast(
+      wallet,
+      contractService,
+      tuple,
+      keys,
+      {
+        recipient: user,
+        sharedSecretSalt: Fr.fromString(record.messageSecret),
+        resweepable: candidate.args.resweepable,
+        intentHash: intent.intentHash,
+        sipa: record.sipaAddress,
+        deployArgs: candidate.args,
+        intentData: intent.intentData,
+        proofs: intent.proofs,
+      },
+      {},
+    )
   }
 
   async broadcastResolvedSipa(
