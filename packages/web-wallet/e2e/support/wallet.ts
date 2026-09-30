@@ -105,7 +105,7 @@ export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
  * `SIPA_POOL_TARGET` in src/features/deposit/sipaGateway.ts, which the e2e cannot import (it would
  * pull the browser module graph into Node).
  */
-export const SIPA_POOL_TARGET = 1
+export const SIPA_POOL_TARGET = 3
 
 /**
  * Wait until the wallet's pool of pre-broadcast deposit addresses is `depth` deep.

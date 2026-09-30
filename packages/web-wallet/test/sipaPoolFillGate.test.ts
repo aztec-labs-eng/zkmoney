@@ -5,7 +5,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { OperationStore, PendingRegistrationStore } from "@obsidion/front-core"
-import { fillPool, POOL_FILL_IDLE_MS, poolFillReady } from "../src/features/deposit/sipaGateway"
+import {
+  fillPool,
+  POOL_FILL_ALLOWANCE_RESERVE,
+  POOL_FILL_IDLE_MS,
+  poolFillAffordable,
+  poolFillReady,
+} from "../src/features/deposit/sipaGateway"
 import { getPendingStore } from "../src/features/onboarding/webRegistration"
 import { getOperationStore } from "../src/features/operations/operations"
 import { runUserFlow } from "../src/features/provingGate"
@@ -123,5 +129,35 @@ describe("fillPool", () => {
       publish,
     })
     expect(publish).not.toHaveBeenCalled()
+  })
+
+  it("ends the fill before any proof when the derive declines", async () => {
+    const publish = vi.fn(async () => {})
+    await fillPool({ ready: () => true, full: () => false, derive: async () => null, publish })
+    expect(publish).not.toHaveBeenCalled()
+  })
+})
+
+describe("poolFillAffordable", () => {
+  const allowance = (over: Partial<Parameters<typeof poolFillAffordable>[0]>) => ({
+    subscribed: true,
+    uses: 10,
+    maxTx: 10,
+    refillPeriod: 86_400,
+    ...over,
+  })
+
+  it("fills only while the fill leaves the user's reserve", () => {
+    expect(poolFillAffordable(allowance({ uses: POOL_FILL_ALLOWANCE_RESERVE + 1 }))).toBe(true)
+    expect(poolFillAffordable(allowance({ uses: POOL_FILL_ALLOWANCE_RESERVE }))).toBe(false)
+  })
+
+  it("counts a first subscribe against the allowance it opens", () => {
+    expect(poolFillAffordable(allowance({ subscribed: false, uses: 0, maxTx: 3 }))).toBe(true)
+    expect(poolFillAffordable(allowance({ subscribed: false, uses: 0, maxTx: 2 }))).toBe(false)
+  })
+
+  it("does not fill on an allowance whose renewal it cannot confirm", () => {
+    expect(poolFillAffordable(allowance({ uses: 0 }))).toBe(false)
   })
 })
