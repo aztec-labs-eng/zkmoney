@@ -18,6 +18,7 @@ import {
 import { userFlowActive } from "../src/features/provingGate"
 import { recoverInterrupted } from "../src/features/operations/OperationsMount"
 import { getWithdrawalStore } from "../src/features/withdraw/withdrawGateway"
+import { getPendingStore } from "../src/features/onboarding/webRegistration"
 
 const hash = `0x${"ab".repeat(32)}`
 const flush = () => new Promise((r) => setTimeout(r, 0))
@@ -323,6 +324,32 @@ describe("recoverInterrupted", () => {
     await recoverInterrupted(activeSince, now)
     expect(ops.get("rep2")).toMatchObject({ state: "sent", txHash: hash })
     expect((await row())?.status).toBe("pending")
+  })
+
+  it("sends, not fails, a registration broadcast a reload cut off before the operation held its hash", async () => {
+    const ops = getOperationStore()
+    await ops.begin({ operationId: "reg", flow: "registration", summary: "Reg", scope: null }, 1)
+    await ops.markProving("reg")
+    ops.release("reg")
+    // The record's write landed; the operation's did not.
+    await getPendingStore().upsert(
+      "0x00000000000000000000000000000000000000aa",
+      { broadcastTxHash: hash, broadcastOperationId: "reg" },
+      {
+        tag: "alice",
+        nameHash: `0x${"77".repeat(32)}`,
+        l2Address: `0x${"aa".repeat(32)}`,
+        l1ChainId: 11155111,
+        sipaAddress: "0x000000000000000000000000000000000000d0d0",
+        depositToken: "0x00000000000000000000000000000000000000d4",
+        broadcast: false,
+        phase: "awaiting_deposit",
+        retries: 0,
+        startTime: 1,
+      },
+    )
+    await recoverInterrupted(activeSince, now)
+    expect(ops.get("reg")).toMatchObject({ state: "sent", txHash: hash })
   })
 
   it("sends an operation begun the moment this tab became active whose flow's record holds the hash", async () => {

@@ -68,7 +68,10 @@ export function createWebRegistrationBroadcaster(
     return runOperation(
       { operationId, flow: "registration", summary: "Registration address" },
       async () => {
-        const submission = trackSubmission(operationId, onSubmitted)
+        const submission = trackSubmission(
+          operationId,
+          onSubmitted && ((txHash) => onSubmitted(txHash, operationId)),
+        )
         try {
           await sendBroadcast(deps, payload, operationId)
         } catch (err) {

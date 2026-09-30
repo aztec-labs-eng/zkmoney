@@ -73,6 +73,7 @@ import {
   syncSipaDeposits,
   SIPADepositStore,
   trackSubmission,
+  TxInFlightError,
   upsertDepositL1WalletContact,
   WalletSyncCoordinator,
   bootPriority,
@@ -1143,6 +1144,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         sponsor: opts.sponsor,
         operationId,
       })
+    } catch (err) {
+      // A sent broadcast whose fate is unknown stays with the monitor: failing it would read as
+      // dropped and invite a second broadcast while the first may still land.
+      const inFlight = await submission?.survived(wallet.node)
+      throw inFlight ? new TxInFlightError(inFlight, err) : err
     } finally {
       await submission?.stop()
     }

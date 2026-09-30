@@ -75,6 +75,9 @@ export interface PendingRegistrationRecord {
   broadcastStartedAt?: number
   /** The unlanded broadcast that reached the node. The transaction monitor decides its fate. */
   broadcastTxHash?: string
+  /** The monitor's operation for `broadcastTxHash`, so boot recovery can hand it the hash when a
+   *  reload lands between the two writes. */
+  broadcastOperationId?: string
   /** ms epoch a funding transfer at/above the floor was first seen at the SIPA. */
   fundedAt?: number
   /** The L1 transfer that funded the SIPA (self-initiated deposits only; a third-party's is invisible). */
