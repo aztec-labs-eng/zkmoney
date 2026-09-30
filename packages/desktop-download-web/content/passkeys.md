@@ -78,10 +78,11 @@ The security key gave no secret key on this device. Known causes: an iPhone olde
 Bio, or an Android phone with out-of-date Google Play services. Update the device, or use a YubiKey 5
 on another device.
 
-### <span id="old-browser"></span>"Update this browser to continue"
+### <span id="old-browser"></span>"Update this browser, or use Chrome"
 
 On a Mac, signing up needs Safari 26 or later, or Firefox 139 or later. Older versions can still
-sign in. On an iPhone, zk.money needs iOS 18.4 or later, and shows a warning on older versions.
+sign in. Safari updates apart from macOS, in **System Settings > General > Software Update**. Or
+sign up in Chrome, or on your phone. On an iPhone, zk.money needs iOS 18.4 or later, and shows a warning on older versions.
 Update iOS in Settings, or use another device.
 
 ### <span id="leftover-passkey"></span>A passkey is left over
