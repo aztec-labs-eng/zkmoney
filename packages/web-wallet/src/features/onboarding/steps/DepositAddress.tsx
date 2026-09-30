@@ -1,7 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { erc20Abi, formatUnits, type Address, type Hex } from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
-import { SIPA_SWAP_MAX_SLIPPAGE_BPS } from "@obsidion/core/constants"
 import {
   addressShareDecision,
   depositTokenValuation,
@@ -257,21 +256,17 @@ export function DepositPayBlock({
   )
 }
 
-const ceilDiv = (a: bigint, b: bigint) => (a + b - 1n) / b
-
 /**
- * `total` (fee-token base units) in `pick`'s base units, rounded up. A swapped token is padded by the
- * sweep's conversion allowance, which values it below parity against the floor; any excess lands in
- * the opening balance.
+ * `total` (fee-token base units) in `pick`'s base units, rounded up so a coarser token never
+ * underpays. The ask sits above the floor by more than the sweep swap's slippage, so parity holds.
  */
 export function pickedAmount(
   total: bigint,
   feeDecimals: number,
   pick: { decimals: number },
-  swapped: boolean,
 ): bigint {
-  const gross = swapped ? ceilDiv(total * 10_000n, 10_000n - SIPA_SWAP_MAX_SLIPPAGE_BPS) : total
-  return ceilDiv(gross, 10n ** BigInt(Math.max(feeDecimals - pick.decimals, 0)))
+  const scale = 10n ** BigInt(Math.max(feeDecimals - pick.decimals, 0))
+  return (total + scale - 1n) / scale
 }
 
 // Session-scoped: closing a sheet or disconnecting must not forget an in-flight payment.
@@ -323,7 +318,7 @@ function ConnectedWalletPay({
   const pick = held ?? picked
   // By symbol: off mainnet the list is rebuilt each render.
   const swapped = pick.symbol !== tokens[0].symbol
-  const amount = pickedAmount(total, tokens[0].decimals, pick, swapped)
+  const amount = pickedAmount(total, tokens[0].decimals, pick)
 
   const pay = async () => {
     const current = payments.get(key)
@@ -666,14 +661,17 @@ function PayConfirmModal({
               <hr className="ww-divider" />
               <div className="ww-deposit__fact">
                 <span>Opening balance</span>
-                <b>{usd(split.opening)}</b>
+                <b data-testid="registration-pay-opening">
+                  {/* A swap settles at the market rate, so the figure is an estimate. */}
+                  {swapped && split.opening !== undefined ? "~" : ""}
+                  {usd(split.opening)}
+                </b>
               </div>
             </>
           )}
           {swapped && (
             <p className="ww-limits__note">
-              Includes up to {Number(SIPA_SWAP_MAX_SLIPPAGE_BPS) / 100}% for swapping {pick.symbol}{" "}
-              to {feeToken.symbol} at the market rate
+              {pick.symbol} is swapped to {feeToken.symbol} at the market rate
               {split ? ", so the opening balance can differ" : ""}.
             </p>
           )}
