@@ -1023,7 +1023,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
             sponsor.fpcArtifact,
             keys.account.getAddress(),
             sponsor.railId,
-          ).catch(() => undefined)
+          ).catch((err) => {
+            console.warn(
+              "[sipaGateway] could not read the sponsored allowance; skipping the fill",
+              err,
+            )
+            return undefined
+          })
           if (!allowance || !poolFillAffordable(allowance)) return null
           const day = await chainEpochDay(wallet)
           const { address, nonce } = await this.deriveSipa(
