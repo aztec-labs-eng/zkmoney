@@ -18,6 +18,21 @@ import { createExternalState } from "../lib/externalState"
 const userFlows = createExternalState(0)
 let backgroundProve: Promise<void> = Promise.resolve()
 
+let lastInput = Date.now()
+if (typeof window !== "undefined") {
+  for (const type of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"]) {
+    window.addEventListener(type, () => void (lastInput = Date.now()), {
+      capture: true,
+      passive: true,
+    })
+  }
+}
+
+/** No pointer, key or scroll input for `ms`: optional background proofs wait for this. */
+export function userIdleFor(ms: number, now: number = Date.now()): boolean {
+  return now - lastInput >= ms
+}
+
 /** True while any user-initiated tx flow is running — background provers must not start. */
 export function userFlowActive(): boolean {
   return userFlows.get() > 0
