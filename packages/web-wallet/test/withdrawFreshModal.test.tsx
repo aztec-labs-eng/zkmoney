@@ -14,6 +14,7 @@ import type { FreshWithdrawStage } from "../src/features/withdraw/freshAddressGa
 type Route = "USDC" | "USDT" | "ETH" | "DAI"
 type Stage = FreshWithdrawStage["stage"]
 const submit = vi.fn()
+const single = vi.fn()
 const resumeSubmit = vi.fn()
 const cfg = { network: "sandbox" }
 const walletAsset = { balance: 100, balanceAtomic: parseUnits("100", 18) }
@@ -45,6 +46,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../src/features/withdraw/freshAddressGateway", () => ({
   submitFreshAddressWithdrawal: submit,
+  submitFreshAddressSingle: single,
   resumeFreshAddressFunds: resumeSubmit,
   freshLegBurnAmount: (display: string, floor: bigint) => parseUnits(display, 18) + floor,
 }))
@@ -144,6 +146,7 @@ describe("WithdrawFreshModal", () => {
     vi.mocked(fireEvent).mockClear()
     vi.mocked(showReportableError).mockClear()
     submit.mockReset().mockImplementation(() => new Promise(() => {}))
+    single.mockReset().mockImplementation(() => new Promise(() => {}))
     resumeSubmit.mockReset().mockImplementation(() => new Promise(() => {}))
     onDone.mockReset()
     routes = freshRoutes()
@@ -293,6 +296,64 @@ describe("WithdrawFreshModal", () => {
       fundsAsset: "DAI",
       quotes: { funds: { relayerTip: 0n, floorAtomic: routes.DAI.floor } },
     })
+  })
+
+  it("sends ETH funds as one withdrawal, with no gas share", async () => {
+    await pick("ETH")
+    expect(button("$5")).toBeUndefined()
+    expect(container.textContent).not.toContain("Gas for the address")
+    expect(row("Withdrawal fee")).toBe("$0.45")
+    expect(container.textContent).toContain("Includes $0.15 for L1 gas at 3.4 gwei.")
+    await click("MAX")
+    expect(input().value).toBe("99.55")
+
+    await type("30")
+    expect(routes.ETH.amounts.at(-1)).toBe(parseUnits("30.45", 18))
+    await click("Review")
+    expect(row("Send")).toBe("$30 ≈ 0.01 ETH")
+    expect(row("Arrives as gas")).toBeUndefined()
+    expect(row("Sending total")).toBe("$30.45")
+    expect(row("Network")).toBe("Ethereum · 1 withdrawal")
+
+    await click("Withdraw privately")
+    expect(submit).not.toHaveBeenCalled()
+    expect(single).toHaveBeenCalledTimes(1)
+    expect(single.mock.calls[0][1]).toMatchObject({
+      fundsDisplay: "30",
+      fundsAsset: "ETH",
+      quotes: { funds: quote("ETH", parseUnits("30", 18) / 3000n, 18) },
+    })
+  })
+
+  it("keeps the gas pick for when the asset leaves ETH", async () => {
+    await click("$10")
+    await pick("ETH")
+    await pick("USDC")
+    expect(button("$10").getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("offers Cancel on the ETH withdrawal while it builds, and returns to confirm when it fails", async () => {
+    let onStage!: (s: Stage) => void
+    let fail!: () => void
+    single.mockImplementation(
+      (_deps, _input, advance) =>
+        new Promise((_, reject) => {
+          onStage = advance
+          fail = () => reject(new Error("Withdrawal failed"))
+        }),
+    )
+    await pick("ETH")
+    await confirm()
+    await act(async () => onStage("building"))
+    expect(button("Cancel")).toBeDefined()
+    await act(async () => onStage("proving"))
+    expect(button("Cancel")).toBeUndefined()
+
+    await act(async () => fail())
+    expect(onDone).not.toHaveBeenCalled()
+    expect(showReportableError).toHaveBeenCalledOnce()
+    expect(fired("withdraw_submitted")).toBe(0)
+    expect(button("Withdraw privately")).toBeDefined()
   })
 
   it.each([

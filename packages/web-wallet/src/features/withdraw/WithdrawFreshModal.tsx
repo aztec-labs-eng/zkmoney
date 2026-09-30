@@ -47,9 +47,11 @@ import { networkHasSwapStack } from "./freshAddressAvailability"
 import {
   freshLegBurnAmount,
   resumeFreshAddressFunds,
+  submitFreshAddressSingle,
   submitFreshAddressWithdrawal,
   type FreshLeg,
   type FreshLegQuote,
+  type FreshWithdrawalResult,
   type FreshWithdrawStage,
 } from "./freshAddressGateway"
 import { AssetPicker } from "./WithdrawalAssetPicker"
@@ -64,7 +66,7 @@ import {
 const GAS_CHIPS = [1, 5, 10, 15]
 const DEFAULT_GAS = 5
 
-/** A resume runs no gas leg; the gateway's input still names one. */
+/** Without a gas leg, the gateway's input still names one. */
 const NO_GAS_QUOTE: FreshLegQuote = { relayerTip: 0n, amountOut: 0n, decimals: 18, floorAtomic: 0n }
 
 /** A network without a swap stack cannot price the gas leg, so the sheet stops at the amount step. */
@@ -82,7 +84,8 @@ const legQuote = ({ status, fee, estimate }: WithdrawalQuoteState): FreshLegQuot
 
 /**
  * Amount entry → review → two sponsored burns to a fresh L1 address: the gas leg (ETH) first, the
- * funds leg (the picked asset) once the gas leg has mined. Each leg burns its amount plus
+ * funds leg (the picked asset) once the gas leg has mined. Funds that land as ETH are the address's
+ * gas, so they go as one plain withdrawal with no gas leg. Each leg burns its amount plus
  * its route's floor, and the floor comes from pricing that very burn, so a change prices a route
  * twice: once to learn the floor, once with it included.
  *
@@ -116,13 +119,14 @@ export function WithdrawFreshModal({
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(recipient, "withdraw")
 
   const resuming = resume !== undefined
-  const firstLeg: FreshLeg = resuming ? "funds" : "gas"
+  const [fundsAsset, setFundsAsset] = useState(resume?.fundsAsset ?? "DAI")
+  const gasLeg = !resuming && fundsAsset !== "ETH"
+  const firstLeg: FreshLeg = gasLeg ? "gas" : "funds"
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
   const [cancellable, setCancellable] = useState(true)
   const [amount, setAmount] = useState(resume?.fundsDisplay ?? "")
   // MAX sticks: the amount follows the chip, the asset and the priced fee until it is edited.
   const [maxed, setMaxed] = useState(false)
-  const [fundsAsset, setFundsAsset] = useState(resume?.fundsAsset ?? "DAI")
   const [gasChoice, setGasChoice] = useState(DEFAULT_GAS)
   const [failedOnce, setFailedOnce] = useState(false)
   // The floor each route charges, as last learned from its own quote; the burns carry it on top.
@@ -145,7 +149,7 @@ export function WithdrawFreshModal({
   const charged = chargedAmount(amount, "0", DEFAULT_DECIMALS)
   const fundsAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
 
-  const gas = resuming ? 0 : gasChoice
+  const gas = gasLeg ? gasChoice : 0
   const gasAtomic = parseUnits(String(gas), DEFAULT_DECIMALS)
 
   const fundsQuote = useSwapSimulation({
@@ -155,28 +159,28 @@ export function WithdrawFreshModal({
     network,
   })
   const ethQuote = useSwapSimulation({
-    // A resume sends no gas leg: price the direct route instead, which reads one portal value.
-    receiveAsset: resuming ? "DAI" : "ETH",
-    amountAtomic: resuming ? undefined : freshLegBurnAmount(String(gas), floors.gas),
+    // Without a gas leg, price the direct route instead, which reads one portal value.
+    receiveAsset: gasLeg ? "ETH" : "DAI",
+    amountAtomic: gasLeg ? freshLegBurnAmount(String(gas), floors.gas) : undefined,
     recipient,
     network,
   })
   // A floor learned this render re-prices the burn at once, before anything is committed.
   const learned = {
     funds: fundsQuote.fee?.floorAtomic ?? 0n,
-    gas: resuming ? 0n : ethQuote.fee?.floorAtomic ?? 0n,
+    gas: gasLeg ? ethQuote.fee?.floorAtomic ?? 0n : 0n,
   }
   if (learned.funds !== floors.funds || learned.gas !== floors.gas) setFloors(learned)
 
-  const quotes = { funds: legQuote(fundsQuote), gas: resuming ? NO_GAS_QUOTE : legQuote(ethQuote) }
-  const priced = fundsQuote.fee && (resuming || ethQuote.fee)
+  const quotes = { funds: legQuote(fundsQuote), gas: gasLeg ? legQuote(ethQuote) : NO_GAS_QUOTE }
+  const priced = fundsQuote.fee && (!gasLeg || ethQuote.fee)
   const feeAtomic = priced ? learned.funds + learned.gas : undefined
   const totalAtomic =
     fundsAtomic !== undefined && feeAtomic !== undefined
       ? fundsAtomic + gasAtomic + feeAtomic
       : undefined
   const unavailable =
-    fundsQuote.status === "unavailable" || (!resuming && ethQuote.status === "unavailable")
+    fundsQuote.status === "unavailable" || (gasLeg && ethQuote.status === "unavailable")
   const valid =
     charged !== undefined && parsed >= 1 && quotes.funds !== undefined && quotes.gas !== undefined
   const balance = walletAsset?.balanceAtomic ?? 0n
@@ -244,9 +248,15 @@ export function WithdrawFreshModal({
         contractService: contractService!,
         screener,
       }
-      const result = resume
+      const result: Pick<FreshWithdrawalResult, "gas" | "funds"> = resume
         ? await resumeFreshAddressFunds(deps, { ...input, groupId: resume.groupId }, onStage)
-        : await submitFreshAddressWithdrawal(deps, input, onStage)
+        : gasLeg
+        ? await submitFreshAddressWithdrawal(deps, input, onStage)
+        : {
+            funds: await submitFreshAddressSingle(deps, input, (stage) =>
+              onStage({ leg: "funds", index: 1, stage }),
+            ),
+          }
       outcome.finish()
       if (result.gas && result.gas.phase !== "submitting") submitted(gas)
       if (result.funds && result.funds.phase !== "submitting") submitted(parsed)
@@ -261,7 +271,7 @@ export function WithdrawFreshModal({
       }
       // The funds leg starts only once the gas leg has mined, so reaching it means a withdrawal
       // is on chain whatever failed after.
-      const gasMined = !resuming && legReached.current === "funds"
+      const gasMined = gasLeg && legReached.current === "funds"
       if (gasMined) {
         submitted(gas)
         void upsertSavedL1WalletContact({ address: recipient, name: walletName })
@@ -349,7 +359,27 @@ export function WithdrawFreshModal({
               overspent && <span className="ww-pay__error">Balance not enough</span>
             )}
             {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
-            {!resuming && (
+            <div className="ww-deposit__facts">
+              <AssetPicker
+                value={fundsAsset}
+                options={WITHDRAWAL_RECEIVE_ASSETS}
+                onChange={setFundsAsset}
+              />
+              <DepositFact label="Withdrawal fee">
+                <b>{dollars(feeAtomic)}</b>
+              </DepositFact>
+              {/* The ETH route's tip is the bulk of the fee: say what it was priced on, once the whole
+                  fee above it is. */}
+              {!resuming && feeAtomic !== undefined && (
+                <SwapFeeNote state={gasLeg ? ethQuote : fundsQuote} />
+              )}
+              {unavailable && (
+                <p className="ww-withdraw__warning" role="status">
+                  {networkHasSwapStack(network) ? FEE_UNAVAILABLE_COPY : NO_SWAP_STACK_COPY}
+                </p>
+              )}
+            </div>
+            {gasLeg && (
               <div className="ww-sheet__facts">
                 <div className="ww-sheet__fact">
                   <b>Gas for the address</b>
@@ -368,24 +398,6 @@ export function WithdrawFreshModal({
                 <small>About {usdFigure(String(gas))} of ETH lands with the funds.</small>
               </div>
             )}
-            <div className="ww-deposit__facts">
-              <AssetPicker
-                value={fundsAsset}
-                options={WITHDRAWAL_RECEIVE_ASSETS}
-                onChange={setFundsAsset}
-              />
-              <DepositFact label="Withdrawal fee">
-                <b>{dollars(feeAtomic)}</b>
-              </DepositFact>
-              {/* The gas leg always swaps, so its tip is the bulk of the fee: say what it was priced on,
-                  once the whole fee above it is. */}
-              {!resuming && feeAtomic !== undefined && <SwapFeeNote state={ethQuote} />}
-              {unavailable && (
-                <p className="ww-withdraw__warning" role="status">
-                  {networkHasSwapStack(network) ? FEE_UNAVAILABLE_COPY : NO_SWAP_STACK_COPY}
-                </p>
-              )}
-            </div>
             {!cleared && (
               <ScreeningNotice
                 verdict={verdict}
@@ -418,9 +430,9 @@ export function WithdrawFreshModal({
                   : `${dollars(fundsAtomic)} ≈ ${estimateText(quotes.funds, fundsAsset)}`
               }
               gas={
-                resuming
-                  ? undefined
-                  : `${usdFigure(String(gas))} ≈ ${estimateText(quotes.gas, "ETH")}`
+                gasLeg
+                  ? `${usdFigure(String(gas))} ≈ ${estimateText(quotes.gas, "ETH")}`
+                  : undefined
               }
               fee={dollars(feeAtomic)}
               total={dollars(totalAtomic)}

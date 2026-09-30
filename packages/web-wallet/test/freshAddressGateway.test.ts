@@ -77,7 +77,7 @@ const { resumeFreshAddressFunds, submitFreshAddressWithdrawal } = gateway
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 
-type Withdrawal = { group: { id: Hex; leg: string }; swap?: unknown }
+type Withdrawal = { group?: { id: Hex; leg: string }; swap?: unknown }
 type ExitOpts = {
   operationId: string
   useRawAmount?: boolean
@@ -93,8 +93,8 @@ const groupsWhileRunning: (Hex | undefined)[] = []
 const exitMock = (failing?: string) =>
   vi.fn(async (_to: unknown, amount: string, _sponsor: unknown, opts: ExitOpts) => {
     groupsWhileRunning.push(gateway.groupOfOperation(opts.operationId))
-    const { leg } = opts.withdrawal.group
-    if (leg === failing) throw new Error("proving failed")
+    const leg = opts.withdrawal.group?.leg
+    if (failing && leg === failing) throw new Error("proving failed")
     return {
       txHash: leg === "gas" ? GAS_TX : FUNDS_TX,
       blockNumber: leg === "gas" ? 42 : 43,
@@ -228,7 +228,7 @@ describe("submitFreshAddressWithdrawal", () => {
     const exits = burns.map(([l1Recipient, amount, , { withdrawal }]) => {
       return { l1Recipient, amount, withdrawal }
     })
-    expect(exits.map((exit) => exit.withdrawal.group.leg)).toEqual(["gas", "funds"])
+    expect(exits.map((exit) => exit.withdrawal.group?.leg)).toEqual(["gas", "funds"])
     const { authorizeSponsoredExits, exitToL1PrivateSponsored } = vi.mocked(d.tokenService)
     expect(authorizeSponsoredExits.mock.calls).toEqual([
       [exits, subscribing, { userAccount: d.account, useRawAmount: true }],
@@ -308,6 +308,41 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(d.tokenService.authorizeSponsoredExits).not.toHaveBeenCalled()
     expect(exitCalls(d)).toHaveLength(0)
     expect(getWithdrawalStore().list()).toHaveLength(0)
+  })
+})
+
+describe("submitFreshAddressSingle", () => {
+  it("burns ETH funds alone, their floor on top, as one ungrouped withdrawal", async () => {
+    const d = deps()
+    const onStage = vi.fn()
+    const input = {
+      ...INPUT,
+      fundsAsset: "ETH" as const,
+      quotes: { funds: GAS_QUOTE, gas: GAS_QUOTE },
+    }
+    const burn = parseUnits("120", 18) + GAS_QUOTE.floorAtomic
+
+    const record = await gateway.submitFreshAddressSingle(d, input, onStage)
+
+    expect(record).toMatchObject({
+      phase: "l2_mined",
+      l2TxHash: FUNDS_TX,
+      recipientAlias: "Fresh",
+      swapOutput: "ETH",
+      rawAmount: burn.toString(),
+      swapRelayerTip: GAS_QUOTE.relayerTip.toString(),
+      swapEstimatedOut: GAS_QUOTE.amountOut.toString(),
+    })
+    expect(record.groupId).toBeUndefined()
+    expect(record.groupLeg).toBeUndefined()
+    expect(exitCalls(d)).toHaveLength(1)
+    const [to, amount, , opts] = exitCalls(d)[0]!
+    expect(to.toString().toLowerCase()).toBe(record.swapEscrow!.toLowerCase())
+    expect(amount).toBe(burn.toString())
+    expect(opts.withdrawal.group).toBeUndefined()
+    expect(d.tokenService.authorizeSponsoredExits).not.toHaveBeenCalled()
+    expect(onStage.mock.calls.map(([s]) => s)).toEqual(["building", "proving", "submitting"])
+    expect(getWithdrawalStore().list()).toHaveLength(1)
   })
 })
 

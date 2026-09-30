@@ -4,7 +4,7 @@
  * (the picked asset) starts only once the gas burn is mined, or PXE could select the same
  * notes twice. Each leg is its own operation and proof through `runSponsoredBurn`, and one
  * signature covers both; the group id sits on both records and in both burns' meta, so a rescan
- * pairs the legs again.
+ * pairs the legs again. Funds that land as ETH need no gas leg and go as one plain withdrawal.
  */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { WithdrawalGroupLeg } from "@obsidion/core/types"
@@ -17,7 +17,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import type { Address, Hex } from "viem"
-import { parseUnits } from "viem"
+import { formatUnits, parseUnits } from "viem"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { runOperation, type OperationHandle } from "../operations/operations"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
@@ -28,6 +28,7 @@ import {
   planSwapLeg,
   runSponsoredBurn,
   sponsoredExit,
+  submitSponsoredWithdrawal,
   type BurnContext,
   type SponsoredBurnInput,
   type SwapCommit,
@@ -167,6 +168,29 @@ export async function submitFreshAddressWithdrawal(
     await notifyFundsRemaining(groupId, gas.record, FUNDS_LEG_FAILED_COPY)
     throw err
   }
+}
+
+/**
+ * The funds alone, as one plain withdrawal outside any group: funds that land as ETH are the
+ * address's gas. The burn carries the route's floor on top, as a leg does.
+ */
+export function submitFreshAddressSingle(
+  deps: WithdrawDeps,
+  input: FreshWithdrawalInput,
+  onStage: (stage: WithdrawStage) => void,
+): Promise<WithdrawalRecord> {
+  const { recipient, recipientAlias, fundsDisplay, fundsAsset, quotes } = input
+  const amount = freshLegBurnAmount(fundsDisplay, quotes.funds.floorAtomic)
+  const display = formatUnits(amount, DEFAULT_DECIMALS)
+  return submitSponsoredWithdrawal(
+    deps,
+    recipient,
+    display,
+    onStage,
+    recipientAlias,
+    fundsAsset,
+    quotes.funds,
+  )
 }
 
 /**
