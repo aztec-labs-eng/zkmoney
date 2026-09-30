@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { L1RollupConstants } from "@aztec/stdlib/epoch-helpers"
+import { MAX_RPC_CHECKPOINTS_DATA_LEN } from "@aztec/stdlib/interfaces/api-limit"
 import type { PublicClient } from "viem"
 
 import {
@@ -220,6 +221,19 @@ describe("WithdrawalSpeedupEstimator", () => {
       ...DEFAULT_PROOF_LATENCY,
       fullProofSeconds: 900,
       confidence: "fallback",
+    })
+  })
+
+  it("reads the most recent proofs when the window spans more checkpoints than one read", async () => {
+    const node = mockNode(7 * EPOCH_SLOTS + 10, lastOf(6))
+    const proofs = [
+      { checkpoint: 5, at: start(1) },
+      { checkpoint: 5 + MAX_RPC_CHECKPOINTS_DATA_LEN, at: start(7) },
+    ]
+    await new WithdrawalSpeedupEstimator({ node, publicClient: mockClient(proofs) }).calibrate()
+    expect(node.getCheckpointsData).toHaveBeenCalledWith({
+      from: 7,
+      limit: MAX_RPC_CHECKPOINTS_DATA_LEN,
     })
   })
 

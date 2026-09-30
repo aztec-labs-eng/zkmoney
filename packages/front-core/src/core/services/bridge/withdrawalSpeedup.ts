@@ -309,9 +309,11 @@ export class WithdrawalSpeedupEstimator {
     )
     const first = Math.min(...proofs.map((p) => p.checkpoint))
     const last = Math.max(...proofs.map((p) => p.checkpoint))
+    // One read holds a bounded span; keep the most recent proofs when the window is wider.
+    const from = Math.max(first, last + 2 - MAX_RPC_CHECKPOINTS_DATA_LEN)
     const checkpoints = await node.getCheckpointsData({
-      from: CheckpointNumber(first),
-      limit: Math.min(MAX_RPC_CHECKPOINTS_DATA_LEN, last - first + 2),
+      from: CheckpointNumber(from),
+      limit: last - from + 2,
     })
     const byNumber = new Map(checkpoints.map((c) => [Number(c.checkpointNumber), c]))
 
