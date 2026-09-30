@@ -53,6 +53,15 @@ describe("quoteWithdrawalProverTip", () => {
     expect(result.proverTip).toBeGreaterThanOrEqual(gasCost(10n * GWEI))
   })
 
+  it("quotes a later checkpoint the same: the relayer charges nothing per proven checkpoint", async () => {
+    const first = await quote(client())
+    const later = await quoteWithdrawalProverTip(client() as unknown as PublicClient, {
+      chainId: 1n,
+      checkpointCount: 20n,
+    })
+    expect(later.proverTip).toBe(first.proverTip)
+  })
+
   it("reads the chain's ETH/USD feed", async () => {
     const c = client()
     await quote(c)
