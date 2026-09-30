@@ -48,7 +48,9 @@ describe("the wallet start", () => {
       history.replaceState(null, "", url)
       await start()
       const alert = root().querySelector('[role="alert"]')
-      expect(alert?.textContent).toMatch(/Browser not supported.*update iOS to 17\.4 or later/)
+      expect(alert?.textContent).toMatch(
+        /Browser not supported.*Update the browser or the operating system/,
+      )
       expect(alert?.textContent).toContain(feature)
       expect(root().querySelector("button")).toBeNull()
       expect(h.walletBootLoaded).not.toHaveBeenCalled()
@@ -62,7 +64,7 @@ describe("the wallet start", () => {
     await start()
     const alert = root().querySelector('[role="alert"]')
     expect(alert?.textContent).toMatch(/Device not supported.*WebAssembly SIMD/)
-    expect(alert?.textContent).not.toContain("iOS")
+    expect(alert?.textContent).not.toContain("too old")
     expect(root().querySelector("button")).toBeNull()
     expect(h.walletBootLoaded).not.toHaveBeenCalled()
     expect(fetch).not.toHaveBeenCalled()
@@ -80,7 +82,7 @@ describe("the wallet start", () => {
     vi.spyOn(WebAssembly, "validate").mockReturnValue(false)
     await start()
     expect(root().querySelector('[role="alert"]')?.textContent).toMatch(
-      /Browser not supported.*update iOS.*Missing: Promise\.withResolvers, WebAssembly SIMD/,
+      /Browser not supported.*too old.*Missing: Promise\.withResolvers, WebAssembly SIMD/,
     )
   })
 

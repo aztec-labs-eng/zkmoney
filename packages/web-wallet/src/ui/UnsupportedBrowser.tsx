@@ -4,7 +4,8 @@ import { WASM_SIMD } from "../browserSupport"
 
 const OLD_BROWSER = {
   title: "Browser not supported",
-  advice: "This browser is too old for zk.money. Update it, or update iOS to 17.4 or later.",
+  advice:
+    "This browser is too old for zk.money. Update the browser or the operating system to the latest version.",
 }
 
 const NO_SIMD = {
