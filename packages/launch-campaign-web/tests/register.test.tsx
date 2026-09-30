@@ -222,13 +222,15 @@ describe("laptop preflight", () => {
     )
   })
 
-  it("refuses a browser below the floor, without a ceremony", async () => {
+  it("refuses a browser below the floor, without a ceremony or a retry", async () => {
     posture.reach = "below-floor"
     await render()
     await signUp()
-    const pane = container.querySelector('[data-testid="passkey-refused"]')
-    expect(pane).not.toBeNull()
-    expect(pane?.textContent).toContain("can't create a wallet passkey")
+    const pane = container.querySelector('[data-testid="passkey-refused"]')!
+    expect(pane.textContent).toContain("Signing up on a Mac needs Safari")
+    const buttons = [...pane.querySelectorAll("button")].map((b) => b.textContent)
+    expect(buttons).not.toContain("Try again")
+    expect(buttons).toContain("Back")
     expect(account.select).not.toHaveBeenCalled()
   })
 
