@@ -1,4 +1,4 @@
-import { IN_APP_BROWSER_REFUSAL, OPEN_IN_BROWSER_COPY, type RefusalState } from "./refusalCopy.js"
+import { IN_APP_BROWSER_REFUSAL, type RefusalState } from "./refusalCopy.js"
 import { currentUserAgentInfoSync, type OsFamily, type UserAgentInfo } from "./userAgentInfo.js"
 
 /**
@@ -51,15 +51,15 @@ export function currentOpenInBrowserHref(url: string): string | undefined {
 }
 
 /**
- * The app's own menu, spelled out, where the app drops the Open in browser link: X's app does on
- * iPhone and on Android, so there the menu is the way out and no link is offered.
+ * Whether the app hosting the page drops the Open in browser link: X's app does on iPhone and on
+ * Android, so there no link is offered and Copy link leads, with the app's own menu after it.
  */
-export function currentMenuOnlyHint(): string | undefined {
+export function currentAppDropsOpenLink(): boolean {
   const userAgent = globalThis.navigator?.userAgent ?? ""
   const xIphone = currentIsIosInAppBrowser() && /\bTwitter for iPhone\b/.test(userAgent)
   const xAndroid =
     currentUserAgentInfoSync().osFamily === "android" && /\bTwitterAndroid\b/.test(userAgent)
-  return xIphone || xAndroid ? OPEN_IN_BROWSER_COPY.xMenu : undefined
+  return xIphone || xAndroid
 }
 
 /**

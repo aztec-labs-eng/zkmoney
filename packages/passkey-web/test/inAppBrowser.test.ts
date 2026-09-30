@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   currentIsIosInAppBrowser,
-  currentMenuOnlyHint,
+  currentAppDropsOpenLink,
   currentOpenInBrowserHref,
   inAppBrowserRefusal,
   isIosInAppBrowser,
@@ -170,22 +170,20 @@ describe("the live browser", () => {
     expect(currentIsIosInAppBrowser()).toBe(true)
   })
 
-  it("spells out the menu only in X's app, which drops the link on iPhone and Android", () => {
+  it("knows only X's app drops the link, on iPhone and on Android", () => {
     const androidX = `${UA.androidWebView} TwitterAndroid`
     for (const userAgent of [UA.iosX, androidX]) {
       vi.stubGlobal("navigator", { userAgent })
-      expect(currentMenuOnlyHint()).toBe(
-        "Tap ⋮ next to the web address at the bottom, then Open in browser.",
-      )
+      expect(currentAppDropsOpenLink()).toBe(true)
     }
     for (const userAgent of [UA.iosWebView, UA.iosInstagram, UA.iosSafari, UA.androidWebView]) {
       vi.stubGlobal("navigator", { userAgent })
-      expect(currentMenuOnlyHint()).toBeUndefined()
+      expect(currentAppDropsOpenLink()).toBe(false)
     }
     vi.stubGlobal("navigator", { userAgent: UA.iosX, standalone: true })
-    expect(currentMenuOnlyHint()).toBeUndefined()
+    expect(currentAppDropsOpenLink()).toBe(false)
     vi.stubGlobal("navigator", undefined)
-    expect(currentMenuOnlyHint()).toBeUndefined()
+    expect(currentAppDropsOpenLink()).toBe(false)
   })
 })
 

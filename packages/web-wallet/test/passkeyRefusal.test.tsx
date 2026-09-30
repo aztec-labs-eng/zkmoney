@@ -194,23 +194,23 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
     expect(byTestId("passkey-retry")).toBeNull()
   })
 
-  it("in X's iPhone app, which drops the link, leads with its menu and keeps Copy link", async () => {
+  it("in X's iPhone app, which drops the link, leads with Copy link, then its menu", async () => {
     as(UA.iosX, "/claim/alice?entry=passkey&choose=1")
     await show(<PasskeyRefusal error={inApp} onRetry={() => {}} />)
     expect(link()).toBeNull()
+    expect(buttonNamed("Copy link")!.className).toContain("zkm-primary-btn--gradient")
     const text = escape()!.textContent ?? ""
-    expect(text).toContain("Tap ⋮ next to the web address at the bottom, then Open in browser.")
+    expect(text).toContain("Or tap ⋮ next to the web address at the bottom, then Open in browser.")
     expect(text).not.toContain("Or tap ⋯")
     expect(text).toContain(`${window.location.origin}/claim/alice?entry=passkey&choose=1`)
-    expect(buttonNamed("Copy link")).toBeDefined()
   })
 
-  it("in X's Android app, which drops the Chrome link too, leads with its menu and keeps the retry", async () => {
+  it("in X's Android app, which drops the Chrome link too, leads with Copy link and keeps the retry", async () => {
     as(`${UA.android} TwitterAndroid`, "/enter?handle=alice")
     await show(<PasskeyRefusal error={notSupported} onRetry={() => {}} />)
     expect(link()).toBeNull()
-    expect(escape()!.textContent).toContain("Tap ⋮ next to the web address at the bottom")
-    expect(buttonNamed("Copy link")).toBeDefined()
+    expect(buttonNamed("Copy link")!.className).toContain("zkm-primary-btn--gradient")
+    expect(escape()!.textContent).toContain("Or tap ⋮ next to the web address at the bottom")
     expect(byTestId("passkey-retry")!.className).toContain("ww-invite-pill")
   })
 

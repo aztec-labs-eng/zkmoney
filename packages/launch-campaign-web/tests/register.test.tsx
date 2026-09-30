@@ -839,13 +839,14 @@ describe("the way out of an app's built-in browser", () => {
     expect(window.location.search).toBe("")
   })
 
-  it("in X's Android app, which drops the Chrome link too, leads with its menu, Try again kept", async () => {
+  it("in X's Android app, which drops the Chrome link too, leads with Copy link, then its menu", async () => {
     await failOnPhone(`${UA.androidWebView} TwitterAndroid`, notSupported())
     expect(refused()?.getAttribute("data-reason")).toBe("NotSupportedError")
     expect(openLink()).toBeUndefined()
-    const block = escapeBlock()?.textContent ?? ""
-    expect(block).toContain("Tap ⋮ next to the web address at the bottom, then Open in browser.")
-    expect(block).toContain("Copy link")
+    expect(buttonNamed("Copy link")?.className).toContain("lcw-btn-gradient")
+    expect(escapeBlock()?.textContent).toContain(
+      "Or tap ⋮ next to the web address at the bottom, then Open in browser.",
+    )
     expect(buttonNamed("Try again")?.className).toContain("lcw-btn-glass")
   })
 
@@ -875,15 +876,22 @@ describe("an iOS app's built-in browser", () => {
     ).toEqual([["campaign_reserve_failed", { code: "passkey_cancelled", attempt: "1" }]])
   })
 
-  it("in X's iPhone app, which drops the link, leads with its menu instead", async () => {
+  it("in X's iPhone app, which drops the link, leads with Copy link, then its menu", async () => {
     await failOnPhone(UA.iosX, dismissed())
     expect(refused()?.getAttribute("data-reason")).toBe("InAppBrowser")
     expect(openLink()).toBeUndefined()
+    expect(buttonNamed("Copy link")?.className).toContain("lcw-btn-gradient")
     const block = escapeBlock()?.textContent ?? ""
-    expect(block).toContain("Tap ⋮ next to the web address at the bottom, then Open in browser.")
+    expect(block).toContain("Or tap ⋮ next to the web address at the bottom, then Open in browser.")
     expect(block).not.toContain("Or tap ⋯")
     expect(block).toContain("https://launch.zk.money/")
-    expect(block).toContain("Copy link")
+  })
+
+  it("says only to open the link in the phone's browser", async () => {
+    await failOnPhone(UA.iosInstagram, dismissed())
+    expect(refused()?.querySelector('[role="alert"]')?.textContent).toBe(
+      "If you opened this link inside another app, open it in your phone's browser instead.",
+    )
   })
 
   it("offers no Try again, and Back returns to the name entry", async () => {

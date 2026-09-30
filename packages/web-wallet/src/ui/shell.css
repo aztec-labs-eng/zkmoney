@@ -4278,12 +4278,6 @@
 .ww-escape__status:empty {
   display: none;
 }
-.ww-escape__hint--lead {
-  color: var(--text-primary);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.35;
-}
 .ww-escape__url {
   box-sizing: border-box;
   max-width: 100%;

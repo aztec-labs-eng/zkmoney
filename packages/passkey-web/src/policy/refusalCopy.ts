@@ -46,9 +46,7 @@ const IN_APP_ROW: RefusalRow = {
   title: "This browser couldn't use a passkey",
   retry: true,
   openInBrowser: true,
-  message:
-    "If you opened this link inside another app, open it in your phone's browser instead. " +
-    "Otherwise, check that this phone has a screen lock, update the browser, and try again.",
+  message: "If you opened this link inside another app, open it in your phone's browser instead.",
 }
 
 /**
@@ -62,14 +60,15 @@ export const IN_APP_BROWSER_ROWS: Readonly<Record<string, RefusalRow>> = {
 }
 
 /**
- * The words around an Open in browser link. `hintAlone` stands where no link is shown; `xMenu`
- * stands in for the link in X's app, which drops it.
+ * The words around an Open in browser link. `hintAlone` stands where no link is shown. In X's app,
+ * which drops the link, `xMenu` follows Copy link and `xMenuAlone` stands where no link is shown.
  */
 export const OPEN_IN_BROWSER_COPY = {
   open: "Open in browser",
   hint: "Or tap ⋯ in this app and choose Open in browser.",
   hintAlone: "Tap ⋯ in this app and choose Open in browser.",
-  xMenu: "Tap ⋮ next to the web address at the bottom, then Open in browser.",
+  xMenu: "Or tap ⋮ next to the web address at the bottom, then Open in browser.",
+  xMenuAlone: "Tap ⋮ next to the web address at the bottom, then Open in browser.",
   copyLink: "Copy link",
   copied: "Copied",
   copiedStatus: "Link copied.",

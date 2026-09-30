@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
-import { OPEN_IN_BROWSER_COPY as COPY, currentMenuOnlyHint } from "@obsidion/passkey-web"
+import { OPEN_IN_BROWSER_COPY as COPY, currentAppDropsOpenLink } from "@obsidion/passkey-web"
 import { carryEscapeParams } from "../lib/browserEscapeUrl"
-import { GlassPill } from "./Chrome"
+import { GlassPill, GradientButton } from "./Chrome"
 
 type CopyState = "idle" | "copied" | "failed"
 
@@ -38,26 +38,32 @@ export function OpenInBrowser({ href, url }: { href: string; url: string }) {
     if (result === "copied") revertTimer.current = window.setTimeout(() => setCopy("idle"), 2000)
   }
 
-  const menuOnly = currentMenuOnlyHint()
+  const copyLabel = copy === "copied" ? COPY.copied : COPY.copyLink
+  const status = (
+    <p className="lcw-escape__status" aria-live="polite">
+      {copy === "copied" ? COPY.copiedStatus : copy === "failed" ? COPY.copyFailed : ""}
+    </p>
+  )
+  // Where the app drops the link, Copy link leads and the app's own menu follows.
+  if (currentAppDropsOpenLink()) {
+    return (
+      <div className="lcw-escape" data-testid="open-in-browser">
+        <p className="lcw-escape__url">{url}</p>
+        <GradientButton onClick={() => void copyLink()}>{copyLabel}</GradientButton>
+        {status}
+        <p className="lcw-escape__hint">{COPY.xMenu}</p>
+      </div>
+    )
+  }
   return (
     <div className="lcw-escape" data-testid="open-in-browser">
-      {menuOnly ? (
-        <p className="lcw-escape__hint lcw-escape__hint--lead">{menuOnly}</p>
-      ) : (
-        <>
-          <a className="lcw-btn-gradient lcw-escape__open" href={href}>
-            {COPY.open}
-          </a>
-          <p className="lcw-escape__hint">{COPY.hint}</p>
-        </>
-      )}
+      <a className="lcw-btn-gradient lcw-escape__open" href={href}>
+        {COPY.open}
+      </a>
+      <p className="lcw-escape__hint">{COPY.hint}</p>
       <p className="lcw-escape__url">{url}</p>
-      <GlassPill onClick={() => void copyLink()}>
-        {copy === "copied" ? COPY.copied : COPY.copyLink}
-      </GlassPill>
-      <p className="lcw-escape__status" aria-live="polite">
-        {copy === "copied" ? COPY.copiedStatus : copy === "failed" ? COPY.copyFailed : ""}
-      </p>
+      <GlassPill onClick={() => void copyLink()}>{copyLabel}</GlassPill>
+      {status}
     </div>
   )
 }

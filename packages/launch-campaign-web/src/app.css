@@ -1975,14 +1975,6 @@ button {
   line-height: 1.4;
 }
 
-.lcw-result .lcw-escape .lcw-escape__hint--lead {
-  max-width: 280px;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.35;
-  color: var(--text-primary);
-}
-
 .lcw-result .lcw-escape .lcw-escape__url {
   box-sizing: border-box;
   width: 100%;
