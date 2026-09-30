@@ -39,7 +39,8 @@ describe("showReportableError for a WebAssembly memory failure", () => {
     const payload = reported(error, "Out of memory")
     expect(payload).toMatchObject({
       title: "Not enough memory",
-      message: "This device ran out of memory. Reload the page, then try again.",
+      message:
+        "The browser could not give zk.money the memory it needs. Wait a few seconds, then reload the page.",
       detail: error.stack,
       showReport: true,
       context: "deposit:resolve",

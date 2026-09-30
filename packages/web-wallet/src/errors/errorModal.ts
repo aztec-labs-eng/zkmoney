@@ -50,7 +50,8 @@ function reportEnv(): PasskeyReportEnv | undefined {
 
 const OUT_OF_MEMORY = {
   title: "Not enough memory",
-  message: "This device ran out of memory. Reload the page, then try again.",
+  message:
+    "The browser could not give zk.money the memory it needs. Wait a few seconds, then reload the page.",
   retry: { label: "Reload page", run: () => void reloadPage() },
 }
 
