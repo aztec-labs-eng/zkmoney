@@ -1,10 +1,11 @@
 /**
- * Prices a swap-on-withdraw the way oxide's relayer prices it, by simulating the exact L1 transaction the
- * relayer will send — `OperationExecutor.execute(factory, deployAndExecute(args), DAI, minPayout)` — against
- * current L1 state, with the counterfactual escrow funded by a state override. The relayer executes only
- * when the escrow's tip covers its own break-even (gas limit x max fee, converted through the Chainlink
- * ETH/USD feed), so the tip offered is that break-even plus a margin. An operation whose tip is short is
- * re-quoted every relayer poll: a low tip delays the swap, it never fails it.
+ * Prices a swap-on-withdraw by simulating the exact L1 transaction oxide's relayer will send —
+ * `OperationExecutor.execute(factory, deployAndExecute(args), DAI, minPayout)` — against current L1 state,
+ * with the counterfactual escrow funded by a state override. The relayer executes only when the escrow's
+ * tip covers its own break-even (gas used x max fee, converted through the Chainlink ETH/USD feed). The
+ * tip is committed before the relayer runs it, so it is priced at a bound on that break-even, plus a
+ * margin. An operation whose tip is short is re-quoted every relayer poll: a low tip delays the swap, it
+ * never fails it.
  *
  * The same simulation runs the swap, so the payout estimate is the executed route (3pool for the stables,
  * 3pool + Universal Router for ETH) on the live pools, exact to the wei at simulation time.
@@ -50,13 +51,13 @@ import { swapRouteForOutput, type SwapDeductions } from "./swapOnWithdraw.js"
 export const EXECUTOR_MIN_PAYOUT_CALLDATA_GAS = 384n
 
 /**
- * The relayer's fee ceiling over the market max fee, per mille: it sends at 112.5% of what `L1TxUtils` quotes
- * and prices its floor off that. Mirrors oxide-relayer's `FEE_CEILING_BUMP`.
+ * The fee ceiling the tip is priced at, over the market max fee, per mille. The relayer's own headroom is an
+ * operator setting (6.25% by default); 12.5% covers one block of base-fee growth before it runs the swap.
  */
-export const RELAYER_FEE_CEILING_BUMP = 1_125n
+export const TIP_FEE_CEILING_BUMP = 1_125n
 
-/** The lowest priority fee the relayer prices with, gwei. Mirrors oxide-relayer's `DEFAULT_L1_MIN_PRIORITY_FEE_GWEI`. */
-export const RELAYER_MIN_PRIORITY_FEE_GWEI = 0.1
+/** The lowest priority fee the tip is priced at, gwei. The relayer has no floor, so this only raises the bound. */
+export const TIP_MIN_PRIORITY_FEE_GWEI = 0.1
 
 const MULTICALL3_ETH_BALANCE_ABI = [
   {
@@ -98,15 +99,15 @@ export interface RelayerTipInputs {
   blockTimestamp: bigint
 }
 
-/** The relayer's own quote for the transaction, and the tip that clears it. All DAI figures are 18-dec. */
+/** A bound on the relayer's own quote for the transaction, and the tip that clears it. All DAI figures are 18-dec. */
 export interface RelayerTipEstimate {
   /** DAI the escrow will commit to paying whoever runs the swap. */
   relayerTip: bigint
-  /** DAI the relayer's `minPayout` will demand for this exact transaction. */
+  /** DAI the relayer's `minPayout` can demand at most for this exact transaction. */
   breakEven: bigint
   /** The gas limit the relayer will send with. */
   gasLimit: bigint
-  /** The max fee per gas the relayer will send with, wei. */
+  /** The max fee per gas the tip is priced at, wei. */
   maxFeePerGas: bigint
   /** The ETH/USD answer the break-even was converted at, in `ETH_USD_FEED_DECIMALS`. */
   ethUsd: bigint
@@ -114,7 +115,7 @@ export interface RelayerTipEstimate {
   gasEstimate: bigint
   /** The base fee the max fee was priced on, wei. */
   baseFee: bigint
-  /** The market priority fee the max fee was priced on, wei, before the relayer's minimum and bump. */
+  /** The market priority fee the max fee was priced on, wei, before the tip's minimum and bump. */
   priorityFee: bigint
 }
 
@@ -149,26 +150,28 @@ const ceilDiv = (numerator: bigint, denominator: bigint): bigint =>
 
 /**
  * The gas limit the relayer sends with: its raw estimate plus the `minPayout` calldata gas. Its `L1TxUtils`
- * config sets the gas-limit buffer to zero.
+ * config sets the gas-limit buffer to zero. The relayer prices on the gas the tx uses, which this bounds.
  */
 export function relayerGasLimit(gasEstimate: bigint): bigint {
   return gasEstimate + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS
 }
 
 /**
- * The max fee per gas the relayer prices its floor with: the base fee with no growth blocks (it quotes with
- * `stallTimeMs` 0), plus the priority fee floored at its minimum and bumped by `L1TxUtils`' percentage, capped
- * at `L1TxUtils`' max gwei, then the whole fee under its own ceiling.
+ * The max fee per gas the tip is priced at: the base fee with no growth blocks (the relayer quotes with
+ * `stallTimeMs` 0), plus the priority fee floored at `TIP_MIN_PRIORITY_FEE_GWEI` and bumped by `L1TxUtils`'
+ * default percentage, capped at `L1TxUtils`' max gwei, then the whole fee under `TIP_FEE_CEILING_BUMP`. It
+ * bounds the relayer's own max fee only for the same priority fee: the relayer reads its priority fee from
+ * aztec's fee-history strategy, not `eth_maxPriorityFeePerGas`.
  */
 export function relayerMaxFeePerGas(baseFee: bigint, priorityFee: bigint): bigint {
   const config = defaultL1TxUtilsConfig
   const priorityBump = requireDefault(config.priorityFeeBumpPercentage, "priorityFeeBumpPercentage")
   const maxGwei = requireDefault(config.maxGwei, "maxGwei")
-  const minimum = BigInt(Math.trunc(RELAYER_MIN_PRIORITY_FEE_GWEI * 1e9))
+  const minimum = BigInt(Math.trunc(TIP_MIN_PRIORITY_FEE_GWEI * 1e9))
   let maxFee = baseFee + bumped(priorityFee < minimum ? minimum : priorityFee, priorityBump)
   const cap = BigInt(Math.trunc(maxGwei * 1e9))
   if (cap > 0n && maxFee > cap) maxFee = cap
-  return (maxFee * RELAYER_FEE_CEILING_BUMP) / 1_000n
+  return (maxFee * TIP_FEE_CEILING_BUMP) / 1_000n
 }
 
 /** The feed answer the relayer would price with, or a throw where it would refuse to. */
@@ -188,7 +191,7 @@ export function requireFreshEthUsd(
   return ethUsd.answer
 }
 
-/** The relayer's floor (its `minPayout`) for a simulated `execute`, and the tip that clears it by the margin. */
+/** A bound on the relayer's floor (its `minPayout`) for a simulated `execute`, and the tip that clears it by the margin. */
 export function relayerTipFromGas(inputs: RelayerTipInputs): RelayerTipEstimate {
   const { gasEstimate, baseFee, priorityFee } = inputs
   const ethUsd = requireFreshEthUsd(inputs.ethUsd, inputs.blockTimestamp)
