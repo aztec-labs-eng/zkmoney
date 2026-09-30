@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   currentIsIosInAppBrowser,
   currentAppDropsOpenLink,
+  currentIsInAppBrowser,
   currentOpenInBrowserHref,
   inAppBrowserRefusal,
   isIosInAppBrowser,
@@ -168,6 +169,19 @@ describe("the live browser", () => {
 
     vi.stubGlobal("navigator", { userAgent: UA.iosWebView, standalone: false })
     expect(currentIsIosInAppBrowser()).toBe(true)
+  })
+
+  it("tells an app's own browser from a real one on both platforms", () => {
+    for (const userAgent of [UA.iosX, UA.iosWebView, UA.androidWebView]) {
+      vi.stubGlobal("navigator", { userAgent })
+      expect(currentIsInAppBrowser()).toBe(true)
+    }
+    for (const userAgent of [UA.iosSafari, UA.androidChrome, UA.macSafari]) {
+      vi.stubGlobal("navigator", { userAgent })
+      expect(currentIsInAppBrowser()).toBe(false)
+    }
+    vi.stubGlobal("navigator", { userAgent: UA.iosWebView, standalone: true })
+    expect(currentIsInAppBrowser()).toBe(false)
   })
 
   it("knows only X's app drops the link, on iPhone and on Android", () => {

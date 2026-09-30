@@ -43,6 +43,17 @@ export function currentIsIosInAppBrowser(): boolean {
   return isIosInAppBrowser(currentUserAgentInfoSync()) && !isHomeScreenWebApp()
 }
 
+/**
+ * An app's own browser, as far as its user agent tells: an iOS app's web view, or Android's (`wv`).
+ * Neither answers a passkey request, so a retry there can't help.
+ */
+export function currentIsInAppBrowser(): boolean {
+  if (currentUserAgentInfoSync().osFamily === "android") {
+    return /;\s*wv\)/.test(globalThis.navigator?.userAgent ?? "")
+  }
+  return currentIsIosInAppBrowser()
+}
+
 /** The way out for this device: on Android, or in an iOS in-app browser; nothing elsewhere. */
 export function currentOpenInBrowserHref(url: string): string | undefined {
   const info = currentUserAgentInfoSync()

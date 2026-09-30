@@ -49,7 +49,9 @@ export function OpenInBrowser({ href, url }: { href: string; url: string }) {
     return (
       <div className="lcw-escape" data-testid="open-in-browser">
         <p className="lcw-escape__url">{url}</p>
-        <GradientButton onClick={() => void copyLink()}>{copyLabel}</GradientButton>
+        <GradientButton className="lcw-escape__primary" onClick={() => void copyLink()}>
+          {copyLabel}
+        </GradientButton>
         {status}
         <p className="lcw-escape__hint">{COPY.xMenu}</p>
       </div>
@@ -57,12 +59,14 @@ export function OpenInBrowser({ href, url }: { href: string; url: string }) {
   }
   return (
     <div className="lcw-escape" data-testid="open-in-browser">
-      <a className="lcw-btn-gradient lcw-escape__open" href={href}>
+      <a className="lcw-btn-gradient lcw-escape__primary" href={href}>
         {COPY.open}
       </a>
       <p className="lcw-escape__hint">{COPY.hint}</p>
-      <p className="lcw-escape__url">{url}</p>
-      <GlassPill onClick={() => void copyLink()}>{copyLabel}</GlassPill>
+      <div className="lcw-escape__field">
+        <p className="lcw-escape__url">{url}</p>
+        <GlassPill onClick={() => void copyLink()}>{copyLabel}</GlassPill>
+      </div>
       {status}
     </div>
   )

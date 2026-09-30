@@ -2,6 +2,7 @@ import {
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
   REFUSAL_ROWS,
+  currentIsInAppBrowser,
   currentOpenInBrowserHref,
   refusalFor as sharedRefusalFor,
   type RefusalRow,
@@ -68,15 +69,26 @@ export function PasskeyRefusal({
   busy?: boolean
   cause?: unknown
 }) {
-  // An iOS in-app browser gets the in-app row with no retry: it never answers a passkey request.
-  const row =
-    error.name === IN_APP_BROWSER_REFUSAL
-      ? { ...refusalFor({ name: "NotSupportedError" }), retry: false }
-      : refusalFor(error)
+  // An iOS in-app browser's refusal takes the in-app row. An app's own browser never answers a
+  // passkey request, so there the row offers no retry.
+  const found = refusalFor(
+    error.name === IN_APP_BROWSER_REFUSAL ? { name: "NotSupportedError" } : error,
+  )
+  const row = found.openInBrowser && currentIsInAppBrowser() ? { ...found, retry: false } : found
   const message = row.message ?? error.message
   const escapeUrl = row.openInBrowser ? currentBrowserEscapeUrl() : undefined
   const escapeHref = escapeUrl ? currentOpenInBrowserHref(escapeUrl) : undefined
   const RetryButton = escapeHref ? GlassPill : GradientButton
+  const actions = (
+    <>
+      {row.retry && (
+        <RetryButton onClick={onRetry} disabled={busy}>
+          Try again
+        </RetryButton>
+      )}
+      <GlassPill onClick={onBack}>Back</GlassPill>
+    </>
+  )
   return (
     <div
       className="lcw-result lcw-result--refusal"
@@ -86,12 +98,7 @@ export function PasskeyRefusal({
       <h2>{row.title}</h2>
       <p role="alert">{message}</p>
       {escapeUrl && escapeHref && <OpenInBrowser href={escapeHref} url={escapeUrl} />}
-      {row.retry && (
-        <RetryButton onClick={onRetry} disabled={busy}>
-          Try again
-        </RetryButton>
-      )}
-      <GlassPill onClick={onBack}>Back</GlassPill>
+      {escapeHref ? <div className="lcw-result__actions">{actions}</div> : actions}
       <ReportErrorLink
         context="campaign:reserve"
         title={`Passkey refused: ${error.name}`}

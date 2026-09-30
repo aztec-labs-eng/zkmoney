@@ -711,9 +711,17 @@ describe("the way out of an app's built-in browser", () => {
     expect(block).toContain("https://launch.zk.money/?invite=bcd2345")
     expect(block).toContain("choose Open in browser")
     expect(buttonNamed("Copy link")).toBeDefined()
-    // The way out leads; retrying the same browser is the lesser action.
-    expect(buttonNamed("Try again")?.className).toContain("lcw-btn-glass")
+    // An app's own browser never answers a passkey request: no retry, only the way out and Back.
+    expect(buttonNamed("Try again")).toBeUndefined()
     expect(buttonNamed("Back")).toBeDefined()
+  })
+
+  it("Chrome itself keeps Try again beside the way out", async () => {
+    await failOnPhone(UA.androidChrome, notSupported())
+    expect(openLink()).toBe(
+      "intent://launch.zk.money/#Intent;scheme=https;package=com.android.chrome;end",
+    )
+    expect(buttonNamed("Try again")?.className).toContain("lcw-btn-glass")
   })
 
   it("carries the invite in the page's address while shown, and takes it back on Back", async () => {
@@ -810,7 +818,7 @@ describe("the way out of an app's built-in browser", () => {
   it("Copy link and the report link start no attempt; Try again and Back, Continue start one each", async () => {
     useClipboard({ writeText: vi.fn(async () => {}) })
     posture.device = "phone"
-    useUserAgent(UA.androidWebView)
+    useUserAgent(UA.androidChrome)
     account.select.mockRejectedValue(notSupported())
     await render()
     await signUp()
@@ -839,7 +847,7 @@ describe("the way out of an app's built-in browser", () => {
     expect(window.location.search).toBe("")
   })
 
-  it("in X's Android app, which drops the Chrome link too, leads with Copy link, then its menu", async () => {
+  it("in X's Android app, which drops the Chrome link too, leads with Copy link and offers no retry", async () => {
     await failOnPhone(`${UA.androidWebView} TwitterAndroid`, notSupported())
     expect(refused()?.getAttribute("data-reason")).toBe("NotSupportedError")
     expect(openLink()).toBeUndefined()
@@ -847,7 +855,7 @@ describe("the way out of an app's built-in browser", () => {
     expect(escapeBlock()?.textContent).toContain(
       "Or tap ⋮ next to the web address at the bottom, then Open in browser.",
     )
-    expect(buttonNamed("Try again")?.className).toContain("lcw-btn-glass")
+    expect(buttonNamed("Try again")).toBeUndefined()
   })
 
   it("a recognized iPhone browser gets no Safari link", async () => {
