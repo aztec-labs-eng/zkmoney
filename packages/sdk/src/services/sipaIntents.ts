@@ -18,6 +18,7 @@ import type { Fr } from "@aztec/aztec.js/fields"
 import {
   encodeDepositIntentData,
   buildSipaDeployAndSweepOperation,
+  buildSipaSweepOperation,
   depositPayoutTokenFor,
   type SipaDeployArgs,
   encodeRegistrationIntentData,
@@ -201,12 +202,13 @@ export {
 export { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 export { predictLegacySIPA } from "@oxide/l1-contracts/legacy_sipa.js"
 
-/** Publish a SIPA with one deploy-and-sweep operation per funding token. */
+/** Publish a SIPA with one sweep operation per funding token, deploying it first when it has no code. */
 export function buildSipaSweepBroadcasts(
   token: SipaNotifier,
   broadcaster: L1OperationBroadcaster,
   params: SipaNotification & {
     sipa: Address
+    deployed: boolean
     sipaFactory: Address
     deployArgs: SipaDeployArgs | LegacySipaDeployArgs
     intentData: Hex
@@ -223,11 +225,9 @@ export function buildSipaSweepBroadcasts(
     token,
     broadcaster,
     params,
-    tokens.map((token) =>
-      buildSipaDeployAndSweepOperation({
+    tokens.map((token) => {
+      const sweep = {
         sipa: params.sipa,
-        sipaFactory: params.sipaFactory,
-        deployArgs: params.deployArgs,
         sweepArgs: {
           token,
           relayer: params.operationExecutor,
@@ -243,7 +243,14 @@ export function buildSipaSweepBroadcasts(
           EthAddress.fromString(token),
           EthAddress.fromString(params.sipa),
         ),
-      }),
-    ),
+      }
+      return params.deployed
+        ? buildSipaSweepOperation(sweep)
+        : buildSipaDeployAndSweepOperation({
+            ...sweep,
+            sipaFactory: params.sipaFactory,
+            deployArgs: params.deployArgs,
+          })
+    }),
   )
 }
