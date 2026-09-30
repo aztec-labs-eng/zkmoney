@@ -1118,6 +1118,8 @@ export function claimLinkToL1(
   zkProof?: PaylinkL1Proof,
   /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
   swap?: SwapLeg,
+  /** Paid to the first prover of the burn's checkpoint; a planned leg's must match. */
+  proverTip = 0n,
 ): Promise<WithdrawalRecord> {
   const live = inFlightL1Claims.get(fragment)
   if (live) return live
@@ -1137,6 +1139,7 @@ export function claimLinkToL1(
         quote,
         zkProof,
         swap,
+        proverTip,
       ),
   ).finally(() => inFlightL1Claims.delete(fragment))
   inFlightL1Claims.set(fragment, run)
@@ -1151,10 +1154,20 @@ export async function planLinkClaimSwap(
   recipient: Address,
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
+  proverTip = 0n,
 ): Promise<SwapLeg | undefined> {
   const { note, tuple } = await readPaylinkSource(deps, fragment)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
-  return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote, undefined, tuple)
+  return planSwapLeg(
+    deps.wallet,
+    receiveAsset,
+    recipient,
+    amount,
+    quote,
+    undefined,
+    tuple,
+    proverTip,
+  )
 }
 
 async function claimLinkToL1Flow(
@@ -1169,7 +1182,9 @@ async function claimLinkToL1Flow(
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
   planned?: SwapLeg,
+  proverTip = 0n,
 ): Promise<WithdrawalRecord> {
+  const startedAt = Date.now()
   onStage("building")
   const network = getConfig().network
   const { params, note, tuple } = await readPaylinkSource(liveDeps, fragment)
@@ -1183,7 +1198,7 @@ async function claimLinkToL1Flow(
   // figures as the truth below.
   const amount = note.amount
   const cut = await fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
-  const fee = WITHDRAW_RELAYER_TIP + cut
+  const fee = WITHDRAW_RELAYER_TIP + cut + proverTip
   if (amount <= fee) {
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
@@ -1196,7 +1211,8 @@ async function claimLinkToL1Flow(
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   const swap =
-    planned ?? (await planLinkClaimSwap(deps, fragment, amount, recipient, receiveAsset, quote))
+    planned ??
+    (await planLinkClaimSwap(deps, fragment, amount, recipient, receiveAsset, quote, proverTip))
   assertPaylinkSwapSource(swap, tuple)
   const withdrawal = await withdrawalOptions(tuple, swap)
   const token = await deps.tokenService.fetchTokenInformation()
@@ -1222,6 +1238,7 @@ async function claimLinkToL1Flow(
       amount: formatUnits(amount - fee, decimals),
       rawAmount: amount.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+      ...(proverTip ? { proverTip: proverTip.toString() } : {}),
       fpcFundingCut: cut.toString(),
       tokenSymbol: token.symbol,
       phase: "submitting",
@@ -1236,7 +1253,7 @@ async function claimLinkToL1Flow(
       return svc.claimSponsoredPaylinkToL1(
         params,
         EthAddress.fromString(withdrawalRecipients(seeded).release),
-        { proverTip: 0n, withdrawal },
+        { proverTip, withdrawal },
         sponsor,
         { operationId: op.operationId, zkProof },
       )
@@ -1254,6 +1271,7 @@ async function claimLinkToL1Flow(
   // A burn left to the chain reports once the tracker marks its record mined.
   void reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
   if (!result) return record
+  void recordBurnDuration(Date.now() - startedAt)
   // Mined and irreversible: none of this may fail the record.
   onStage("submitting")
   let mined = record

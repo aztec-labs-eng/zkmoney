@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
 import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { Fr } from "@aztec/aztec.js/fields"
-import type { AddressScreener } from "@obsidion/front-core"
+import type { AddressScreener, WithdrawalSpeedupNode } from "@obsidion/front-core"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -20,6 +20,8 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { useSavedL1Wallets, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
+import { fasterIsWorthIt, useFasterWithdrawal } from "../withdraw/useFasterWithdrawal"
+import { WithdrawalSpeedPicker, type WithdrawalSpeed } from "../withdraw/WithdrawalSpeedPicker"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import type { SwapCommit, SwapLeg, WithdrawStage } from "../withdraw/withdrawGateway"
 import {
@@ -55,6 +57,8 @@ export interface ClaimToL1Choice {
   zkProof?: PaylinkL1Proof
   /** Email swap route: the leg the proof was bound to, planned before verification. */
   swap?: SwapLeg
+  /** Paid to the first prover of the burn's checkpoint, out of the burn. */
+  proverTip: bigint
 }
 
 /**
@@ -78,6 +82,7 @@ export function ClaimToL1Modal({
   onConfirm,
   planSwap,
   onClaimInstead,
+  node,
 }: {
   link: PaymentLink
   /** The wallet can sign — the confirm CTA waits on it. */
@@ -96,9 +101,12 @@ export function ClaimToL1Modal({
     receiveAsset: WithdrawalReceiveAsset,
     quote: SwapCommit,
     amount: bigint,
+    proverTip: bigint,
   ) => Promise<SwapLeg | undefined>
   /** The fee-free route: claim into a zk.money account instead. */
   onClaimInstead?: () => void
+  /** Prices the faster option; without it the review offers no speed choice. */
+  node?: WithdrawalSpeedupNode
 }) {
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
@@ -110,6 +118,7 @@ export function ClaimToL1Modal({
   const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>("DAI")
   const [phase, setPhase] = useState<"recipient" | "confirm" | "working">("recipient")
   const [stage, setStage] = useState<WithdrawStage>("building")
+  const [speed, setSpeed] = useState<WithdrawalSpeed>("standard")
   const cancelled = useRef(false)
   const left = useRef(false)
   const submitting = useRef(false)
@@ -126,6 +135,7 @@ export function ClaimToL1Modal({
     leg: SwapLeg
     quote: SwapCommit
     display: WithdrawalQuoteState
+    proverTip: bigint
   }>()
   const [emailCaller, setEmailCaller] = useState<{ payee: Address; caller: Fr }>()
   const isEmail = link.flavor === "email"
@@ -217,6 +227,7 @@ export function ClaimToL1Modal({
     const tuple = await readSource()
     return fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
   }, [readSource])
+  const faster = useFasterWithdrawal({ active: phase !== "recipient", node })
   const quote = useSwapSimulation({
     receiveAsset,
     amountAtomic,
@@ -225,10 +236,27 @@ export function ClaimToL1Modal({
     sourceKey: link.tokenAddress ?? "unresolved-paylink",
     simulate: simulateSourceSwap,
     readCut: readSourceCut,
+    proverTip: speed === "faster" && faster && fasterIsWorthIt(faster) ? faster.proverTip : 0n,
   })
   // A planned leg fixes the escrow the proof binds to, so the sheet keeps showing the quote that
   // leg was planned on; a fresher simulation would show figures the burn does not commit to.
   const displayQuote = swapLeg?.display ?? quote
+  const fasterSettled = !!faster && !fasterIsWorthIt(faster)
+  const fasterBlocked =
+    faster &&
+    !fasterSettled &&
+    (!displayQuote.fee ||
+      amountAtomic === undefined ||
+      amountAtomic <= displayQuote.fee.floorAtomic - displayQuote.fee.proverTip + faster.proverTip)
+      ? "The amount can't cover the tip"
+      : undefined
+  const proverTip =
+    speed === "faster" && faster && !fasterSettled && !fasterBlocked ? faster.proverTip : 0n
+  // A tipped leg keeps Faster through a failed re-quote: dropping it would drop the proof.
+  const held = !!swapLeg && swapLeg.proverTip > 0n
+  useEffect(() => {
+    if ((!faster || fasterBlocked) && !held) setSpeed("standard")
+  }, [faster, fasterBlocked, held])
   const swapMinimumAtomic = swapFloorAtomic(displayQuote)
   const belowSwapFloor =
     !receiveOption.direct && amountAtomic !== undefined && amountAtomic <= swapMinimumAtomic
@@ -236,8 +264,11 @@ export function ClaimToL1Modal({
     !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
       ? { relayerTip: quote.fee.swapRelayerTip, ...quote.estimate }
       : undefined
+  // A planned leg's escrow is funded net of its tip, so that tip is the one the burn carries.
+  const burnTip = swapLeg?.proverTip ?? proverTip
   const confirmable =
-    receiveOption.direct || (isEmail ? swapLeg !== undefined : swapCommit !== undefined)
+    (receiveOption.direct || (isEmail ? swapLeg !== undefined : swapCommit !== undefined)) &&
+    displayQuote.fee?.proverTip === burnTip
 
   // Who the burn pays: the recipient, or the planned escrow on a swap route.
   const emailPayee =
@@ -263,18 +294,34 @@ export function ClaimToL1Modal({
     }
   }, [emailPayee, readSource])
 
+  // Choosing or losing the tip moves the escrow, so its plan and the proof bound to it go.
+  const tipped = proverTip > 0n
+  useEffect(() => {
+    if (!swapLeg || !faster || swapLeg.proverTip > 0n === tipped) return
+    emailAbort.current?.abort()
+    attempt.current++
+    planningAttempt.current++
+    verifying.current = false
+    planned.current = false
+    setSwapLeg(undefined)
+    setZkProof(undefined)
+    setEmailStage(undefined)
+  }, [tipped, swapLeg, faster])
+
   // A failed plan stays failed until the address or asset changes: re-planning on every quote
   // refresh would loop on a persistent error.
   useEffect(() => {
     if (!isEmail || receiveOption.direct || !ready || !valid || !cleared || planned.current) return
     if (!swapCommit || belowSwapFloor || amountAtomic === undefined) return
+    if (quote.fee?.proverTip !== proverTip) return
     planned.current = true
     const owned = planningAttempt.current
     const commit = swapCommit
-    planSwap(getAddress(recipient), receiveAsset, commit, amountAtomic)
+    const tip = proverTip
+    planSwap(getAddress(recipient), receiveAsset, commit, amountAtomic, tip)
       .then((leg) => {
         if (planningAttempt.current === owned && leg)
-          setSwapLeg({ leg, quote: commit, display: quote })
+          setSwapLeg({ leg, quote: commit, display: quote, proverTip: tip })
       })
       .catch((e) => {
         if (planningAttempt.current === owned)
@@ -293,6 +340,7 @@ export function ClaimToL1Modal({
     recipient,
     receiveAsset,
     planSwap,
+    proverTip,
   ])
 
   const leave = () => {
@@ -332,6 +380,7 @@ export function ClaimToL1Modal({
           quote: swapLeg?.quote ?? swapCommit,
           zkProof,
           swap: swapLeg?.leg,
+          proverTip: burnTip,
         },
         (s) => {
           if (s === "proving" && cancelled.current) throw cancellation
@@ -467,6 +516,15 @@ export function ClaimToL1Modal({
         </b>
       </div>
       <hr className="ww-divider" />
+      {phase === "confirm" && faster && (
+        <WithdrawalSpeedPicker
+          value={speed}
+          onChange={setSpeed}
+          faster={faster}
+          settled={fasterSettled}
+          fasterBlocked={fasterBlocked}
+        />
+      )}
       <div className="ww-deposit__fact">
         <span>Network fee</span>
         <b>{fee ? usdFigure(fee) : "$--"}</b>
