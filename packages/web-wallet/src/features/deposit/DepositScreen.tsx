@@ -452,6 +452,7 @@ export function DepositScreen() {
     const attempt = new AbortController()
     untilAddressPublished(gateway, handle, address, attempt.signal).then(
       () => {
+        if (attempt.signal.aborted) return
         setDeposit((d) => (d?.address === address ? { ...d, deferred: false } : d))
         fireEvent("deposit_address_shown", { pooled: false })
       },
