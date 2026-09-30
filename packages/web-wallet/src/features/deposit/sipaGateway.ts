@@ -1014,14 +1014,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         full: () => readSipaPool(cacheKey).length >= SIPA_POOL_TARGET,
         derive: async () => {
           const sponsor = await sponsorFor()
+          // An unread allowance skips this fill without the refill cooldown, which would also hold
+          // back finishing addresses already shown.
           const allowance = await readClaimFpcAllowance(
             wallet,
             sponsor.fpcAddress,
             sponsor.fpcArtifact,
             keys.account.getAddress(),
             sponsor.railId,
-          )
-          if (!poolFillAffordable(allowance)) return null
+          ).catch(() => undefined)
+          if (!allowance || !poolFillAffordable(allowance)) return null
           const day = await chainEpochDay(wallet)
           const { address, nonce } = await this.deriveSipa(
             wallet,
