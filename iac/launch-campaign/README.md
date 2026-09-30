@@ -161,7 +161,7 @@ Every environment defaults all four hostnames, so an ordinary prod apply enables
 
 ### Edge secrets (KeyValueStore)
 
-The site and valid invite-host links answer `503` without `basic-auth` while `basic_auth_required` holds. Preview hosts never disarm: they read `preview-basic-auth`, fall back to `basic-auth` only while that key is absent, and answer `503` with neither in every environment. `/api/*`, `/invite/*` and valid invite-host links answer `503` without `origin-secret` in every environment. Neither key enters Terraform state.
+The site, its previews and valid invite-host links answer `503` without `basic-auth` while `basic_auth_required` holds. `/api/*`, `/invite/*` and valid invite-host links answer `503` without `origin-secret` in every environment. Neither key enters Terraform state.
 
 `basic-auth` holds the full expected `Authorization` value. A header login is remembered: the `launch-campaign-frontend-<env>-viewer-response` function (default behavior of the site, preview and invite distributions) sets a one-year `__Host-basic-auth` cookie holding a SHA-256 of that value, and the viewer-request function accepts it in place of the header. Rewriting the key revokes those cookies; with the key deleted and `basic_auth_required = false` the cookie is never read. All invite landing-page flavors follow the curtain until launch; only their static OG images stay public so preview crawlers can fetch them directly.
 
@@ -178,9 +178,7 @@ AWS_PROFILE="zkmoney-$ENV" aws cloudfront-keyvaluestore put-key --region us-east
 unset AUTH_USER AUTH_PASS AUTH_VALUE
 ```
 
-Write `preview-basic-auth` the same way, with `--key preview-basic-auth`.
-
-The default requires the key on dev and permits its removal on staging and prod. A present key still gates the site and invite host after this configuration is applied. Opening an environment is two steps: apply the configuration and confirm the new site, preview and invite viewer-request functions are live, then delete the key with `delete-key --key basic-auth` and a fresh ETag. On an environment with previews, write `preview-basic-auth` before that deletion, or the previews answer `503`. An explicit `basic_auth_required` value overrides the per-environment default.
+The default requires the key on dev and permits its removal on staging and prod. A present key still gates the site, previews and invite host after this configuration is applied. Opening an environment is two steps: apply the configuration and confirm the new site, preview and invite viewer-request functions are live, then delete the key with `delete-key --key basic-auth` and a fresh ETag. An explicit `basic_auth_required` value overrides the per-environment default.
 
 `origin-secret` holds the same value as `CAMPAIGN_ORIGIN_SECRET` in the API secret. The function stamps every API-bound request and returns 503 if its key is missing. API Gateway rejects missing/incorrect stamps before invoking the API; the application also rejects before DB-backed rate limiting. Only matching stamps authenticate forwarded viewer addresses.
 

@@ -80,15 +80,15 @@ on `*.cloudfront.net` only; the wildcard ACM cert is still issued and visible in
 
 `environment.tf` keeps `web_wallet_basic_auth_required` as a checked-in map with one entry per tier. While an entry is `true`, the edge returns `503` for gated requests if the `basic-auth` KeyValueStore value is missing or unreadable; a configured value challenges unauthorized requests with `401`.
 
-Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` also bypass basic auth on the exact configured wallet alias, so credential-free campaign metrics and reports can reach the server-side proxy. Every other method and path retains the gate. Campaign previews use the canonical staging wallet metrics destination; their own pages and service paths stay protected. See [Metrics environments](../../docs/analytics/environments.md#campaign-delivery-diagnostic) for the delivery diagnostic.
+Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` also bypass basic auth on the exact configured wallet alias, so credential-free campaign metrics and reports can reach the server-side proxy. Every other method and path retains the gate. Campaign previews use the canonical staging wallet metrics destination. See [Metrics environments](../../docs/analytics/environments.md#campaign-delivery-diagnostic) for the delivery diagnostic.
 
 Making a tier public is deliberately two-step. First, review and apply a change setting only that
 tier's map entry to `false` while leaving its KVS value present, so the existing curtain continues
 to return `401`. After verifying the new CloudFront function is live, delete the obsolete
 `basic-auth` key; only that second operation opens the wallet. To re-arm, put the key first (which
 immediately restores the challenge even while the setting is false), then change the tier entry
-back to `true`. On staging, write `preview-basic-auth` into the same KeyValueStore before deleting
-`basic-auth`: the `wallet-pr-<n>` hosts read it and answer `503` once neither key exists.
+back to `true`. Staging's `wallet-pr-<n>` preview hosts share the gate, so the deletion opens them
+too; the prod-backed preview host keeps its own `preview-basic-auth` gate.
 
 ### First-time apply: chicken-and-egg with ECR
 
