@@ -6,27 +6,18 @@ import { fireEvent } from "../../lib/analytics"
 import { l1AddressUrl } from "../../ui/detailRows"
 import { useBack } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
+import { Warning } from "../../ui/Warning"
 import { FRESH_ADDRESS_VERDICT_COPY, useFreshAddressVerdict } from "./freshAddressCheck"
 import { WithdrawFreshModal } from "./WithdrawFreshModal"
 
 export type VerdictKind = keyof typeof FRESH_ADDRESS_VERDICT_COPY
-
-const TONE_ICON = {
-  success: "shield-check",
-  warning: "alert-circle",
-  error: "alert-triangle",
-} as const
 
 /** The verdict card for a destination: advice on the address, never a block. */
 export function VerdictCard({ kind, address }: { kind: VerdictKind; address: Address }) {
   const copy = FRESH_ADDRESS_VERDICT_COPY[kind]
   const explorer = l1AddressUrl(address)
   return (
-    <div className="ww-withdraw__warning" data-tone={copy.tone} role="status">
-      <b className="ww-withdraw__warning-head">
-        <Icon name={TONE_ICON[copy.tone]} size={18} />
-        {copy.title}
-      </b>
+    <Warning title={copy.title} tone={copy.tone}>
       <p>{copy.body}</p>
       {explorer && (
         <p>
@@ -36,7 +27,7 @@ export function VerdictCard({ kind, address }: { kind: VerdictKind; address: Add
           </a>
         </p>
       )}
-    </div>
+    </Warning>
   )
 }
 

@@ -11,6 +11,7 @@ import { Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   SWAP_QUOTE_REFRESH_MS,
   SwapFeeNote,
+  SwapGasWarning,
   swapFloorAtomic,
   swapTipIsHigh,
   useSwapSimulation,
@@ -75,7 +76,8 @@ function Harness({
   return (
     <>
       <WithdrawalEstimate receiveAsset={receiveAsset} state={state} />
-      <SwapFeeNote state={state} amountAtomic={amountAtomic} />
+      <SwapFeeNote state={state} />
+      <SwapGasWarning state={state} amountAtomic={amountAtomic} />
       <output data-testid="floor">{swapFloorAtomic(state).toString()}</output>
     </>
   )
