@@ -70,6 +70,47 @@ test("a real transaction's progress satisfies a pending mining request", async (
   assert.equal(mines, 0)
 })
 
+const EXPIRED =
+  'nodeDebug_mineBlock: {"error":{"code":-32702,"message":"Checkpoint or block for slot 46 is expired: ' +
+  'L1 synced to 1790733502 which is past the next slot start 1790733502."}}'
+
+function refusingChain(refusals: string[]) {
+  let height = 10
+  let calls = 0
+  const chain = new ChainCoordinator(
+    {
+      block: async () => height,
+      mine: async () => {
+        const refusal = refusals[calls++]
+        if (refusal) throw new Error(refusal)
+        height++
+      },
+      warp: async () => {},
+    },
+    0,
+  )
+  chain.activate("a", "ordinary")
+  return { chain, calls: () => calls }
+}
+
+test("a block refused for an expired slot is mined again and not counted", async () => {
+  const { chain, calls } = refusingChain([EXPIRED])
+  assert.deepEqual(await chain.progress("a", 10, 2), { block: 12 })
+  assert.equal(calls(), 3)
+})
+
+test("any other mining error fails at once", async () => {
+  const { chain, calls } = refusingChain(["nodeDebug_mineBlock: connection refused"])
+  await assert.rejects(chain.progress("a", 10, 1), /connection refused/)
+  assert.equal(calls(), 1)
+})
+
+test("a slot refusal that repeats stops at the retry bound", async () => {
+  const { chain, calls } = refusingChain(Array(10).fill(EXPIRED))
+  await assert.rejects(chain.progress("a", 10, 1), /is expired/)
+  assert.equal(calls(), 3)
+})
+
 test("expiry exclusivity covers the entire active scenario and ordinary suites cannot warp", async () => {
   let seconds = 0
   const chain = new ChainCoordinator(
