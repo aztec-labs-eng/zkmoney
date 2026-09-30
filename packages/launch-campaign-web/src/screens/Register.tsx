@@ -104,7 +104,7 @@ function useLiveAvailability(handle: string, valid: boolean) {
  * (registration-fee.md Campaign). Reserving runs the wallet's passkey rules from
  * `@obsidion/passkey-web` (src/registration/campaignAccount.ts): a laptop sign-up is walked through
  * the phone steps and the picked route rides into the ceremony; a sign-in runs at once and names no
- * route. Every policy refusal is shown in the campaign's words.
+ * route. Every policy refusal is shown on the campaign's refusal screen.
  */
 export function Register({ onClose }: { onClose: () => void }) {
   const { join } = useApp()
@@ -176,7 +176,6 @@ export function Register({ onClose }: { onClose: () => void }) {
     resume.current = () => void beginEntry(attempt.current!.entry)
     if (isPasskeyPolicyError(err)) {
       r?.failed("passkey_refused")
-      // The error itself, so the refusal can read what it carries beyond its name and message.
       setStep({ id: "refused", reason: err })
       return
     }

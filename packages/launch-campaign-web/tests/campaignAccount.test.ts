@@ -232,9 +232,11 @@ describe("creation route and gate refusals leave no identity", () => {
     })
     __setCeremonyForTests(phoneFake({ aaguid: GPM_AAGUID }))
     __setTrustsAttachmentLabelForTests(false)
+    // Unnamed, a sign-up is told where to create the passkey.
     await expect(selectCampaignIdentity("create", "alice")).rejects.toMatchObject({
       name: "PhoneRequiredError",
       providerName: undefined,
+      message: new PhoneRequiredError({ ceremony: "create" }).message,
     })
   })
 
