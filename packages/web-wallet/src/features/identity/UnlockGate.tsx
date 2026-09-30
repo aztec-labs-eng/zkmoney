@@ -6,7 +6,11 @@ import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
-import { isPasskeyPolicyError, type PasskeyAttemptHandle } from "@obsidion/passkey-web"
+import {
+  inAppBrowserRefusal,
+  isPasskeyPolicyError,
+  type PasskeyAttemptHandle,
+} from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { mismatchVerdictOf } from "../../platform/auth/WebAlphaAuthService"
@@ -105,6 +109,13 @@ export function UnlockGate({ children }: { children: ReactNode }) {
           setRefusal({ name: e.name, message: e.message })
           return
         }
+        // Closed prompts returned above, an iOS app's included: only a NotSupportedError is left.
+        const unusable = inAppBrowserRefusal(e)
+        if (unusable) {
+          fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
+          setRefusal({ ...unusable, cause: e })
+          return
+        }
         throw e
       }
       if (controller.signal.aborted) return
@@ -170,6 +181,8 @@ export function UnlockGate({ children }: { children: ReactNode }) {
               : undefined
           }
           exits={exits}
+          escapePath="/enter"
+          reportContext="identity:unlock"
           testId="unlock-refused"
           retryTestId="unlock-retry"
         />

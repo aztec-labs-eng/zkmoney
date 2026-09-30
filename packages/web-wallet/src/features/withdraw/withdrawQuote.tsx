@@ -8,6 +8,7 @@ import {
   type SwapOnWithdrawOutput,
 } from "@obsidion/sdk"
 import { formatUnits, type Address, type PublicClient } from "viem"
+import { Warning } from "../../ui/Warning"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { currentFpcFundingCut, fpcFundingCut } from "../fees/fpcFundingCut"
@@ -343,34 +344,32 @@ function swapGasDetail(gas: SwapGas | undefined): string {
 }
 
 /** What a swap route adds to the fee, and why it closes when it cannot be priced. */
-export function SwapFeeNote({
+export function SwapFeeNote({ state }: { state: WithdrawalQuoteState }) {
+  if (state.status === "unavailable") {
+    return <Warning title={SWAP_UNAVAILABLE_COPY} />
+  }
+  if (!state.fee) return null
+  const tip = usdFigure(formatUnits(state.fee.swapRelayerTip, DEFAULT_DECIMALS))
+  return (
+    <small className="ww-withdraw__fee-note">
+      Includes {tip} for L1 gas{swapGasDetail(state.fee.swapGas)}.
+    </small>
+  )
+}
+
+export function SwapGasWarning({
   state,
   amountAtomic,
 }: {
   state: WithdrawalQuoteState
   amountAtomic?: bigint
 }) {
-  if (state.status === "unavailable") {
-    return (
-      <p className="ww-withdraw__warning" role="status">
-        {SWAP_UNAVAILABLE_COPY}
-      </p>
-    )
-  }
-  if (!state.fee) return null
-  const tip = usdFigure(formatUnits(state.fee.swapRelayerTip, DEFAULT_DECIMALS))
+  if (!swapTipIsHigh(state, amountAtomic)) return null
   return (
-    <>
-      <small className="ww-withdraw__fee-note">
-        Includes {tip} for L1 gas{swapGasDetail(state.fee.swapGas)}.
-      </small>
-      {swapTipIsHigh(state, amountAtomic) && (
-        <p className="ww-withdraw__warning" role="status">
-          L1 gas is over 20% of this amount. It costs the same whatever you withdraw, so a larger
-          amount loses less of it. Withdrawing DAI costs less.
-        </p>
-      )}
-    </>
+    <Warning title="L1 gas is over 20% of this amount">
+      It costs the same whatever you withdraw, so a larger amount loses less of it. Withdrawing DAI
+      costs less.
+    </Warning>
   )
 }
 

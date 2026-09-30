@@ -21,7 +21,6 @@ import {
   checkAssertionRoute,
   checkCreationRoute,
   creationHintsFor,
-  hintsFor,
   isSecurityKey,
   offerableTransports,
   requestedAttachment,
@@ -52,7 +51,7 @@ export type PasskeyCreationOptions = {
   rpId: string
   rpName: string
   userName: string
-  /** Steering for laptop ceremonies; `null` sends none. */
+  /** The route a laptop creation opens on; absent opens on the phone, `null` sends no hints. */
   laptopHints?: readonly PasskeyHint[] | null
   /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
   extraProviders?: readonly string[]
@@ -60,6 +59,8 @@ export type PasskeyCreationOptions = {
   challengeForChained: () => Promise<Uint8Array> | Uint8Array
   /** Inside the window `safariMislabelsCrossDevice` names, from `currentMisreportsCrossDevice`. */
   misreportsCrossDevice?: boolean
+  /** From `currentTrustsAttachmentLabel`; only then may a refusal name the provider that answered. */
+  attachmentLabelTrusted?: boolean
   observe?: CeremonyObserver
 }
 
@@ -71,6 +72,20 @@ export type PasskeyCreation = {
   prfOutput: Uint8Array
   /** A hardware key answered, so this wallet's only copy of the key lives on it. */
   securityKey: boolean
+}
+
+/**
+ * The provider a refused creation may name as having answered on this device. None where the
+ * browser's label can't be trusted, and never a security key, whose local label is a contradiction.
+ */
+function answeringProvider(
+  created: PasskeyCreateResult,
+  securityKey: boolean,
+  options: PasskeyCreationOptions,
+): string | undefined {
+  if (!options.attachmentLabelTrusted || options.misreportsCrossDevice) return undefined
+  if (refusalKindFor(created.aaguid, securityKey) !== "manager") return undefined
+  return providerNameFor(created.aaguid)
 }
 
 /** The same response, read as another device's. */
@@ -108,7 +123,12 @@ export async function runPasskeyCreation(
     misreportsCrossDevice: options.misreportsCrossDevice,
   })
   const created = corrected ? asCrossDevice(reported) : reported
-  checkCreationRoute(posture, created.authenticatorAttachment, securityKey)
+  checkCreationRoute(
+    posture,
+    created.authenticatorAttachment,
+    securityKey,
+    answeringProvider(created, securityKey, options),
+  )
   if (!providerAllowed(created.aaguid, securityKey, options.extraProviders)) {
     throw new UnsupportedProviderError(refusalKindFor(created.aaguid, securityKey), {
       providerName: providerNameFor(created.aaguid),
@@ -132,13 +152,14 @@ export async function runPasskeyCreation(
     // from the create result is kept.
     const challenge = await options.challengeForChained()
     // A security key that just answered is asked again as itself: its transports send the browser
-    // straight back to it, and naming it keeps the sheet off the phone route.
+    // straight back to it, and naming it keeps the sheet off the phone route. A laptop otherwise
+    // asks over the routes it created on; a phone names none.
     const again = securityKey
       ? {
           hints: ["security-key"] as const,
           ...(created.transports?.length ? { transports: created.transports } : {}),
         }
-      : { hints: hintsFor(posture, options.laptopHints) }
+      : { hints: posture === "laptop" ? hints : undefined }
     chained = await ceremony.assert({
       rpId,
       challenge,

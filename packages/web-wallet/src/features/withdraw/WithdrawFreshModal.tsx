@@ -36,6 +36,7 @@ import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
+import { Warning } from "../../ui/Warning"
 import { getConfig } from "../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
@@ -381,9 +382,9 @@ export function WithdrawFreshModal({
                   once the whole fee above it is. */}
               {!resuming && feeAtomic !== undefined && <SwapFeeNote state={ethQuote} />}
               {unavailable && (
-                <p className="ww-withdraw__warning" role="status">
-                  {networkHasSwapStack(network) ? FEE_UNAVAILABLE_COPY : NO_SWAP_STACK_COPY}
-                </p>
+                <Warning
+                  title={networkHasSwapStack(network) ? FEE_UNAVAILABLE_COPY : NO_SWAP_STACK_COPY}
+                />
               )}
             </div>
             {!cleared && (

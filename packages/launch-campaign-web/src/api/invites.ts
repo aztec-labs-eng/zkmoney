@@ -1,17 +1,19 @@
 // Invite links: opaque 7-char codes owned by a user (or by us, user_id null, for bot-issued
 // links), one per source type, both pointing at the owner's OG card. Visits are tracked and drop
-// the code into a cookie; the sign-up hook reads that cookie to record the referral, and the
-// invited user's first reservation credits the inviter. Pure domain module: no HTTP/auth imports
-// (auth.ts calls into it from its hooks).
+// the code into a cookie; the sign-up hook reads the page's arrival code, else that cookie, to
+// record the referral, and the invited user's first reservation credits the inviter. Pure domain
+// module: no HTTP/auth imports (auth.ts calls into it from its hooks).
 
 import { randomBytes, randomUUID } from "node:crypto"
 import {
   INVITE_CODE_ALPHABET,
+  INVITE_CODE_HEADER,
   INVITE_CODE_LENGTH,
-  INVITE_COOKIE_NAME,
+  INVITE_CODE_RE,
   INVITE_LINK_SOURCE_TYPE,
   INVITE_LINK_SOURCE_TYPES,
   INVITE_TAG_RE,
+  inviteCodeFromCookies,
   type InviteLinkSourceType,
 } from "../../lib/invite/constants"
 import { dbGet, dbAll, dbRun, dbTransaction, type Db } from "./db"
@@ -134,10 +136,13 @@ export async function recordInviteVisit(
   )
 }
 
-export function inviteCodeFromCookieHeader(cookieHeader: string | null): string | null {
-  if (!cookieHeader) return null
-  const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${INVITE_COOKIE_NAME}=([^;]+)`))
-  return match ? match[1] : null
+/** The sign-up's invite code: the one the page arrived with when it names a link, else the cookie. */
+async function signUpInviteCode(db: Db, headers: Headers | null): Promise<string | null> {
+  const arrival = headers?.get(INVITE_CODE_HEADER)
+  if (arrival && INVITE_CODE_RE.test(arrival) && (await findInviteByCode(db, arrival))) {
+    return arrival
+  }
+  return inviteCodeFromCookies(headers?.get("cookie") ?? null)
 }
 
 export interface SignedUpUser {
@@ -153,7 +158,7 @@ const INVITE_COUNT_COLUMN: Record<InviteLinkSourceType, string> = {
 }
 
 /**
- * Referral attribution for a brand-new user: resolve the invite cookie to a link, stamp the code
+ * Referral attribution for a brand-new user: resolve the invite code to a link, stamp the code
  * on the user row, and record a pending referral. Nothing is credited here: the inviter earns the
  * referral when this user reserves a tag (`confirmReferral`). The invited-user unique key makes a
  * user attributable exactly once, and self-referral is impossible (a new user owns no links yet)
@@ -300,10 +305,10 @@ const OG_SIGNUP_WAIT_MS = 15_000
 
 /**
  * Everything that happens when a user row is first created: referral attribution from the invite
- * cookie, their own two invite links, and the OG card. The card generates inline so the page
- * after the OAuth redirect has it immediately; past OG_SIGNUP_WAIT_MS the work moves to the
- * background runner (and the invites poll re-ensures) rather than risking the callback timing
- * out. Generation failures propagate to the caller's catch and never block the sign-up.
+ * code (`signUpInviteCode`), their own two invite links, and the OG card. The card generates
+ * inline so the page after sign-up has it immediately; past OG_SIGNUP_WAIT_MS the work moves to
+ * the background runner (and the invites poll re-ensures) rather than risking the sign-up request
+ * timing out. Generation failures propagate to the caller's catch and never block the sign-up.
  */
 export async function handleSignUp(
   db: Db,
@@ -312,9 +317,12 @@ export async function handleSignUp(
   user: SignedUpUser,
   requestHeaders: Headers | null,
 ): Promise<void> {
-  const cookieHeader = requestHeaders?.get("cookie") ?? null
-  await attributeSignUp(db, user, inviteCodeFromCookieHeader(cookieHeader))
-  await recordSignupSource(db, user.id, sourceFromCookieHeader(cookieHeader))
+  await attributeSignUp(db, user, await signUpInviteCode(db, requestHeaders))
+  await recordSignupSource(
+    db,
+    user.id,
+    sourceFromCookieHeader(requestHeaders?.get("cookie") ?? null),
+  )
   await ensureInviteLinks(db, user.id)
   await ensureOgImageWithin(db, og, background, user, OG_SIGNUP_WAIT_MS)
 }

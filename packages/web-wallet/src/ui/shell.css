@@ -428,6 +428,27 @@
   font-weight: 600;
   line-height: normal;
 }
+/* The loading shimmer clipped to the glyphs, in step with the "Syncing deposits" pill: the figure
+   is real but may still rise as replayed deposits land. */
+.ww-home__balance-value--syncing {
+  width: fit-content;
+  color: transparent;
+  background-image:
+    linear-gradient(90deg, transparent 0%, var(--text-primary) 50%, transparent 100%),
+    linear-gradient(rgba(253, 253, 253, 0.55), rgba(253, 253, 253, 0.55));
+  background-size:
+    55% 100%,
+    100% 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: zkm-shimmer-sweep 1.4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-home__balance-value--syncing {
+    animation: none;
+  }
+}
 .ww-home__cta {
   width: 100%;
   display: flex;
@@ -2236,84 +2257,14 @@
   text-align: center;
 }
 
-/* ── Onboarding carousel ───────────────────────────────────────────────────── */
+/* ── Hand-off setup spinner ────────────────────────────────────────────────── */
 
-.ww-carousel {
+.ww-entering {
   display: flex;
   flex-direction: column;
   align-items: center;
   width: min(467px, 100%);
   text-align: center;
-}
-.ww-carousel__art {
-  width: 268px;
-  height: 262px;
-  margin-bottom: 12px;
-  object-fit: contain;
-}
-.ww-carousel__copy {
-  display: grid;
-  width: 100%;
-}
-.ww-carousel__slide {
-  grid-area: 1 / 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.ww-carousel__slide--hidden {
-  visibility: hidden;
-}
-.ww-carousel__title {
-  margin: 0 0 12px;
-  font-family: var(--font-display);
-  /* Slide 1 carries "You're <tag>.zk.money": step down at phone widths so a 12-char tag isn't
-     full-bleed, and break inside an extreme tag rather than overflowing. */
-  font-size: clamp(22px, 6.7vw, 32px);
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: 0.3px;
-  overflow-wrap: anywhere;
-  max-width: 100%;
-  background: var(--gradient-title);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.ww-carousel__body {
-  margin: 0 0 24px;
-  padding: 4px 12px;
-  color: #c2bfbf;
-  font-size: 18px;
-  line-height: normal;
-}
-.ww-carousel__dots {
-  display: flex;
-  gap: 16px;
-  width: 168px;
-  margin-bottom: 24px;
-}
-/* The bar stays 8px; the padding grows the tap target around it without moving the row. */
-.zkm-btn-reset.ww-carousel__dot {
-  position: relative;
-  flex: 1;
-  height: 8px;
-  box-sizing: content-box;
-  padding-block: 8px;
-  margin-block: -8px;
-  cursor: pointer;
-}
-.ww-carousel__dot::after {
-  content: "";
-  position: absolute;
-  inset: 8px 0;
-  border-radius: 999px;
-  background: rgba(253, 253, 253, 0.25);
-}
-/* Position, not elapsed time: the slide you are on and the ones behind it are filled. */
-.ww-carousel__dot--active::after,
-.ww-carousel__dot--complete::after {
-  background: #fdfdfd;
 }
 
 @media (max-width: 640px) {
@@ -3942,6 +3893,34 @@
   font-size: 13px;
   font-weight: 600;
 }
+summary.ww-withdraw__warning-head {
+  cursor: pointer;
+  list-style: none;
+}
+/* An untoned warning keeps its title in the body colour; only the icon carries the amber. */
+.ww-withdraw__warning:not([data-tone]) .ww-withdraw__warning-head {
+  color: var(--text-secondary);
+}
+.ww-withdraw__warning:not([data-tone]) .ww-withdraw__warning-head > svg:first-child {
+  color: rgb(var(--tone-rgb));
+}
+summary.ww-withdraw__warning-head::-webkit-details-marker {
+  display: none;
+}
+.ww-withdraw__warning-chevron {
+  margin-left: auto;
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+details[open] .ww-withdraw__warning-chevron {
+  transform: rotate(180deg);
+}
+.ww-withdraw__warning-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
 .ww-withdraw__estimate {
   display: flex;
   flex-direction: column;
@@ -4143,17 +4122,20 @@
   margin-right: 7px;
 }
 
-/* The second route: quieter than the phone, so the common answer stays the obvious one. */
+/* The second route: a link under the button, so the common answer stays the obvious one. */
 .zkm-btn-reset.ww-phone-steps__alt {
-  width: 100%;
-  padding: 13px 20px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-  background: transparent;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: normal;
+  text-align: center;
+  text-decoration: underline;
   color: var(--text-primary);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.3;
+  cursor: pointer;
+}
+.zkm-btn-reset.ww-phone-steps__alt:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 .ww-phone-steps__hero-title {
   margin: 0;
@@ -4173,8 +4155,14 @@
   text-align: center;
 }
 
-/* The creation sheet mirrors the campaign's sign-up sheet: a key badge, what the passkey gives as
-   two points on one card, one button, the routes it opens on under it, and the terms line. */
+/* The creation sheet mirrors the campaign's sign-up sheet: a key badge, the title and its promise,
+   the QR preview and the reason for the phone on one card, the button, the key link, the terms. */
+.ww-phone-steps--create {
+  gap: 20px;
+}
+.ww-phone-steps--create .ww-phone-steps__hero-title {
+  font-size: 20px;
+}
 .ww-phone-steps__badge {
   display: flex;
   align-items: center;
@@ -4184,31 +4172,97 @@
   border-radius: 50%;
   background: linear-gradient(135deg, #7c3aed 0%, #3b82f6 100%);
 }
-.ww-phone-steps__points {
+.ww-phone-steps__heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.ww-phone-steps__sub {
+  margin: 0;
+  font-size: 14px;
+  line-height: normal;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.ww-phone-steps__preview {
   box-sizing: border-box;
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  margin: 0;
-  padding: 18px 20px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.06);
-  list-style: none;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #303030;
   text-align: left;
 }
-.ww-phone-steps__point {
-  display: flex;
-  gap: 12px;
-  font-size: 14px;
-  line-height: 1.4;
-  color: var(--text-primary);
+/* The browser's QR dialog, cropped to the code: a rounded window on the white strip. The strip
+   hides the code's lower part, so it cannot be scanned from the screen. */
+.ww-phone-steps__shot {
+  position: relative;
+  margin: 0;
+  height: 140px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #fff;
 }
-.ww-phone-steps__point > svg {
+.ww-phone-steps__crop {
+  position: absolute;
+  left: 50%;
+  top: 8.5px;
+  width: 180px;
+  height: 176px;
+  overflow: hidden;
+  transform: translateX(-50%);
+  border-radius: 17px;
+}
+.ww-phone-steps__crop img {
+  position: absolute;
+  left: -62px;
+  top: -95px;
+  width: 304px;
+  height: 333px;
+  max-width: none;
+}
+.ww-phone-steps__label {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #303030;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: normal;
+  white-space: nowrap;
+  color: #fff;
+}
+.ww-phone-steps__why {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 16px;
+  border: 1px solid rgba(86, 231, 157, 0.25);
+  border-radius: 12px;
+  background: rgba(86, 231, 157, 0.05);
+}
+.ww-phone-steps__why-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--accent-green);
+}
+.ww-phone-steps__why-title > svg {
   flex: none;
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
+}
+.ww-phone-steps__why-body {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.3;
   color: var(--text-primary);
 }
 .ww-phone-steps__hint {
@@ -4251,6 +4305,55 @@
   line-height: 1.25;
   margin: 0;
   text-align: center;
+}
+
+/* The way out of an app's built-in browser (OpenInBrowser.tsx), grouped apart from the retry. */
+.ww-escape {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-12);
+  width: 100%;
+  min-width: 0;
+}
+.ww-escape__open {
+  text-decoration: none;
+}
+.ww-escape__hint,
+.ww-escape__status {
+  max-width: 100%;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: center;
+}
+.ww-escape__status:empty {
+  display: none;
+}
+.ww-escape__url {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-16);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-user-select: all;
+  user-select: all;
+}
+.ww-escape .zkm-btn-reset.ww-invite-pill {
+  min-height: 44px;
+}
+.ww-escape__report {
+  font-size: 13px;
+  font-weight: 500;
 }
 
 /* The likely reasons a prompt offered nothing, grouped so they read as one set of possibilities. */

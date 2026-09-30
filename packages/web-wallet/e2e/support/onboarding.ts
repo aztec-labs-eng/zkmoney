@@ -73,7 +73,7 @@ export async function revealedDepositAddress(page: Page, timeoutMs = 300_000): P
  * Drive the full onboarding flow and land on the wallet home. Each stage transition is an on-chain
  * assertion: the register dialog is reached after a live Registry claim-status read; the deposit
  * address is revealed once the durable record + signed NameClaim exist; funding the address on L1
- * is what the deposit watch turns into instant access ("All set!" → carousel → home). Confirmation
+ * is what the deposit watch turns into instant access ("All set!" → home). Confirmation
  * — the relayer's sweep writing the Registry — is proven separately below, by waiting for the
  * background detection tick to settle the identity and cache the NameClaim artifacts.
  *
@@ -126,22 +126,12 @@ export async function onboard(
     .poll(async () => (await pendingRegistrationRecord(page))?.broadcast, { timeout: 180_000 })
     .toBe(true)
   await (opts?.fund ?? fundRegistrationDeposit)(depositAddress)
-  // The deposit covers the quote, so entry is instant — before the relayer's sweep. "All set!"
-  // is deliberately transient (1.4s), so synchronize on the durable carousel instead of racing
-  // that card. The carousel also advances on a timer; continue from whichever slide is current.
-  await expect(page.getByTestId(/^onboarding-slide-/)).toBeVisible({ timeout: 180_000 })
-  const letsGo = page.getByRole("button", { name: /Let's go!/ })
-  for (
-    let remainingSlides = 2;
-    remainingSlides > 0 && !(await letsGo.isVisible());
-    remainingSlides--
-  ) {
-    await page.getByRole("button", { name: /^Next/ }).click()
-  }
-  // "Let's go!" opens the analytics consent prompt — the last gate before Home. Decline by
-  // default so other specs send nothing.
-  await letsGo.click()
-  await expect(page.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible()
+  // The deposit covers the quote, so entry is instant — before the relayer's sweep. "All set!" is
+  // deliberately transient (1.4s), so synchronize on the consent prompt it hands to — the last gate
+  // before Home. Decline by default so other specs send nothing.
+  await expect(page.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible({
+    timeout: 180_000,
+  })
   await page
     .getByRole("button", {
       name: (opts?.consent ?? "decline") === "grant" ? "Share anonymous data" : "No thanks",

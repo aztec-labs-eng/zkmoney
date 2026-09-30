@@ -25,6 +25,7 @@ import {
   candidatesFrom,
   currentDevicePosture,
   currentMisreportsCrossDevice,
+  currentTrustsAttachmentLabel,
   currentPhoneReach,
   impliedKeyTransports,
   isPhysicalOnly,
@@ -161,6 +162,9 @@ export type WebAlphaAuthServiceOptions = {
   /** Whether the browser labels a cross-device answer as its own; tests fix it, production reads
    * the user agent. */
   misreportsCrossDevice?: () => boolean
+  /** Whether the browser reports truthfully which device answered, so a refused sign-up may name
+   * it; tests fix it, production reads the user agent. */
+  trustsAttachmentLabel?: () => boolean
   /** `null` sends laptop ceremonies no steering hints (the e2e build's virtual authenticators). */
   laptopHints?: null
   /** Provider ids admitted beyond the measured set; only the e2e build passes any. */
@@ -193,6 +197,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly rpName: string
   private readonly posture: () => DevicePosture
   private readonly misreportsCrossDevice: () => boolean
+  private readonly trustsAttachmentLabel: () => boolean
   private readonly laptopHints: null | undefined
   private readonly extraProviders: readonly string[] | undefined
   private readonly probeEnabled: boolean
@@ -225,6 +230,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.rpName = options.rpName ?? PASSKEY_RP_NAME
     this.posture = options.posture ?? currentDevicePosture
     this.misreportsCrossDevice = options.misreportsCrossDevice ?? currentMisreportsCrossDevice
+    this.trustsAttachmentLabel = options.trustsAttachmentLabel ?? currentTrustsAttachmentLabel
     this.laptopHints = options.laptopHints
     this.extraProviders = options.extraProviders
     this.probeEnabled = options.laptopHints !== null
@@ -611,6 +617,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       laptopHints: this.laptopHintsForRoute(opts?.route),
       extraProviders: this.extraProviders,
       misreportsCrossDevice: this.misreportsCrossDevice(),
+      attachmentLabelTrusted: this.trustsAttachmentLabel(),
       challengeForChained: async () => {
         updateStatus?.("Reading key material…")
         return new Uint8Array(randomChallenge())

@@ -6,10 +6,10 @@ Infrastructure-as-code for the Obsidion backend.
 
 The repo distinguishes between:
 
-- **Deployment tier** (the _shape_ of the running infrastructure): `staging` / `prod`.
+- **Deployment tier** (the _shape_ of the running infrastructure): `dev` / `staging` / `prod`.
 - **L2 network** (which Aztec network the services point at): `sandbox` / `testnet` / `mainnet`.
 
-The two are independent. Staging tier typically deploys against testnet; prod against mainnet. The
+The two are independent. Dev and staging typically deploy against testnet; prod against mainnet. The
 tier name is what determines AWS account, IAM scope, reviewer policy, and resource shape — not the
 network.
 
@@ -17,12 +17,13 @@ network.
 
 | Tier      | Shape                                                              | Typical network | Purpose                                                                    |
 | --------- | ------------------------------------------------------------------ | --------------- | -------------------------------------------------------------------------- |
+| `dev`     | Same app tier shape, separate account and secrets                  | testnet         | Feature-branch deployment and integration.                                |
 | `staging` | Cloud-native: ECS/Fargate, ALB, RDS, EventBridge, SSM          | testnet         | Production-shape rehearsal. If staging works, prod works.                  |
 | `prod`    | Same shape as staging, separate account, gated reviewers, tag-only | mainnet         | Real money.                                                                |
 
-Staging and prod share a shape on purpose — that's the whole pitch of having a staging tier, and
+Dev, staging, and prod share a shape on purpose — that's the point of a separate integration tier, and
 it's enforced structurally: **one root, `zkmoney-app/`, instantiates `modules/app-tier` for
-both tiers**, selected by a single runtime flag (`-var environment=staging|prod`), so a staging
+all tiers**, selected by a single runtime flag (`-var environment=dev|staging|prod`), so a staging
 plan exercises the exact code prod applies and the tiers cannot drift silently. Every deliberate
 difference (account, sizing, origin lockdown, key mode, which services are enabled, secret-shell
 creation) is an inline `environment` ternary on the module call (`environment.tf`). State
@@ -60,15 +61,15 @@ iac/
                               #   kms-signing-key, bastion, github-oidc-role
   accounts/                   # account setup — one root per AWS account (dev / Non-Production /
                               # Production), applied on its own cadence (see "Account infra")
-    dev/                      # dns.tf (dev.zk.money hosted zone); no DNSSEC, no CI roles
+    dev/                      # dev.zk.money hosted zone and dev CI admin role; no DNSSEC
     staging/                  # dns.tf (staging.zk.money hosted zone + records) + DNSSEC signing
                               # (dnssec.tf) + the staging tier's 2 CI OIDC roles (oidc.tf) +
                               # the cloud-console repository's roles and state (cloud-console.tf,
                               # off until var.cloud_console is set)
     prod/                     # dns.tf (zk.money hosted zone + DNSSEC + records) +
                               # deploy-role.tf (github-actions-admin-prod, the prod admin role)
-  zkmoney-app/                # THE tier root, both tiers: thin app-tier instantiation,
-                              # `-var environment=staging|prod` picks each input via inline
+  zkmoney-app/                # THE tier root: thin app-tier instantiation,
+                              # `-var environment=dev|staging|prod` picks each input via inline
                               # ternaries (environment.tf: testnet/raw-key/all-services-on vs
                               # mainnet/KMS/origin-lockdown/account-service-only). One state per
                               # tier, backend injected at init.
@@ -100,7 +101,7 @@ today, because they're vocabulary future roots should reach without importing ti
 ## Account infra
 
 `accounts/prod` (one flat root, `dns.tf` + `deploy-role.tf`), `accounts/staging` (`dns.tf` +
-`dnssec.tf` + `oidc.tf` + `cloud-console.tf`) and `accounts/dev` (`dns.tf`) hold account-level infrastructure that isn't
+`dnssec.tf` + `oidc.tf` + `cloud-console.tf`) and `accounts/dev` (`dns.tf` + `oidc.tf`) hold account-level infrastructure that isn't
 shaped like a deployment tier and doesn't ship on the release-tag cadence — a DNS record change has
 nothing to do with cutting an `rc*`/`v*` tag.
 
@@ -123,10 +124,10 @@ Two consequences for `accounts/staging/oidc.tf`:
 ## Infra CI
 
 CI plans and applies two roots. `zkmoney-app/` applies through `deploy-infra.yml`;
-`launch-campaign/` applies through its own `deploy-launch-campaign-infra.yml`, staging only for
-now. Two workflows per root, split on the credential boundary — `ci-infra.yml` (review time:
-`check` and the two `plan` jobs, `pull_request` only) and `deploy-infra.yml` /
-`deploy-launch-campaign-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). Every
+`launch-campaign/` applies through `campaign-infra.yml`, the first layer of the whole-campaign
+deploy (`deploy-new-campaign.yml`, which staging CD calls on a push). Review time is
+`ci-infra.yml` (`check` and the two `plan` jobs, `pull_request` only); applies run on
+push/dispatch and are never reachable from a PR. Every
 `zkmoney-app/` job invokes `scripts/deployctl infra plan|deploy --target staging|prod
 [--root <root>]`, which passes the tier and root to `tf-plan.sh` / `tf-apply.sh`; the campaign
 apply job calls `tf-apply.sh` directly, since `deployctl` is the app tier's front door. Both

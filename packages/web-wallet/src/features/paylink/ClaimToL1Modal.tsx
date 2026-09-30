@@ -41,6 +41,7 @@ import { closedLinkMessage } from "./claimWindow"
 import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
+import { Warning } from "../../ui/Warning"
 
 /** What the caller needs to run `claimLinkToL1` once the user confirms. */
 export interface ClaimToL1Choice {
@@ -471,9 +472,7 @@ export function ClaimToL1Modal({
         <b>{fee ? usdFigure(fee) : "$--"}</b>
       </div>
       {receiveOption.direct && displayQuote.status === "unavailable" && (
-        <p className="ww-withdraw__warning" role="status">
-          {FEE_UNAVAILABLE_COPY}
-        </p>
+        <Warning title={FEE_UNAVAILABLE_COPY} />
       )}
     </div>
   )

@@ -36,6 +36,8 @@ export const SHARE_POST_DRAFT =
 // Dev knobs: make every state reachable without editing code. Driven by the
 // dev panel (gear button) and by URL params, e.g.
 //   ?screen=queue  ?lookup=one-role  ?sign=already-claimed  ?waiver=expired  ?reset=1
+//   ?refusal=InAppBrowser (or NotSupportedError, ...): the sign-up sheet opens on that refusal
+//   ?as=x-iphone|x-android|iphone-app|android-app: the page reads that device's user agent
 // Active in dev builds; production builds must opt in with VITE_ENABLE_DEV_TOOLS=true
 // (set on Vercel previews while the front end runs on mocks).
 // ---------------------------------------------------------------------------
@@ -107,6 +109,23 @@ if (DEV_TOOLS_ENABLED) {
 
 // "landing" | "verified" | "queue" | null
 export const initialScreenParam = DEV_TOOLS_ENABLED ? params.get("screen") : null
+
+/** A passkey refusal's error name to open the sign-up sheet on, with no ceremony run. */
+export const devRefusalParam = DEV_TOOLS_ENABLED ? params.get("refusal") : null
+
+/** The apps' built-in browsers `?as=` stands in for, so each in-app card opens from one URL. */
+const DEV_USER_AGENTS: Record<string, string> = {
+  "x-iphone":
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
+  "x-android":
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36 TwitterAndroid",
+  "iphone-app":
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0",
+  "android-app":
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36",
+}
+const devUserAgent = DEV_TOOLS_ENABLED ? DEV_USER_AGENTS[params.get("as") ?? ""] : undefined
+if (devUserAgent) Object.defineProperty(navigator, "userAgent", { get: () => devUserAgent })
 
 function readJson<T>(key: string, fallback: T): T {
   try {

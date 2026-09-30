@@ -11,7 +11,7 @@
 # finalize are skipped and the store is untouched.
 # The composed profile and its artifact-release bundle travel between jobs as one workflow artifact,
 # so a failed layer still cannot leave a torn document in the store. Called by the v-tag production
-# release and dispatchable directly for staging. Every credentialed job sits behind the tier's GH
+# release and dispatchable directly for dev and staging. Every credentialed job sits behind the tier's GH
 # environment (prod additionally behind required reviewers — expect up to five approval waves: prepare, the
 # build/contracts fan-out, publish-profile, roll/publish, finalize), and a credential-free guard
 # refuses production unless the caller is running from a release tag.
@@ -56,13 +56,17 @@ on:
         required: false
         type: boolean
         default: false
+      bootstrap_infra:
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       target:
         description: "Deployment target (production runs only from release tags)"
         required: true
         type: choice
-        options: [staging]
+        options: [dev, staging]
       infra:
         description: "Infra — terraform apply + infra profile slice"
         required: false
@@ -85,6 +89,11 @@ on:
         default: true
       bootstrap_generation:
         description: "Generation has no history yet (new tier or MANIFEST_AZTEC_VERSION bump) — start its artifact closure from this deployment"
+        required: false
+        type: boolean
+        default: false
+      bootstrap_infra:
+        description: "Fresh dev account only — create ECS task families without tracking a deployed image"
         required: false
         type: boolean
         default: false
@@ -121,8 +130,16 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
           TARGET: ${{ inputs.target }}
+          BOOTSTRAP_INFRA: ${{ inputs.bootstrap_infra }}
         run: |
+          if [ "$BOOTSTRAP_INFRA" = true ] && { [ "$TARGET" != dev ] || [ "${{ inputs.infra }}" != true ] || [ "${{ inputs.backend }}" = true ]; }; then
+            echo "::error::bootstrap_infra requires dev infra without backend"
+            exit 1
+          fi
           case "$TARGET" in
+            dev)
+              [[ "$REF" == refs/heads/* ]] || { echo "::error::dev requires a branch ref"; exit 1; }
+              ;;
             staging) ;;
             prod)
               # Semver-exact, matching deploy-prod-release.yml's trigger: a `v*` glob would also
@@ -134,7 +151,7 @@ jobs:
               fi
               ;;
             *)
-              echo "::error::target must be staging or prod, got: $TARGET"
+              echo "::error::target must be dev, staging, or prod, got: $TARGET"
               exit 1
               ;;
           esac
@@ -146,7 +163,7 @@ jobs:
     name: Gates + infra (${{ inputs.target }})
     needs: guard
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     timeout-minutes: 60
     outputs:
       current_etag: ${{ steps.current-pointer.outputs.current_etag }}
@@ -155,15 +172,8 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || inputs.target == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
-
-      # Refuses a tier that runs no backend services, and a service with no build recipe in
-      # packages/backend/images.json, before any credentialed work starts.
-      - name: Check the tier's service set
-        env:
-          TARGET: ${{ inputs.target }}
-        run: .github/scripts/resolve-backend-matrix.sh
 
       - name: Gates — inputs, publish env, /obsidion/${{ inputs.target }}/*
         env:
@@ -199,7 +209,19 @@ jobs:
 
       - name: Terraform apply — iac/zkmoney-app
         if: inputs.infra
-        run: scripts/deployctl infra deploy --target "${{ inputs.target }}"
+        run: |
+          if [ "${{ inputs.bootstrap_infra }}" = true ]; then
+            export TF_VAR_oidc_jwk_cron_track_deployed_image=false
+            export TF_VAR_account_service_track_deployed_image=false
+            export TF_VAR_zkmoney_api_track_deployed_image=false
+          fi
+          scripts/deployctl infra deploy --target "${{ inputs.target }}"
+
+      # Read the service list after a first tier apply has published its facts.
+      - name: Check the tier's service set
+        env:
+          TARGET: ${{ inputs.target }}
+        run: .github/scripts/resolve-backend-matrix.sh
 
       - name: Compose infra profile slice
         if: inputs.infra
@@ -307,7 +329,7 @@ jobs:
     runs-on: >-
       ${{ inputs.target == 'prod' && fromJSON('["self-hosted","linux","x64","gantry-aztec-8cpu-ondemand"]')
           || 'gantry-x64-8cpu' }}
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -325,7 +347,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || inputs.target == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - uses: docker/setup-buildx-action@v3
@@ -345,7 +367,7 @@ jobs:
     needs: [prepare, toolchain]
     if: inputs.contracts
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -376,7 +398,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || inputs.target == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       # The infra slice composed by prepare; the contracts slice composes on top of it, so the
@@ -419,7 +441,7 @@ jobs:
     needs: [prepare, toolchain]
     if: inputs.web_wallet
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     timeout-minutes: 60
     steps:
       # Same presence gate as deploy-web-wallet.yml: an empty var bakes an empty string
@@ -491,9 +513,9 @@ jobs:
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
-          VITE_PASSKEY_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+          VITE_PASSKEY_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
           VITE_ZKMONEY_API_URL: /svc/usage
-          VITE_METRICS_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+          VITE_METRICS_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
           VITE_APP_VERSION: ${{ github.sha }}
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
@@ -546,7 +568,7 @@ jobs:
     # incomplete one the publisher rejects.
     if: ${{ !cancelled() && inputs.infra && inputs.contracts && needs.prepare.result == 'success' && (!inputs.backend || needs.build-images.result == 'success') && needs.contracts.result == 'success' && (!inputs.web_wallet || needs.build-web.result == 'success') }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     timeout-minutes: 30
     outputs:
       version: ${{ steps.publish.outputs.version }}
@@ -555,7 +577,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || inputs.target == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - uses: actions/download-artifact@v4
@@ -587,7 +609,7 @@ jobs:
     # publish-profile is demanded only on the runs that reach it — the both-slices gate it carries.
     if: ${{ !cancelled() && inputs.backend && needs.prepare.result == 'success' && needs.build-images.result == 'success' && (!inputs.contracts || needs.contracts.result == 'success') && (!(inputs.infra && inputs.contracts) || needs['publish-profile'].result == 'success') && (!inputs.web_wallet || needs.build-web.result == 'success') }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     concurrency:
       group: deploy-backend-${{ inputs.target }}
       cancel-in-progress: false
@@ -597,7 +619,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || inputs.target == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Roll services
@@ -610,7 +632,7 @@ jobs:
     needs: [prepare, toolchain, build-images, contracts, build-web]
     if: ${{ !cancelled() && inputs.web_wallet && needs.prepare.result == 'success' && needs.build-web.result == 'success' && (!inputs.backend || needs.build-images.result == 'success') && (!inputs.contracts || needs.contracts.result == 'success') }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     concurrency:
       group: deploy-web-${{ inputs.target }}
       cancel-in-progress: false
@@ -620,7 +642,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || inputs.target == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - uses: actions/download-artifact@v4
@@ -640,14 +662,14 @@ jobs:
     # reject an incomplete entry. Every selected downstream layer must have SUCCEEDED.
     if: ${{ !cancelled() && inputs.infra && inputs.contracts && needs.prepare.result == 'success' && needs.contracts.result == 'success' && needs['publish-profile'].result == 'success' && (!inputs.backend || needs.roll.result == 'success') && (!inputs.web_wallet || needs.publish-web.result == 'success') }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || inputs.target == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       # The contracts artifact contains both required profile slices.

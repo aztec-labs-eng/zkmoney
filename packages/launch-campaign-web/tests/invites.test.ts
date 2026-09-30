@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { generatePrivateKey } from "viem/accounts"
 import {
   INVITE_CODE_ALPHABET,
+  INVITE_CODE_HEADER,
   INVITE_CODE_RE,
   INVITE_COOKIE_NAME,
   INVITE_LINK_SOURCE_TYPE,
@@ -437,6 +438,53 @@ describe("sign-up attribution", () => {
       )
       .get() as { users: number; referrals: number; rewards: number; tallied: number }
     expect(counts).toEqual({ users: 2, referrals: 1, rewards: 0, tallied: 0 })
+  })
+
+  describe("the invite the page arrived with", () => {
+    const visits = (backend: TestBackend) =>
+      (
+        backend.db.database.prepare('SELECT count(*) AS n FROM "invite_link_visit"').get() as {
+          n: number
+        }
+      ).n
+    const attributed = (backend: TestBackend) =>
+      usersByCreation(backend)
+        .map((u) => u.referred_by_invite_code)
+        .filter(Boolean)
+
+    /** Two inviters' links, and a new visitor signing up with the given cookie and header. */
+    async function signUpWith(cookie: "older" | null, header: "newer" | string | null) {
+      const backend = await createTestBackend()
+      const [older] = await myLinks(backend, await signIn(backend))
+      const [newer] = await myLinks(backend, await signIn(backend))
+      const before = visits(backend)
+      await signInWithSiwe(backend, testSigner(generatePrivateKey()), {
+        extraCookies: cookie ? `${INVITE_COOKIE_NAME}=${older.code}` : undefined,
+        extraHeaders:
+          header === null
+            ? undefined
+            : { [INVITE_CODE_HEADER]: header === "newer" ? newer.code : header },
+      })
+      return { backend, older, newer, newVisits: visits(backend) - before }
+    }
+
+    it("wins over an older cookie, and records no invite visit", async () => {
+      const { backend, newer, newVisits } = await signUpWith("older", "newer")
+      expect(attributed(backend)).toEqual([newer.code])
+      expect(newVisits).toBe(0)
+    })
+
+    it("credits on its own, without a cookie", async () => {
+      const { backend, newer } = await signUpWith(null, "newer")
+      expect(attributed(backend)).toEqual([newer.code])
+    })
+
+    it("leaves the cookie in charge when absent, malformed or naming no link", async () => {
+      for (const header of [null, "hello", "zzzzzzz"]) {
+        const { backend, older } = await signUpWith("older", header)
+        expect(attributed(backend)).toEqual([older.code])
+      }
+    })
   })
 
   it("a sign-up without the cookie is not attributed", async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { hexToBytes } from "../src/ceremony/bytes.js"
 import {
   BrowserPasskeyCeremony,
@@ -19,8 +19,9 @@ import {
   passkeysSupported,
 } from "../src/ceremony/passkeyCeremony.js"
 import { decodeUserHandle, encodeUserHandle } from "../src/ceremony/userHandle.js"
-import { RelatedOriginPasskeyError } from "../src/policy/passkeyErrors.js"
+import { RelatedOriginPasskeyError, isPasskeyCancelled } from "../src/policy/passkeyErrors.js"
 import { providerSlugFor } from "../src/policy/passkeyProviders.js"
+import { IOS_FLOOR_COPY } from "../src/policy/refusalCopy.js"
 import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony.js"
 
 /** A hook that records every signal, and the signals it heard. */
@@ -946,7 +947,7 @@ describe("related-origin failures", () => {
   })
 })
 
-describe("extension related-origin refusal", () => {
+describe("extension refusals", () => {
   const bitwardenRefusal = () => new Error("'rp.id' cannot be used with the current origin")
 
   async function rejection(operation: "create" | "assert", rpId: string, browserError: Error) {
@@ -996,4 +997,101 @@ describe("extension related-origin refusal", () => {
       expect(await rejection(operation, "auth.zk.money", browserError)).toBe(browserError)
     },
   )
+
+  describe("on an iOS below the floor", () => {
+    const iphone = (version: string) =>
+      `Mozilla/5.0 (iPhone; CPU iPhone OS ${version} like Mac OS X) AppleWebKit/605.1.15 ` +
+      "(KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1"
+    const extensionCopy = new RelatedOriginPasskeyError().message
+    const nativeUserAgent = Object.getOwnPropertyDescriptor(Navigator.prototype, "userAgent")!
+    const claim = (userAgent: string) =>
+      Object.defineProperty(navigator, "userAgent", { value: userAgent, configurable: true })
+
+    afterEach(() => {
+      Object.defineProperty(navigator, "userAgent", nativeUserAgent)
+    })
+
+    it.each(["create", "assert"] as const)(
+      "says %s needs a newer iOS and keeps the browser's error",
+      async (operation) => {
+        claim(iphone("16_7"))
+        const browserError = new DOMException("RP not authorized", "SecurityError")
+        const error = (await rejection(operation, "auth.zk.money", browserError)) as Error
+        expect(error).toBeInstanceOf(RelatedOriginPasskeyError)
+        expect(error.message).toBe(IOS_FLOOR_COPY)
+        expect(error.cause).toBe(browserError)
+      },
+    )
+
+    it.each([
+      ["iOS 18.3.1", iphone("18_3_1"), IOS_FLOOR_COPY],
+      ["iOS 18.4", iphone("18_4"), extensionCopy],
+      ["an iPhone with no version", "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15", extensionCopy],
+      [
+        "an iPad on iOS 16",
+        "Mozilla/5.0 (iPad; CPU OS 16_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+          "Version/16.6 Mobile/15E148 Safari/604.1",
+        IOS_FLOOR_COPY,
+      ],
+      [
+        "an iPad asking for the desktop site",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+          "Version/16.6 Safari/605.1.15",
+        extensionCopy,
+      ],
+      [
+        "an in-app browser on iOS 16",
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 16_7 like Mac OS X) AppleWebKit/605.1.15 " +
+          "(KHTML, like Gecko) Mobile/15E148 Instagram 300.0.0.0.0",
+        IOS_FLOOR_COPY,
+      ],
+    ])("picks the wording for %s", async (_, userAgent, copy) => {
+      claim(userAgent)
+      const browserError = new DOMException("RP not authorized", "SecurityError")
+      const error = (await rejection("assert", "auth.zk.money", browserError)) as Error
+      expect(error.message).toBe(copy)
+    })
+
+    it("gives Bitwarden's refusal on a related origin the iOS wording", async () => {
+      claim(iphone("16_7"))
+      const error = (await rejection("assert", "auth.zk.money", bitwardenRefusal())) as Error
+      expect(error).toBeInstanceOf(RelatedOriginPasskeyError)
+      expect(error.message).toBe(IOS_FLOOR_COPY)
+    })
+
+    it.each([
+      ["a SecurityError", () => new DOMException("RP not authorized", "SecurityError")],
+      ["Bitwarden's refusal", bitwardenRefusal],
+    ])("keeps %s on the same RP", async (_, browserError) => {
+      claim(iphone("16_7"))
+      const thrown = browserError()
+      expect(await rejection("assert", "localhost", thrown)).toBe(thrown)
+    })
+  })
+
+  const notAllowedMessage = "The operation either timed out or was not allowed."
+
+  it.each([
+    ["create", "localhost"],
+    ["assert", "localhost"],
+    ["create", "auth.zk.money"],
+    ["assert", "auth.zk.money"],
+  ] as const)(
+    "reports Bitwarden's %s rejection on %s as a closed prompt",
+    async (operation, rpId) => {
+      const error = await rejection(operation, rpId, new Error(notAllowedMessage))
+      expect((error as Error).name).toBe("NotAllowedError")
+      expect((error as Error).message).toBe(notAllowedMessage)
+      expect(isPasskeyCancelled(error)).toBe(true)
+    },
+  )
+
+  it.each([
+    ["a browser NotAllowedError", () => new DOMException(notAllowedMessage, "NotAllowedError")],
+    ["a TypeError with the same message", () => new TypeError(notAllowedMessage)],
+    ["a plain Error with a longer message", () => new Error(`${notAllowedMessage} Try again.`)],
+  ])("keeps %s", async (_, browserError) => {
+    const thrown = browserError()
+    expect(await rejection("assert", "localhost", thrown)).toBe(thrown)
+  })
 })

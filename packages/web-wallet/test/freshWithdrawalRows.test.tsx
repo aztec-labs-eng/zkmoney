@@ -53,6 +53,7 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () =>
 vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => undefined }))
 vi.mock("../src/features/onboarding/useRegistrationDepositEntry", () => ({
   registrationTagForSipa: () => undefined,
+  registrationTagForDeposit: () => undefined,
   useRegistrationDepositEntry: () => null,
 }))
 vi.mock("../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel: () => {} }))

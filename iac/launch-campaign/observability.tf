@@ -235,7 +235,7 @@ locals {
   } : name => alarm if local.facts_enabled && (name != "facts-worker-absent" || local.facts_schedule_enabled) }
 
   # 80 percent of each class's default max_connections. Another class fails here until its threshold is derived.
-  rds_connections_warning = local.rds_enabled ? { "db.t4g.micro" = 70, "db.m7g.large" = 665, "db.m7g.xlarge" = 1340 }[local.rds_instance_class] : null
+  rds_connections_warning = local.rds_enabled ? { "db.t3.micro" = 70, "db.t4g.micro" = 70, "db.m7g.large" = 665, "db.m7g.xlarge" = 1340 }[local.rds_instance_class] : null
 
   campaign_database_alarms = local.rds_enabled ? {
     database-storage-low = {
