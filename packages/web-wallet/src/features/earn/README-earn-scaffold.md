@@ -29,7 +29,6 @@ The controls at the bottom of Earn change the speed and scripts. Reset mock clea
 | `frozen`      | Disables withdrawals.                                                                 |
 | `reorg`       | Demotes a settled stake into a pending move.                                          |
 | `seeded`      | Adds a completed $1,000 stake on first load.                                          |
-| `figma`       | Enables a visual preview of Every month; no automatic transfer runs. |
 
 Combine words, for example `?earnMock=fast,stalled,seeded`. The selection is latched in session storage; `?earnMock=off` clears it. Mock records persist in the wallet's browser storage. The development demo reseeds wallet fixtures when reloaded.
 
@@ -40,7 +39,7 @@ Combine words, for example `?earnMock=fast,stalled,seeded`. The selection is lat
 - Completed stake: the headline and history show the credited amount after fees.
 - Withdraw to Home: typed dollars convert to shares; Max respects the $2,500 limit; the quote shows the net arrival.
 - Home: its real balance stays unchanged on the mock; the banner uses the same rate as Earn.
-- Unsupported automatic transfers and manual recovery actions stay disabled outside the visual review script.
+- Add funds is always a one-time transfer. Manual recovery actions stay disabled.
 
 ## Connect the real adapter
 

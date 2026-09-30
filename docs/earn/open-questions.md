@@ -1,6 +1,6 @@
 # Earn scaffold: open questions
 
-> Update 2026-09-30: Harry requested removal of Include cents. Its controls, calculator copy, preference and capability have been removed. This supersedes references to Include cents below; Every month is unchanged.
+> Update 2026-09-30: Harry requested removal of Include cents. Its controls, calculator copy, preference and capability have been removed. This supersedes references to Include cents below; Harry also removed the frequency selector and monthly top-up controls; Add funds is one-time only.
 
 ## For Leila (option-3 adapter)
 

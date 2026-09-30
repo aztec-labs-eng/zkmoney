@@ -14,7 +14,7 @@ File `zs3tOmdrtUhPbpkREm4Mky` ("zk.money (waitlist user)"). Page `11756:64101` h
 
 ## Product decisions (taken, do not reopen)
 
-CTA "Add $X to Earn" · Include cents removed at Harry’s request on 2026-09-30; Every month rendered but disabled with a Coming soon pill · "Total rewards" → "Growth", reward rows and the Total rewards|Balance value segment dropped · on the mock Home never moves and the page wears a "Mock rail" pill · fee rows show placeholder numbers with a "Fees are placeholders" note · Thursday cut = no Activity rows, no exit-to-L1 sheet, Finalize/Sweep/Recover visible but disabled, only Check again live · stakes/exits count against the $2,500 per-operation limit · desktop-only, Maria's 640px rules untouched.
+CTA "Add $X to Earn" · Include cents removed at Harry’s request on 2026-09-30; frequency selector and monthly top-up controls removed; Add funds is one-time only · "Total rewards" → "Growth", reward rows and the Total rewards|Balance value segment dropped · on the mock Home never moves and the page wears a "Mock rail" pill · fee rows show placeholder numbers with a "Fees are placeholders" note · Thursday cut = no Activity rows, no exit-to-L1 sheet, Finalize/Sweep/Recover visible but disabled, only Check again live · stakes/exits count against the $2,500 per-operation limit · desktop-only, Maria's 640px rules untouched.
 
 ## Architecture in one paragraph
 
@@ -22,7 +22,7 @@ CTA "Add $X to Earn" · Include cents removed at Harry’s request on 2026-09-30
 
 ## Task status (ids from tasks.md)
 
-T1–T18 are implemented. The provider mount initializes Earn preferences, the route and navigation are flag-gated, the sheets use quotes and operations, the mock controls work, and EarnScreen/Home compose the port-backed UI. T19's local acceptance walk, preview guide and PR description are complete; the hosted staging acceptance walk is pending the preview deployment.
+T1–T18 are implemented. The route and navigation are flag-gated, the sheets use quotes and operations, the mock controls work, and EarnScreen/Home compose the port-backed UI. T19's local acceptance walk, preview guide and PR description are complete; the hosted staging acceptance walk is pending the preview deployment.
 
 Verified locally: front-core build, wallet typecheck, staging-preview bundle build, package graph check (33 packages), 100 Earn service/hook tests, 154 wallet tests covering Earn/navigation/operations/capacity, and 46 analytics API tests. Browser walk: empty Earn, Add $1,000, proving stage, pending transfer, settled balance, partial $500 withdrawal, fee quotes, disabled automatic transfers, Home banner and unchanged Home balance. Checked the desktop layout at 1280×832.
 
@@ -32,7 +32,7 @@ PR: https://github.com/aztec-labs-eng/obsidion-wallet/pull/2198. It remains a dr
 
 P1: T20 Earn rows in Home Transactions/Activity, T21 EarnExitModal (real finalize/sweep/recover/raw-sUSDS), T22 analytics funnel. Leila's real adapter and contracts are outside this scaffold.
 
-After removing Include cents: front-core build, wallet typecheck, 59 Earn service/hook tests and 11 Earn screen/panel tests passed. The local browser preview confirms the balance toggle and calculator prompt are gone.
+After simplifying Earn to one-time transfers: wallet typecheck and 10 Earn screen/panel tests passed. The local browser confirms Add funds opens without a frequency selector and loads its quote. The earlier Include cents removal also passed front-core build and 59 Earn service/hook tests.
 
 ## Local toolchain (all working on this Mac as of 2026-09-30)
 

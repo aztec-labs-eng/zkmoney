@@ -6,16 +6,10 @@
  * What renders, disables or hides follows `capabilities`, never the adapter's identity.
  */
 import { Icon, PrimaryGradientButton, StatusBadge } from "@obsidion/web-ds"
-import type {
-  EarnCapabilities,
-  EarnHealth,
-  EarnMoveView,
-  EarnPreferences,
-  EarnSummary,
-} from "@obsidion/front-core"
+import type { EarnCapabilities, EarnHealth, EarnMoveView, EarnSummary } from "@obsidion/front-core"
 import { usdBalance } from "../../ui/format"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
-import { splitTicking, usdAtomic, usdCompactAtomic } from "./earnFormat"
+import { splitTicking, usdAtomic } from "./earnFormat"
 
 export interface EarnBalanceCardProps {
   summary: EarnSummary
@@ -27,8 +21,6 @@ export interface EarnBalanceCardProps {
   /** `useBalance().walletBalance`, shown verbatim. Nothing is subtracted from it here. */
   walletBalance: string
   balanceKnown: boolean
-  preferences: EarnPreferences
-  onPreference: (patch: Partial<EarnPreferences>) => void
   onAdd: () => void
   onWithdraw: () => void
   /** "Check again" on the delayed notice: a re-poll of that move. */
@@ -93,8 +85,6 @@ export function EarnBalanceCard({
   hydrated,
   walletBalance,
   balanceKnown,
-  preferences,
-  onPreference,
   onAdd,
   onWithdraw,
   onCheckAgain,
@@ -108,9 +98,6 @@ export function EarnBalanceCard({
   // Nothing added has nothing to grow, so an empty position reads an exact $0.00; the figure is
   // unknown only over shares whose cost basis the adapter cannot book.
   const growth = summary.growthAtomic ?? (summary.funded ? null : 0n)
-  // A saved top-up shows whatever the rail can run, so Stop is always reachable; only the sheet
-  // that sets one is gated on `capabilities.recurring`.
-  const topUp = preferences.monthlyTopUpAtomic
   return (
     <section className="ww-earn-card ww-earn-hero" aria-label="Earn balance">
       <div className="ww-earn-hero__head">
@@ -223,18 +210,6 @@ export function EarnBalanceCard({
           </button>
         </div>
       </div>
-      {topUp !== null && topUp > 0n && (
-        <div className="ww-earn-hero__topup">
-          Adds {usdCompactAtomic(topUp)} every month on the 1st ·{" "}
-          <button
-            type="button"
-            className={TEXT_BUTTON}
-            onClick={() => onPreference({ monthlyTopUpAtomic: null })}
-          >
-            Stop
-          </button>
-        </div>
-      )}
     </section>
   )
 }

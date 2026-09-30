@@ -6,14 +6,7 @@
  * first move. The mock rail's controls sit last, only where the flag ships them.
  */
 import { useEffect, useState } from "react"
-import {
-  useBalance,
-  useEarn,
-  useEarnPreferences,
-  useEarnService,
-  type EarnPreferences,
-  type EarnService,
-} from "@obsidion/front-core"
+import { useBalance, useEarn, useEarnService, type EarnService } from "@obsidion/front-core"
 import { earnMockRailEnabled } from "../../config/features"
 import { fireEvent } from "../../lib/analytics"
 import { EarnBalanceCard } from "./EarnBalanceCard"
@@ -49,7 +42,6 @@ function EarnPage({ service }: { service: EarnService }) {
   const viewOptions = viewOptionsFor(service)
   const { snapshot, moves, hydrated, summary, now } = useEarn(viewOptions)
   const { walletBalance, balanceKnown } = useBalance()
-  const { preferences, setPreferences } = useEarnPreferences()
   const [sheet, setSheet] = useState<null | "add" | "withdraw">(null)
   const [calculatorStart, setCalculatorStart] = useState(1000)
   const { capabilities } = service
@@ -58,7 +50,6 @@ function EarnPage({ service }: { service: EarnService }) {
   const untouched = hydrated && !funded && moves.length === 0
   const mock = earnMockRailEnabled && isMockEarnService(service) ? service : null
 
-  const onPreference = (patch: Partial<EarnPreferences>) => void setPreferences(patch)
   // A re-poll of one move; the record carries the outcome, as the withdrawal tracker's retry does.
   const onCheckAgain = (moveId: string) => void service.checkAgain(moveId)
 
@@ -71,8 +62,6 @@ function EarnPage({ service }: { service: EarnService }) {
         hydrated={hydrated}
         walletBalance={walletBalance}
         balanceKnown={balanceKnown}
-        preferences={preferences}
-        onPreference={onPreference}
         onAdd={() => setSheet("add")}
         onWithdraw={() => setSheet("withdraw")}
         onCheckAgain={onCheckAgain}
@@ -96,11 +85,8 @@ function EarnPage({ service }: { service: EarnService }) {
         <AddFundsSheet
           service={service}
           summary={summary}
-          capabilities={capabilities}
           walletBalance={walletBalance}
           balanceKnown={balanceKnown}
-          preferences={preferences}
-          onPreference={onPreference}
           onClose={() => setSheet(null)}
         />
       )}

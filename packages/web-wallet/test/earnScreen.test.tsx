@@ -90,7 +90,6 @@ vi.mock("@obsidion/web-ds", () => ({
 import {
   EARN_ESTIMATE_TICK_MS,
   EARN_MOCK_TIMELINES,
-  EarnPreferencesStore,
   EarnServiceProvider,
   createMockEarnService,
   type EarnMockProfile,
@@ -201,7 +200,6 @@ describe("EarnScreen", () => {
     vi.mocked(fireEvent).mockClear()
     vi.mocked(showReportableError).mockClear()
     // The composition root primes the store; here the test is the root.
-    EarnPreferencesStore.get(new InMemoryStorageAdapter())
     host = document.createElement("div")
     document.body.appendChild(host)
   })
@@ -210,7 +208,6 @@ describe("EarnScreen", () => {
     if (root) await act(async () => root!.unmount())
     root = undefined
     host.remove()
-    EarnPreferencesStore.resetForTests()
     vi.useRealTimers()
   })
 

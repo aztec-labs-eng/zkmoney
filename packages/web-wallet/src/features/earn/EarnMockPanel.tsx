@@ -44,7 +44,7 @@ export const EARN_MOCK_SCRIPT_LABELS: Readonly<Record<EarnMockScript, string>> =
 
 /** The scripts the panel offers as toggles, in declared order. */
 export const EARN_MOCK_PANEL_SCRIPTS: readonly EarnMockScript[] = EARN_MOCK_SCRIPTS.filter(
-  (script) => script !== "seeded",
+  (script) => script !== "seeded" && script !== "figma",
 )
 
 /** The mock rail, told apart by the one method the port lacks; the UI never asks which adapter. */

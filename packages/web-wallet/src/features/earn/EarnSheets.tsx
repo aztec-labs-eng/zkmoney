@@ -15,21 +15,13 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react"
-import {
-  ComingSoonPill,
-  ConfirmationSheetDetailRow,
-  PrimaryGradientButton,
-  Shimmer,
-  Toast,
-} from "@obsidion/web-ds"
+import { ConfirmationSheetDetailRow, PrimaryGradientButton, Shimmer, Toast } from "@obsidion/web-ds"
 import {
   daiToShares,
   durationCopy,
   projectLumpSum,
   sharesToDai,
-  type EarnCapabilities,
   type EarnMove,
-  type EarnPreferences,
   type EarnQuote,
   type EarnService,
   type EarnStage,
@@ -368,32 +360,22 @@ function StageLine({ stage }: { stage: EarnStage }) {
 export interface AddFundsSheetProps {
   service: EarnService
   summary: EarnSummary
-  capabilities: EarnCapabilities
   /** `useBalance().walletBalance`, verbatim: the Route's Home figure and the shortfall check. */
   walletBalance: string
   /** `useBalance().balanceKnown`: a balance still loading flags nothing. Known unless said. */
   balanceKnown?: boolean
-  preferences: EarnPreferences
-  onPreference: (patch: Partial<EarnPreferences>) => void
   onClose: () => void
 }
 
 export function AddFundsSheet({
   service,
   summary,
-  capabilities,
   walletBalance,
   balanceKnown = true,
-  preferences,
-  onPreference,
   onClose,
 }: AddFundsSheetProps) {
   const [amount, setAmount] = useState("1000")
   const [maxPressed, setMaxPressed] = useState(false)
-  // A saved top-up preselects Every month only where the rail can run one.
-  const [monthly, setMonthly] = useState(
-    capabilities.recurring && preferences.monthlyTopUpAtomic !== null,
-  )
   const inputAtomic = positiveAtomic(amount)
   const parsed = parseAmount(amount)
   const { quote, pending, error: quoteError } = useEarnQuote(service, "stake", inputAtomic)
@@ -419,7 +401,6 @@ export function AddFundsSheet({
 
   const confirm = () => {
     if (inputAtomic === null || !quote?.ok || overspent) return
-    if (monthly && capabilities.recurring) onPreference({ monthlyTopUpAtomic: inputAtomic })
     void flow.run({
       amountAtomic: inputAtomic,
       toast: `Adding ${usdCompactAtomic(inputAtomic)} to Earn. Usually ${landsIn(quote)}.`,
@@ -437,28 +418,6 @@ export function AddFundsSheet({
         from={`Home · ${usdBalance(walletBalance)}`}
         to={`Earn · ${summary.apyLabel ?? "Rate unavailable"}`}
       />
-      <div className="ww-earn-sheet__freq" role="group" aria-label="Frequency">
-        <button
-          type="button"
-          className="zkm-btn-reset"
-          aria-pressed={!monthly}
-          onClick={() => setMonthly(false)}
-        >
-          One time
-        </button>
-        <button
-          type="button"
-          className="zkm-btn-reset"
-          aria-pressed={monthly}
-          disabled={!capabilities.recurring}
-          title={capabilities.recurring ? undefined : "Coming soon"}
-          onClick={() => setMonthly(true)}
-        >
-          Every month
-          <small>auto top-up on the 1st</small>
-          {!capabilities.recurring && <ComingSoonPill />}
-        </button>
-      </div>
       <Amount
         value={amount}
         onChange={(text) => {

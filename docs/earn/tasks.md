@@ -1,6 +1,6 @@
 # Earn scaffold: task list (from the design pass)
 
-> Update 2026-09-30: Harry requested removal of Include cents. Its controls, calculator copy, preference and capability have been removed. This supersedes references to Include cents below; Every month is unchanged.
+> Update 2026-09-30: Harry requested removal of Include cents. Its controls, calculator copy, preference and capability have been removed. This supersedes references to Include cents below; Harry also removed the frequency selector and monthly top-up controls; Add funds is one-time only.
 
 T0 and T20–T22 are out of the Thursday cut. Status is tracked in HANDOFF.md.
 
