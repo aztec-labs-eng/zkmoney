@@ -11,6 +11,7 @@ import { generateProof } from "../../lib/eligibility/prover"
 import { recoverSignerAddress } from "../../lib/eligibility/prover/inputs"
 import { eligibilityNullifier } from "../../lib/eligibility/prover/nullifier"
 import {
+  ClaimRateLimitedError,
   ROLE_CATEGORY,
   devLatency,
   devSignOutcome,
@@ -30,6 +31,12 @@ import { useAppKit } from "../wallet/appkit"
 const HELPER_SIGN_ACTIVE =
   "You'll sign a message to prove the wallet is yours, no gas, no transaction, and we can never move your funds. " +
   "The signature is checked in ZK, so your address is never linked to your tag and we never see it."
+
+function retryLaterMessage(retryAfterSec: number | null): string {
+  if (!retryAfterSec) return "Too many claim attempts. Try again later."
+  const minutes = Math.ceil(retryAfterSec / 60)
+  return `Too many claim attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`
+}
 
 /** Complete EVM address; partial or malformed input never reaches the lookup. */
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
@@ -230,7 +237,9 @@ export function VerifyFlow() {
         setStep({ id: "claimed" })
       }
     } catch (err) {
-      setStep({ id: "error", cause: err })
+      const message =
+        err instanceof ClaimRateLimitedError ? retryLaterMessage(err.retryAfterSec) : undefined
+      setStep({ id: "error", cause: err, message })
     }
   }
 
