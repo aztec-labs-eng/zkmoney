@@ -92,16 +92,19 @@ export function currentMisreportsCrossDevice(): boolean {
 /** The first Safari seen labelling a phone's answer as another device's. */
 const SAFARI_LABEL_FLOOR = "26.4"
 
+/** The Chromium browsers whose label is trusted; any other family is unmeasured. */
+const TRUSTED_CHROMIUM: readonly UserAgentInfo["browserFamily"][] = ["chrome", "edge", "brave"]
+
 /**
  * Whether the browser is known to report truthfully which device answered, so a refusal may name
- * what answered on this one. An unrecognised browser is not, and neither is a Safari below the
- * floor or one whose version can't be read. Every iOS browser is WebKit, and Firefox on a Mac makes
+ * what answered on this one. Only the browsers listed here are: a Safari below the floor or one
+ * whose version can't be read is not. Every iOS browser is WebKit, and Firefox on a Mac makes
  * passkeys through Apple's framework; neither has been measured apart from Safari, so neither is.
  */
 export function trustsAttachmentLabel(ua: UserAgentInfo): boolean {
-  if (ua.osFamily === "ios" || ua.browserFamily === "unknown") return false
+  if (ua.osFamily === "ios") return false
   if (ua.browserFamily === "firefox") return ua.osFamily !== "macos"
-  if (ua.browserFamily !== "safari") return true
+  if (ua.browserFamily !== "safari") return TRUSTED_CHROMIUM.includes(ua.browserFamily)
   const version = ua.browserVersionReported
   return version !== UNKNOWN && !versionBelow(version, SAFARI_LABEL_FLOOR)
 }

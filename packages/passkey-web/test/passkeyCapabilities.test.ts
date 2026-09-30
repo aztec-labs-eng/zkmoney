@@ -230,6 +230,15 @@ describe("trustsAttachmentLabel", () => {
     expect(trustsAttachmentLabel(ua(""))).toBe(false)
   })
 
+  it("does not trust a Chromium browser nobody has measured", () => {
+    // Samsung Internet in DeX or desktop mode counts as a laptop.
+    const samsungDesktop = ua(
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0.0.0 Safari/537.36",
+    )
+    expect(samsungDesktop.browserFamily).toBe("samsung")
+    expect(trustsAttachmentLabel(samsungDesktop)).toBe(false)
+  })
+
   it("does not trust a browser built on Apple's passkey stack apart from a measured Safari", () => {
     // Firefox on a Mac makes passkeys through Apple's framework; every iOS browser is WebKit.
     expect(trustsAttachmentLabel(firefoxMac("139.0"))).toBe(false)
