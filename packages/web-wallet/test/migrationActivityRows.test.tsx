@@ -51,6 +51,7 @@ const registrationEntry = vi.hoisted(() => ({
 }))
 vi.mock("../src/features/onboarding/useRegistrationDepositEntry", () => ({
   registrationTagForSipa: () => registrationTag.value,
+  registrationTagForDeposit: () => registrationTag.value,
   useRegistrationDepositEntry: () => registrationEntry.value,
 }))
 vi.mock("../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel: () => {} }))

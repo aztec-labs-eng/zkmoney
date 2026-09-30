@@ -73,6 +73,7 @@ import {
   registrationRecordForSipa,
 } from "../../features/onboarding/registrationSweep"
 import {
+  registrationTagForDeposit,
   registrationTagForSipa,
   useRegistrationDepositEntry,
 } from "../../features/onboarding/useRegistrationDepositEntry"
@@ -997,7 +998,7 @@ export function useActivityEntries(): ActivityEntriesState {
                 key={item.record.sipaAddress}
                 row={sipaDepositIntentRow(
                   item.record,
-                  registrationTagForSipa(item.record.sipaAddress),
+                  registrationTagForDeposit(item.record.sipaAddress),
                   !!burn,
                 )}
                 processing={item.processing}
@@ -1098,7 +1099,7 @@ export function useActivityEntries(): ActivityEntriesState {
         {depositDetail && (
           <DepositDetailModal
             record={depositDetail}
-            registrationTag={registrationTagForSipa(depositDetail.sipaAddress)}
+            registrationTag={registrationTagForDeposit(depositDetail.sipaAddress)}
             exit={
               depositDetailExit
                 ? {

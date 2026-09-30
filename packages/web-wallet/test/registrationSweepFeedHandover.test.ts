@@ -11,7 +11,7 @@ vi.mock("../src/config/env", () => ({
 }))
 
 const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
-const { registrationForFeed, registrationTagForSipa } = await import(
+const { registrationForFeed, registrationTagForDeposit, registrationTagForSipa } = await import(
   "../src/features/onboarding/useRegistrationDepositEntry"
 )
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
@@ -86,22 +86,29 @@ describe("registration deposit hands over to the rail exactly once", () => {
   })
 
   it("stays silent through every phase past the sweep", async () => {
-    for (const phase of ["pendingClaim", "claimed", "failed"]) {
+    for (const phase of ["pendingClaim", "claimed", "recoverable", "recovered", "failed"]) {
       await seedDeposit(phase)
       expect(registrationForFeed(), `phase ${phase}`).toBeNull()
     }
   })
 
-  it("speaks again while open when the rail will never credit the deposit", async () => {
-    for (const phase of ["recoverable", "recovered"]) {
-      await seedDeposit(phase, "0.02")
-      expect(registrationForFeed()?.tag, `phase ${phase}`).toBe("taga")
-    }
+  it("speaks again once a recovered deposit leaves it waiting for payment", async () => {
+    await getPendingStore().upsert(
+      ACCOUNT,
+      { phase: "awaiting_deposit", fundedAt: undefined } as never,
+      record(),
+    )
+    await seedDeposit("recovered", "0.02")
+    expect(registrationForFeed()?.tag).toBe("taga")
   })
 
-  it("stays silent for a confirmed registration whatever the rail holds", async () => {
-    await getPendingStore().upsert(ACCOUNT, { phase: "confirmed" } as never, record())
-    await seedDeposit("recovered", "0.02")
+  it("stays silent while the deposit still needs recovery", async () => {
+    await getPendingStore().upsert(
+      ACCOUNT,
+      { phase: "awaiting_deposit", fundedAt: undefined } as never,
+      record(),
+    )
+    await seedDeposit("recoverable", "0.02")
     expect(registrationForFeed()).toBeNull()
   })
 
@@ -132,17 +139,32 @@ describe("a landed manual sweep advances the rail itself", () => {
   })
 })
 
-/** Funds that went back out never paid for the name, so their row drops the registration identity. */
-describe("a returned deposit reads as a plain deposit", () => {
-  it("keeps the tag while the deposit can still pay for the name", async () => {
-    await seedDeposit("sweeping")
+/** Only the returned deposit's own row drops the registration identity. */
+describe("a refunded deposit reads as a plain deposit", () => {
+  const awaiting = () =>
+    getPendingStore().upsert(
+      ACCOUNT,
+      { phase: "awaiting_deposit", fundedAt: undefined } as never,
+      record(),
+    )
+
+  it("drops the tag once recovered and the registration waits for payment", async () => {
+    await awaiting()
+    await seedDeposit("recovered", "0.02")
+    expect(registrationTagForDeposit(SIPA)).toBeUndefined()
+  })
+
+  it("keeps the registration identity for every other reader", async () => {
+    await awaiting()
+    await seedDeposit("recovered", "0.02")
     expect(registrationTagForSipa(SIPA)).toBe("taga")
   })
 
-  it("drops the tag once the rail will never credit the deposit", async () => {
-    for (const phase of ["recoverable", "recovered"]) {
-      await seedDeposit(phase, "0.02")
-      expect(registrationTagForSipa(SIPA), `phase ${phase}`).toBeUndefined()
-    }
+  it("keeps the tag while the deposit still needs recovery or the record is funded", async () => {
+    await seedDeposit("recovered", "0.02")
+    expect(registrationTagForDeposit(SIPA), "funded").toBe("taga")
+    await awaiting()
+    await seedDeposit("recoverable", "0.02")
+    expect(registrationTagForDeposit(SIPA), "recoverable").toBe("taga")
   })
 })
