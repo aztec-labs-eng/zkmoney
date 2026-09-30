@@ -54,11 +54,11 @@ const LAPTOP_ROWS: Record<string, RefusalRow> = {
   DeviceBoundPasskeyError: {
     ...REFUSAL_ROWS.DeviceBoundPasskeyError!,
     message:
-      "This passkey can't be backed up, so it can't protect an account. Select Try again, choose " +
-      "your browser's option for a phone or another device, and scan the QR code. Save the passkey " +
-      "in a passkey manager that syncs on that phone, such as iCloud Keychain or Google Password " +
-      "Manager. Or use your security key. If a password manager on this computer offers to save " +
-      "the passkey, decline it.",
+      "This passkey can't be backed up, so it can't protect an account. Select Try again, then " +
+      "Create account using my phone, and scan the QR code in your browser's prompt. Save the " +
+      "passkey in a passkey manager that syncs on that phone, such as iCloud Keychain or Google " +
+      "Password Manager. Or use your security key. If a password manager on this computer offers " +
+      "to save the passkey, decline it.",
   },
 }
 

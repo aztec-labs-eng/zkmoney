@@ -480,10 +480,17 @@ describe("refusals and cancels", () => {
     const pane = container.querySelector('[data-testid="passkey-refused"]')
     expect(pane?.getAttribute("data-reason")).toBe("DeviceBoundPasskeyError")
     const body = pane?.querySelector('[role="alert"]')?.textContent
+    expect(body).toContain("Select Try again, then Create account using my phone")
     expect(body).toContain("scan the QR code")
     expect(body).toContain("passkey manager that syncs on that phone")
     expect(body).toContain("use your security key")
     expect(body).toContain("decline it")
+
+    await act(async () => clickText("Try again"))
+    await flush()
+    expect(container.querySelector('[data-testid="phone-steps"]')?.textContent).toContain(
+      "Create account using my phone",
+    )
   })
 
   it("a phone sign-up refused for backup keeps the shared words", async () => {
