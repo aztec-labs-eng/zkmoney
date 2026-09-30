@@ -112,6 +112,7 @@ export const PASSKEY_RP_NAME = "zk.money"
 
 export const WEB_PASSKEY_RP_IDS = {
   "production": "auth.zk.money",
+  "dev": "dev.zk.money",
   "staging": "staging.zk.money",
   "preview": "staging.zk.money",
   "prod-preview": "preview.zk.money",

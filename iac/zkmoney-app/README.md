@@ -1,8 +1,8 @@
 # iac/zkmoney-app
 
-**One root, two tiers.** This root is a thin instantiation of `iac/modules/app-tier` —
+**One root, three tiers.** This root is a thin instantiation of `iac/modules/app-tier` —
 every resource definition lives in that module. Which tier a run shapes is a single runtime
-flag, `-var environment=staging|prod`; every per-tier value (account, zone, sizing, which
+flag, `-var environment=dev|staging|prod`; every per-tier value (account, zone, sizing, which
 services are enabled, secret posture, key mode) is an inline `environment` ternary on the
 module call in `environment.tf`. Staging is a faithful replica of prod on testnet: the
 meaningful differences are those ternary branches, and nothing else.
@@ -19,10 +19,16 @@ and coalesce against a per-tier ternary.
 
 ## Invocation
 
-Local plans keep the two tiers' `.terraform` dirs apart with `TF_DATA_DIR` (gitignored):
+Local plans keep the tiers' `.terraform` dirs apart with `TF_DATA_DIR` (gitignored):
 
 ```sh
 cd iac/zkmoney-app
+
+# dev
+TF_DATA_DIR=.terraform-dev terraform init \
+  -backend-config=bucket=zkmoney-tfstate-dev \
+  -backend-config=key=iac/envs/dev/app/terraform.tfstate
+TF_DATA_DIR=.terraform-dev terraform plan -var environment=dev
 
 # staging
 TF_DATA_DIR=.terraform-staging terraform init \
@@ -39,7 +45,7 @@ TF_DATA_DIR=.terraform-prod terraform plan -var environment=prod
 
 `iac/scripts/tf.sh <env> zkmoney-app <cmd>` wraps exactly this (data dir, backend, `-var environment`).
 
-CI does the same via `scripts/deployctl infra plan|deploy --target staging|prod`, which shells out
+CI does the same via `scripts/deployctl infra plan|deploy --target dev|staging|prod`, which shells out
 to `.github/scripts/tf-plan.sh` / `tf-apply.sh`. Reading outputs for the runbooks:
 
 ```sh
@@ -56,14 +62,14 @@ host (`web_wallet_prod_preview_zone`), and the SSM parameter layer — REPLACE
 shells created by Terraform on staging (`create_secret_parameters = true`), created entirely
 out-of-band by the seeder on prod so no secret value ever enters TF state.
 
-The GitHub Actions OIDC roles live in the account roots, not here: staging's in
+The GitHub Actions OIDC roles live in the account roots, not here: dev's in `iac/accounts/dev`, staging's in
 `iac/accounts/staging`, prod's admin deploy role in `iac/accounts/prod/deploy-role.tf`. The one
 exception is `web-wallet-preview-role.tf`: the previews/*-only publish role for prod-backed wallet
 previews, created on staging beside the bucket it scopes (docs/deploy-runbook.md §3.7).
 
 ## Bring-up
 
-Full sequences live in the runbooks: `iac/docs/staging-deploy-runbook.md` and
+Full sequences live in the runbooks: `docs/deploy-dev-tier.md`, `iac/docs/staging-deploy-runbook.md` and
 `iac/docs/prod-deploy-runbook.md` (prod adds DB bootstrap, secret seeding, and the
 domainOwner KMS BYOK import — `iac/scripts/kms-import-hex.sh` /
 `kms-import-material.sh`, then derive the EOA with `iac/scripts/kms-eoa-address.mjs`).
