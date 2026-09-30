@@ -89,6 +89,29 @@ export function currentMisreportsCrossDevice(): boolean {
   return safariMislabelsCrossDevice(parseUserAgent({ userAgent: navigator.userAgent ?? "" }))
 }
 
+/** The first Safari seen labelling a phone's answer as another device's. */
+const SAFARI_LABEL_FLOOR = "26.4"
+
+/**
+ * Whether the browser is known to report truthfully which device answered, so a refusal may name
+ * what answered on this one. An unrecognised browser is not, and neither is a Safari below the
+ * floor or one whose version can't be read. Every iOS browser is WebKit, and Firefox on a Mac makes
+ * passkeys through Apple's framework; neither has been measured apart from Safari, so neither is.
+ */
+export function trustsAttachmentLabel(ua: UserAgentInfo): boolean {
+  if (ua.osFamily === "ios" || ua.browserFamily === "unknown") return false
+  if (ua.browserFamily === "firefox") return ua.osFamily !== "macos"
+  if (ua.browserFamily !== "safari") return true
+  const version = ua.browserVersionReported
+  return version !== UNKNOWN && !versionBelow(version, SAFARI_LABEL_FLOOR)
+}
+
+/** The live browser's answer; no browser to read is not trusted. */
+export function currentTrustsAttachmentLabel(): boolean {
+  if (typeof navigator === "undefined") return false
+  return trustsAttachmentLabel(parseUserAgent({ userAgent: navigator.userAgent ?? "" }))
+}
+
 /** The parts of a create answer the gate below reads. */
 type CreatedClass = {
   authenticatorAttachment?: PasskeyAttachment
