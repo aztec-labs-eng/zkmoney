@@ -14,7 +14,7 @@ import type { ChainIdentity } from "@obsidion/core/types"
 import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import type { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
+import { SqliteCorruptionError, type AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
 import type { Hex } from "viem"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig, type WebWalletConfig } from "../config/env"
@@ -26,7 +26,13 @@ import { reloadPage } from "../platform/storage/walletStorage"
 
 type BootStatus = "booting" | "ready" | "error"
 
-export type BootErrorKind = "mismatch" | "profile-skew" | "l1-unavailable" | "unreachable" | "other"
+export type BootErrorKind =
+  | "mismatch"
+  | "profile-skew"
+  | "l1-unavailable"
+  | "unreachable"
+  | "corrupt"
+  | "other"
 
 /** Why the boot stopped, worded for the persistent error screen. */
 export interface BootError {
@@ -234,6 +240,14 @@ export function describeBootError(e: unknown): BootError {
       kind: "unreachable",
       title: `The node at ${getConfig().nodeUrl} did not answer`,
       message: "Check the URL and your connection, then retry.",
+    }
+  }
+  if (e instanceof SqliteCorruptionError) {
+    return {
+      kind: "corrupt",
+      title: "zk.money's data on this browser is damaged",
+      message:
+        "The wallet cannot read its database here, and retrying does not repair it. To use zk.money on this browser again, clear its wallet data.",
     }
   }
   return {

@@ -514,6 +514,16 @@ describe("POST /events", () => {
         { action: "create_account", code: "passkey_incomplete_creation" },
       ])
 
+      capture.mockClear()
+      await post2({
+        event: "pxe_boot_failed",
+        session_id: sid,
+        props: { code: "corrupt", attempts: 1 },
+      })
+      expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
+        { code: "corrupt", attempts: 1 },
+      ])
+
       // Retired names never leave: replaced/removed events and pruned enum values stay in Postgres.
       capture.mockClear()
       await post2({ event: "onboarding_signin_completed", session_id: sid })

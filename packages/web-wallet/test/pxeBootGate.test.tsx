@@ -563,4 +563,42 @@ describe("BootHold", () => {
     await act(async () => byTestId("boot-change-endpoints")!.click())
     expect(container.querySelector('dialog[aria-label="Endpoints"]')).not.toBeNull()
   })
+
+  it("a damaged database offers only the reset page, with no report", async () => {
+    const replace = vi.fn()
+    Object.defineProperty(window, "location", { value: { replace }, writable: true })
+    await resetModulesAsActiveTab()
+    const { SqliteCorruptionError } = await import("@aztec/kv-store/sqlite-opfs")
+    h.initializePXE.mockRejectedValue(
+      new SqliteCorruptionError(
+        "SQLITE_CORRUPT: sqlite3 result code 11: database disk image is malformed",
+      ),
+    )
+    const { PxeBootProvider } = await import("../src/ui/PxeBoot")
+    const { BootHold } = await import("../src/App")
+    const pxeBoot = {
+      kind: "pxe" as const,
+      store: {} as AztecSQLiteOPFSStore,
+      identity: L1,
+      bootStartedAt: 0,
+      attempts: 1,
+    }
+    await act(async () => {
+      root.render(
+        <PxeBootProvider node={node} pxeBoot={pxeBoot}>
+          <BootHold />
+        </PxeBootProvider>,
+      )
+    })
+    for (let i = 0; i < 40 && !byTestId("boot-error"); i++) await flush()
+    expect(byTestId("boot-error")!.dataset.kind).toBe("corrupt")
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect([...container.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(
+      "Retry",
+    )
+    expect(byTestId("boot-change-endpoints")).toBeNull()
+    await act(async () => byTestId("boot-clear-data")!.click())
+    await flush()
+    expect(replace).toHaveBeenCalledWith("/reset")
+  })
 })

@@ -2,9 +2,10 @@ import { useState } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { clearAllEndpointOverrides } from "../config/endpointOverrides"
 import { getConfig } from "../config/env"
-import { reloadPage } from "../platform/storage/walletStorage"
+import { leavePage, reloadPage } from "../platform/storage/walletStorage"
 import { EndpointsModal, PreWalletEndpointsModal } from "./EndpointsModal"
 import type { BootError } from "./PxeBoot"
+import { RESET_PATH } from "./ResetScreen"
 
 /**
  * A boot that stopped: why, a retry, and the ways out the endpoints allow. `walletOpen` is false for
@@ -47,8 +48,18 @@ export function BootErrorScreen({
           </span>
         </>
       )}
-      <PrimaryGradientButton title="Retry" onClick={onRetry} />
-      <BootRecovery walletOpen={walletOpen} />
+      {error?.kind === "corrupt" ? (
+        <PrimaryGradientButton
+          title="Clear wallet data"
+          testId="boot-clear-data"
+          onClick={() => void leavePage(RESET_PATH, true)}
+        />
+      ) : (
+        <>
+          <PrimaryGradientButton title="Retry" onClick={onRetry} />
+          <BootRecovery walletOpen={walletOpen} />
+        </>
+      )}
     </div>
   )
 }
