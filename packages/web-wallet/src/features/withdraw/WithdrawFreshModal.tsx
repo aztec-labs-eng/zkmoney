@@ -57,7 +57,11 @@ import { AssetPicker } from "./WithdrawalAssetPicker"
 import { estimateText, WithdrawReview } from "./WithdrawReview"
 import { recordBurnDuration } from "./burnTiming"
 import { fasterIsWorthIt, useFasterWithdrawal } from "./useFasterWithdrawal"
-import { WithdrawalSpeedPicker, type WithdrawalSpeed } from "./WithdrawalSpeedPicker"
+import {
+  WithdrawalSpeedChecking,
+  WithdrawalSpeedPicker,
+  type WithdrawalSpeed,
+} from "./WithdrawalSpeedPicker"
 import {
   WITHDRAWAL_RECEIVE_ASSETS,
   withdrawalReceiveAsset,
@@ -163,7 +167,7 @@ export function WithdrawFreshModal({
 
   const legs = resuming ? 1 : 2
   // Kept through the working phase, so a failed or cancelled flow comes back to the same choice.
-  const faster = useFasterWithdrawal({
+  const { offer: faster, loading: fasterLoading } = useFasterWithdrawal({
     active: phase !== "amount",
     node: obsidionWallet?.node,
     legs,
@@ -471,7 +475,7 @@ export function WithdrawFreshModal({
               fee={dollars(feeAtomic)}
               total={dollars(totalAtomic)}
               speed={
-                faster && (
+                faster ? (
                   <WithdrawalSpeedPicker
                     value={speed}
                     onChange={setSpeed}
@@ -479,6 +483,8 @@ export function WithdrawFreshModal({
                     settled={fasterSettled}
                     fasterBlocked={fasterBlocked}
                   />
+                ) : (
+                  fasterLoading && <WithdrawalSpeedChecking />
                 )
               }
             />

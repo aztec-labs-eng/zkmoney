@@ -94,13 +94,14 @@ const faster = vi.hoisted(() => ({
       }
     | undefined,
   legs: [] as (number | undefined)[],
+  loading: false,
 }))
 vi.mock("../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/withdraw/useFasterWithdrawal")>()),
   useFasterWithdrawal: ({ active, legs }: { active: boolean; legs?: number }) => {
-    if (!active) return undefined
+    if (!active) return { loading: false }
     faster.legs.push(legs)
-    return faster.offer
+    return { offer: faster.offer, loading: faster.loading }
   },
 }))
 vi.mock("../src/features/withdraw/burnTiming", async (importOriginal) => ({
@@ -174,6 +175,7 @@ describe("WithdrawFreshModal", () => {
     vi.mocked(showReportableError).mockClear()
     vi.mocked(recordBurnDuration).mockClear()
     faster.offer = undefined
+    faster.loading = false
     faster.legs = []
     submit.mockReset().mockImplementation(() => new Promise(() => {}))
     resumeSubmit.mockReset().mockImplementation(() => new Promise(() => {}))
@@ -330,6 +332,13 @@ describe("WithdrawFreshModal", () => {
       const { quotes } = submit.mock.calls[0][1]
       return [quotes.gas.proverTip, quotes.funds.proverTip]
     }
+
+    it("says it is checking while the first Faster quote loads", async () => {
+      faster.loading = true
+      await toReview()
+      expect(speed()).toBeUndefined()
+      expect(container.querySelector('[aria-busy="true"]')?.textContent).toBe("SpeedChecking…")
+    })
 
     it("offers Standard alone without a faster option", async () => {
       await toReview()
