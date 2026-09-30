@@ -51,13 +51,15 @@ export function currentOpenInBrowserHref(url: string): string | undefined {
 }
 
 /**
- * The app's own menu, spelled out, where the app drops the Open in browser link: X's iPhone app
- * does, so there the menu is the way out and no link is offered.
+ * The app's own menu, spelled out, where the app drops the Open in browser link: X's app does on
+ * iPhone and on Android, so there the menu is the way out and no link is offered.
  */
 export function currentMenuOnlyHint(): string | undefined {
-  if (!currentIsIosInAppBrowser()) return undefined
   const userAgent = globalThis.navigator?.userAgent ?? ""
-  return /\bTwitter for iPhone\b/.test(userAgent) ? OPEN_IN_BROWSER_COPY.xIphone : undefined
+  const xIphone = currentIsIosInAppBrowser() && /\bTwitter for iPhone\b/.test(userAgent)
+  const xAndroid =
+    currentUserAgentInfoSync().osFamily === "android" && /\bTwitterAndroid\b/.test(userAgent)
+  return xIphone || xAndroid ? OPEN_IN_BROWSER_COPY.xMenu : undefined
 }
 
 /**

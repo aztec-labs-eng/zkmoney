@@ -199,17 +199,26 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
     await show(<PasskeyRefusal error={inApp} onRetry={() => {}} />)
     expect(link()).toBeNull()
     const text = escape()!.textContent ?? ""
-    expect(text).toContain("Tap ⋮ next to zk.money at the bottom, then Open in browser.")
+    expect(text).toContain("Tap ⋮ next to the web address at the bottom, then Open in browser.")
     expect(text).not.toContain("Or tap ⋯")
     expect(text).toContain(`${window.location.origin}/claim/alice?entry=passkey&choose=1`)
     expect(buttonNamed("Copy link")).toBeDefined()
+  })
+
+  it("in X's Android app, which drops the Chrome link too, leads with its menu and keeps the retry", async () => {
+    as(`${UA.android} TwitterAndroid`, "/enter?handle=alice")
+    await show(<PasskeyRefusal error={notSupported} onRetry={() => {}} />)
+    expect(link()).toBeNull()
+    expect(escape()!.textContent).toContain("Tap ⋮ next to the web address at the bottom")
+    expect(buttonNamed("Copy link")).toBeDefined()
+    expect(byTestId("passkey-retry")!.className).toContain("ww-invite-pill")
   })
 
   it("in X's iPhone app, a payment in the fragment gets its menu in place of the generic hint", async () => {
     as(UA.iosX, "/link#secret-frag")
     await show(<PasskeyRefusal error={inApp} onRetry={() => {}} />)
     expect(escape()!.dataset.escape).toBe("hint")
-    expect(escape()!.textContent).toContain("Tap ⋮ next to zk.money at the bottom")
+    expect(escape()!.textContent).toContain("Tap ⋮ next to the web address at the bottom")
     expect(escape()!.textContent).not.toContain("Tap ⋯ in this app")
     expect(container.innerHTML).not.toContain("secret")
   })

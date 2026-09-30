@@ -839,6 +839,16 @@ describe("the way out of an app's built-in browser", () => {
     expect(window.location.search).toBe("")
   })
 
+  it("in X's Android app, which drops the Chrome link too, leads with its menu, Try again kept", async () => {
+    await failOnPhone(`${UA.androidWebView} TwitterAndroid`, notSupported())
+    expect(refused()?.getAttribute("data-reason")).toBe("NotSupportedError")
+    expect(openLink()).toBeUndefined()
+    const block = escapeBlock()?.textContent ?? ""
+    expect(block).toContain("Tap ⋮ next to the web address at the bottom, then Open in browser.")
+    expect(block).toContain("Copy link")
+    expect(buttonNamed("Try again")?.className).toContain("lcw-btn-glass")
+  })
+
   it("a recognized iPhone browser gets no Safari link", async () => {
     await failOnPhone(UA.iosSafari, notSupported())
     expect(refused()?.getAttribute("data-reason")).toBe("NotSupportedError")
@@ -870,7 +880,7 @@ describe("an iOS app's built-in browser", () => {
     expect(refused()?.getAttribute("data-reason")).toBe("InAppBrowser")
     expect(openLink()).toBeUndefined()
     const block = escapeBlock()?.textContent ?? ""
-    expect(block).toContain("Tap ⋮ next to zk.money at the bottom, then Open in browser.")
+    expect(block).toContain("Tap ⋮ next to the web address at the bottom, then Open in browser.")
     expect(block).not.toContain("Or tap ⋯")
     expect(block).toContain("https://launch.zk.money/")
     expect(block).toContain("Copy link")

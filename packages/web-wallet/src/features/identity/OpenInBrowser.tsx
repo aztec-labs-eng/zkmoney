@@ -104,7 +104,7 @@ export function OpenInBrowser({ path, retry }: { path?: string; retry?: EscapeRe
         </div>
       )}
       {retry &&
-        (way.kind === "link" && !menuOnly ? (
+        (way.kind === "link" ? (
           <button
             type="button"
             className="zkm-btn-reset zkm-pressable ww-invite-pill"
