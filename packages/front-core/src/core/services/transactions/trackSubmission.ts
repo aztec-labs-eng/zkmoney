@@ -122,7 +122,9 @@ export async function sendRetryingDrops(
     } catch (err) {
       const txHash = submission.txHash
       if (!txHash) throw err
-      const receipt = await node.getTxReceipt(TxHash.fromString(txHash)).catch(() => undefined)
+      const receipt = await (async () => node.getTxReceipt(TxHash.fromString(txHash)))().catch(
+        () => undefined,
+      )
       if (!receipt) throw new TxInFlightError(txHash, err)
       // A revert is final; a tx still pending is the chain's to decide.
       if (receipt.status !== TxStatus.DROPPED)

@@ -119,7 +119,7 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
 })
 
 describe("createWebRegistrationBroadcaster submission", () => {
-  const hash = `0x${"ab".repeat(32)}`
+  const hash = `0x${"11".repeat(32)}`
   /** The wallet's submit boundary: the hash is announced under the caller's operation. */
   const submits = (after?: () => never) =>
     sendTx.mockImplementation(async (_payload: unknown, opts: { operationId: string }) => {
@@ -144,6 +144,22 @@ describe("createWebRegistrationBroadcaster submission", () => {
       state: "settled",
       txHash: hash,
     })
+  })
+
+  it("sends a dropped broadcast again, and settles on the one that lands", async () => {
+    const resent = `0x${"22".repeat(32)}`
+    let sends = 0
+    sendTx.mockImplementation(async (_payload: unknown, opts: { operationId: string }) => {
+      provingProgress.emitStageStart(ProvingStage.Mining, opts.operationId, sends ? resent : hash)
+      if (sends++ === 0) throw new Error("tx dropped")
+    })
+    getTxReceipt.mockResolvedValue({ status: TxStatus.DROPPED })
+    const onSubmitted = vi.fn(async (_txHash: string, _operationId: string) => {})
+    await broadcasterFor(Network.SANDBOX)(PAYLOAD as never, onSubmitted)
+    expect(sendTx).toHaveBeenCalledTimes(2)
+    const [, operationId] = onSubmitted.mock.calls[0]
+    expect(onSubmitted.mock.calls.map(([h]) => h)).toEqual([hash, resent])
+    expect(getOperationStore().get(operationId)).toMatchObject({ state: "settled", txHash: resent })
   })
 
   it("leaves a submitted broadcast whose outcome is unknown to the monitor", async () => {
