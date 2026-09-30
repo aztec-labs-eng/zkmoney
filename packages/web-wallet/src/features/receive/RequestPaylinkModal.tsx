@@ -14,21 +14,16 @@ import {
   PrimaryGradientButton,
   TextField,
 } from "@obsidion/web-ds"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { showReportableError } from "../../errors/errorModal"
 import { decimalInput, usdBalance } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
-import {
-  DEPOSIT_STAGE_LABEL,
-  getSipaDepositGateway,
-  type DepositStage,
-} from "../deposit/sipaGateway"
+import { DEPOSIT_STAGE_LABEL, type DepositStage } from "../deposit/sipaGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
-import { createAndStoreRequestLink } from "../requests/requestLinkCreation"
+import { createPublishedRequestLink } from "../requests/requestLinkCreation"
 import { parseRequestAmount } from "./receiveView"
-import { runUserFlow, useUserFlowActive } from "../provingGate"
-import { runOperation } from "../operations/operations"
+import { useUserFlowActive } from "../provingGate"
 
 const MS_PER_DAY = 86_400_000
 
@@ -65,7 +60,10 @@ export function RequestPaylinkModal({
   const [busy, setBusy] = useState(false)
   const otherFlow = useUserFlowActive() && !busy
   const [stage, setStage] = useState<DepositStage>()
+  const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState<string>()
+  const attempt = useRef<AbortController | null>(null)
+  useEffect(() => () => attempt.current?.abort(), [])
 
   // A blank amount is an any-amount link: the payer names the figure. Only a non-empty amount that
   // does not parse blocks.
@@ -90,28 +88,11 @@ export function RequestPaylinkModal({
     setBusy(true)
     setStage(undefined)
     setError(undefined)
+    const { signal } = (attempt.current = new AbortController())
     try {
       const token = await deps.tokenService.fetchTokenInformation()
-      // The gate covers the derive too, so a refill proof cannot start under it.
-      const { address } = await runUserFlow(async () => {
-        const next = await getSipaDepositGateway().depositAddress(
-          deps.obsidionWallet,
-          deps.contractService,
-          deps.handle,
-          { fresh: true, onStage: setStage },
-        )
-        // The link is written only once the address is live, so the broadcast's hash is not saved
-        // and the operation stays tab-bound until it lands.
-        const { publish } = next
-        if (publish) {
-          const operationId = `request-link_${crypto.randomUUID()}`
-          await runOperation({ operationId, flow: "request-link", summary: "Request link" }, () =>
-            publish({ operationId }),
-          )
-        }
-        return next
-      })
-      const minted = await createAndStoreRequestLink(
+      const minted = await createPublishedRequestLink(
+        deps,
         {
           requestId: Fr.random().toString(),
           requesterTag: deps.handle,
@@ -125,12 +106,13 @@ export function RequestPaylinkModal({
           noteInput: note,
           durationMs: DEFAULT_EXPIRY_DAYS * MS_PER_DAY,
           now: Date.now(),
-          sipaAddress: address,
         },
+        { onStage: setStage, onWaiting: () => setWaiting(true), signal },
         RequestStorage.get(),
       )
       onCreated(minted)
     } catch (cause) {
+      if (signal.aborted) return
       const message =
         cause instanceof RequestLinkMintError
           ? "Enter an amount above $0."
@@ -142,6 +124,7 @@ export function RequestPaylinkModal({
     } finally {
       setBusy(false)
       setStage(undefined)
+      setWaiting(false)
     }
   }
 
@@ -149,6 +132,8 @@ export function RequestPaylinkModal({
     ? "Tag still registering…"
     : otherFlow
     ? "Another transaction in progress…"
+    : waiting
+    ? "Waiting for your registration…"
     : busy
     ? STAGE_LABEL[stage ?? "resolving"] ?? "Creating request link"
     : deps
@@ -156,7 +141,7 @@ export function RequestPaylinkModal({
     : "Connecting…"
 
   return (
-    <Modal variant="create" label="Request link" onClose={busy ? undefined : onClose}>
+    <Modal variant="create" label="Request link" onClose={busy && !waiting ? undefined : onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-create-modal__head">
           <span className="ww-create-modal__badge">

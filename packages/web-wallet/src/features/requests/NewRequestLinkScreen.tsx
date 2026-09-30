@@ -20,25 +20,20 @@ import {
   ScreenNavBar,
   TextField,
 } from "@obsidion/web-ds"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { renderSVG } from "uqr"
 import { showReportableError } from "../../errors/errorModal"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { decimalInput, parseAmount, requestAmountLabel } from "../../ui/format"
 import { requestShareText } from "./shareView"
 import { useBack, useLinkSharing } from "../../ui/hooks"
-import {
-  DEPOSIT_STAGE_LABEL,
-  getSipaDepositGateway,
-  type DepositStage,
-} from "../deposit/sipaGateway"
+import { DEPOSIT_STAGE_LABEL, type DepositStage } from "../deposit/sipaGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
 import { useAwaitingDepositRecord } from "../onboarding/RegistrationDepositPrompt"
 import { openActivationPrompt } from "../onboarding/activationPrompt"
-import { createAndStoreRequestLink } from "./requestLinkCreation"
-import { runUserFlow, useUserFlowActive } from "../provingGate"
-import { runOperation } from "../operations/operations"
+import { createPublishedRequestLink } from "./requestLinkCreation"
+import { useUserFlowActive } from "../provingGate"
 
 const MS_PER_DAY = 86_400_000
 
@@ -65,7 +60,10 @@ export function NewRequestLinkScreen() {
   const [busy, setBusy] = useState(false)
   const otherFlow = useUserFlowActive() && !busy
   const [stage, setStage] = useState<DepositStage>()
+  const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState<string>()
+  const attempt = useRef<AbortController | null>(null)
+  useEffect(() => () => attempt.current?.abort(), [])
   const [result, setResult] = useState<MintedRequestLink>()
   const { copied, copy, share } = useLinkSharing(
     result?.url,
@@ -111,28 +109,11 @@ export function NewRequestLinkScreen() {
     setBusy(true)
     setStage(undefined)
     setError(undefined)
+    const { signal } = (attempt.current = new AbortController())
     try {
       const token = await deps.tokenService.fetchTokenInformation()
-      // The gate covers the derive too, so a refill proof cannot start under it.
-      const { address } = await runUserFlow(async () => {
-        const next = await getSipaDepositGateway().depositAddress(
-          deps.obsidionWallet,
-          deps.contractService,
-          deps.handle,
-          { fresh: true, onStage: setStage },
-        )
-        // The link is written only once the address is live, so the broadcast's hash is not saved
-        // and the operation stays tab-bound until it lands.
-        const { publish } = next
-        if (publish) {
-          const operationId = `request-link_${crypto.randomUUID()}`
-          await runOperation({ operationId, flow: "request-link", summary: "Request link" }, () =>
-            publish({ operationId }),
-          )
-        }
-        return next
-      })
-      const minted = await createAndStoreRequestLink(
+      const minted = await createPublishedRequestLink(
+        deps,
         {
           requestId: Fr.random().toString(),
           requesterTag: deps.handle,
@@ -146,8 +127,8 @@ export function NewRequestLinkScreen() {
           noteInput: note,
           durationMs: parsedDays * MS_PER_DAY,
           now: Date.now(),
-          sipaAddress: address,
         },
+        { onStage: setStage, onWaiting: () => setWaiting(true), signal },
         RequestStorage.get(),
       )
       setResult(minted)
@@ -156,6 +137,7 @@ export function NewRequestLinkScreen() {
         amount_bucket: requestAmountBucket(minted.row.amount),
       })
     } catch (cause) {
+      if (signal.aborted) return
       const message =
         cause instanceof RequestLinkMintError
           ? "Enter a valid amount, or leave it blank for an any-amount link."
@@ -167,6 +149,7 @@ export function NewRequestLinkScreen() {
     } finally {
       setBusy(false)
       setStage(undefined)
+      setWaiting(false)
     }
   }
 
@@ -176,6 +159,8 @@ export function NewRequestLinkScreen() {
       ? "Tag still registering…"
     : otherFlow
       ? "Another transaction in progress…"
+    : waiting
+      ? "Waiting for your registration…"
     : busy
       ? (STAGE_LABEL[stage ?? "resolving"] ?? "Creating request link")
       : ready
