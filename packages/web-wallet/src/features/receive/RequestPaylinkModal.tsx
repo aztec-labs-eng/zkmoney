@@ -105,7 +105,6 @@ export function RequestPaylinkModal({
           amountInput: anyAmount ? "" : String(parsedAmount),
           noteInput: note,
           durationMs: DEFAULT_EXPIRY_DAYS * MS_PER_DAY,
-          now: Date.now(),
         },
         { onStage: setStage, onWaiting: () => setWaiting(true), signal },
         RequestStorage.get(),

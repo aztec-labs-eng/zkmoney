@@ -126,7 +126,6 @@ export function NewRequestLinkScreen() {
           amountInput: amount,
           noteInput: note,
           durationMs: parsedDays * MS_PER_DAY,
-          now: Date.now(),
         },
         { onStage: setStage, onWaiting: () => setWaiting(true), signal },
         RequestStorage.get(),
