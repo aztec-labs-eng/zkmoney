@@ -7,7 +7,7 @@ The current dev campaign uses Neon and the Vercel site at `launch.dev.zk.money`;
 ## Prepare the branch deployment
 
 1. Reapply `iac/accounts/dev` from a workstation. Its admin role now trusts both the `dev` and `launch-campaign-dev` GitHub environments. In `launch-campaign-dev`, allow the deployment branch and set `AWS_DEPLOY_ROLE_ARN` to that role's `admin_role_arn` output. The previous `launch-campaign-ci-deploy-dev` role only permits code publication and cannot apply Terraform.
-2. Set `VITE_SITE_ORIGIN=https://launch.dev.zk.money`, `VITE_WALLET_URL=https://wallet.dev.zk.money`, and `VITE_CAMPAIGN_ENV=dev` in `launch-campaign-dev`, together with the campaign's other required `VITE_*` variables. The workflow selects passkey RP `dev.zk.money` and browser metrics destination `https://wallet.dev.zk.money/svc/usage`. Keep the API secret's `BETTER_AUTH_URL` and `TRUSTED_ORIGINS` aligned with `launch.dev.zk.money`.
+2. Set `VITE_SITE_ORIGIN=https://launch.dev.zk.money`, `VITE_WALLET_URL=https://wallet.dev.zk.money`, `VITE_CAMPAIGN_ENV=dev`, and `VITE_ZKMONEY_API_URL=https://wallet.dev.zk.money/svc/usage` in `launch-campaign-dev`, together with the campaign's other required `VITE_*` variables. Without that metrics URL the campaign reports to staging. The workflow selects passkey RP `dev.zk.money`. Keep the API secret's `BETTER_AUTH_URL` and `TRUSTED_ORIGINS` aligned with `launch.dev.zk.money`.
 3. Keep the existing Vercel deployment and its DNS record until the AWS site has passed smoke checks. The dev RDS database starts empty; no Neon data is copied.
 
 ## Add RDS and reset the dev database
