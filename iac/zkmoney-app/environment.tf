@@ -111,7 +111,7 @@ module "app_tier" {
   l2_network = var.environment == "prod" ? "mainnet" : "testnet"
   # Sepolia on testnet tiers. Unset, config.ts defaults to 31337 (which would also bypass auth).
   account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
-  address_registry_bucket_name = var.environment == "prod" ? "obsidion-prod-address-registry" : "obsidion-address-registry-${var.environment}"
+  address_registry_bucket_name = var.environment == "staging" ? "obsidion-address-registry-staging" : "obsidion-${var.environment}-address-registry"
 
   # The cron boots from the tier's config profile.
   enable_oidc_jwk_cron = true
