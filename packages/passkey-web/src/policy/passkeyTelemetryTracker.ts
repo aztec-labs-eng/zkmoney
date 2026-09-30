@@ -235,9 +235,9 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
   const promptFreeSent = new Set<string>()
   let attemptsIssued = 0
   let issuedAny = false
-  let latestProvider: PasskeyProvider = "unknown"
-  /** Held in memory only: ids never leave the tracker. */
-  const credentialProviders = new Map<string, PasskeyProvider>()
+  let latestAaguid: string | undefined
+  /** Held in memory only: credential ids never leave the tracker. */
+  const credentialAaguids = new Map<string, string | undefined>()
 
   const currentEnvironment = () => environment ?? quiet(syncEnvironment) ?? UNKNOWN_ENVIRONMENT
 
@@ -357,22 +357,22 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
   }
 
   /** An assertion naming exactly one credential this tracker knows; anything else is unknown. */
-  function targetedProvider(signal: PasskeyRequestSignal): PasskeyProvider {
+  function targetedAaguid(signal: PasskeyRequestSignal): string | undefined {
     const ids = signal.kind === "assert" ? signal.request.credentialIds : undefined
-    return (ids?.length === 1 && credentialProviders.get(ids[0]!)) || "unknown"
+    return ids?.length === 1 ? credentialAaguids.get(ids[0]!) : undefined
   }
 
   function hear(signal: PasskeyRequestSignal): void {
     const call = calls.get(signal.request)
     if (signal.phase === "issued") {
       issuedAny = true
-      latestProvider = targetedProvider(signal)
+      latestAaguid = targetedAaguid(signal)
       if (!call || call.issuedAt !== undefined) return
       call.issuedAt = now()
       if (!call.attempt.closed) call.attempt.number ??= ++attemptsIssued
       return
     }
-    if (signal.kind === "create") latestProvider = providerSlugFor(signal.evidence?.aaguid)
+    if (signal.kind === "create") latestAaguid = signal.evidence?.aaguid
     if (!call || call.evidence) return
     call.evidence = signal.evidence ?? {}
     if (signal.kind === "create") call.requested = signal.request.authenticatorAttachment
@@ -393,9 +393,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
     call.settledAt = now()
     if ("result" in settled && call.kind === "create" && call.evidence) {
       const id = (settled.result as { credentialId?: unknown } | undefined)?.credentialId
-      if (typeof id === "string") {
-        credentialProviders.set(id, providerSlugFor(call.evidence.aaguid))
-      }
+      if (typeof id === "string") credentialAaguids.set(id, call.evidence.aaguid)
     }
     if (call.attempt.tracked) return
     finish(call.attempt, "result" in settled ? SUCCEEDED : failure(call.attempt, settled.error))
@@ -499,7 +497,14 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
     track: (context, fn, classify) => begin(context).run(fn, classify),
     snapshot() {
       const { posture, userAgent } = currentEnvironment()
-      if (issuedAny) return { posture, userAgent, provider: latestProvider }
+      if (issuedAny) {
+        return {
+          posture,
+          userAgent,
+          provider: providerSlugFor(latestAaguid),
+          ...(latestAaguid ? { aaguid: latestAaguid } : {}),
+        }
+      }
       const fallback = quiet(() => options.fallbackProvider?.())
       return {
         posture,

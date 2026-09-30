@@ -1,7 +1,8 @@
 /**
  * Plain inputs to `passkey_ceremony` values: environment, route, backup flag, error classification,
  * counters and report env. Every function returns only vocabulary members, and never copies an
- * error message, an id or a version string.
+ * error message, an id or a version string. The one exception is the report env, which names an
+ * `other` provider by its AAGUID.
  */
 
 import {
@@ -13,6 +14,7 @@ import {
   isWedgedTabError,
 } from "../ceremony/passkeyCeremony.js"
 import type { DevicePosture } from "./devicePosture.js"
+import { providerSlugFor } from "./passkeyProviders.js"
 import {
   PASSKEY_BROWSER_FAMILIES,
   PASSKEY_CANCEL_REASONS,
@@ -264,12 +266,22 @@ export type PasskeyTelemetrySnapshot = {
   posture: DevicePosture
   userAgent: UserAgentInfo
   provider: PasskeyProvider
+  aaguid?: string
 }
 
 /** The `env` object an error report carries. */
-export type PasskeyReportEnv = PasskeyEnvironmentProps & { provider: PasskeyProvider }
+export type PasskeyReportEnv = PasskeyEnvironmentProps & {
+  provider: PasskeyProvider
+  aaguid?: string
+}
 
-export const passkeyReportEnvFor = (snapshot: PasskeyTelemetrySnapshot): PasskeyReportEnv => ({
-  ...passkeyEnvironmentPropsFor(snapshot),
-  provider: listed(PASSKEY_PROVIDERS, snapshot.provider, "unknown"),
-})
+/** Names an `other` provider by its AAGUID, the only way triage can tell which one it was. */
+export function passkeyReportEnvFor(snapshot: PasskeyTelemetrySnapshot): PasskeyReportEnv {
+  const provider = listed(PASSKEY_PROVIDERS, snapshot.provider, "unknown")
+  const aaguid = snapshot.aaguid?.toLowerCase()
+  return {
+    ...passkeyEnvironmentPropsFor(snapshot),
+    provider,
+    ...(provider === "other" && providerSlugFor(aaguid) === "other" ? { aaguid } : {}),
+  }
+}

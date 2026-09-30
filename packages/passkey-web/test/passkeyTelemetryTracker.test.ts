@@ -1098,6 +1098,101 @@ describe("snapshot", () => {
   })
 })
 
+describe("an unnamed provider's AAGUID", () => {
+  const UNNAMED = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"
+  const UNNAMED_CREATE: PasskeyAnswerEvidence = { ...QR_CREATE, aaguid: UNNAMED }
+  const unnamed = { provider: "other", aaguid: UNNAMED }
+
+  it("stays in the snapshot for every request that names its credential", async () => {
+    const h = harness()
+    const hold = deferred()
+    const ceremony = h.telemetry.wrap(
+      scripted(h.telemetry.requestHook, h.advance, [
+        { answer: UNNAMED_CREATE, credentialId: "cred-u" },
+        { hold: hold.promise, error: new DOMException("Dismissed", "NotAllowedError") },
+        {},
+        {},
+      ]),
+    )
+    await ceremony.create(createRequest())
+    expect(h.telemetry.snapshot()).toMatchObject(unnamed)
+
+    const asserting = caught(ceremony.assert(assertRequest({ credentialIds: ["cred-u"] })))
+    expect(h.telemetry.snapshot()).toMatchObject(unnamed)
+    hold.resolve()
+    await asserting
+    expect(h.telemetry.snapshot()).toMatchObject(unnamed)
+
+    await ceremony.assert(assertRequest({ credentialIds: ["cred-u", "cred-x"] }))
+    expect(h.telemetry.snapshot()).toMatchObject({ provider: "unknown" })
+    expect(h.telemetry.snapshot()).not.toHaveProperty("aaguid")
+
+    await ceremony.assert(assertRequest({ credentialIds: ["cred-u"] }))
+    expect(h.telemetry.snapshot()).toMatchObject(unnamed)
+    await ceremony.assert(assertRequest({ credentialIds: ["cred-x"] }))
+    expect(h.telemetry.snapshot()).not.toHaveProperty("aaguid")
+  })
+
+  it("is absent while a creation waits, and kept when its answer fails to decode", async () => {
+    const h = harness()
+    const hold = deferred()
+    const ceremony = h.telemetry.wrap(
+      scripted(h.telemetry.requestHook, h.advance, [
+        { hold: hold.promise, answer: UNNAMED_CREATE, error: new TypeError("decode") },
+      ]),
+    )
+    const creating = caught(
+      h.telemetry.track({ ceremony: "create" }, () => ceremony.create(createRequest())),
+    )
+    expect(h.telemetry.snapshot()).not.toHaveProperty("aaguid")
+    hold.resolve()
+    await creating
+    expect(h.telemetry.snapshot()).toMatchObject(unnamed)
+  })
+
+  it("comes from a creation the tracker only heard", async () => {
+    const h = harness()
+    const bare = new FakePasskeyCeremony({ onRequest: h.telemetry.requestHook, aaguid: UNNAMED })
+    await bare.create(createRequest())
+    expect(h.telemetry.snapshot()).toMatchObject(unnamed)
+  })
+
+  it("is never taken from the fallback", () => {
+    const h = harness({ fallbackProvider: () => "other" })
+    expect(h.telemetry.snapshot().provider).toBe("other")
+    expect(h.telemetry.snapshot()).not.toHaveProperty("aaguid")
+  })
+
+  it("never reaches the event", async () => {
+    const h = harness()
+    const ceremony = h.telemetry.wrap(
+      scripted(h.telemetry.requestHook, h.advance, [{ answer: UNNAMED_CREATE }]),
+    )
+    await Promise.resolve()
+    await caught(
+      h.telemetry.track({ ceremony: "create" }, async () => {
+        await ceremony.create(createRequest())
+        throw new UnsupportedProviderError("manager")
+      }),
+    )
+    expect(h.sent).toEqual([
+      {
+        ceremony: "create",
+        outcome: "refused",
+        reason: "provider_not_supported",
+        provider: "other",
+        credential_created: "yes",
+        backup_eligible: "yes",
+        route: "phone_qr",
+        prompts: "1",
+        attempt: "1",
+        elapsed: "under_1s",
+        ...HINTED_MAC_PROPS,
+      },
+    ])
+  })
+})
+
 describe("never in the way", () => {
   it("settles as the run does when sending throws", async () => {
     const h = harness({
