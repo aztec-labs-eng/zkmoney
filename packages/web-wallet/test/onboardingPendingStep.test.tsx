@@ -402,6 +402,27 @@ vi.mock("../src/features/paylink/usePaylinkDeps", async (importOriginal) => ({
 vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
   useGoldenTicketOffer: () => h.offer,
 }))
+/** The tip the split decides; its quote and decision have a suite of their own. */
+const splitTip = vi.hoisted(() => ({ value: (10n ** 18n) as bigint | undefined }))
+vi.mock("../src/features/paylink/registrationProverTip", async () => {
+  const { useEffect } = await import("react")
+  return {
+    useRegistrationProverTip: ({
+      active,
+      onCommit,
+    }: {
+      active: boolean
+      onCommit: (tip: bigint) => void
+    }) => {
+      const tip = active ? splitTip.value : undefined
+      useEffect(() => {
+        if (tip !== undefined) onCommit(tip)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [tip])
+      return tip
+    },
+  }
+})
 // The real buildRetrySignDeps (below) fetches the registration env; stub it so the unit test needs
 // no L1. The tuple carries portal/sipaFactory/token/accountMetadataRegistry so the SIPA deriver
 // constructs offline.
@@ -4635,6 +4656,36 @@ describe("deposit terms step — before any passkey prompt", () => {
       }
     })
 
+    it("prices the split at the tip it commits, keeps that tip for the terms, and holds while it is quoted", async () => {
+      ticketStash({ amount: 20n * ONE })
+      const split = (id: string) =>
+        container.querySelector(`[data-testid="paylink-signup-${id}"]`)?.textContent ?? ""
+      try {
+        splitTip.value = 0n
+        await render("/claim")
+        await typeTag("taga")
+        await click("Claim tag")
+        await settleReads()
+        const kept = parseFloat(split("you-receive"))
+        const fee = parseFloat(split("network-fee"))
+        expect(JSON.parse(sessionStorage.getItem(TICKET_STASH_KEY)!).proverTip).toBe("0")
+
+        splitTip.value = 10n ** 18n
+        await render("/claim")
+        expect(parseFloat(split("you-receive"))).toBeCloseTo(kept - 1)
+        expect(parseFloat(split("network-fee"))).toBeCloseTo(fee + 1)
+        expect(JSON.parse(sessionStorage.getItem(TICKET_STASH_KEY)!).proverTip).toBe(
+          (10n ** 18n).toString(),
+        )
+
+        splitTip.value = undefined
+        await render("/claim")
+        expect(split("network-fee")).toBe(DEPOSIT_TERMS_PENDING)
+      } finally {
+        splitTip.value = 10n ** 18n
+      }
+    })
+
     describe("the threshold, before any passkey", () => {
       /** The CTA on either posture: a laptop's creation sheet, a phone's card. */
       const passkeyCta = () =>
@@ -5886,10 +5937,12 @@ describe("deposit terms step — before any passkey prompt", () => {
         address: L2_ADDRESS,
         pending: true,
       })
+      // The tip the split showed before the passkey is the one the terms carry to the claim.
       expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
         feeWaived: true,
         paylinkFunded: true,
         paylinkId: "id:paylink-frag",
+        proverTip: (10n ** 18n).toString(),
       })
 
       // The wizard handed its ticket in: the claim redeems it, not a marker read off the tab.

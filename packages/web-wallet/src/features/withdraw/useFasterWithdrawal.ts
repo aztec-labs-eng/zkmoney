@@ -32,6 +32,21 @@ export type LoadFasterWithdrawal = (
   node: WithdrawalSpeedupNode,
 ) => Promise<{ estimate: WithdrawalSpeedupEstimate; quote: ProverTipQuote }>
 
+/** The offer one load makes; none when the tip is zero. */
+export function fasterWithdrawalOffer({
+  estimate,
+  quote,
+}: Awaited<ReturnType<LoadFasterWithdrawal>>): FasterWithdrawal | undefined {
+  return quote.proverTip > 0n
+    ? {
+        proverTip: quote.proverTip,
+        standardEtaSeconds: estimate.standardEtaSeconds,
+        tippedEtaSeconds: estimate.tippedEtaSeconds,
+        worstSpeedupSeconds: estimate.worstSpeedupSeconds,
+      }
+    : undefined
+}
+
 // Keeps the proof-latency calibration across quotes.
 let estimatorCache:
   | { network: Network; node: WithdrawalSpeedupNode; estimator: WithdrawalSpeedupEstimator }
@@ -110,19 +125,10 @@ export function useFasterWithdrawal({
       }
       inFlight = true
       try {
-        const { estimate, quote } = await load(node)
+        const loaded = await load(node)
         if (!live) return
         loadedAt = Date.now()
-        setOffer(
-          quote.proverTip > 0n
-            ? {
-                proverTip: quote.proverTip,
-                standardEtaSeconds: estimate.standardEtaSeconds,
-                tippedEtaSeconds: estimate.tippedEtaSeconds,
-                worstSpeedupSeconds: estimate.worstSpeedupSeconds,
-              }
-            : undefined,
-        )
+        setOffer(fasterWithdrawalOffer(loaded))
       } catch {
         if (live) setOffer(undefined)
       } finally {

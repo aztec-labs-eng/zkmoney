@@ -47,7 +47,6 @@ import {
   tokenDecimalsForNetwork,
   ZKJWT_VKEY_HASH,
   WITHDRAW_RELAYER_TIP,
-  GOLDEN_TICKET_PROVER_TIP,
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -71,11 +70,13 @@ import {
   deriveAllowanceState,
 } from "@obsidion/front-core"
 import {
+  committedProverTip,
   loadRegistrationTerms,
   PAYLINK_TICKET_REFUSED_MESSAGE,
   registrationOffer,
   signedSchedule,
 } from "../onboarding/registrationTerms"
+import { recordBurnDuration } from "../withdraw/burnTiming"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -890,11 +891,11 @@ export async function claimRail(
 /**
  * The golden ticket's second half: when this account's registration still waits for its deposit,
  * the claim batch also burns the ticket quote to the registration SIPA, so the link pays for the
- * tag. The quote is `goldenTicketCoverage` off the signed schedule and the portal's live cut on
- * both legs. Undefined leaves an ordinary claim as it was; a required burn that cannot be priced
- * or covered refuses the claim, as does one the SIPA cannot take yet: lapsed terms need a renewal
- * and an unpublished address its broadcast before a burn to it is swept, and the burn is the
- * irreversible half.
+ * tag. The quote is `goldenTicketCoverage` off the signed schedule, the portal's live cut on both
+ * legs and the prover tip the review committed, none when it committed nothing. Undefined leaves an
+ * ordinary claim as it was; a required burn that cannot be priced or covered refuses the claim, as
+ * does one the SIPA cannot take yet: lapsed terms need a renewal and an unpublished address its
+ * broadcast before a burn to it is swept, and the burn is the irreversible half.
  */
 export async function registrationSlice(
   deps: SponsoredPaylinkDeps,
@@ -958,10 +959,13 @@ export async function registrationSlice(
   } catch (err) {
     throw unpriced("funding cut", err)
   }
-  const coverage = goldenTicketCoverage(noteAmount, schedule, {
-    withdrawalCut: cut,
-    depositCut: cut,
-  })
+  const proverTip = committedProverTip(terms)
+  const coverage = goldenTicketCoverage(
+    noteAmount,
+    schedule,
+    { withdrawalCut: cut, depositCut: cut },
+    proverTip,
+  )
   if (!coverage.covers) {
     throw new RegistrationFundingError(
       "uncovered",
@@ -978,7 +982,7 @@ export async function registrationSlice(
     l1Recipient: EthAddress.fromString(record.sipaAddress),
     amount: coverage.burn,
     relayerTip: WITHDRAW_RELAYER_TIP,
-    proverTip: GOLDEN_TICKET_PROVER_TIP,
+    proverTip,
     fundingCut: cut,
     target: coverage.sipaTarget,
     withdrawal,
@@ -1002,6 +1006,7 @@ async function seedRegistrationBurn(
   const token = await deps.tokenService.fetchTokenInformation()
   const tuple = await getOxideTuple(getConfig())
   const localId = newWithdrawalLocalId()
+  const startTime = Date.now()
   await store.create({
     localId,
     operationId,
@@ -1014,11 +1019,11 @@ async function seedRegistrationBurn(
     amount: formatUnits(slice.amount, tokenDecimalsForNetwork(getConfig().network)),
     rawAmount: slice.amount.toString(),
     relayerTip: slice.relayerTip.toString(),
-    proverTip: slice.proverTip.toString(),
+    ...(slice.proverTip ? { proverTip: slice.proverTip.toString() } : {}),
     fpcFundingCut: slice.fundingCut.toString(),
     tokenSymbol: token.symbol,
     phase: "submitting",
-    startTime: Date.now(),
+    startTime,
     deployment: await currentDeployment(tuple),
   })
   // The claim's own tracker announces the batch, once this stamp and its row both saved.
@@ -1057,6 +1062,7 @@ async function seedRegistrationBurn(
     },
     /** Mined. Nothing here may fail the claim: a record left at its hash resumes on the next boot. */
     async mined(txHash: string): Promise<void> {
+      const durationMs = Date.now() - startTime
       await submission.stop()
       try {
         const [published, receipt] = await Promise.all([
@@ -1075,6 +1081,7 @@ async function seedRegistrationBurn(
                 (published?.relayerTip ?? slice.relayerTip).toString(),
               )
             : await store.patch(localId, { phase: "submitting", l2TxHash: txHash as Hex })
+        if (receipt?.blockNumber !== undefined) void recordBurnDuration(durationMs)
         await arm(record)
       } catch (e) {
         console.warn("registration burn mined; its record could not be updated, resumes on boot", e)

@@ -78,6 +78,7 @@ import {
   clearTicketSignup,
   peekClaimStash,
   peekTicketSignup,
+  updateTicketSignup,
 } from "../paylink/claimStash"
 import { linkIdentity } from "../paylink/linkIdentity"
 import { endClaim, startClaim } from "../paylink/runningClaims"
@@ -107,6 +108,7 @@ import {
 import { obtainEmailClaimProof } from "../paylink/emailClaim"
 import type { PaylinkKit } from "../paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
+import { useRegistrationProverTip } from "../paylink/registrationProverTip"
 import { belowTicketThresholdCopy, ticketEligibility } from "../paylink/ticketThreshold"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -192,6 +194,7 @@ import {
   quotedRegistrationKind,
   registrationKind,
   registrationQuote,
+  commitRegistrationProverTip,
   saveRegistrationTerms,
   scheduleForRecord,
   signedSchedule,
@@ -1386,7 +1389,13 @@ export function OnboardingScreen({
         : {}),
       feeWaived: outcome.claim.terms?.reduced === true,
       earnedExpected: expectedEarned,
-      ...(ticket ? { paylinkFunded: true, paylinkId: linkIdentity(ticket.fragment) } : {}),
+      ...(ticket
+        ? {
+            paylinkFunded: true,
+            paylinkId: linkIdentity(ticket.fragment),
+            ...(ticket.proverTip !== undefined ? { proverTip: ticket.proverTip } : {}),
+          }
+        : {}),
     })
     setFreshClaim(outcome.claim)
     watchDeferredBroadcast(outcome.broadcastDone, outcome.startBroadcast)
@@ -2124,13 +2133,32 @@ export function OnboardingScreen({
         min: BigInt(ticketStash.schedule.minDeposit),
       }
     : undefined
+  const ticketCuts =
+    sweepDeductions === undefined
+      ? undefined
+      : { withdrawalCut: sweepDeductions.fpcCut, depositCut: sweepDeductions.fpcCut }
+  // Before the terms exist the stash holds the tip, and the terms take it once signed.
+  const liveProverTip = useRegistrationProverTip({
+    active: !mock && ticketStash !== null,
+    node: obsidionWallet?.node,
+    noteAmount: ticketStash?.amount !== undefined ? BigInt(ticketStash.amount) : undefined,
+    schedule: ticketSchedule,
+    cuts: ticketCuts,
+    onCommit: (tip) => {
+      updateTicketSignup({ proverTip: tip.toString() })
+      if (terms) commitRegistrationProverTip(terms.account, terms.tag, tip)
+    },
+    commitKey: terms ? `${terms.account}:${terms.tag}` : undefined,
+  })
+  const ticketProverTip = mock ? 0n : liveProverTip
   const paylinkQuote =
-    ticketStash && ticketSchedule && sweepDeductions !== undefined
+    ticketStash && ticketSchedule && ticketCuts && ticketProverTip !== undefined
       ? paylinkSignupQuote({
           ...(ticketStash.amount !== undefined ? { paylink: BigInt(ticketStash.amount) } : {}),
           schedule: ticketSchedule,
-          cuts: { withdrawalCut: sweepDeductions.fpcCut, depositCut: sweepDeductions.fpcCut },
+          cuts: ticketCuts,
           sweepFee: relayerFee,
+          proverTip: ticketProverTip,
         })
       : undefined
   const chainLabel = depositChainLabel(config)

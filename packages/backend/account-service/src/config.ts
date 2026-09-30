@@ -10,7 +10,6 @@
 
 import {
   GOLDEN_TICKET_BRIDGE_REMAINDER,
-  GOLDEN_TICKET_PROVER_TIP,
   goldenTicketQuote,
   REGISTRATION_ASK_DEPOSIT_TOTAL,
   registrationFloor,
@@ -319,7 +318,8 @@ function assertTicketScheduleRegistrable(config: AccountServiceConfig): void {
  * the reduced sign predicts the holder's OxideAccount against must be known, and the threshold
  * must leave the recipient more than the gross burn a ticket registration needs. The portal's cut
  * is read on chain by the wallet, which re-prices the burn before redemption and again before the
- * burn; boot prices it at zero, the same way the ask checks above do.
+ * burn; boot prices it at zero, the same way the ask checks above do. The prover tip is priced at
+ * zero too: the wallet adds one only when the note covers it.
  */
 function assertGoldenTicketFundable(config: AccountServiceConfig): void {
   const ticket = config.goldenTicket
@@ -343,15 +343,14 @@ function assertGoldenTicketFundable(config: AccountServiceConfig): void {
       depositCut: 0n,
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
       relayerTip: WITHDRAW_RELAYER_TIP,
-      proverTip: GOLDEN_TICKET_PROVER_TIP,
+      proverTip: 0n,
     },
   )
   if (ticket.threshold <= burn) {
     throw new Error(
       `ACCOUNT_GOLDEN_TICKET_THRESHOLD=${ticket.threshold} must exceed the registration burn ` +
         `${burn} at a zero portal cut (ticket fee ${config.ticketFee}, ticket min ${config.ticketMin}, ` +
-        `bridge remainder ${GOLDEN_TICKET_BRIDGE_REMAINDER}, relayer tip ${WITHDRAW_RELAYER_TIP}, ` +
-        `prover tip ${GOLDEN_TICKET_PROVER_TIP})`,
+        `bridge remainder ${GOLDEN_TICKET_BRIDGE_REMAINDER}, relayer tip ${WITHDRAW_RELAYER_TIP})`,
     )
   }
 }

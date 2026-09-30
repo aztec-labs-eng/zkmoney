@@ -45,6 +45,12 @@ import { obtainEmailClaimProof } from "./emailClaim"
 import { GoogleSignInCancelled } from "./googleAuth"
 import { watchLink } from "./linkStatus"
 import { paylinkSignupQuote } from "./paylinkSignupQuote"
+import { useRegistrationProverTip } from "./registrationProverTip"
+import {
+  commitRegistrationProverTip,
+  committedProverTip,
+  useRegistrationTerms,
+} from "../onboarding/registrationTerms"
 import {
   claimLinkToL1,
   planLinkClaimSwap,
@@ -469,6 +475,36 @@ export function useClaimLinkFlow(
       unreadable ||
       (link !== null && link.status !== "unclaimed") ||
       (fragment !== null && autoClaimed.has(fragment)))
+  // Only a ready signup has a fundable quote; the split it was offered stands in.
+  const reviewSchedule = !continuation
+    ? undefined
+    : continuation.activation.state === "ready"
+    ? continuation.activation.schedule
+    : {
+        fee: BigInt(continuation.stash.schedule.fee),
+        min: BigInt(continuation.stash.schedule.minDeposit),
+      }
+  // Home's own claim burns what the signup committed; only the review on screen quotes again.
+  const reviewShown =
+    reviewing && !!fragment && !!link && !l1Open && !(claiming && !requested) && !running
+  const reviewRecord = continuation?.record
+  const reviewTerms = useRegistrationTerms(reviewRecord?.account, reviewRecord?.tag)
+  const liveProverTip = useRegistrationProverTip({
+    active: reviewShown,
+    node: obsidionWallet?.node,
+    noteAmount: paylinkAmount,
+    schedule: reviewSchedule,
+    cuts:
+      deductions === undefined
+        ? undefined
+        : { withdrawalCut: deductions.fpcCut, depositCut: deductions.fpcCut },
+    onCommit: (tip) => {
+      if (reviewRecord) commitRegistrationProverTip(reviewRecord.account, reviewRecord.tag, tip)
+    },
+    commitKey: reviewRecord && `${reviewRecord.account}:${reviewRecord.tag}`,
+  })
+  // A review opened over a running claim shows the tip that claim burns.
+  const proverTip = liveProverTip ?? (reviewShown ? undefined : committedProverTip(reviewTerms))
 
   const modal =
     !fragment || !link ? null : l1Open ? (
@@ -495,20 +531,14 @@ export function useClaimLinkFlow(
       // a claim runs on in the background, its status the review's word.
       <ClaimReviewStep
         quote={
-          deductions === undefined
+          deductions === undefined || !reviewSchedule || proverTip === undefined
             ? undefined
             : paylinkSignupQuote({
                 ...(paylinkAmount !== undefined ? { paylink: paylinkAmount } : {}),
-                // Only a ready signup has a fundable quote; the split it was offered stands in.
-                schedule:
-                  continuation.activation.state === "ready"
-                    ? continuation.activation.schedule
-                    : {
-                        fee: BigInt(continuation.stash.schedule.fee),
-                        min: BigInt(continuation.stash.schedule.minDeposit),
-                      },
+                schedule: reviewSchedule,
                 cuts: { withdrawalCut: deductions.fpcCut, depositCut: deductions.fpcCut },
                 sweepFee,
+                proverTip,
               })
         }
         tokenSymbol={WALLET_TOKEN_SYMBOL}

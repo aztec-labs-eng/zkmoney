@@ -119,6 +119,12 @@ vi.mock("../src/features/onboarding/registrationTerms", () => ({
   PAYLINK_TICKET_REFUSED_MESSAGE: "this payment's ticket did not waive the tag price",
   useDepositSkim: () => undefined,
   useSweepDeductions: () => undefined,
+  commitRegistrationProverTip: () => {},
+  useRegistrationTerms: () => null,
+  committedProverTip: () => 0n,
+}))
+vi.mock("../src/features/paylink/registrationProverTip", () => ({
+  useRegistrationProverTip: () => undefined,
 }))
 vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({ ClaimReviewStep: () => null }))
 // Ethereum withdrawals and email verification have separate flow tests.

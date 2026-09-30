@@ -64,6 +64,8 @@ export interface RegistrationTerms {
    *  and nothing claims it, until a re-sign quotes a ticket again or the registration is
    *  abandoned. */
   paylinkBlocked?: boolean
+  /** The prover tip the link's burn carries, base units, as the review committed it. */
+  proverTip?: string
   /** Campaign expectation, distinct from the signer's authoritative waiver. Survives reopening. */
   earnedExpected?: boolean
   /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
@@ -108,25 +110,28 @@ function legacyTerms(account: string, tag?: string): RegistrationTerms | null {
 function ticketBinding(
   previous: RegistrationTerms | null,
   terms: RegistrationTerms,
-): Pick<RegistrationTerms, "paylinkFunded" | "paylinkId" | "paylinkBlocked"> {
+): Pick<RegistrationTerms, "paylinkFunded" | "paylinkId" | "paylinkBlocked" | "proverTip"> {
   if (terms.paylinkFunded === false) return {}
   const funded = terms.paylinkFunded === true || previous?.paylinkFunded === true
   if (!funded) return {}
   const blocked = terms.paylinkBlocked ?? previous?.paylinkBlocked
+  const proverTip = terms.proverTip ?? previous?.proverTip
   return {
     paylinkFunded: true,
     paylinkId: terms.paylinkId ?? previous?.paylinkId,
     ...(blocked === true ? { paylinkBlocked: true } : {}),
+    ...(proverTip !== undefined ? { proverTip } : {}),
   }
 }
 
 /** Readable at once; resolves once saved, for a caller that must not move on before then. */
 export function saveRegistrationTerms(terms: RegistrationTerms): Promise<void> {
   const previous = loadRegistrationTerms(terms.account, terms.tag)
-  const { paylinkFunded, paylinkId, paylinkBlocked, ...rest } = terms
+  const { paylinkFunded, paylinkId, paylinkBlocked, proverTip, ...rest } = terms
   void paylinkFunded
   void paylinkId
   void paylinkBlocked
+  void proverTip
   const saved = walletStorage.batch(() => {
     walletStorage.setItem(
       termsKey(terms.account, terms.tag),
@@ -208,6 +213,18 @@ export function rememberReissuedClaim(
     ...(funded && claim.terms ? { paylinkBlocked: !fundable } : {}),
   })
   return { ticketRefused: funded && claim.terms !== undefined && !fundable }
+}
+
+/** The prover tip a ticket registration's burn carries: the committed one, else none. */
+export function committedProverTip(terms: RegistrationTerms | null | undefined): bigint {
+  return terms?.proverTip === undefined ? 0n : BigInt(terms.proverTip)
+}
+
+/** Commits the prover tip a review showed to the registration's stored terms. */
+export function commitRegistrationProverTip(account: string, tag: string, tip: bigint): void {
+  const terms = loadRegistrationTerms(account, tag)
+  if (!terms || terms.proverTip === tip.toString()) return
+  void saveRegistrationTerms({ ...terms, proverTip: tip.toString() })
 }
 
 /** Stamp the deposit the L1 watcher saw onto the account's terms (a missing terms record gets a bare one). */
