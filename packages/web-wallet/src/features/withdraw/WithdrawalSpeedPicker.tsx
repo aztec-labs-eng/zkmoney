@@ -41,6 +41,7 @@ export function WithdrawalSpeedPicker({
   faster,
   settled,
   fasterBlocked,
+  tipTotal = faster.proverTip,
 }: {
   value: WithdrawalSpeed
   onChange: (speed: WithdrawalSpeed) => void
@@ -49,13 +50,15 @@ export function WithdrawalSpeedPicker({
   settled?: boolean
   /** Why Faster cannot be chosen now; it is listed but disabled. */
   fasterBlocked?: string
+  /** What Faster costs across every burn it tips. */
+  tipTotal?: bigint
 }) {
   const [open, setOpen] = useState(false)
   const labelId = useId()
   const listboxId = useId()
   const anchorRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const tip = `${tokenAmount(formatUnits(faster.proverTip, DEFAULT_DECIMALS))} DAI`
+  const tip = `${tokenAmount(formatUnits(tipTotal, DEFAULT_DECIMALS))} DAI`
   const options: { id: WithdrawalSpeed; name: string; detail: string; disabled?: boolean }[] = [
     { id: "standard", name: "Standard", detail: etaLabel(faster.standardEtaSeconds) },
     {

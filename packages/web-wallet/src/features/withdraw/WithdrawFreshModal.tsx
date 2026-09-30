@@ -1,5 +1,5 @@
 import { Modal } from "../../ui/Modal"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -55,6 +55,9 @@ import {
 } from "./freshAddressGateway"
 import { AssetPicker } from "./WithdrawalAssetPicker"
 import { estimateText, WithdrawReview } from "./WithdrawReview"
+import { recordBurnDuration } from "./burnTiming"
+import { fasterIsWorthIt, useFasterWithdrawal } from "./useFasterWithdrawal"
+import { WithdrawalSpeedPicker, type WithdrawalSpeed } from "./WithdrawalSpeedPicker"
 import {
   WITHDRAWAL_RECEIVE_ASSETS,
   withdrawalReceiveAsset,
@@ -68,6 +71,8 @@ const DEFAULT_GAS = 5
 /** A resume runs no gas leg; the gateway's input still names one. */
 const NO_GAS_QUOTE: FreshLegQuote = { relayerTip: 0n, amountOut: 0n, decimals: 18, floorAtomic: 0n }
 
+export const FASTER_BLOCKED_COPY = "Your balance can't cover the tip"
+
 /** A network without a swap stack cannot price the gas leg, so the sheet stops at the amount step. */
 export const NO_SWAP_STACK_COPY =
   "Swap routes are not available on this network, so this withdrawal cannot be priced here."
@@ -78,7 +83,12 @@ const dollars = (atomic?: bigint) =>
 /** What a leg commits to at confirm; undefined until its route has priced the exact burn. */
 const legQuote = ({ status, fee, estimate }: WithdrawalQuoteState): FreshLegQuote | undefined =>
   status === "ready" && fee && estimate
-    ? { ...estimate, relayerTip: fee.swapRelayerTip, floorAtomic: fee.floorAtomic }
+    ? {
+        ...estimate,
+        relayerTip: fee.swapRelayerTip,
+        floorAtomic: fee.floorAtomic,
+        proverTip: fee.proverTip,
+      }
     : undefined
 
 /**
@@ -92,7 +102,7 @@ const legQuote = ({ status, fee, estimate }: WithdrawalQuoteState): FreshLegQuot
  * only while the first leg is still building. A failure or a closed passkey prompt while the sheet
  * is up returns to confirm, unless the gas leg has mined: the sheet then closes and the bell
  * reports the funds leg. `onDone` fires once: at the hand-off, or when the flow ends first.
- * `resume` sends the funds leg alone.
+ * `resume` sends the funds leg alone. Faster tips every leg the same tip, or none.
  */
 export function WithdrawFreshModal({
   recipient,
@@ -126,6 +136,7 @@ export function WithdrawFreshModal({
   const [fundsAsset, setFundsAsset] = useState(resume?.fundsAsset ?? "DAI")
   const [gasChoice, setGasChoice] = useState(DEFAULT_GAS)
   const [failedOnce, setFailedOnce] = useState(false)
+  const [speed, setSpeed] = useState<WithdrawalSpeed>("standard")
   // The floor each route charges, as last learned from its own quote; the burns carry it on top.
   const [floors, setFloors] = useState({ funds: 0n, gas: 0n })
   const cancelled = useRef(false)
@@ -149,11 +160,22 @@ export function WithdrawFreshModal({
   const gas = resuming ? 0 : gasChoice
   const gasAtomic = parseUnits(String(gas), DEFAULT_DECIMALS)
 
+  const legs = resuming ? 1 : 2
+  // Kept through the working phase, so a failed or cancelled flow comes back to the same choice.
+  const faster = useFasterWithdrawal({
+    active: phase !== "amount",
+    node: obsidionWallet?.node,
+    legs,
+  })
+  // No tip would help: the flow is already as fast as it can be, so Faster shows as settled.
+  const fasterSettled = !!faster && !fasterIsWorthIt(faster)
+  const pricedTip = speed === "faster" && faster && !fasterSettled ? faster.proverTip : 0n
   const fundsQuote = useSwapSimulation({
     receiveAsset: fundsAsset,
     amountAtomic: charged !== undefined ? freshLegBurnAmount(charged, floors.funds) : undefined,
     recipient,
     network,
+    proverTip: pricedTip,
   })
   const ethQuote = useSwapSimulation({
     // A resume sends no gas leg: price the direct route instead, which reads one portal value.
@@ -161,6 +183,7 @@ export function WithdrawFreshModal({
     amountAtomic: resuming ? undefined : freshLegBurnAmount(String(gas), floors.gas),
     recipient,
     network,
+    proverTip: resuming ? 0n : pricedTip,
   })
   // A floor learned this render re-prices the burn at once, before anything is committed.
   const learned = {
@@ -196,6 +219,27 @@ export function WithdrawFreshModal({
   const maxAmount =
     walletAsset && room >= minimum ? floorToCents(room, DEFAULT_DECIMALS) : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
+  // Each burn carries its tip on top, so what can fall short is the balance. Judged on the
+  // untipped fees, so the answer holds while a tipped quote loads.
+  const tipsInFee =
+    (fundsQuote.fee?.proverTip ?? 0n) + (resuming ? 0n : ethQuote.fee?.proverTip ?? 0n)
+  const fasterBlocked =
+    faster &&
+    !fasterSettled &&
+    (feeAtomic === undefined ||
+      fundsAtomic === undefined ||
+      balance - gasAtomic - (feeAtomic - tipsInFee + BigInt(legs) * faster.proverTip) <
+        (maxed ? minimum : fundsAtomic))
+      ? FASTER_BLOCKED_COPY
+      : undefined
+  const proverTip =
+    speed === "faster" && faster && !fasterSettled && !fasterBlocked ? faster.proverTip : 0n
+  useEffect(() => {
+    if (!faster || fasterBlocked) setSpeed("standard")
+  }, [faster, fasterBlocked])
+  // The fees on screen were priced with the tip every burn will carry.
+  const confirmable =
+    fundsQuote.fee?.proverTip === proverTip && (resuming || ethQuote.fee?.proverTip === proverTip)
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
@@ -213,6 +257,7 @@ export function WithdrawFreshModal({
     legReached.current = firstLeg
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
+    const burnElapsed = lapTimer()
     // A burn resolves only after its L2 receipt, so submitted == L2 mined; duration spans
     // confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
     const submitted = (legDollars: number) =>
@@ -232,6 +277,8 @@ export function WithdrawFreshModal({
       // Only here. `submitting` lands after the burn has mined, and the gateway answers a cancel
       // by dropping the record — past this point that would erase a real withdrawal.
       if (s.leg === firstLeg && s.stage === "proving" && cancelled.current) throw cancellation
+      // Only the first leg spans confirm → mined; the second starts after the signature.
+      if (s.leg === firstLeg && s.stage === "submitting") void recordBurnDuration(burnElapsed())
       legReached.current = s.leg
       outcome.updateStage(s.stage)
       if (!left.current) setCancellable(s.leg === firstLeg && s.stage === "building")
@@ -425,13 +472,25 @@ export function WithdrawFreshModal({
               }
               fee={dollars(feeAtomic)}
               total={dollars(totalAtomic)}
+              speed={
+                faster && (
+                  <WithdrawalSpeedPicker
+                    value={speed}
+                    onChange={setSpeed}
+                    faster={faster}
+                    settled={fasterSettled}
+                    fasterBlocked={fasterBlocked}
+                    tipTotal={BigInt(legs) * faster.proverTip}
+                  />
+                )
+              }
             />
             {/* Reachable when the balance lands after review — the CTA is dead without this. */}
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
           </div>
           <PrimaryGradientButton
             title={busy ? busyLabel : ready ? confirmTitle : "Connecting…"}
-            isDisabled={!ready || !valid || overspent || busy}
+            isDisabled={!ready || !valid || overspent || !confirmable || busy}
             onClick={run}
             style={{ width: "100%", height: 48 }}
           />
