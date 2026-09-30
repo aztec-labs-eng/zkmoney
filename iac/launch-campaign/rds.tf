@@ -6,8 +6,9 @@
 # secrets like every other environment. See the README's database section for the bring-up.
 
 locals {
-  rds_enabled        = contains(["staging", "prod"], var.environment)
-  rds_instance_class = var.environment == "prod" ? "db.m7g.xlarge" : "db.t4g.micro"
+  rds_enabled = contains(["staging", "prod"], var.environment)
+  # Not db.t4g.micro: RDS reports no capacity for it in the staging instance's AZ (us-east-1b).
+  rds_instance_class = var.environment == "prod" ? "db.m7g.xlarge" : "db.t3.micro"
   vpc_cidr           = "10.84.0.0/16"
   # Two AZs: RDS subnet groups require them even single-AZ.
   private_cidrs = ["10.84.0.0/20", "10.84.16.0/20"]
