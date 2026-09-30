@@ -2,7 +2,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   currentIsIosInAppBrowser,
+  currentAppDropsOpenLink,
+  currentIsInAppBrowser,
   currentOpenInBrowserHref,
+  inAppBrowserRefusal,
   isIosInAppBrowser,
   openInBrowserHref,
 } from "../src/policy/inAppBrowser.js"
@@ -156,5 +159,91 @@ describe("the live browser", () => {
     vi.stubGlobal("navigator", undefined)
     expect(currentIsIosInAppBrowser()).toBe(false)
     expect(currentOpenInBrowserHref(page)).toBeUndefined()
+  })
+
+  it("takes a Home Screen web app, which sends a web view's user agent, for Safari", () => {
+    vi.stubGlobal("navigator", { userAgent: UA.iosWebView, standalone: true })
+    expect(currentIsIosInAppBrowser()).toBe(false)
+    expect(currentOpenInBrowserHref(page)).toBeUndefined()
+    expect(inAppBrowserRefusal({ name: "NotAllowedError", message: "closed" })).toBeUndefined()
+
+    vi.stubGlobal("navigator", { userAgent: UA.iosWebView, standalone: false })
+    expect(currentIsIosInAppBrowser()).toBe(true)
+  })
+
+  it("tells an app's own browser from a real one on both platforms", () => {
+    for (const userAgent of [UA.iosX, UA.iosWebView, UA.androidWebView]) {
+      vi.stubGlobal("navigator", { userAgent })
+      expect(currentIsInAppBrowser()).toBe(true)
+    }
+    for (const userAgent of [UA.iosSafari, UA.androidChrome, UA.macSafari]) {
+      vi.stubGlobal("navigator", { userAgent })
+      expect(currentIsInAppBrowser()).toBe(false)
+    }
+    vi.stubGlobal("navigator", { userAgent: UA.iosWebView, standalone: true })
+    expect(currentIsInAppBrowser()).toBe(false)
+  })
+
+  it("knows only X's app drops the link, on iPhone and on Android", () => {
+    const androidX = `${UA.androidWebView} TwitterAndroid`
+    for (const userAgent of [UA.iosX, androidX]) {
+      vi.stubGlobal("navigator", { userAgent })
+      expect(currentAppDropsOpenLink()).toBe(true)
+    }
+    for (const userAgent of [UA.iosWebView, UA.iosInstagram, UA.iosSafari, UA.androidWebView]) {
+      vi.stubGlobal("navigator", { userAgent })
+      expect(currentAppDropsOpenLink()).toBe(false)
+    }
+    vi.stubGlobal("navigator", { userAgent: UA.iosX, standalone: true })
+    expect(currentAppDropsOpenLink()).toBe(false)
+    vi.stubGlobal("navigator", undefined)
+    expect(currentAppDropsOpenLink()).toBe(false)
+  })
+})
+
+describe("inAppBrowserRefusal", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const unsupported = { name: "NotSupportedError", message: "Error connecting to service" }
+  const closed = { name: "NotAllowedError", message: "The operation was not allowed." }
+
+  it("refuses a browser that can't run passkeys on any device", () => {
+    for (const userAgent of [UA.androidWebView, UA.iosSafari, UA.macSafari]) {
+      vi.stubGlobal("navigator", { userAgent })
+      expect(inAppBrowserRefusal(unsupported)).toEqual(unsupported)
+    }
+  })
+
+  it("reads a closed sheet as the in-app browser only in an iOS web view", () => {
+    for (const userAgent of [UA.iosX, UA.iosWebView]) {
+      vi.stubGlobal("navigator", { userAgent })
+      expect(inAppBrowserRefusal(closed)).toEqual({ name: "InAppBrowser", message: closed.message })
+    }
+    for (const userAgent of [UA.iosSafari, UA.androidChrome, UA.macSafari]) {
+      vi.stubGlobal("navigator", { userAgent })
+      expect(inAppBrowserRefusal(closed)).toBeUndefined()
+    }
+  })
+
+  it("leaves everything else to the caller", () => {
+    vi.stubGlobal("navigator", { userAgent: UA.iosX })
+    expect(inAppBrowserRefusal({ name: "AbortError", message: "aborted" })).toBeUndefined()
+    expect(inAppBrowserRefusal(new Error("network"))).toBeUndefined()
+    expect(inAppBrowserRefusal(null)).toBeUndefined()
+    expect(inAppBrowserRefusal("NotSupportedError")).toBeUndefined()
+  })
+
+  it("matches by name, so a DOMException and a plain object both count", () => {
+    vi.stubGlobal("navigator", { userAgent: UA.macSafari })
+    expect(inAppBrowserRefusal(new DOMException("no", "NotSupportedError"))).toEqual({
+      name: "NotSupportedError",
+      message: "no",
+    })
+    expect(inAppBrowserRefusal({ name: "NotSupportedError" })).toEqual({
+      name: "NotSupportedError",
+      message: "",
+    })
   })
 })

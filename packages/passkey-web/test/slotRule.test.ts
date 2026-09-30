@@ -4,7 +4,6 @@ import {
   checkCreationRoute,
   creationHintsFor,
   offerableTransports,
-  hintsFor,
   impliedKeyTransports,
   isPhysicalOnly,
   isSecurityKey,
@@ -203,36 +202,31 @@ describe("the assertion route rule", () => {
 })
 
 describe("hints", () => {
-  it("an assertion sends a laptop only what its consumer asked for, and a phone none", () => {
-    expect(hintsFor("laptop")).toBeUndefined()
-    expect(hintsFor("laptop", undefined)).toBeUndefined()
-    expect(hintsFor("laptop", null)).toBeUndefined()
-    expect(hintsFor("laptop", ["security-key"])).toEqual(["security-key"])
-    expect(hintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
-    // A phone sign-in legitimately accepts another phone over QR, so it is never steered.
-    expect(hintsFor("phone")).toBeUndefined()
-    expect(hintsFor("phone", ["hybrid"])).toBeUndefined()
-  })
-
-  it("a creation names a phone's two admitted classes, and leaves a laptop as it was", () => {
+  it("a phone creation names its two admitted classes, whatever the consumer asked for", () => {
     expect(creationHintsFor("phone")).toEqual(["client-device", "security-key"])
     // Never hybrid: the route rule would refuse what it would open.
     expect(creationHintsFor("phone")).not.toContain("hybrid")
     expect(creationHintsFor("phone", ["hybrid"])).toEqual(["client-device", "security-key"])
-    expect(creationHintsFor("laptop")).toBeUndefined()
+    expect(creationHintsFor("phone", null)).toEqual(["client-device", "security-key"])
+  })
+
+  it("a laptop creation opens on the phone when no route is named, and null sends nothing", () => {
+    expect(creationHintsFor("laptop")).toEqual(["hybrid", "security-key"])
+    expect(creationHintsFor("laptop", undefined)).toEqual(["hybrid", "security-key"])
+    expect(creationHintsFor("laptop", [])).toEqual(["hybrid", "security-key"])
     expect(creationHintsFor("laptop", null)).toBeUndefined()
-    expect(creationHintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
   })
 
   it("a laptop always names a security key, after the route it was asked for", () => {
     // A password manager's extension takes the request over unless a security key is named.
-    expect(hintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
-    expect(hintsFor("laptop", ["security-key", "hybrid"])).toEqual(["security-key", "hybrid"])
     expect(creationHintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
+    expect(creationHintsFor("laptop", ["security-key"])).toEqual(["security-key"])
+    expect(creationHintsFor("laptop", ["security-key", "hybrid"])).toEqual([
+      "security-key",
+      "hybrid",
+    ])
     expect(signInHintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
     expect(signInHintsFor("laptop", ["security-key"])).toEqual(["security-key"])
-    // Phones are never steered, so nothing is added there either.
-    expect(hintsFor("phone", ["hybrid"])).toBeUndefined()
   })
 
   it("a laptop sign-in names both routes it accepts, since a local answer is refused anyway", () => {

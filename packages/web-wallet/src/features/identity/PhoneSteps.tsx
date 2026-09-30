@@ -276,12 +276,11 @@ export function GateStep({
       />
     )
   }
-  // A creation's one button opens the browser's sheet on every route it can reach: no steering when
-  // a phone route exists (the sheet then offers the phone over QR and a security key alike, as the
-  // campaign's does), the key alone where that is all this computer reaches.
+  // A creation's one button opens on the phone where one is reachable, else the key. The phone route
+  // also names a security key, which keeps a password manager's extension from answering here.
   return (
     <PhoneSteps
-      onChoose={(hints) => state.proceed(hints.includes("hybrid") ? undefined : "security-key")}
+      onChoose={(hints) => state.proceed(hints.includes("hybrid") ? "phone" : "security-key")}
       onCancel={onCancel}
       cancelLabel={cancelLabel}
       reach={state.reach}

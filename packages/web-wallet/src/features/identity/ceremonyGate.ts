@@ -68,9 +68,9 @@ export type GateOptions = {
   unheld?: boolean
 }
 
-/** The route a creation's one button opens on: none where a phone is reachable, else the key. */
-function routeFor(reach: PhoneReach): SignInRoute | undefined {
-  return stepsCopyFor(reach).routes.some((r) => r.hint === "hybrid") ? undefined : "security-key"
+/** The route a creation's one button opens on: the phone where one is reachable, else the key. */
+function routeFor(reach: PhoneReach): SignInRoute {
+  return stepsCopyFor(reach).routes.some((r) => r.hint === "hybrid") ? "phone" : "security-key"
 }
 
 export type CeremonyGate = (options?: GateOptions) => Promise<GateResult>

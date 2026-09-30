@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
+import { OPEN_IN_BROWSER_COPY as COPY, currentAppDropsOpenLink } from "@obsidion/passkey-web"
 import { carryEscapeParams } from "../lib/browserEscapeUrl"
-import { GlassPill } from "./Chrome"
+import { GlassPill, GradientButton } from "./Chrome"
 
 type CopyState = "idle" | "copied" | "failed"
 
@@ -37,23 +38,36 @@ export function OpenInBrowser({ href, url }: { href: string; url: string }) {
     if (result === "copied") revertTimer.current = window.setTimeout(() => setCopy("idle"), 2000)
   }
 
+  const copyLabel = copy === "copied" ? COPY.copied : COPY.copyLink
+  const status = (
+    <p className="lcw-escape__status" aria-live="polite">
+      {copy === "copied" ? COPY.copiedStatus : copy === "failed" ? COPY.copyFailed : ""}
+    </p>
+  )
+  // Where the app drops the link, Copy link leads and the app's own menu follows.
+  if (currentAppDropsOpenLink()) {
+    return (
+      <div className="lcw-escape" data-testid="open-in-browser">
+        <p className="lcw-escape__url">{url}</p>
+        <GradientButton className="lcw-escape__primary" onClick={() => void copyLink()}>
+          {copyLabel}
+        </GradientButton>
+        {status}
+        <p className="lcw-escape__hint">{COPY.xMenu}</p>
+      </div>
+    )
+  }
   return (
     <div className="lcw-escape" data-testid="open-in-browser">
-      <a className="lcw-btn-gradient lcw-escape__open" href={href}>
-        Open in browser
+      <a className="lcw-btn-gradient lcw-escape__primary" href={href}>
+        {COPY.open}
       </a>
-      <p className="lcw-escape__hint">Or tap ⋯ in this app and choose Open in browser.</p>
-      <p className="lcw-escape__url">{url}</p>
-      <GlassPill onClick={() => void copyLink()}>
-        {copy === "copied" ? "Copied" : "Copy link"}
-      </GlassPill>
-      <p className="lcw-escape__status" aria-live="polite">
-        {copy === "copied"
-          ? "Link copied."
-          : copy === "failed"
-          ? "Couldn't copy. Press and hold the address above to select and copy it."
-          : ""}
-      </p>
+      <p className="lcw-escape__hint">{COPY.hint}</p>
+      <div className="lcw-escape__field">
+        <p className="lcw-escape__url">{url}</p>
+        <GlassPill onClick={() => void copyLink()}>{copyLabel}</GlassPill>
+      </div>
+      {status}
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import { IN_APP_BROWSER_REFUSAL, type RefusalState } from "./refusalCopy.js"
 import { currentUserAgentInfoSync, type OsFamily, type UserAgentInfo } from "./userAgentInfo.js"
 
 /**
@@ -32,14 +33,57 @@ export function openInBrowserHref(url: string, osFamily: OsFamily): string | und
   return undefined
 }
 
-/** The live browser's answer from its user-agent string alone. */
+/** A Home Screen web app: it sends an app web view's user agent, but runs passkeys as Safari does. */
+function isHomeScreenWebApp(): boolean {
+  return (globalThis.navigator as { standalone?: boolean } | undefined)?.standalone === true
+}
+
+/** The live browser's answer: its user-agent string, less a Home Screen web app. */
 export function currentIsIosInAppBrowser(): boolean {
-  return isIosInAppBrowser(currentUserAgentInfoSync())
+  return isIosInAppBrowser(currentUserAgentInfoSync()) && !isHomeScreenWebApp()
+}
+
+/**
+ * An app's own browser, as far as its user agent tells: an iOS app's web view, or Android's (`wv`).
+ * Neither answers a passkey request, so a retry there can't help.
+ */
+export function currentIsInAppBrowser(): boolean {
+  if (currentUserAgentInfoSync().osFamily === "android") {
+    return /;\s*wv\)/.test(globalThis.navigator?.userAgent ?? "")
+  }
+  return currentIsIosInAppBrowser()
 }
 
 /** The way out for this device: on Android, or in an iOS in-app browser; nothing elsewhere. */
 export function currentOpenInBrowserHref(url: string): string | undefined {
   const info = currentUserAgentInfoSync()
-  if (info.osFamily !== "android" && !isIosInAppBrowser(info)) return undefined
+  if (info.osFamily !== "android" && !currentIsIosInAppBrowser()) return undefined
   return openInBrowserHref(url, info.osFamily)
+}
+
+/**
+ * Whether the app hosting the page drops the Open in browser link: X's app does on iPhone and on
+ * Android, so there no link is offered and Copy link leads, with the app's own menu after it.
+ */
+export function currentAppDropsOpenLink(): boolean {
+  const userAgent = globalThis.navigator?.userAgent ?? ""
+  const xIphone = currentIsIosInAppBrowser() && /\bTwitter for iPhone\b/.test(userAgent)
+  const xAndroid =
+    currentUserAgentInfoSync().osFamily === "android" && /\bTwitterAndroid\b/.test(userAgent)
+  return xIphone || xAndroid
+}
+
+/**
+ * The in-app refusal a failed passkey request calls for, if any: a browser that cannot run
+ * passkeys, or an iOS app's web view, whose rejection looks like a closed sheet. Matched by name,
+ * because a `DOMException` is not an `Error` in every realm.
+ */
+export function inAppBrowserRefusal(err: unknown): RefusalState | undefined {
+  const { name, message } = (err ?? {}) as { name?: unknown; message?: unknown }
+  const text = typeof message === "string" ? message : ""
+  if (name === "NotSupportedError") return { name, message: text }
+  if (name === "NotAllowedError" && currentIsIosInAppBrowser()) {
+    return { name: IN_APP_BROWSER_REFUSAL, message: text }
+  }
+  return undefined
 }

@@ -105,7 +105,7 @@ describe("GateStep", () => {
     expect(proceed).toHaveBeenCalledWith()
   })
 
-  it("a creation shows the campaign-style sheet, and its one button lets the browser offer every route", async () => {
+  it("a creation shows the campaign-style sheet, and its one button opens on the phone", async () => {
     const { state, proceed } = holding("phone-steps")
     await act(async () => root.render(<GateStep state={state} handle="alice" />))
     expect(byTestId("phone-steps")).not.toBeNull()
@@ -116,9 +116,17 @@ describe("GateStep", () => {
     expect(text).toContain("Use your phone or security key")
     expect(text).toContain("agree to the Terms & Conditions")
     expect(byTestId("phone-steps-continue")!.textContent).toBe("Sign up with passkey")
-    // No steering: with a phone route reachable the sheet offers the phone over QR and a key alike.
     await click("phone-steps-continue")
-    expect(proceed).toHaveBeenCalledWith(undefined)
+    expect(proceed).toHaveBeenCalledWith("phone")
+  })
+
+  it("a creation that can reach no phone opens on the security key", async () => {
+    const { state, proceed } = holding("phone-steps")
+    await act(async () =>
+      root.render(<GateStep state={{ ...state, reach: "no-hybrid" }} handle="alice" />),
+    )
+    await click("phone-steps-continue")
+    expect(proceed).toHaveBeenCalledWith("security-key")
   })
 
   it("a creation shows the split it is given between the passkey's points and its button", async () => {

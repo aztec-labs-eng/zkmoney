@@ -222,13 +222,15 @@ describe("laptop preflight", () => {
     )
   })
 
-  it("refuses a browser below the floor, without a ceremony", async () => {
+  it("refuses a browser below the floor, without a ceremony or a retry", async () => {
     posture.reach = "below-floor"
     await render()
     await signUp()
-    const pane = container.querySelector('[data-testid="passkey-refused"]')
-    expect(pane).not.toBeNull()
-    expect(pane?.textContent).toContain("can't create a wallet passkey")
+    const pane = container.querySelector('[data-testid="passkey-refused"]')!
+    expect(pane.textContent).toContain("Signing up on a Mac needs Safari")
+    const buttons = [...pane.querySelectorAll("button")].map((b) => b.textContent)
+    expect(buttons).not.toContain("Try again")
+    expect(buttons).toContain("Back")
     expect(account.select).not.toHaveBeenCalled()
   })
 
@@ -489,6 +491,46 @@ describe("refusals and cancels", () => {
     expect(container.textContent).toContain("Something went wrong")
   })
 
+  it("an unsupported-algorithm ceremony error names the passkey managers that work", async () => {
+    posture.device = "phone"
+    const err = new Error(
+      "Passkey was created with algorithm 0 by unknown provider, not ES256; the account contract requires P-256",
+    )
+    account.select.mockRejectedValueOnce(err)
+    await render()
+    await signUp()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    expect(pane?.getAttribute("data-reason")).toBe("UnsupportedAlgorithmError")
+    for (const words of [
+      "Update your browser",
+      "Google Password Manager",
+      "iCloud Keychain",
+      "1Password",
+      "delete the passkey",
+    ]) {
+      expect(pane?.textContent).toContain(words)
+    }
+    expect(container.textContent).not.toContain("Something went wrong")
+    expect(report).not.toHaveBeenCalled()
+    expect(campaignPings()).toContainEqual([
+      "campaign_reserve_failed",
+      { code: "passkey_refused", attempt: "1" },
+    ])
+
+    await act(async () => clickText("Report this issue"))
+    expect(report).toHaveBeenCalledWith({
+      context: "campaign:reserve",
+      title: "Passkey refused: UnsupportedAlgorithmError",
+      error: err,
+    })
+
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    expect(account.select).toHaveBeenCalledTimes(2)
+    expect(join).toHaveBeenCalled()
+  })
+
   it("a refusal's report carries the words the person saw", async () => {
     posture.device = "phone"
     const refusal = new NoWalletForPasskeyError()
@@ -643,6 +685,8 @@ describe("reservation attempt pings", () => {
 /** Shapes of published user agents, not device captures. */
 const UA = {
   iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
+  iosInstagram:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0 (iPhone15,2; iOS 18_5; en_US; en; scale=3.00; 1179x2556; 000000000)",
   ipadWebView:
     "Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
   iosSafari:
@@ -709,9 +753,17 @@ describe("the way out of an app's built-in browser", () => {
     expect(block).toContain("https://launch.zk.money/?invite=bcd2345")
     expect(block).toContain("choose Open in browser")
     expect(buttonNamed("Copy link")).toBeDefined()
-    // The way out leads; retrying the same browser is the lesser action.
-    expect(buttonNamed("Try again")?.className).toContain("lcw-btn-glass")
+    // An app's own browser never answers a passkey request: no retry, only the way out and Back.
+    expect(buttonNamed("Try again")).toBeUndefined()
     expect(buttonNamed("Back")).toBeDefined()
+  })
+
+  it("Chrome itself keeps Try again beside the way out", async () => {
+    await failOnPhone(UA.androidChrome, notSupported())
+    expect(openLink()).toBe(
+      "intent://launch.zk.money/#Intent;scheme=https;package=com.android.chrome;end",
+    )
+    expect(buttonNamed("Try again")?.className).toContain("lcw-btn-glass")
   })
 
   it("carries the invite in the page's address while shown, and takes it back on Back", async () => {
@@ -808,7 +860,7 @@ describe("the way out of an app's built-in browser", () => {
   it("Copy link and the report link start no attempt; Try again and Back, Continue start one each", async () => {
     useClipboard({ writeText: vi.fn(async () => {}) })
     posture.device = "phone"
-    useUserAgent(UA.androidWebView)
+    useUserAgent(UA.androidChrome)
     account.select.mockRejectedValue(notSupported())
     await render()
     await signUp()
@@ -837,6 +889,17 @@ describe("the way out of an app's built-in browser", () => {
     expect(window.location.search).toBe("")
   })
 
+  it("in X's Android app, which drops the Chrome link too, leads with Copy link and offers no retry", async () => {
+    await failOnPhone(`${UA.androidWebView} TwitterAndroid`, notSupported())
+    expect(refused()?.getAttribute("data-reason")).toBe("NotSupportedError")
+    expect(openLink()).toBeUndefined()
+    expect(buttonNamed("Copy link")?.className).toContain("lcw-btn-gradient")
+    expect(escapeBlock()?.textContent).toContain(
+      "Or tap ⋮ next to the web address at the bottom, then Open in browser.",
+    )
+    expect(buttonNamed("Try again")).toBeUndefined()
+  })
+
   it("a recognized iPhone browser gets no Safari link", async () => {
     await failOnPhone(UA.iosSafari, notSupported())
     expect(refused()?.getAttribute("data-reason")).toBe("NotSupportedError")
@@ -852,14 +915,33 @@ describe("the way out of an app's built-in browser", () => {
 
 describe("an iOS app's built-in browser", () => {
   it("shows the in-app refusal with a Safari link instead of returning quietly", async () => {
-    await failOnPhone(UA.iosX, dismissed())
+    await failOnPhone(UA.iosInstagram, dismissed())
     expect(refused()?.getAttribute("data-reason")).toBe("InAppBrowser")
     expect(refused()?.textContent).toContain("inside another app")
     expect(openLink()).toBe("x-safari-https://launch.zk.money/")
+    expect(escapeBlock()?.textContent).toContain("Or tap ⋯ in this app")
     expect(escapeBlock()?.textContent).toContain("Copy link")
     expect(
       metrics.ping.mock.calls.filter(([event]) => event === "campaign_reserve_failed"),
     ).toEqual([["campaign_reserve_failed", { code: "passkey_cancelled", attempt: "1" }]])
+  })
+
+  it("in X's iPhone app, which drops the link, leads with Copy link, then its menu", async () => {
+    await failOnPhone(UA.iosX, dismissed())
+    expect(refused()?.getAttribute("data-reason")).toBe("InAppBrowser")
+    expect(openLink()).toBeUndefined()
+    expect(buttonNamed("Copy link")?.className).toContain("lcw-btn-gradient")
+    const block = escapeBlock()?.textContent ?? ""
+    expect(block).toContain("Or tap ⋮ next to the web address at the bottom, then Open in browser.")
+    expect(block).not.toContain("Or tap ⋯")
+    expect(block).toContain("https://launch.zk.money/")
+  })
+
+  it("says only to open the link in the phone's browser", async () => {
+    await failOnPhone(UA.iosInstagram, dismissed())
+    expect(refused()?.querySelector('[role="alert"]')?.textContent).toBe(
+      "If you opened this link inside another app, open it in your phone's browser instead.",
+    )
   })
 
   it("offers no Try again, and Back returns to the name entry", async () => {

@@ -19,7 +19,7 @@ import {
   passkeysSupported,
 } from "../src/ceremony/passkeyCeremony.js"
 import { decodeUserHandle, encodeUserHandle } from "../src/ceremony/userHandle.js"
-import { RelatedOriginPasskeyError } from "../src/policy/passkeyErrors.js"
+import { RelatedOriginPasskeyError, isPasskeyCancelled } from "../src/policy/passkeyErrors.js"
 import { providerSlugFor } from "../src/policy/passkeyProviders.js"
 import { IOS_FLOOR_COPY } from "../src/policy/refusalCopy.js"
 import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony.js"
@@ -947,7 +947,7 @@ describe("related-origin failures", () => {
   })
 })
 
-describe("extension related-origin refusal", () => {
+describe("extension refusals", () => {
   const bitwardenRefusal = () => new Error("'rp.id' cannot be used with the current origin")
 
   async function rejection(operation: "create" | "assert", rpId: string, browserError: Error) {
@@ -1067,5 +1067,31 @@ describe("extension related-origin refusal", () => {
       const thrown = browserError()
       expect(await rejection("assert", "localhost", thrown)).toBe(thrown)
     })
+  })
+
+  const notAllowedMessage = "The operation either timed out or was not allowed."
+
+  it.each([
+    ["create", "localhost"],
+    ["assert", "localhost"],
+    ["create", "auth.zk.money"],
+    ["assert", "auth.zk.money"],
+  ] as const)(
+    "reports Bitwarden's %s rejection on %s as a closed prompt",
+    async (operation, rpId) => {
+      const error = await rejection(operation, rpId, new Error(notAllowedMessage))
+      expect((error as Error).name).toBe("NotAllowedError")
+      expect((error as Error).message).toBe(notAllowedMessage)
+      expect(isPasskeyCancelled(error)).toBe(true)
+    },
+  )
+
+  it.each([
+    ["a browser NotAllowedError", () => new DOMException(notAllowedMessage, "NotAllowedError")],
+    ["a TypeError with the same message", () => new TypeError(notAllowedMessage)],
+    ["a plain Error with a longer message", () => new Error(`${notAllowedMessage} Try again.`)],
+  ])("keeps %s", async (_, browserError) => {
+    const thrown = browserError()
+    expect(await rejection("assert", "localhost", thrown)).toBe(thrown)
   })
 })

@@ -1,8 +1,12 @@
 /** One refusal row per policy error, the two that offer no retry, and a consumer's own rows. */
 import { describe, expect, it } from "vitest"
 import * as errors from "../src/policy/passkeyErrors.js"
+import { MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "../src/policy/passkeyCapabilities.js"
 import {
+  IN_APP_BROWSER_REFUSAL,
+  IN_APP_BROWSER_ROWS,
   IOS_FLOOR_COPY,
+  MAC_BROWSER_FLOOR_COPY,
   MISMATCH_COPY,
   PHONE_STEPS_COPY,
   REFUSAL_FALLBACK,
@@ -55,6 +59,8 @@ describe("refusalFor", () => {
   it("offers no retry where another attempt cannot help", () => {
     expect(refusalFor(new errors.RotatedCredentialError()).retry).toBe(false)
     expect(refusalFor(new errors.AmbiguousPasskeyError()).retry).toBe(false)
+    // The browser's version cannot change between attempts.
+    expect(refusalFor(new errors.PhoneUnreachableError()).retry).toBe(false)
     expect(refusalFor(new errors.PhoneRequiredError()).retry).toBe(true)
     expect(refusalFor({ name: "error" })).toBe(REFUSAL_FALLBACK)
   })
@@ -71,6 +77,16 @@ describe("refusalFor", () => {
     expect(refusalFor(new errors.NoWalletForPasskeyError(), extra)).toBe(noAccount)
     expect(refusalFor(new errors.PhoneRequiredError(), extra)).toBe(REFUSAL_ROWS.PhoneRequiredError)
     expect(refusalFor({ name: "PasskeyMismatchError" })).toBe(REFUSAL_FALLBACK)
+  })
+
+  it("sends a browser that can't run passkeys to the phone's browser, retrying only where it can help", () => {
+    const unsupported = refusalFor({ name: "NotSupportedError" }, IN_APP_BROWSER_ROWS)
+    const inApp = refusalFor({ name: IN_APP_BROWSER_REFUSAL }, IN_APP_BROWSER_ROWS)
+    expect(unsupported).toMatchObject({ retry: true, openInBrowser: true })
+    expect(unsupported.message).toContain("open it in your phone's browser")
+    expect(inApp).toEqual({ ...unsupported, retry: false })
+    // Neither is a policy error, so the shared rows never answer for them.
+    expect(refusalFor({ name: "NotSupportedError" })).toBe(REFUSAL_FALLBACK)
   })
 })
 
@@ -125,6 +141,16 @@ describe("copy", () => {
     expect(IOS_FLOOR_COPY).toContain("Update iOS")
     expect(IOS_FLOOR_COPY).toContain("another device")
     expect(IOS_FLOOR_COPY).not.toMatch(/bug|extension|another browser/i)
+  })
+
+  it("names the Mac browser floors and the ways past them", () => {
+    const message = new errors.PhoneUnreachableError().message
+    expect(message).toBe(MAC_BROWSER_FLOOR_COPY)
+    expect(message).toContain(`Safari ${MAC_SAFARI_FLOOR} or later`)
+    expect(message).toContain(`Firefox ${MAC_FIREFOX_FLOOR} or later`)
+    expect(message).toContain("Chrome")
+    expect(message).toContain("Software Update")
+    expect(REFUSAL_ROWS.PhoneUnreachableError!.title).toContain("Chrome")
   })
 
   it("offers security-key steps where no phone can be reached", () => {
