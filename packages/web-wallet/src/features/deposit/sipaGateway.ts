@@ -91,10 +91,10 @@ import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RegistrationPendingError } from "../onboarding/registrationRail"
-import { registrationScheduleForSipa } from "../onboarding/webRegistration"
+import { getPendingStore, registrationScheduleForSipa } from "../onboarding/webRegistration"
 import { RAIL_REGISTERED } from "../onboarding/rails"
-import { trackBackgroundProve, userFlowActive } from "../provingGate"
-import { sentOutcome } from "../operations/operations"
+import { trackBackgroundProve, userFlowActive, userIdleFor } from "../provingGate"
+import { getOperationsInProgress, sentOutcome } from "../operations/operations"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
 import { sipaFundingTokens } from "./loadDepositFacts"
@@ -282,6 +282,22 @@ export function makePublish(deps: {
     return deps.send(opts)
   }
   return (opts) => (run ??= once(opts))
+}
+
+/** How long the user must be idle before the pool proves a new address in the background. */
+export const POOL_FILL_IDLE_MS = 60_000
+
+/**
+ * Whether a background pool fill may start a proof now. The pool is only a head start, so it
+ * waits until the registration SIPA's broadcast is out, no operation is queued or unsettled (they
+ * share the account's SubscriptionNote), and the user has left the page alone for a minute.
+ */
+export function poolFillReady(l2Address: string, now: number = Date.now()): boolean {
+  const registration = getPendingStore().current(l2Address)
+  if (registration && !registration.broadcast && !registration.replaced?.broadcastSpent)
+    return false
+  if (userFlowActive() || getOperationsInProgress().length > 0) return false
+  return userIdleFor(POOL_FILL_IDLE_MS, now)
 }
 
 export function writeCachedSipa(key: string, entry: CachedSipa): void {
@@ -954,7 +970,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
           console.warn("[sipaGateway] could not finish the slot", slot.key, err)
         }
       }
-      while (this.publishing.size === 0 && !userFlowActive()) {
+      await getPendingStore().load()
+      const l2Address = keys.account.getAddress().toString()
+      while (this.publishing.size === 0 && poolFillReady(l2Address)) {
         if (readSipaPool(cacheKey).length >= SIPA_POOL_TARGET) return
         const sponsor = await sponsorFor()
         const day = await chainEpochDay(wallet)
@@ -966,9 +984,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
           await this.nextNonce(wallet, tuple, keys, day),
         )
         const entry: CachedSipa = { address, day, nonce, published: false }
-        // Same synchronous block as the publish below — a user flow starting during the derive
+        // Same synchronous block as the publish below — a user flow or input during the derive
         // above bails here, before a proof is committed to.
-        if (userFlowActive()) return
+        if (!poolFillReady(l2Address)) return
         await this.publish(wallet, contractService, tuple, entry, cacheKey, { sponsor })
         appendToSipaPool(cacheKey, { ...entry, published: true })
       }
