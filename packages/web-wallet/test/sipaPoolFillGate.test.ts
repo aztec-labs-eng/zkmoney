@@ -4,8 +4,8 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
-import { PendingRegistrationStore } from "@obsidion/front-core"
-import { POOL_FILL_IDLE_MS, poolFillReady } from "../src/features/deposit/sipaGateway"
+import { OperationStore, PendingRegistrationStore } from "@obsidion/front-core"
+import { fillPool, POOL_FILL_IDLE_MS, poolFillReady } from "../src/features/deposit/sipaGateway"
 import { getPendingStore } from "../src/features/onboarding/webRegistration"
 import { getOperationStore } from "../src/features/operations/operations"
 import { runUserFlow } from "../src/features/provingGate"
@@ -74,6 +74,18 @@ describe("poolFillReady", () => {
     expect(poolFillReady(L2, idle())).toBe(true)
   })
 
+  it("waits on an operation an earlier page left unsettled, once the store has loaded", async () => {
+    const scope = getActiveStorageId()
+    const earlier = getOperationStore()
+    await earlier.begin({ operationId: "old", flow: "send", summary: "$1 to @bob", scope })
+    await earlier.markSent("old", `0x${"cd".repeat(32)}`)
+    OperationStore.reset()
+    await getOperationStore().load()
+    expect(poolFillReady(L2, idle())).toBe(false)
+    await getOperationStore().settle("old")
+    expect(poolFillReady(L2, idle())).toBe(true)
+  })
+
   it("waits while a user flow runs", async () => {
     let release!: () => void
     const flow = runUserFlow(() => new Promise<void>((r) => (release = r)))
@@ -82,5 +94,34 @@ describe("poolFillReady", () => {
     release()
     await flow
     expect(poolFillReady(L2, idle())).toBe(true)
+  })
+})
+
+describe("fillPool", () => {
+  it("derives and publishes until the pool is full", async () => {
+    const pool: number[] = []
+    let n = 0
+    await fillPool({
+      ready: () => true,
+      full: () => pool.length >= 2,
+      derive: async () => ++n,
+      publish: async (entry) => void pool.push(entry),
+    })
+    expect(pool).toEqual([1, 2])
+  })
+
+  it("publishes nothing when the gate closes during the derive", async () => {
+    let ready = true
+    const publish = vi.fn(async () => {})
+    await fillPool({
+      ready: () => ready,
+      full: () => false,
+      derive: async () => {
+        ready = false
+        return "entry"
+      },
+      publish,
+    })
+    expect(publish).not.toHaveBeenCalled()
   })
 })
