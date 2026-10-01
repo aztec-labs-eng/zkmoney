@@ -107,7 +107,7 @@ export interface RecoveryDeps {
   readReceipt: (hash: Hex) => Promise<TransactionReceipt>
   /** Deploy capability for an undeployed SIPA (see `SipaRecoveryDeps.deployment`). */
   deployment: SipaRecoveryDeps["deployment"]
-  store: Pick<SIPADepositStore, "get" | "upsert">
+  store: Pick<SIPADepositStore, "get" | "upsert" | "update">
   stealthKey: () => Promise<SipaRecoveryDeps["stealthKey"]>
   signAccount?: SipaRecoveryDeps["signAccount"]
   accountInitCode?: Hex
@@ -147,8 +147,8 @@ export async function recoverSipaDeposit(
       symbol: record.tokenSymbol ?? "",
       decimals: record.tokenDecimals ?? deps.tokens[0].decimals,
     })
-  if (deps.stranded) addToken(deps.stranded)
-  const keepRecord = !!deps.stranded && isSettledSipaPhase(record.phase)
+  const stranded = deps.stranded
+  if (stranded) addToken(stranded)
   const account = record.origin?.protocol === "account"
   const listed = account ? [...erc20s, NATIVE_ETH] : erc20s
   const balances = await Promise.all(
@@ -159,6 +159,9 @@ export async function recoverSipaDeposit(
     ),
   )
   const held = listed.filter((_, i) => balances[i]! > 0n)
+  if (stranded && !held.some((t) => same(t.address, stranded.address))) {
+    throw new Error(`This deposit address no longer holds any ${stranded.symbol}.`)
+  }
   const token = held.find((t) => named && same(t.address, named)) ?? held[0]
   if (!token) {
     // A record without its own token read the CURRENT deployment's token — on a historic-generation
@@ -183,13 +186,22 @@ export async function recoverSipaDeposit(
           tokenDecimals: token.decimals,
         }
   const others = held.filter((t) => t !== token).map((t) => t.address)
-  const hash = await runRecovery(moved, [token.address, ...others], {
-    ...deps,
-    store: keepRecord
-      ? { get: deps.store.get.bind(deps.store), upsert: async () => record }
-      : deps.store,
-  })
-  if (keepRecord) return hash
+  // Checked at each write: a sync can settle the record while the recovery is signed.
+  let kept = false
+  const store: RecoveryDeps["store"] = stranded
+    ? {
+        get: (sipa) => deps.store.get(sipa),
+        update: (sipa, patch) => deps.store.update(sipa, patch),
+        upsert: async (sipa, patch) =>
+          (await deps.store.update(sipa, (current) => {
+            if (!isSettledSipaPhase(current.phase)) return patch
+            kept = true
+            return null
+          })) ?? record,
+      }
+    : deps.store
+  const hash = await runRecovery(moved, [token.address, ...others], { ...deps, store })
+  if (kept) return hash
   await registrationRefundConfirmed(
     record.sipaAddress,
     (held.find((t) => !isNativeEth(t.address)) ?? token).address,
@@ -346,7 +358,7 @@ export async function recoverDeposit(
           [
             "Amount",
             opts.stranded
-              ? `All ${opts.stranded.symbol}, and any other tokens at the address`
+              ? `All ${opts.stranded.symbol}, and any deposit tokens at the address`
               : `${depositAmounts(record).grossDisplay} ${
                   record.tokenSymbol
                 }, and any other tokens at the address`,
@@ -527,16 +539,16 @@ export async function readStrandedToken(
   }
   const client = l1PublicClient(config)
   const erc20 = { address: token, abi: erc20Abi } as const
-  const balance = await client
-    .readContract({ ...erc20, functionName: "balanceOf", args: [sipa] })
-    .catch(() => {
-      throw new Error("That address is not an ERC-20 token on this network.")
-    })
+  const [balance, decimals] = await Promise.all([
+    client.readContract({ ...erc20, functionName: "balanceOf", args: [sipa] }),
+    client.readContract({ ...erc20, functionName: "decimals" }),
+  ]).catch(() => {
+    throw new Error("That address is not an ERC-20 token on this network.")
+  })
   if (balance === 0n) throw new Error("This deposit address holds none of that token.")
-  const [symbol, decimals] = await Promise.all([
-    client.readContract({ ...erc20, functionName: "symbol" }).catch(() => "tokens"),
-    client.readContract({ ...erc20, functionName: "decimals" }).catch(() => 18),
-  ])
+  const symbol = await client
+    .readContract({ ...erc20, functionName: "symbol" })
+    .catch(() => "tokens")
   return {
     record,
     token: { address: token, symbol, decimals },

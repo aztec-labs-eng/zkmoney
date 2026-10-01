@@ -140,7 +140,7 @@ describe("recoverSipaDeposit", () => {
     waitForReceipt: vi.fn(async () => true),
   }
   const run = vi.fn(async () => HASH)
-  const store = { get: vi.fn(() => null), upsert: vi.fn() }
+  const store = { get: vi.fn(() => null), upsert: vi.fn(), update: vi.fn() }
   const stealthKey = { scalar: 7n, publicKey: { x: 1n, y: 2n } }
 
   const deployment = {
@@ -287,24 +287,63 @@ describe("recoverSipaDeposit", () => {
     )
   })
 
-  it("recovers a token named in Settings, and leaves a settled record as it was", async () => {
+  describe("a token named in Settings", () => {
     const stranded = { address: RECORD_TOKEN, symbol: "WETH", decimals: 18 }
-    const readBalance = balances({ [TUPLE_TOKEN]: 5n, [RECORD_TOKEN]: 7n })
-    const settled = record({ phase: "claimed", tokenAddress: TUPLE_TOKEN })
-    await expect(recoverSipaDeposit(settled, { ...deps(readBalance), stranded })).resolves.toBe(
-      HASH,
-    )
-    const [call] = run.mock.lastCall as unknown as [{ tokens: Address[]; store: typeof store }]
-    expect(call.tokens).toEqual([TUPLE_TOKEN, RECORD_TOKEN])
-    await call.store.upsert(SIPA, { phase: "recovered" })
-    expect(store.upsert).not.toHaveBeenCalled()
+    const readBalance = () => balances({ [TUPLE_TOKEN]: 5n, [RECORD_TOKEN]: 7n })
+    /** One stored record; `update` writes a patch unless it answers null, as the real store does. */
+    const liveStore = (phase: SIPADepositRecord["phase"]) => {
+      const live = record({ phase, tokenAddress: TUPLE_TOKEN })
+      return {
+        live,
+        get: () => live,
+        upsert: vi.fn(),
+        update: vi.fn(async (_sipa: Address, patch: (r: SIPADepositRecord) => object | null) => {
+          const next = patch(live)
+          return next ? Object.assign(live, next) : null
+        }),
+      }
+    }
+    /** A run that writes `recovered` once its transaction confirms, as runSipaRecovery does. */
+    const runWrites = (onSigned?: () => void) =>
+      vi.fn(
+        async (d: { store: { upsert: (sipa: Address, patch: object) => Promise<unknown> } }) => {
+          onSigned?.()
+          await d.store.upsert(SIPA, { phase: "recovered" })
+          return HASH
+        },
+      )
 
-    // A record still in progress records the recovery as usual.
-    await recoverSipaDeposit(record({ tokenAddress: TUPLE_TOKEN }), {
-      ...deps(readBalance),
-      stranded,
+    it("is recovered with the deposit tokens", async () => {
+      const store = liveStore("recoverable")
+      const run = runWrites()
+      const d = { ...deps(readBalance()), store, stranded, run: run as never }
+      await expect(recoverSipaDeposit(store.live, d)).resolves.toBe(HASH)
+      expect(run.mock.lastCall?.[0]).toMatchObject({ tokens: [TUPLE_TOKEN, RECORD_TOKEN] })
+      expect(store.live.phase).toBe("recovered")
     })
-    expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ store }))
+
+    it("leaves a settled record as it was, even one settled while the recovery was signed", async () => {
+      const settled = liveStore("claimed")
+      const d = { ...deps(readBalance()), stranded }
+      await recoverSipaDeposit(settled.live, { ...d, store: settled, run: runWrites() as never })
+      expect(settled.live.phase).toBe("claimed")
+
+      const settling = liveStore("recoverable")
+      const signedThenClaimed = runWrites(() => (settling.live.phase = "claimed"))
+      await recoverSipaDeposit(settling.live, {
+        ...d,
+        store: settling,
+        run: signedThenClaimed as never,
+      })
+      expect(settling.live.phase).toBe("claimed")
+      expect(settling.upsert).not.toHaveBeenCalled()
+    })
+
+    it("refuses when the address no longer holds it", async () => {
+      const store = liveStore("claimed")
+      const d = { ...deps(balances({ [TUPLE_TOKEN]: 5n })), store, stranded }
+      await expect(recoverSipaDeposit(store.live, d)).rejects.toThrow(/no longer holds any WETH/)
+    })
   })
 
   it("remembers a registration deposit's recovery as its refund, whatever surface ran it", async () => {

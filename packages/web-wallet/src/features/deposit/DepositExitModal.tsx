@@ -92,7 +92,7 @@ const REGISTRATION_SWEEP_DETAIL = `"Sweep now" sends it on from your Ethereum wa
 const RECOVER_SECONDARY_COPY = "Or send the funds back out to an Ethereum address instead."
 
 const STRANDED_COPY =
-  "Recovery sends this token, and any other token at the address, out to an Ethereum address. It requires ETH for gas."
+  "Recovery sends this token, and any deposit token still at the address, out to an Ethereum address. It requires ETH for gas."
 
 const UNSWEEPABLE_RECOVER_COPY =
   "Recovery sends the funds back out to an Ethereum address. It requires ETH for gas."
