@@ -88,6 +88,17 @@ export function computePotApprovalMessage(args: {
   )
 }
 
+const POT_MEMBER_SEP = 0x706f74n
+
+/**
+ * The stealth secret behind `member`'s deposit addresses for the pot with escrow secret `secret`.
+ * Derived from the roster, which rides the link, so every link holder derives every member's
+ * addresses and can tell whose address a deposit reached.
+ */
+export function potMemberStealthSecret(secret: Fr, member: AztecAddress): Fr {
+  return new Fr(poseidon2Hash([POT_MEMBER_SEP, secret.toBigInt(), member.toBigInt()]))
+}
+
 export async function signPotProposal(args: {
   masterSecret: Fr
   potAddress: AztecAddress

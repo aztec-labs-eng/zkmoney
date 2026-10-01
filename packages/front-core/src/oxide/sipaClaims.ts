@@ -178,6 +178,10 @@ export interface SipaDepositSyncDeps {
   tuple: OxideEnvTuple
   /** The recipient account this PXE discovers events for. */
   recipient: AztecAddress
+  /** Keeps only the recipient's events this pass owns (a pot syncs one member's addresses at a time). */
+  eventFilter?: (event: SipaEvent) => boolean
+  /** Stamped on every record this pass creates. */
+  recordDefaults?: Pick<SIPADepositRecord, "intent" | "potFragment" | "potMember">
   /** The user's stealth public key (`deriveStealthKey(masterSecret).publicKey`). */
   stealthPublicKey: SipaK1Point
   recoveryAccount?: Address
@@ -286,11 +290,12 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     ),
   )
 
-  const events = await fetchSipaEvents(
+  const all = await fetchSipaEvents(
     deps.wallet,
     AztecAddress.fromStringUnsafe(tuple.l2Token),
     deps.recipient,
   )
+  const events = deps.eventFilter ? all.filter(deps.eventFilter) : all
   const seen = new Set<string>()
 
   // A self-initiated SIPA's record was written at derivation, before its event existed. Index those
@@ -686,6 +691,7 @@ async function syncOneEvent(
     tokenSymbol: deps.token.symbol,
     startTime: Date.now(),
     tokenAddress: deps.token.address,
+    ...deps.recordDefaults,
     ...(intent ? { intent } : {}),
   }
   const existing = deps.store.get(sipaAddress)

@@ -40,6 +40,7 @@ export {
   encodePotPubkey,
   encodePotSignature,
   padSplitSignerPubkeys,
+  potMemberStealthSecret,
   signGroupExpense,
   signGroupExpenseVoid,
   signGroupSettlement,

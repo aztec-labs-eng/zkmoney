@@ -92,36 +92,30 @@ honest.
    nullifier. Each member replaces only their own slot, so two members contributing at once never
    race each other; a member racing themselves retries. Pure private — no public checks, so
    contributions stay cheap.
-3. **`credit(members, pk_x, pk_y, config_data, token_address, creator, amount, authwit_nonce)`** —
-   creator only. Counts money that reached the escrow outside `fund` — a deposit to one of the
-   pot's addresses (§9) or a plain transfer — as the creator's contribution: slot 0 grows by
-   `amount` and a `ContributionNote` for slot 0 is inserted, so it pays out with the pot and
-   refunds to the creator after expiry. The escrow transfers `amount` to itself inside the call,
-   which the token refuses unless the escrow holds that much (parked deposits included), so a
-   credit never exceeds what is really there. It can still name money a slot already counts; the
-   pot then cannot pay out in full and the executor leaves slot 0 out of `funded` until a refund
-   settles it. The wallet offers exactly `balance_of(escrow) - pot_total`, so an honest creator
-   never over-credits.
-4. **Sign (off-chain)** — a member computes `msg` for the proposed amounts and Schnorr-signs it
+3. **Sign (off-chain)** — a member computes `msg` for the proposed amounts and Schnorr-signs it
    (`signPotProposal`). No tx, no passkey prompt. The signature is stored locally and sent to every
    other member as a `pot-signature` message; the first signature doubles as the proposal.
-5. **`distribute(members, pk_x, pk_y, executor, amounts[10], funded[10], signatures[10][4], authwit_nonce)`** —
+4. **`distribute(members, pk_x, pk_y, executor, amounts[10], funded[10], signatures[10][4], authwit_nonce)`** —
    `signatures[i]` is member i's `(s, e)` in the FPC libs' four-limb layout, all zero when absent.
    Every present signature must verify against the committed pubkey at its slot (a present signature
    at a padding slot reverts); multisig needs `>= threshold` of them, creator-only needs slot 0.
    Distinct signers are structural (one slot per member). Then the pot slots the executor names in
    `funded` (every member with a contribution on the ledger) are **terminally popped**,
-   `sum(amounts) == sum(popped slots) > 0` asserted, `now <= expires_at` checked, and the shares
-   paid: with at most 8 non-zero shares each is transferred straight to its member in this tx (the
+   `sum(amounts) >= sum(popped slots)` and `sum(amounts) > 0` asserted, `now <= expires_at` checked
+   when a slot was popped, and the shares paid. Anything the amounts carry beyond the slots comes
+   from money the escrow holds outside them (§9); the token refuses the transfers if it is not
+   there. A distribute that names no slot pays out only that outside money: no expiry gate, no
+   settle nullifier, so it works before, after and instead of the slot payout, as often as money
+   arrives. The shares are paid: with at most 8 non-zero shares each is transferred straight to its member in this tx (the
    escrow is the sender, so no member signs anything, and the executor's one authorization covers
    every share); a wider payout mints one `PayoutNote{member_index, amount}` per non-zero share for
-   the member to pull. Either way a deterministic settle nullifier
-   `Poseidon2([SETTLE_SEP, address], 2)` is pushed, which is what the off-chain status probe reads.
-   The executor need not be a signer.
-6. **`claim_payout(members, pk_x, pk_y, member, authwit_nonce)`** — pops the caller's `PayoutNote`
+   the member to pull. A slot payout pushes the deterministic settle nullifier
+   `Poseidon2([SETTLE_SEP, address], 2)`, which is what the off-chain status probe reads. The
+   executor need not be a signer.
+5. **`claim_payout(members, pk_x, pk_y, member, authwit_nonce)`** — pops the caller's `PayoutNote`
    and transfers the share (`escrow → member`). No expiry gate: a payout decided in time stays
    claimable forever.
-7. **`refund(members, pk_x, pk_y, member, authwit_nonce)`** — post-expiry only (`now > expires_at`),
+6. **`refund(members, pk_x, pk_y, member, authwit_nonce)`** — post-expiry only (`now > expires_at`),
    in either payout mode. Pops up to 8 of the caller's own contribution notes per tx (call again for
    more), decrements the member's own pot slot, and transfers the sum back.
 
@@ -249,24 +243,32 @@ the fragment's @tag, or a short address — never a bare index; the creator slot
 
 ## 9. Deposits by address
 
-A pot can take money from outside the roster, from any Ethereum wallet, through the same deposit
-addresses the wallet hands out for an account — with the escrow as the L2 recipient.
+A pot can take money from outside `fund`, from any Ethereum wallet, through the same deposit
+addresses the wallet hands out for an account — with the escrow as the L2 recipient and one address
+family per member.
 
-- **Derivation.** The pot's stealth key is `deriveStealthKey(secret)` over the link's escrow secret,
-  so every holder of the link derives the same addresses. A member asks for one on the pot screen;
-  the gateway runs the account path's self-resolution with the escrow as `user`, the member's own
-  L1 account as the recovery account, and the slot read off the escrow's `SIPA` events, so two
-  members on two devices never hand out the same slot twice. Each request is a fresh slot: nothing
-  is pooled or cached for a pot.
+- **Derivation.** Member i's stealth secret is `poseidon2("pot", secret, members[i])` over the
+  link's escrow secret (`potMemberStealthSecret`), and the stealth key is `deriveStealthKey` of
+  that. The roster rides the link, so every holder derives every member's addresses. A member asks
+  for one of their own on the pot screen; the gateway runs the account path's self-resolution with
+  the escrow as `user`, the member's own L1 account as the recovery account, and the slot read off
+  the escrow's `SIPA` events under that member's key. Each request is a fresh slot: nothing is
+  pooled or cached for a pot.
 - **Announcement.** The member's account broadcasts `notify_sipa_recipient` with the escrow as
   recipient, under their own ClaimFPC subscription. The `SIPA` event lands on the escrow, whose keys
-  every link holder registers, so each of them can see the pot's addresses and park what arrives.
-- **Parking.** The deposit sync pass runs once per known pot with the escrow as recipient; a settled
-  sweep is parked with `store_deposit(…, recipient = escrow, …)`. The parked deposit is consumed by
-  the escrow's next spend, which is the self-transfer inside `credit`.
-- **Counting.** `getSplitLinkStatus` reports `held`, the escrow's `balance_of` in this PXE's view,
-  parked deposits included. `held - potTotal` is money waiting to be counted; the pot screen shows
-  it and the creator's "Count it in" calls `credit` for exactly that amount.
+  every link holder registers.
+- **Attribution.** Every wallet matches the escrow's announced salts to members by replaying each
+  member's slots over the last 60 days (`potDeposits.ts`, memoised on the event count and the day).
+  The deposit sync pass then runs once per pot per member with announcements, with the escrow as
+  recipient and that member's stealth key, so the records it leaves name the member. A settled
+  sweep is parked with `store_deposit(…, recipient = escrow, …)` and consumed by the escrow's next
+  spend. Nothing on chain ties a parked deposit to a member; the attribution is in every member's
+  wallet, which is what makes a wrong payout proposal visible to all of them.
+- **Paying out.** `getSplitLinkStatus` reports `held`, the escrow's `balance_of` in this PXE's
+  view, parked deposits included. The payout editor targets `held`: its default amounts are each
+  member's slot plus their deposits by address, with anything unmatched on the creator, and the
+  signed amounts must equal `held`. After the slot payout, or after expiry, money that arrives by
+  address pays out slotless through the same editor.
 - **Recovery.** A deposit nobody parks is recoverable by the member who announced the address, as
   any of their own deposits would be.
 

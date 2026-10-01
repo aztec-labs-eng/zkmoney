@@ -190,7 +190,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "paylink:split-sign",
     "paylink:split-execute",
     "paylink:split-claim",
-    "paylink:split-credit",
+    "paylink:split-address",
     "paylink:split-reclaim",
     "group:create",
     "group:add-expense",

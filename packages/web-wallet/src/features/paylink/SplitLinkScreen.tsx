@@ -31,7 +31,6 @@ import {
   claimSplitPayoutWeb,
   decodeSplitFragment,
   executeSplitPayout,
-  creditSplitLinkWeb,
   fundSplitLinkWeb,
   knownSplitSignatures,
   reclaimSplitWeb,
@@ -44,14 +43,14 @@ import { rememberLink } from "./linkRecords"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { paylinkEscrowAddress } from "./potRoster"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
+import { potDepositTally, potMemberStealthSecret } from "./potDeposits"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
-type Busy = "fund" | "credit" | "address" | "sign" | "execute" | "claim" | "reclaim" | undefined
+type Busy = "fund" | "address" | "sign" | "execute" | "claim" | "reclaim" | undefined
 
 // Report contexts stay literal here: zkmoney-api exports only a static vocabulary.
 const REPORT_CONTEXT: Record<Exclude<Busy, undefined>, string> = {
-  credit: "paylink:split-credit",
-  address: "paylink:split-credit",
+  address: "paylink:split-address",
   fund: "paylink:split-fund",
   sign: "paylink:split-sign",
   execute: "paylink:split-execute",
@@ -112,6 +111,9 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
   const [depositAddress, setDepositAddress] = useState<{ address: string; ready: boolean }>()
   const [payoutInputs, setPayoutInputs] = useState<string[]>()
   const [deliveries, setDeliveries] = useState<PotSignatureDelivery[]>()
+  // This wallet's deposit records: the pot's deposits by address, attributed to members.
+  const [depositRecords, setDepositRecords] = useState(() => getSipaDepositGateway().records())
+  useEffect(() => getSipaDepositGateway().subscribe(setDepositRecords), [])
 
   const refresh = useCallback(async () => {
     if (!deps || !params) return
@@ -225,10 +227,20 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
 
   const contributedBy = (idx: number) =>
     status.contributions.filter((c) => c.memberIndex === idx).reduce((acc, c) => acc + c.amount, 0n)
-  // Money the escrow holds beyond its slots: deposits by address and plain transfers.
-  const unattributed =
-    status.settled || status.held <= status.potTotal ? 0n : status.held - status.potTotal
   const myContrib = contributedBy(meIdx)
+  // Money the escrow holds beyond its slots: deposits by address, attributed per member by this
+  // wallet, plus anything it cannot match (a plain transfer, an address it has not synced yet).
+  const outside = status.held > status.potTotal ? status.held - status.potTotal : 0n
+  const tally = potDepositTally(depositRecords, fragment, members.length, decimals)
+  const byAddress = (idx: number) => tally.byMember[idx] ?? 0n
+  const matched = tally.byMember.reduce((a, b) => a + b, 0n)
+  const unmatched = outside > matched ? outside - matched : 0n
+  // A payout before expiry takes the whole escrow; after the slot payout, or after expiry, only
+  // the outside money is payable, and slotless.
+  const slotless = status.settled || expired
+  const payable = slotless ? outside : status.held
+  const defaultShare = (i: number) =>
+    (slotless ? 0n : contributedBy(i)) + byAddress(i) + (i === 0 ? unmatched : 0n)
 
   // Signatures are what this device knows (its own + those gossiped to it). Group by proposal;
   // the most-signed proposal seeds the editor unless the user has typed.
@@ -243,9 +255,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
     payoutInputs ??
     (leading && leading[0]!.amountsAtomic.length === members.length
       ? leading[0]!.amountsAtomic.map((a) => formatUnits(BigInt(a), decimals))
-      : members.map((_, i) =>
-          status.potTotal > 0n ? formatUnits(contributedBy(i), decimals) : "0",
-        ))
+      : members.map((_, i) => (payable > 0n ? formatUnits(defaultShare(i), decimals) : "0")))
   const parsedAmounts = inputs.map((v) => {
     try {
       return parseEscrowAmount(v || "0", decimals).atomic
@@ -255,8 +265,8 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
   })
   const amountsValid = parsedAmounts.every((a) => a !== undefined)
   const payoutSum = amountsValid ? parsedAmounts.reduce((a, b) => a! + b!, 0n)! : undefined
-  const remainder = payoutSum !== undefined ? status.potTotal - payoutSum : undefined
-  const sumsMatch = payoutSum !== undefined && payoutSum === status.potTotal
+  const remainder = payoutSum !== undefined ? payable - payoutSum : undefined
+  const sumsMatch = payoutSum !== undefined && payoutSum === payable
   const proposalHash =
     amountsValid && sumsMatch ? computeSplitProposalHash(parsedAmounts as bigint[]) : undefined
   const signatures = proposalHash ? byProposal.get(proposalHash) ?? [] : []
@@ -291,21 +301,157 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
       ]
       if (withMine.length >= status.threshold) {
         setBusy("execute")
-        await executeSplitPayout(deps, fragment, parsedAmounts as bigint[], withMine)
+        await executeSplitPayout(deps, fragment, parsedAmounts as bigint[], withMine, { slotless })
       }
     })
   const execute = (sigs: PotMemberSignature[]) =>
-    run("execute", () => executeSplitPayout(deps, fragment, parsedAmounts as bigint[], sigs))
+    run("execute", () =>
+      executeSplitPayout(deps, fragment, parsedAmounts as bigint[], sigs, { slotless }),
+    )
   // Creator-only: one step. The creator's own signature is enough, so sign locally and execute.
   const signAndExecute = () =>
     run("execute", async () => {
       const { signature } = await signSplitPayout(deps, fragment, parsedAmounts as bigint[])
-      await executeSplitPayout(deps, fragment, parsedAmounts as bigint[], [
-        { memberIndex: 0, signature },
-      ])
+      await executeSplitPayout(
+        deps,
+        fragment,
+        parsedAmounts as bigint[],
+        [{ memberIndex: 0, signature }],
+        { slotless },
+      )
     })
 
   const myPending = status.pendingPayouts.find((p) => p.memberIndex === meIdx)
+
+  const byAddressCard = outside > 0n && (
+    <Card radius={16} padding={16} style={{ marginTop: 12 }}>
+      <div className="ww-pot-label">
+        <span className="zkm-field__label">Received by address</span>
+      </div>
+      {members.map((_, i) =>
+        byAddress(i) > 0n ? (
+          <Row key={i} label={who(i)} value={fmt(byAddress(i))} tone="green" />
+        ) : null,
+      )}
+      {unmatched > 0n && <Row label="Not matched to a member" value={fmt(unmatched)} />}
+      {slotless && (
+        <span className="ww-pot-hint" style={{ display: "block", marginTop: 4 }}>
+          {creatorOnly && !isCreator
+            ? `${who(0)} pays it out.`
+            : "Pays out through the editor below, on its own."}
+        </span>
+      )}
+    </Card>
+  )
+
+  const payoutEditor = (
+    <Card radius={16} padding={16} style={{ marginTop: 12 }}>
+      <div className="ww-pot-label">
+        <span className="zkm-field__label">Payout</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {members.map((_, i) => (
+          <div key={i} className="ww-pot-row">
+            <span className="ww-pot-row__who">{who(i)}</span>
+            <div className="ww-pot-row__field">
+              <TextField
+                placeholder="0.00"
+                inputMode="decimal"
+                value={inputs[i]!}
+                onChange={(v: string) => setPayoutInputs(inputs.map((p, j) => (j === i ? v : p)))}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="ww-pot-row" style={{ marginTop: 12 }}>
+        <span className="ww-pot-row__who ww-pot-muted">Total</span>
+        <span className="ww-pot-row__status" data-tone={sumsMatch ? "green" : undefined}>
+          {payoutSum !== undefined ? fmt(payoutSum) : "…"} of {fmt(payable)}
+        </span>
+      </div>
+      {remainder !== undefined && remainder !== 0n && (
+        <div className="ww-pot-row">
+          <span className="ww-pot-row__who ww-pot-muted">
+            {remainder > 0n ? "Left to assign" : "Over the pot"}
+          </span>
+          <span className="ww-pot-row__status" data-tone={remainder < 0n ? "pink" : undefined}>
+            {fmt(remainder < 0n ? -remainder : remainder)}
+          </span>
+        </div>
+      )}
+      <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
+        Amounts must equal what the pot holds. If that changes, everyone signs again.
+      </span>
+
+      {creatorOnly ? (
+        <div style={{ marginTop: 12 }}>
+          <PrimaryGradientButton
+            title={busy === "execute" ? "Paying out…" : `Pay out ${fmt(payable)}`}
+            isDisabled={!!busy || !sumsMatch}
+            onClick={() => void signAndExecute()}
+          />
+        </div>
+      ) : (
+        <>
+          {proposalHash && (
+            <div style={{ marginTop: 8 }}>
+              <Row
+                label="Signed"
+                value={`${signatures.length} of ${status.threshold}`}
+                tone={enough ? "green" : undefined}
+              />
+              {signatures.length > 0 && (
+                <span className="ww-pot-hint" style={{ display: "block" }}>
+                  {signatures
+                    .map((s) => s.memberIndex)
+                    .sort((a, b) => a - b)
+                    .map(who)
+                    .join(", ")}
+                </span>
+              )}
+              <span className="ww-pot-hint" style={{ display: "block", marginTop: 4 }}>
+                Signatures travel in chat. This count is what your wallet has seen.
+              </span>
+            </div>
+          )}
+          {deliveries && deliveries.some((d) => !d.delivered) && (
+            <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
+              Not delivered to{" "}
+              {deliveries
+                .filter((d) => !d.delivered)
+                .map((d) => who(d.memberIndex))
+                .join(", ")}
+              . They see your signature once messaging catches up.
+            </span>
+          )}
+          <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+            {!iSigned && (
+              <PrimaryGradientButton
+                title={busy === "sign" ? "Signing…" : "Sign these amounts"}
+                isDisabled={!!busy || !sumsMatch}
+                onClick={() => void sign()}
+              />
+            )}
+            {iSigned && !enough && (
+              <PrimaryGradientButton
+                title="Signed. Waiting for others"
+                buttonStyle="dark"
+                isDisabled
+              />
+            )}
+            {enough && (
+              <PrimaryGradientButton
+                title={busy === "execute" ? "Paying out…" : `Pay out ${fmt(payable)}`}
+                isDisabled={!!busy}
+                onClick={() => void execute(toDistribute())}
+              />
+            )}
+          </div>
+        </>
+      )}
+    </Card>
+  )
   const payoutRule = creatorOnly
     ? `${isCreator ? "You decide" : `${who(0)} decides`} the payout`
     : `${status.threshold} of ${status.memberCount} signatures to pay out`
@@ -326,6 +472,8 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
             </span>
             <span className="ww-pot-hero__sub">A pot pays out once. This one is closed.</span>
           </div>
+          {byAddressCard}
+          {payable > 0n && (!creatorOnly || isCreator) && payoutEditor}
           {status.pendingPayouts.length > 0 && (
             <Card radius={16} padding={16}>
               <div className="ww-pot-label">
@@ -381,6 +529,8 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
               />
             ))}
           </Card>
+          {byAddressCard}
+          {payable > 0n && (!creatorOnly || isCreator) && payoutEditor}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             {myContrib > 0n ? (
               <PrimaryGradientButton
@@ -401,7 +551,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
         <>
           <div className="ww-pot-hero">
             <span className="ww-pot-hero__label">In the pot</span>
-            <span className="ww-pot-hero__amount">{fmt(status.potTotal)}</span>
+            <span className="ww-pot-hero__amount">{fmt(status.held)}</span>
             <span className="ww-pot-hero__sub">
               {status.contributions.length} contribution
               {status.contributions.length === 1 ? "" : "s"} · {payoutRule}
@@ -416,33 +566,20 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
               <Row
                 key={i}
                 label={i === 0 ? `${who(i)} · Creator` : who(i)}
-                value={contributedBy(i) > 0n ? `in ${fmt(contributedBy(i))}` : "nothing yet"}
-                tone={contributedBy(i) > 0n ? "green" : undefined}
+                value={
+                  contributedBy(i) + byAddress(i) > 0n
+                    ? `in ${fmt(contributedBy(i) + byAddress(i))}` +
+                      (tally.inFlight[i] ? ` · ${fmt(tally.inFlight[i]!)} on the way` : "")
+                    : tally.inFlight[i]
+                    ? `${fmt(tally.inFlight[i]!)} on the way`
+                    : "nothing yet"
+                }
+                tone={contributedBy(i) + byAddress(i) > 0n ? "green" : undefined}
               />
             ))}
           </Card>
 
-          {unattributed > 0n && (
-            <Card radius={16} padding={16} style={{ marginTop: 12 }}>
-              <div className="ww-pot-label">
-                <span className="zkm-field__label">Received by address</span>
-              </div>
-              <Row label="Waiting to be counted" value={fmt(unattributed)} tone="green" />
-              {isCreator ? (
-                <div style={{ marginTop: 8 }}>
-                  <PrimaryGradientButton
-                    title={busy === "credit" ? "Counting…" : "Count it in"}
-                    isDisabled={!!busy}
-                    onClick={() =>
-                      run("credit", () => creditSplitLinkWeb(deps, params, unattributed))
-                    }
-                  />
-                </div>
-              ) : (
-                <span className="ww-pot-hint">{who(0)} counts it into the pot.</span>
-              )}
-            </Card>
-          )}
+          {byAddressCard}
 
           <Card radius={16} padding={16} style={{ marginTop: 12 }}>
             <div className="ww-pot-label">
@@ -453,13 +590,13 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
                 <code className="ww-pot-address">{depositAddress.address}</code>
                 <span className="ww-pot-hint">
                   {depositAddress.ready
-                    ? "Ready. Anyone can send to it from an Ethereum wallet; what arrives counts into the pot once the creator counts it."
+                    ? "Ready. Anyone can send to it from an Ethereum wallet; what arrives counts as yours."
                     : "Announcing… send once this reads ready."}
                 </span>
               </>
             ) : (
               <span className="ww-pot-hint">
-                A fresh address for this pot, for anyone paying in from an Ethereum wallet.
+                A fresh address of yours for this pot, for anyone paying in from an Ethereum wallet.
               </span>
             )}
             <div style={{ marginTop: 8 }}>
@@ -470,10 +607,14 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
                 onClick={() =>
                   run("address", async () => {
                     const escrow = await paylinkEscrowAddress(fragment, params)
+                    const stealthSecret = potMemberStealthSecret(
+                      params.secret,
+                      deps.account.getAddress(),
+                    )
                     const { address, published } = await getSipaDepositGateway().potDepositAddress(
                       deps.wallet,
                       deps.contractService,
-                      { escrow, secret: params.secret, fragment },
+                      { escrow, stealthSecret, fragment, memberIndex: meIdx },
                     )
                     setDepositAddress({ address, ready: false })
                     void published
@@ -482,7 +623,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
                           d?.address === address ? { address, ready: true } : d,
                         ),
                       )
-                      .catch((e) => showReportableError(e, "paylink:split-credit"))
+                      .catch((e) => showReportableError(e, "paylink:split-address"))
                   })
                 }
               />
@@ -517,7 +658,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
             </div>
           </Card>
 
-          {status.potTotal > 0n && creatorOnly && !isCreator && (
+          {payable > 0n && creatorOnly && !isCreator && (
             <Card radius={16} padding={16} style={{ marginTop: 12 }}>
               <div className="ww-pot-label">
                 <span className="zkm-field__label">Payout</span>
@@ -528,121 +669,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
             </Card>
           )}
 
-          {status.potTotal > 0n && (!creatorOnly || isCreator) && (
-            <Card radius={16} padding={16} style={{ marginTop: 12 }}>
-              <div className="ww-pot-label">
-                <span className="zkm-field__label">Payout</span>
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {members.map((_, i) => (
-                  <div key={i} className="ww-pot-row">
-                    <span className="ww-pot-row__who">{who(i)}</span>
-                    <div className="ww-pot-row__field">
-                      <TextField
-                        placeholder="0.00"
-                        inputMode="decimal"
-                        value={inputs[i]!}
-                        onChange={(v: string) =>
-                          setPayoutInputs(inputs.map((p, j) => (j === i ? v : p)))
-                        }
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="ww-pot-row" style={{ marginTop: 12 }}>
-                <span className="ww-pot-row__who ww-pot-muted">Total</span>
-                <span className="ww-pot-row__status" data-tone={sumsMatch ? "green" : undefined}>
-                  {payoutSum !== undefined ? fmt(payoutSum) : "…"} of {fmt(status.potTotal)}
-                </span>
-              </div>
-              {remainder !== undefined && remainder !== 0n && (
-                <div className="ww-pot-row">
-                  <span className="ww-pot-row__who ww-pot-muted">
-                    {remainder > 0n ? "Left to assign" : "Over the pot"}
-                  </span>
-                  <span
-                    className="ww-pot-row__status"
-                    data-tone={remainder < 0n ? "pink" : undefined}
-                  >
-                    {fmt(remainder < 0n ? -remainder : remainder)}
-                  </span>
-                </div>
-              )}
-              <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
-                Amounts must equal the pot. If the pot changes, everyone signs again.
-              </span>
-
-              {creatorOnly ? (
-                <div style={{ marginTop: 12 }}>
-                  <PrimaryGradientButton
-                    title={busy === "execute" ? "Paying out…" : `Pay out ${fmt(status.potTotal)}`}
-                    isDisabled={!!busy || !sumsMatch}
-                    onClick={() => void signAndExecute()}
-                  />
-                </div>
-              ) : (
-                <>
-                  {proposalHash && (
-                    <div style={{ marginTop: 8 }}>
-                      <Row
-                        label="Signed"
-                        value={`${signatures.length} of ${status.threshold}`}
-                        tone={enough ? "green" : undefined}
-                      />
-                      {signatures.length > 0 && (
-                        <span className="ww-pot-hint" style={{ display: "block" }}>
-                          {signatures
-                            .map((s) => s.memberIndex)
-                            .sort((a, b) => a - b)
-                            .map(who)
-                            .join(", ")}
-                        </span>
-                      )}
-                      <span className="ww-pot-hint" style={{ display: "block", marginTop: 4 }}>
-                        Signatures travel in chat. This count is what your wallet has seen.
-                      </span>
-                    </div>
-                  )}
-                  {deliveries && deliveries.some((d) => !d.delivered) && (
-                    <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
-                      Not delivered to{" "}
-                      {deliveries
-                        .filter((d) => !d.delivered)
-                        .map((d) => who(d.memberIndex))
-                        .join(", ")}
-                      . They see your signature once messaging catches up.
-                    </span>
-                  )}
-                  <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-                    {!iSigned && (
-                      <PrimaryGradientButton
-                        title={busy === "sign" ? "Signing…" : "Sign these amounts"}
-                        isDisabled={!!busy || !sumsMatch}
-                        onClick={() => void sign()}
-                      />
-                    )}
-                    {iSigned && !enough && (
-                      <PrimaryGradientButton
-                        title="Signed. Waiting for others"
-                        buttonStyle="dark"
-                        isDisabled
-                      />
-                    )}
-                    {enough && (
-                      <PrimaryGradientButton
-                        title={
-                          busy === "execute" ? "Paying out…" : `Pay out ${fmt(status.potTotal)}`
-                        }
-                        isDisabled={!!busy}
-                        onClick={() => void execute(toDistribute())}
-                      />
-                    )}
-                  </div>
-                </>
-              )}
-            </Card>
-          )}
+          {payable > 0n && (!creatorOnly || isCreator) && payoutEditor}
         </>
       )}
     </Shell>

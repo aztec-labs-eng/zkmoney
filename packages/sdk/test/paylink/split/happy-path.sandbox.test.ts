@@ -234,12 +234,12 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
       await d.txPromise
     }).rejects.toThrow(/invalid signature/)
 
-    // Exact-sum: a contribution landing after the signatures invalidates them; members re-sign.
+    // Cover-the-pot: a contribution landing after the signatures invalidates them; members re-sign.
     await fundBy(params, 100000n)
     await expect(async () => {
       const d = await senderService.distributeSplit(params, amounts, [senderSig, receiverSig])
       await d.txPromise
-    }).rejects.toThrow(/amounts must sum to the pot/)
+    }).rejects.toThrow(/amounts must cover the pot/)
     const resigned = [150000n, 450000n]
     const distribute = await senderService.distributeSplit(params, resigned, [
       await signFor(senderMaster, 0, params, resigned),
@@ -304,8 +304,8 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     expect(status.potTotal).toBe(0n)
   }, 1_800_000)
 
-  it("money that reaches the escrow outside fund is counted in by the creator", async () => {
-    const params = await twoMemberPot(1)
+  it("money that reaches the escrow outside fund pays out with the pot, and after it", async () => {
+    const params = await twoMemberPot(1, "creator-only")
     await fundBy(params, 100000n)
     // A plain transfer to the escrow: what a deposit by address becomes once it is parked.
     const escrow = await senderService.getContractAddress(params)
@@ -319,15 +319,39 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     expect(before.potTotal).toBe(100000n)
     expect(before.held - before.potTotal).toBe(50000n)
 
-    const credit = await senderService.creditSplitLink(params, 50000n)
-    await credit.txPromise
+    // The signed amounts cover the slot and take the outside money with it.
+    const amounts = [0n, 150000n]
+    const receiverBefore = await receiverTokenService.getBalance(receiverAccount)
+    const payout = await senderService.distributeSplit(params, amounts, [
+      await signFor(senderMaster, 0, params, amounts),
+    ])
+    await payout.txPromise
+    expect((await receiverTokenService.getBalance(receiverAccount)) - receiverBefore).toBe(150000n)
+    const settled = await senderService.getSplitLinkStatus(params)
+    expect(settled.settled).toBe(true)
+    expect(settled.held).toBe(0n)
+
+    // Money arriving after the payout is paid out again, slotless: the pot stays settled.
+    const late = await tokenService.sendToken(escrow, "20000", {
+      useRawAmount: true,
+      resolveSpendMetadata,
+      resolveDepositSpendMetadata,
+    })
+    await late.txPromise
+    expect((await senderService.getSplitLinkStatus(params)).held).toBe(20000n)
+    const again = [20000n, 0n]
+    const senderBefore = await tokenService.getBalance(senderAccount)
+    const second = await senderService.distributeSplit(
+      params,
+      again,
+      [await signFor(senderMaster, 0, params, again)],
+      { slotless: true },
+    )
+    await second.txPromise
+    expect((await tokenService.getBalance(senderAccount)) - senderBefore).toBe(20000n)
     const after = await senderService.getSplitLinkStatus(params)
-    expect(after.potTotal).toBe(150000n)
-    expect(after.held).toBe(150000n)
-    // Counted as the creator's: slot 0 carries it and a refund would return it to them.
-    expect(
-      after.contributions.filter((c) => c.memberIndex === 0).reduce((a, c) => a + c.amount, 0n),
-    ).toBe(150000n)
+    expect(after.settled).toBe(true)
+    expect(after.held).toBe(0n)
   }, 1_800_000)
 
   it("pays out a 5-member roster, every member claiming their share", async () => {

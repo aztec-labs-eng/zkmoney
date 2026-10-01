@@ -34,7 +34,11 @@ vi.mock("@obsidion/core/constants", async (importOriginal) => ({
   tokenDecimalsForNetwork: () => 6,
 }))
 vi.mock("../src/features/deposit/sipaGateway", () => ({
-  getSipaDepositGateway: () => ({ potDepositAddress: vi.fn() }),
+  getSipaDepositGateway: () => ({
+    potDepositAddress: vi.fn(),
+    records: () => [],
+    subscribe: () => () => {},
+  }),
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ splitLinksEnabled: true, network: "sandbox" }),

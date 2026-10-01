@@ -83,6 +83,8 @@ export interface SIPADepositRecord {
   intent?: "registration" | "pot"
   /** The pot's link, when `intent` is `pot`: what the row opens and what a credit needs. */
   potFragment?: string
+  /** Roster index of the member whose pot address this is. */
+  potMember?: number
   /** L1 token address of the funding transfer. */
   tokenAddress?: Address
   /** Decimals of `tokenAddress` (6 for the mainnet USDC/USDT swap route, else 18). */

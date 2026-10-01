@@ -289,6 +289,12 @@ export type RecoveredPaylink = CreatedPaylinkParams & {
   claimed: boolean
 }
 
+/** `slotless`: `distribute` names no pot slot and pays out only what the escrow holds outside them. */
+export interface SplitPayoutOptions {
+  slotless?: boolean
+}
+const NO_SPLIT_SLOTS: boolean[] = Array.from({ length: MAX_SPLIT_MEMBERS }, () => false)
+
 export class PaylinkService extends ServiceBase {
   private sender: Account
   private tokenService: TokenService
@@ -2101,13 +2107,16 @@ export class PaylinkService extends ServiceBase {
    * pots the creator's. Consumes the pot terminally and pays every share straight to its member;
    * a payout wider than the contract's direct fan-out mints payout notes instead, which members
    * pull via {@link claimSplitPayout}. An escrow spend either way, so it rides the claim
-   * pipeline with the escrow tagging the recipients' notes.
+   * pipeline with the escrow tagging the recipients' notes. The amounts must cover the pot slots
+   * and may exceed them by what the escrow holds outside its slots (deposits to the pot's
+   * addresses); `slotless` names no slot, paying out only that outside money, which the contract
+   * allows at any time.
    */
   public async distributeSplit(
     params: PaylinkParams,
     amounts: bigint[],
     signatures: PotMemberSignature[],
-    options?: MethodOptions,
+    options?: MethodOptions & SplitPayoutOptions,
   ) {
     const { members } = this.splitRosterOf(params)
     const roster = this.splitRosterArgs(params)
@@ -2119,7 +2128,7 @@ export class PaylinkService extends ServiceBase {
       ...roster,
       this.sender.getAddress(),
       paddedAmounts,
-      await this.fundedSplitSlots(contract, this.sender),
+      options?.slotless ? NO_SPLIT_SLOTS : await this.fundedSplitSlots(contract, this.sender),
       buildDistributeSignatures(members.length, signatures),
       0,
     )
@@ -2232,7 +2241,7 @@ export class PaylinkService extends ServiceBase {
     amounts: bigint[],
     signatures: PotMemberSignature[],
     sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string },
+    options?: { operationId?: string } & SplitPayoutOptions,
   ): Promise<string> {
     const { members } = this.splitRosterOf(params)
     const roster = this.splitRosterArgs(params)
@@ -2246,7 +2255,9 @@ export class PaylinkService extends ServiceBase {
         ...roster,
         user,
         this.padSplitAmounts(members, amounts),
-        await this.fundedSplitSlots(contract, this.asObsidionAccount()),
+        options?.slotless
+          ? NO_SPLIT_SLOTS
+          : await this.fundedSplitSlots(contract, this.asObsidionAccount()),
         buildDistributeSignatures(members.length, signatures),
         Fr.random(),
       ),
@@ -2254,43 +2265,6 @@ export class PaylinkService extends ServiceBase {
       escrowSpendKeys: paylinkKeys,
       messagesFromEscrow: true,
       kind: "send",
-      operationId: options?.operationId,
-    })
-  }
-
-  /**
-   * `credit` — counts money that reached the escrow outside `fund` as the creator's
-   * contribution. Creator only; the escrow's self-transfer inside the call proves the amount and
-   * consumes any deposit parked for the escrow in this PXE.
-   */
-  public async creditSplitLink(params: PaylinkParams, amount: bigint, options?: MethodOptions) {
-    assert(amount > 0n, "amount must be greater than 0")
-    const roster = this.splitRosterArgs(params)
-    const { contract, instance, paylinkKeys, depositTxHash } =
-      await this.reconstructSplitContract(params)
-    const interaction = contract.methods.credit!(...roster, this.sender.getAddress(), amount, 0)
-    return this.submitEscrowSpend(instance, paylinkKeys, depositTxHash, interaction, options)
-  }
-
-  /** Sponsored `credit`; see {@link creditSplitLink}. */
-  public async creditSponsoredSplitLink(
-    params: PaylinkParams,
-    amount: bigint,
-    sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string },
-  ): Promise<string> {
-    assert(amount > 0n, "amount must be greater than 0")
-    const roster = this.splitRosterArgs(params)
-    const { contract, instance, paylinkKeys, depositTxHash } =
-      await this.reconstructSplitContract(params)
-    const user = this.asObsidionAccount().getAddress()
-    return this.sendSponsoredEscrowBatch({
-      sponsor,
-      instance,
-      interaction: contract.methods.credit!(...roster, user, amount, Fr.random()),
-      escrowSpendTxHash: depositTxHash,
-      escrowSpendKeys: paylinkKeys,
-      kind: "paylink-create",
       operationId: options?.operationId,
     })
   }

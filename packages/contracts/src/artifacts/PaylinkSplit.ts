@@ -89,9 +89,6 @@ payouts: {
     /** claim_payout(members: array, signer_pk_x: array, signer_pk_y: array, config_data: field, token_address: struct, member: struct, authwit_nonce: field) */
     claim_payout: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], config_data: FieldLike, token_address: AztecAddressLike, member: AztecAddressLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** credit(members: array, signer_pk_x: array, signer_pk_y: array, config_data: field, token_address: struct, creator: struct, amount: integer, authwit_nonce: field) */
-    credit: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], config_data: FieldLike, token_address: AztecAddressLike, creator: AztecAddressLike, amount: (bigint | number), authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
     /** distribute(members: array, signer_pk_x: array, signer_pk_y: array, config_data: field, token_address: struct, executor: struct, amounts: array, funded: array, signatures: array, authwit_nonce: field) */
     distribute: ((members: AztecAddressLike[], signer_pk_x: FieldLike[], signer_pk_y: FieldLike[], config_data: FieldLike, token_address: AztecAddressLike, executor: AztecAddressLike, amounts: (bigint | number)[], funded: boolean[], signatures: FieldLike[][], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 

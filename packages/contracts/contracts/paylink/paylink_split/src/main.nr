@@ -3,7 +3,9 @@ use aztec::macros::aztec;
 /// Shared-pot paylink escrow. A fixed member set contributes arbitrary amounts, any number
 /// of times; the pot pays out ONCE, when the payout is authorized off-chain — `threshold`
 /// members' Schnorr signatures over identical payout amounts (multisig mode), or the creator's
-/// alone (creator-only mode) — and the amounts sum to the exact pot total. Up to
+/// alone (creator-only mode) — and the amounts cover the pot slots. Money the escrow holds
+/// outside its slots (deposits to the pot's addresses, plain transfers) pays out in the same
+/// signed amounts, bounded only by what the token says the escrow holds. Up to
 /// `DIRECT_PAYOUT_MAX` shares are transferred straight to their members in the payout tx; a
 /// wider fan-out mints one note per share for each member to pull in their own tx. After
 /// `expires_at`, members reclaim their own contributions instead.
@@ -164,66 +166,6 @@ pub contract PaylinkSplit {
     }
 
     // =============================================
-    // CREDIT
-    // =============================================
-
-    /// Counts money that reached the escrow outside `fund` — a deposit to one of the pot's
-    /// addresses, or a plain transfer — as the creator's contribution: it pays out with the pot and
-    /// refunds to the creator after expiry. The escrow transfers `amount` to itself, which the
-    /// token refuses unless the escrow holds that much (parked deposits included), so a credit
-    /// never exceeds what is really there. It can still name money a slot already counts; the
-    /// pot then cannot pay out in full, and the executor leaves the creator's slot out of
-    /// `funded` until a refund settles it.
-    #[authorize_once("creator", "authwit_nonce")]
-    #[external("private")]
-    fn credit(
-        members: [AztecAddress; MAX_MEMBERS],
-        signer_pk_x: [Field; MAX_MEMBERS],
-        signer_pk_y: [Field; MAX_MEMBERS],
-        config_data: Field,
-        token_address: AztecAddress,
-        creator: AztecAddress,
-        amount: u128,
-        authwit_nonce: Field,
-    ) {
-        assert(amount > 0, "amount required");
-        let (members_hash, _, _, member_count, _) =
-            bound_config(self.context, members, signer_pk_x, signer_pk_y, config_data, token_address);
-        let idx = checked_member_index(
-            members_hash,
-            members,
-            signer_pk_x,
-            signer_pk_y,
-            creator,
-            member_count,
-        );
-        assert(idx == 0, "creator only");
-
-        self.storage
-            .pots
-            .at(0)
-            .initialize_or_replace(
-                |p: Option<PotNote>| PotNote { total: p.unwrap_or(PotNote { total: 0 }).total + amount },
-                self.address,
-            )
-            .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
-        self.storage
-            .contributions
-            .at(self.address)
-            .insert(ContributionNote { member_index: 0, amount })
-            .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
-
-        transfer(
-            self.address,
-            self.address,
-            amount,
-            token_address,
-            [0; OxideToken::TRANSFER_META_LEN],
-            self.context,
-        );
-    }
-
-    // =============================================
     // DISTRIBUTE
     // =============================================
 
@@ -237,7 +179,9 @@ pub contract PaylinkSplit {
     /// shares every share is transferred to its member here; otherwise one PayoutNote per share
     /// is minted for the member to pull via `claim_payout`. `funded` is a hint: naming an empty
     /// slot fails the proof, and leaving a funded slot out only shrinks the total the signed
-    /// amounts must match, so that slot's money stays refundable to its member.
+    /// amounts must cover, so that slot's money stays refundable to its member. A distribute that
+    /// names no slot pays out only what the escrow holds outside them, in either mode, at any
+    /// time, any number of times: the expiry gate and the settle nullifier belong to the slots.
     #[authorize_once("executor", "authwit_nonce")]
     #[external("private")]
     fn distribute(
@@ -317,15 +261,16 @@ pub contract PaylinkSplit {
                 total += confirmed_pot.note.total;
             }
         }
-        assert(total > 0, "empty pot");
-
         let mut payout_sum: u128 = 0;
         for i in 0..MAX_MEMBERS {
             payout_sum += amounts[i];
         }
-        assert(payout_sum == total, "amounts must sum to the pot");
+        assert(payout_sum > 0, "empty payout");
+        assert(payout_sum >= total, "amounts must cover the pot");
 
-        privately_check_timestamp(Comparator.LTE, expires_at, self.context);
+        if total > 0 {
+            privately_check_timestamp(Comparator.LTE, expires_at, self.context);
+        }
 
         let mut shares: u32 = 0;
         for i in 0..MAX_MEMBERS {
@@ -356,9 +301,12 @@ pub contract PaylinkSplit {
             }
         }
 
-        // Off-chain settle probe, same trick as the other paylink flavors' claim status.
-        let settle = Poseidon2::hash([SETTLE_NULLIFIER_SEP, self.address.to_field()], 2);
-        self.context.push_nullifier_unsafe(settle);
+        // Off-chain settle probe, same trick as the other paylink flavors' claim status. Only a
+        // slot payout settles the pot; a slotless one leaves it open.
+        if total > 0 {
+            let settle = Poseidon2::hash([SETTLE_NULLIFIER_SEP, self.address.to_field()], 2);
+            self.context.push_nullifier_unsafe(settle);
+        }
     }
 
     /// Pulls the caller's decided share from a payout too wide to transfer directly. No expiry
