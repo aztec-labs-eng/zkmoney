@@ -62,7 +62,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getL1Clients } from "./l1Wallet"
-import { readSipaDeployed } from "./sipaSweep"
+import { AlreadySweptError, readSipaDeployed, UNTRACKED_TOKEN_ZERO } from "./sipaSweep"
 import { sipaFundingTokens } from "./loadDepositFacts"
 
 /** The stuck-sweep clock the activity feed and both exits share. */
@@ -164,17 +164,14 @@ export async function recoverSipaDeposit(
   }
   const token = held.find((t) => named && same(t.address, named)) ?? held[0]
   if (!token) {
-    // A record without its own token read the CURRENT deployment's token — on a historic-generation
-    // SIPA that read is against the wrong contract, so zero is inconclusive there.
-    throw new Error(
-      isNativeEth(named)
-        ? account
+    if (isNativeEth(named)) {
+      throw new Error(
+        account
           ? "This deposit address holds no ETH. It may already have been recovered."
-          : "This deposit address cannot recover ETH. Contact support to move it."
-        : named
-        ? "This deposit has already been swept. It will appear in your balance shortly."
-        : "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, report it from Settings before assuming the funds moved.",
-    )
+          : "This deposit address cannot recover ETH. Contact support to move it.",
+      )
+    }
+    throw named ? new AlreadySweptError() : new Error(UNTRACKED_TOKEN_ZERO)
   }
   const moved =
     named && same(token.address, named)
