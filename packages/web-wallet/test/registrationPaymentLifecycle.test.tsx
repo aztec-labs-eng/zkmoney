@@ -46,6 +46,7 @@ vi.mock("../src/features/onboarding/registrationFunnel", () => ({
 }))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
+  Spinner: () => null,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   PrimaryGradientButton: ({
     title,

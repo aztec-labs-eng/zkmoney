@@ -136,6 +136,7 @@ vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: ({ name }: { name: string }) => <span data-icon={name} />,
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  Spinner: () => null,
   PrimaryGradientButton: ({
     title,
     testId,

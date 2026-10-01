@@ -38,6 +38,13 @@ import {
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
+import {
+  useWalletPrompt,
+  useWalletPromptStall,
+  WalletPromptNote,
+  WalletPromptOpenError,
+  type WalletPromptToken,
+} from "../deposit/walletPrompt"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
 import { isPasskeyPolicyError, type PasskeyAttemptHandle } from "@obsidion/passkey-web"
@@ -427,6 +434,13 @@ export function ManualSweepAction({
   const [nudged, setNudged] = useState(false)
   const l1 = useL1Wallet()
   const busy = stage !== "idle" && stage !== "destination"
+  const prompt = useWalletPrompt()
+  const stalled = useWalletPromptStall(stage === "signing")
+  // Back to idle; the sweep the wallet still holds is handled when it answers.
+  const cancelPrompt = () => {
+    prompt.cancel()
+    setStage("idle")
+  }
   // Capacity gates the sweep live; recovery never waits on it.
   const { state: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
   const sweepBlocked = !sipaSweepAllowed(processing)
@@ -449,7 +463,13 @@ export function ManualSweepAction({
       setError("The wallet is still starting. Try again in a moment.")
       return
     }
+    if (prompt.openElsewhere) {
+      setError(prompt.openElsewhere)
+      return
+    }
+    let request: WalletPromptToken | undefined
     try {
+      request = prompt.begin()
       setStage("passkey")
       op.current?.abort()
       op.current = new AbortController()
@@ -472,13 +492,19 @@ export function ManualSweepAction({
       setStage("idle")
     } catch (err) {
       setStage("idle")
-      if (isGateCancelled(err)) return
+      if (err instanceof WalletPromptOpenError) {
+        setError(err.message)
+        return
+      }
+      if (isGateCancelled(err) || prompt.cancelled(request)) return
       fireEvent("action_failed", { action: "registration_deposit", code: failureCode(err) })
       if (isPasskeyPolicyError(err)) {
         setRefusal({ name: err.name, message: err.message })
         return
       }
       setError(err instanceof Error ? err.message.split("\n")[0] : "The sweep didn't go through.")
+    } finally {
+      prompt.settle(request)
     }
   }
 
@@ -536,6 +562,7 @@ export function ManualSweepAction({
             : "Sweep manually"}
         </button>
       )}
+      {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
       {!refusal && !busy && (
         <p
           className="zkm-type-body-sm"

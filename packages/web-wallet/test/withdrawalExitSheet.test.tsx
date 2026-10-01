@@ -172,6 +172,56 @@ describe("WithdrawalExitModal", () => {
     expect(button("Finalize this withdrawal")!.disabled).toBe(false)
   })
 
+  describe("waiting on the wallet", () => {
+    const note = () => container.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')
+    const finalize = () => act(async () => button("Finalize this withdrawal")!.click())
+    const cancel = () => act(async () => note()!.querySelector("button")!.click())
+    /** A release the wallet holds at its prompt until the test answers for it. */
+    const atPrompt = () => {
+      const held = {} as { resolve: (hash: Hex) => void; reject: (e: unknown) => void }
+      h.selfFinalize.mockImplementationOnce(
+        (_record: unknown, _wallet: unknown, opts: { onStage: (stage: string) => void }) => {
+          opts.onStage("signing")
+          return new Promise<Hex>((resolve, reject) => Object.assign(held, { resolve, reject }))
+        },
+      )
+      return held
+    }
+
+    beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }))
+    afterEach(() => vi.useRealTimers())
+
+    it("offers a way back after 30 seconds, and a late rejection reports nothing", async () => {
+      const held = atPrompt()
+      await finalize()
+      expect(container.textContent).toContain("Approve the transaction in your wallet")
+      await act(async () => vi.advanceTimersByTime(29_999))
+      expect(note()).toBeNull()
+      await act(async () => vi.advanceTimersByTime(1))
+      expect(note()!.textContent).toContain("Still waiting for MetaMask.")
+      await cancel()
+      expect(note()).toBeNull()
+      expect(button("Finalize this withdrawal")!.disabled).toBe(false)
+      await act(async () => held.reject(new Error("wallet closed")))
+      expect(h.showReportableError).not.toHaveBeenCalled()
+      expect(button("Finalize this withdrawal")!.disabled).toBe(false)
+    })
+
+    it("refuses a second release while the wallet holds the first, then lands its late hash", async () => {
+      const held = atPrompt()
+      await finalize()
+      await act(async () => vi.advanceTimersByTime(30_000))
+      await cancel()
+      await finalize()
+      expect(h.selfFinalize).toHaveBeenCalledTimes(1)
+      expect(container.querySelector('[data-testid="withdrawal-exit-refused"]')?.textContent).toBe(
+        "Your wallet still has the previous request open. Approve or reject it there first.",
+      )
+      await act(async () => held.resolve(L1_TX))
+      expect(container.textContent).toContain("Withdrawal released")
+    })
+  })
+
   // A paylink recovery must be signed by the link's recipient, which the connected account may not be.
   it("keeps the connected row open to change accounts", async () => {
     await act(async () => walletRow().click())

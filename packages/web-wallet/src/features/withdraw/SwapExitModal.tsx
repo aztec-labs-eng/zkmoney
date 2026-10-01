@@ -31,6 +31,13 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { waitedLabel } from "../deposit/DepositExitModal"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
+import {
+  useWalletPrompt,
+  useWalletPromptStall,
+  WalletPromptNote,
+  WalletPromptOpenError,
+  type WalletPromptToken,
+} from "../deposit/walletPrompt"
 import { ExitWalletRow } from "./ExitWalletRow"
 import { executeSwapWithdrawal, recoverSwapWithdrawal, type SwapExitReason } from "./swapRecovery"
 import { unswappableCopy } from "./unswappableCopy"
@@ -83,6 +90,15 @@ export function SwapExitModal({
   const [stage, setStage] = useState<L1ExitStage>()
   const [submitUrl, setSubmitUrl] = useState<string>()
   const [txHash, setTxHash] = useState<Hex>()
+  const [refused, setRefused] = useState<string>()
+  const prompt = useWalletPrompt()
+  const stalled = useWalletPromptStall(phase === "working" && stage === "signing")
+  // Back to the form; the transaction the wallet still holds is handled when it answers.
+  const cancelPrompt = () => {
+    prompt.cancel()
+    setStage(undefined)
+    setPhase("form")
+  }
 
   const typedValid = isAddress(destination)
   const target = typedValid ? (destination as Address) : null
@@ -95,7 +111,12 @@ export function SwapExitModal({
   const enteredAt = record.phaseEnteredAt ?? record.startTime
 
   const submit = async (next: ExitAction) => {
+    if (prompt.openElsewhere) {
+      setRefused(prompt.openElsewhere)
+      return
+    }
     setAction(next)
+    setRefused(undefined)
     setPhase("working")
     setStage(undefined)
     setSubmitUrl(undefined)
@@ -107,7 +128,9 @@ export function SwapExitModal({
       onHelperOpened: setSubmitUrl,
       onStage: setStage,
     }
+    let request: WalletPromptToken | undefined
     try {
+      request = prompt.begin()
       const hash =
         next === "recover"
           ? await recoverSwapWithdrawal(record, opts)
@@ -121,12 +144,18 @@ export function SwapExitModal({
       })
     } catch (e) {
       setPhase("form")
-      if (isPasskeyCancelled(e) || isWalletRejection(e)) return
+      if (e instanceof WalletPromptOpenError) {
+        setRefused(e.message)
+        return
+      }
+      if (prompt.cancelled(request) || isPasskeyCancelled(e) || isWalletRejection(e)) return
       const scope = next === "execute" ? "withdrawal:swap-execute" : "withdrawal:swap-recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
       showReportableError(e, next === "execute" ? "withdrawal:swap" : "withdrawal:recovery", {
         title: next === "execute" ? "Swap failed" : "Recovery failed",
       })
+    } finally {
+      prompt.settle(request)
     }
   }
 
@@ -163,6 +192,11 @@ export function SwapExitModal({
             </p>
 
             {!bridgeMode && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />}
+            {refused && (
+              <p role="alert" className="ww-sheet__note" data-testid="swap-exit-refused">
+                {refused}
+              </p>
+            )}
 
             <div>
               <ConfirmationSheetDetailRow label="Amount" value={amount} />
@@ -238,6 +272,7 @@ export function SwapExitModal({
                 {stage ? STAGE_LABEL[action][stage] : "Preparing…"}
               </span>
             </div>
+            {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
             {stage === "awaiting-browser" && submitUrl && (
               <p
                 style={{

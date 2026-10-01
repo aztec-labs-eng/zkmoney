@@ -26,6 +26,7 @@ type DepositParams = {
   tokenSymbol: string
   token?: { address: Hex; decimals: number }
   onSubmitted?: (h: Hex) => void
+  onStage?: (stage: string) => void
   preflight: (fresh: { feeDisplay: string }) => Promise<void>
   beforeApprove?: (submission: string) => Promise<void>
 }
@@ -915,5 +916,80 @@ describe.each([
     await type("2")
     expect(button("Deposit funds").disabled).toBe(true)
     expect(container.textContent).toContain("screening-notice")
+  })
+})
+
+describe("DepositFromWalletModal waiting on the wallet", () => {
+  const OPEN = "Your wallet still has the previous request open. Approve or reject it there first."
+  const note = () => byTestId("wallet-prompt-stall")
+  const stall = () => act(async () => vi.advanceTimersByTime(30_000))
+  const cancel = () => act(async () => note()!.querySelector("button")!.click())
+  /** Reaches the confirm step, then a transfer the wallet holds until the test answers for it. */
+  async function toPrompt() {
+    await render("0.5")
+    await type("2")
+    await act(async () => button("Deposit funds").click())
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    const held = {} as { resolve: (hash: Hex) => void; reject: (e: unknown) => void }
+    deposit.mockImplementationOnce(async (params) => {
+      params.onStage?.("sending")
+      const txHash = await new Promise<Hex>((resolve, reject) =>
+        Object.assign(held, { resolve, reject }),
+      )
+      params.onSubmitted?.(txHash)
+      return { txHash, address: "0xdeadbeef", name: "alice" }
+    })
+    await act(async () => button("Confirm deposit").click())
+    expect(container.textContent).toContain("Approve the transfer in your wallet")
+    return held
+  }
+
+  afterEach(() => vi.useRealTimers())
+
+  it("offers a way back once the wallet has shown nothing for 30 seconds", async () => {
+    await toPrompt()
+    await act(async () => vi.advanceTimersByTime(29_999))
+    expect(note()).toBeNull()
+    await act(async () => vi.advanceTimersByTime(1))
+    expect(note()!.textContent).toContain("Still waiting for Rainbow.")
+    await cancel()
+    expect(note()).toBeNull()
+    expect(button("Confirm deposit").disabled).toBe(false)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("still hands off a hash that arrives after Cancel", async () => {
+    const held = await toPrompt()
+    await stall()
+    await cancel()
+    await act(async () => held.resolve("0xabc" as Hex))
+    expect(onSent).toHaveBeenCalledWith(expect.objectContaining({ txHash: "0xabc" }))
+    expect(fireEvent).toHaveBeenCalledWith(
+      "deposit_funded",
+      expect.objectContaining({ funding: "wallet" }),
+    )
+  })
+
+  it("swallows a rejection that arrives after Cancel", async () => {
+    const { showReportableError } = await import("../src/errors/errorModal")
+    vi.mocked(showReportableError).mockClear()
+    const held = await toPrompt()
+    await stall()
+    await cancel()
+    await act(async () => held.reject(new Error("wallet closed")))
+    expect(showReportableError).not.toHaveBeenCalled()
+    expect(fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
+    expect(onSendFailed).not.toHaveBeenCalled()
+    expect(button("Confirm deposit").disabled).toBe(false)
+  })
+
+  it("refuses a second confirm while the wallet still holds the first request", async () => {
+    await toPrompt()
+    await stall()
+    await cancel()
+    await act(async () => button("Confirm deposit").click())
+    expect(deposit).toHaveBeenCalledTimes(1)
+    expect(reason()).toBe(OPEN)
+    expect(button("Confirm deposit").disabled).toBe(false)
   })
 })

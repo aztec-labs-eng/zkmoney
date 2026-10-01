@@ -183,6 +183,36 @@ describe("SwapExitModal", () => {
       expect(button(/^Recover DAI to/)).toBeTruthy()
     })
 
+    it("offers a way back after 30 seconds at the wallet prompt, and swallows a late rejection", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      try {
+        const held = {} as { reject: (e: unknown) => void }
+        h.executeSwapWithdrawal.mockImplementationOnce(
+          (_record: unknown, opts: { onStage: (stage: string) => void }) => {
+            opts.onStage("signing")
+            return new Promise<never>((_, reject) => Object.assign(held, { reject }))
+          },
+        )
+        await act(async () => button(/^Run the swap now$/)!.click())
+        expect(container.textContent).toContain("Approve the swap in your wallet")
+        await act(async () => vi.advanceTimersByTime(30_000))
+        const note = container.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')!
+        expect(note.textContent).toContain("Still waiting for your wallet.")
+        await act(async () => note.querySelector("button")!.click())
+        expect(button(/^Run the swap now$/)!.disabled).toBe(false)
+        await act(async () => button(/^Run the swap now$/)!.click())
+        expect(h.executeSwapWithdrawal).toHaveBeenCalledTimes(1)
+        expect(container.querySelector('[data-testid="swap-exit-refused"]')?.textContent).toBe(
+          "Your wallet still has the previous request open. Approve or reject it there first.",
+        )
+        await act(async () => held.reject(new Error("wallet closed")))
+        expect(h.showReportableError).not.toHaveBeenCalled()
+        expect(button(/^Run the swap now$/)!.disabled).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it("starts the recovery destination at the withdrawal's recipient and lets it be changed", async () => {
       const input = container.querySelector<HTMLInputElement>('input[aria-label="Recover DAI to"]')!
       expect(input.value).toBe(RECIPIENT)

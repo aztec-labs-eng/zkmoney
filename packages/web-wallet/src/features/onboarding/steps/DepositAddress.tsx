@@ -9,7 +9,13 @@ import {
   type PortalCapacityStore,
   type RequiredCredit,
 } from "@obsidion/front-core"
-import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import {
+  GradientText,
+  Icon,
+  PrimaryGradientButton,
+  Spinner,
+  TopNavIconButton,
+} from "@obsidion/web-ds"
 import { getConfig, l1ChainFor } from "../../../config/env"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import { showErrorModal, showReportableError } from "../../../errors/errorModal"
@@ -38,6 +44,13 @@ import { fundingCapacityView, type FundingCapacityView } from "../../deposit/fun
 import { FundingPreflightError, runFundingPreflight } from "../../deposit/fundingPreflight"
 import { readL1DepositTokenBalance } from "../../deposit/l1DepositTokenBalance"
 import { OneTimeAddressWarning } from "../../deposit/OneTimeAddressWarning"
+import {
+  useWalletPrompt,
+  useWalletPromptStall,
+  WalletPromptNote,
+  WalletPromptOpenError,
+  type WalletPromptToken,
+} from "../../deposit/walletPrompt"
 import { formatPublicLimit } from "../../limits/publicLimit"
 import { reportRegistrationDepositShown } from "../registrationFunnel"
 import {
@@ -312,6 +325,14 @@ function ConnectedWalletPay({
   const tokens = depositTokensFor(getConfig().network)
   const [picked, setPicked] = useState<DepositTokenOption>(tokens[0])
   const [confirming, setConfirming] = useState(false)
+  const prompt = useWalletPrompt()
+  const stalled = useWalletPromptStall(state === "sending")
+  // Back to the ask; the transfer the wallet still holds is tracked when it answers.
+  const cancelPrompt = () => {
+    prompt.cancel()
+    setPayment(key, undefined)
+    setConfirming(false)
+  }
   const held = heldToken
     ? tokens.find((t) => (t.address ?? token).toLowerCase() === heldToken.toLowerCase())
     : undefined
@@ -328,6 +349,11 @@ function ConnectedWalletPay({
     }
     let hash = current?.hash
     let failed = false
+    if (!current && prompt.openElsewhere) {
+      setRefusal(prompt.openElsewhere)
+      return
+    }
+    let request: WalletPromptToken | undefined
     setRefusal(undefined)
     setPayment(key, { state: hash ? "confirming" : "checking", hash })
     try {
@@ -351,6 +377,7 @@ function ConnectedWalletPay({
         // A new read of the address's own bucket right before the wallet prompt. It reserves nothing.
         if (!funding.store) throw new FundingPreflightError("capacity", CAPACITY_UNCONFIRMED)
         await runFundingPreflight({ store: funding.store, required: funding.required })
+        request = prompt.begin()
         setPayment(key, { state: "sending" })
         const { walletClient, account, chain } = await getL1Clients(chainId, l1.account!)
         hash = await walletClient.writeContract({
@@ -361,6 +388,7 @@ function ConnectedWalletPay({
           account,
           chain,
         })
+        prompt.settle(request)
       }
       setPayment(key, { state: "confirming", hash })
       setConfirming(false)
@@ -377,7 +405,9 @@ function ConnectedWalletPay({
     } catch (e) {
       // An RPC error or timeout does not prove failure: recheck the same hash, never resend it.
       setPayment(key, hash && !failed ? { state: "check", hash } : undefined)
-      if (e instanceof FundingPreflightError) setRefusal(e.message)
+      if (e instanceof WalletPromptOpenError) setRefusal(e.message)
+      else if (prompt.cancelled(request)) return
+      else if (e instanceof FundingPreflightError) setRefusal(e.message)
       else if (isWalletDisconnect(e)) {
         showErrorModal({
           title: "Wallet disconnected",
@@ -387,6 +417,8 @@ function ConnectedWalletPay({
         const network = l1ChainFor(chainId).name
         setRefusal(`Your wallet is on another network. Switch it to ${network} and try again.`)
       } else if (!isWalletRejection(e)) showReportableError(e, "registration:fund")
+    } finally {
+      prompt.settle(request)
     }
   }
 
@@ -402,13 +434,15 @@ function ConnectedWalletPay({
       ? "Confirming payment…"
       : state === "check"
       ? "Check payment status"
+      : l1.connecting && !l1.account
+      ? "Connecting…"
       : !l1.account
       ? "Connect your wallet"
       : total === 0n
       ? "Wallet connected"
       : `Pay ${formatDepositDue(total, tokens[0].decimals)} from ${l1.walletName ?? "wallet"}`
   const subtitle = !l1.account
-    ? "Use WalletConnect, Rainbow, or MetaMask"
+    ? "Use Rainbow, MetaMask, Rabby, or WalletConnect"
     : total === 0n
     ? "Send any amount to the address above"
     : shortAddr(l1.account)
@@ -422,6 +456,10 @@ function ConnectedWalletPay({
     state === "idle" && l1.account && total > 0n && !overLimit
       ? refusal ?? funding.reason
       : undefined
+  const rowBusy = state === "checking" || state === "sending" || (l1.connecting && !l1.account)
+  const stallNote = stalled && (
+    <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />
+  )
   return (
     <>
       <div className="ww-deposit__or">
@@ -442,6 +480,7 @@ function ConnectedWalletPay({
         type="button"
         className="zkm-btn-reset zkm-pressable ww-deposit__connect"
         disabled={disabled}
+        aria-busy={rowBusy || undefined}
         onClick={() =>
           void (state === "check" ? pay() : l1.account ? setConfirming(true) : l1.connect())
         }
@@ -453,8 +492,13 @@ function ConnectedWalletPay({
           <b>{title}</b>
           <span>{subtitle}</span>
         </span>
-        <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+        {rowBusy ? (
+          <Spinner size={16} />
+        ) : (
+          <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+        )}
       </button>
+      {!confirming && stallNote}
       {reason && (
         <p className="ww-capacity__reason" role="status" data-testid="registration-pay-reason">
           {reason}
@@ -486,6 +530,7 @@ function ConnectedWalletPay({
           state={state as keyof typeof PAY_STAGE_LABEL}
           canStart={!overLimit && cleared && funding.canFund}
           reason={reason}
+          note={stallNote}
           onConfirm={() => void pay()}
           onClose={() => {
             setRefusal(undefined)
@@ -519,6 +564,7 @@ function PayConfirmModal({
   state,
   canStart,
   reason,
+  note,
   onConfirm,
   onClose,
 }: {
@@ -539,6 +585,8 @@ function PayConfirmModal({
   /** A new payment may start. */
   canStart: boolean
   reason?: string
+  /** Sits under the button: the stall note while the wallet holds the transfer. */
+  note?: ReactNode
   onConfirm: () => void
   onClose: () => void
 }) {
@@ -693,6 +741,7 @@ function PayConfirmModal({
         onClick={onConfirm}
         style={{ width: "100%", height: 48 }}
       />
+      {note}
     </Modal>
   )
 }
