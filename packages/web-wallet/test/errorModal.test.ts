@@ -35,6 +35,31 @@ describe("showReportableError", () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
   })
 
+  it("tells the person to wait and reload for a WebAssembly memory failure, and keeps the report", async () => {
+    const reload = vi.fn()
+    vi.stubGlobal("location", { reload })
+    const error = Object.assign(new Error("Out of memory"), { name: "RangeError" })
+    const seen: ErrorModalPayload[] = []
+    const unsub = subscribeErrorModal((p) => seen.push(p))
+    showReportableError(error, "request-link:create", {
+      message: "The request link wasn't created — try again.",
+    })
+    unsub()
+
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({
+      title: "Not enough memory",
+      message:
+        "The browser could not give zk.money the memory it needs. Wait a few seconds, then reload the page.",
+      detail: error.stack,
+      showReport: true,
+      context: "request-link:create",
+    })
+    expect(seen[0]!.retry?.label).toBe("Reload page")
+    seen[0]!.retry!.run()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+  })
+
   it("offers a report for an unknown error", () => {
     expect(shown(new Error("boom"))).toMatchObject({ title: "Unexpected error", showReport: true })
   })

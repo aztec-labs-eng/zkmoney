@@ -42,8 +42,11 @@ import {
   readDepositFee,
   readDepositMessageKey,
   readFundingTransfers,
+  readFundingTransfersMany,
+  readSipaBalancesMany,
   readSipaFundingStatus,
   readSweepEvents,
+  readSweepEventsMany,
   TX_AMOUNT_CAP,
 } from "../../src/services/sipaClaim.js"
 import { OxideTokenContract } from "@obsidion/contracts"
@@ -168,6 +171,113 @@ describe("readSweepEvents", () => {
   })
 })
 
+describe("readSweepEventsMany", () => {
+  const SIPA_2 = "0x2222222222222222222222222222222222222222" as Address
+  const sweep = (address: Address, blockNumber: bigint, index: bigint) => ({
+    address,
+    args: { index, amount: 1n },
+    blockNumber,
+    transactionHash: TX_HASH,
+  })
+
+  it("scans every SIPA in one address-list read over their union, keeping each to its window", async () => {
+    const getContractEvents = vi.fn(async (_request: object) => [
+      sweep(SIPA, 100n, 1n),
+      sweep(SIPA_2, 100n, 2n),
+      sweep(SIPA_2, 400n, 3n),
+    ])
+    const client = { getBlockNumber: vi.fn(), getContractEvents } as unknown as PublicClient
+
+    const sweeps = await readSweepEventsMany(
+      client,
+      [
+        { sipa: SIPA, fromBlock: 50n },
+        { sipa: SIPA_2, fromBlock: 300n },
+      ],
+      500n,
+    )
+
+    expect(getContractEvents).toHaveBeenCalledOnce()
+    expect(getContractEvents.mock.calls[0]![0]).toMatchObject({
+      address: [SIPA, SIPA_2],
+      eventName: "Sweep",
+      fromBlock: 50n,
+      toBlock: 500n,
+    })
+    expect(client.getBlockNumber).not.toHaveBeenCalled()
+    expect(sweeps.get(SIPA.toLowerCase())!.map((s) => s.index)).toEqual([1n])
+    expect(sweeps.get(SIPA_2.toLowerCase())!.map((s) => s.index)).toEqual([3n])
+  })
+
+  it("reaches back the look-back for a SIPA with no cursor, and reads nothing for no SIPAs", async () => {
+    const getContractEvents = vi.fn(async (_request: object) => [])
+    const client = { getContractEvents } as unknown as PublicClient
+
+    expect(await readSweepEventsMany(client, [], 60_000n)).toEqual(new Map())
+    expect(getContractEvents).not.toHaveBeenCalled()
+
+    await readSweepEventsMany(client, [{ sipa: SIPA }, { sipa: SIPA, fromBlock: 59_000n }], 60_000n)
+    expect(getContractEvents.mock.calls[0]![0]).toMatchObject({ fromBlock: 10_000n })
+  })
+})
+
+describe("readFundingTransfersMany", () => {
+  const TOKEN = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address
+  const SIPA_2 = "0x2222222222222222222222222222222222222222" as Address
+
+  it("filters Transfer on to = any SIPA and groups by recipient", async () => {
+    const getContractEvents = vi.fn(async (_request: object) => [
+      { args: { from: PORTAL, to: SIPA_2, value: 5n }, blockNumber: 10n, transactionHash: TX_HASH },
+    ])
+    const client = { getContractEvents } as unknown as PublicClient
+
+    const transfers = await readFundingTransfersMany(
+      client,
+      TOKEN,
+      [
+        { sipa: SIPA, fromBlock: 0n },
+        { sipa: SIPA_2, fromBlock: 0n },
+      ],
+      20n,
+    )
+
+    expect(getContractEvents.mock.calls[0]![0]).toMatchObject({
+      address: TOKEN,
+      eventName: "Transfer",
+      args: { to: [SIPA, SIPA_2] },
+    })
+    expect(transfers.get(SIPA.toLowerCase())).toEqual([])
+    expect(transfers.get(SIPA_2.toLowerCase())).toEqual([
+      { from: PORTAL, amount: 5n, blockNumber: 10n, txHash: TX_HASH },
+    ])
+  })
+})
+
+describe("readSipaBalancesMany", () => {
+  const TOKEN = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address
+
+  it("reads each token balance and the ETH balance in one Multicall3 call, dropping failures", async () => {
+    const multicall = vi.fn(async (_request: object) => [
+      { status: "success", result: 7n },
+      { status: "failure", error: new Error("reverted") },
+    ])
+    const client = { multicall } as unknown as PublicClient
+
+    const balances = await readSipaBalancesMany(client, [SIPA], [TOKEN])
+
+    expect(multicall).toHaveBeenCalledOnce()
+    expect(multicall.mock.calls[0]![0]).toMatchObject({
+      multicallAddress: MULTICALL3_ADDRESS,
+      allowFailure: true,
+      contracts: [
+        { address: TOKEN, functionName: "balanceOf", args: [SIPA] },
+        { address: MULTICALL3_ADDRESS, functionName: "getEthBalance", args: [SIPA] },
+      ],
+    })
+    expect(balances.get(SIPA.toLowerCase())).toEqual(new Map([[TOKEN.toLowerCase(), 7n]]))
+  })
+})
+
 describe("readDepositMessageKey", () => {
   // In-field values — real message keys are sha256ToField outputs (< BN254 r).
   const KEY_A = `0x${"0a".repeat(32)}` as Hex
@@ -256,6 +366,11 @@ describe("readSipaFundingStatus", () => {
   }
   /** Same SIPA, on a deployment that skims a funding cut on top of the sweep fee. */
   const withCut = { ...params, fpcFundingCut: 40n }
+
+  it("classifies a balance the caller already read without reading it again", async () => {
+    const status = await readSipaFundingStatus(client(0n, 100n), { ...params, balance: 101n })
+    expect(status).toMatchObject({ balance: 101n, sweepable: true })
+  })
 
   it("balance must strictly exceed the fee to be sweepable", async () => {
     expect((await readSipaFundingStatus(client(100n, 100n), params)).sweepable).toBe(false)

@@ -1104,6 +1104,7 @@ export function useActivityEntries(): ActivityEntriesState {
               depositDetailExit
                 ? {
                     title: depositDetailExit.title,
+                    sweep: depositDetailExit.canSweep,
                     onStart: () => openDepositExit(depositDetail, depositDetailProcessing),
                   }
                 : undefined

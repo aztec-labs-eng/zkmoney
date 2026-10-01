@@ -9,6 +9,12 @@ import {
   currentBrowserEscapeUrl,
 } from "../src/lib/browserEscapeUrl"
 import {
+  arrivalMark,
+  captureEscapeArrival,
+  reservationMark,
+  resetEscapeArrivalForTests,
+} from "../src/lib/escapeMark"
+import {
   inviteArrivalCode,
   rememberInviteArrival,
   resetInviteArrivalForTests,
@@ -30,7 +36,20 @@ const inputs = (over: Partial<Parameters<typeof browserEscapeUrl>[0]> = {}) => (
   ...over,
 })
 
+/** Shapes of published user agents, not device captures. */
+const UA = {
+  iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
+  iosSafari:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+  androidChrome:
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.71 Mobile Safari/537.36",
+}
+const useUserAgent = (userAgent: string) =>
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
+
 afterEach(() => {
+  vi.restoreAllMocks()
+  resetEscapeArrivalForTests()
   resetInviteArrivalForTests()
   visit.source = "direct"
   window.history.replaceState(null, "", "/")
@@ -138,6 +157,92 @@ describe("browserEscapeUrl", () => {
       }
     },
   )
+})
+
+describe("the in-app card's mark", () => {
+  it("marks the link from an app's browser with the app it is", () => {
+    expect(
+      browserEscapeUrl(inputs({ arrivalCode: "bcd2345", source: "x-post", inApp: "ios_x" })),
+    ).toBe(`${PAGE}?invite=bcd2345&utm_source=x-post&via=in_app_card&in_app=ios_x`)
+  })
+
+  it("marks the live page's link only in an app's browser", () => {
+    useUserAgent(UA.iosX)
+    expect(currentBrowserEscapeUrl()).toBe(`${PAGE}?via=in_app_card&in_app=ios_x`)
+    useUserAgent(UA.androidChrome)
+    expect(currentBrowserEscapeUrl()).toBe(PAGE)
+  })
+
+  it("never copies a mark from the current address", () => {
+    const href = `${PAGE}?via=in_app_card&in_app=ios_x`
+    expect(browserEscapeUrl(inputs({ href }))).toBe(PAGE)
+  })
+})
+
+describe("captureEscapeArrival", () => {
+  it("counts a load from the card's link outside an app's browser, and leaves the invite", () => {
+    useUserAgent(UA.iosSafari)
+    window.history.replaceState(null, "", "/?invite=bcd2345&via=in_app_card&in_app=ios_x")
+    captureEscapeArrival()
+    expect(arrivalMark()).toEqual({ via: "in_app_card", in_app: "ios_x" })
+    expect(reservationMark()).toEqual({ via: "in_app_card", in_app: "ios_x" })
+    expect(window.location.search).toBe("?invite=bcd2345")
+    captureInviteParam()
+    expect(inviteArrivalCode()).toBe("bcd2345")
+  })
+
+  it("counts an arrival in Chrome on Android, X's way out there", () => {
+    useUserAgent(UA.androidChrome)
+    window.history.replaceState(null, "", "/?via=in_app_card&in_app=android_x")
+    captureEscapeArrival()
+    expect(arrivalMark()).toEqual({ via: "in_app_card", in_app: "android_x" })
+    expect(window.location.search).toBe("")
+  })
+
+  it("counts the arrival without an app it cannot name", () => {
+    useUserAgent(UA.iosSafari)
+    window.history.replaceState(null, "", "/?via=in_app_card&in_app=bogus")
+    captureEscapeArrival()
+    expect(arrivalMark()).toEqual({ via: "in_app_card" })
+    expect(window.location.search).toBe("")
+  })
+
+  it("counts nothing in an app's browser, where the reservation can only follow Try here anyway", () => {
+    useUserAgent(UA.iosX)
+    window.history.replaceState(null, "", "/?via=in_app_card&in_app=ios_x")
+    captureEscapeArrival()
+    expect(arrivalMark()).toBeUndefined()
+    expect(reservationMark()).toEqual({ via: "try_anyway", in_app: "ios_x" })
+    expect(window.location.search).toBe("")
+  })
+
+  it.each(["try_anyway", "other"])("counts nothing for via=%s, and removes it", (via) => {
+    useUserAgent(UA.iosSafari)
+    window.history.replaceState(null, "", `/?via=${via}&in_app=android_other`)
+    captureEscapeArrival()
+    expect(arrivalMark()).toBeUndefined()
+    expect(reservationMark()).toBeUndefined()
+    expect(window.location.search).toBe("")
+  })
+
+  it("removes a lone in_app and keeps the rest of the address", () => {
+    useUserAgent(UA.iosSafari)
+    window.history.replaceState(null, "", "/claim?foo=1&in_app=ios_x#frag")
+    captureEscapeArrival()
+    expect(arrivalMark()).toBeUndefined()
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+      "/claim?foo=1#frag",
+    )
+  })
+
+  it("leaves an unmarked address alone", () => {
+    useUserAgent(UA.iosSafari)
+    window.history.replaceState(null, "", "/?invite=bcd2345")
+    const replace = vi.spyOn(window.history, "replaceState")
+    captureEscapeArrival()
+    expect(replace).not.toHaveBeenCalled()
+    expect(arrivalMark()).toBeUndefined()
+  })
 })
 
 describe("carryEscapeParams", () => {

@@ -434,6 +434,7 @@ async function recoveryDeployment(
     const { historic } = await IntraRollupMigrationService.detectHistoricDeployments({
       ...config.oxideProfile,
       network: config.network,
+      publicClient,
     })
     for (const candidate of [tuple, ...historic]) {
       if (
