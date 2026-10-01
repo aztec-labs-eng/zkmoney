@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   clipboard: vi.fn(),
   share: vi.fn(),
   record: vi.fn(),
+  pending: false,
 }))
 vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => mocks.phone }))
 vi.mock("../src/features/contacts/myCode", () => ({ mintMyConnectLink: mocks.mint }))
@@ -17,6 +18,9 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
 }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: "alice" }),
+}))
+vi.mock("../src/features/onboarding/webRegistration", () => ({
+  useTagPresentationPending: () => mocks.pending,
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn() }))
@@ -73,6 +77,21 @@ describe.each([false, true])("ShareTagModal lifecycle and payload (phone=%s)", (
       ),
     )
   }
+
+  it.each([true, false])(
+    "says a tag that is not active yet cannot receive payments (pending=%s)",
+    async (pending) => {
+      mocks.pending = pending
+      await render()
+      const note = container.querySelector('[data-testid="share-tag-inactive"]')
+      expect(note?.textContent ?? null).toBe(
+        pending
+          ? "@alice isn't active yet, so it can't receive payments. People can still connect with you."
+          : null,
+      )
+      mocks.pending = false
+    },
+  )
 
   it("mints once under StrictMode and carries the full link in QR and every clipboard control", async () => {
     await render()
@@ -165,9 +184,11 @@ describe.each([false, true])("ShareTagModal lifecycle and payload (phone=%s)", (
     expect(mocks.mint).toHaveBeenCalledTimes(1)
     await click("Copy link")
     expect(mocks.clipboard).toHaveBeenLastCalledWith(link)
-    act(() => document.activeElement!.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    ))
+    act(() =>
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      ),
+    )
     expect(close).toHaveBeenCalledTimes(1)
   })
 
@@ -180,9 +201,11 @@ describe.each([false, true])("ShareTagModal lifecycle and payload (phone=%s)", (
       const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!
       const buttons = [...dialog.querySelectorAll<HTMLButtonElement>("button")]
       buttons[buttons.length - 1].focus()
-      act(() => document.activeElement!.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
-      ))
+      act(() =>
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
+        ),
+      )
       expect(document.activeElement).toBe(buttons[0])
       expect(buttons[0].getAttribute("aria-label")).toBe("Close")
       await act(async () => root.render(null))
