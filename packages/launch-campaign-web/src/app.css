@@ -2197,6 +2197,59 @@ button {
   height: 100%;
 }
 
+/* The laptop help card: the Windows line, and the optional question under the actions. */
+.lcw-result.lcw-result--refusal > .lcw-phone-help__windows {
+  max-width: 320px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+  color: var(--text-primary);
+  text-align: left;
+}
+
+.lcw-phone-help__ask {
+  width: 100%;
+  max-width: 340px;
+  margin-top: 8px;
+  padding-top: 14px;
+  border-top: 1px solid #303030;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lcw-result .lcw-phone-help__ask p {
+  max-width: 100%;
+  font-size: 13px;
+}
+
+.lcw-result .lcw-phone-help__ask .lcw-phone-help__thanks {
+  color: var(--accent-green);
+}
+
+.lcw-phone-help__answers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.lcw-phone-help__answer {
+  padding: 6px 12px;
+  border: 1px solid #303030;
+  border-radius: 999px;
+  background: none;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  transition: background-color 0.15s ease;
+}
+
+.lcw-phone-help__answer:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
 /* ---- Notifications flow -------------------------------------------------- */
 
 .lcw-notif {

@@ -13,6 +13,7 @@
  * response is unreadable by design, so this module is fire-and-forget by construction.
  */
 import type { RegistrationKind } from "@obsidion/core/types"
+import type { PasskeyOs } from "@obsidion/passkey-web"
 
 /** The campaign side of the shared-PostHog funnel. Adding a name here requires the same name in
  * zkmoney-api's FORWARDED_EVENTS (and its props in FORWARDED_PROPS) in the same change, or the
@@ -43,6 +44,10 @@ export type CampaignEvent =
   // The "open this in your browser" card in an app's built-in browser — props: InAppCardProps.
   | "campaign_in_app_shown" // once per page load per `when`
   | "campaign_in_app_exit" // one of the card's controls tapped — props: InAppCardProps + control
+  // The help card after a laptop's passkey sheet closed with nothing saved — props: PhoneHelpProps.
+  | "campaign_phone_help_shown" // every card shown
+  | "campaign_phone_help_exit" // one of the card's controls tapped — props: + control
+  | "campaign_phone_help_answer" // the one-tap answer to "What happened?" — props: + close_answer
 
 export type CampaignProps = Record<string, string | number | boolean | undefined>
 
@@ -64,6 +69,17 @@ export type EscapeMark =
   | { via: "in_app_card"; in_app?: InAppBrowser }
   | { via: "try_anyway"; in_app: InAppBrowser }
   | { via: "phone_link" }
+
+/** How long the closed passkey request was open, and the route chosen in the app before it. */
+export type PhoneHelpSheetOpen = "under_10s" | "10s_plus"
+export type PhoneHelpRoute = "phone_qr" | "security_key"
+export type PhoneHelpControl = "try_again" | "phone_link" | "security_key" | "copy_link"
+export type CloseAnswer = "no_phone" | "no_bluetooth" | "windows_hello" | "phone_failed" | "other"
+export type PhoneHelpProps = {
+  sheet_open: PhoneHelpSheetOpen
+  sheet_route: PhoneHelpRoute
+  os: PasskeyOs
+}
 
 /** Closed failure vocabulary for campaign_reserve_failed. Never free text. */
 export type ReserveFailureCode =
