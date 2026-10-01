@@ -508,6 +508,62 @@ describe("syncSipaDeposits", () => {
     },
   )
 
+  it("hands each funding read its batched balance and leaves a token the batch missed to its own read", async () => {
+    const { deps } = makeDeps()
+    const usdc = {
+      address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address,
+      symbol: "USDC",
+      decimals: 6,
+    }
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 0n,
+      scaledBalance: 0n,
+      fee: 100n,
+      sweepable: false,
+    })
+    vi.mocked(sdk.readSipaBalancesMany).mockResolvedValueOnce(
+      new Map([[SIPA_A, new Map([[deps.token.address, 700n]])]]),
+    )
+
+    await syncSipaDeposits({
+      ...deps,
+      token: { ...deps.token, decimals: 18 },
+      fundingTokens: [deps.token, usdc],
+    })
+
+    expect(mocks.readSipaFundingStatus).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ token: deps.token.address, balance: 700n }),
+    )
+    expect(mocks.readSipaFundingStatus).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ token: usdc.address, balance: undefined }),
+    )
+  })
+
+  it("isolates a record whose stored secret does not parse", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_B, {
+      phase: "broadcast",
+      messageSecret: "not-a-field",
+      recipientL2Address: RECIPIENT_HEX,
+      startTime: 1,
+      amount: "0",
+    })
+    const { deps, tokenService } = makeDeps(store)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
+    ])
+
+    const result = await syncSipaDeposits(deps)
+
+    expect(result).toMatchObject({ claimed: 1, failed: 1 })
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledOnce()
+  })
+
   it("targets the largest normalized balance for recovery when no token is sweepable", async () => {
     const { deps, store } = makeDeps()
     const usdc = {

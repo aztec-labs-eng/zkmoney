@@ -429,14 +429,15 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
       if (!r.messageSecret || isSettledSipaPhase(r.phase)) continue
       if (r.recipientL2Address?.toLowerCase() !== recipientKey) continue
       if (seen.has(r.messageSecret.toLowerCase())) continue
-      const pseudo: SipaEvent = {
-        sharedSecretSalt: Fr.fromString(r.messageSecret),
-        resweepable: false,
-        intentHash: NO_EVENT_INTENT,
-      }
-      await plan("record", () =>
-        syncOneEvent(deps, pseudo, depositImplementation, result, run, r.sipaAddress),
-      )
+      const secret = r.messageSecret
+      await plan("record", () => {
+        const pseudo: SipaEvent = {
+          sharedSecretSalt: Fr.fromString(secret),
+          resweepable: false,
+          intentHash: NO_EVENT_INTENT,
+        }
+        return syncOneEvent(deps, pseudo, depositImplementation, result, run, r.sipaAddress)
+      })
     }
 
     const reads = await readDueScans(deps, run, due)

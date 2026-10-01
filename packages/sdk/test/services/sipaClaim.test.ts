@@ -366,6 +366,11 @@ describe("readSipaFundingStatus", () => {
   /** Same SIPA, on a deployment that skims a funding cut on top of the sweep fee. */
   const withCut = { ...params, fpcFundingCut: 40n }
 
+  it("classifies a balance the caller already read without reading it again", async () => {
+    const status = await readSipaFundingStatus(client(0n, 100n), { ...params, balance: 101n })
+    expect(status).toMatchObject({ balance: 101n, sweepable: true })
+  })
+
   it("balance must strictly exceed the fee to be sweepable", async () => {
     expect((await readSipaFundingStatus(client(100n, 100n), params)).sweepable).toBe(false)
     expect((await readSipaFundingStatus(client(101n, 100n), params)).sweepable).toBe(true)
