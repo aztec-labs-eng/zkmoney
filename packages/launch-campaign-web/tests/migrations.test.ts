@@ -430,6 +430,89 @@ describe.skipIf(!pgUrl)("postgres migrations", () => {
   })
 })
 
+describe.skipIf(!pgUrl)("postgres handle reconciliation", () => {
+  const pool = pgUrl ? new pg.Pool({ connectionString: pgUrl }) : undefined
+  const dropAll = () => dropAllTables({ kind: "postgres", pool: pool! })
+  const files = listMigrations("postgres")
+  const db: Db = { kind: "postgres", pool: pool! }
+
+  beforeEach(dropAll)
+  afterAll(async () => {
+    if (!pool) return
+    await dropAll()
+    await pool.end()
+  })
+
+  async function seedDuplicateUsers(spypsyExpiry: string) {
+    await migrate(
+      db,
+      files.filter((f) => f.name < "0022"),
+    )
+    const rows = [
+      ["pNEDmsJpW953UjZFpwvdLVa75G3E1q8p", "graham", null, null, null],
+      ["Z4eJxcW44YKA6rcWkNFodprOgZV309Up", "graham", "2026-09-29", "2026-10-06", "2026-09-29"],
+      ["1fRaM1WHbzmibmfXyUzKYTb3ZeIq84P6", "randyquaye", null, null, null],
+      ["8q0LJohgoXbzhcFNXfV1V3Bp9hs2TnRX", "randyquaye", "2026-09-28", "2026-10-05", "2026-09-29"],
+      ["0rtMZaqzS5K3rCOyMXaC7XE7ovE2dqzE", "spypsy", null, null, null],
+      ["mSt1GCynFR2i9sscKhVNb8zQG31Em31U", "spypsy", "2026-09-29", spypsyExpiry, null],
+    ]
+    for (const [id, handle, reservedAt, endsAt, claimedAt] of rows) {
+      await dbRun(
+        db,
+        `insert into "user" ("id", "name", "sign_in_identifier", "handle", "email_verified",
+          "created_at", "updated_at", "reserved_at", "reservation_ends_at", "tag_claimed_at")
+         values (?, ?, ?, ?, false, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          id,
+          `${id}@x.invalid`,
+          handle,
+          "2026-09-01",
+          "2026-09-01",
+          reservedAt,
+          endsAt,
+          claimedAt,
+        ],
+      )
+    }
+  }
+
+  it("clears only the three stale handles before adding the unique index", async () => {
+    await seedDuplicateUsers("2099-01-01")
+    expect(await migrate(db, files)).toEqual(["0022_unique_user_handle.sql"])
+    const rows = await dbAll<{ id: string; handle: string | null }>(
+      db,
+      `select "id", "handle" from "user" order by "id"`,
+    )
+    expect(rows).toHaveLength(6)
+    expect(
+      rows
+        .filter((row) => row.handle !== null)
+        .map((row) => row.id)
+        .sort(),
+    ).toEqual([
+      "8q0LJohgoXbzhcFNXfV1V3Bp9hs2TnRX",
+      "Z4eJxcW44YKA6rcWkNFodprOgZV309Up",
+      "mSt1GCynFR2i9sscKhVNb8zQG31Em31U",
+    ])
+    await expect(
+      dbRun(db, `update "user" set "handle" = 'GRAHAM' where "id" = ?`, [
+        "pNEDmsJpW953UjZFpwvdLVa75G3E1q8p",
+      ]),
+    ).rejects.toThrow()
+  })
+
+  it("fails without changing users when the reservation has expired", async () => {
+    await seedDuplicateUsers("2026-09-30")
+    await expect(migrate(db, files)).rejects.toThrow("ownership evidence changed")
+    const rows = await dbAll<{ handle: string | null }>(
+      db,
+      `select "handle" from "user" where lower("handle") = 'spypsy'`,
+    )
+    expect(rows).toHaveLength(2)
+  })
+})
+
 describe.skipIf(!pgUrl)("postgres tag-earned backfill", () => {
   const pool = pgUrl ? new pg.Pool({ connectionString: pgUrl }) : undefined
   const dropAll = () => dropAllTables({ kind: "postgres", pool: pool! })
