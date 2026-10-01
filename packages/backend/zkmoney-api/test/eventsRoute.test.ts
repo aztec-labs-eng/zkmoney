@@ -314,8 +314,8 @@ describe("POST /events", () => {
         },
       ])
 
-      // The in-app browser card: shown and tapped forward their closed props; a value outside a
-      // set is dropped and the event still forwards.
+      // The in-app browser card: shown and tapped forward every value of their closed props; a
+      // value outside a set is dropped and the event still forwards.
       capture.mockClear()
       await post2({
         event: "campaign_in_app_shown",
@@ -334,6 +334,18 @@ describe("POST /events", () => {
         platform: "campaign-web",
         app_version: "1",
         props: { when: "later", in_app: "ios_other", control: "https://evil.example/x" },
+      })
+      await post2({
+        event: "campaign_in_app_exit",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { when: "up_front", in_app: "android_x", control: "try_anyway" },
+      })
+      await post2({
+        event: "campaign_in_app_exit",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { when: "after_miss", in_app: "android_other", control: "open_link" },
       })
       expect(capture.mock.calls.map((c) => c[0])).toEqual([
         {
@@ -361,6 +373,28 @@ describe("POST /events", () => {
           event: "campaign_in_app_exit",
           distinctId: "anonymous",
           properties: { in_app: "ios_other", platform: "campaign-web", app_version: "1" },
+        },
+        {
+          event: "campaign_in_app_exit",
+          distinctId: "anonymous",
+          properties: {
+            when: "up_front",
+            in_app: "android_x",
+            control: "try_anyway",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_in_app_exit",
+          distinctId: "anonymous",
+          properties: {
+            when: "after_miss",
+            in_app: "android_other",
+            control: "open_link",
+            platform: "campaign-web",
+            app_version: "1",
+          },
         },
       ])
 
