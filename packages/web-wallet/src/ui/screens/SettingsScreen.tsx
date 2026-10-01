@@ -186,7 +186,7 @@ export function SettingsScreen() {
           />
           <SettingsRow
             icon="tray-withdraw"
-            label="Recover a deposit token"
+            label="Recover a Deposit"
             onClick={() => setModal("recover")}
             trailing={<RowChevron />}
           />
