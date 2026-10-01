@@ -190,6 +190,39 @@ describe("TransferEventScanner", () => {
     globalEventEmitter.offSyncCatchUpChanged(listener)
   })
 
+  it("ends the page's first sync once, when its first pass ends, even a failed one", async () => {
+    vi.resetModules() // the flag is per page load: a fresh module graph starts it unset
+    const { TransferEventScanner: Scanner } = await import(
+      "../../../src/core/services/transactions/TransferEventScanner"
+    )
+    const { globalEventEmitter: emitter } = await import(
+      "../../../src/core/services/GlobalEventEmitter"
+    )
+    const scanner = new Scanner({
+      source: {
+        headBlock: async () => {
+          throw new Error("node down")
+        },
+        listIncoming: async () => [],
+        blockTimestampMs: async () => 0,
+      },
+      storage: memStorage(),
+      transactionStore: {} as never,
+      tags: {} as never,
+      contacts: {} as never,
+      token: TOKEN,
+      scheduler: makeScheduler(),
+    })
+    const ended = vi.fn()
+    emitter.on("firstSyncEnded", ended)
+    expect(emitter.hasFirstSyncEnded()).toBe(false)
+    await scanner.start({ accountAddress: ME, accountTag: "me", networkId: "net" })
+    expect(emitter.hasFirstSyncEnded()).toBe(true)
+    await scanner.tickNow()
+    expect(ended).toHaveBeenCalledTimes(1)
+    scanner.stop()
+  })
+
   it("holds catch-up only when the cursor lags head by more than the catch-up distance", async () => {
     const seen: boolean[] = []
     const listener = (v: boolean) => void seen.push(v)

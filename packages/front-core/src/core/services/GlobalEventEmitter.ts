@@ -8,6 +8,8 @@ export interface GlobalEvents {
   transactionsUpdated: () => void
   /** Fired when a fresh device's first chain-sync pass begins (true) and when the last one ends (false). */
   syncCatchUpChanged: (catchingUp: boolean) => void
+  /** Fired once per page load, when the first chain-sync pass ends, complete or not. */
+  firstSyncEnded: () => void
   /**
    * Fired once it is detected that a paylink has been claimed.
    */
@@ -19,6 +21,7 @@ export interface GlobalEvents {
 class GlobalEventEmitter extends EventEmitter<GlobalEvents> {
   private static instance: GlobalEventEmitter
   private syncCatchUps = 0
+  private firstSyncDone = false
 
   constructor() {
     super()
@@ -69,6 +72,17 @@ class GlobalEventEmitter extends EventEmitter<GlobalEvents> {
   /** Current value for subscribers that mount mid-pass. */
   public isSyncCatchingUp(): boolean {
     return this.syncCatchUps > 0
+  }
+
+  /** Idempotent; until it runs an empty activity feed is unchecked, not empty. */
+  public endFirstSync(): void {
+    if (this.firstSyncDone) return
+    this.firstSyncDone = true
+    this.emit("firstSyncEnded")
+  }
+
+  public hasFirstSyncEnded(): boolean {
+    return this.firstSyncDone
   }
 
   public onSyncCatchUpChanged(listener: (catchingUp: boolean) => void): void {

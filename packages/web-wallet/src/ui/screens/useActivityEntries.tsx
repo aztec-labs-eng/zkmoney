@@ -53,6 +53,7 @@ import {
   type Transaction,
   type WithdrawalGroup,
   type WithdrawalRecord,
+  useFirstSyncEnded,
   useSyncCatchingUp,
   WITHDRAWAL_PHASE_COPY,
 } from "@obsidion/front-core"
@@ -502,6 +503,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [transactionsHydrated, setTransactionsHydrated] = useState(false)
   const catchingUp = useSyncCatchingUp()
+  const firstSyncEnded = useFirstSyncEnded()
   const [requests, setRequests] = useState<PaymentRequest[]>([])
   const [requestsHydrated, setRequestsHydrated] = useState(false)
   const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
@@ -1039,7 +1041,9 @@ export function useActivityEntries(): ActivityEntriesState {
       withdrawalsHydrated &&
       transactionsHydrated &&
       requestsHydrated &&
-      !catchingUp,
+      !catchingUp &&
+      // Empty before the chain was checked once is unknown, not empty.
+      (entries.length > 0 || firstSyncEnded),
     detailModals: (
       <>
         {registrationDeposit?.modal}

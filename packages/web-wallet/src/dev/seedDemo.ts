@@ -19,6 +19,7 @@ import {
   SIPADepositStore,
   TokenStorage,
   TRANSACTIONS_STORAGE_KEY,
+  globalEventEmitter,
   type SIPADepositRecord,
   type Transaction,
   type WithdrawalRecord,
@@ -216,6 +217,8 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
 
   // Demo mode runs no active-tab lifecycle, so the seed marks this page as the active tab.
   activateTab()
+  // No chain sync runs in demo mode: the seeded feed is the whole history.
+  globalEventEmitter.endFirstSync()
   const now = Date.now()
   console.info(`[demo] seeding scenario "${scenario}" — this origin's wallet state is replaced`)
   console.info(demoHelp())

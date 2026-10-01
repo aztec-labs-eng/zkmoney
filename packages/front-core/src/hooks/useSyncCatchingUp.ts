@@ -11,3 +11,15 @@ export function useSyncCatchingUp(): boolean {
   }, [])
   return catchingUp
 }
+
+/** True once this page load's first chain-sync pass has ended, complete or not. */
+export function useFirstSyncEnded(): boolean {
+  const [ended, setEnded] = useState(() => globalEventEmitter.hasFirstSyncEnded())
+  useEffect(() => {
+    const onEnded = () => setEnded(true)
+    if (globalEventEmitter.hasFirstSyncEnded()) onEnded()
+    globalEventEmitter.on("firstSyncEnded", onEnded)
+    return () => void globalEventEmitter.off("firstSyncEnded", onEnded)
+  }, [])
+  return ended
+}

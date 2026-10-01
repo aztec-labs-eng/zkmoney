@@ -29,6 +29,7 @@ import {
   createTagForwardResolver,
   createWalletSyncSource,
   getActiveNetworkId,
+  globalEventEmitter,
   startRequestFulfillmentReconciler,
   useAssetContext,
   useAztecContext,
@@ -140,6 +141,7 @@ export function TransferScannerMount(): null {
       } catch (err) {
         // Leave `built` unset so returning to the tab retries instead of never scanning again.
         console.warn("[TransferScannerMount] token info unavailable", err)
+        globalEventEmitter.endFirstSync()
       } finally {
         building = false
       }

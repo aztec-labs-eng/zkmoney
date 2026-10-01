@@ -231,6 +231,7 @@ export class TransferEventScanner {
       // ponytail: one pass, complete or not, ends the catch-up; a partial history then lands live.
       this.endCatchUp?.()
       this.endCatchUp = null
+      globalEventEmitter.endFirstSync()
       this.consecutiveFailures = ok ? 0 : this.consecutiveFailures + 1
       // Reschedule off CURRENT state, not the captured ctx: a restart mid-tick (new context
       // object) must still get its next tick, else the scanner silently stops.
