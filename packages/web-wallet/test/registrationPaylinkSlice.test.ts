@@ -145,18 +145,18 @@ describe("paylink registration funding", () => {
   })
 
   it("burns the prover tip the review committed, and none when it committed nothing", async () => {
-    commitRegistrationProverTip(account, "alice", dai(0.4))
+    commitRegistrationProverTip(account, "alice", dai(0.4), "faster")
     const tipped = await registrationSlice(deps, noteAmount, true)
     expect(tipped?.proverTip).toBe(dai(0.4))
     expect(tipped?.amount).toBe(BURN + dai(0.4))
     // The SIPA's target does not move: the portal keeps the tip.
     expect(tipped?.target).toBe(dai(0.61))
-    commitRegistrationProverTip(account, "alice", 0n)
+    commitRegistrationProverTip(account, "alice", 0n, "faster")
     expect((await registrationSlice(deps, noteAmount, true))?.proverTip).toBe(0n)
   })
 
   it("keeps the committed tip through a renewal", async () => {
-    commitRegistrationProverTip(account, "alice", dai(0.4))
+    commitRegistrationProverTip(account, "alice", dai(0.4), "faster")
     rememberReissuedClaim({ account, tag: "alice", fee: String(dai(0.5)) }, {
       deadline: "4102444900",
       terms: { fee: String(dai(0.5)), minDeposit: "0", reduced: true, ticket: true },
@@ -165,7 +165,7 @@ describe("paylink registration funding", () => {
   })
 
   it("refuses a note the committed tip leaves short", async () => {
-    commitRegistrationProverTip(account, "alice", dai(0.4))
+    commitRegistrationProverTip(account, "alice", dai(0.4), "faster")
     expect(await refusal(registrationSlice(deps, BURN + dai(0.4), true))).toBe("uncovered")
     expect((await registrationSlice(deps, BURN + dai(0.4) + 1n, true))?.amount).toBe(
       BURN + dai(0.4),

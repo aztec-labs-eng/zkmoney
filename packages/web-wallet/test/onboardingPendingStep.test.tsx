@@ -407,19 +407,29 @@ const splitTip = vi.hoisted(() => ({ value: (10n ** 18n) as bigint | undefined }
 vi.mock("../src/features/paylink/registrationProverTip", async () => {
   const { useEffect } = await import("react")
   return {
-    useRegistrationProverTip: ({
+    useRegistrationSpeed: ({
       active,
       onCommit,
     }: {
       active: boolean
-      onCommit: (tip: bigint) => void
+      onCommit: (tip: bigint, speed: string) => void
     }) => {
       const tip = active ? splitTip.value : undefined
       useEffect(() => {
-        if (tip !== undefined) onCommit(tip)
+        if (tip !== undefined) onCommit(tip, "faster")
         // eslint-disable-next-line react-hooks/exhaustive-deps
       }, [tip])
-      return tip
+      return {
+        choice: {
+          loading: false,
+          speed: "faster",
+          setSpeed: () => {},
+          settled: false,
+          pricedTip: 0n,
+        },
+        outcome: { proverTip: 0n },
+        proverTip: tip,
+      }
     },
   }
 })

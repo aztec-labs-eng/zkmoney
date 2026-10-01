@@ -1,6 +1,7 @@
 /**
- * A ticket registration's burn tips the prover only when that is worth it and the note still covers
- * the burn with the tip; every other outcome, a failed or stalled quote included, commits none.
+ * A ticket registration's speed starts on Faster, and its burn tips the prover only when that is
+ * worth it and the note still covers the burn with the tip; Standard, a failed or a stalled quote
+ * commits none.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -8,11 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WithdrawalSpeedupEstimate, WithdrawalSpeedupNode } from "@obsidion/front-core"
 import type { ProverTipQuote } from "@obsidion/sdk"
 import {
-  loadRegistrationOffer,
-  registrationProverTip,
-  useRegistrationProverTip,
+  REGISTRATION_OFFER_TIMEOUT_MS,
+  REGISTRATION_TIP_BLOCKED_COPY,
+  useRegistrationSpeed,
+  type RegistrationSpeed,
 } from "../src/features/paylink/registrationProverTip"
-import type { FasterWithdrawal } from "../src/features/withdraw/useFasterWithdrawal"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -26,12 +27,6 @@ const CUTS = { withdrawalCut: dai(0.1), depositCut: dai(0.1) }
 /** The burn at these cuts with no tip. */
 const BURN = dai(0.81)
 const TIP = dai(0.4)
-const offer = (worstSpeedupSeconds: number, proverTip = TIP): FasterWithdrawal => ({
-  proverTip,
-  standardEtaSeconds: 2_700,
-  tippedEtaSeconds: 2_700 - worstSpeedupSeconds,
-  worstSpeedupSeconds,
-})
 const loaded = (worstSpeedupSeconds: number, proverTip = TIP) => ({
   estimate: {
     epoch: 10,
@@ -45,55 +40,14 @@ const loaded = (worstSpeedupSeconds: number, proverTip = TIP) => ({
   quote: { proverTip, gasPriceWei: 1n, usdPerEth: 1n, subsidy: 0n } as ProverTipQuote,
 })
 
-describe("registrationProverTip", () => {
-  it("tips when the speedup is worth it and the note covers the tipped burn", () => {
-    expect(registrationProverTip(offer(600), dai(3), TICKET, CUTS)).toBe(TIP)
-  })
-
-  it("tips nothing when the speedup is not worth it", () => {
-    expect(registrationProverTip(offer(30), dai(3), TICKET, CUTS)).toBe(0n)
-  })
-
-  it("tips nothing when the tip would leave the note short, though the burn alone is covered", () => {
-    expect(registrationProverTip(offer(600), BURN + TIP, TICKET, CUTS)).toBe(0n)
-    expect(registrationProverTip(offer(600), BURN + TIP + 1n, TICKET, CUTS)).toBe(TIP)
-  })
-
-  it("tips nothing without an offer or a note amount", () => {
-    expect(registrationProverTip(undefined, dai(3), TICKET, CUTS)).toBe(0n)
-    expect(registrationProverTip(offer(600), undefined, TICKET, CUTS)).toBe(0n)
-  })
-})
-
-describe("loadRegistrationOffer", () => {
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
-  it("makes no offer when the quote fails or its tip is zero", async () => {
-    expect(await loadRegistrationOffer(NODE, async () => loaded(600))).toEqual(offer(600))
-    expect(await loadRegistrationOffer(NODE, async () => loaded(600, 0n))).toBeUndefined()
-    expect(
-      await loadRegistrationOffer(NODE, async () => Promise.reject(new Error("rpc down"))),
-    ).toBeUndefined()
-  })
-
-  it("makes no offer when the quote stalls", async () => {
-    vi.useFakeTimers()
-    const pending = loadRegistrationOffer(NODE, () => new Promise(() => {}))
-    await vi.advanceTimersByTimeAsync(15_000)
-    expect(await pending).toBeUndefined()
-  })
-})
-
-describe("useRegistrationProverTip", () => {
+describe("useRegistrationSpeed", () => {
   let container: HTMLDivElement
   let root: Root
-  let tip: bigint | undefined
-  const onCommit = vi.fn((_tip: bigint) => {})
+  let seen: RegistrationSpeed
+  const onCommit = vi.fn((_tip: bigint, _speed: string) => {})
 
-  function Harness(props: Partial<Parameters<typeof useRegistrationProverTip>[0]>) {
-    tip = useRegistrationProverTip({
+  function Harness(props: Partial<Parameters<typeof useRegistrationSpeed>[0]>) {
+    seen = useRegistrationSpeed({
       active: true,
       node: NODE,
       noteAmount: dai(3),
@@ -104,14 +58,13 @@ describe("useRegistrationProverTip", () => {
     })
     return null
   }
-  const render = (props: Partial<Parameters<typeof useRegistrationProverTip>[0]>) =>
+  const render = (props: Partial<Parameters<typeof useRegistrationSpeed>[0]>) =>
     act(async () => {
       root.render(<Harness {...props} />)
     })
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    tip = undefined
     onCommit.mockClear()
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -121,47 +74,77 @@ describe("useRegistrationProverTip", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
+    vi.useRealTimers()
   })
 
-  it("quotes once, commits the decision, and holds it once inactive", async () => {
+  it("starts on Faster and commits the tip with it, and holds it once inactive", async () => {
     const load = vi.fn(async () => loaded(600))
     await render({ load })
-    expect(tip).toBe(TIP)
-    expect(onCommit).toHaveBeenCalledOnce()
-    expect(onCommit).toHaveBeenCalledWith(TIP)
+    expect(seen.choice.speed).toBe("faster")
+    expect(seen.proverTip).toBe(TIP)
+    expect(onCommit).toHaveBeenLastCalledWith(TIP, "faster")
     await render({ load, active: false })
-    expect(tip).toBe(TIP)
-    expect(load).toHaveBeenCalledOnce()
-    expect(onCommit).toHaveBeenCalledOnce()
+    expect(seen.proverTip).toBe(TIP)
   })
 
-  it("commits the same tip again once its target appears", async () => {
+  it("starts from the speed it committed before", async () => {
+    await render({ load: async () => loaded(600), initialSpeed: "standard" })
+    expect(seen.choice.speed).toBe("standard")
+    expect(seen.proverTip).toBe(0n)
+    expect(onCommit).toHaveBeenLastCalledWith(0n, "standard")
+  })
+
+  it("commits no tip once Standard is picked", async () => {
+    await render({ load: async () => loaded(600) })
+    await act(async () => seen.choice.setSpeed("standard"))
+    expect(seen.proverTip).toBe(0n)
+    expect(onCommit).toHaveBeenLastCalledWith(0n, "standard")
+  })
+
+  it("commits the same choice again once its target appears", async () => {
     const load = vi.fn(async () => loaded(600))
     await render({ load })
+    const calls = onCommit.mock.calls.length
     await render({ load, commitKey: "account:tag" })
-    expect(onCommit).toHaveBeenCalledTimes(2)
-    expect(onCommit).toHaveBeenLastCalledWith(TIP)
-    expect(load).toHaveBeenCalledOnce()
+    expect(onCommit).toHaveBeenCalledTimes(calls + 1)
+    expect(onCommit).toHaveBeenLastCalledWith(TIP, "faster")
   })
 
   it("commits no tip when the offer is not worth it", async () => {
     await render({ load: async () => loaded(30) })
-    expect(tip).toBe(0n)
-    expect(onCommit).toHaveBeenCalledWith(0n)
+    expect(seen.choice.settled).toBe(true)
+    expect(seen.proverTip).toBe(0n)
   })
 
-  it("decides nothing while the quote is out or the cuts are unread", async () => {
+  it("falls back to Standard when the note cannot cover the tip", async () => {
+    await render({ load: async () => loaded(600), noteAmount: BURN + TIP })
+    expect(seen.outcome.blocked).toBe(REGISTRATION_TIP_BLOCKED_COPY)
+    expect(seen.choice.speed).toBe("standard")
+    expect(seen.proverTip).toBe(0n)
+  })
+
+  it("decides nothing while the quote is out, then goes ahead without a tip", async () => {
+    vi.useFakeTimers()
     await render({ load: () => new Promise(() => {}) })
-    expect(tip).toBeUndefined()
+    expect(seen.proverTip).toBeUndefined()
+    expect(seen.choice.loading).toBe(true)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REGISTRATION_OFFER_TIMEOUT_MS)
+    })
+    expect(seen.choice.loading).toBe(false)
+    expect(seen.proverTip).toBe(0n)
+  })
+
+  it("decides nothing while the cuts are unread", async () => {
     await render({ load: async () => loaded(600), cuts: undefined })
-    expect(tip).toBeUndefined()
+    expect(seen.proverTip).toBeUndefined()
     expect(onCommit).not.toHaveBeenCalled()
   })
 
   it("reads nothing while inactive", async () => {
     const load = vi.fn(async () => loaded(600))
     await render({ load, active: false })
-    expect(tip).toBeUndefined()
+    expect(seen.proverTip).toBeUndefined()
     expect(load).not.toHaveBeenCalled()
   })
 })

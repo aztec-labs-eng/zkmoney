@@ -123,8 +123,12 @@ vi.mock("../src/features/onboarding/registrationTerms", () => ({
   useRegistrationTerms: () => null,
   committedProverTip: () => 0n,
 }))
+vi.mock("../src/features/withdraw/speedChoice", () => ({ SpeedRow: () => null }))
 vi.mock("../src/features/paylink/registrationProverTip", () => ({
-  useRegistrationProverTip: () => undefined,
+  useRegistrationSpeed: () => ({
+    choice: { loading: false, speed: "faster", setSpeed: () => {}, settled: false, pricedTip: 0n },
+    outcome: { proverTip: 0n },
+  }),
 }))
 vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({ ClaimReviewStep: () => null }))
 // Ethereum withdrawals and email verification have separate flow tests.

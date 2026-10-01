@@ -45,7 +45,8 @@ import { obtainEmailClaimProof } from "./emailClaim"
 import { GoogleSignInCancelled } from "./googleAuth"
 import { watchLink } from "./linkStatus"
 import { paylinkSignupQuote } from "./paylinkSignupQuote"
-import { useRegistrationProverTip } from "./registrationProverTip"
+import { useRegistrationSpeed } from "./registrationProverTip"
+import { SpeedRow } from "../withdraw/speedChoice"
 import {
   commitRegistrationProverTip,
   committedProverTip,
@@ -489,7 +490,7 @@ export function useClaimLinkFlow(
     reviewing && !!fragment && !!link && !l1Open && !(claiming && !requested) && !running
   const reviewRecord = continuation?.record
   const reviewTerms = useRegistrationTerms(reviewRecord?.account, reviewRecord?.tag)
-  const liveProverTip = useRegistrationProverTip({
+  const reviewSpeed = useRegistrationSpeed({
     active: reviewShown,
     node: obsidionWallet?.node,
     noteAmount: paylinkAmount,
@@ -498,13 +499,16 @@ export function useClaimLinkFlow(
       deductions === undefined
         ? undefined
         : { withdrawalCut: deductions.fpcCut, depositCut: deductions.fpcCut },
-    onCommit: (tip) => {
-      if (reviewRecord) commitRegistrationProverTip(reviewRecord.account, reviewRecord.tag, tip)
+    initialSpeed: reviewTerms?.speed,
+    onCommit: (tip, speed) => {
+      if (reviewRecord)
+        commitRegistrationProverTip(reviewRecord.account, reviewRecord.tag, tip, speed)
     },
     commitKey: reviewRecord && `${reviewRecord.account}:${reviewRecord.tag}`,
   })
   // A review opened over a running claim shows the tip that claim burns.
-  const proverTip = liveProverTip ?? (reviewShown ? undefined : committedProverTip(reviewTerms))
+  const proverTip =
+    reviewSpeed.proverTip ?? (reviewShown ? undefined : committedProverTip(reviewTerms))
 
   const modal =
     !fragment || !link ? null : l1Open ? (
@@ -543,6 +547,7 @@ export function useClaimLinkFlow(
         }
         tokenSymbol={WALLET_TOKEN_SYMBOL}
         tokenDecimals={tokenDecimalsForNetwork(config.network)}
+        speed={<SpeedRow choice={reviewSpeed.choice} outcome={reviewSpeed.outcome} />}
         memo={continuation.stash.memo ?? link.memo}
         busy={claiming}
         onHandOff={handOff}

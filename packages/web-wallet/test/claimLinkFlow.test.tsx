@@ -163,19 +163,30 @@ vi.mock("../src/features/onboarding/registrationTerms", () => ({
 }))
 /** The tip the review decides; its quote and decision have a suite of their own. */
 const reviewTip: { value: bigint | undefined } = { value: 10n ** 18n }
+vi.mock("../src/features/withdraw/speedChoice", () => ({ SpeedRow: () => null }))
 vi.mock("../src/features/paylink/registrationProverTip", () => ({
-  useRegistrationProverTip: ({
+  useRegistrationSpeed: ({
     active,
     onCommit,
   }: {
     active: boolean
-    onCommit: (tip: bigint) => void
+    onCommit: (tip: bigint, speed: string) => void
   }) => {
     const tip = active ? reviewTip.value : undefined
     React.useEffect(() => {
-      if (tip !== undefined) onCommit(tip)
+      if (tip !== undefined) onCommit(tip, "faster")
     }, [tip])
-    return tip
+    return {
+      choice: {
+        loading: false,
+        speed: "faster",
+        setSpeed: () => {},
+        settled: false,
+        pricedTip: 0n,
+      },
+      outcome: { proverTip: 0n },
+      proverTip: tip,
+    }
   },
 }))
 vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({

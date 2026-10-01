@@ -66,6 +66,8 @@ export interface RegistrationTerms {
   paylinkBlocked?: boolean
   /** The prover tip the link's burn carries, base units, as the review committed it. */
   proverTip?: string
+  /** The speed the review committed; a later review starts from it. */
+  speed?: "standard" | "faster"
   /** Campaign expectation, distinct from the signer's authoritative waiver. Survives reopening. */
   earnedExpected?: boolean
   /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
@@ -110,28 +112,34 @@ function legacyTerms(account: string, tag?: string): RegistrationTerms | null {
 function ticketBinding(
   previous: RegistrationTerms | null,
   terms: RegistrationTerms,
-): Pick<RegistrationTerms, "paylinkFunded" | "paylinkId" | "paylinkBlocked" | "proverTip"> {
+): Pick<
+  RegistrationTerms,
+  "paylinkFunded" | "paylinkId" | "paylinkBlocked" | "proverTip" | "speed"
+> {
   if (terms.paylinkFunded === false) return {}
   const funded = terms.paylinkFunded === true || previous?.paylinkFunded === true
   if (!funded) return {}
   const blocked = terms.paylinkBlocked ?? previous?.paylinkBlocked
   const proverTip = terms.proverTip ?? previous?.proverTip
+  const speed = terms.speed ?? previous?.speed
   return {
     paylinkFunded: true,
     paylinkId: terms.paylinkId ?? previous?.paylinkId,
     ...(blocked === true ? { paylinkBlocked: true } : {}),
     ...(proverTip !== undefined ? { proverTip } : {}),
+    ...(speed !== undefined ? { speed } : {}),
   }
 }
 
 /** Readable at once; resolves once saved, for a caller that must not move on before then. */
 export function saveRegistrationTerms(terms: RegistrationTerms): Promise<void> {
   const previous = loadRegistrationTerms(terms.account, terms.tag)
-  const { paylinkFunded, paylinkId, paylinkBlocked, proverTip, ...rest } = terms
+  const { paylinkFunded, paylinkId, paylinkBlocked, proverTip, speed, ...rest } = terms
   void paylinkFunded
   void paylinkId
   void paylinkBlocked
   void proverTip
+  void speed
   const saved = walletStorage.batch(() => {
     walletStorage.setItem(
       termsKey(terms.account, terms.tag),
@@ -220,11 +228,16 @@ export function committedProverTip(terms: RegistrationTerms | null | undefined):
   return terms?.proverTip === undefined ? 0n : BigInt(terms.proverTip)
 }
 
-/** Commits the prover tip a review showed to the registration's stored terms. */
-export function commitRegistrationProverTip(account: string, tag: string, tip: bigint): void {
+/** Commits the speed and prover tip a review showed to the registration's stored terms. */
+export function commitRegistrationProverTip(
+  account: string,
+  tag: string,
+  tip: bigint,
+  speed: "standard" | "faster",
+): void {
   const terms = loadRegistrationTerms(account, tag)
-  if (!terms || terms.proverTip === tip.toString()) return
-  void saveRegistrationTerms({ ...terms, proverTip: tip.toString() })
+  if (!terms || (terms.proverTip === tip.toString() && terms.speed === speed)) return
+  void saveRegistrationTerms({ ...terms, proverTip: tip.toString(), speed })
 }
 
 /** Stamp the deposit the L1 watcher saw onto the account's terms (a missing terms record gets a bare one). */

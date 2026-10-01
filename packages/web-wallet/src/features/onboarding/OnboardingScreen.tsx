@@ -108,7 +108,8 @@ import {
 import { obtainEmailClaimProof } from "../paylink/emailClaim"
 import type { PaylinkKit } from "../paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
-import { useRegistrationProverTip } from "../paylink/registrationProverTip"
+import { useRegistrationSpeed } from "../paylink/registrationProverTip"
+import { SpeedRow } from "../withdraw/speedChoice"
 import { belowTicketThresholdCopy, ticketEligibility } from "../paylink/ticketThreshold"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -1394,6 +1395,7 @@ export function OnboardingScreen({
             paylinkFunded: true,
             paylinkId: linkIdentity(ticket.fragment),
             ...(ticket.proverTip !== undefined ? { proverTip: ticket.proverTip } : {}),
+            ...(ticket.speed !== undefined ? { speed: ticket.speed } : {}),
           }
         : {}),
     })
@@ -2138,19 +2140,20 @@ export function OnboardingScreen({
       ? undefined
       : { withdrawalCut: sweepDeductions.fpcCut, depositCut: sweepDeductions.fpcCut }
   // Before the terms exist the stash holds the tip, and the terms take it once signed.
-  const liveProverTip = useRegistrationProverTip({
+  const ticketSpeed = useRegistrationSpeed({
     active: !mock && ticketStash !== null,
     node: obsidionWallet?.node,
     noteAmount: ticketStash?.amount !== undefined ? BigInt(ticketStash.amount) : undefined,
     schedule: ticketSchedule,
     cuts: ticketCuts,
-    onCommit: (tip) => {
-      updateTicketSignup({ proverTip: tip.toString() })
-      if (terms) commitRegistrationProverTip(terms.account, terms.tag, tip)
+    initialSpeed: ticketStash?.speed ?? terms?.speed,
+    onCommit: (tip, speed) => {
+      updateTicketSignup({ proverTip: tip.toString(), speed })
+      if (terms) commitRegistrationProverTip(terms.account, terms.tag, tip, speed)
     },
     commitKey: terms ? `${terms.account}:${terms.tag}` : undefined,
   })
-  const ticketProverTip = mock ? 0n : liveProverTip
+  const ticketProverTip = mock ? 0n : ticketSpeed.proverTip
   const paylinkQuote =
     ticketStash && ticketSchedule && ticketCuts && ticketProverTip !== undefined
       ? paylinkSignupQuote({
@@ -2563,6 +2566,7 @@ export function OnboardingScreen({
           quote={paylinkQuote}
           tokenSymbol={WALLET_TOKEN_SYMBOL}
           tokenDecimals={tokenDecimalsForNetwork(config.network)}
+          speed={mock ? undefined : <SpeedRow choice={ticketSpeed.choice} outcome={ticketSpeed.outcome} />}
         />
         {ticketThreshold === "below_threshold" && ticketStash.threshold && (
           <p className="ww-invite-modal-error" role="alert">
@@ -2806,6 +2810,7 @@ export function OnboardingScreen({
                   quote: paylinkQuote,
                   tokenSymbol: WALLET_TOKEN_SYMBOL,
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
+                  speed: mock ? undefined : <SpeedRow choice={ticketSpeed.choice} outcome={ticketSpeed.outcome} />,
                 }
               : undefined
           }

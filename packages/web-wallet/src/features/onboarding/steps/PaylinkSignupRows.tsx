@@ -13,10 +13,13 @@ export function PaylinkSignupRows({
   quote,
   tokenSymbol,
   tokenDecimals,
+  speed,
 }: {
   quote?: PaylinkSignupQuote
   tokenSymbol: string
   tokenDecimals: number
+  /** The speed choice, on a surface that offers one. */
+  speed?: React.ReactNode
 }) {
   const amount = (v: bigint | undefined) =>
     v === undefined ? DEPOSIT_TERMS_PENDING : formatTokenAmount(v, tokenDecimals, tokenSymbol)
@@ -42,6 +45,7 @@ export function PaylinkSignupRows({
           amount(quote.tagFee)
         ),
       )}
+      {speed}
       {row(
         "network-fee",
         "Network fee",
