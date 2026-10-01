@@ -507,19 +507,10 @@ export function AddFundsSheet({
       />
       <div className="ww-earn-sheet__facts">
         <Fact
-          label="Leaving Account fee"
-          value={fees && `−${usdFigureAtomic(fees.exitTip + fees.exitCut)}`}
+          label="Fee"
+          value={fees && `−${usdFigureAtomic(fees.total)}`}
           pending={pending}
         />
-        {(pending || fees?.arrivalFee !== undefined) && (
-          <Fact
-            label="Entering Savings fee"
-            value={
-              fees?.arrivalFee === undefined ? undefined : `−${usdFigureAtomic(fees.arrivalFee)}`
-            }
-            pending={pending}
-          />
-        )}
         <Fact
           label="You'll add"
           value={quote && `≈ ${usdAtomic(quote.netAtomic > 0n ? quote.netAtomic : 0n)}`}
@@ -677,19 +668,10 @@ export function WithdrawSheet({
           pending={false}
         />
         <Fact
-          label="Leaving Savings fee"
-          value={fees && `−${usdFigureAtomic(fees.exitTip + fees.exitCut)}`}
+          label="Fee"
+          value={fees && `−${usdFigureAtomic(fees.total)}`}
           pending={pending}
         />
-        {(pending || fees?.arrivalFee !== undefined) && (
-          <Fact
-            label="Entering Account fee"
-            value={
-              fees?.arrivalFee === undefined ? undefined : `−${usdFigureAtomic(fees.arrivalFee)}`
-            }
-            pending={pending}
-          />
-        )}
         <Fact
           label="You'll receive"
           value={quote && `≈ ${usdAtomic(quote.netAtomic > 0n ? quote.netAtomic : 0n)}`}

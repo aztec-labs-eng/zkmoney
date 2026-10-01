@@ -263,8 +263,9 @@ describe("EarnScreen", () => {
       "643.27",
     )
     const sheet = dialog()?.textContent ?? ""
-    expect(sheet).toContain("Leaving Account fee")
-    expect(sheet).toContain("Entering Savings fee")
+    expect(sheet).toContain("Fee−$0.55")
+    expect(sheet).not.toContain("Leaving Account fee")
+    expect(sheet).not.toContain("Entering Savings fee")
     expect(sheet).toMatch(/You'll add\s*≈?\s*\$642\.72/)
     expect(sheet).toContain("Takes")
     const confirm = byTestId<HTMLButtonElement>("earn-stake-confirm")

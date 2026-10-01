@@ -60,7 +60,7 @@ function HomeSavingsContent({ children }: { children: ReactNode }) {
         <div className="ww-home-savings">
           <div className="ww-home__balance">
             <div className="ww-home__balance-label">
-              <span>Savings balance</span>
+              <span>Balance</span>
               <span className="ww-earn-apy">{summary.apyLabel ?? "Rate unavailable"}</span>
               <button
                 type="button"

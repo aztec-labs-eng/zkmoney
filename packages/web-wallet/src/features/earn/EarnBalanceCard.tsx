@@ -93,7 +93,7 @@ export function EarnBalanceCard({
   return (
     <section className="ww-earn-card ww-earn-hero" aria-label="Savings balance">
       <div className="ww-earn-hero__head">
-        <span>Savings balance</span>
+        <span>Balance</span>
         <span
           className="ww-earn-apy"
           data-muted={summary.apyLabel === null || undefined}
