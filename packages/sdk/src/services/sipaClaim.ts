@@ -55,6 +55,9 @@ export type { SipaEvent }
 /** The canonical cross-chain Multicall3 deployment. */
 export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" as Address
 
+/** Inner calls per Multicall3 `eth_call`: at ~8k gas each a batch stays far under node gas caps. */
+const BALANCE_CALLS_PER_MULTICALL = 1_000
+
 /**
  * Chain-authoritative consumed check for one same-rollup SIPA sweep. The nullifier is derived from
  * the deposit message and the recipient's NHK, then looked up at the live rollup tip; no wallet
@@ -357,9 +360,6 @@ export async function readFundingTransfersMany(
   )
   return new Map([...logs].map(([sipa, l]) => [sipa, l.map(toFundingTransfer)]))
 }
-
-/** Inner calls per Multicall3 `eth_call`: at ~8k gas each a batch stays far under node gas caps. */
-const BALANCE_CALLS_PER_MULTICALL = 1_000
 
 /**
  * Every SIPA's balance of each token, plus its ETH under `zeroAddress`, through Multicall3. Keyed by
