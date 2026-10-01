@@ -20,6 +20,9 @@ vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext,
   claimSponsorRail,
 }))
+vi.mock("../src/features/allowance/readAllowanceUsage", () => ({
+  readAllowanceUsage: vi.fn(async () => undefined),
+}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readClaimFpcAllowance,

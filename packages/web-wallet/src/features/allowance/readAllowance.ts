@@ -13,6 +13,7 @@ import {
 } from "../onboarding/claimSponsorship"
 import { RegistrationPendingError } from "../onboarding/registrationRail"
 import { RAIL_REGISTERED } from "../onboarding/rails"
+import { readAllowanceUsage } from "./readAllowanceUsage"
 
 export async function readSponsoredAllowance(deps: ClaimSponsorDeps): Promise<AllowanceRead> {
   let sponsor: ClaimSponsorContext
@@ -29,5 +30,10 @@ export async function readSponsoredAllowance(deps: ClaimSponsorDeps): Promise<Al
     deps.account.getAddress(),
     sponsor.railId,
   )
-  return { fpcAddress: sponsor.fpcAddress.toString(), railId: sponsor.railId, allowance }
+  return {
+    fpcAddress: sponsor.fpcAddress.toString(),
+    railId: sponsor.railId,
+    allowance,
+    usage: await readAllowanceUsage(deps, sponsor, allowance.maxTx),
+  }
 }

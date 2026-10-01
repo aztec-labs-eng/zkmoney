@@ -302,6 +302,19 @@ describe("aboutLimitsView sponsorship allowance", () => {
     expect(row(sponsorship({ state: "available", uses: 3 }), "Renews")).toBe("Unknown")
   })
 
+  it("splits the spent uses between your transactions and deposit addresses", () => {
+    const usage = { yours: 4, depositAddresses: 2 }
+    const available = sponsorship({ state: "available", uses: 4, maxTx: 10, usage })
+    expect(row(available, "Used by your transactions")).toBe("4")
+    expect(row(available, "Used by deposit addresses")).toBe("2")
+    expect(
+      row(sponsorship({ state: "renewal-unknown", maxTx: 6, usage }), "Used by deposit addresses"),
+    ).toBe("2")
+    expect(
+      row(sponsorship({ state: "available", uses: 4 }), "Used by your transactions"),
+    ).toBeUndefined()
+  })
+
   it("does not say the next action renews an allowance that still has uses", () => {
     // The contract spends a remaining use even after the period has passed.
     const text = sectionText(

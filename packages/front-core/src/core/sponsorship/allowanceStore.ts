@@ -1,11 +1,14 @@
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
 import { deriveAllowanceState, type SponsoredAllowanceState } from "./allowanceState"
+import type { AllowanceUsage } from "./allowanceUsage"
 
 /** One allowance read: the ClaimFPC instance and rail the account's batches use, and what it holds. */
 export interface AllowanceRead {
   fpcAddress: string
   railId: number
   allowance: ClaimFpcAllowance
+  /** Absent when the split could not be read; the count still stands. */
+  usage?: AllowanceUsage
 }
 
 /**

@@ -4,6 +4,7 @@
  * allowance. Every value is supplied by its owner; a value that was not read stays unknown rather
  * than falling back to a default.
  */
+import type { AllowanceUsage } from "@obsidion/front-core"
 import type { IconName } from "@obsidion/web-ds"
 import { ALLOWANCE_SCOPE, formatPeriod } from "../allowance/allowanceView"
 import {
@@ -64,7 +65,8 @@ export type CapacityViewState = CapacityReadState | "general"
 /**
  * `maxTx` and `refillPeriodSeconds` are the rail's configured allowance and renewal period.
  * `renewal-unknown`: none stored on a renewing rail; the read cannot tell whether the next eligible
- * action starts a new allowance. `spent`: none stored on a rail that never renews.
+ * action starts a new allowance. `spent`: none stored on a rail that never renews. `usage`: what
+ * spent the current allowance, when it could be read.
  */
 export type SponsorshipFacts =
   | { state: "loading" | "unavailable" | "unsupported" | "no-account" }
@@ -75,9 +77,15 @@ export type SponsorshipFacts =
       maxTx?: number
       renews?: boolean
       refillPeriodSeconds?: number
+      usage?: AllowanceUsage
     }
-  | { state: "renewal-unknown"; maxTx: number; refillPeriodSeconds?: number }
-  | { state: "spent" }
+  | {
+      state: "renewal-unknown"
+      maxTx: number
+      refillPeriodSeconds?: number
+      usage?: AllowanceUsage
+    }
+  | { state: "spent"; usage?: AllowanceUsage }
 
 export type SponsorshipState = SponsorshipFacts["state"]
 
@@ -279,6 +287,14 @@ const NO_RENEWAL_NOTE = "This allowance does not renew."
 
 const status = (text: string, icon: LimitsStatusIcon) => ({ text, icon })
 
+function usageRows(usage: AllowanceUsage | undefined): LimitsRow[] {
+  if (!usage) return []
+  return [
+    { label: "Used by your transactions", value: String(usage.yours) },
+    { label: "Used by deposit addresses", value: String(usage.depositAddresses) },
+  ]
+}
+
 function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponsorship"] {
   const section = (
     text: string,
@@ -333,6 +349,7 @@ function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponso
         "check-circle",
         [
           ...(maxTx === undefined ? [] : [{ label: "Allowance", value: String(maxTx) }]),
+          ...usageRows(sponsorship.usage),
           renewsRow(renews, refillPeriodSeconds, "the last renewal"),
         ],
         renews ? [renewalNote(refillPeriodSeconds)] : renews === false ? [NO_RENEWAL_NOTE] : [],
@@ -346,6 +363,7 @@ function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponso
         "info-circle",
         [
           { label: "Allowance", value: String(maxTx) },
+          ...usageRows(sponsorship.usage),
           renewsRow(true, refillPeriodSeconds, "the last renewal"),
         ],
         [
@@ -358,7 +376,7 @@ function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponso
       return section(
         "No sponsored transactions left",
         "x-circle",
-        [{ label: "Renews", value: "No" }],
+        [...usageRows(sponsorship.usage), { label: "Renews", value: "No" }],
         [NO_RENEWAL_NOTE],
       )
   }
