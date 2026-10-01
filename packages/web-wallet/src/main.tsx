@@ -1,7 +1,9 @@
 import React from "react"
 import { createRoot } from "react-dom/client"
+import { missingBrowserFeatures } from "./browserSupport"
 import { DESKTOP_SETTINGS_PATH } from "./platform/desktopBridge"
 import { RESET_PATH, ResetScreen } from "./ui/ResetScreen"
+import { UnsupportedBrowser } from "./ui/UnsupportedBrowser"
 
 // A separate chunk, so `/reset` still loads when the wallet's own modules fail.
 const WalletBoot = React.lazy(() => import("./walletBoot"))
@@ -37,6 +39,8 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
   }
 }
 
+const missing = missingBrowserFeatures()
+
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <RootErrorBoundary>
@@ -46,6 +50,8 @@ createRoot(document.getElementById("root")!).render(
         <React.Suspense fallback={null}>
           <DesktopSettings />
         </React.Suspense>
+      ) : missing.length > 0 ? (
+        <UnsupportedBrowser missing={missing} />
       ) : (
         <React.Suspense fallback={null}>
           <WalletBoot />
