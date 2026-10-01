@@ -9,7 +9,7 @@ import {
   type SIPADepositRecord,
   type SipaProcessingState,
 } from "@obsidion/front-core"
-import { depositExitOffer } from "../src/ui/screens/useActivityEntries"
+import { depositDetailOffer, depositExitOffer } from "../src/ui/screens/useActivityEntries"
 import { getPendingStore } from "../src/features/onboarding/webRegistration"
 
 const stuck = {
@@ -89,5 +89,29 @@ describe("depositExitOffer", () => {
       canSweep: true,
       title: "Sweep manually",
     })
+  })
+})
+
+describe("depositDetailOffer", () => {
+  const fresh = { ...stuck, startTime: Date.now() }
+
+  it("offers a sweep for funds still at the address", () => {
+    expect(depositDetailOffer(fresh, cleared)).toMatchObject({
+      canSweep: true,
+      title: "Sweep manually",
+    })
+  })
+
+  it("offers nothing once the funds have left the address or never arrived", () => {
+    const sweepTxHash = `0x${"03".repeat(32)}` as Hex
+    expect(depositDetailOffer({ ...fresh, sweepTxHash }, cleared)).toBeNull()
+    expect(depositDetailOffer({ ...stuck, sweepTxHash }, cleared)).toBeNull()
+    expect(
+      depositDetailOffer(
+        { ...fresh, phase: "pendingClaim", inboxIndex: "7", netAmount: "17" },
+        cleared,
+      ),
+    ).toBeNull()
+    expect(depositDetailOffer({ ...fresh, phase: "broadcast", amount: "0" }, cleared)).toBeNull()
   })
 })

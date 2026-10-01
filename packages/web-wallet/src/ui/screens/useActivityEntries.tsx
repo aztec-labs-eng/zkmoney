@@ -15,6 +15,7 @@ import {
   type StatusLabel,
 } from "@obsidion/web-ds"
 import {
+  isAwaitingSweep,
   isFundsLegUnsent,
   WITHDRAWAL_FUNDS_UNSENT,
   ActivityFeed,
@@ -156,17 +157,17 @@ export function depositExitOffer(
 }
 
 /**
- * The detail sheet's offer: the row's clocked offer when it exists, else a manual sweep for any
- * still-pending deposit that carries its derived pair — opening the detail IS the "I want to act
- * now" signal, so the sheet never makes the user wait out the row's stuck clock.
+ * The detail sheet's offer: the row's clocked offer when it exists, else a manual sweep for funds
+ * still at the address with no sweep seen — opening the detail IS the "I want to act now" signal,
+ * so the sheet never makes the user wait out the row's stuck clock.
  */
-function depositDetailOffer(
+export function depositDetailOffer(
   record: SIPADepositRecord,
   processing?: SipaProcessingState,
 ): ReturnType<typeof depositExitOffer> {
   const clocked = depositExitOffer(record, processing)
   if (clocked) return clocked
-  if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") return null
+  if (!isAwaitingSweep(record)) return null
   if (!record.recipientHash || (!record.recoveryAddress && !record.origin)) return null
   const registration = registrationRecordForSipa(record.sipaAddress)
   if (registration && !canManualRegistrationSweep(registration)) return null
