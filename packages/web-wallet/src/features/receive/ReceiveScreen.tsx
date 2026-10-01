@@ -8,7 +8,7 @@ import {
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
 import { SharePaylinkModal } from "../requests/SharePaylinkModal"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { useAwaitingDepositRecord } from "../onboarding/RegistrationDepositPrompt"
+import { useRegistrationDepositOwed } from "../onboarding/openRegistration"
 import { openActivationPrompt } from "../onboarding/activationPrompt"
 import { RequestContactModal } from "./RequestContactModal"
 import { RequestPaylinkModal } from "./RequestPaylinkModal"
@@ -27,7 +27,7 @@ export function ReceiveScreen() {
   const [minted, setMinted] = useState<MintedRequestLink>()
   const [requesting, setRequesting] = useState<ContactRowData>()
   // A request names the tag as payee, so until the name is activated the way on is the deposit.
-  const awaitingActivation = useAwaitingDepositRecord() !== null
+  const awaitingActivation = useRegistrationDepositOwed()
 
   return (
     <div className="ww-panel ww-panel--entry">

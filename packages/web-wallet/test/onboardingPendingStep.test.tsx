@@ -1447,6 +1447,18 @@ describe("pending step — the check control is the only affordance", () => {
     })
   }
 
+  it.each([
+    ["swept before any funded stamp", { sweptAt: Date.now() }],
+    ["funded", { phase: "funded" as const, fundedAt: Date.now() }],
+  ])("a record %s never asks for the deposit again", async (_, over) => {
+    await seedRecord(over)
+    await render()
+    expect(container.textContent).toContain("Deposit received")
+    expect(container.textContent).not.toContain("Send at least")
+    expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
+    expect(checkControl()).toBeTruthy()
+  })
+
   it("a custody-held record says the deposit is in", async () => {
     await seedRecord({ fundedAt: Date.now() })
     await render()
@@ -6392,7 +6404,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     await settleHandoff()
     await clickDeposit()
 
-    // The two conditions `useAwaitingDepositRecord` reads on Home. Without the pending flag the
+    // The two conditions `openRegistration` reads on Home. Without the pending flag the
     // activation sheet never opens and the deposit is never asked for.
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
     expect(getPendingStore().current()).toMatchObject({ tag: "taga", phase: "awaiting_deposit" })

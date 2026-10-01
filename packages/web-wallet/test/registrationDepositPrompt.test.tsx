@@ -595,6 +595,23 @@ describe("RegistrationDepositPrompt — swept deposit", () => {
     expectReported()
   })
 
+  it("closes once the record is promoted, and does not open again on entry", async () => {
+    await pendingName({ fundedAt: Date.now() })
+    paidTerms()
+    await render()
+    await settleReads()
+    expectReported()
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, { phase: "funded" })
+    })
+    expect(container.textContent).toBe("")
+    act(() => root.unmount())
+    root = createRoot(container)
+    await render()
+    await settleReads()
+    expect(container.textContent).toBe("")
+  })
+
   it("without sweep evidence an empty address is asked for, and a partial one is topped up", async () => {
     await pendingName()
     paidTerms()
