@@ -127,6 +127,9 @@ module "waf_web_wallet_prod_previews" {
   geo_enforce           = false
 
   block_anonymous_ips = false
+  # Campaign previews post eligibility proofs past the managed rule's 8 KiB body ceiling, as on the
+  # campaign ACL.
+  managed_rule_overrides = { AWSManagedRulesCommonRuleSet = ["SizeRestrictions_BODY"] }
 
   log_retention_days       = 30
   sampled_requests_enabled = false # Viewers send basic-auth; redaction does not cover samples.
