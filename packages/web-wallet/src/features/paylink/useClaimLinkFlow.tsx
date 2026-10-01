@@ -417,7 +417,16 @@ export function useClaimLinkFlow(
   // offering Accept again. The withdrawal record's own live row reports the burn; the stash clears
   // only once it mined.
   const claimToL1 = (
-    { recipient, screener, walletName, receiveAsset, quote, zkProof, swap }: ClaimToL1Choice,
+    {
+      recipient,
+      screener,
+      walletName,
+      receiveAsset,
+      quote,
+      zkProof,
+      swap,
+      proverTip,
+    }: ClaimToL1Choice,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
     if (!fragment || !link || isClaimRunning(fragment)) return Promise.resolve()
@@ -440,6 +449,7 @@ export function useClaimLinkFlow(
       quote,
       zkProof,
       swap,
+      proverTip,
     )
       .then(() => clearClaimStash(owned))
       .finally(() => endClaim(owned))
@@ -518,11 +528,20 @@ export function useClaimLinkFlow(
         onClose={() => setL1Open(false)}
         onHandOff={onDone}
         onConfirm={claimToL1}
-        planSwap={(recipient, receiveAsset, quote, amount) =>
+        planSwap={(recipient, receiveAsset, quote, amount, proverTip) =>
           claimDeps
-            ? planLinkClaimSwap(claimDeps, fragment, amount, recipient, receiveAsset, quote)
+            ? planLinkClaimSwap(
+                claimDeps,
+                fragment,
+                amount,
+                recipient,
+                receiveAsset,
+                quote,
+                proverTip,
+              )
             : Promise.reject(new Error("The wallet is still loading — try again in a moment"))
         }
+        node={obsidionWallet?.node}
       />
     ) : claiming && !(continuation && requested) ? (
       <ClaimProvingModal

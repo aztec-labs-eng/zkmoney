@@ -94,6 +94,7 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
 // A priced direct route: the modal only offers Confirm once the fee is known.
 vi.mock("../src/features/withdraw/withdrawQuote", () => ({
+  SWAP_QUOTE_REFRESH_MS: 30_000,
   withdrawalFeeDisplay: () => "0.35",
   useSwapSimulation: () => ({
     status: "ready",
@@ -101,6 +102,7 @@ vi.mock("../src/features/withdraw/withdrawQuote", () => ({
       withdrawalRelayerTip: 100_000_000_000_000_000n,
       fpcFundingCut: 250_000_000_000_000_000n,
       swapRelayerTip: 0n,
+      proverTip: 0n,
       floorAtomic: 350_000_000_000_000_000n,
     },
   }),

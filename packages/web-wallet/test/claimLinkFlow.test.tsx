@@ -88,7 +88,11 @@ const viewLink = vi.fn()
 const claimSponsoredLink = vi.fn(
   async (_deps: unknown, _fragment: string, _setStage: Stage, _proof?: unknown) => "0xclaimtx",
 )
+const claimLinkToL1 = vi.fn(async (..._a: unknown[]) => ({}))
+const planLinkClaimSwap = vi.fn(async (..._a: unknown[]) => undefined)
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
+  claimLinkToL1: (...a: unknown[]) => claimLinkToL1(...a),
+  planLinkClaimSwap: (...a: unknown[]) => planLinkClaimSwap(...a),
   decodeLink: (f: string) => decodeLink(f),
   viewLink: (...a: unknown[]) => viewLink(...a),
   claimSponsoredLink: asOperation(
@@ -100,7 +104,18 @@ const obtainEmailClaimProof = vi.fn(
   async (_account: unknown, _params: unknown, _s: Stage) => "proof",
 )
 // The withdraw-to-Ethereum modal pulls in the notifications panel and web storage; out of scope here.
-vi.mock("../src/features/paylink/ClaimToL1Modal", () => ({ ClaimToL1Modal: () => null }))
+type L1ModalProps = {
+  node?: unknown
+  onConfirm: (choice: Record<string, unknown>, onStage: () => void) => Promise<unknown>
+  planSwap: (...a: unknown[]) => Promise<unknown>
+}
+const l1Modal: { props?: L1ModalProps } = {}
+vi.mock("../src/features/paylink/ClaimToL1Modal", () => ({
+  ClaimToL1Modal: (props: L1ModalProps) => {
+    l1Modal.props = props
+    return null
+  },
+}))
 
 vi.mock("../src/features/paylink/emailClaim", () => ({
   obtainEmailClaimProof: (...a: Parameters<typeof obtainEmailClaimProof>) =>
@@ -341,6 +356,25 @@ describe("useClaimLinkFlow", () => {
       root.render(<Harness fragment={fragment} onDone={onDone} />)
     })
   }
+
+  it("hands the claim-to-L1 review this wallet's node, and its prover tip to the burn", async () => {
+    const node = {}
+    aztec.obsidionWallet = { node }
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    l1Modal.props = undefined
+    await render()
+    await act(async () => button("Claim to an Ethereum wallet instead")!.click())
+    expect(l1Modal.props!.node).toBe(node)
+    await l1Modal.props!.planSwap("0xr", "USDC", { relayerTip: 1n }, 100n, 7n)
+    expect(planLinkClaimSwap.mock.calls[0]!.at(-1)).toBe(7n)
+    await act(async () => {
+      await l1Modal.props!.onConfirm(
+        { recipient: "0xr", screener: {}, receiveAsset: "DAI", proverTip: 7n },
+        () => {},
+      )
+    })
+    expect(claimLinkToL1.mock.calls[0]![10]).toBe(7n)
+  })
 
   it("renders the direct flavor with Decline / Accept and the funding tx", async () => {
     await render()

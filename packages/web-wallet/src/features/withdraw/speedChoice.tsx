@@ -26,6 +26,8 @@ export interface SpeedChoice {
   setSpeed: (speed: WithdrawalSpeed) => void
   /** No tip would help: Faster shows as chosen and the burn carries none. */
   settled: boolean
+  /** An offer a planned burn is bound to: it stands whatever later quotes say. */
+  held: boolean
   /** The tip to price the fee with: the chosen one, before affordability is known. */
   pricedTip: bigint
 }
@@ -36,18 +38,21 @@ export function useSpeedChoice({
   initialSpeed = "standard",
   answerWithinMs,
   load,
+  held,
 }: {
   active: boolean
   node?: WithdrawalSpeedupNode
   initialSpeed?: WithdrawalSpeed
   answerWithinMs?: number
   load?: LoadFasterWithdrawal
+  held?: FasterWithdrawal
 }): SpeedChoice {
   const [speed, setSpeed] = useState<WithdrawalSpeed>(initialSpeed)
-  const { offer, loading } = useFasterWithdrawal({ active, node, answerWithinMs, load })
-  const settled = !!offer && !fasterIsWorthIt(offer)
+  const live = useFasterWithdrawal({ active, node, answerWithinMs, load })
+  const offer = held ?? live.offer
+  const settled = !held && !!offer && !fasterIsWorthIt(offer)
   const pricedTip = speed === "faster" && offer && !settled ? offer.proverTip : 0n
-  return { offer, loading, speed, setSpeed, settled, pricedTip }
+  return { offer, loading: live.loading, speed, setSpeed, settled, held: !!held, pricedTip }
 }
 
 export interface SpeedOutcome {
@@ -66,8 +71,8 @@ export function useSpeedOutcome(
   covers: boolean | undefined,
   blockedCopy = FASTER_BLOCKED_COPY,
 ): SpeedOutcome {
-  const { offer, settled, speed, setSpeed } = choice
-  const blocked = offer && !settled && covers === false ? blockedCopy : undefined
+  const { offer, settled, held, speed, setSpeed } = choice
+  const blocked = offer && !settled && !held && covers === false ? blockedCopy : undefined
   useEffect(() => {
     if (blocked) setSpeed("standard")
   }, [blocked, setSpeed])
