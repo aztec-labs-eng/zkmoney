@@ -29,6 +29,12 @@ module "waf_cloudfront" {
   # Off deliberately: this is a privacy wallet, and the AnonymousIpList blocks Tor/VPN — exactly
   # the users the product serves. Revisit only with a concrete abuse signal.
   block_anonymous_ips = false
+  # Golden-ticket proofs exceed the CommonRuleSet 8 KiB body ceiling; every other route keeps it.
+  large_body_route = {
+    host      = local.account_service_host
+    method    = "POST"
+    uri_regex = "^/domain/golden-ticket$"
+  }
 
   log_retention_days = var.backend_waf_log_retention_days
   redacted_headers = [

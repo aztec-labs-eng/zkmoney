@@ -57,7 +57,7 @@ iac/
                               # any root or module may consume them, composition happens above:
                               #   ecs-service, eventbridge-cron-task, lambda-function,
                               #   cloudfront-origin, ecr-repo, service-secret,
-                              #   waf-managed (count/overrides, scoped rate rule, redacted logs),
+                              #   waf-managed (count/overrides, large-body route, scoped rate rule, redacted logs),
                               #   kms-signing-key, bastion, github-oidc-role
   accounts/                   # account setup — one root per AWS account (dev / Non-Production /
                               # Production), applied on its own cadence (see "Account infra")
