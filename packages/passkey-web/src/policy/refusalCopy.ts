@@ -113,6 +113,8 @@ export type StepsHero = { glyph: "phone" | "security-key"; title: string }
  */
 export type StepsRoute = { hint: PasskeyHint; label: string }
 
+const SECURITY_KEY_INSTEAD = "Have a security key? Use it instead"
+
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
  * phone or on a security key and the screens cannot tell which, so the steps name both routes
@@ -140,7 +142,7 @@ export const PHONE_STEPS_COPY = {
   },
   routes: [
     { hint: "hybrid", label: "Show QR Code" },
-    { hint: "security-key", label: "Have a security key? Use it instead" },
+    { hint: "security-key", label: SECURITY_KEY_INSTEAD },
   ] as readonly StepsRoute[],
   caption:
     "Transactions are approved with your passkey: on this computer when it holds a synced copy, " +
@@ -166,6 +168,59 @@ export const PHONE_STEPS_COPY = {
       "This computer can't reach a phone, so a security key is the only passkey it can use, and a " +
       "key keeps the only copy of what it holds. If a phone holds your passkey, open zk.money on a " +
       "computer that can reach it.",
+  },
+} as const
+
+/**
+ * The card a laptop sign-up gets when the browser's sheet closed with nothing saved, and the panel
+ * that hands the page to the phone. `quick` follows a request closed within 10 seconds, `slow` one
+ * open longer; `noPhone` follows a closed security-key sheet on a computer that can't reach a phone.
+ * Each answer carries the value its report sends.
+ */
+export const PHONE_HELP_COPY = {
+  quick: {
+    title: "Create your passkey with your phone",
+    body: "The next prompt shows a QR code. Scan it with your phone's camera to save your passkey there.",
+  },
+  slow: {
+    title: "Your phone didn't connect",
+    body:
+      "Nothing was saved. Check that Bluetooth is on for this computer and your phone, and that " +
+      "your phone is online, then try again.",
+  },
+  noPhone: {
+    title: "Sign up on your phone instead?",
+    body:
+      "This computer can't reach a phone, so here it can only use a security key. If you don't " +
+      "have one, open zk.money on your phone and sign up there.",
+    retry: "Try again with my security key",
+  },
+  windows:
+    'If Windows offers Windows Hello or "This Windows device", choose "iPhone, iPad or Android ' +
+    'device" instead.',
+  tryAgain: "Try again",
+  phoneLink: "Sign up on your phone instead",
+  securityKey: SECURITY_KEY_INSTEAD,
+  link: {
+    title: "Sign up on your phone",
+    body: "Scan this code with your phone's camera to open zk.money there.",
+    inviteKept: "Your invite is kept.",
+    qrLabel: "QR code that opens this page on your phone",
+  },
+  question: {
+    title: "What happened?",
+    answers: [
+      { value: "no_phone", label: "I didn't have my phone with me" },
+      { value: "no_bluetooth", label: "Bluetooth is off, or this computer has none" },
+      {
+        value: "windows_hello",
+        label: "Windows asked for Windows Hello or a PIN",
+        windowsOnly: true,
+      },
+      { value: "phone_failed", label: "My phone didn't connect" },
+      { value: "other", label: "Something else" },
+    ],
+    thanks: "Thanks for telling us.",
   },
 } as const
 

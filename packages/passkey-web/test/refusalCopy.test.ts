@@ -9,6 +9,7 @@ import {
   IOS_FLOOR_COPY,
   MAC_BROWSER_FLOOR_COPY,
   MISMATCH_COPY,
+  PHONE_HELP_COPY,
   PHONE_STEPS_COPY,
   REFUSAL_FALLBACK,
   REFUSAL_ROWS,
@@ -150,6 +151,29 @@ describe("copy", () => {
     // The way-out block under the title says what to do; a title that said "open" would be wrong
     // where there is nothing to open.
     expect([title.leave, title["leave-or-try"]].join(" ")).not.toMatch(/open|tap|copy/i)
+  })
+
+  it("the laptop help card says what to check, and offers the key the steps sheet offers", () => {
+    const { quick, slow, noPhone, windows, securityKey, link, question } = PHONE_HELP_COPY
+    expect(quick.title).toBe("Create your passkey with your phone")
+    expect(slow.title).toBe("Your phone didn't connect")
+    expect(slow.body).toMatch(/^Nothing was saved\./)
+    expect(slow.body).toMatch(/Bluetooth/)
+    expect(quick.body).not.toMatch(/Bluetooth/)
+    expect(noPhone.body).not.toMatch(/Bluetooth|QR/)
+    expect(windows).toMatch(/Windows Hello/)
+    expect(securityKey).toBe(PHONE_STEPS_COPY.routes.find((r) => r.hint === "security-key")!.label)
+    expect(link.inviteKept).toBe("Your invite is kept.")
+    expect(question.answers.map((a) => a.value)).toEqual([
+      "no_phone",
+      "no_bluetooth",
+      "windows_hello",
+      "phone_failed",
+      "other",
+    ])
+    expect(question.answers.filter((a) => "windowsOnly" in a).map((a) => a.value)).toEqual([
+      "windows_hello",
+    ])
   })
 
   it("the sign-in sheet names one action and promises no device", () => {
