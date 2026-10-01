@@ -33,6 +33,8 @@ data "aws_cloudfront_cache_policy" "tag_redirect_disabled" {
 resource "aws_cloudfront_distribution" "tag_redirect" {
   count = var.enable_tag_redirect_distribution ? 1 : 0
 
+  depends_on = [aws_s3_bucket_public_access_block.tag_redirect_origin]
+
   enabled         = true
   is_ipv6_enabled = true
   comment         = "tag redirects — ${var.service_domain_zone}"

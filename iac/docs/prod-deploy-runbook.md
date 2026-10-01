@@ -65,7 +65,7 @@ The big apply — the app-tier foundation (VPC/ALB/RDS/ECS cluster/ECR/WAF/basti
 shells. Chicken-and-egg with the immutable ECR: services can't pull images before they're pushed,
 images can't push before the ECR exists.
 
-By default (`publish_dns = false`) the apply creates **no** public `<service>.zk.money` or `*.zk.money` records —
+With `publish_dns = false`, the apply creates **no** public `<service>.zk.money` or `*.zk.money` records —
 services stand up on their `*.cloudfront.net` domains only, undiscoverable under zk.money until you
 publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible in CT logs).
 
