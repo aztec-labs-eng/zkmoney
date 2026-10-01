@@ -301,6 +301,18 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(byTestId("deposit-send-unresolved")).toBeNull()
   })
 
+  it("shows no new address once funds reach the held address on the same visit", async () => {
+    await render()
+    await sendUnresolved()
+    feed.records = [{ sipaAddress: FIRST, phase: "funded", amount: "24" }]
+    await render()
+    expect(byTestId("deposit-detail")!.textContent).toBe(FIRST)
+    await click("close-detail")
+    for (let i = 0; i < 3; i++) await act(async () => {})
+    expect(byTestId("deposit-address")).toBeNull()
+    expect(gateway.pooledDepositAddress).toHaveBeenCalledTimes(1)
+  })
+
   it("resolves an approval only once its hold is in the database", async () => {
     await render()
     await openSheet()

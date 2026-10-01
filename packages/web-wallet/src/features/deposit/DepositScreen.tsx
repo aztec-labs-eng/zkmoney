@@ -141,7 +141,7 @@ export function DepositScreen() {
   // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
   // until event discovery creates the store record, then that record as it advances.
   const [sent, setSent] = useState<SentDeposit>()
-  // A send from this visit: no address appears on its own until the next visit.
+  // Funds sent or landed this visit: no address appears on its own until the next visit.
   const [spent, setSpent] = useState(false)
   const depositStore = useMemo(() => SIPADepositStore.get(webStorage), [])
   const { records } = useCachedRecords(depositStore)
@@ -173,6 +173,7 @@ export function DepositScreen() {
       console.warn("[deposit] could not remove the unresolved send", err),
     )
     setHold({ status: "none" })
+    setSpent(true)
     setDiscovered(record)
   }, [unresolved, records, network, unresolvedScope])
   const tokens = depositTokensFor(network)
