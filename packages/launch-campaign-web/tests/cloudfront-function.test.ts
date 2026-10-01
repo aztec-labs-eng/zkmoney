@@ -52,10 +52,16 @@ type Handler = (event: CfEvent) => Promise<CfRequest | CfResponse>
 const isResponse = (result: CfRequest | CfResponse): result is CfResponse => "statusCode" in result
 
 /** Runs the template as CloudFront would, with the `cloudfront` module replaced by a KeyValueStore
- * stub (a missing key throws, like the real one). */
+ * stub (a missing key throws, like the real one; `unreadable` makes every read throw). */
 function loadHandler(
   keys: Record<string, string>,
-  { basicAuthRequired = true, mode = "site", siteHost = "", previewHostSuffix = "" } = {},
+  {
+    basicAuthRequired = true,
+    mode = "site",
+    siteHost = "",
+    previewHostSuffix = "",
+    unreadable = false,
+  } = {},
 ): Handler {
   const code = template
     .replace('import cf from "cloudfront"', "")
@@ -67,7 +73,12 @@ function loadHandler(
     .replace("${preview_host_suffix}", previewHostSuffix)
   const cf = {
     kvs: () => ({
+      exists: async (key: string) => {
+        if (unreadable) throw new Error("KVS unavailable")
+        return key in keys
+      },
       get: async (key: string) => {
+        if (unreadable) throw new Error("KVS unavailable")
         if (!(key in keys)) throw new Error(`KeyNotFound: ${key}`)
         return keys[key]
       },
@@ -141,6 +152,28 @@ describe("basic auth", () => {
     const result = await handler(viewerRequest("/"))
     expect(isResponse(result)).toBe(false)
     expect((result as CfRequest).uri).toBe("/index.html")
+  })
+
+  it("fails closed when the credential cannot be read, even with the gate off", async () => {
+    for (const basicAuthRequired of [true, false]) {
+      for (const [mode, host, uri] of [
+        ["site", SITE_HOST, "/"],
+        ["preview", `pr-1.${PREVIEW_HOST_SUFFIX}`, "/"],
+        ["invite", INVITE_HOST, "/k7mv2xq"],
+      ]) {
+        const handler = loadHandler(ALL_KEYS, {
+          basicAuthRequired,
+          mode,
+          siteHost: SITE_HOST,
+          previewHostSuffix: PREVIEW_HOST_SUFFIX,
+          unreadable: true,
+        })
+        const event = viewerRequest(uri)
+        event.request.headers.host = { value: host }
+        const result = await handler(event)
+        expect(isResponse(result) && result.statusCode, `${mode} ${basicAuthRequired}`).toBe(503)
+      }
+    }
   })
 
   it("challenges without matching credentials", async () => {

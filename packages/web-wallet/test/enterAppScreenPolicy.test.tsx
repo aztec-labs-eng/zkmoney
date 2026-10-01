@@ -8,6 +8,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setActiveCredentialId } from "../src/platform/storage/activeStorage"
 import { walletStorage } from "../src/platform/storage/walletStorage"
 import {
   type HeldRequest,
@@ -69,7 +70,9 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async () => {
     nameGrantToken: h.nameGrantToken,
     confirmTag: h.confirmTag,
     isCommittedFailure: (err: unknown) =>
-      typeof err === "object" && err !== null && (err as { committed?: boolean }).committed === true,
+      typeof err === "object" &&
+      err !== null &&
+      (err as { committed?: boolean }).committed === true,
     // The real matching, without the module that drags the Aztec stack in.
     reservedTagMatch: (hashes: `0x${string}`[], ensDomain: string, handle: string) =>
       hashes.map((hash) => matchWireNameHash(handle, ensDomain, hash)).find(Boolean) ?? null,
@@ -184,7 +187,11 @@ vi.mock("../src/features/onboarding/steps/ConfirmTagModal", () => ({
       )
     }
     return (
-      <div data-testid="confirm-tag" data-handle={initialHandle} data-title={submitTitle ?? "Login"}>
+      <div
+        data-testid="confirm-tag"
+        data-handle={initialHandle}
+        data-title={submitTitle ?? "Login"}
+      >
         {error && <p data-testid="confirm-tag-error">{error}</p>}
         <button data-testid="confirm-back" onClick={onBack} />
         <button data-testid="confirm-tag-close" onClick={onClose} />
@@ -1414,14 +1421,41 @@ describe("EnterAppScreen in an app's built-in browser", () => {
   const failures = () =>
     h.fireEvent.mock.calls.filter(([event]) => event === "action_failed").map(([, props]) => props)
 
+  const notice = () => byTestId("enter-in-app-notice")
+  const MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"
+  /** This browser's root passkey record for an account, with the tag it claimed if any. */
+  const remember = (credentialId: string, usertag?: string) => {
+    const raw = walletStorage.getItem(MAP_KEY)
+    const map = raw ? JSON.parse(raw) : { version: 1, entries: {} }
+    map.entries[credentialId] = {
+      credentialId,
+      rpId: "localhost",
+      l2Address: L2,
+      pubkey: `0x${"AB".repeat(64)}`,
+      isMskRoot: true,
+      createdAt: 1,
+      ...(usertag ? { usertag } : {}),
+    }
+    walletStorage.setItem(MAP_KEY, JSON.stringify(map))
+  }
+
   let ua: { mockRestore: () => void } | undefined
-  /** The sign-in screen at `path`, in a browser with this user agent. */
-  const arrive = async (userAgent: string, path = "/enter?handle=alice") => {
+  /** The page at `path`, in a browser with this user agent, once the arrival probe has settled. */
+  const open = async (userAgent: string, path = "/enter?handle=alice") => {
     ua?.mockRestore()
     ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
     vi.stubGlobal("location", addressed(path))
     needsCeremony()
     await render(path)
+    h.fireEvent.mockClear()
+  }
+  /**
+   * The sign-in screen at `path`. A browser with no passkey record here is told first: on Android
+   * the visitor tries anyway; on iPhone the card is the end, so these cases record one.
+   */
+  const arrive = async (userAgent: string, path = "/enter?handle=alice") => {
+    await open(userAgent, path)
+    if (byTestId("in-app-try-here")) await click("in-app-try-here")
     expect(screen()).not.toBeNull()
     h.fireEvent.mockClear()
   }
@@ -1441,6 +1475,78 @@ describe("EnterAppScreen in an app's built-in browser", () => {
   afterEach(() => {
     ua?.mockRestore()
     ua = undefined
+  })
+
+  it("with no passkey record here, an iPhone app's browser gets the card instead of the screen", async () => {
+    await open(UA.iosInstagram)
+    expect(notice()?.dataset.mode).toBe("leave")
+    expect(container.textContent).toContain("Passkeys don't work in this app's browser")
+    expect(screen()).toBeNull()
+    expect(byTestId("sign-in-show-passkeys")).toBeNull()
+    expect(byTestId("in-app-try-here")).toBeNull()
+    // The way out keeps the arrival tag; only the cache-only probe asked anything.
+    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toBe(
+      "x-safari-https://wallet.test/enter?handle=alice",
+    )
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
+    expect(byTestId("enter-cancel")).not.toBeNull()
+    expect(byTestId("passkey-report")).not.toBeNull()
+  })
+
+  it("Cancel sign-in on the card leaves as it does from the screen", async () => {
+    await open(UA.iosInstagram)
+    await click("enter-cancel")
+    expect(leftForSignInStart()).toBe(true)
+  })
+
+  it("with no passkey record here, an Android web view gets the card, and Try here anyway the screen", async () => {
+    await open(UA.android)
+    expect(notice()?.dataset.mode).toBe("leave-or-try")
+    expect(container.textContent).toContain("Passkeys may not work in this app's browser")
+    expect(screen()).toBeNull()
+    await click("in-app-try-here")
+    expect(notice()).toBeNull()
+    expect(screen()).not.toBeNull()
+    expect(byTestId("sign-in-show-passkeys")).not.toBeNull()
+  })
+
+  it("a payment link waiting in this browser gives the reopen line on the card, and no link", async () => {
+    h.claimStash = "paylink-frag"
+    await open(UA.iosInstagram)
+    expect(notice()).not.toBeNull()
+    expect(byTestId("open-in-browser")?.dataset.escape).toBe("reopen")
+    expect(byTestId("open-in-browser-link")).toBeNull()
+  })
+
+  it.each([
+    ["a remembered account", () => remember("cred-bob", "bob")],
+    ["a nameless account", () => remember("cred-nameless")],
+    ["the credential the session was entered with", () => setActiveCredentialId("cred-held")],
+  ])("%s means a passkey worked here: the screen, with no card", async (_name, seed) => {
+    seed()
+    await open(UA.iosInstagram)
+    expect(notice()).toBeNull()
+    expect(screen()).not.toBeNull()
+  })
+
+  it("a remembered account the screen hides still counts", async () => {
+    remember("cred-avoid", "bob")
+    await open(UA.iosInstagram, "/enter?choose=1&avoid=cred-avoid")
+    expect(notice()).toBeNull()
+    expect(screen()).not.toBeNull()
+  })
+
+  it("?choose=1 skips the arrival probe and meets the same gate", async () => {
+    await open(UA.iosInstagram, "/enter?choose=1")
+    expect(notice()?.dataset.mode).toBe("leave")
+    expect(h.enterWithPasskey).not.toHaveBeenCalled()
+
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    setActiveCredentialId("cred-held")
+    await open(UA.iosInstagram, "/enter?choose=1")
+    expect(notice()).toBeNull()
+    expect(screen()).not.toBeNull()
   })
 
   it("Show passkeys refused as not supported shows the card with Chrome, a retry and the exits", async () => {
@@ -1466,7 +1572,8 @@ describe("EnterAppScreen in an app's built-in browser", () => {
     expect(h.enterWithPasskey).toHaveBeenCalledTimes(3)
   })
 
-  it("Show passkeys in an iPhone app browser, which closes at once, shows the card without a retry", async () => {
+  it("with a root record here, Show passkeys in an iPhone app browser, which closes at once, shows the card without a retry", async () => {
+    remember("cred-bob", "bob")
     await arrive(UA.iosInstagram)
     h.enterWithPasskey.mockRejectedValueOnce(closed())
     await click("sign-in-show-passkeys")
@@ -1494,6 +1601,7 @@ describe("EnterAppScreen in an app's built-in browser", () => {
 
     await act(async () => root.unmount())
     root = createRoot(container)
+    remember("cred-bob", "bob")
     await arriveFound(UA.iosX)
     h.enterWithPasskey.mockRejectedValueOnce(closed())
     await click("sign-in-login")
@@ -1529,6 +1637,7 @@ describe("EnterAppScreen in an app's built-in browser", () => {
   })
 
   it("an abort in an iPhone app browser is still the closed prompt", async () => {
+    remember("cred-bob", "bob")
     await arrive(UA.iosX)
     h.enterWithPasskey.mockRejectedValueOnce(new DOMException("aborted", "AbortError"))
     await click("sign-in-show-passkeys")

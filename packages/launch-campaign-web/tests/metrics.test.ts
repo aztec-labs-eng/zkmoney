@@ -94,6 +94,24 @@ describe("pingOncePerVisit", () => {
       "campaign_granted_seen",
     ])
   })
+
+  it("dedupes per key where one event stands for several moments, and the reset clears both", () => {
+    const calls = stubFetch()
+    pingOncePerVisit("campaign_in_app_shown", { when: "up_front" }, "up_front")
+    pingOncePerVisit("campaign_in_app_shown", { when: "up_front" }, "up_front")
+    pingOncePerVisit("campaign_in_app_shown", { when: "after_override" }, "after_override")
+    pingOncePerVisit("campaign_queue_viewed")
+    resetPingDedupe()
+    pingOncePerVisit("campaign_in_app_shown", { when: "up_front" }, "up_front")
+    pingOncePerVisit("campaign_queue_viewed")
+    expect(calls.map((c) => JSON.parse(String(c.init.body)).props.when)).toEqual([
+      "up_front",
+      "after_override",
+      undefined,
+      "up_front",
+      undefined,
+    ])
+  })
 })
 
 describe("sendCampaignErrorReport", () => {

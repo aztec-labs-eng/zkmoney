@@ -41,6 +41,8 @@ export type FreshLeg = WithdrawalGroupLeg
 /** What one leg's confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
 export interface FreshLegQuote extends SwapCommit {
   floorAtomic: bigint
+  /** The leg's prover tip, inside `floorAtomic`. */
+  proverTip?: bigint
 }
 
 export interface FreshWithdrawalInput {
@@ -254,7 +256,17 @@ async function planLeg(
   const display = leg === "gas" ? input.gasDisplay : input.fundsDisplay
   const amount = freshLegBurnAmount(display, quote.floorAtomic)
   const asset = leg === "gas" ? "ETH" : input.fundsAsset
-  const swap = await planSwapLeg(deps.wallet, asset, recipient, amount, quote, recoverer, ctx.tuple)
+  const { proverTip = 0n } = quote
+  const swap = await planSwapLeg(
+    deps.wallet,
+    asset,
+    recipient,
+    amount,
+    quote,
+    recoverer,
+    ctx.tuple,
+    proverTip,
+  )
   const group = { record: { groupId, groupLeg: leg }, options: { group: { id: groupId, leg } } }
-  return { recipient, recipientAlias, amount, swap, swapCommit: swap && quote, ...group }
+  return { recipient, recipientAlias, amount, swap, swapCommit: swap && quote, proverTip, ...group }
 }

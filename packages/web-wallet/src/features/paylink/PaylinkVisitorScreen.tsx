@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
-import { formatUnits } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { canSelfFinalizeWithdrawal, useAztecContext, withdrawalAmounts } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
@@ -22,7 +21,12 @@ import { clearTicketSignup, stashClaimLink, stashTicketSignup } from "./claimSta
 import { useGoldenTicketOffer } from "./goldenTicketOffer"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
 import { ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
-import { belowTicketThresholdCopy, linkBaseUnits, ticketEligibility } from "./ticketThreshold"
+import {
+  belowTicketThresholdCopy,
+  linkBaseUnits,
+  linkTicketEligibility,
+  ticketThresholdLabel,
+} from "./ticketThreshold"
 import { ClaimProgressModal, hasClaimReceipt } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
 import { usePolledChainSeconds } from "./chainTime"
@@ -144,15 +148,16 @@ export function PaylinkVisitorScreen({
   // The note's amount as this page read it: it decides whether a new ticket signup may start, and
   // prices the signup's split at once.
   const amount = linkBaseUnits(link.amount, decimals)
-  const eligibility =
-    offer && canCashOut && !ticketSignupResumable(link.fragment)
-      ? ticketEligibility(amount, offer.threshold)
-      : undefined
+  const eligibility = linkTicketEligibility(
+    offer,
+    amount,
+    canCashOut && !ticketSignupResumable(link.fragment),
+  )
   // The status reads stopped without the note: their re-read is the retry.
   const amountFailed = eligibility === "unknown" && statusSettled
   const thresholdNote =
     offer && eligibility === "below_threshold"
-      ? belowTicketThresholdCopy(`$${formatUnits(BigInt(offer.threshold), decimals)}`)
+      ? belowTicketThresholdCopy(ticketThresholdLabel(offer.threshold, decimals))
       : undefined
   const accountRetry = offerFailed
     ? retryOffer

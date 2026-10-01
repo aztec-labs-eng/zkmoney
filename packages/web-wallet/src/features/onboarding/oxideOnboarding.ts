@@ -1021,7 +1021,8 @@ async function registrationSessionDeps(
 
 /**
  * The link's note covers the ticket burn on the advertised ticket schedule at the portal's live
- * cut. An unread cut or an unadvertised schedule prices nothing, and nothing is spent on a guess.
+ * cut, with no prover tip: registration does not need one, so gas never fails a link here. An
+ * unread cut or an unadvertised schedule prices nothing, and nothing is spent on a guess.
  */
 export async function linkCoversTicketBurn(
   amount: bigint,
@@ -1029,7 +1030,8 @@ export async function linkCoversTicketBurn(
 ): Promise<boolean> {
   if (!advertised) return false
   const cut = await currentFpcFundingCut()
-  return goldenTicketCoverage(amount, advertised, { withdrawalCut: cut, depositCut: cut }).covers
+  return goldenTicketCoverage(amount, advertised, { withdrawalCut: cut, depositCut: cut }, 0n)
+    .covers
 }
 
 /** How a ticket-funded signup's redemption went before its claim was signed. */

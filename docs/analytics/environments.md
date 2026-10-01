@@ -13,7 +13,7 @@ ULT-829 identified the original pre-release database as staging. Production uses
 | Paylink landing beacon and hop | Every host except `paylink.zk.money` uses the staging wallet proxy and forwards to `wallet.staging.zk.money` | `paylink.zk.money` uses the production wallet proxy and forwards to `wallet.zk.money` |
 | Campaign facts | Dev and staging campaign databases forward to staging PostHog when enabled | The production campaign database forwards facts to production PostHog |
 
-The wallet edge admits unauthenticated `POST /svc/usage/events` and `POST /svc/usage/error-reports` on its exact configured wallet hostname. This lets campaign pings, campaign reports, and paylink landing beacons reach ingestion while wallet and preview pages remain protected. Other methods and service paths remain gated, including those two paths on wallet preview hosts and the bare CloudFront hostname. Campaign previews send metrics to the canonical staging wallet proxy, even when their campaign API uses production. The proxy still requires CloudFront’s origin credential, checks its route allowlist, and adds the environment’s ingest key server-side; the API retains its validation, rate limits, and export allowlists. No client ingest key, cookie, or basic-auth header is needed.
+The wallet edge admits unauthenticated `POST /svc/usage/events` and `POST /svc/usage/error-reports` on its exact configured wallet hostname. This lets campaign pings, campaign reports, and paylink landing beacons reach ingestion without opening wallet or preview pages. While a tier's `basic-auth` key exists, other methods and service paths stay gated, including those two paths on wallet preview hosts and the bare CloudFront hostname. Once that key is deleted, every path on the tier's wallet alias and its `wallet-pr-<n>` previews is public; the prod-backed preview host stays gated. Campaign previews send metrics to the canonical staging wallet proxy, even when their campaign API uses production. The proxy still requires CloudFront’s origin credential, checks its route allowlist, and adds the environment’s ingest key server-side; the API retains its validation, rate limits, and export allowlists. No client ingest key, cookie, or basic-auth header is needed.
 
 Campaign databases remain operational databases for their respective deployments. This change does not combine their users, invitations, or credentials. Error reports stay in the appropriate analytics Postgres database, and staff read them through the cloud-console. zkmoney-api does not export reports to PostHog, including when the environment’s capture key is configured. See [Error reports](./dashboards.md#error-reports-ult-827) for reading, retention and the dormant delivery schema. Wallet consent, demo suppression, anonymous IDs, event/property allowlists, paylink peppers, and the delayed/coarsened paylink export still apply.
 
@@ -61,7 +61,7 @@ The hosted facts schedule targets `launch-campaign-facts-<env>` with `{"lcwTask"
 
 ## Campaign delivery diagnostic
 
-The edge fix requires a staging infrastructure apply through `iac/zkmoney-app`; publishing a campaign or wallet bundle does not update the CloudFront function. Keep `basic_auth_required` enabled and keep both KVS credentials. After the apply, run this check from an operator shell. It sends the campaign's credential-free, CORS-simple POST shape with an intentionally invalid body. The expected API validation errors prove that both requests passed the edge and proxy authentication without adding analytics rows or error reports. They do not prove database writes or PostHog ingestion.
+The edge fix requires a staging infrastructure apply through `iac/zkmoney-app`; publishing a campaign or wallet bundle does not update the CloudFront function. After the apply, run this check from an operator shell. It sends the campaign's credential-free, CORS-simple POST shape with an intentionally invalid body. The expected API validation errors prove that both requests passed the edge and proxy authentication without adding analytics rows or error reports. They do not prove database writes or PostHog ingestion.
 
 ```sh
 # Repeat for the preview flavor under test:
@@ -84,13 +84,6 @@ for (const [path, expectedError] of [["events", "invalid event"], ["error-report
     throw new Error(`${path}: expected API validation error, got HTTP ${response.status}`)
   }
   console.log(`${path}: edge and proxy authentication passed`)
-}
-for (const url of [wallet, origin]) {
-  const response = await fetch(url, { credentials: "omit", signal: AbortSignal.timeout(15000) })
-  if (response.status !== 401 || !response.headers.has("www-authenticate")) {
-    throw new Error(`${url}: expected the page's basic-auth challenge, got HTTP ${response.status}`)
-  }
-  console.log(`${url}: page remains password-protected`)
 }
 JS
 ```

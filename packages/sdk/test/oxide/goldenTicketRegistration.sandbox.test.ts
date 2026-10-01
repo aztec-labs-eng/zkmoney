@@ -43,7 +43,6 @@ import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
   GOLDEN_TICKET_BRIDGE_REMAINDER,
-  GOLDEN_TICKET_PROVER_TIP,
   goldenTicketQuote,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
@@ -98,6 +97,8 @@ import type { AccountServiceConfig } from "../../../backend/account-service/src/
 const PAYLINK_AMOUNT = 10n * 10n ** 18n
 /** The portal's cut on each leg, so the round trip pays it twice as a real deployment does. */
 const FPC_FUNDING_CUT = 10n ** 17n
+/** A tip the review committed to, so the burn and the SIPA target are checked with one. */
+const PROVER_TIP = 10n ** 18n
 const CREATOR_BOOTSTRAP_PK =
   "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318" as Hex
 const CIRCUIT_PATH = resolve(
@@ -557,7 +558,7 @@ describe.skipIf(!dockerAvailable())(
             withdrawalCut: fundingCut,
             depositCut: fundingCut,
             relayerTip: WITHDRAW_RELAYER_TIP,
-            proverTip: GOLDEN_TICKET_PROVER_TIP,
+            proverTip: PROVER_TIP,
             bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
           },
         )
@@ -572,7 +573,7 @@ describe.skipIf(!dockerAvailable())(
             withdraw: {
               l1Recipient: EthAddress.fromString(sipaAddress),
               amount: quote.burn,
-              proverTip: GOLDEN_TICKET_PROVER_TIP,
+              proverTip: PROVER_TIP,
               withdrawal: sandbox.withdrawal,
             },
           },

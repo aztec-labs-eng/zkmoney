@@ -36,6 +36,7 @@ const h = vi.hoisted(() => ({
   probePhoneReach: vi.fn(),
   setObsidionAccount: vi.fn(),
   reportHandoffAdopted: vi.fn(),
+  hasRootBreadcrumb: true,
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -70,10 +71,11 @@ vi.mock("../src/lib/analytics", () => ({
 }))
 vi.mock("../src/lib/handoffHealth", () => ({ reportHandoffAdopted: h.reportHandoffAdopted }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-// A saved identity only counts as onboarded beside this browser's root-passkey breadcrumb.
+// A saved identity only counts as onboarded beside this browser's root-passkey breadcrumb, and an
+// app's browser is told before any request only where there is none.
 vi.mock("../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/platform/auth/WebPasskeyIdentityMap")>()),
-  hasMskRootBreadcrumb: () => true,
+  hasMskRootBreadcrumb: () => h.hasRootBreadcrumb,
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
   useL1Wallet: () => ({ account: null, walletName: null, connect: vi.fn() }),
@@ -244,6 +246,7 @@ beforeEach(async () => {
   h.collectOnboardingKeys.mockResolvedValue(fakeKeys)
   h.claimTag.mockResolvedValue(CUSTODY)
   h.probePhoneReach.mockResolvedValue("unknown")
+  h.hasRootBreadcrumb = true
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -458,6 +461,27 @@ describe("signup create step — passkey telemetry", () => {
         reason: "in_app_cancel",
         prompts: "0",
       }),
+    ])
+    // The gate hands the phone check back only once a route is picked.
+    expect(events()[0]).not.toHaveProperty("phone_reach")
+  })
+
+  it("a laptop create past the phone steps carries the phone check", async () => {
+    h.probePhoneReach.mockResolvedValue("ok")
+    const held = await toCreateRequest()
+    await act(async () => held.answer())
+    await flush()
+    expect(events()).toEqual([
+      expect.objectContaining({ ceremony: "create", outcome: "succeeded", phone_reach: "ok" }),
+    ])
+  })
+
+  it("a laptop create the browser closed carries what the check could not tell", async () => {
+    const held = await toCreateRequest()
+    await act(async () => held.reject(new DOMException("closed", "NotAllowedError")))
+    await flush()
+    expect(events()).toEqual([
+      expect.objectContaining({ reason: "prompt_closed", phone_reach: "unknown" }),
     ])
   })
 })
@@ -774,6 +798,23 @@ describe("signup hand-off in an app's built-in browser", () => {
     h.resolveHandoff.mockReset()
   })
 
+  it("with no passkey record here, an iPhone app's browser is told before any request, and nothing is reported", async () => {
+    h.hasRootBreadcrumb = false
+    const requests = handoffAsks()
+    await open(UA.iosInstagram, true)
+    // The silent attempt found no material; the sheet now shows the card, not the terms.
+    expect(byTestId("create-in-app-notice")?.dataset.mode).toBe("leave")
+    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toBe(
+      `x-safari-http://${window.location.host}${REMINDER}`,
+    )
+    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(false)
+    expect(requests).toHaveLength(0)
+    expect(failures()).toEqual([])
+    expect(events()).toEqual([])
+  })
+
+  // The cases below hold a root passkey record: a passkey worked here once, so the sheet asks,
+  // and the card follows the failure.
   it.each([false, true])(
     "an iPhone app browser's instant close lands on the card, not the terms (strict: %s)",
     async (strict) => {

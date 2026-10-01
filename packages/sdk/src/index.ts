@@ -13,6 +13,7 @@ export * from "./oxide/swapEscrowReader.js"
 export * from "./oxide/portalCapacity.js"
 export * from "./oxide/portalCapError.js"
 export * from "./oxide/sipaPortalTerms.js"
+export * from "./oxide/proverTipQuote.js"
 export {
   readPortalWithdrawalState,
   type PortalWithdrawalState,

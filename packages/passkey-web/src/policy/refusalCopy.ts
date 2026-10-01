@@ -75,6 +75,20 @@ export const OPEN_IN_BROWSER_COPY = {
   copyFailed: "Couldn't copy. Press and hold the address above to select and copy it.",
 } as const
 
+/**
+ * The card shown in an app's built-in browser before any passkey request. The title names the
+ * problem and the way-out block under it names the step, which differs by what the address can
+ * carry. `title.leave` is certain (iOS); `title["leave-or-try"]` hedges, and the override is offered.
+ */
+export const IN_APP_UP_FRONT_COPY = {
+  title: {
+    "leave": "Passkeys don't work in this app's browser",
+    "leave-or-try": "Passkeys may not work in this app's browser",
+  },
+  line: "zk.money uses a passkey to create and open your account.",
+  tryAnyway: "Try here anyway",
+} as const
+
 /** What a screen keeps of a refusal: the error's stable name and its own words. */
 export type RefusalState = { name: string; message: string }
 
@@ -90,13 +104,16 @@ export function refusalFor(
 export type StepsHero = { glyph: "phone" | "security-key"; title: string }
 
 /**
- * One button on the sheet: which authenticator the user says will answer, and the hint that steers
- * the browser towards it. A creation asks for a cross-device authenticator outright, so the sheet
- * opens on the route the hint names. A sign-in cannot: the browser weighs the hint against the
+ * One control on the sheet: which authenticator the user says will answer, and the hint that steers
+ * the browser towards it. The first route is the sheet's button; a second is the link under it. A
+ * creation asks for a cross-device authenticator outright, so the sheet opens on the route the hint
+ * names. A sign-in cannot: the browser weighs the hint against the
  * passkeys it can already reach, and may open its own list instead, which is why the steps ask the
  * user to choose the route there rather than promise it is chosen for them.
  */
 export type StepsRoute = { hint: PasskeyHint; label: string }
+
+const SECURITY_KEY_INSTEAD = "Have a security key? Use it instead"
 
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
@@ -114,9 +131,18 @@ export const PHONE_STEPS_COPY = {
     "Choose one below, then follow your browser's prompts.",
   ],
   continueLabel: "Continue",
+  /** The laptop sign-up sheet: what to do with the browser's QR code, and why the phone. */
+  title: "Scan QR code to save the key on your phone",
+  subtitle: "This creates your account. One-time setup, about 20 seconds.",
+  why: {
+    title: "Why use the phone?",
+    body: "A passkey saved on your phone can sync across your devices.",
+    /** Follows the body as a link to the passkeys docs page; each front supplies the URL. */
+    link: "How passkeys work on zk.money",
+  },
   routes: [
-    { hint: "hybrid", label: "Scan a QR code with my phone" },
-    { hint: "security-key", label: "Use my security key" },
+    { hint: "hybrid", label: "Show QR Code" },
+    { hint: "security-key", label: SECURITY_KEY_INSTEAD },
   ] as readonly StepsRoute[],
   caption:
     "Transactions are approved with your passkey: on this computer when it holds a synced copy, " +
@@ -132,13 +158,69 @@ export const PHONE_STEPS_COPY = {
       "Plug in the security key that will hold your new passkey.",
       "Tap below, then follow your browser's prompts.",
     ],
+    title: "Create account with your security key",
+    subtitle: "One-time setup. About 20 seconds.",
+    note: "The passkey is saved on your security key, which keeps the only copy. Keep it safe.",
     routes: [
-      { hint: "security-key", label: "Continue with my security key" },
+      { hint: "security-key", label: "Create account with my security key" },
     ] as readonly StepsRoute[],
     caption:
       "This computer can't reach a phone, so a security key is the only passkey it can use, and a " +
       "key keeps the only copy of what it holds. If a phone holds your passkey, open zk.money on a " +
       "computer that can reach it.",
+  },
+} as const
+
+/**
+ * The card a laptop sign-up gets when the browser's sheet closed with nothing saved, and the panel
+ * that hands the page to the phone. `quick` follows a request closed within 10 seconds, `slow` one
+ * open longer; `noPhone` follows a closed security-key sheet on a computer that can't reach a phone.
+ * Each answer carries the value its report sends.
+ */
+export const PHONE_HELP_COPY = {
+  quick: {
+    title: "Create your passkey with your phone",
+    body: "The next prompt shows a QR code. Scan it with your phone's camera to save your passkey there.",
+  },
+  slow: {
+    title: "Your phone didn't connect",
+    body:
+      "Nothing was saved. Check that Bluetooth is on for this computer and your phone, and that " +
+      "your phone is online, then try again.",
+  },
+  noPhone: {
+    title: "Sign up on your phone instead?",
+    body:
+      "This computer can't reach a phone, so here it can only use a security key. If you don't " +
+      "have one, open zk.money on your phone and sign up there.",
+    retry: "Try again with my security key",
+  },
+  windows:
+    'If Windows offers Windows Hello or "This Windows device", choose "iPhone, iPad or Android ' +
+    'device" instead.',
+  tryAgain: "Try again",
+  phoneLink: "Sign up on your phone instead",
+  securityKey: SECURITY_KEY_INSTEAD,
+  link: {
+    title: "Sign up on your phone",
+    body: "Scan this code with your phone's camera to open zk.money there.",
+    inviteKept: "Your invite is kept.",
+    qrLabel: "QR code that opens this page on your phone",
+  },
+  question: {
+    title: "What happened?",
+    answers: [
+      { value: "no_phone", label: "I didn't have my phone with me" },
+      { value: "no_bluetooth", label: "Bluetooth is off, or this computer has none" },
+      {
+        value: "windows_hello",
+        label: "Windows asked for Windows Hello or a PIN",
+        windowsOnly: true,
+      },
+      { value: "phone_failed", label: "My phone didn't connect" },
+      { value: "other", label: "Something else" },
+    ],
+    thanks: "Thanks for telling us.",
   },
 } as const
 

@@ -55,6 +55,7 @@ const {
   MULTICALL3_ADDRESS,
 } = await import("@obsidion/sdk")
 const {
+  AlreadySweptError,
   canSelfSweep,
   selfSweepDeposit,
   sweepChannel,
@@ -262,9 +263,16 @@ describe("selfSweepDeposit", () => {
   })
 
   it("aborts on an empty SIPA — the relayer won the race", async () => {
-    await expect(selfSweepDeposit(record(), deps({ balance: 0n }))).rejects.toThrow(
-      /already been swept/,
-    )
+    await expect(
+      selfSweepDeposit(record({ tokenAddress: RECORD_TOKEN }), deps({ balance: 0n })),
+    ).rejects.toBeInstanceOf(AlreadySweptError)
+    expect(channel.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it("keeps an empty read on a record without its own token reportable", async () => {
+    const sweep = selfSweepDeposit(record(), deps({ balance: 0n }))
+    await expect(sweep).rejects.not.toBeInstanceOf(AlreadySweptError)
+    await expect(sweep).rejects.toThrow(/predates token tracking/)
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 

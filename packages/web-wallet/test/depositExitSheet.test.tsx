@@ -343,6 +343,7 @@ describe("DepositExitModal — network capacity", () => {
   it("says the ETH cost beside Sweep now and keeps the sweep's explanation one tap away", async () => {
     await render({ reason: "stuck", canSweep: true })
     expect(container.textContent).toContain("You can sweep it yourself.")
+    expect(container.textContent).toContain("publicly links your Ethereum wallet to this deposit")
     expect(container.querySelector('[data-testid="sweep-held"]')).toBeNull()
     const gas = container.querySelector('[data-testid="sweep-gas"]')!
     expect(gas.textContent).toContain("You pay its Ethereum network fee in ETH")

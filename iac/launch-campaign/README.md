@@ -40,7 +40,7 @@ Switching environments is just running the wrapper with the other environment na
 
 ## What it creates
 
-- A shared CloudFront WAF ACL for the site, preview and invite hosts: count mode by default, scoped rate limiting with a tighter per-IP bucket on the name availability check, AWS's DDoS IP list blocked outside count mode, and 30-day redacted logs. Sampling is disabled; the OG CDN is excluded.
+- A shared CloudFront WAF ACL for the site, preview and invite hosts: managed groups and rate rules block in every environment, geo blocks in prod only, and the name availability check has a tighter per-IP bucket. AWS's DDoS IP list is blocked; logs are redacted and retained for 30 days. Sampling is disabled; the OG CDN is excluded.
 - `launch-campaign-authorizer-<env>` Lambda (`authorizer.tf`): a 128 MB / 5 s origin-stamp checker from the API ZIP, outside the VPC. API Gateway requires a valid stamp before invoking the API; the app checks again before DB-backed rate limiting. Two stamps: `CAMPAIGN_ORIGIN_SECRET` (the canonical edges, any host) and, on prod, `CAMPAIGN_PREVIEW_ORIGIN_SECRET`, accepted only when `x-forwarded-host` is `launch-pr-<n>.preview.zk.money` — the prod-backed PR previews the staging account hosts (`iac/zkmoney-app`). The gateway keys its 300 s result cache on both headers, so every stamping edge must send `x-forwarded-host` (the CloudFront functions write it; Vercel adds it on proxied rewrites).
 - `launch-campaign-api-<env>` Lambda (`api.tf`): the whole campaign backend (`src/api/lambda.ts`, Node 22) behind an API Gateway HTTP API with payload v2 and a `$default` route/stage, access-logged to CloudWatch. Its role is least-privilege: its own log group, `kms:Encrypt`/`kms:Decrypt` on the campaign key, `GetSecretValue` on the campaign secret, OG-bucket read/write, and async self-invocation (off-request OG card generation). Plus the `alias/launch-campaign-api-<env>` KMS CMK (rotation enabled; encrypts the X OAuth tokens at rest) and the `launch-campaign-api-<env>` Secrets Manager secret.
 - `zkmoney-launch-campaign-og-<env>-<region>` bucket, BucketOwnerEnforced, ACLs blocked. Objects under `og/*` are public-read via bucket policy: link previews (Slack, iMessage, X) fetch `og:image` unauthenticated.
@@ -161,7 +161,7 @@ Every environment defaults all four hostnames, so an ordinary prod apply enables
 
 ### Edge secrets (KeyValueStore)
 
-The site and valid invite-host links answer `503` without `basic-auth` while `basic_auth_required` holds. `/api/*`, `/invite/*` and valid invite-host links answer `503` without `origin-secret` in every environment. Neither key enters Terraform state.
+The site, its previews and valid invite-host links answer `503` when `basic-auth` cannot be read, and without it while `basic_auth_required` holds. `/api/*`, `/invite/*` and valid invite-host links answer `503` without `origin-secret` in every environment. Neither key enters Terraform state.
 
 `basic-auth` holds the full expected `Authorization` value. A header login is remembered: the `launch-campaign-frontend-<env>-viewer-response` function (default behavior of the site, preview and invite distributions) sets a one-year `__Host-basic-auth` cookie holding a SHA-256 of that value, and the viewer-request function accepts it in place of the header. Rewriting the key revokes those cookies; with the key deleted and `basic_auth_required = false` the cookie is never read. All invite landing-page flavors follow the curtain until launch; only their static OG images stay public so preview crawlers can fetch them directly.
 
@@ -178,7 +178,7 @@ AWS_PROFILE="zkmoney-$ENV" aws cloudfront-keyvaluestore put-key --region us-east
 unset AUTH_USER AUTH_PASS AUTH_VALUE
 ```
 
-The default requires the key on dev and staging and permits its removal on prod. A present key still gates prod after this configuration is applied. Delete the prod key only after the new site and invite viewer-request functions are live; use `delete-key --key basic-auth` and a fresh ETag. An explicit `basic_auth_required` value overrides the per-environment default.
+The default requires the key on dev and permits its removal on staging and prod. A present key still gates the site, previews and invite host after this configuration is applied. Opening an environment is two steps: apply the configuration and confirm the new site, preview and invite viewer-request functions are live, then delete the key with `delete-key --key basic-auth` and a fresh ETag. An explicit `basic_auth_required` value overrides the per-environment default.
 
 `origin-secret` holds the same value as `CAMPAIGN_ORIGIN_SECRET` in the API secret. The function stamps every API-bound request and returns 503 if its key is missing. API Gateway rejects missing/incorrect stamps before invoking the API; the application also rejects before DB-backed rate limiting. Only matching stamps authenticate forwarded viewer addresses.
 

@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { PendingRegistrationStore } from "@obsidion/front-core"
-import { GOLDEN_TICKET_PROVER_TIP, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
-import { saveRegistrationTerms } from "../src/features/onboarding/registrationTerms"
+import {
+  commitRegistrationProverTip,
+  rememberReissuedClaim,
+  saveRegistrationTerms,
+} from "../src/features/onboarding/registrationTerms"
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 const CUT = dai(0.1)
@@ -37,8 +41,8 @@ const sipaAddress = `0x${"cc".repeat(20)}` as const
 const deps = { account: { getAddress: () => ({ toString: () => l2Address }) } } as never
 const noteAmount = dai(3)
 const store = PendingRegistrationStore.get(webStorage)
-/** Fee 0.5, no minimum, both cuts 0.1: SIPA target 0.61, burn 1.81, return 0.01. */
-const BURN = dai(1.81)
+/** Fee 0.5, no minimum, both cuts 0.1, no prover tip: SIPA target 0.61, burn 0.81, return 0.01. */
+const BURN = dai(0.81)
 
 const terms = (overrides: Partial<Parameters<typeof saveRegistrationTerms>[0]> = {}) =>
   saveRegistrationTerms({
@@ -103,7 +107,7 @@ describe("paylink registration funding", () => {
     expect(slice?.l1Recipient.toString().toLowerCase()).toBe(sipaAddress)
     expect(slice?.amount).toBe(BURN)
     expect(slice?.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
-    expect(slice?.proverTip).toBe(GOLDEN_TICKET_PROVER_TIP)
+    expect(slice?.proverTip).toBe(0n)
     expect(slice?.fundingCut).toBe(CUT)
     expect(slice?.target).toBe(dai(0.61))
     expect(slice?.withdrawal).toEqual({
@@ -131,13 +135,41 @@ describe("paylink registration funding", () => {
   it("funds a signed minimum above the cut once, never on top of the cut", async () => {
     terms({ minDeposit: String(dai(1)) })
     const slice = await registrationSlice(deps, noteAmount, true)
-    expect(slice?.amount).toBe(dai(2.7))
+    expect(slice?.amount).toBe(dai(1.7))
   })
 
   it("burns less at a zero cut", async () => {
     h.fundingCut.mockResolvedValue(0n)
     const slice = await registrationSlice(deps, noteAmount, true)
-    expect(slice?.amount).toBe(dai(1.61))
+    expect(slice?.amount).toBe(dai(0.61))
+  })
+
+  it("burns the prover tip the review committed, and none when it committed nothing", async () => {
+    commitRegistrationProverTip(account, "alice", dai(0.4), "faster")
+    const tipped = await registrationSlice(deps, noteAmount, true)
+    expect(tipped?.proverTip).toBe(dai(0.4))
+    expect(tipped?.amount).toBe(BURN + dai(0.4))
+    // The SIPA's target does not move: the portal keeps the tip.
+    expect(tipped?.target).toBe(dai(0.61))
+    commitRegistrationProverTip(account, "alice", 0n, "faster")
+    expect((await registrationSlice(deps, noteAmount, true))?.proverTip).toBe(0n)
+  })
+
+  it("keeps the committed tip through a renewal", async () => {
+    commitRegistrationProverTip(account, "alice", dai(0.4), "faster")
+    rememberReissuedClaim({ account, tag: "alice", fee: String(dai(0.5)) }, {
+      deadline: "4102444900",
+      terms: { fee: String(dai(0.5)), minDeposit: "0", reduced: true, ticket: true },
+    } as never)
+    expect((await registrationSlice(deps, noteAmount, true))?.proverTip).toBe(dai(0.4))
+  })
+
+  it("refuses a note the committed tip leaves short", async () => {
+    commitRegistrationProverTip(account, "alice", dai(0.4), "faster")
+    expect(await refusal(registrationSlice(deps, BURN + dai(0.4), true))).toBe("uncovered")
+    expect((await registrationSlice(deps, BURN + dai(0.4) + 1n, true))?.amount).toBe(
+      BURN + dai(0.4),
+    )
   })
 
   it("refuses a note that only equals the burn, and takes one a wei over it", async () => {

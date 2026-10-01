@@ -1,9 +1,9 @@
 import {
+  currentDevicePosture,
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
-  PhoneRequiredError,
   REFUSAL_ROWS,
-  currentIsInAppBrowser,
+  currentInAppUpFront,
   currentOpenInBrowserHref,
   refusalFor as sharedRefusalFor,
   type RefusalRow,
@@ -17,6 +17,9 @@ import { ReportErrorLink } from "./ReportError"
 export type { RefusalState }
 
 export const UNSUPPORTED_ALGORITHM_REFUSAL = "UnsupportedAlgorithmError"
+
+/** A phone's passkey request refused faster than a person can close a sheet: none was shown. */
+export const INSTANT_CLOSE_REFUSAL = "InstantClose"
 
 /**
  * The campaign's own refusal rows beside the shared ones: a wallet-created passkey the campaign has
@@ -40,14 +43,6 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
       "also open this page in your phone's browser and sign up there. You can delete the " +
       "passkey this attempt saved from the password manager that holds it.",
   },
-  PhoneRequiredError: {
-    ...REFUSAL_ROWS.PhoneRequiredError!,
-    message:
-      "To create your account, use your phone or a security key, not this computer or a password " +
-      "manager's browser extension on it. Select Try again. If a password manager on this computer " +
-      "offers to save the passkey, decline it. Then choose your browser's option for a phone or " +
-      "another device and scan the QR code, or use your security key.",
-  },
   [UNSUPPORTED_ALGORITHM_REFUSAL]: {
     title: "This passkey can't protect a wallet",
     retry: true,
@@ -56,12 +51,31 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
       "select Try again and save the passkey in Google Password Manager, iCloud Keychain or " +
       "1Password. You can delete the passkey this attempt saved from the passkey manager that holds it.",
   },
+  [INSTANT_CLOSE_REFUSAL]: {
+    title: "This browser couldn't open a passkey",
+    retry: true,
+    message:
+      "The passkey prompt closed as soon as it opened. If you opened this link inside another app, " +
+      "open it in Safari or Chrome instead. Otherwise, check that iCloud Keychain or your passkey " +
+      "manager is turned on, and that your phone is up to date.",
+  },
+}
+
+const LAPTOP_ROWS: Record<string, RefusalRow> = {
+  DeviceBoundPasskeyError: {
+    ...REFUSAL_ROWS.DeviceBoundPasskeyError!,
+    message:
+      "This passkey can't be backed up, so it can't protect an account. Select Try again, choose " +
+      "your browser's option for a phone or another device, and scan the QR code. Save the passkey " +
+      "in a passkey manager that syncs on that phone, such as iCloud Keychain or Google Password " +
+      "Manager. Or use your security key. If a password manager on this computer offers to save " +
+      "the passkey, decline it.",
+  },
 }
 
 export function refusalFor(error: { name: string }): RefusalRow {
-  // A refusal that names what answered carries its own advice, which the campaign's text would hide.
-  if (error instanceof PhoneRequiredError && error.providerName) return sharedRefusalFor(error)
-  return sharedRefusalFor(error, CAMPAIGN_ROWS)
+  const laptopRow = currentDevicePosture() === "laptop" ? LAPTOP_ROWS[error.name] : undefined
+  return laptopRow ?? sharedRefusalFor(error, CAMPAIGN_ROWS)
 }
 
 /**
@@ -82,12 +96,14 @@ export function PasskeyRefusal({
   busy?: boolean
   cause?: unknown
 }) {
-  // An iOS in-app browser's refusal takes the in-app row. An app's own browser never answers a
-  // passkey request, so there the row offers no retry.
+  // The in-app refusal (raised by the `?refusal=` dev URL) takes the in-app row. An app's own
+  // browser never answers a passkey request, so there the row offers no retry; it also saw the
+  // card before this request, so the visitor chose to try anyway.
   const found = refusalFor(
     error.name === IN_APP_BROWSER_REFUSAL ? { name: "NotSupportedError" } : error,
   )
-  const row = found.openInBrowser && currentIsInAppBrowser() ? { ...found, retry: false } : found
+  const inApp = currentInAppUpFront() !== undefined
+  const row = found.openInBrowser && inApp ? { ...found, retry: false } : found
   const message = row.message ?? error.message
   const escapeUrl = row.openInBrowser ? currentBrowserEscapeUrl() : undefined
   const escapeHref = escapeUrl ? currentOpenInBrowserHref(escapeUrl) : undefined
@@ -110,7 +126,13 @@ export function PasskeyRefusal({
     >
       <h2>{row.title}</h2>
       <p role="alert">{message}</p>
-      {escapeUrl && escapeHref && <OpenInBrowser href={escapeHref} url={escapeUrl} />}
+      {escapeUrl && escapeHref && (
+        <OpenInBrowser
+          href={escapeHref}
+          url={escapeUrl}
+          when={inApp ? "after_override" : "after_miss"}
+        />
+      )}
       {escapeHref ? <div className="lcw-result__actions">{actions}</div> : actions}
       <ReportErrorLink
         context="campaign:reserve"

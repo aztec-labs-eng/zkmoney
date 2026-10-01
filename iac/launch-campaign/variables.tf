@@ -91,15 +91,16 @@ variable "invite_domain" {
 }
 
 variable "basic_auth_required" {
-  description = "Whether the front end answers 503 without its KeyValueStore basic-auth key. Null requires the key on dev and staging, but permits its removal on prod. A present key still gates every environment."
+  description = "Whether the front end answers 503 without its KeyValueStore basic-auth key. Null requires the key on dev only. A present key still gates every environment."
   type        = bool
   default     = null
 }
 
 variable "waf_count_mode" {
-  description = "Count the managed rule groups and rate rule instead of blocking. Null blocks in prod and counts elsewhere; set explicitly for an emergency rollout override. Geo enforcement is controlled separately by the environment."
+  description = "Count the managed rule groups and rate rule instead of blocking. Set true for an emergency rollout override. Geo enforcement is the only per-environment WAF difference and is controlled separately."
   type        = bool
-  default     = null
+  default     = false
+  nullable    = false
 }
 
 variable "waf_rate_limit_per_5min" {

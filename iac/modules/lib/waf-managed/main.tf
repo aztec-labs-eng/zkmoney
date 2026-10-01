@@ -21,9 +21,13 @@ locals {
     }, var.block_anonymous_ips ? {
     AWSManagedRulesAnonymousIpList = { priority = 40, metric = "anon-ip" }
   } : {})
+  # A large_body_route needs the size rule to count; BlockOversizeBody then re-applies it everywhere else.
+  managed_rule_overrides = var.large_body_route == null ? var.managed_rule_overrides : merge(var.managed_rule_overrides, {
+    AWSManagedRulesCommonRuleSet = concat(lookup(var.managed_rule_overrides, "AWSManagedRulesCommonRuleSet", []), ["SizeRestrictions_BODY"])
+  })
   managed_rule_names = {
     for name in keys(local.managed_groups) : name => setunion(
-      lookup(var.managed_rule_overrides, name, []),
+      lookup(local.managed_rule_overrides, name, []),
       lookup(var.managed_rule_blocks, name, []),
     )
   }
@@ -191,7 +195,7 @@ resource "aws_wafv2_web_acl" "this" {
           name        = rule.key
           vendor_name = "AWS"
           dynamic "rule_action_override" {
-            for_each = var.count_mode ? toset(data.aws_wafv2_managed_rule_group.managed[rule.key].rules[*].name) : toset(lookup(var.managed_rule_overrides, rule.key, []))
+            for_each = var.count_mode ? toset(data.aws_wafv2_managed_rule_group.managed[rule.key].rules[*].name) : toset(lookup(local.managed_rule_overrides, rule.key, []))
             content {
               name = rule_action_override.value
               action_to_use {
@@ -213,6 +217,86 @@ resource "aws_wafv2_web_acl" "this" {
       visibility_config {
         cloudwatch_metrics_enabled = true
         metric_name                = "${var.name}-${rule.value.metric}"
+        sampled_requests_enabled   = var.sampled_requests_enabled
+      }
+    }
+  }
+  # The counted size rule still labels the request, so this rule restores its block for every route but
+  # large_body_route.
+  dynamic "rule" {
+    for_each = var.large_body_route == null ? [] : [var.large_body_route]
+    content {
+      name     = "BlockOversizeBody"
+      priority = 11
+      action {
+        dynamic "count" {
+          for_each = var.count_mode ? [1] : []
+          content {}
+        }
+        dynamic "block" {
+          for_each = var.count_mode ? [] : [1]
+          content {}
+        }
+      }
+      statement {
+        and_statement {
+          statement {
+            label_match_statement {
+              scope = "LABEL"
+              key   = "awswaf:managed:aws:core-rule-set:SizeRestrictions_Body"
+            }
+          }
+          statement {
+            not_statement {
+              statement {
+                and_statement {
+                  statement {
+                    byte_match_statement {
+                      positional_constraint = "EXACTLY"
+                      search_string         = rule.value.host
+                      field_to_match {
+                        single_header { name = "host" }
+                      }
+                      text_transformation {
+                        priority = 0
+                        type     = "LOWERCASE"
+                      }
+                    }
+                  }
+                  statement {
+                    byte_match_statement {
+                      positional_constraint = "EXACTLY"
+                      search_string         = rule.value.method
+                      field_to_match {
+                        method {}
+                      }
+                      text_transformation {
+                        priority = 0
+                        type     = "NONE"
+                      }
+                    }
+                  }
+                  statement {
+                    regex_match_statement {
+                      regex_string = rule.value.uri_regex
+                      field_to_match {
+                        uri_path {}
+                      }
+                      text_transformation {
+                        priority = 0
+                        type     = "NONE"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${var.name}-oversize-body"
         sampled_requests_enabled   = var.sampled_requests_enabled
       }
     }
@@ -563,8 +647,12 @@ resource "aws_wafv2_web_acl" "this" {
       error_message = "rate_limit_additional_host_path requires rate_limit_uri_regex for the primary paths."
     }
     precondition {
-      condition     = length(setsubtract(toset(keys(var.managed_rule_overrides)), toset(keys(local.managed_groups)))) == 0
+      condition     = length(setsubtract(toset(keys(local.managed_rule_overrides)), toset(keys(local.managed_groups)))) == 0
       error_message = "managed_rule_overrides must name an enabled managed group."
+    }
+    precondition {
+      condition     = var.large_body_route == null || !contains(lookup(var.managed_rule_overrides, "AWSManagedRulesCommonRuleSet", []), "SizeRestrictions_BODY")
+      error_message = "large_body_route re-blocks the SizeRestrictions_BODY override everywhere else; pass one or the other."
     }
     precondition {
       condition     = length(setsubtract(toset(keys(var.managed_rule_blocks)), toset(keys(local.managed_groups)))) == 0
@@ -572,7 +660,7 @@ resource "aws_wafv2_web_acl" "this" {
     }
     precondition {
       condition = alltrue([for name, rules in var.managed_rule_blocks :
-        length(setintersection(toset(rules), toset(lookup(var.managed_rule_overrides, name, [])))) == 0
+        length(setintersection(toset(rules), toset(lookup(local.managed_rule_overrides, name, [])))) == 0
       ])
       error_message = "A managed rule cannot be in both managed_rule_overrides and managed_rule_blocks."
     }

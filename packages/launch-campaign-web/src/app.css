@@ -1344,6 +1344,15 @@ button {
   color: var(--text-secondary);
 }
 
+/* The phone sheet's title and promise each wrap to two lines, as drawn. */
+.lcw-phone-steps--phone .lcw-sheet-form__title {
+  max-width: 294px;
+}
+
+.lcw-phone-steps--phone .lcw-phone-steps__sub {
+  max-width: 282px;
+}
+
 /* The QR preview and the reason for the phone, on one card. */
 .lcw-phone-steps__preview {
   box-sizing: border-box;
@@ -1360,10 +1369,10 @@ button {
 /* The browser's QR dialog, cropped to the code, as drawn: a rounded window on the white strip. */
 .lcw-phone-steps__shot {
   position: relative;
-  margin: 0;
   height: 140px;
   overflow: hidden;
-  border-radius: 8px;
+  /* Rounded once, over the strip and the layer on it, so no white shows at the corners. */
+  clip-path: inset(0 round 8px);
   background: #fff;
 }
 
@@ -1386,18 +1395,47 @@ button {
   height: 333px;
 }
 
-.lcw-phone-steps__label {
+/* The phone route. The whole strip is the button, dimmed and blurred so the picture under it is not
+   taken for the code to scan. */
+.lcw-phone-steps__show {
   position: absolute;
-  top: 8px;
-  left: 8px;
-  padding: 4px 8px;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: rgba(0, 0, 0, 0.5);
+  /* The frame's background blur of 6; a design-tool blur is twice the CSS radius. */
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+/* Drawn inside the strip, which clips anything outside it. */
+.lcw-phone-steps__show:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+}
+
+.lcw-phone-steps__pill {
+  padding: 6px 16px;
   border-radius: 999px;
-  background: #303030;
-  font-size: 11px;
+  background: var(--lcw-gradient-cta);
+  box-shadow: 0 0 8px 8px rgba(0, 0, 0, 0.25);
+  font-size: 16px;
   font-weight: 600;
-  line-height: normal;
+  line-height: 1.2;
   white-space: nowrap;
   color: #fff;
+}
+
+.lcw-phone-steps__show:hover .lcw-phone-steps__pill {
+  filter: brightness(1.12);
+}
+
+.lcw-phone-steps__show:active .lcw-phone-steps__pill {
+  filter: brightness(0.95);
+  transform: scale(0.98);
 }
 
 .lcw-phone-steps__why {
@@ -1434,6 +1472,11 @@ button {
   color: var(--text-primary);
 }
 
+.lcw-phone-steps__why-body a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 /* Full width; a label that still does not fit wraps rather than clips. */
 .lcw-phone-steps .lcw-btn-gradient {
   width: 100%;
@@ -1445,17 +1488,20 @@ button {
   line-height: 1.2;
 }
 
-/* The security-key route, as a link under the button. */
+/* The security-key route, as a link under the card. */
 .lcw-phone-steps__alt {
-  margin-top: 4px;
   padding: 0;
   border: none;
   background: none;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   line-height: normal;
   text-decoration: underline;
   color: var(--text-primary);
+}
+
+.lcw-phone-steps__alt + .lcw-phone-steps__legal {
+  margin-top: 4px;
 }
 
 /* Where a key is the only route: what that means, in place of the preview. */
@@ -2132,6 +2178,76 @@ button {
 
 .lcw-result .lcw-result__actions .lcw-btn-glass {
   margin-top: 4px;
+}
+
+/* The phone link's QR code: dark modules on a light tile, so a phone camera reads it on the sheet. */
+.lcw-phone-link__qr {
+  box-sizing: border-box;
+  width: 196px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  padding: 12px;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.lcw-phone-link__qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The laptop help card: the Windows line, and the optional question under the actions. */
+.lcw-result.lcw-result--refusal > .lcw-phone-help__windows {
+  max-width: 320px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+  color: var(--text-primary);
+  text-align: left;
+}
+
+.lcw-phone-help__ask {
+  width: 100%;
+  max-width: 340px;
+  margin-top: 8px;
+  padding-top: 14px;
+  border-top: 1px solid #303030;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lcw-result .lcw-phone-help__ask p {
+  max-width: 100%;
+  font-size: 13px;
+}
+
+.lcw-result .lcw-phone-help__ask .lcw-phone-help__thanks {
+  color: var(--accent-green);
+}
+
+.lcw-phone-help__answers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.lcw-phone-help__answer {
+  padding: 6px 12px;
+  border: 1px solid #303030;
+  border-radius: 999px;
+  background: none;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  transition: background-color 0.15s ease;
+}
+
+.lcw-phone-help__answer:hover {
+  background-color: rgba(255, 255, 255, 0.06);
 }
 
 /* ---- Notifications flow -------------------------------------------------- */

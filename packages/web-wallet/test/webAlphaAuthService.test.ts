@@ -600,10 +600,11 @@ describe("WebAlphaAuthService.createPasskey", () => {
 
   it("laptop: a passkey answered locally is refused before any further prompt", async () => {
     const { service, ceremony } = makeService({ posture: "laptop", route: "local" })
+    // A sign-up has no passkey yet: the refusal says where to create one.
     await expect(service.createPasskey("@alice")).rejects.toMatchObject({
       name: "PhoneRequiredError",
       providerName: undefined,
-      message: new PhoneRequiredError().message,
+      message: new PhoneRequiredError({ ceremony: "create" }).message,
     })
     expect(ceremony.assertRequests).toHaveLength(0)
   })

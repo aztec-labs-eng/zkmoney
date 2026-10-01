@@ -16,6 +16,7 @@ import {
   sipaSweepAllowed,
   useAztecContext,
   type SIPADepositRecord,
+  type SipaFundingToken,
 } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -26,7 +27,7 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { getConfig, l1ChainFor } from "../../config/env"
-import { showReportableError } from "../../errors/errorModal"
+import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -49,7 +50,7 @@ import {
 } from "../onboarding/registrationSweep"
 import { isWalletRejection, useL1Wallet } from "./l1Wallet"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
-import { selfSweep, SweepRefusedError } from "./sipaSweep"
+import { AlreadySweptError, selfSweep, SweepRefusedError } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
 import { DepositProcessingNotice } from "./DepositProcessingNotice"
 import { useSipaProcessing } from "./sipaProcessing"
@@ -78,6 +79,9 @@ const STUCK_COPY =
 
 const SWEEP_SUMMARY = "No relayer has picked this deposit up."
 
+export const SELF_SWEEP_PRIVACY =
+  "Sweeping it yourself is less private: it publicly links your Ethereum wallet to this deposit."
+
 const SWEEP_GAS =
   "You pay its Ethereum network fee in ETH; your wallet shows the amount before you approve."
 
@@ -89,6 +93,9 @@ const SWEEP_DETAIL = `"Sweep now" sends it on from your Ethereum wallet, the sam
 const REGISTRATION_SWEEP_DETAIL = `"Sweep now" sends it on from your Ethereum wallet: it registers your name, what is left after the fee continues into your private balance, and the network tip comes back to your wallet. ${SWEEP_SHARED}`
 
 const RECOVER_SECONDARY_COPY = "Or send the funds back out to an Ethereum address instead."
+
+const STRANDED_COPY =
+  "Recovery sends this token, and any deposit token still at the address, out to an Ethereum address. It requires ETH for gas."
 
 const UNSWEEPABLE_RECOVER_COPY =
   "Recovery sends the funds back out to an Ethereum address. It requires ETH for gas."
@@ -107,6 +114,7 @@ export function DepositExitModal({
   reason,
   canSweep: offered,
   sweepable = false,
+  stranded,
   onClose,
 }: {
   record: SIPADepositRecord
@@ -116,6 +124,8 @@ export function DepositExitModal({
   canSweep: boolean
   /** A sweep could land but for capacity: a recovery sheet offers it once a read clears that. */
   sweepable?: boolean
+  /** A token named in Settings, with its balance at the address; the sheet recovers it. */
+  stranded?: { token: SipaFundingToken; balance: string }
   onClose: () => void
 }) {
   const config = getConfig()
@@ -171,7 +181,9 @@ export function DepositExitModal({
   // deposit source and withdrawal recipient are.
   const { verdict, cleared, rescreen } = useScreenedAddress(target, "deposit-exit")
   const gross = depositAmounts(record).grossDisplay
-  const amount = `${gross} ${record.tokenSymbol}`
+  const amount = stranded
+    ? `${stranded.balance} ${stranded.token.symbol}`
+    : `${gross} ${record.tokenSymbol}`
   const ready = !!target && (bridgeMode || !l1.wrongChain) && cleared
   // Held only for the wallet: the exits look disabled but a click says what to do first.
   const needsWallet = !bridgeMode && (!l1.account || l1.wrongChain)
@@ -209,6 +221,7 @@ export function DepositExitModal({
       from: l1.account ?? undefined,
       onHelperOpened: setSubmitUrl,
       onStage: setStage,
+      stranded: stranded?.token,
     }
     // One passkey assertion recovers the keys the registration sweep re-derives and signs with.
     // The registration is re-read at submit: the detection tick can settle it (swept, failed_taken)
@@ -260,6 +273,11 @@ export function DepositExitModal({
         setRefused(e.message)
         return
       }
+      if (e instanceof AlreadySweptError) {
+        onClose()
+        showErrorModal({ title: "Deposit already swept", message: e.message })
+        return
+      }
       showReportableError(
         e,
         next === "sweep"
@@ -281,6 +299,8 @@ export function DepositExitModal({
         : "Deposit recovered"
       : canSweep
       ? "Deposit taking too long"
+      : stranded
+      ? `Recover ${stranded.token.symbol}`
       : "Recover deposit"
 
   return (
@@ -334,11 +354,13 @@ export function DepositExitModal({
             {canSweep
               ? sweepBlocked
                 ? SWEEP_SUMMARY
-                : `${SWEEP_SUMMARY} You can sweep it yourself.`
+                : `${SWEEP_SUMMARY} You can sweep it yourself. ${SELF_SWEEP_PRIVACY}`
               : reason === "registration-quote"
               ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
               : reason === "unsweepable"
               ? unsweepableCopy(record)
+              : stranded
+              ? STRANDED_COPY
               : permanent
               ? UNSWEEPABLE_RECOVER_COPY
               : STUCK_COPY}
