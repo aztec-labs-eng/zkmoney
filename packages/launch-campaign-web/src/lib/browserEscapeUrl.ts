@@ -1,6 +1,6 @@
 import { INVITE_CODE_RE, inviteCodeFromCookies } from "../../lib/invite/constants"
 import type { TrafficSource } from "../../lib/traffic-source/constants"
-import { currentCardBrowser, markCardLink } from "./escapeMark"
+import { currentCardBrowser, markCardLink, markPhoneLink } from "./escapeMark"
 import { rememberedInviteCode } from "./inviteArrival"
 import type { InAppBrowser } from "./metrics"
 import { trafficSource } from "./trafficSource"
@@ -46,6 +46,20 @@ export function currentBrowserEscapeUrl(): string {
     source: trafficSource(),
     inApp: currentCardBrowser(),
   })
+}
+
+/** This page's address for the visitor's phone, from the laptop help card. */
+export function currentPhoneLinkUrl(): string {
+  const url = new URL(
+    browserEscapeUrl({
+      href: window.location.href,
+      arrivalCode: rememberedInviteCode(),
+      cookies: document.cookie,
+      source: trafficSource(),
+    }),
+  )
+  markPhoneLink(url.searchParams)
+  return url.href
 }
 
 /**

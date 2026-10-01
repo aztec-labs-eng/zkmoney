@@ -234,3 +234,26 @@ describe("an arrival from the card's link", () => {
     expect(landings).toEqual([{ source: "direct", page: "landing" }])
   })
 })
+
+describe("a phone that opened the laptop help card's link", () => {
+  it("sends its landing view and its reservation with the mark", async () => {
+    const reserved: Record<string, unknown>[] = []
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as {
+        event: string
+        props: Record<string, unknown>
+      }
+      if (body.event === "campaign_landing_view") landings.push(body.props)
+      if (body.event === "campaign_reserved") reserved.push(body.props)
+      return Promise.resolve(new Response(null, { status: 204 }))
+    })
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(UA.iosSafari)
+    window.history.replaceState(null, "", "/?via=phone_link")
+    captureEscapeArrival()
+    await act(async () => root.render(<Landing />))
+    const { beginReserveAttempt } = await import("../src/lib/reserveAttempts")
+    beginReserveAttempt().reserved(true)
+    expect(landings).toEqual([{ source: "direct", page: "landing", via: "phone_link" }])
+    expect(reserved).toEqual([{ fee_waived: true, attempt: "1", via: "phone_link" }])
+  })
+})
