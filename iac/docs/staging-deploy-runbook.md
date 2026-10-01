@@ -628,8 +628,8 @@ model). In order:
    `github-actions-web-wallet-prod-preview-staging`, and the
    `web-wallet/prod-preview/{bucket,distribution-id,host-zone}` facts. Note
    `terraform output web_wallet_prod_preview_publish_role_arn` and
-   `web_wallet_prod_preview_auth_kvs_arn`. The distribution sits behind its own WAF ACL (rate rule
-   blocks; managed groups and geo count).
+   `web_wallet_prod_preview_auth_kvs_arn`. The distribution sits behind its own WAF ACL (managed groups
+   and rate rule block; geo counts).
 4. **Gate.** Write the `preview-basic-auth` key into that KVS
    (`aws cloudfront-keyvaluestore put-key --kvs-arn <arn> --if-match <etag> --key preview-basic-auth --value 'Basic <base64(user:pass)>'`)
    — a credential distinct from staging's — and hand it to testers. Both hosts 503 until it exists
