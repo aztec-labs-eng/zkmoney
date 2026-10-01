@@ -166,11 +166,13 @@ describe("ticketSignupContinuation", () => {
     expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, burning)?.activation).toEqual({
       state: "submitted",
     })
-    // A failed burn is not on its way: the claim is offered again.
-    expect(
-      ticketSignupContinuation("paylink-frag", L2_ADDRESS, [{ recipient: SIPA, phase: "failed" }])
-        ?.activation.state,
-    ).toBe("ready")
+    // A failed or reclaimed burn is not on its way: the claim is offered again.
+    for (const phase of ["failed", "recovered"]) {
+      expect(
+        ticketSignupContinuation("paylink-frag", L2_ADDRESS, [{ recipient: SIPA, phase }])
+          ?.activation.state,
+      ).toBe("ready")
+    }
   })
 
   it("is nothing for an ordinary stashed link, or a marker for another link", async () => {

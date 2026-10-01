@@ -7,13 +7,17 @@ import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
+  depositOwed,
+  fundsIn,
   isTerminalRegistrationPhase,
   sipaSweepAllowed,
   truncateMiddle,
   useAztecContext,
   useScreener,
   type PendingRegistrationRecord,
+  type RegistrationStage,
 } from "@obsidion/front-core"
+import { useRegistrationStage } from "./openRegistration"
 import { readSweepEvents } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
@@ -63,16 +67,17 @@ import type { LimitsTopic } from "../limits/aboutLimitsView"
 import type { RegistrationFunding } from "./registrationFunding"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
-export function registrationDepositStatus(record: PendingRegistrationRecord): {
+export function registrationDepositStatus(
+  tag: string,
+  stage: RegistrationStage,
+): {
   label: string
   badge: StatusBadgeStyle
 } {
-  if (record.phase === "confirmed")
-    return { label: "Registered, funds on the way", badge: "pending" }
-  if (record.sweptAt !== undefined) return { label: "Confirming on-chain", badge: "pending" }
-  if (record.phase === "funded" || record.fundedAt !== undefined) {
-    return { label: `Registering @${record.tag}`, badge: "pending" }
-  }
+  if (stage === "registered") return { label: "Registered, funds on the way", badge: "pending" }
+  if (stage === "claiming" || stage === "crediting")
+    return { label: "Confirming on-chain", badge: "pending" }
+  if (fundsIn(stage)) return { label: `Registering @${tag}`, badge: "pending" }
   return { label: "Deposit received, waiting for the sweep", badge: "pending" }
 }
 
@@ -150,6 +155,7 @@ export function RegistrationDepositDetailModal({
 }) {
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
+  const stage = useRegistrationStage(record)
   const needsRefund = registrationNeedsRefund(
     record,
     terms,
@@ -159,7 +165,7 @@ export function RegistrationDepositDetailModal({
   )
   const status = needsRefund
     ? { label: "Refund needed for earned price", badge: "pending" as const }
-    : registrationDepositStatus(record)
+    : registrationDepositStatus(record.tag, stage)
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
   const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
@@ -172,11 +178,7 @@ export function RegistrationDepositDetailModal({
   // While the address still takes funds, its only copy is the pay block's, which the limits and
   // capacity gate; the record row shows the address without offering it. Every state that shows
   // the pay block is one of these.
-  const fundingOpen =
-    record.phase === "awaiting_deposit" &&
-    record.fundedAt === undefined &&
-    !depositAdmitted &&
-    !needsRefund
+  const fundingOpen = depositOwed(stage) && !depositAdmitted && !needsRefund
   const holdEnds = isTerminalRegistrationPhase(record.phase)
     ? undefined
     : reservedUntil(terms, Date.now())

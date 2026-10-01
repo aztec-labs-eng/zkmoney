@@ -159,9 +159,8 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { RegistrationDepositDetailModal, ManualSweepAction } = await import(
-  "../src/features/onboarding/RegistrationDepositDetailModal"
-)
+const { RegistrationDepositDetailModal, ManualSweepAction, registrationDepositStatus } =
+  await import("../src/features/onboarding/RegistrationDepositDetailModal")
 const { DepositAddressRow } = await import("../src/features/onboarding/steps/DepositAddress")
 const { seedRecordedRegistration, ORIGINAL_PORTAL } = await import("./recordedRegistration")
 const { FAKE_ACTIVE_KEY } = await import("./fakeCapacity")
@@ -243,6 +242,19 @@ describe("DepositAddressRow", () => {
     expect(btn.getAttribute("title")).toBe(SIPA)
     act(() => btn.click())
     expect(h.copied).toEqual([SIPA])
+  })
+})
+
+describe("registrationDepositStatus", () => {
+  it("names each stage once funds are in, and waits for the sweep before", () => {
+    const label = (stage: Parameters<typeof registrationDepositStatus>[1]) =>
+      registrationDepositStatus("taga", stage).label
+    expect(label("reserved")).toBe("Deposit received, waiting for the sweep")
+    expect(label("received")).toBe("Registering @taga")
+    expect(label("sweeping")).toBe("Registering @taga")
+    expect(label("claiming")).toBe("Confirming on-chain")
+    expect(label("crediting")).toBe("Confirming on-chain")
+    expect(label("registered")).toBe("Registered, funds on the way")
   })
 })
 
