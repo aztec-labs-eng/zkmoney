@@ -1,5 +1,5 @@
 import { Modal } from "../../ui/Modal"
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
@@ -42,12 +42,7 @@ import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawA
 import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
 import { estimateText, WithdrawReview } from "./WithdrawReview"
 import { recordBurnDuration } from "./burnTiming"
-import { fasterIsWorthIt, useFasterWithdrawal } from "./useFasterWithdrawal"
-import {
-  WithdrawalSpeedChecking,
-  WithdrawalSpeedPicker,
-  type WithdrawalSpeed,
-} from "./WithdrawalSpeedPicker"
+import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "./speedChoice"
 import {
   LimitNotice,
   OperationLimits,
@@ -98,7 +93,6 @@ export function WithdrawToWalletModal({
   const [amount, setAmount] = useState("")
   const [receiveAsset, setReceiveAsset] = useState(initialAsset)
   const [failedOnce, setFailedOnce] = useState(false)
-  const [speed, setSpeed] = useState<WithdrawalSpeed>("standard")
   const cancelled = useRef(false)
   const left = useRef(false)
 
@@ -119,34 +113,24 @@ export function WithdrawToWalletModal({
   const charged = chargedAmount(amount, "0", DEFAULT_DECIMALS)
   const chargedAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
   // Kept through the working phase, so a failed or cancelled burn comes back to the same choice.
-  const { offer: faster, loading: fasterLoading } = useFasterWithdrawal({
-    active: phase !== "amount",
-    node: obsidionWallet?.node,
-  })
+  const speed = useSpeedChoice({ active: phase !== "amount", node: obsidionWallet?.node })
   // A swap simulation nets its own fees off its input, so it is priced on the burn.
   const quote = useSwapSimulation({
     receiveAsset,
     amountAtomic: chargedAtomic,
     recipient,
     network: getConfig().network,
-    proverTip: speed === "faster" && faster && fasterIsWorthIt(faster) ? faster.proverTip : 0n,
+    proverTip: speed.pricedTip,
   })
-  // No tip would help: the burn is already as fast as it can be, so Faster shows as settled.
-  const fasterSettled = !!faster && !fasterIsWorthIt(faster)
   // Judged only on a priced fee: an unread one blocks Confirm on its own.
-  const fasterBlocked =
-    faster &&
-    !fasterSettled &&
-    quote.fee &&
-    (chargedAtomic === undefined ||
-      chargedAtomic <= quote.fee.floorAtomic - quote.fee.proverTip + faster.proverTip)
-      ? "The amount can't cover the tip"
-      : undefined
-  const proverTip =
-    speed === "faster" && faster && !fasterSettled && !fasterBlocked ? faster.proverTip : 0n
-  useEffect(() => {
-    if (!faster || fasterBlocked) setSpeed("standard")
-  }, [faster, fasterBlocked])
+  const speedOutcome = useSpeedOutcome(
+    speed,
+    speed.offer && quote.fee
+      ? chargedAtomic !== undefined &&
+          chargedAtomic > quote.fee.floorAtomic - quote.fee.proverTip + speed.offer.proverTip
+      : undefined,
+  )
+  const { proverTip } = speedOutcome
   const feeDisplay = withdrawalFeeDisplay(quote)
   // What the recipient loses to the fee on a direct route. A swap escrow takes its remaining fees
   // out of the burn itself, so only the withdrawal relayer tip comes off here.
@@ -429,19 +413,7 @@ export function WithdrawToWalletModal({
               }
               fee={feeFigure}
               total={charged ? usdFigure(charged) : "$--"}
-              speed={
-                faster ? (
-                  <WithdrawalSpeedPicker
-                    value={speed}
-                    onChange={setSpeed}
-                    faster={faster}
-                    settled={fasterSettled}
-                    fasterBlocked={fasterBlocked}
-                  />
-                ) : (
-                  fasterLoading && <WithdrawalSpeedChecking />
-                )
-              }
+              speed={<SpeedRow choice={speed} outcome={speedOutcome} />}
             />
             {/* Reachable when the balance lands after review — the CTA is dead without this. */}
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
