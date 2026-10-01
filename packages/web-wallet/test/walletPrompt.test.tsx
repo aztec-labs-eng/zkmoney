@@ -6,6 +6,7 @@ import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import {
+  clearWalletPrompt,
   useWalletPrompt,
   useWalletPromptStall,
   WALLET_PROMPT_STALL_MS,
@@ -71,6 +72,8 @@ describe("useWalletPrompt", () => {
   }
 
   beforeEach(() => act(async () => root.render(<Probe />)))
+  // The slot outlives the probe: forget whatever a case left open.
+  afterEach(() => act(async () => clearWalletPrompt()))
 
   it("refuses a second request while the first is open, and allows one once it settles", async () => {
     const first = await begin()
@@ -103,6 +106,23 @@ describe("useWalletPrompt", () => {
     await act(async () => prompt().settle(token + 1))
     await act(async () => prompt().settle(undefined))
     expect(prompt().open).toBe(true)
+    await act(async () => prompt().settle(token))
+  })
+
+  it("shows a sheet that closes and reopens the request the wallet still holds", async () => {
+    const token = await begin()
+    await act(async () => prompt().cancel())
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await act(async () => root.render(<Probe />))
+    expect(container.textContent).toBe("open")
+    expect(prompt().openElsewhere).toBe(OPEN)
+    expect(() => prompt().begin()).toThrow(WalletPromptOpenError)
+    // The wallet's answer reaches the request through the first sheet's token, wherever it lands.
+    await act(async () => prompt().settle(token))
+    expect(container.textContent).toBe("idle")
+    await begin()
+    expect(container.textContent).toBe("open")
   })
 })
 

@@ -3,7 +3,7 @@
  * stalled sheet offers a way back to its form while the wallet keeps the request open, and refuses
  * a second request until the wallet answers the first.
  */
-import { useCallback, useEffect, useReducer, useRef, useState } from "react"
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 
 export const WALLET_PROMPT_STALL_MS = 30_000
 
@@ -49,31 +49,52 @@ export interface WalletPrompt {
   openElsewhere: string | undefined
 }
 
-/** One in-flight wallet request for a sheet. */
+type OpenRequest = { token: WalletPromptToken; abandoned: boolean }
+
+// The one request a connected wallet holds for this page, shared by every sheet: a sheet that closes
+// and reopens while the wallet still holds it sees the same request.
+let current: OpenRequest | undefined
+let issued = 0
+const listeners = new Set<() => void>()
+const subscribe = (listener: () => void) => {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+const set = (next: OpenRequest | undefined) => {
+  current = next
+  listeners.forEach((listener) => listener())
+}
+
+/** Forgets the open request. Tests use it between cases; in the app only the wallet's answer settles one. */
+export function clearWalletPrompt(): void {
+  set(undefined)
+}
+
+/** The page's one in-flight wallet request, as a sheet sees it. */
 export function useWalletPrompt(): WalletPrompt {
-  const current = useRef<{ token: WalletPromptToken; abandoned: boolean } | undefined>(undefined)
-  const issued = useRef(0)
-  const [, rerender] = useReducer((n: number) => n + 1, 0)
+  const request = useSyncExternalStore(
+    subscribe,
+    () => current,
+    () => undefined,
+  )
   const begin = useCallback(() => {
-    if (current.current) throw new WalletPromptOpenError()
-    const token = ++issued.current
-    current.current = { token, abandoned: false }
-    rerender()
+    if (current) throw new WalletPromptOpenError()
+    const token = ++issued
+    set({ token, abandoned: false })
     return token
   }, [])
   const settle = useCallback((token?: WalletPromptToken) => {
-    if (token === undefined || current.current?.token !== token) return
-    current.current = undefined
-    rerender()
+    if (token === undefined || current?.token !== token) return
+    set(undefined)
   }, [])
   const cancel = useCallback(() => {
-    if (!current.current) return
-    current.current.abandoned = true
-    rerender()
+    if (current) set({ ...current, abandoned: true })
   }, [])
   const cancelled = useCallback(
     (token?: WalletPromptToken) =>
-      token !== undefined && current.current?.token === token && current.current.abandoned,
+      token !== undefined && current?.token === token && current.abandoned,
     [],
   )
   return {
@@ -81,8 +102,8 @@ export function useWalletPrompt(): WalletPrompt {
     settle,
     cancel,
     cancelled,
-    open: current.current !== undefined,
-    openElsewhere: current.current?.abandoned ? OPEN_MESSAGE : undefined,
+    open: request !== undefined,
+    openElsewhere: request?.abandoned ? OPEN_MESSAGE : undefined,
   }
 }
 
