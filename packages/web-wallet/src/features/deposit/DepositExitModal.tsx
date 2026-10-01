@@ -26,7 +26,7 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { getConfig, l1ChainFor } from "../../config/env"
-import { showReportableError } from "../../errors/errorModal"
+import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -49,7 +49,7 @@ import {
 } from "../onboarding/registrationSweep"
 import { isWalletRejection, useL1Wallet } from "./l1Wallet"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
-import { selfSweep, SweepRefusedError } from "./sipaSweep"
+import { AlreadySweptError, selfSweep, SweepRefusedError } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
 import { DepositProcessingNotice } from "./DepositProcessingNotice"
 import { useSipaProcessing } from "./sipaProcessing"
@@ -258,6 +258,11 @@ export function DepositExitModal({
       }
       if (e instanceof SweepRefusedError) {
         setRefused(e.message)
+        return
+      }
+      if (e instanceof AlreadySweptError) {
+        onClose()
+        showErrorModal({ title: "Deposit already swept", message: e.message })
         return
       }
       showReportableError(
