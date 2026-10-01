@@ -273,7 +273,7 @@ describe("cashOutLink", () => {
 
       readPaylinkEscrowNote.mockResolvedValue(note(LIMIT + 1n))
       await expect(cashOutLink(deps(), "fragment-over-limit", RECIPIENT)).rejects.toThrow(
-        "This link holds more than the $2,500 withdrawal limit, so it can't be claimed to an Ethereum wallet. Claim it to zk.money instead.",
+        "This link holds more than the $2,500 withdrawal limit, so it cannot be claimed to an Ethereum wallet.",
       )
       expect(exitPaylinkWithVoucher).toHaveBeenCalledTimes(1)
       expect(getWithdrawalStore().list()).toHaveLength(0)

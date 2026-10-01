@@ -25,9 +25,9 @@ export function withdrawalLimitRefusal(
 ): string {
   const limit = formatPublicLimit()
   if (subject === "link") {
-    const route = "so it can't be claimed to an Ethereum wallet. Claim it to zk.money instead."
+    const route = "so it cannot be claimed to an Ethereum wallet."
     return problem === "valuation"
-      ? `This link's token can't be checked against the ${limit} withdrawal limit, ${route}`
+      ? `This link's token cannot be checked against the ${limit} withdrawal limit, ${route}`
       : problem === "public"
       ? `This link holds more than the ${limit} withdrawal limit, ${route}`
       : `This link holds more than the network allows in one withdrawal, ${route}`

@@ -28,7 +28,7 @@ describe("assertWithinWithdrawalLimit", () => {
       "This withdrawal is over the $2,500 limit, fees included.",
     )
     expect(() => assertWithinWithdrawalLimit(LIMIT + 1n, "link")).toThrow(
-      "This link holds more than the $2,500 withdrawal limit, so it can't be claimed to an Ethereum wallet. Claim it to zk.money instead.",
+      "This link holds more than the $2,500 withdrawal limit, so it cannot be claimed to an Ethereum wallet.",
     )
   })
 

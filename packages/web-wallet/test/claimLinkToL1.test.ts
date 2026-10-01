@@ -258,7 +258,7 @@ describe("claimLinkToL1", () => {
     const screen = vi.fn(async () => ({ compliant: true }))
     const run = claimLinkToL1(deps(), "frag-over-limit", RECIPIENT, { screen } as never, vi.fn())
     await expect(run).rejects.toThrow(
-      "This link holds more than the $2,500 withdrawal limit, so it can't be claimed to an Ethereum wallet. Claim it to zk.money instead.",
+      "This link holds more than the $2,500 withdrawal limit, so it cannot be claimed to an Ethereum wallet.",
     )
     expect(screen).not.toHaveBeenCalled()
     expect(claimToL1).toHaveBeenCalledTimes(1)

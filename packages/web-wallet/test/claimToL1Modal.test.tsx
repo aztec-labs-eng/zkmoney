@@ -451,7 +451,7 @@ describe("email external-wallet claim modal", () => {
 describe("external-wallet claim — the per-withdrawal limit", () => {
   // The burn spends the whole escrow, so the link's amount is the withdrawal the limit counts.
   const REFUSAL =
-    "This link holds more than the $2,500 withdrawal limit, so it can't be claimed to an Ethereum wallet. Claim it to zk.money instead."
+    "This link holds more than the $2,500 withdrawal limit, so it cannot be claimed to an Ethereum wallet."
   const ONE_UNIT_OVER = "2500.000000000000000001"
   const notice = () => container.querySelector('[data-testid="limit-notice"]')?.textContent
 
