@@ -4,7 +4,12 @@
  */
 import { useEffect, useState } from "react"
 import type { WithdrawalSpeedupNode } from "@obsidion/front-core"
-import { fasterIsWorthIt, useFasterWithdrawal, type FasterWithdrawal } from "./useFasterWithdrawal"
+import {
+  fasterIsWorthIt,
+  useFasterWithdrawal,
+  type FasterWithdrawal,
+  type LoadFasterWithdrawal,
+} from "./useFasterWithdrawal"
 import {
   WithdrawalSpeedChecking,
   WithdrawalSpeedPicker,
@@ -29,13 +34,17 @@ export function useSpeedChoice({
   active,
   node,
   initialSpeed = "standard",
+  answerWithinMs,
+  load,
 }: {
   active: boolean
   node?: WithdrawalSpeedupNode
   initialSpeed?: WithdrawalSpeed
+  answerWithinMs?: number
+  load?: LoadFasterWithdrawal
 }): SpeedChoice {
   const [speed, setSpeed] = useState<WithdrawalSpeed>(initialSpeed)
-  const { offer, loading } = useFasterWithdrawal({ active, node })
+  const { offer, loading } = useFasterWithdrawal({ active, node, answerWithinMs, load })
   const settled = !!offer && !fasterIsWorthIt(offer)
   const pricedTip = speed === "faster" && offer && !settled ? offer.proverTip : 0n
   return { offer, loading, speed, setSpeed, settled, pricedTip }

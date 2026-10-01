@@ -1,16 +1,13 @@
 /**
  * How a paylink-funded signup splits the note. The claim burns front-core's `goldenTicketBurn` to
  * the registration SIPA: the signed schedule's floor at the portal's cut, the return deposit's cut,
- * the withdrawal's cut and both tips. The rest of the note stays with the new account at once, and
- * the sweep's return deposit lands later. The rows sum to the note: the burn's fixed dust slice,
- * cents the sweep returns, is folded into the network fee rather than shown as money owed back; a
- * signed minimum's excess above the cut is real money held until the sweep, and shows as returned.
+ * the withdrawal's cut, the relayer tip and the committed prover tip. The rest of the note stays
+ * with the new account at once, and the sweep's return deposit lands later. The rows sum to the
+ * note: the burn's fixed dust slice, cents the sweep returns, is folded into the network fee rather
+ * than shown as money owed back; a signed minimum's excess above the cut is real money held until
+ * the sweep, and shows as returned.
  */
-import {
-  GOLDEN_TICKET_BRIDGE_REMAINDER,
-  GOLDEN_TICKET_PROVER_TIP,
-  WITHDRAW_RELAYER_TIP,
-} from "@obsidion/core/constants"
+import { GOLDEN_TICKET_BRIDGE_REMAINDER, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import { goldenTicketBurn, goldenTicketCoverage, type GoldenTicketCuts } from "@obsidion/front-core"
 import { ticketTagCharge } from "../onboarding/registrationAsk"
@@ -27,6 +24,7 @@ export interface PaylinkSignupQuote {
   tagWaived?: boolean
   /** The sweep fee, both portal cuts, the relayer tip, and the dust the sweep returns. */
   networkFee: bigint
+  /** The committed prover tip; zero when the burn does not tip. */
   provingFee: bigint
   /** A signed minimum's excess the sweep sends back after the fee and its cut; zero for dust. */
   returned: bigint
@@ -42,12 +40,14 @@ export function paylinkSignupQuote(args: {
   schedule: RegistrationSchedule
   cuts: GoldenTicketCuts
   sweepFee?: bigint
+  proverTip: bigint
 }): PaylinkSignupQuote {
-  const { paylink, schedule, cuts, sweepFee } = args
-  const burn = goldenTicketBurn(schedule, cuts)
+  const { paylink, schedule, cuts, sweepFee, proverTip } = args
+  const burn = goldenTicketBurn(schedule, cuts, proverTip)
   const tagFee = ticketTagCharge(schedule, sweepFee)
   const sweepPart = tagFee === undefined ? schedule.fee : schedule.fee - tagFee
-  const coverage = paylink === undefined ? undefined : goldenTicketCoverage(paylink, schedule, cuts)
+  const coverage =
+    paylink === undefined ? undefined : goldenTicketCoverage(paylink, schedule, cuts, proverTip)
   const dust = burn.returned <= GOLDEN_TICKET_BRIDGE_REMAINDER
   return {
     paylink,
@@ -61,7 +61,7 @@ export function paylinkSignupQuote(args: {
       cuts.depositCut +
       WITHDRAW_RELAYER_TIP +
       (dust ? burn.returned : 0n),
-    provingFee: GOLDEN_TICKET_PROVER_TIP,
+    provingFee: proverTip,
     returned: dust ? 0n : burn.returned,
     burn: burn.burn,
     covers: coverage?.covers,

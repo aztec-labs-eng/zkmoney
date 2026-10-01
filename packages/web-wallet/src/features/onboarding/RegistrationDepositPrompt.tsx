@@ -11,6 +11,7 @@ import { swapAssetsLabel } from "./steps/DepositTermsRows"
 import { awaitingDepositKey, awaitingDepositRecord } from "./SecureNameNoticeCard"
 import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import {
+  committedProverTip,
   depositChainLabel,
   loadRegistrationTerms,
   quotedRegistrationKind,
@@ -170,6 +171,8 @@ export function RegistrationDepositPrompt() {
             schedule: ticket.schedule,
             cuts: { withdrawalCut: fpcCut, depositCut: fpcCut },
             sweepFee: sweepFee || undefined,
+            // The review this hands off to quotes the tip again.
+            proverTip: committedProverTip(terms),
           })
         : undefined
     const claimNow = () => {

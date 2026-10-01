@@ -32,20 +32,18 @@ const isWindowRevert = vi.fn((_e: unknown) => false)
 vi.mock("@obsidion/front-core", async () => {
   // The ticket quote is core's real arithmetic under front-core's tips; the wallet runtime around
   // it is stubbed, since this suite's sdk mock carries none of it.
-  const {
-    GOLDEN_TICKET_BRIDGE_REMAINDER,
-    GOLDEN_TICKET_PROVER_TIP,
-    goldenTicketQuote,
-    WITHDRAW_RELAYER_TIP,
-  } = await import("@obsidion/core/constants")
+  const { GOLDEN_TICKET_BRIDGE_REMAINDER, goldenTicketQuote, WITHDRAW_RELAYER_TIP } = await import(
+    "@obsidion/core/constants"
+  )
   const goldenTicketBurn = (
     schedule: { fee: bigint; min: bigint },
     cuts: { withdrawalCut: bigint; depositCut: bigint },
+    proverTip: bigint,
   ) =>
     goldenTicketQuote(schedule, {
       ...cuts,
       relayerTip: WITHDRAW_RELAYER_TIP,
-      proverTip: GOLDEN_TICKET_PROVER_TIP,
+      proverTip,
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
     })
   return {
@@ -54,8 +52,9 @@ vi.mock("@obsidion/front-core", async () => {
       noteAmount: bigint,
       schedule: { fee: bigint; min: bigint },
       cuts: { withdrawalCut: bigint; depositCut: bigint },
+      proverTip: bigint,
     ) => {
-      const quote = goldenTicketBurn(schedule, cuts)
+      const quote = goldenTicketBurn(schedule, cuts, proverTip)
       const immediate = noteAmount - quote.burn
       return {
         ...quote,
@@ -153,9 +152,42 @@ vi.mock("../src/features/withdraw/withdrawGateway", () => ({
 }))
 const navigate = vi.fn()
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }))
+const commitTip = vi.fn((_account: string, _tag: string, _tip: bigint) => {})
 vi.mock("../src/features/onboarding/registrationTerms", () => ({
   useDepositSkim: () => 5n,
   useSweepDeductions: () => ({ skim: 0n, fpcCut: 10n }),
+  commitRegistrationProverTip: (account: string, tag: string, tip: bigint) =>
+    commitTip(account, tag, tip),
+  useRegistrationTerms: () => null,
+  committedProverTip: () => 0n,
+}))
+/** The tip the review decides; its quote and decision have a suite of their own. */
+const reviewTip: { value: bigint | undefined } = { value: 10n ** 18n }
+vi.mock("../src/features/withdraw/speedChoice", () => ({ SpeedRow: () => null }))
+vi.mock("../src/features/paylink/registrationProverTip", () => ({
+  useRegistrationSpeed: ({
+    active,
+    onCommit,
+  }: {
+    active: boolean
+    onCommit: (tip: bigint, speed: string) => void
+  }) => {
+    const tip = active ? reviewTip.value : undefined
+    React.useEffect(() => {
+      if (tip !== undefined) onCommit(tip, "faster")
+    }, [tip])
+    return {
+      choice: {
+        loading: false,
+        speed: "faster",
+        setSpeed: () => {},
+        settled: false,
+        pricedTip: 0n,
+      },
+      outcome: { proverTip: 0n },
+      proverTip: tip,
+    }
+  },
 }))
 vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
   ClaimReviewStep: ({
@@ -169,7 +201,7 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     onClaim,
     onClose,
   }: {
-    quote: { paylink?: bigint; youReceive?: bigint; slice: bigint }
+    quote?: { paylink?: bigint; youReceive?: bigint; provingFee: bigint }
     memo?: string
     error?: string
     notices?: React.ReactNode
@@ -180,7 +212,11 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     onClose: () => void
   }) => (
     <div data-testid="claim-review">
-      <span>{`paylink ${quote.paylink} receive ${quote.youReceive} slice ${quote.slice}`}</span>
+      <span>
+        {quote
+          ? `paylink ${quote.paylink} receive ${quote.youReceive} proving ${quote.provingFee}`
+          : "pricing"}
+      </span>
       {memo && <span>{memo}</span>}
       {status && <span>{status}</span>}
       {error && <span role="alert">{error}</span>}
@@ -680,7 +716,7 @@ describe("useClaimLinkFlow", () => {
         memo: "Pizza dinner",
         schedule: { fee: (ONE / 2n).toString(), minDeposit: "0" },
       },
-      record: { phase: "awaiting_deposit", tag: "taga" },
+      record: { phase: "awaiting_deposit", account: "0xacct", tag: "taga" },
       activation: { state: "ready", schedule: { fee: ONE / 2n, min: 0n } },
     }
     /** The account is open, the chain clock read, and the escrow note read: the window is known. */
@@ -727,6 +763,8 @@ describe("useClaimLinkFlow", () => {
       // The link stays stashed: its review reports the claim and the registration from here.
       expect(clearClaimStash).not.toHaveBeenCalled()
       expect(takeClaimPromptRequest()).toBeNull()
+      // No review, no fresh quote: the burn carries the tip the signup committed.
+      expect(commitTip).not.toHaveBeenCalled()
     })
 
     it("opens the review on request whatever the claim's state, working while a claim runs", async () => {
@@ -735,10 +773,12 @@ describe("useClaimLinkFlow", () => {
       await render(null)
       await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
       await settle()
-      // Home's own try went out and handed off; the asked-for review reports it at work.
+      // Home's own try went out and handed off; the asked-for review reports it at work, priced at
+      // the tip that claim burns rather than a fresh quote.
       expect(claimSponsoredLink).toHaveBeenCalledOnce()
       expect(review()).not.toBeNull()
       expect(container.textContent).toContain("Claiming")
+      expect(container.textContent).toContain("proving 0")
       expect(button("Claim")).toBeUndefined()
     })
 
@@ -824,6 +864,9 @@ describe("useClaimLinkFlow", () => {
       // 20 - (0.5 fee + 10 wei return-deposit cut + 0.01 remainder + 10 wei withdrawal cut + 0.1
       // relayer + 1 prover)
       expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n - 20n}`)
+      expect(container.textContent).toContain(`proving ${10n ** 18n}`)
+      // The tip on screen is the one the claim burns.
+      expect(commitTip).toHaveBeenCalledWith("0xacct", "taga", 10n ** 18n)
       expect(container.textContent).not.toContain("Accept to receive funds")
       await act(async () => button("Claim")!.click())
       expect(claimSponsoredLink).toHaveBeenCalledTimes(2)
@@ -834,6 +877,28 @@ describe("useClaimLinkFlow", () => {
         undefined,
         { fundRegistration: true },
       )
+    })
+
+    it("prices the review at the tip it commits, and holds the price while that tip is quoted", async () => {
+      held("renew")
+      const asked = () =>
+        act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
+      try {
+        reviewTip.value = 0n
+        await asked()
+        await settle()
+        // 20 - (0.5 fee + 10 wei return-deposit cut + 0.01 remainder + 10 wei withdrawal cut + 0.1
+        // relayer)
+        expect(container.textContent).toContain(`receive ${19_390_000_000_000_000_000n - 20n}`)
+        expect(container.textContent).toContain("proving 0")
+        expect(commitTip).toHaveBeenCalledWith("0xacct", "taga", 0n)
+        reviewTip.value = undefined
+        await render(null)
+        await asked()
+        expect(container.textContent).toContain("pricing")
+      } finally {
+        reviewTip.value = 10n ** 18n
+      }
     })
 
     it("claims once the address is published, on the registrations' own change", async () => {

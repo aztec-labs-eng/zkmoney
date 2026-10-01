@@ -32,6 +32,21 @@ export type LoadFasterWithdrawal = (
   node: WithdrawalSpeedupNode,
 ) => Promise<{ estimate: WithdrawalSpeedupEstimate; quote: ProverTipQuote }>
 
+/** The offer one load makes; none when the tip is zero. */
+export function fasterWithdrawalOffer({
+  estimate,
+  quote,
+}: Awaited<ReturnType<LoadFasterWithdrawal>>): FasterWithdrawal | undefined {
+  return quote.proverTip > 0n
+    ? {
+        proverTip: quote.proverTip,
+        standardEtaSeconds: estimate.standardEtaSeconds,
+        tippedEtaSeconds: estimate.tippedEtaSeconds,
+        worstSpeedupSeconds: estimate.worstSpeedupSeconds,
+      }
+    : undefined
+}
+
 // Keeps the proof-latency calibration across quotes.
 let estimatorCache:
   | { network: Network; node: WithdrawalSpeedupNode; estimator: WithdrawalSpeedupEstimator }
@@ -82,11 +97,14 @@ export function useFasterWithdrawal({
   node,
   load = loadFasterWithdrawal,
   refreshMs = SWAP_QUOTE_REFRESH_MS,
+  answerWithinMs,
 }: {
   active: boolean
   node?: WithdrawalSpeedupNode
   load?: LoadFasterWithdrawal
   refreshMs?: number
+  /** Stop loading after this long without a first answer; a later answer still lands. */
+  answerWithinMs?: number
 }): FasterWithdrawalState {
   const [offer, setOffer] = useState<FasterWithdrawal | undefined>(undefined)
   const [answered, setAnswered] = useState(false)
@@ -110,19 +128,10 @@ export function useFasterWithdrawal({
       }
       inFlight = true
       try {
-        const { estimate, quote } = await load(node)
+        const loaded = await load(node)
         if (!live) return
         loadedAt = Date.now()
-        setOffer(
-          quote.proverTip > 0n
-            ? {
-                proverTip: quote.proverTip,
-                standardEtaSeconds: estimate.standardEtaSeconds,
-                tippedEtaSeconds: estimate.tippedEtaSeconds,
-                worstSpeedupSeconds: estimate.worstSpeedupSeconds,
-              }
-            : undefined,
-        )
+        setOffer(fasterWithdrawalOffer(loaded))
       } catch {
         if (live) setOffer(undefined)
       } finally {
@@ -132,11 +141,16 @@ export function useFasterWithdrawal({
     }
     void run()
     const interval = window.setInterval(() => void run(), refreshMs)
+    const giveUp =
+      answerWithinMs === undefined
+        ? undefined
+        : window.setTimeout(() => live && setAnswered(true), answerWithinMs)
     return () => {
       live = false
       window.clearInterval(interval)
+      window.clearTimeout(giveUp)
     }
-  }, [active, node, load, refreshMs])
+  }, [active, node, load, refreshMs, answerWithinMs])
 
   return on ? { offer, loading: !answered } : { loading: false }
 }
