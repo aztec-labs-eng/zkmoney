@@ -161,7 +161,7 @@ Every environment defaults all four hostnames, so an ordinary prod apply enables
 
 ### Edge secrets (KeyValueStore)
 
-The site, its previews and valid invite-host links answer `503` without `basic-auth` while `basic_auth_required` holds. `/api/*`, `/invite/*` and valid invite-host links answer `503` without `origin-secret` in every environment. Neither key enters Terraform state.
+The site, its previews and valid invite-host links answer `503` when `basic-auth` cannot be read, and without it while `basic_auth_required` holds. `/api/*`, `/invite/*` and valid invite-host links answer `503` without `origin-secret` in every environment. Neither key enters Terraform state.
 
 `basic-auth` holds the full expected `Authorization` value. A header login is remembered: the `launch-campaign-frontend-<env>-viewer-response` function (default behavior of the site, preview and invite distributions) sets a one-year `__Host-basic-auth` cookie holding a SHA-256 of that value, and the viewer-request function accepts it in place of the header. Rewriting the key revokes those cookies; with the key deleted and `basic_auth_required = false` the cookie is never read. All invite landing-page flavors follow the curtain until launch; only their static OG images stay public so preview crawlers can fetch them directly.
 
