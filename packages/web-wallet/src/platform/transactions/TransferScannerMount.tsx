@@ -121,6 +121,13 @@ export function TransferScannerMount(): null {
           const held = new Promise<void>((resolve) => {
             releaseHold = resolve
           })
+          // Queried before our request, so `held` is another window's lock: that window scans and this
+          // one runs no first pass to wait for.
+          void navigator.locks.query().then((snapshot) => {
+            if (snapshot.held?.some((lock) => lock.name === TRANSFER_SCAN_LOCK)) {
+              globalEventEmitter.endFirstSync()
+            }
+          })
           navigator.locks
             .request(TRANSFER_SCAN_LOCK, { signal: abort.signal }, async () => {
               await coordinator.start(context)
