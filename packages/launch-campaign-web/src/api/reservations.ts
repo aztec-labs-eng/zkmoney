@@ -38,10 +38,18 @@ export async function recordReservation(
   )
   if (!owner) return null
   const now = Date.now()
-  const holdMs = Number(record.holdDeadline) * 1000
   const endsAt =
-    Number.isFinite(holdMs) && holdMs > now ? holdMs : now + RESERVATION_HOLD_DAYS * 86_400_000
+    record.holdDeadline === undefined
+      ? now + RESERVATION_HOLD_DAYS * 86_400_000
+      : Number(record.holdDeadline) * 1000
+  if (!Number.isFinite(endsAt) || endsAt <= now) throw new Error("Reservation hold has expired")
   return dbTransaction(db, async (tx) => {
+    await dbRun(
+      tx,
+      `update "user" set "handle" = null, "reserved_at" = null, "reservation_ends_at" = null
+       where lower("handle") = ? and "id" <> ? and "tag_claimed_at" is null`,
+      [record.handle.toLowerCase(), owner.userId],
+    )
     await dbRun(
       tx,
       `update "user" set "handle" = ?, "reserved_at" = ?, "reservation_ends_at" = ?,
