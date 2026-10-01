@@ -182,6 +182,41 @@ export async function fundSplitLinkWeb(
   }
 }
 
+/**
+ * Count money that reached the escrow outside `fund` — a deposit to one of the pot's addresses, or
+ * a plain transfer — as the creator's contribution. Creator only. Records a PAY activity row.
+ */
+export async function creditSplitLinkWeb(
+  deps: SplitLinkDeps,
+  paramsOrFragment: PaylinkParams | string,
+  atomic: bigint,
+  reuseService?: PaylinkService,
+): Promise<{ txHash: string; human: number }> {
+  const params =
+    typeof paramsOrFragment === "string" ? decodeSplitFragment(paramsOrFragment) : paramsOrFragment
+  const svc = reuseService ?? service(deps)
+  const human = Number(formatUnits(atomic, decimals()))
+  const { queueId, operationId } = await startPaylinkRow(
+    deps,
+    svc,
+    "paylink-create",
+    PaylinkActionEnum.PAY,
+    human,
+    { flavor: "split" },
+  )
+  try {
+    const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
+    const txHash = await svc.creditSponsoredSplitLink(params, atomic, sponsor, { operationId })
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+    maybeRefuelFpc(deps)
+    await finishPaylinkRow(queueId, txHash, { payToEmailSecret: params.secret.toString() })
+    return { txHash, human }
+  } catch (e) {
+    failPaylinkRow(queueId, e)
+    throw e
+  }
+}
+
 /** Where a signature went: one outcome per other roster member. */
 export interface PotSignatureDelivery {
   memberIndex: number

@@ -2258,6 +2258,43 @@ export class PaylinkService extends ServiceBase {
     })
   }
 
+  /**
+   * `credit` — counts money that reached the escrow outside `fund` as the creator's
+   * contribution. Creator only; the escrow's self-transfer inside the call proves the amount and
+   * consumes any deposit parked for the escrow in this PXE.
+   */
+  public async creditSplitLink(params: PaylinkParams, amount: bigint, options?: MethodOptions) {
+    assert(amount > 0n, "amount must be greater than 0")
+    const roster = this.splitRosterArgs(params)
+    const { contract, instance, paylinkKeys, depositTxHash } =
+      await this.reconstructSplitContract(params)
+    const interaction = contract.methods.credit!(...roster, this.sender.getAddress(), amount, 0)
+    return this.submitEscrowSpend(instance, paylinkKeys, depositTxHash, interaction, options)
+  }
+
+  /** Sponsored `credit`; see {@link creditSplitLink}. */
+  public async creditSponsoredSplitLink(
+    params: PaylinkParams,
+    amount: bigint,
+    sponsor: PaylinkSponsorContext,
+    options?: { operationId?: string },
+  ): Promise<string> {
+    assert(amount > 0n, "amount must be greater than 0")
+    const roster = this.splitRosterArgs(params)
+    const { contract, instance, paylinkKeys, depositTxHash } =
+      await this.reconstructSplitContract(params)
+    const user = this.asObsidionAccount().getAddress()
+    return this.sendSponsoredEscrowBatch({
+      sponsor,
+      instance,
+      interaction: contract.methods.credit!(...roster, user, amount, Fr.random()),
+      escrowSpendTxHash: depositTxHash,
+      escrowSpendKeys: paylinkKeys,
+      kind: "paylink-create",
+      operationId: options?.operationId,
+    })
+  }
+
   /** Sponsored `claim_payout` — pulls the member's decided share from the escrow. */
   public async claimSponsoredSplitPayout(
     params: PaylinkParams,
@@ -2489,6 +2526,10 @@ export class PaylinkService extends ServiceBase {
     const potTotal = settled
       ? 0n
       : BigInt((await contract.methods.pot_total!().simulate(scopes)).result as bigint)
+    const token = await this.tokenService.getTokenContract()
+    const held = BigInt(
+      (await token.methods.balance_of!(contract.address).simulate(scopes)).result as bigint,
+    )
 
     const readPaged = async (method: string, paged: boolean) => {
       const rows: { memberIndex: number; value: bigint }[] = []
@@ -2526,6 +2567,7 @@ export class PaylinkService extends ServiceBase {
       tokenAddress: this.tokenService.tokenAddress.toString(),
       settled,
       potTotal,
+      held,
       contributions,
       pendingPayouts,
     }

@@ -184,14 +184,20 @@ export type SipaDepositIntentRow =
   | { intent: "deposit"; record: SIPADepositRecord }
   | { intent: "registration"; name: string; record: SIPADepositRecord }
   | { intent: "migration"; record: SIPADepositRecord }
+  | { intent: "pot"; fragment: string; record: SIPADepositRecord }
 
-/** `migration`: a migration's burn funds this SIPA, so the row is that migration's arrival. */
+/**
+ * `migration`: a migration's burn funds this SIPA, so the row is that migration's arrival. `pot`:
+ * the address was handed out for a pot, so the row opens the pot rather than a deposit sheet.
+ */
 export function sipaDepositIntentRow(
   record: SIPADepositRecord,
   registrationName: string | undefined,
   migration = false,
 ): SipaDepositIntentRow {
   if (registrationName) return { intent: "registration", name: registrationName, record }
+  if (record.intent === "pot" && record.potFragment)
+    return { intent: "pot", fragment: record.potFragment, record }
   return migration ? { intent: "migration", record } : { intent: "deposit", record }
 }
 

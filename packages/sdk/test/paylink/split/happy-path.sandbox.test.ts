@@ -304,6 +304,32 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     expect(status.potTotal).toBe(0n)
   }, 1_800_000)
 
+  it("money that reaches the escrow outside fund is counted in by the creator", async () => {
+    const params = await twoMemberPot(1)
+    await fundBy(params, 100000n)
+    // A plain transfer to the escrow: what a deposit by address becomes once it is parked.
+    const escrow = await senderService.getContractAddress(params)
+    const stray = await tokenService.sendToken(escrow, "50000", {
+      useRawAmount: true,
+      resolveSpendMetadata,
+      resolveDepositSpendMetadata,
+    })
+    await stray.txPromise
+    const before = await senderService.getSplitLinkStatus(params)
+    expect(before.potTotal).toBe(100000n)
+    expect(before.held - before.potTotal).toBe(50000n)
+
+    const credit = await senderService.creditSplitLink(params, 50000n)
+    await credit.txPromise
+    const after = await senderService.getSplitLinkStatus(params)
+    expect(after.potTotal).toBe(150000n)
+    expect(after.held).toBe(150000n)
+    // Counted as the creator's: slot 0 carries it and a refund would return it to them.
+    expect(
+      after.contributions.filter((c) => c.memberIndex === 0).reduce((a, c) => a + c.amount, 0n),
+    ).toBe(150000n)
+  }, 1_800_000)
+
   it("pays out a 5-member roster, every member claiming their share", async () => {
     // Three extra roster members: initializerless accounts on the receiver PXE (no deploy, no
     // fee juice — claims ride the sponsored FPC).

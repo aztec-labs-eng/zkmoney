@@ -92,10 +92,20 @@ honest.
    nullifier. Each member replaces only their own slot, so two members contributing at once never
    race each other; a member racing themselves retries. Pure private — no public checks, so
    contributions stay cheap.
-3. **Sign (off-chain)** — a member computes `msg` for the proposed amounts and Schnorr-signs it
+3. **`credit(members, pk_x, pk_y, config_data, token_address, creator, amount, authwit_nonce)`** —
+   creator only. Counts money that reached the escrow outside `fund` — a deposit to one of the
+   pot's addresses (§9) or a plain transfer — as the creator's contribution: slot 0 grows by
+   `amount` and a `ContributionNote` for slot 0 is inserted, so it pays out with the pot and
+   refunds to the creator after expiry. The escrow transfers `amount` to itself inside the call,
+   which the token refuses unless the escrow holds that much (parked deposits included), so a
+   credit never exceeds what is really there. It can still name money a slot already counts; the
+   pot then cannot pay out in full and the executor leaves slot 0 out of `funded` until a refund
+   settles it. The wallet offers exactly `balance_of(escrow) - pot_total`, so an honest creator
+   never over-credits.
+4. **Sign (off-chain)** — a member computes `msg` for the proposed amounts and Schnorr-signs it
    (`signPotProposal`). No tx, no passkey prompt. The signature is stored locally and sent to every
    other member as a `pot-signature` message; the first signature doubles as the proposal.
-4. **`distribute(members, pk_x, pk_y, executor, amounts[10], funded[10], signatures[10][4], authwit_nonce)`** —
+5. **`distribute(members, pk_x, pk_y, executor, amounts[10], funded[10], signatures[10][4], authwit_nonce)`** —
    `signatures[i]` is member i's `(s, e)` in the FPC libs' four-limb layout, all zero when absent.
    Every present signature must verify against the committed pubkey at its slot (a present signature
    at a padding slot reverts); multisig needs `>= threshold` of them, creator-only needs slot 0.
@@ -108,10 +118,10 @@ honest.
    the member to pull. Either way a deterministic settle nullifier
    `Poseidon2([SETTLE_SEP, address], 2)` is pushed, which is what the off-chain status probe reads.
    The executor need not be a signer.
-5. **`claim_payout(members, pk_x, pk_y, member, authwit_nonce)`** — pops the caller's `PayoutNote`
+6. **`claim_payout(members, pk_x, pk_y, member, authwit_nonce)`** — pops the caller's `PayoutNote`
    and transfers the share (`escrow → member`). No expiry gate: a payout decided in time stays
    claimable forever.
-6. **`refund(members, pk_x, pk_y, member, authwit_nonce)`** — post-expiry only (`now > expires_at`),
+7. **`refund(members, pk_x, pk_y, member, authwit_nonce)`** — post-expiry only (`now > expires_at`),
    in either payout mode. Pops up to 8 of the caller's own contribution notes per tx (call again for
    more), decrements the member's own pot slot, and transfers the sum back.
 
@@ -237,7 +247,30 @@ a non-member holding the URL gets a closed door — no pot UI (the fragment itse
 capability). Every member next to an amount or a state is shown as "You", a contact's name + @tag,
 the fragment's @tag, or a short address — never a bare index; the creator slot is marked.
 
-## 9. Known limits
+## 9. Deposits by address
+
+A pot can take money from outside the roster, from any Ethereum wallet, through the same deposit
+addresses the wallet hands out for an account — with the escrow as the L2 recipient.
+
+- **Derivation.** The pot's stealth key is `deriveStealthKey(secret)` over the link's escrow secret,
+  so every holder of the link derives the same addresses. A member asks for one on the pot screen;
+  the gateway runs the account path's self-resolution with the escrow as `user`, the member's own
+  L1 account as the recovery account, and the slot read off the escrow's `SIPA` events, so two
+  members on two devices never hand out the same slot twice. Each request is a fresh slot: nothing
+  is pooled or cached for a pot.
+- **Announcement.** The member's account broadcasts `notify_sipa_recipient` with the escrow as
+  recipient, under their own ClaimFPC subscription. The `SIPA` event lands on the escrow, whose keys
+  every link holder registers, so each of them can see the pot's addresses and park what arrives.
+- **Parking.** The deposit sync pass runs once per known pot with the escrow as recipient; a settled
+  sweep is parked with `store_deposit(…, recipient = escrow, …)`. The parked deposit is consumed by
+  the escrow's next spend, which is the self-transfer inside `credit`.
+- **Counting.** `getSplitLinkStatus` reports `held`, the escrow's `balance_of` in this PXE's view,
+  parked deposits included. `held - potTotal` is money waiting to be counted; the pot screen shows
+  it and the creator's "Count it in" calls `credit` for exactly that amount.
+- **Recovery.** A deposit nobody parks is recoverable by the member who announced the address, as
+  any of their own deposits would be.
+
+## 10. Known limits
 
 - The pot view and all actions are member-only; a non-member holding the URL sees nothing.
 - The signature count is device-local and eventually consistent (§6); a member whose tag cannot be

@@ -76,8 +76,13 @@ export interface SIPADepositRecord {
   reorgEpoch?: number
   /** The resolved name (self-initiated flow), e.g. "alice.oxidestaging.eth". */
   resolvedName?: string
-  /** Set when the SIPA is a registration, not a plain deposit — the intent its address commits to. */
-  intent?: "registration"
+  /**
+   * Set when the SIPA is not a plain deposit to this account: a registration (the intent its address
+   * commits to), or a pot's deposit address, whose recipient is the pot escrow.
+   */
+  intent?: "registration" | "pot"
+  /** The pot's link, when `intent` is `pot`: what the row opens and what a credit needs. */
+  potFragment?: string
   /** L1 token address of the funding transfer. */
   tokenAddress?: Address
   /** Decimals of `tokenAddress` (6 for the mainnet USDC/USDT swap route, else 18). */

@@ -29,7 +29,13 @@ vi.mock("../src/features/paylink/liveRefresh", () => ({
     trigger: () => void deps.refresh(),
   }),
 }))
-vi.mock("@obsidion/core/constants", () => ({ tokenDecimalsForNetwork: () => 6 }))
+vi.mock("@obsidion/core/constants", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/core/constants")>()),
+  tokenDecimalsForNetwork: () => 6,
+}))
+vi.mock("../src/features/deposit/sipaGateway", () => ({
+  getSipaDepositGateway: () => ({ potDepositAddress: vi.fn() }),
+}))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ splitLinksEnabled: true, network: "sandbox" }),
 }))

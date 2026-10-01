@@ -450,6 +450,11 @@ export interface SplitLinkStatus {
   settled: boolean
   /** Pot total; 0 once settled (the pot note is gone). */
   potTotal: bigint
+  /**
+   * What the escrow holds as this PXE sees it, parked deposits included. Anything above `potTotal`
+   * reached the escrow outside `fund` and waits for the creator's `credit`.
+   */
+  held: bigint
   contributions: SplitContribution[]
   /** Unclaimed payout shares; only ever non-empty once settled. */
   pendingPayouts: SplitPayout[]

@@ -31,6 +31,7 @@ import {
   claimSplitPayoutWeb,
   decodeSplitFragment,
   executeSplitPayout,
+  creditSplitLinkWeb,
   fundSplitLinkWeb,
   knownSplitSignatures,
   reclaimSplitWeb,
@@ -41,12 +42,16 @@ import {
 } from "./splitLink"
 import { rememberLink } from "./linkRecords"
 import { usePaylinkDeps } from "./usePaylinkDeps"
+import { paylinkEscrowAddress } from "./potRoster"
+import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
-type Busy = "fund" | "sign" | "execute" | "claim" | "reclaim" | undefined
+type Busy = "fund" | "credit" | "address" | "sign" | "execute" | "claim" | "reclaim" | undefined
 
 // Report contexts stay literal here: zkmoney-api exports only a static vocabulary.
 const REPORT_CONTEXT: Record<Exclude<Busy, undefined>, string> = {
+  credit: "paylink:split-credit",
+  address: "paylink:split-credit",
   fund: "paylink:split-fund",
   sign: "paylink:split-sign",
   execute: "paylink:split-execute",
@@ -103,6 +108,8 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
   const [loadError, setLoadError] = useState<string>()
   const [busy, setBusy] = useState<Busy>()
   const [fundAmount, setFundAmount] = useState("")
+  // The pot's current deposit address: fresh per request, announced in the background.
+  const [depositAddress, setDepositAddress] = useState<{ address: string; ready: boolean }>()
   const [payoutInputs, setPayoutInputs] = useState<string[]>()
   const [deliveries, setDeliveries] = useState<PotSignatureDelivery[]>()
 
@@ -218,6 +225,9 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
 
   const contributedBy = (idx: number) =>
     status.contributions.filter((c) => c.memberIndex === idx).reduce((acc, c) => acc + c.amount, 0n)
+  // Money the escrow holds beyond its slots: deposits by address and plain transfers.
+  const unattributed =
+    status.settled || status.held <= status.potTotal ? 0n : status.held - status.potTotal
   const myContrib = contributedBy(meIdx)
 
   // Signatures are what this device knows (its own + those gossiped to it). Group by proposal;
@@ -410,6 +420,73 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
                 tone={contributedBy(i) > 0n ? "green" : undefined}
               />
             ))}
+          </Card>
+
+          {unattributed > 0n && (
+            <Card radius={16} padding={16} style={{ marginTop: 12 }}>
+              <div className="ww-pot-label">
+                <span className="zkm-field__label">Received by address</span>
+              </div>
+              <Row label="Waiting to be counted" value={fmt(unattributed)} tone="green" />
+              {isCreator ? (
+                <div style={{ marginTop: 8 }}>
+                  <PrimaryGradientButton
+                    title={busy === "credit" ? "Counting…" : "Count it in"}
+                    isDisabled={!!busy}
+                    onClick={() =>
+                      run("credit", () => creditSplitLinkWeb(deps, params, unattributed))
+                    }
+                  />
+                </div>
+              ) : (
+                <span className="ww-pot-hint">{who(0)} counts it into the pot.</span>
+              )}
+            </Card>
+          )}
+
+          <Card radius={16} padding={16} style={{ marginTop: 12 }}>
+            <div className="ww-pot-label">
+              <span className="zkm-field__label">Deposit by address</span>
+            </div>
+            {depositAddress ? (
+              <>
+                <code className="ww-pot-address">{depositAddress.address}</code>
+                <span className="ww-pot-hint">
+                  {depositAddress.ready
+                    ? "Ready. Anyone can send to it from an Ethereum wallet; what arrives counts into the pot once the creator counts it."
+                    : "Announcing… send once this reads ready."}
+                </span>
+              </>
+            ) : (
+              <span className="ww-pot-hint">
+                A fresh address for this pot, for anyone paying in from an Ethereum wallet.
+              </span>
+            )}
+            <div style={{ marginTop: 8 }}>
+              <PrimaryGradientButton
+                title={busy === "address" ? "Deriving…" : "New deposit address"}
+                buttonStyle="dark"
+                isDisabled={!!busy}
+                onClick={() =>
+                  run("address", async () => {
+                    const escrow = await paylinkEscrowAddress(fragment, params)
+                    const { address, published } = await getSipaDepositGateway().potDepositAddress(
+                      deps.wallet,
+                      deps.contractService,
+                      { escrow, secret: params.secret, fragment },
+                    )
+                    setDepositAddress({ address, ready: false })
+                    void published
+                      .then(() =>
+                        setDepositAddress((d) =>
+                          d?.address === address ? { address, ready: true } : d,
+                        ),
+                      )
+                      .catch((e) => showReportableError(e, "paylink:split-credit"))
+                  })
+                }
+              />
+            </div>
           </Card>
 
           <Card radius={16} padding={16} style={{ marginTop: 12 }}>

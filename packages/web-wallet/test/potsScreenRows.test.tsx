@@ -32,6 +32,7 @@ const pot = (over: Partial<SplitLinkStatus> = {}): SplitLinkStatus => ({
   tokenAddress: "0xtoken",
   settled: false,
   potTotal: usd(120),
+  held: 0n,
   contributions: [{ memberIndex: 0, amount: usd(120) }],
   pendingPayouts: [],
   ...over,

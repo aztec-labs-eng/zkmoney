@@ -272,9 +272,12 @@ function DepositRow({
   const subline = depositRowSubline(processing, record, !!offer?.waiting)
   const registration = row.intent === "registration" ? row : undefined
   const migration = row.intent === "migration"
+  const pot = row.intent === "pot"
   return (
     <ActivityListRow
-      counterparty={registration ? `@${registration.name}` : migration ? "Migration" : "Deposit"}
+      counterparty={
+        registration ? `@${registration.name}` : migration ? "Migration" : pot ? "Pot" : "Deposit"
+      }
       counterpartyBadge={
         registration
           ? "Registration"
@@ -282,6 +285,8 @@ function DepositRow({
           ? isSettledSipaPhase(record.phase)
             ? "Arrived"
             : "Arriving on new network"
+          : pot
+          ? "Deposit by address"
           : undefined
       }
       timestamp={subline ?? rowTimestamp(time ?? record.startTime)}

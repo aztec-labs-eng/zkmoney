@@ -164,6 +164,66 @@ pub contract PaylinkSplit {
     }
 
     // =============================================
+    // CREDIT
+    // =============================================
+
+    /// Counts money that reached the escrow outside `fund` — a deposit to one of the pot's
+    /// addresses, or a plain transfer — as the creator's contribution: it pays out with the pot and
+    /// refunds to the creator after expiry. The escrow transfers `amount` to itself, which the
+    /// token refuses unless the escrow holds that much (parked deposits included), so a credit
+    /// never exceeds what is really there. It can still name money a slot already counts; the
+    /// pot then cannot pay out in full, and the executor leaves the creator's slot out of
+    /// `funded` until a refund settles it.
+    #[authorize_once("creator", "authwit_nonce")]
+    #[external("private")]
+    fn credit(
+        members: [AztecAddress; MAX_MEMBERS],
+        signer_pk_x: [Field; MAX_MEMBERS],
+        signer_pk_y: [Field; MAX_MEMBERS],
+        config_data: Field,
+        token_address: AztecAddress,
+        creator: AztecAddress,
+        amount: u128,
+        authwit_nonce: Field,
+    ) {
+        assert(amount > 0, "amount required");
+        let (members_hash, _, _, member_count, _) =
+            bound_config(self.context, members, signer_pk_x, signer_pk_y, config_data, token_address);
+        let idx = checked_member_index(
+            members_hash,
+            members,
+            signer_pk_x,
+            signer_pk_y,
+            creator,
+            member_count,
+        );
+        assert(idx == 0, "creator only");
+
+        self.storage
+            .pots
+            .at(0)
+            .initialize_or_replace(
+                |p: Option<PotNote>| PotNote { total: p.unwrap_or(PotNote { total: 0 }).total + amount },
+                self.address,
+            )
+            .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
+        self.storage
+            .contributions
+            .at(self.address)
+            .insert(ContributionNote { member_index: 0, amount })
+            .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
+
+        transfer(
+            self.address,
+            self.address,
+            amount,
+            token_address,
+            [0; OxideToken::TRANSFER_META_LEN],
+            self.context,
+        );
+    }
+
+    // =============================================
     // DISTRIBUTE
     // =============================================
 
