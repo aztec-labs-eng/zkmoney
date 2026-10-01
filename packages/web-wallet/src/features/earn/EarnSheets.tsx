@@ -15,11 +15,16 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react"
-import { ConfirmationSheetDetailRow, PrimaryGradientButton, Shimmer, Toast } from "@obsidion/web-ds"
+import {
+  ConfirmationSheetDetailRow,
+  Icon,
+  PrimaryGradientButton,
+  Shimmer,
+  Toast,
+} from "@obsidion/web-ds"
 import {
   daiToShares,
   durationCopy,
-  projectLumpSum,
   sharesToDai,
   type EarnMove,
   type EarnQuote,
@@ -47,7 +52,6 @@ import { useEarnQuote } from "./useEarnQuote"
 
 const DAI_DECIMALS = 18
 const DAI = 10n ** 18n
-const HORIZONS = [1, 5, 10]
 /** How long the progress toast floats after the sheet has gone. */
 export const EARN_SENT_TOAST_MS = 4000
 
@@ -138,7 +142,7 @@ function Route({
           disabled={disabled}
           onClick={onSwap}
         >
-          ⇅
+          <Icon name="payments-arrows" size={20} />
         </button>
       ) : (
         <i aria-hidden>→</i>
@@ -444,7 +448,6 @@ export function AddFundsSheet({
   const [amount, setAmount] = useState("1000")
   const [maxPressed, setMaxPressed] = useState(false)
   const inputAtomic = positiveAtomic(amount)
-  const parsed = parseAmount(amount)
   const { quote, pending, error: quoteError } = useEarnQuote(service, "stake", inputAtomic)
   const fees = quote?.fees
   // Home comes in as the display string the card shows; the check compares base units.
@@ -502,19 +505,6 @@ export function AddFundsSheet({
           setMaxPressed(true)
         }}
       />
-      <div className="ww-earn-sheet__proj">
-        {HORIZONS.map((years) => {
-          const valid = inputAtomic !== null
-          const total = valid ? projectLumpSum(parsed, years, summary.apy ?? 0) : 0
-          return (
-            <span key={years}>
-              {years} {years === 1 ? "year" : "years"}
-              <b>{usdBalance(String(total))}</b>
-              <em>+{usdBalance(String(valid ? total - parsed : 0))}</em>
-            </span>
-          )
-        })}
-      </div>
       <div className="ww-earn-sheet__facts">
         <Fact
           label="Leaving Account fee"
@@ -551,9 +541,6 @@ export function AddFundsSheet({
           <span aria-hidden="true">⚠ </span>
           {SPONSORSHIP_EXHAUSTED}
         </p>
-      )}
-      {!service.capabilities.movesFunds && (
-        <p className="ww-earn-sheet__note">Simulated move. Fees are placeholders.</p>
       )}
       <p className="ww-earn-sheet__note">
         Leaves Account now and lands in Savings in {landsIn(quote)}. Withdraw back to Account any
@@ -725,10 +712,6 @@ export function WithdrawSheet({
           {SPONSORSHIP_EXHAUSTED}
         </p>
       )}
-      {!service.capabilities.movesFunds && (
-        <p className="ww-earn-sheet__note">Simulated move. Fees are placeholders.</p>
-      )}
-      <p className="ww-earn-sheet__note">Lands in Account in {landsIn(quote)}.</p>
       {working && (
         <OperationHandOff
           onLeave={flow.leave}

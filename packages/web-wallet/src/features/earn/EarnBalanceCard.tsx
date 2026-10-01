@@ -24,7 +24,6 @@ const RATE_TITLE = "Sky Savings Rate today. It can change."
 const ESTIMATE_TITLE = "Estimated at today's rate, refreshes with the network"
 const GROWTH_TITLE =
   "What your Savings balance is worth above what you added, at today's share price."
-const MOCK_TITLE = "Moves are simulated. Your Account balance doesn't change."
 /** The neutral capsule the history rows use for "Check again". */
 const TEXT_BUTTON = "zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--neutral"
 
@@ -102,11 +101,6 @@ export function EarnBalanceCard({
         >
           {summary.apyLabel ?? "Rate unavailable"}
         </span>
-        {!capabilities.movesFunds && (
-          <span className="ww-earn-apy ww-earn-pill--mock" title={MOCK_TITLE}>
-            Mock rail
-          </span>
-        )}
       </div>
       <div className="ww-earn-hero__stats">
         {hydrated ? (

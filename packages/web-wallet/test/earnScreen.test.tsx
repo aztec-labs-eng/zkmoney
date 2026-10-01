@@ -240,7 +240,7 @@ describe("EarnScreen", () => {
     expect(text()).toContain("No transactions yet")
     expect(text()).toContain("Account balance · $1,250.02")
     expect(text()).toContain("doesn't change on the mock rail")
-    expect(text()).toContain("Mock rail")
+    expect(host.querySelector(".ww-earn-pill--mock")).toBeNull()
     expect(rows()).toEqual([])
     expect(text()).not.toContain("30Y")
     expect(text()).toContain("automatic compounding")
