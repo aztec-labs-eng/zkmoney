@@ -78,6 +78,7 @@ const { resetInviteArrivalForTests } = await import("../src/lib/inviteArrival")
 const { arrivedSignedOut } = await import("../src/signedOut")
 const { captureTrafficSource } = await import("../src/lib/trafficSource")
 const { captureInviteParam } = await import("../src/invites")
+const { captureEscapeArrival, resetEscapeArrivalForTests } = await import("../src/lib/escapeMark")
 
 let container: HTMLDivElement
 let root: Root
@@ -123,6 +124,7 @@ afterEach(() => {
   document.cookie = "lcw_invite=; path=/; max-age=0"
   document.cookie = "lcw_src=; path=/; max-age=0"
   resetInviteArrivalForTests()
+  resetEscapeArrivalForTests()
   // Back to a direct visit: the source is module state set by the capture.
   captureTrafficSource()
 })
@@ -827,7 +829,7 @@ describe("the way out of an app's built-in browser", () => {
     await failOnPhone(UA.androidWebView, notSupported())
     expect(refused()?.getAttribute("data-reason")).toBe("NotSupportedError")
     expect(openLink()).toBe(
-      "intent://launch.zk.money/?invite=bcd2345#Intent;scheme=https;package=com.android.chrome;end",
+      "intent://launch.zk.money/?invite=bcd2345&via=in_app_card&in_app=android_other#Intent;scheme=https;package=com.android.chrome;end",
     )
     const block = escapeBlock()?.textContent ?? ""
     expect(block).toContain("https://launch.zk.money/?invite=bcd2345")
@@ -865,14 +867,14 @@ describe("the way out of an app's built-in browser", () => {
     document.cookie = "lcw_invite=; path=/; max-age=0"
     expect(window.location.search).toBe("")
     await failOnPhone(UA.androidWebView, notSupported())
-    const carried = "launch.zk.money/?invite=bcd2345&utm_source=x-post"
+    const query = "invite=bcd2345&utm_source=x-post&via=in_app_card&in_app=android_other"
     expect(openLink()).toBe(
-      `intent://${carried}#Intent;scheme=https;package=com.android.chrome;end`,
+      `intent://launch.zk.money/?${query}#Intent;scheme=https;package=com.android.chrome;end`,
     )
     await act(async () => clickText("Copy link"))
     await flush()
-    expect(writeText).toHaveBeenCalledWith(`https://${carried}`)
-    expect(window.location.search).toBe("?invite=bcd2345&utm_source=x-post")
+    expect(writeText).toHaveBeenCalledWith(`https://launch.zk.money/?${query}`)
+    expect(window.location.search).toBe(`?${query}`)
     await act(async () => clickText("Back"))
     await flush()
     expect(window.location.search).toBe("")
@@ -908,7 +910,9 @@ describe("the way out of an app's built-in browser", () => {
     await failOnPhone(UA.androidWebView, notSupported())
     await act(async () => clickText("Copy link"))
     await flush()
-    expect(writeText).toHaveBeenCalledWith("https://launch.zk.money/?invite=bcd2345")
+    expect(writeText).toHaveBeenCalledWith(
+      "https://launch.zk.money/?invite=bcd2345&via=in_app_card&in_app=android_other",
+    )
     expect(escapeBlock()?.textContent).toContain("Link copied.")
   })
 
@@ -1038,9 +1042,11 @@ describe("an app's built-in browser, before any request", () => {
     useUserAgent(UA.iosInstagram)
     const onClose = vi.fn()
     await render(onClose)
-    expect(openLink()).toBe("x-safari-https://launch.zk.money/?invite=bcd2345")
+    expect(openLink()).toBe(
+      "x-safari-https://launch.zk.money/?invite=bcd2345&via=in_app_card&in_app=ios_other",
+    )
     expect(escapeBlock()?.textContent).toContain("Or tap ⋯ in this app")
-    expect(new URL(window.location.href).searchParams.get("invite")).toBe("bcd2345")
+    expect(window.location.search).toBe("?invite=bcd2345&via=in_app_card&in_app=ios_other")
     expect(shown()).toEqual([
       ["campaign_in_app_shown", { when: "up_front", in_app: "ios_other" }, "up_front"],
     ])
@@ -1143,7 +1149,7 @@ describe("an app's built-in browser, before any request", () => {
     useUserAgent(UA.ipadWebView)
     await render()
     expect(notice()?.dataset.mode).toBe("leave")
-    expect(openLink()).toBe("x-safari-https://launch.zk.money/")
+    expect(openLink()).toBe("x-safari-https://launch.zk.money/?via=in_app_card&in_app=ios_other")
     expect(container.querySelector('[data-testid="phone-steps"]')).toBeNull()
   })
 
@@ -1190,6 +1196,104 @@ describe("an app's built-in browser, before any request", () => {
     await failOnLaptop(UA.macSafari, dismissed())
     expect(refused()).toBeNull()
     expect(container.textContent).toContain("Choose your zk.money")
+  })
+})
+
+describe("the in-app card's mark on a reservation", () => {
+  const reservedPings = () => campaignPings().filter(([event]) => event === "campaign_reserved")
+
+  it("marks a reservation after Try here anyway with the app's browser, and nothing else", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.androidWebView)
+    await render()
+    await tryHere()
+    await signUp()
+    expect(join).toHaveBeenCalled()
+    expect(campaignPings().filter(([event]) => event !== "campaign_in_app_exit")).toEqual([
+      ["campaign_reserve_attempted", { attempt: "1" }],
+      ["campaign_reserve_started", { attempt: "1" }],
+      [
+        "campaign_reserved",
+        { fee_waived: true, attempt: "1", via: "try_anyway", in_app: "android_other" },
+      ],
+    ])
+  })
+
+  it("leaves a failed reservation unmarked on a load from the card's link", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.iosSafari)
+    account.reserve.mockResolvedValueOnce({ kind: "taken" })
+    window.history.replaceState(null, "", "/?via=in_app_card&in_app=ios_x")
+    captureEscapeArrival()
+    await render()
+    await signUp()
+    expect(campaignPings()).toEqual([
+      ["campaign_reserve_attempted", { attempt: "1" }],
+      ["campaign_reserve_started", { attempt: "1" }],
+      ["campaign_reserve_failed", { code: "taken", attempt: "1" }],
+    ])
+  })
+
+  it("marks a reserve-only retry after Try here anyway too", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.androidWebView)
+    account.reserve.mockResolvedValueOnce({ kind: "retry" })
+    await render()
+    await tryHere()
+    await signUp()
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    expect(reservedPings()).toEqual([
+      [
+        "campaign_reserved",
+        { fee_waived: true, attempt: "2+", via: "try_anyway", in_app: "android_other" },
+      ],
+    ])
+  })
+
+  it("marks a reservation on a load from the card's link, and none after a reload", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.iosSafari)
+    window.history.replaceState(null, "", "/?via=in_app_card&in_app=ios_x")
+    captureEscapeArrival()
+    await render()
+    await signUp()
+    expect(reservedPings()).toEqual([
+      [
+        "campaign_reserved",
+        { fee_waived: true, attempt: "1", via: "in_app_card", in_app: "ios_x" },
+      ],
+    ])
+
+    // A reload: a new page load whose address carries no mark.
+    metrics.ping.mockReset()
+    resetEscapeArrivalForTests()
+    resetReserveAttemptsForTests()
+    act(() => root.unmount())
+    root = createRoot(container)
+    await render()
+    await signUp()
+    expect(reservedPings()).toEqual([["campaign_reserved", { fee_waived: true, attempt: "1" }]])
+  })
+
+  it("takes the mark off an in-app reload, puts it back on the card, and Try here anyway takes it off again", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.androidWebView)
+    window.history.replaceState(null, "", "/?via=in_app_card&in_app=android_other")
+    captureEscapeArrival()
+    expect(window.location.search).toBe("")
+    await render()
+    expect(window.location.search).toBe("?via=in_app_card&in_app=android_other")
+    await tryHere()
+    expect(window.location.search).toBe("")
+    await signUp()
+    expect(reservedPings()).toEqual([
+      [
+        "campaign_reserved",
+        { fee_waived: true, attempt: "1", via: "try_anyway", in_app: "android_other" },
+      ],
+    ])
   })
 })
 

@@ -1,5 +1,6 @@
 import { currentAppDropsOpenLink, currentUserAgentInfoSync } from "@obsidion/passkey-web"
 import {
+  type InAppBrowser,
   type InAppCardControl,
   type InAppCardProps,
   type InAppCardWhen,
@@ -8,14 +9,18 @@ import {
 } from "./metrics"
 
 /**
- * The card's own props. The card is only ever shown on a phone, so any OS but iOS is read as
- * Android; X's app is the one that drops the Open in browser link, which is what names it.
+ * The app's browser this page is in. The card is only ever shown on a phone, so any OS but iOS is
+ * read as Android; X's app is the one that drops the Open in browser link, which is what names it.
  */
-function cardProps(when: InAppCardWhen): InAppCardProps {
+export function currentInAppBrowser(): InAppBrowser {
   const ios = currentUserAgentInfoSync().osFamily === "ios"
   const xApp = currentAppDropsOpenLink()
-  if (ios) return { when, in_app: xApp ? "ios_x" : "ios_other" }
-  return { when, in_app: xApp ? "android_x" : "android_other" }
+  if (ios) return xApp ? "ios_x" : "ios_other"
+  return xApp ? "android_x" : "android_other"
+}
+
+function cardProps(when: InAppCardWhen): InAppCardProps {
+  return { when, in_app: currentInAppBrowser() }
 }
 
 /** The card showed. Once per page load per `when`: a re-render or a reopened sheet adds nothing. */

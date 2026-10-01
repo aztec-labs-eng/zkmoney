@@ -41,8 +41,10 @@ vi.mock("../src/registration/handoff", () => ({
 vi.mock("../src/state/app", () => ({ useApp: () => ({ join: vi.fn() }) }))
 
 const { Register } = await import("../src/screens/Register")
+const { Landing } = await import("../src/screens/Landing")
 const { resetPingDedupe } = await import("../src/lib/metrics")
 const { resetReserveAttemptsForTests } = await import("../src/lib/reserveAttempts")
+const { captureEscapeArrival, resetEscapeArrivalForTests } = await import("../src/lib/escapeMark")
 
 /** Shapes of published user agents, not device captures. */
 const UA = {
@@ -59,17 +61,22 @@ let container: HTMLDivElement
 let root: Root
 /** Every card ping the page sent, in order: the event and its props. */
 const sent: [string, Record<string, unknown>][] = []
+/** The landing views the page sent: their props. */
+const landings: Record<string, unknown>[] = []
 
 beforeEach(() => {
   sent.length = 0
+  landings.length = 0
   resetPingDedupe()
   resetReserveAttemptsForTests()
+  resetEscapeArrivalForTests()
   account.select.mockReset().mockResolvedValue({ address: "0xabc" })
   // A taken name ends the attempt on its own screen; the pings under test are all before it.
   account.reserve.mockReset().mockResolvedValue({ kind: "taken" })
   vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as { event: string; props: Record<string, unknown> }
     if (body.event.startsWith("campaign_in_app_")) sent.push([body.event, body.props])
+    if (body.event === "campaign_landing_view") landings.push(body.props)
     return Promise.resolve(new Response(null, { status: 204 }))
   })
   container = document.createElement("div")
@@ -199,5 +206,31 @@ describe("the in-app browser card's counts", () => {
     await open(UA.iosSafari)
     await signUp()
     expect(sent).toEqual([])
+  })
+})
+
+describe("an arrival from the card's link", () => {
+  async function land(address: string, userAgent = UA.iosSafari) {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
+    window.history.replaceState(null, "", address)
+    captureEscapeArrival()
+    await act(async () => root.render(<Landing />))
+  }
+
+  it("sends its landing view with the mark and the app it came from", async () => {
+    await land("/?via=in_app_card&in_app=ios_x")
+    expect(landings).toEqual([
+      { source: "direct", page: "landing", via: "in_app_card", in_app: "ios_x" },
+    ])
+  })
+
+  it("leaves an unmarked landing view as it was", async () => {
+    await land("/")
+    expect(landings).toEqual([{ source: "direct", page: "landing" }])
+  })
+
+  it("leaves the landing view unmarked when the link opens in an app's browser again", async () => {
+    await land("/?via=in_app_card&in_app=ios_x", UA.iosX)
+    expect(landings).toEqual([{ source: "direct", page: "landing" }])
   })
 })

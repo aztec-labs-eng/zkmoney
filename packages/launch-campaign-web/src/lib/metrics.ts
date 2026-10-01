@@ -18,13 +18,14 @@ import type { RegistrationKind } from "@obsidion/core/types"
  * zkmoney-api's FORWARDED_EVENTS (and its props in FORWARDED_PROPS) in the same change, or the
  * PostHog copy silently drops it. */
 export type CampaignEvent =
-  | "campaign_landing_view" // landing screen rendered — props: source, page
+  | "campaign_landing_view" // landing screen rendered — props: source, page, InAppMark
   | "campaign_reminder_clicked" // reminder email's claim link opened — props: source
   | "campaign_name_checked" // first availability verdict of the visit — props: status
   // One reservation attempt (src/lib/reserveAttempts.ts) — props: attempt; the outcomes add theirs.
   | "campaign_reserve_attempted" // Continue or a Try again that re-runs the entry or the reserve
   | "campaign_reserve_started" // the attempt passed the device checks; the passkey ceremony begins
-  | "campaign_reserved" // the claim server reserved the tag — props: fee_waived (the quote then)
+  // The claim server reserved the tag — props: fee_waived (the quote then), InAppMark.
+  | "campaign_reserved"
   | "campaign_reserve_failed" // the attempt ended without a reservation — props: code
   | "campaign_queue_viewed" // Tag Reserved rendered, once per visit
   | "campaign_granted_seen" // operator-granted screen rendered, once per visit
@@ -52,6 +53,15 @@ export type InAppCardWhen = "up_front" | "after_override" | "after_miss"
 export type InAppBrowser = "ios_x" | "ios_other" | "android_x" | "android_other"
 export type InAppCardControl = "open_link" | "copy_link" | "try_anyway"
 export type InAppCardProps = { when: InAppCardWhen; in_app: InAppBrowser }
+
+/**
+ * How a page load relates to the card: reached from its link outside an app's browser
+ * (`in_app_card`, with the app it came from when the link named one), or a reservation inside a
+ * matched app's browser, which only "Try here anyway" leads to.
+ */
+export type InAppMark =
+  | { via: "in_app_card"; in_app?: InAppBrowser }
+  | { via: "try_anyway"; in_app: InAppBrowser }
 
 /** Closed failure vocabulary for campaign_reserve_failed. Never free text. */
 export type ReserveFailureCode =
