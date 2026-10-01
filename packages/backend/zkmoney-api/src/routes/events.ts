@@ -302,7 +302,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // Connected-wallet send vs an external transfer detected by the funding poll.
   funding: enumOf("wallet", "external"),
   has_claim_link: BOOL,
-  // campaign_in_app_*: the platform and app whose built-in browser showed the card.
+  // campaign_in_app_*, and campaign_landing_view / campaign_reserved with `via`: the platform and
+  // app whose built-in browser showed the card.
   in_app: enumOf("ios_x", "ios_other", "android_x", "android_other"),
   kernel_witgen_ms: INT,
   // registration_deposit_shown: which registration schedule the ask was quoted on;
@@ -391,6 +392,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // campaign_wallet_handoff: a click, or a departure nobody clicked.
   trigger: enumOf("click", "auto"),
   user_witgen_ms: INT,
+  // campaign_landing_view / campaign_reserved: a page load reached from the in-app card's link
+  // outside an app's browser, or a reservation inside one after "Try here anyway".
+  via: enumOf("in_app_card", "try_anyway"),
   viewport: enumOf("sm", "md", "lg"),
   // campaign_in_app_*: before any passkey request, after a request failed although the visitor
   // chose to try in an app's browser, or after a request failed in a browser the rule missed.

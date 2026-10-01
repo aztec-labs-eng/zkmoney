@@ -213,6 +213,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "when",
   "in_app",
   "control",
+  "via",
   // Set by the API on consented wallet events only (routes/events.ts VIEWER_GEO_PROPS).
   "geo_country",
   "geo_region",
@@ -291,11 +292,13 @@ const FACT_ENVELOPE = ["metrics_environment"]
  * zero. The seed test checks every campaign ratio against these sets.
  */
 export const CAMPAIGN_EVENT_PROPS: Readonly<Record<string, readonly string[]>> = {
-  campaign_landing_view: [...PING_ENVELOPE, "source", "page"],
+  // `via` and `in_app` are sent only on a load reached from the in-app card's link.
+  campaign_landing_view: [...PING_ENVELOPE, "source", "page", "via", "in_app"],
   campaign_name_checked: [...PING_ENVELOPE, "status"],
   campaign_reserve_attempted: [...PING_ENVELOPE, "attempt"],
   campaign_reserve_started: [...PING_ENVELOPE, "attempt"],
-  campaign_reserved: [...PING_ENVELOPE, "attempt", "fee_waived"],
+  // `via` and `in_app` are sent only after the in-app card's link or "Try here anyway".
+  campaign_reserved: [...PING_ENVELOPE, "attempt", "fee_waived", "via", "in_app"],
   campaign_reserve_failed: [...PING_ENVELOPE, "attempt", "code"],
   campaign_queue_viewed: PING_ENVELOPE,
   campaign_granted_seen: PING_ENVELOPE,
@@ -1756,6 +1759,29 @@ group by day order by day desc`,
         query: trends([ev("campaign_in_app_exit", { label: "Card taps" })], {
           breakdown: ["control"],
         }),
+      },
+      {
+        name: "In-app browser escapes",
+        description:
+          "Counts, not people. Marked landing view: a load from the card's link outside a detected app browser; marked reservation: a tag reserved on one; in the app's browser: after Try here anyway. Filter in_app for one app. Landing views/cards ≈ got out, reservations/landing views ≈ reserved (can pass 100%); neither is a floor nor a ceiling. A when, via, source or page filter empties series lacking it.",
+        query: trends([
+          ev("campaign_in_app_shown", {
+            filters: [where("when", "up_front")],
+            label: "Cards before any request",
+          }),
+          ev("campaign_landing_view", {
+            filters: [where("via", "in_app_card")],
+            label: "Marked landing views",
+          }),
+          ev("campaign_reserved", {
+            filters: [where("via", "in_app_card")],
+            label: "Marked reservations",
+          }),
+          ev("campaign_reserved", {
+            filters: [where("via", "try_anyway")],
+            label: "Reserved in the app's browser",
+          }),
+        ]),
       },
     ],
   },

@@ -398,6 +398,101 @@ describe("POST /events", () => {
         },
       ])
 
+      // A landing view or a reservation reached from the card's link, or a reservation after
+      // "Try here anyway", forwards `via` and `in_app`; an unknown `via` is dropped.
+      capture.mockClear()
+      await post2({
+        event: "campaign_landing_view",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { source: "invite", page: "invite", via: "in_app_card", in_app: "ios_x" },
+      })
+      await post2({
+        event: "campaign_reserved",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { fee_waived: true, attempt: "1", via: "in_app_card", in_app: "ios_other" },
+      })
+      await post2({
+        event: "campaign_reserved",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { fee_waived: false, attempt: "2+", via: "try_anyway", in_app: "android_other" },
+      })
+      await post2({
+        event: "campaign_reserved",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { fee_waived: true, attempt: "1", via: "escape", in_app: "android_x" },
+      })
+      // A marked arrival whose link named no app it knows.
+      await post2({
+        event: "campaign_landing_view",
+        platform: "campaign-web",
+        app_version: "1",
+        props: { source: "direct", page: "landing", via: "in_app_card" },
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "campaign_landing_view",
+          distinctId: "anonymous",
+          properties: {
+            source: "invite",
+            page: "invite",
+            via: "in_app_card",
+            in_app: "ios_x",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_reserved",
+          distinctId: "anonymous",
+          properties: {
+            fee_waived: true,
+            attempt: "1",
+            via: "in_app_card",
+            in_app: "ios_other",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_reserved",
+          distinctId: "anonymous",
+          properties: {
+            fee_waived: false,
+            attempt: "2+",
+            via: "try_anyway",
+            in_app: "android_other",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_reserved",
+          distinctId: "anonymous",
+          properties: {
+            fee_waived: true,
+            attempt: "1",
+            in_app: "android_x",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+        {
+          event: "campaign_landing_view",
+          distinctId: "anonymous",
+          properties: {
+            source: "direct",
+            page: "landing",
+            via: "in_app_card",
+            platform: "campaign-web",
+            app_version: "1",
+          },
+        },
+      ])
+
       // The reservation attempt and the wallet hand-off forward their closed props; a value
       // outside a prop's set, or a key no campaign event sends, stays in Postgres.
       capture.mockClear()
