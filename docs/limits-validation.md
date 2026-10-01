@@ -12,7 +12,7 @@ This document records how the ULT-1144 wallet limits were validated: the publish
 | --- | --- |
 | Sandbox | A real Oxide portal on a local Aztec sandbox, driven by an SDK sandbox test. This is protocol evidence. |
 | Unit | A package test with mocked collaborators. It proves wallet logic, not contract behavior. |
-| Upstream | A test in the vendored Oxide repository at the recorded pin c5dbb46ef7. |
+| Upstream | A test in the vendored Oxide repository at the recorded pin edf0c71d54. |
 | Capture | A UI capture with fixtures and blocked external traffic (`pnpm ui:capture`). It shows how a screen renders and behaves in the browser. It never proves protocol behavior. |
 | Source | A conclusion from reading unchanged source, with no run. |
 
