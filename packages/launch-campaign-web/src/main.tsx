@@ -8,6 +8,7 @@ import "../../design-system/src/styles/styles.css"
 import "./app.css"
 import { App } from "./App"
 import { captureInviteParam } from "./invites"
+import { captureEscapeArrival } from "./lib/escapeMark"
 import { captureTrafficSource } from "./lib/trafficSource"
 import { mountApp } from "./mountApp"
 import { preloadImages } from "./preloadImages"
@@ -17,6 +18,7 @@ import { wagmiAdapter } from "./wallet/config"
 // Source first: it reads ?invite before captureInviteParam strips it.
 captureTrafficSource()
 captureInviteParam()
+captureEscapeArrival()
 captureRemindersIntent()
 preloadImages()
 

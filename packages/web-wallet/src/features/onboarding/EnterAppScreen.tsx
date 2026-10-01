@@ -32,6 +32,8 @@ import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission, type AdmissionCheck } from "../identity/admission"
 import { campaignSignedOutUrl } from "../identity/campaignReturn"
 import { type CeremonyGate, isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { InAppBrowserNotice } from "../identity/InAppBrowserNotice"
+import { walletInAppUpFront } from "../identity/inAppUpFront"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
   ADMISSION_UNAVAILABLE,
@@ -288,6 +290,8 @@ export function EnterAppScreen() {
   // The tag naming the claim: the URL's until a row or the field selects another.
   const [selectedTag, setSelectedTag] = useState(handle)
   const [start, setStart] = useState(false)
+  // An Android app's browser may be tried in spite of the card; the choice lasts while mounted.
+  const [tryingHere, setTryingHere] = useState(false)
   const [prepared, setPrepared] = useState<"pending" | "ready" | "failed">("pending")
   const [typed, setTyped] = useState("")
   const [found, setFound] = useState<Found>()
@@ -296,7 +300,11 @@ export function EnterAppScreen() {
   const [endpointsOpen, setEndpointsOpen] = useState(false)
   const { busy, run } = useAsyncAction()
   // The screen's own buttons are the tap before the first prompt; only the second prompt holds.
-  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate(currentDevicePosture, {
+  const {
+    gate,
+    state: gateState,
+    cancel: cancelGate,
+  } = useCeremonyGate(currentDevicePosture, {
     holdsSignIn: false,
   })
   // A sign-in reaches the gate only on its way to a prompt; a key this browser holds skips both.
@@ -1250,6 +1258,25 @@ export function EnterAppScreen() {
       <InvitationChrome>
         <div className="ww-passkey-sheet">
           <GateStep state={gateState} onCancel={cancelSignIn} cancelLabel="Cancel sign-in" />
+        </div>
+      </InvitationChrome>
+    )
+  }
+  // An app's built-in browser is told before the first prompt, in place of the screen. The
+  // remembered-account rows are not the test: a nameless account, or one the screen hides, is
+  // still a passkey that worked here.
+  const inAppUpFront = walletInAppUpFront(config.rpId)
+  if (start && !confirming && inAppUpFront && !tryingHere) {
+    return (
+      <InvitationChrome>
+        <div className="ww-passkey-sheet">
+          <InAppBrowserNotice
+            mode={inAppUpFront}
+            onTryHere={() => setTryingHere(true)}
+            reportContext="enter"
+            testId="enter-in-app-notice"
+            exits={pill("Cancel sign-in", "enter-cancel", cancelSignIn)}
+          />
         </div>
       </InvitationChrome>
     )

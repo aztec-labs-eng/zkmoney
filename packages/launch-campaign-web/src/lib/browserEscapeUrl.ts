@@ -1,6 +1,8 @@
 import { INVITE_CODE_RE, inviteCodeFromCookies } from "../../lib/invite/constants"
 import type { TrafficSource } from "../../lib/traffic-source/constants"
+import { currentCardBrowser, markCardLink } from "./escapeMark"
 import { rememberedInviteCode } from "./inviteArrival"
+import type { InAppBrowser } from "./metrics"
 import { trafficSource } from "./trafficSource"
 
 type BrowserEscapeInputs = {
@@ -8,6 +10,8 @@ type BrowserEscapeInputs = {
   arrivalCode: string | null
   cookies: string
   source: TrafficSource
+  /** The app's browser the card is shown in; absent outside one. */
+  inApp?: InAppBrowser
 }
 
 const validCode = (code: string | null | undefined): code is string =>
@@ -15,20 +19,22 @@ const validCode = (code: string | null | undefined): code is string =>
 
 /**
  * This page's address for another browser: origin and path, plus the invite code and traffic
- * source this browser holds in memory, storage and cookies. Nothing else from the current address
- * is kept.
+ * source this browser holds in memory, storage and cookies, and, from an app's browser, the mark
+ * that counts the arrival. Nothing else from the current address is kept.
  */
 export function browserEscapeUrl({
   href,
   arrivalCode,
   cookies,
   source,
+  inApp,
 }: BrowserEscapeInputs): string {
   const current = new URL(href)
   const escape = new URL(current.origin + current.pathname)
   const code = [arrivalCode, inviteCodeFromCookies(cookies)].find(validCode)
   if (code) escape.searchParams.set("invite", code)
   if (source !== "direct") escape.searchParams.set("utm_source", source)
+  if (inApp) markCardLink(escape.searchParams, inApp)
   return escape.href
 }
 
@@ -38,6 +44,7 @@ export function currentBrowserEscapeUrl(): string {
     arrivalCode: rememberedInviteCode(),
     cookies: document.cookie,
     source: trafficSource(),
+    inApp: currentCardBrowser(),
   })
 }
 

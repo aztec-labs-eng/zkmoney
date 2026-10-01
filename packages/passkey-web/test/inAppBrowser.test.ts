@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   currentIsIosInAppBrowser,
   currentAppDropsOpenLink,
+  currentInAppUpFront,
   currentIsInAppBrowser,
   currentOpenInBrowserHref,
   inAppBrowserRefusal,
@@ -32,6 +33,12 @@ const UA = {
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/480.0.0.0;FBBV/0;FBDV/iPhone15,2;FBMD/iPhone;FBSN/iOS;FBSV/18.5;FBSS/3;FBCR/;FBID/phone;FBLC/en_US;FBOP/5]",
   iosGoogleApp:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) GSA/380.0.0 Mobile/15E148 Safari/604.1",
+  iosTelegram:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Telegram-iOS/11.5",
+  iosLinkedIn:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [LinkedInApp]/9.29.1234",
+  androidLinkedIn:
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36 [LinkedInApp]",
   ipadWebView:
     "Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
   androidChrome:
@@ -182,6 +189,43 @@ describe("the live browser", () => {
     }
     vi.stubGlobal("navigator", { userAgent: UA.iosWebView, standalone: true })
     expect(currentIsInAppBrowser()).toBe(false)
+  })
+
+  it("tells an app's browser to leave on iPhone, to leave or try on Android, and nothing elsewhere", () => {
+    // Every fixture is a published shape, not a device capture.
+    for (const userAgent of [
+      UA.iosX,
+      UA.iosInstagram,
+      UA.iosFacebook,
+      UA.iosWebView,
+      UA.iosTelegram,
+      UA.iosLinkedIn,
+    ]) {
+      vi.stubGlobal("navigator", { userAgent })
+      expect(currentInAppUpFront()).toBe("leave")
+    }
+    for (const userAgent of [
+      UA.androidWebView,
+      `${UA.androidWebView} TwitterAndroid`,
+      UA.androidLinkedIn,
+    ]) {
+      vi.stubGlobal("navigator", { userAgent })
+      expect(currentInAppUpFront()).toBe("leave-or-try")
+    }
+    for (const userAgent of [
+      UA.iosSafari,
+      UA.iosChrome,
+      UA.androidChrome,
+      UA.macSafari,
+      UA.windowsChrome,
+    ]) {
+      vi.stubGlobal("navigator", { userAgent })
+      expect(currentInAppUpFront()).toBeUndefined()
+    }
+    vi.stubGlobal("navigator", { userAgent: UA.iosWebView, standalone: true })
+    expect(currentInAppUpFront()).toBeUndefined()
+    vi.stubGlobal("navigator", undefined)
+    expect(currentInAppUpFront()).toBeUndefined()
   })
 
   it("knows only X's app drops the link, on iPhone and on Android", () => {
