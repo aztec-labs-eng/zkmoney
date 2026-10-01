@@ -539,19 +539,20 @@ export async function readStrandedToken(
   }
   const client = l1PublicClient(config)
   const erc20 = { address: token, abi: erc20Abi } as const
-  const [balance, decimals] = await Promise.all([
-    client.readContract({ ...erc20, functionName: "balanceOf", args: [sipa] }),
-    client.readContract({ ...erc20, functionName: "decimals" }),
-  ]).catch(() => {
-    throw new Error("That address is not an ERC-20 token on this network.")
-  })
+  const balance = await client
+    .readContract({ ...erc20, functionName: "balanceOf", args: [sipa] })
+    .catch(() => {
+      throw new Error("That address is not an ERC-20 token on this network.")
+    })
   if (balance === 0n) throw new Error("This deposit address holds none of that token.")
-  const symbol = await client
-    .readContract({ ...erc20, functionName: "symbol" })
-    .catch(() => "tokens")
+  const [symbol, decimals] = await Promise.all([
+    client.readContract({ ...erc20, functionName: "symbol" }).catch(() => "tokens"),
+    client.readContract({ ...erc20, functionName: "decimals" }).catch(() => undefined),
+  ])
+  // Recovery needs only the address; without decimals the amount cannot be shown, so it reads "All".
   return {
     record,
-    token: { address: token, symbol, decimals },
-    balance: formatUnits(balance, decimals),
+    token: { address: token, symbol, decimals: decimals ?? 18 },
+    balance: decimals === undefined ? "All" : formatUnits(balance, decimals),
   }
 }
