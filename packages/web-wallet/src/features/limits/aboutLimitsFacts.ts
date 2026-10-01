@@ -66,11 +66,17 @@ export function sponsorshipFacts(snapshot: AllowanceSnapshot): SponsorshipFacts 
         maxTx: read.allowance.maxTx,
         renews: state.renews,
         refillPeriodSeconds,
+        usage: read.usage,
       }
     case "renewal-unknown":
-      return { state: "renewal-unknown", maxTx: state.maxTx, refillPeriodSeconds }
+      return {
+        state: "renewal-unknown",
+        maxTx: state.maxTx,
+        refillPeriodSeconds,
+        usage: read.usage,
+      }
     case "does-not-renew":
-      return { state: "spent" }
+      return { state: "spent", usage: read.usage }
   }
 }
 

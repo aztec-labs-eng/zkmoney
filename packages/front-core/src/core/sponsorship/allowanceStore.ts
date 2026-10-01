@@ -1,11 +1,14 @@
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
 import { deriveAllowanceState, type SponsoredAllowanceState } from "./allowanceState"
+import type { AllowanceUsage } from "./allowanceUsage"
 
 /** One allowance read: the ClaimFPC instance and rail the account's batches use, and what it holds. */
 export interface AllowanceRead {
   fpcAddress: string
   railId: number
   allowance: ClaimFpcAllowance
+  /** Absent when the split could not be read; the count still stands. */
+  usage?: AllowanceUsage
 }
 
 /**
@@ -15,6 +18,8 @@ export interface AllowanceRead {
 export interface AllowanceScope {
   key: string
   read: () => Promise<AllowanceRead>
+  /** What spent the allowance. Runs after the count is shown, so a slow split never holds it. */
+  readUsage?: (read: AllowanceRead) => Promise<AllowanceUsage | undefined>
 }
 
 export type AllowanceSnapshot =
@@ -75,16 +80,19 @@ export class SponsoredAllowanceStore {
     const run = scope
       .read()
       .then(
-        (read) => {
+        (fresh) => {
           if (activation !== this.activation) return
-          const state = deriveAllowanceState(read.allowance)
+          // The last split stands until this read's own lands, so a refresh does not blink it.
+          const previous = this.snapshot.status === "ready" ? this.snapshot.read.usage : undefined
+          const read = { ...fresh, usage: fresh.usage ?? previous }
           this.publish({
             status: "ready",
             scope: scope.key,
             read,
-            state,
+            state: deriveAllowanceState(read.allowance),
             refreshing: false,
           })
+          if (scope.readUsage) void this.attachUsage(scope.readUsage, read)
         },
         (error: unknown) => {
           if (activation !== this.activation) return
@@ -96,6 +104,16 @@ export class SponsoredAllowanceStore {
       })
     this.inFlight = run
     return run
+  }
+
+  private async attachUsage(
+    readUsage: NonNullable<AllowanceScope["readUsage"]>,
+    read: AllowanceRead,
+  ): Promise<void> {
+    const usage = await readUsage(read).catch(() => undefined)
+    const current = this.snapshot
+    if (current.status !== "ready" || current.read !== read) return
+    this.publish({ ...current, read: { ...read, usage } })
   }
 
   private publish(snapshot: AllowanceSnapshot): void {

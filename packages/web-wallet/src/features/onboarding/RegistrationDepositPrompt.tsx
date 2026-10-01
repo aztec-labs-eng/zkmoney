@@ -63,8 +63,8 @@ export function RegistrationDepositPrompt() {
   const config = getConfig()
   const record = useAwaitingDepositRecord()
   const open = useActivationPromptOpen()
-  // Asked once per tab and record: the moment the name is waiting, unless this tab already said
-  // later. A ticket-funded name on Home is left to Home, which claims its link itself and reports
+  // Asked once per tab and record: the moment the name is waiting, unless this tab already closed
+  // it. A ticket-funded name on Home is left to Home, which claims its link itself and reports
   // the rest in the hero; raising this sheet beside it would be a second prompt for one action.
   useEffect(() => {
     if (!record || activationPromptDismissed(record)) return
@@ -219,29 +219,19 @@ export function RegistrationDepositPrompt() {
             : undefined
         }
         actions={
-          <div className="ww-deposit-actions">
-            {ready && (
-              <PrimaryGradientButton
-                title="Claim your payment"
-                isDisabled={quote === undefined || quote.covers === false}
-                onClick={claimNow}
-              />
-            )}
-            {(ticket.state === "blocked" ||
-              ticket.state === "renew" ||
-              ticket.state === "unpublished" ||
-              ticket.state === "missing_link") && (
-              <PrimaryGradientButton title="Check registration" onClick={claimPage} />
-            )}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-deposit-actions__link"
-              data-testid="deposit-prompt-later"
-              onClick={onClose}
-            >
-              Later
-            </button>
-          </div>
+          ticket.state === "submitted" ? undefined : (
+            <div className="ww-deposit-actions">
+              {ready ? (
+                <PrimaryGradientButton
+                  title="Claim your payment"
+                  isDisabled={quote === undefined || quote.covers === false}
+                  onClick={claimNow}
+                />
+              ) : (
+                <PrimaryGradientButton title="Check registration" onClick={claimPage} />
+              )}
+            </div>
+          )
         }
       />
     )
@@ -303,26 +293,20 @@ export function RegistrationDepositPrompt() {
             }
       }
       actions={
-        <div className="ww-deposit-actions">
-          {recovery && !wrongChain && (
-            <PrimaryGradientButton
-              title={refunded ? "Request a new address" : "Recover deposit"}
-              onClick={recoveryPage}
-            />
-          )}
-          {expired && !recovery && !wrongChain && (
-            <PrimaryGradientButton title={`Register @${record.tag} again`} onClick={claimPage} />
-          )}
-          {stalled && <PrimaryGradientButton title="Check registration" onClick={claimPage} />}
-          <button
-            type="button"
-            className="zkm-btn-reset ww-deposit-actions__link"
-            data-testid="deposit-prompt-later"
-            onClick={onClose}
-          >
-            Later
-          </button>
-        </div>
+        wrongChain || !(recovery || expired || stalled) ? undefined : (
+          <div className="ww-deposit-actions">
+            {recovery ? (
+              <PrimaryGradientButton
+                title={refunded ? "Request a new address" : "Recover deposit"}
+                onClick={recoveryPage}
+              />
+            ) : expired ? (
+              <PrimaryGradientButton title={`Register @${record.tag} again`} onClick={claimPage} />
+            ) : (
+              <PrimaryGradientButton title="Check registration" onClick={claimPage} />
+            )}
+          </div>
+        )
       }
     />
   )

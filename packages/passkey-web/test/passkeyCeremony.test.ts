@@ -17,6 +17,7 @@ import {
   isWedgedTabError,
   onPasskeyRequest,
   passkeysSupported,
+  requestHeldMs,
 } from "../src/ceremony/passkeyCeremony.js"
 import { decodeUserHandle, encodeUserHandle } from "../src/ceremony/userHandle.js"
 import { RelatedOriginPasskeyError, isPasskeyCancelled } from "../src/policy/passkeyErrors.js"
@@ -911,6 +912,48 @@ describe("FakePasskeyCeremony request hook", () => {
       /Dismissed/,
     )
     expect(phases()).toEqual(["issued", "answered", "issued"])
+  })
+})
+
+describe("requestHeldMs", () => {
+  beforeEach(() => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(false)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("times a rejection from the request's issue, not from the wait for focus before it", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] })
+    const dismissed = new DOMException("not allowed", "NotAllowedError")
+    const create = vi.fn(async () => {
+      vi.setSystemTime(Date.now() + 40)
+      throw dismissed
+    })
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: { create, get: vi.fn() },
+    })
+    const result = new BrowserPasskeyCeremony({ ...timing, focusWaitMs: 5_000 })
+      .create({
+        rpId: "localhost",
+        rpName: "zk.money",
+        userName: "alice",
+        prfFirstSalt: new Uint8Array(32),
+      })
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      )
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await result).toBe(dismissed)
+    expect(requestHeldMs(dismissed)).toBe(40)
+  })
+
+  it("knows nothing of an error no request threw", () => {
+    expect(requestHeldMs(new DOMException("not allowed", "NotAllowedError"))).toBeUndefined()
+    expect(requestHeldMs("NotAllowedError")).toBeUndefined()
+    expect(requestHeldMs(undefined)).toBeUndefined()
   })
 })
 

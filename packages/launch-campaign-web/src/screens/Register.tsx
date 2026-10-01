@@ -2,20 +2,22 @@ import { useEffect, useRef, useState } from "react"
 import {
   type PasskeyAttemptHandle,
   type PasskeyHint as WebAuthnHint,
-  IN_APP_BROWSER_REFUSAL,
   PhoneUnreachableError,
   currentDevicePosture,
-  currentIsIosInAppBrowser,
+  currentInAppUpFront,
   currentPhoneReach,
   isPasskeyPolicyError,
   isUnsupportedAlgorithmError,
   mayStartLaptopCeremony,
+  requestHeldMs,
 } from "@obsidion/passkey-web"
 import iconUserSearch from "../assets/icon-user-search.svg"
 import { GlassPill, GradientButton } from "../components/Chrome"
+import { InAppBrowserNotice } from "../components/InAppBrowserNotice"
 import { IosFloorNotice } from "../components/IosFloorNotice"
 import { Modal, Spinner } from "../components/Modal"
 import {
+  INSTANT_CLOSE_REFUSAL,
   PasskeyRefusal,
   type RefusalState,
   UNSUPPORTED_ALGORITHM_REFUSAL,
@@ -60,6 +62,9 @@ function normalizeHandle(raw: string): string {
 
 /** Pause after the last keystroke before the availability check fires. */
 const AVAILABILITY_DEBOUNCE_MS = 400
+
+/** Faster than a person can close a passkey sheet. */
+const INSTANT_CLOSE_MS = 1_000
 
 type LiveAvailability = { handle: string; status: NameAvailability }
 
@@ -114,6 +119,10 @@ export function Register({ onClose }: { onClose: () => void }) {
       ? { id: "refused", reason: { name: devRefusalParam, message: "" } }
       : { id: "pick" },
   )
+  // An app's built-in browser is told before any request; "Try here anyway" lasts while the sheet
+  // is open (the sheet unmounts on close).
+  const [inApp] = useState(currentInAppUpFront)
+  const [tryingHere, setTryingHere] = useState(false)
 
   /** The entry in flight: what a retry re-runs, and the passkey attempt it reports as. */
   const attempt = useRef<Entry | null>(null)
@@ -155,17 +164,19 @@ export function Register({ onClose }: { onClose: () => void }) {
   })
 
   /**
-   * A dismissed sheet surfaces as NotAllowedError: return to the name entry, quietly. An iOS app's
-   * built-in browser rejects the same way at once, so there the user is sent to their browser.
+   * A dismissed sheet surfaces as NotAllowedError: return to the name entry, quietly. On a phone,
+   * one that came back too fast to be a person's dismissal gets a card, since no sheet was shown.
    */
   const onCeremonyError = (err: unknown, r: ReserveAttempt | null) => {
     const { name, message } = (err ?? {}) as { name?: string; message?: string }
+    resume.current = () => void beginEntry(attempt.current!.entry)
     if (name === "NotAllowedError") {
       r?.failed("passkey_cancelled")
-      if (currentIsIosInAppBrowser()) {
+      const heldMs = requestHeldMs(err)
+      if (currentDevicePosture() === "phone" && heldMs !== undefined && heldMs < INSTANT_CLOSE_MS) {
         setStep({
           id: "refused",
-          reason: { name: IN_APP_BROWSER_REFUSAL, message: message ?? "" },
+          reason: { name: INSTANT_CLOSE_REFUSAL, message: message ?? "" },
           cause: err,
         })
         return
@@ -173,7 +184,6 @@ export function Register({ onClose }: { onClose: () => void }) {
       setStep({ id: "pick" })
       return
     }
-    resume.current = () => void beginEntry(attempt.current!.entry)
     if (isPasskeyPolicyError(err)) {
       r?.failed("passkey_refused")
       setStep({ id: "refused", reason: err })
@@ -351,10 +361,7 @@ export function Register({ onClose }: { onClose: () => void }) {
     return (
       <Modal onClose={back}>
         <div className="lcw-sheet-form">
-          <PhoneSteps
-            reach={step.reach}
-            onChoose={(hints) => void runSelectAndReserve(hints)}
-          />
+          <PhoneSteps reach={step.reach} onChoose={(hints) => void runSelectAndReserve(hints)} />
         </div>
       </Modal>
     )
@@ -423,6 +430,14 @@ export function Register({ onClose }: { onClose: () => void }) {
             error={step.cause ?? step.message ?? "reserve failed"}
           />
         </div>
+      </Modal>
+    )
+  }
+
+  if (inApp && !tryingHere) {
+    return (
+      <Modal className="lcw-sheet--result" onClose={onClose}>
+        <InAppBrowserNotice mode={inApp} onTryHere={() => setTryingHere(true)} onBack={onClose} />
       </Modal>
     )
   }

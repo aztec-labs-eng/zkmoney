@@ -117,6 +117,9 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "campaign_launch_app_clicked",
   // Reminder email clicks (ULT-1048).
   "campaign_reminder_clicked",
+  // The in-app browser card: shown, and a control tapped.
+  "campaign_in_app_shown",
+  "campaign_in_app_exit",
   // Campaign forwarded facts (ULT-776).
   "campaign_signup",
   "campaign_access_granted",
@@ -207,6 +210,10 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "os_major",
   "browser",
   "browser_major",
+  "when",
+  "in_app",
+  "control",
+  "via",
   // Set by the API on consented wallet events only (routes/events.ts VIEWER_GEO_PROPS).
   "geo_country",
   "geo_region",
@@ -285,11 +292,13 @@ const FACT_ENVELOPE = ["metrics_environment"]
  * zero. The seed test checks every campaign ratio against these sets.
  */
 export const CAMPAIGN_EVENT_PROPS: Readonly<Record<string, readonly string[]>> = {
-  campaign_landing_view: [...PING_ENVELOPE, "source", "page"],
+  // `via` and `in_app` are sent only on a load reached from the in-app card's link.
+  campaign_landing_view: [...PING_ENVELOPE, "source", "page", "via", "in_app"],
   campaign_name_checked: [...PING_ENVELOPE, "status"],
   campaign_reserve_attempted: [...PING_ENVELOPE, "attempt"],
   campaign_reserve_started: [...PING_ENVELOPE, "attempt"],
-  campaign_reserved: [...PING_ENVELOPE, "attempt", "fee_waived"],
+  // `via` and `in_app` are sent only after the in-app card's link or "Try here anyway".
+  campaign_reserved: [...PING_ENVELOPE, "attempt", "fee_waived", "via", "in_app"],
   campaign_reserve_failed: [...PING_ENVELOPE, "attempt", "code"],
   campaign_queue_viewed: PING_ENVELOPE,
   campaign_granted_seen: PING_ENVELOPE,
@@ -309,6 +318,8 @@ export const CAMPAIGN_EVENT_PROPS: Readonly<Record<string, readonly string[]>> =
   campaign_tag_switch_clicked: [...PING_ENVELOPE, "screen"],
   campaign_launch_app_clicked: PING_ENVELOPE,
   campaign_reminder_clicked: [...PING_ENVELOPE, "source"],
+  campaign_in_app_shown: [...PING_ENVELOPE, "when", "in_app"],
+  campaign_in_app_exit: [...PING_ENVELOPE, "when", "in_app", "control"],
   campaign_signup: [...FACT_ENVELOPE, "source", "referred"],
   campaign_access_granted: [...FACT_ENVELOPE, "lane"],
   campaign_tag_earned: [...FACT_ENVELOPE, "camp"],
@@ -1732,6 +1743,45 @@ group by day order by day desc`,
         description:
           "Opens of the reminder emails' claim link per day. Reopening the email counts again; a reload does not. Clicks, not people (pings share one id). No delivery count exists, so no click-through rate.",
         query: trends([ev("campaign_reminder_clicked", { label: "Reminder email clicks" })]),
+      },
+      {
+        name: "In-app browser card shown",
+        description:
+          "The open-this-in-your-browser card in an app's built-in browser, once per page load per moment: up_front (before any passkey request), after_override (the visitor chose to try in the app and the request failed) or after_miss (a browser the rule did not catch failed; Android only, real Chrome included). An iPhone browser the rule misses sends nothing.",
+        query: trends([ev("campaign_in_app_shown", { label: "Cards shown" })], {
+          breakdown: ["when"],
+        }),
+      },
+      {
+        name: "In-app browser card taps",
+        description:
+          "Taps on the card's controls: Open in browser, Copy link, or Try here anyway (Android). Taps, not departures: a tap may not leave the app and may repeat, and leaving through the app's own menu sends nothing, so taps over cards shown is neither a floor nor a ceiling on people who left.",
+        query: trends([ev("campaign_in_app_exit", { label: "Card taps" })], {
+          breakdown: ["control"],
+        }),
+      },
+      {
+        name: "In-app browser escapes",
+        description:
+          "Counts, not people. Marked landing view: a load from the card's link outside a detected app browser; marked reservation: a tag reserved on one; in the app's browser: after Try here anyway. Filter in_app for one app. Landing views/cards ≈ got out, reservations/landing views ≈ reserved (can pass 100%); neither is a floor nor a ceiling. A when, via, source or page filter empties series lacking it.",
+        query: trends([
+          ev("campaign_in_app_shown", {
+            filters: [where("when", "up_front")],
+            label: "Cards before any request",
+          }),
+          ev("campaign_landing_view", {
+            filters: [where("via", "in_app_card")],
+            label: "Marked landing views",
+          }),
+          ev("campaign_reserved", {
+            filters: [where("via", "in_app_card")],
+            label: "Marked reservations",
+          }),
+          ev("campaign_reserved", {
+            filters: [where("via", "try_anyway")],
+            label: "Reserved in the app's browser",
+          }),
+        ]),
       },
     ],
   },
