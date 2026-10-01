@@ -99,8 +99,6 @@ export type StepsHero = { glyph: "phone" | "security-key"; title: string }
  */
 export type StepsRoute = { hint: PasskeyHint; label: string }
 
-const SHEET_SUBTITLE = "One-time setup. About 20 seconds."
-
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
  * phone or on a security key and the screens cannot tell which, so the steps name both routes
@@ -117,16 +115,17 @@ export const PHONE_STEPS_COPY = {
     "Choose one below, then follow your browser's prompts.",
   ],
   continueLabel: "Continue",
-  /** The laptop sign-up sheet: what the browser shows next, and why the phone. */
-  title: "Create account by saving a passkey on your phone",
-  subtitle: SHEET_SUBTITLE,
-  previewLabel: "What you should see next",
+  /** The laptop sign-up sheet: what to do with the browser's QR code, and why the phone. */
+  title: "Scan QR code to save the key on your phone",
+  subtitle: "This creates your account. One-time setup, about 20 seconds.",
   why: {
     title: "Why use the phone?",
     body: "A passkey saved on your phone can sync across your devices.",
+    /** Follows the body as a link to the passkeys docs page; each front supplies the URL. */
+    link: "How passkeys work on zk.money",
   },
   routes: [
-    { hint: "hybrid", label: "Create account using my phone" },
+    { hint: "hybrid", label: "Show QR Code" },
     { hint: "security-key", label: "Have a security key? Use it instead" },
   ] as readonly StepsRoute[],
   caption:
@@ -144,7 +143,7 @@ export const PHONE_STEPS_COPY = {
       "Tap below, then follow your browser's prompts.",
     ],
     title: "Create account with your security key",
-    subtitle: SHEET_SUBTITLE,
+    subtitle: "One-time setup. About 20 seconds.",
     note: "The passkey is saved on your security key, which keeps the only copy. Keep it safe.",
     routes: [
       { hint: "security-key", label: "Create account with my security key" },

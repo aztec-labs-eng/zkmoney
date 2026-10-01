@@ -110,7 +110,7 @@ describe("copy", () => {
 
   it("offers one control per route a laptop may take, each with the hint that opens it", () => {
     expect(PHONE_STEPS_COPY.routes).toEqual([
-      { hint: "hybrid", label: "Create account using my phone" },
+      { hint: "hybrid", label: "Show QR Code" },
       { hint: "security-key", label: "Have a security key? Use it instead" },
     ])
     // The browser that cannot reach a phone has one route, so it gets one button.
@@ -119,17 +119,19 @@ describe("copy", () => {
     ])
   })
 
-  it("says what the browser shows next, and why the phone, before the prompt opens", () => {
-    expect(PHONE_STEPS_COPY.title).toBe("Create account by saving a passkey on your phone")
-    expect(PHONE_STEPS_COPY.subtitle).toBe("One-time setup. About 20 seconds.")
-    expect(PHONE_STEPS_COPY.previewLabel).toBe("What you should see next")
+  it("says what to do with the QR code, and why the phone, before the prompt opens", () => {
+    expect(PHONE_STEPS_COPY.title).toBe("Scan QR code to save the key on your phone")
+    expect(PHONE_STEPS_COPY.subtitle).toBe(
+      "This creates your account. One-time setup, about 20 seconds.",
+    )
     expect(PHONE_STEPS_COPY.why).toEqual({
       title: "Why use the phone?",
       body: "A passkey saved on your phone can sync across your devices.",
+      link: "How passkeys work on zk.money",
     })
     const { noPhone } = PHONE_STEPS_COPY
     expect(noPhone.title).toBe("Create account with your security key")
-    expect(noPhone.subtitle).toBe(PHONE_STEPS_COPY.subtitle)
+    expect(noPhone.subtitle).toBe("One-time setup. About 20 seconds.")
     expect(noPhone.note).toBe(
       "The passkey is saved on your security key, which keeps the only copy. Keep it safe.",
     )

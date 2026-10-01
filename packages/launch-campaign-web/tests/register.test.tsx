@@ -186,20 +186,23 @@ describe("laptop preflight", () => {
     await signUp()
     const steps = container.querySelector('[data-testid="phone-steps"]')
     expect(steps).not.toBeNull()
-    expect(steps?.textContent).toContain("Create account by saving a passkey on your phone")
-    expect(steps?.textContent).toContain("What you should see next")
+    expect(steps?.textContent).toContain("Scan QR code to save the key on your phone")
+    expect(steps?.textContent).toContain(
+      "This creates your account. One-time setup, about 20 seconds.",
+    )
+    // The picture is blurred decoration; the button over it is what names the step.
+    expect([...steps!.querySelectorAll("img")].map((img) => img.alt)).toEqual(["", "", ""])
+    const show = [...steps!.querySelectorAll("button")].find(
+      (b) => b.textContent === "Show QR Code",
+    )
+    expect(show).toBeDefined()
     expect(account.select).not.toHaveBeenCalled()
 
-    await act(async () => clickText("Create account using my phone"))
+    await act(async () => clickText("Show QR Code"))
     await flush()
     await flush()
     // The button is the phone route, so the browser's sheet opens on the QR code.
-    expect(account.select).toHaveBeenCalledWith(
-      "create",
-      "alice",
-      ["hybrid"],
-      expect.any(Function),
-    )
+    expect(account.select).toHaveBeenCalledWith("create", "alice", ["hybrid"], expect.any(Function))
     expect(account.reserve).toHaveBeenCalled()
     expect(join).toHaveBeenCalled()
   })
@@ -220,6 +223,20 @@ describe("laptop preflight", () => {
       ["security-key"],
       expect.any(Function),
     )
+  })
+
+  it("links the passkeys docs from the sheet without starting a ceremony", async () => {
+    await render()
+    await signUp()
+    const steps = container.querySelector('[data-testid="phone-steps"]')!
+    const link = [...steps.querySelectorAll("a")].find(
+      (a) => a.textContent === "How passkeys work on zk.money",
+    )!
+    expect(link.getAttribute("href")).toBe("https://docs.zk.money/docs/passkeys")
+    expect(link.target).toBe("_blank")
+    // Outside the button, so reading the docs is not a sign-up.
+    expect(link.closest("button")).toBeNull()
+    expect(account.select).not.toHaveBeenCalled()
   })
 
   it("refuses a browser below the floor, without a ceremony or a retry", async () => {
@@ -403,7 +420,7 @@ describe("refusals and cancels", () => {
     account.select.mockRejectedValueOnce(refusal)
     await render()
     await signUp()
-    await act(async () => clickText("Create account using my phone"))
+    await act(async () => clickText("Show QR Code"))
     await flush()
     await flush()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
@@ -421,7 +438,7 @@ describe("refusals and cancels", () => {
     account.select.mockRejectedValueOnce(refusal)
     await render()
     await signUp()
-    await act(async () => clickText("Create account using my phone"))
+    await act(async () => clickText("Show QR Code"))
     await flush()
     await flush()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
@@ -453,7 +470,7 @@ describe("refusals and cancels", () => {
       await render()
       await signUp()
       if (device === "laptop") {
-        await act(async () => clickText("Create account using my phone"))
+        await act(async () => clickText("Show QR Code"))
         await flush()
         await flush()
       }
@@ -474,7 +491,7 @@ describe("refusals and cancels", () => {
     account.select.mockRejectedValueOnce(new DeviceBoundPasskeyError())
     await render()
     await signUp()
-    await act(async () => clickText("Create account using my phone"))
+    await act(async () => clickText("Show QR Code"))
     await flush()
     await flush()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
@@ -688,7 +705,7 @@ describe("reservation attempt pings", () => {
     await render()
     await signUp()
     expect(campaignPings()).toEqual([attempted("1")])
-    await act(async () => clickText("Create account using my phone"))
+    await act(async () => clickText("Show QR Code"))
     await flush()
     await flush()
     expect(campaignPings()).toEqual([attempted("1"), started("1"), reserved("1")])
@@ -812,7 +829,7 @@ async function failOnLaptop(userAgent: string, err: unknown) {
   account.select.mockRejectedValueOnce(err)
   await render()
   await signUp()
-  await act(async () => clickText("Create account using my phone"))
+  await act(async () => clickText("Show QR Code"))
   await flush()
   await flush()
 }
