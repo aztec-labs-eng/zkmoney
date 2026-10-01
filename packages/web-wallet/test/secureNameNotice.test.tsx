@@ -262,7 +262,7 @@ describe("SecureNameNoticeCard", () => {
 
     expect(container.querySelector('[data-testid="deposit-detected"]')).not.toBeNull()
     expect(container.textContent).toContain("Claiming @taga")
-    expect(container.textContent).toContain("Deposit received. This only takes a moment.")
+    expect(container.textContent).toContain("Deposit received. Usually takes a few minutes.")
     // The money is in: the hero must not ask again of someone who has already paid.
     expect(container.textContent).not.toContain("Activate account")
     expect(container.textContent).not.toContain("Send a deposit")
@@ -343,14 +343,14 @@ describe("SecureNameNoticeCard", () => {
   it("keeps the claiming hero's short wait for a deposit on its way", async () => {
     await railSweeping(Date.now())
     expect(container.textContent).toContain("Claiming @taga")
-    expect(container.textContent).toContain("Receiving. This only takes a moment.")
+    expect(container.textContent).toContain("Receiving. Usually takes a few minutes.")
   })
 
   it("promises no short wait once the sweep is stuck", async () => {
     await railSweeping()
     expect(container.textContent).toContain("Claiming @taga")
     expect(container.textContent).toContain("Receiving.")
-    expect(container.textContent).not.toContain("only takes a moment")
+    expect(container.textContent).not.toContain("Usually takes a few minutes")
   })
 
   it("promises no short wait for an aged reason the rail states", async () => {
@@ -362,7 +362,7 @@ describe("SecureNameNoticeCard", () => {
       await railSweeping()
       expect(container.textContent).toContain("Claiming @taga")
       expect(container.textContent).toContain("Checking status.")
-      expect(container.textContent).not.toContain("only takes a moment")
+      expect(container.textContent).not.toContain("Usually takes a few minutes")
     } finally {
       h.observer = undefined
     }
@@ -385,7 +385,7 @@ describe("SecureNameNoticeCard", () => {
       await railSweeping()
       expect(container.textContent).toContain("Claiming @taga")
       expect(container.textContent).toContain("Waiting for capacity.")
-      expect(container.textContent).not.toContain("only takes a moment")
+      expect(container.textContent).not.toContain("Usually takes a few minutes")
     } finally {
       h.observer = undefined
     }
@@ -906,7 +906,7 @@ describe("SecureNameNoticeCard — swept deposit", () => {
   const expectReported = () => {
     expect(container.querySelector('[data-testid="deposit-detected"]')).not.toBeNull()
     expect(container.textContent).toContain("Claiming @taga")
-    expect(container.textContent).toContain("Deposit received. This only takes a moment.")
+    expect(container.textContent).toContain("Deposit received. Usually takes a few minutes.")
     expect(container.textContent).not.toContain("Activate account")
     expect(container.textContent).not.toContain("Send a deposit")
   }

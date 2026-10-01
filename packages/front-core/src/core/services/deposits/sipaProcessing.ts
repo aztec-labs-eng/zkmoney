@@ -125,7 +125,7 @@ export function nextSipaSweepBlocker(
  */
 export function sipaReasonShown(
   state: SipaProcessingState | undefined,
-  record: Pick<SIPADepositRecord, "phase" | "startTime" | "sweepTxHash">,
+  record: Pick<SIPADepositRecord, "phase" | "startTime" | "seenAt" | "sweepTxHash">,
   now: number = Date.now(),
 ): state is SipaProcessingState {
   if (!state) return false

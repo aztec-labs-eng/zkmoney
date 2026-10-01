@@ -2023,6 +2023,35 @@ describe("syncSipaDeposits funding attribution", () => {
     expect(store.records.get(SIPA_A)).toMatchObject({ startTime: 1_700_000_000_000 })
   })
 
+  it("stamps when this device first saw the funds, apart from the funding block, and keeps it", async () => {
+    const { deps, store } = makeDeps()
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readFundingTransfers.mockResolvedValue([transfer])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 1_000_000n,
+      scaledBalance: 1_000_000n,
+      fee: 100n,
+      fpcFundingCut: 40n,
+      sweepable: true,
+    })
+    mocks.readBlockTimeMs.mockResolvedValue(1_700_000_000_000)
+    vi.useFakeTimers({ now: 1_800_000_000_000 })
+    try {
+      await syncSipaDeposits(deps)
+      expect(store.records.get(SIPA_A)).toMatchObject({
+        phase: "sweeping",
+        startTime: 1_700_000_000_000,
+        seenAt: 1_800_000_000_000,
+      })
+      vi.setSystemTime(1_900_000_000_000)
+      await syncSipaDeposits(deps)
+      expect(store.records.get(SIPA_A)?.seenAt).toBe(1_800_000_000_000)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("never re-reads transfers once attributed", async () => {
     const store = makeStore()
     store.records.set(SIPA_A, {

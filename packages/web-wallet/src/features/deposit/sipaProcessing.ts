@@ -8,7 +8,7 @@ import {
   isStuckSweep,
   sipaReasonShown,
   SIPADepositStore,
-  STUCK_SWEEP_MS,
+  stuckSweepAt,
   type SipaCapacityKey,
   type SipaProcessingState,
 } from "@obsidion/front-core"
@@ -62,8 +62,7 @@ export function useSipaProcessing(sipaAddress: string | undefined): {
   }, [source, sipaAddress])
   const record = sipaAddress ? SIPADepositStore.get(webStorage).get(sipaAddress as Address) : null
   const now = Date.now()
-  const stuckAt =
-    state && record && !isStuckSweep(record, now) ? record.startTime + STUCK_SWEEP_MS : undefined
+  const stuckAt = state && record && !isStuckSweep(record, now) ? stuckSweepAt(record) : undefined
   useEffect(() => {
     if (stuckAt === undefined) return
     const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, stuckAt - Date.now()))

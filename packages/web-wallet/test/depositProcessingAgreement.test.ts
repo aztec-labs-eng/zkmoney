@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   AppNotificationStore,
   BridgeNotificationProducer,
+  DEPOSIT_EXPECTED_WAIT,
+  isStuckSweep,
   SIPA_PROCESSING_COPY,
   sipaReasonShown,
   STUCK_SWEEP_MS,
@@ -151,7 +153,7 @@ describe("a waiting deposit's reason", () => {
 
   it("labels no fresh healthy deposit as delayed on any surface", async () => {
     for (const kind of ["processing", "checking", "unavailable"] as const) {
-      expect(depositRowSubline(states[kind], FRESH, false)).toBeUndefined()
+      expect(depositRowSubline(states[kind], FRESH, false)).toBe(DEPOSIT_EXPECTED_WAIT)
       expect(sipaReasonShown(states[kind], FRESH)).toBe(false)
       expect(await bell(FRESH, states[kind])).toBe("$100 · Receiving")
     }
@@ -159,8 +161,21 @@ describe("a waiting deposit's reason", () => {
 
   it("keeps the stuck wording where no reason is known", () => {
     expect(depositRowSubline(undefined, STUCK, true)).toBe(STUCK_SUBLINE)
-    expect(depositRowSubline(undefined, FRESH, false)).toBeUndefined()
+    expect(depositRowSubline(undefined, FRESH, false)).toBe(DEPOSIT_EXPECTED_WAIT)
     expect(depositRowSubline(states.unavailable, STUCK, true)).toBe(STUCK_SUBLINE)
+  })
+
+  it("runs the stuck clock from when this wallet first saw the funds", () => {
+    const late = { ...deposit(NOW - 2 * STUCK_SWEEP_MS), seenAt: NOW }
+    expect(isStuckSweep(late)).toBe(false)
+    expect(sipaReasonShown(states.processing, late)).toBe(false)
+    expect(depositRowSubline(states.processing, late, false)).toBe(DEPOSIT_EXPECTED_WAIT)
+    expect(isStuckSweep(late, NOW + STUCK_SWEEP_MS)).toBe(true)
+  })
+
+  it("promises no wait on an address nobody has funded", () => {
+    const unfunded = { ...deposit(NOW), phase: "broadcast" as const, amount: "0" }
+    expect(depositRowSubline(undefined, unfunded, false)).toBeUndefined()
   })
 
   it("keeps the phase wording on the bell for an unavailable reason", async () => {

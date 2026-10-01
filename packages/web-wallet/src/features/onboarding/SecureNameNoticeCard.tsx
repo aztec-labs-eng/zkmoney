@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
 import {
+  DEPOSIT_EXPECTED_WAIT,
   SIPADepositStore,
   formatDateLabel,
   formatTimeLabel,
   isStuckSweep,
   SIPA_PROCESSING_COPY,
-  STUCK_SWEEP_MS,
+  stuckSweepAt,
   sipaDepositInflightLabel,
   sipaReasonShown,
   type PendingRegistrationRecord,
@@ -77,7 +78,7 @@ function railStuckAt(): number | null {
   const { deposit } = railReason()
   if (!deposit || isStuckSweep(deposit)) return null
   return deposit.phase === "sweeping" || deposit.phase === "broadcast"
-    ? deposit.startTime + STUCK_SWEEP_MS
+    ? stuckSweepAt(deposit)
     : null
 }
 
@@ -137,7 +138,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   const stage = useSyncExternalStore(subscribeRailStage, railStage)
   const moment = useSyncExternalStore(subscribeRailStage, railWaitOpenEnded)
     ? ""
-    : " This only takes a moment."
+    : ` ${DEPOSIT_EXPECTED_WAIT}.`
   const stuckAt = useSyncExternalStore(subscribeRailStage, railStuckAt)
   const [, tick] = useState(0)
   useEffect(() => {
@@ -241,7 +242,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
       ? "Claiming your payment. Approve with your passkey when asked."
       : ticket.state === "submitted"
       ? stage
-        ? `${stage}. This only takes a moment.`
+        ? `${stage}. ${DEPOSIT_EXPECTED_WAIT}.`
         : `Payment claimed. @${record.tag} registers once the network sweeps the deposit. Nothing to send.`
       : publishing
       ? "Publishing your deposit address. The payment you were sent funds it next."

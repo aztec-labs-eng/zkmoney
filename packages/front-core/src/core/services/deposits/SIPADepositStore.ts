@@ -65,6 +65,8 @@ export interface SIPADepositRecord {
   phase: SIPADepositPhase
   /** ms epoch of the L1 funding transfer's block; the record's creation until that is read. */
   startTime: number
+  /** ms epoch when this device first saw funds at the SIPA; the stuck clock's anchor. Never overwritten. */
+  seenAt?: number
   /**
    * Created from a discovered SIPA event with no local record: history replayed onto this device rather
    * than an address it handed out. Such a record gets no fresh-broadcast scan window.

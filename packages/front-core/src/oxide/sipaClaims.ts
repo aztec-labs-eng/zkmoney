@@ -788,6 +788,8 @@ async function syncOneEvent(
       tokenSymbol: fundedWith.symbol,
       tokenDecimals: fundedWith.decimals,
       fundingTokenSymbol: fundedWith.symbol,
+      // A record already sweeping without the stamp keeps its funding-block clock.
+      seenAt: record?.seenAt ?? (record?.phase === "sweeping" ? record.startTime : run.now),
     }
     // Nothing to re-read: a listed sweep the reader returned no more is dropped here.
     const scanned = {

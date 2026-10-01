@@ -6,6 +6,7 @@
  */
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import { isUnfundedSipaDeposit, type SIPADepositRecord } from "./SIPADepositStore"
+import { isStuckSweep } from "./sipaStuck"
 
 export interface DepositPhaseCopy {
   /** Activity pill. Undefined where the row carries no status. */
@@ -36,4 +37,17 @@ export const DEPOSIT_PHASE_COPY: Readonly<Record<SIPADepositPhase, DepositPhaseC
 /** A deposit address nobody has sent to yet is awaiting funds, whatever phase it was created in. */
 export function depositPhaseCopy(record: SIPADepositRecord): DepositPhaseCopy {
   return isUnfundedSipaDeposit(record) ? AWAITING : DEPOSIT_PHASE_COPY[record.phase]
+}
+
+/** The wait a funded deposit on its way states until its stuck clock runs out. */
+export const DEPOSIT_EXPECTED_WAIT = "Usually takes a few minutes"
+
+/** `DEPOSIT_EXPECTED_WAIT` while `record` is Receiving and not stuck, else undefined. */
+export function depositExpectedWait(
+  record: SIPADepositRecord,
+  now: number = Date.now(),
+): string | undefined {
+  return depositPhaseCopy(record) === RECEIVING && !isStuckSweep(record, now)
+    ? DEPOSIT_EXPECTED_WAIT
+    : undefined
 }

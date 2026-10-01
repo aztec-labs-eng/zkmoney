@@ -13,7 +13,7 @@
  */
 
 import type { SIPADepositRecord, SIPADepositStore } from "../deposits/SIPADepositStore"
-import { isStuckSweep, STUCK_SWEEP_MS } from "../deposits/sipaStuck"
+import { isStuckSweep, stuckSweepAt } from "../deposits/sipaStuck"
 import type { SipaProcessingState } from "../deposits/sipaProcessing"
 import type { WithdrawalRecord } from "./types"
 import type { WithdrawalStorage } from "./WithdrawalStorage"
@@ -114,7 +114,7 @@ export class ActivityFeed {
     this.wake = null
     const due = records
       .filter((r) => (r.phase === "sweeping" || r.phase === "broadcast") && !r.sweepTxHash)
-      .map((r) => r.startTime + STUCK_SWEEP_MS)
+      .map(stuckSweepAt)
       .filter((at) => at > now)
     if (due.length === 0 || this.changedListeners.size === 0) return
     this.wake = setTimeout(() => this.emit(), Math.max(0, Math.min(...due) - now))

@@ -6,6 +6,7 @@
  */
 import {
   depositAmounts,
+  depositExpectedWait,
   depositPhaseCopy,
   isNativeEth,
   type SIPADepositPhase,
@@ -97,6 +98,7 @@ export function DepositDetailModal({
   const tokenIcon = depositTokens.find((t) => t.symbol === fundingSymbol)?.icon
   const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
   const settlementSymbol = depositTokens[0]?.symbol ?? record.tokenSymbol
+  const expectedWait = processing ? undefined : depositExpectedWait(record)
 
   return (
     <Modal
@@ -116,6 +118,7 @@ export function DepositDetailModal({
       </div>
 
       {notice && <p className="ww-txd__notice">{notice}</p>}
+      {expectedWait && <p className="ww-txd__notice">{expectedWait}</p>}
       {processing && (
         <DepositProcessingNotice
           sipaAddress={record.sipaAddress}

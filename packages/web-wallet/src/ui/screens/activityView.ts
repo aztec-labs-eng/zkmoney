@@ -7,6 +7,7 @@ import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { StatusLabel } from "@obsidion/web-ds"
 import {
   depositAmounts,
+  depositExpectedWait,
   depositPhaseCopy,
   formatDateLabel,
   formatTimeLabel,
@@ -373,15 +374,16 @@ export function buildActivityRows(
 
 /**
  * What a pending deposit row says in its timestamp slot, or undefined for the time: the processing reason by the
- * shared `sipaReasonShown` rule, in the words its notification uses, else the stuck wording once `stuck`.
+ * shared `sipaReasonShown` rule, in the words its notification uses, else the stuck wording once `stuck`, else the
+ * expected wait while it is Receiving.
  */
 export function depositRowSubline(
   processing: SipaProcessingState | undefined,
-  record: Pick<SIPADepositRecord, "phase" | "startTime" | "sweepTxHash">,
+  record: SIPADepositRecord,
   stuck: boolean,
 ): string | undefined {
   if (sipaReasonShown(processing, record)) return SIPA_PROCESSING_COPY[processing.reason.kind].short
-  return stuck ? STUCK_SUBLINE : undefined
+  return stuck ? STUCK_SUBLINE : depositExpectedWait(record)
 }
 
 /** What a row still waiting on a relayer or a finalizer says in the timestamp slot. */

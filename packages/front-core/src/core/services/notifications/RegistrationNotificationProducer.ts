@@ -28,7 +28,7 @@ import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
 import type { WithdrawalStorage } from "../bridge/WithdrawalStorage"
 import { SIPA_PROCESSING_COPY, sipaReasonShown } from "../deposits/sipaProcessing"
 import type { SipaProcessingState } from "../deposits/sipaProcessing"
-import { STUCK_SWEEP_MS } from "../deposits/sipaStuck"
+import { stuckSweepAt } from "../deposits/sipaStuck"
 import type { SipaProcessingSource } from "../bridge/BridgeActivityFeed"
 import { sipaDepositInflightLabel } from "./BridgeNotificationProducer"
 import type {
@@ -290,7 +290,7 @@ export class RegistrationNotificationProducer implements NotificationProducer {
     const state = this.opts.processing?.stateFor(deposit.sipaAddress)
     const now = this.now()
     if (sipaReasonShown(state, deposit, now)) return state
-    const due = deposit.startTime + STUCK_SWEEP_MS
+    const due = stuckSweepAt(deposit)
     const sweepPending = deposit.phase === "sweeping" || deposit.phase === "broadcast"
     // A pass queued before `stop()` still runs; a stopped producer arms nothing.
     if (state && sweepPending && due > now && this.unsubscribes.length > 0) {
