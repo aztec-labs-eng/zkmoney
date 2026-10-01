@@ -4203,7 +4203,8 @@ details[open] .ww-withdraw__warning-chevron {
   position: relative;
   height: 140px;
   overflow: hidden;
-  border-radius: 8px;
+  /* Rounded once, over the strip and the layer on it, so no white shows at the corners. */
+  clip-path: inset(0 round 8px);
   background: #fff;
 }
 .ww-phone-steps__crop {
@@ -4233,8 +4234,9 @@ details[open] .ww-withdraw__warning-chevron {
   align-items: center;
   justify-content: center;
   background: rgba(0, 0, 0, 0.5);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  /* The frame's background blur of 6; a design-tool blur is twice the CSS radius. */
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
 }
 /* Drawn inside the strip, which clips anything outside it. */
 .zkm-btn-reset.ww-phone-steps__show:focus-visible {
