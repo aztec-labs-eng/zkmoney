@@ -20,6 +20,7 @@ import { allowanceRowValue } from "../../features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
 import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
+import { StrandedRecoveryModal } from "../../features/deposit/StrandedRecoveryModal"
 import { RESET_PATH } from "../ResetScreen"
 import { useHideBalances } from "../prefs"
 
@@ -61,7 +62,7 @@ export function SettingsScreen() {
   const [hideBal, setHideBal] = useHideBalances()
   const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
   const [modal, setModal] = useState<
-    "feedback" | "bug" | "contracts" | "allowance" | "limits" | "endpoints"
+    "feedback" | "bug" | "contracts" | "allowance" | "limits" | "endpoints" | "recover"
   >()
   const allowance = useSponsoredAllowance()
   useEffect(() => {
@@ -184,6 +185,12 @@ export function SettingsScreen() {
             }
           />
           <SettingsRow
+            icon="tray-withdraw"
+            label="Recover a deposit token"
+            onClick={() => setModal("recover")}
+            trailing={<RowChevron />}
+          />
+          <SettingsRow
             icon="trash"
             label="Clear local data"
             onClick={() => void leavePage(RESET_PATH, true)}
@@ -202,6 +209,7 @@ export function SettingsScreen() {
       )}
       {modal === "limits" && <WalletAboutLimitsSheet onClose={() => setModal(undefined)} />}
       {modal === "endpoints" && <EndpointsModal onClose={() => setModal(undefined)} />}
+      {modal === "recover" && <StrandedRecoveryModal onClose={() => setModal(undefined)} />}
     </div>
   )
 }

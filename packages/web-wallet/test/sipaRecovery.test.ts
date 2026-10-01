@@ -287,6 +287,26 @@ describe("recoverSipaDeposit", () => {
     )
   })
 
+  it("recovers a token named in Settings, and leaves a settled record as it was", async () => {
+    const stranded = { address: RECORD_TOKEN, symbol: "WETH", decimals: 18 }
+    const readBalance = balances({ [TUPLE_TOKEN]: 5n, [RECORD_TOKEN]: 7n })
+    const settled = record({ phase: "claimed", tokenAddress: TUPLE_TOKEN })
+    await expect(recoverSipaDeposit(settled, { ...deps(readBalance), stranded })).resolves.toBe(
+      HASH,
+    )
+    const [call] = run.mock.lastCall as unknown as [{ tokens: Address[]; store: typeof store }]
+    expect(call.tokens).toEqual([TUPLE_TOKEN, RECORD_TOKEN])
+    await call.store.upsert(SIPA, { phase: "recovered" })
+    expect(store.upsert).not.toHaveBeenCalled()
+
+    // A record still in progress records the recovery as usual.
+    await recoverSipaDeposit(record({ tokenAddress: TUPLE_TOKEN }), {
+      ...deps(readBalance),
+      stranded,
+    })
+    expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ store }))
+  })
+
   it("remembers a registration deposit's recovery as its refund, whatever surface ran it", async () => {
     const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
     const { registrationRefunded } = await import(
