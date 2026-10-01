@@ -548,23 +548,7 @@ describe("BrowserPasskeyCeremony create", () => {
   /** A COSE EC2 key for a P-256 point, and a `none` attestation object wrapping an authData. */
   function coseP256(x: Uint8Array, y: Uint8Array): Uint8Array {
     // {1: 2, 3: -7, -1: 1, -2: x, -3: y}
-    return new Uint8Array([
-      0xa5,
-      0x01,
-      0x02,
-      0x03,
-      0x26,
-      0x20,
-      0x01,
-      0x21,
-      0x58,
-      0x20,
-      ...x,
-      0x22,
-      0x58,
-      0x20,
-      ...y,
-    ])
+    return new Uint8Array([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20, ...x, 0x22, 0x58, 0x20, ...y])
   }
   function attestationOf(authData: Uint8Array): Uint8Array {
     // {"fmt": "none", "attStmt": {}, "authData": <bytes>} — authData placed last on purpose,
@@ -974,42 +958,36 @@ describe("requestHeldMs", () => {
 })
 
 describe("related-origin failures", () => {
-  it.each(["create", "assert"] as const)(
-    "explains %s rejection without changing RP",
-    async (operation) => {
-      const browserError = new DOMException("RP not authorized", "SecurityError")
-      const browserRequest = vi.fn().mockRejectedValue(browserError)
-      Object.defineProperty(navigator, "credentials", {
-        configurable: true,
-        value: { create: browserRequest, get: browserRequest },
-      })
-      vi.spyOn(document, "hasFocus").mockReturnValue(true)
-      const ceremony = new BrowserPasskeyCeremony(timing)
-      const result =
-        operation === "create"
-          ? ceremony.create({
-              rpId: "auth.zk.money",
-              rpName: "zk.money",
-              userName: "alice",
-              prfFirstSalt: new Uint8Array(32),
-            })
-          : ceremony.assert({ rpId: "auth.zk.money", challenge: new Uint8Array(32) })
-      const error = (await result.then(
-        () => undefined,
-        (e: unknown) => e,
-      )) as Error
-      expect(error.name).toBe("RelatedOriginPasskeyError")
-      expect(error.message).toBe(
-        "A browser extension, such as a password manager, may have blocked the passkey request on this site. " +
-          "Turn off the extension's passkey option for this site, or use another browser, then try again. " +
-          "If it still fails, contact support.",
-      )
-      expect(error.cause).toBe(browserError)
-      expect(browserRequest).toHaveBeenCalledTimes(1)
-      const options = browserRequest.mock.calls[0]![0].publicKey
-      expect(operation === "create" ? options.rp.id : options.rpId).toBe("auth.zk.money")
-    },
-  )
+  it.each(["create", "assert"] as const)("explains %s rejection without changing RP", async (operation) => {
+    const browserError = new DOMException("RP not authorized", "SecurityError")
+    const browserRequest = vi.fn().mockRejectedValue(browserError)
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: { create: browserRequest, get: browserRequest },
+    })
+    vi.spyOn(document, "hasFocus").mockReturnValue(true)
+    const ceremony = new BrowserPasskeyCeremony(timing)
+    const result =
+      operation === "create"
+        ? ceremony.create({
+            rpId: "auth.zk.money",
+            rpName: "zk.money",
+            userName: "alice",
+            prfFirstSalt: new Uint8Array(32),
+          })
+        : ceremony.assert({ rpId: "auth.zk.money", challenge: new Uint8Array(32) })
+    const error = (await result.then(() => undefined, (e: unknown) => e)) as Error
+    expect(error.name).toBe("RelatedOriginPasskeyError")
+    expect(error.message).toBe(
+      "A browser extension, such as a password manager, may have blocked the passkey request on this site. " +
+        "Turn off the extension's passkey option for this site, or use another browser, then try again. " +
+        "If it still fails, contact support.",
+    )
+    expect(error.cause).toBe(browserError)
+    expect(browserRequest).toHaveBeenCalledTimes(1)
+    const options = browserRequest.mock.calls[0]![0].publicKey
+    expect(operation === "create" ? options.rp.id : options.rpId).toBe("auth.zk.money")
+  })
 })
 
 describe("extension refusals", () => {
