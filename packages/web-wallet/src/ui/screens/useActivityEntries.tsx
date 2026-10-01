@@ -1,3 +1,4 @@
+import { useSavingsActivityEntries } from "../../features/earn/useSavingsActivityEntries"
 import {
   useCallback,
   useEffect,
@@ -478,6 +479,7 @@ export function findBridgeItem(
 }
 
 export function useActivityEntries(): ActivityEntriesState {
+  const savings = useSavingsActivityEntries()
   const navigate = useNavigate()
   const directory = useContactsDirectory()
   const { tokenService } = useAssetContext()
@@ -743,6 +745,7 @@ export function useActivityEntries(): ActivityEntriesState {
     )?.record ?? null
 
   const entries: ActivityEntry[] = [
+    ...savings.entries,
     ...requestRows.map((row) => ({
       id: row.id,
       ts: row.timestampMs,
@@ -930,6 +933,7 @@ export function useActivityEntries(): ActivityEntriesState {
   return {
     entries,
     hydrated:
+      savings.hydrated &&
       depositsHydrated &&
       withdrawalsHydrated &&
       transactionsHydrated &&

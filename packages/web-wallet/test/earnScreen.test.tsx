@@ -97,9 +97,23 @@ import {
   type MockEarnService,
 } from "@obsidion/front-core"
 import { showReportableError } from "../src/errors/errorModal"
+import { useSavingsActivityEntries } from "../src/features/earn/useSavingsActivityEntries"
 import { HomeSavings } from "../src/features/earn/HomeSavings"
 import { EarnScreen } from "../src/features/earn/EarnScreen"
 import { fireEvent } from "../src/lib/analytics"
+
+function AccountSavingsActivity() {
+  const { entries } = useSavingsActivityEntries()
+  return (
+    <div data-testid="account-savings-activity">
+      {entries.map((entry) => (
+        <div key={entry.id} data-direction={entry.direction} data-pending={entry.pending}>
+          {entry.node}
+        </div>
+      ))}
+    </div>
+  )
+}
 
 const WAD = 10n ** 18n
 /** $1,250.02 in DAI base units: the Home figure the mock's stake quote reads. */
@@ -180,6 +194,7 @@ describe("EarnScreen", () => {
             {homeScreen ? (
               <HomeSavings>
                 <span data-testid="account-balance">${state.walletBalance}</span>
+                <AccountSavingsActivity />
               </HomeSavings>
             ) : (
               <EarnScreen />
@@ -387,9 +402,20 @@ describe("EarnScreen", () => {
     await land()
     await advance(4500)
     expect(byTestId("account-balance")?.textContent).toBe("$1250.02")
+    const accountActivity = byTestId("account-savings-activity")!
+    expect(accountActivity.textContent).toContain("Account → Savings")
+    expect(accountActivity.textContent).toContain("−$100.00")
+    expect(
+      accountActivity.querySelector('[data-direction="out"]')?.getAttribute("data-pending"),
+    ).toBe("false")
     await press("Savings")
     const first = byTestId("home-savings-balance")!.textContent!
     expect(first).toMatch(/^\$99\.45\d{4}$/)
+    const eye = host.querySelector<HTMLButtonElement>('[aria-label="Toggle balance visibility"]')!
+    expect(eye.textContent).toBe("")
+    await act(async () => eye.click())
+    expect(byTestId("home-savings-balance")?.textContent).toBe("$••••••")
+    await act(async () => eye.click())
     await advance(2000)
     expect(byTestId("home-savings-balance")!.textContent).not.toBe(first)
     expect(host.querySelector("a")?.getAttribute("href")).toBe("/earn")
@@ -397,5 +423,36 @@ describe("EarnScreen", () => {
     await settle()
     expect(dialog()?.textContent).toContain("FromSavings")
     expect(byTestId<HTMLButtonElement>("earn-exit-confirm")!.disabled).toBe(false)
+    await click("earn-exit-confirm")
+    await land()
+    await advance(4500)
+    await press("Account")
+    const incoming = byTestId("account-savings-activity")!.querySelector('[data-direction="in"]')!
+    expect(incoming.textContent).toContain("Savings → Account")
+    expect(incoming.textContent).toContain("+$98.90")
+    expect(incoming.getAttribute("data-pending")).toBe("false")
+    expect(byTestId("account-balance")?.textContent).toBe("$1250.02")
+  })
+  it("keeps Account's Savings transfer pending until settlement", async () => {
+    await render(HOME, FAST, true)
+    const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent === "Move funds",
+    )!
+    await act(async () => button.click())
+    await settle()
+    await type("100")
+    await settle()
+    await click("earn-stake-confirm")
+    const activity = () => byTestId("account-savings-activity")!
+    expect(activity().textContent).toContain("−$100.00")
+    expect(activity().querySelector('[data-direction="out"]')?.getAttribute("data-pending")).toBe(
+      "true",
+    )
+    await sent()
+    await land()
+    expect(activity().querySelector('[data-direction="out"]')?.getAttribute("data-pending")).toBe(
+      "false",
+    )
+    expect(activity().querySelectorAll(".ww-earn-row")).toHaveLength(1)
   })
 })

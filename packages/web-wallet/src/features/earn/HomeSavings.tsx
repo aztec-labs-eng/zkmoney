@@ -1,5 +1,8 @@
 import { useState, type ReactNode } from "react"
 import { useBalance, useEarn, useEarnService } from "@obsidion/front-core"
+import { Icon } from "@obsidion/web-ds"
+import { PhoneIcon } from "../../ui/PhoneIcon"
+import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { Link } from "react-router-dom"
 import { useHideBalances } from "../../ui/prefs"
 import { BalanceSkeleton } from "../../ui/Skeletons"
@@ -17,6 +20,7 @@ export function HomeSavings({ children }: { children: ReactNode }) {
 
 function HomeSavingsContent({ children }: { children: ReactNode }) {
   const service = useEarnService()!
+  const phone = usePhoneLayout()
   const options = isMockEarnService(service) ? service.viewOptions() : undefined
   const { summary, snapshot, moves, hydrated, now } = useEarn(options)
   const { walletBalance, balanceKnown } = useBalance()
@@ -61,9 +65,14 @@ function HomeSavingsContent({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 className="zkm-btn-reset ww-savings-visibility"
+                aria-label="Toggle balance visibility"
                 onClick={() => setHideBalances(!hideBalances)}
               >
-                {hideBalances ? "Show balance" : "Hide balance"}
+                {phone && !hideBalances ? (
+                  <PhoneIcon name="eye" size={18} />
+                ) : (
+                  <Icon name={hideBalances ? "eye-off" : "eye"} size={18} />
+                )}
               </button>
             </div>
             {!hideBalances && !hydrated ? (

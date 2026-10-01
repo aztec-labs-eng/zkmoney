@@ -39,6 +39,7 @@ const BADGE_STYLE: Readonly<Partial<Record<EarnMovePhase, StatusBadgeStyle>>> = 
 
 export interface EarnMoveRowProps {
   view: EarnMoveView
+  perspective?: "savings" | "account"
   onCheckAgain: (moveId: string) => void
   /** A self-submit or recovery the user picked. Nothing reaches it until those exits go live. */
   onExit?: (moveId: string, exit: EarnMoveExit) => void
@@ -59,7 +60,19 @@ function headingFor(move: EarnMove): { title: string; subtitle: string } {
 }
 
 /** Net arrival in dollars; quoted figures remain approximate until settlement. */
-function amountFor(move: EarnMove): { text: string; credit: boolean } {
+function amountFor(
+  move: EarnMove,
+  perspective: "savings" | "account",
+): { text: string; credit: boolean } {
+  if (perspective === "account") {
+    if (move.kind === "stake") return { text: `−${usdAtomic(move.inputAtomic)}`, credit: false }
+    const arrival = move.arrival
+    if (arrival?.daiNetAtomic === undefined) return { text: "Amount pending", credit: false }
+    return {
+      text: `${arrival.settled ? "" : "≈ "}+${usdAtomic(arrival.daiNetAtomic)}`,
+      credit: true,
+    }
+  }
   if (move.kind === "stake") {
     const figure = `+${usdAtomic(move.arrival?.daiNetAtomic ?? move.inputAtomic)}`
     return {
@@ -92,12 +105,17 @@ function badgeFor(
   return { label: pill, style: BADGE_STYLE[phase] ?? "pending" }
 }
 
-export function EarnMoveRow({ view, onCheckAgain, onExit }: EarnMoveRowProps) {
+export function EarnMoveRow({
+  view,
+  onCheckAgain,
+  onExit,
+  perspective = "savings",
+}: EarnMoveRowProps) {
   const { move } = view
   const copy = earnPhaseCopy(move.kind, move.phase)
   const pending = !EARN_TERMINAL_PHASES.has(move.phase)
   const { title, subtitle } = headingFor(move)
-  const amount = amountFor(move)
+  const amount = amountFor(move, perspective)
   const badge = badgeFor(move.phase, pending && move.phase !== "recoverable" ? "Moving" : copy.pill)
   const subline = !pending
     ? rowTimestamp(move.endTime ?? move.startTime)

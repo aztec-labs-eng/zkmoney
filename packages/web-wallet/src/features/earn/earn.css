@@ -1088,8 +1088,8 @@
   font-size: 14px;
 }
 .ww-savings-visibility {
-  margin-left: auto;
-  font-size: 12px;
+  display: inline-flex;
+  color: inherit;
 }
 .ww-home-savings .ww-earn-history {
   background: none;

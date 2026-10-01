@@ -20,6 +20,9 @@ vi.mock("react-router-dom", async (original) => ({
   ...(await original<typeof import("react-router-dom")>()),
   useNavigate: () => state.navigate,
 }))
+vi.mock("../src/features/earn/HomeSavings", () => ({
+  HomeSavings: ({ children }: { children: ReactNode }) => <>{children}</>,
+}))
 vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => state.phone }))
 vi.mock("@obsidion/front-core", () => ({
   useBalance: () => ({ walletBalance: 0, balanceKnown: true }),

@@ -18,13 +18,15 @@ The product is called **Savings**; internal `EarnService` names and `/earn` rema
 
 Transfers are one-time only with a dollar slider, exact entry and Max. Include cents and recurring controls are absent. Pending activity says “Moving funds”; technical phase ladders stay out of the UI. Error and delay notices remain explicit. Calculator horizons are 1, 5 and 10 years. Projections use effective APY, including automatic compounding; hypothetical monthly contributions land at month end. Between-read balances use a 365-day year, matching Sky's APY conversion. Daily/monthly/yearly estimates compound too.
 
-On the mock Account never moves, Savings wears a Mock rail pill and fees are labeled placeholders. Stakes/exits count against the $2,500 per-operation limit. Manual finalize/sweep/recover actions remain disabled; only Check again is live. Global Activity integration and exit to Ethereum remain follow-ups.
+On the mock Account never moves, Savings wears a Mock rail pill and fees are labeled placeholders. Stakes/exits count against the $2,500 per-operation limit. Manual finalize/sweep/recover actions remain disabled; only Check again is live. Savings transfers also appear in Account transactions and global Activity, using Account-side debits and net credits. Exit to Ethereum remains a follow-up.
 
 The first-$1 milestone is replaced by an earning streak with 7, 30 and 100-day milestones. It counts completed days from the optional verified `EarnPosition.earningSince` date, preserves the date through top-ups and partial exits, and starts fresh after a fully withdrawn position is funded again. It has no bonus yield or daily check-in requirement. The mock panel can preview each milestone; the real adapter must supply the verified start date or omit it.
 
 ## Architecture in one paragraph
 
 `packages/front-core/src/core/services/earn/` owns the vocabulary: `types.ts` (port + domain types, base-unit `bigint` at the boundary), `earnCopy.ts`/`earnSteps.ts` (phase copy table, ladder, `durationCopy`, `apyLabel`), `earnMoveView.ts` (pure: delayed / exits / funds location / ETA), `earnSummary.ts` (the one view-model the screens read), `earnMath.ts` (Maria's math with `apy` as a parameter), `EarnPreferencesStore.ts`, `mockProfiles.ts` + `MockEarnService.ts` (the mock adapter: phases derived from elapsed time, speeds realistic/fast/instant, scripts `stalled|stuck-sweep|sky-paused|cap|fail|frozen|reorg|seeded|figma`), all re-exported through `index.ts` → `services/index.ts` → `@obsidion/front-core`. `packages/front-core/src/hooks/useEarn.tsx` has `EarnServiceProvider`, `useEarnService`, `useEarn`, `useEarnPreferences`. `packages/web-wallet/src/features/earn/` holds the UI: `earnGateway.ts` (builds the mock from `earnMockRailEnabled`, memoised per page load) and `earnMockOptions.ts` (`?earnMock=fast,stalled` parsing, latched in sessionStorage), `earnFormat.ts` (the only bigint→display module), `EarnMoveRow`, `EarnHistoryCard`, `EarnBalanceCard`, `EarnUnavailableCard`, `EarnSheets` (+ `useEarnQuote`), `EarnMockPanel`, `EarnScreen`, plus Maria's `EarnPreviewCard`, `EarningsCalculator`, `earn.css`. Flag: `VITE_EARN_MOCK_RAIL=true` (`config/features.ts`: `earnMockRailEnabled`, `earnEnabled`); `config/env.ts` throws if it is set on mainnet; `.github/workflows/ci-web-wallet-preview.yml` sets it for staging previews only. Operations vocabulary (`earn-stake`/`earn-exit`) is in `features/operations/*`, `lib/analytics.ts` and the backend `zkmoney-api` events route.
+
+Account activity follow-up: 53 UI/feed tests and wallet typecheck pass. Browser verified the Account debit row and the shared eye icon on Savings.
 
 ## Latest validation (2026-10-01)
 
@@ -40,7 +42,7 @@ The final pass corrected missing preferences initialization, a macOS collision b
 
 PR: https://github.com/aztec-labs-eng/obsidion-wallet/pull/2198. It remains a draft. `ci-draft` requires Harry's explicit approval under AGENTS.md; approval was requested in Codex and is not assumed. Use [the preview guide](../../packages/web-wallet/src/features/earn/README-earn-scaffold.md) for the local URL and test scripts.
 
-P1: T20 Earn rows in Home Transactions/Activity, T21 EarnExitModal (real finalize/sweep/recover/raw-sUSDS), T22 analytics funnel. Leila's real adapter and contracts are outside this scaffold.
+Home Transactions/Activity now include Savings rows. P1: T21 EarnExitModal (real finalize/sweep/recover/raw-sUSDS), T22 analytics funnel. Leila's real adapter and contracts are outside this scaffold.
 
 After simplifying Earn to one-time transfers: wallet typecheck and 10 Earn screen/panel tests passed. The local browser confirms Add funds opens without a frequency selector and loads its quote. Deposit presets are replaced by a dollar slider bounded by the quoted maximum; dragging, one-cent keyboard changes, exact entry and Max share the same amount. The slider-selected amount passes the existing five screen flow tests and wallet typecheck. The earlier Include cents removal also passed front-core build and 59 Earn service/hook tests.
 
