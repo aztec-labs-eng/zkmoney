@@ -246,7 +246,7 @@ describe("activation prompt store", () => {
 })
 
 describe("RegistrationDepositPrompt", () => {
-  it("renders nothing without a pending identity waiting on its deposit, or once this tab said later", async () => {
+  it("renders nothing without a pending identity waiting on its deposit, or once this tab closed it", async () => {
     await render()
     expect(container.textContent).toBe("")
 
@@ -290,7 +290,10 @@ describe("RegistrationDepositPrompt", () => {
     expect(text).toContain(`Opening balance${usd(5n * 10n ** 18n)}`)
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
 
-    await act(async () => button("Later")!.click())
+    expect(button("Later")).toBeUndefined()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click(),
+    )
     expect(container.textContent).toBe("")
     expect(activationPromptDismissed(getPendingStore().current())).toBe(true)
     expect(h.navigate).not.toHaveBeenCalled()
