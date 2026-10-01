@@ -71,6 +71,26 @@ variable "managed_rule_overrides" {
   default     = {}
 }
 
+variable "large_body_route" {
+  description = "The one route exempt from the CommonRuleSet 8 KiB body ceiling. Host is matched exactly, case-insensitively. Null keeps the ceiling everywhere."
+  type = object({
+    host      = string
+    method    = string
+    uri_regex = string
+  })
+  default = null
+  validation {
+    condition = var.large_body_route == null ? true : (
+      length(var.large_body_route.host) > 0 &&
+      var.large_body_route.host == lower(var.large_body_route.host) &&
+      can(regex("^[A-Z]+$", var.large_body_route.method)) &&
+      length(var.large_body_route.uri_regex) > 0 &&
+      length(var.large_body_route.uri_regex) <= 512
+    )
+    error_message = "large_body_route requires a lower-case host, an upper-case method and a nonempty URI regex of at most 512 characters."
+  }
+}
+
 variable "rate_limit_uri_regex" {
   description = "Optional regex matching viewer URI paths counted by the rate rule, before CloudFront rewrites. Null counts all paths."
   type        = string
