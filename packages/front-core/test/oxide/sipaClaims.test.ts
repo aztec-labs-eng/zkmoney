@@ -3,6 +3,8 @@ import { encodeEventTopics, erc20Abi, pad, toHex, type Address } from "viem"
 import { keccak256 } from "@aztec/foundation/crypto/keccak"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
+const ZERO = "0x0000000000000000000000000000000000000000"
+
 const mocks = vi.hoisted(() => ({
   fetchSipaEvents: vi.fn(),
   readSweepEvents: vi.fn(),
@@ -22,12 +24,54 @@ const mocks = vi.hoisted(() => ({
   canonicalGenerationStack: vi.fn(() => "v5"),
 }))
 
+type ScanWindow = { sipa: string; fromBlock?: bigint }
+/** A batched sdk reader answered by its per-SIPA mock, so the per-SIPA assertions hold either way. */
+const perSipa =
+  (read: (window: ScanWindow, toBlock: bigint) => Promise<unknown>) =>
+  async (windows: ScanWindow[], toBlock: bigint) =>
+    new Map(
+      await Promise.all(
+        windows.map(async (w) => [w.sipa.toLowerCase(), await read(w, toBlock)] as const),
+      ),
+    )
+
 // The composition's collaborators are all unit-tested in their own modules
 // (sdk reads, front-core crypto); here they are mocked so the test pins the
 // ORCHESTRATION: sequencing, store patches, dedup, and failure isolation.
 vi.mock("@obsidion/sdk", () => ({
   fetchSipaEvents: mocks.fetchSipaEvents,
   readSweepEvents: mocks.readSweepEvents,
+  readSweepEventsMany: vi.fn((client: unknown, windows: ScanWindow[], toBlock: bigint) =>
+    perSipa((w, to) => mocks.readSweepEvents(client, w.sipa, w.fromBlock, to))(windows, toBlock),
+  ),
+  readRecoveredEventsMany: vi.fn((client: unknown, windows: ScanWindow[], toBlock: bigint) =>
+    perSipa((w, to) => mocks.readRecoveredEvents(client, w.sipa, w.fromBlock, to))(
+      windows,
+      toBlock,
+    ),
+  ),
+  readFundingTransfersMany: vi.fn(
+    (client: unknown, token: string, windows: ScanWindow[], toBlock: bigint) =>
+      perSipa((w, to) => mocks.readFundingTransfers(client, token, w.sipa, w.fromBlock, to))(
+        windows,
+        toBlock,
+      ),
+  ),
+  // Token balances are left to the mocked funding read; ETH comes off the client's getBalance.
+  readSipaBalancesMany: vi.fn(
+    async (client: { getBalance: (p: { address: string }) => Promise<bigint> }, sipas: string[]) =>
+      new Map(
+        await Promise.all(
+          sipas.map(
+            async (sipa) =>
+              [
+                sipa.toLowerCase(),
+                new Map([[ZERO, await client.getBalance({ address: sipa })]]),
+              ] as const,
+          ),
+        ),
+      ),
+  ),
   readRecoveredEvents: mocks.readRecoveredEvents,
   readBlockTimeMs: mocks.readBlockTimeMs,
   readDepositMessageKey: mocks.readDepositMessageKey,
@@ -55,6 +99,7 @@ vi.mock("@aztec/foundation/eth-address", () => ({
   EthAddress: { fromString: (value: string) => ({ toString: () => value.toLowerCase() }) },
 }))
 
+import * as sdk from "@obsidion/sdk"
 import { syncSipaDeposits, type SipaDepositSyncDeps } from "../../src/oxide/sipaClaims"
 import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
 
@@ -171,6 +216,7 @@ function sipaEvent(
 }
 
 beforeEach(() => {
+  vi.clearAllMocks()
   for (const mock of Object.values(mocks)) mock.mockReset()
   mocks.computeStealthRecipientHash.mockImplementation((secret: { toString(): string }) =>
     fr(`0xhash${secret.toString().slice(4, 8)}`),
@@ -1481,6 +1527,14 @@ describe("syncSipaDeposits self-initiated records", () => {
 
     expect(result).toMatchObject({ claimed: 1, failed: 0 })
     expect(mocks.readSweepEvents.mock.calls.map((c) => c[1])).toEqual([SIPA_B, SIPA_C])
+    // One batched scan for both; only the SIPA with no sweep reads its balances.
+    expect(vi.mocked(sdk.readSweepEventsMany)).toHaveBeenCalledOnce()
+    expect(vi.mocked(sdk.readSweepEventsMany).mock.calls[0][1].map((w) => w.sipa)).toEqual([
+      SIPA_B,
+      SIPA_C,
+    ])
+    expect(vi.mocked(sdk.readSipaBalancesMany)).toHaveBeenCalledOnce()
+    expect(vi.mocked(sdk.readSipaBalancesMany).mock.calls[0][1]).toEqual([SIPA_B])
     expect(tokenService.claimSweptDeposit).toHaveBeenCalledOnce()
     expect(store.records.get(SIPA_C)).toMatchObject({ phase: "claimed" })
   })
