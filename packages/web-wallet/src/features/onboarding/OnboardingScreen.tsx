@@ -67,6 +67,8 @@ import {
   type PhoneReach,
 } from "@obsidion/passkey-web"
 import { statusForAttempt } from "../../platform/auth/passkeyAttemptScope"
+import { InAppBrowserNotice } from "../identity/InAppBrowserNotice"
+import { walletInAppUpFront } from "../identity/inAppUpFront"
 import {
   clearWalletIdentity,
   loadOnboardedIdentity,
@@ -78,6 +80,7 @@ import {
   clearTicketSignup,
   peekClaimStash,
   peekTicketSignup,
+  updateTicketSignup,
 } from "../paylink/claimStash"
 import { linkIdentity } from "../paylink/linkIdentity"
 import { endClaim, startClaim } from "../paylink/runningClaims"
@@ -107,6 +110,8 @@ import {
 import { obtainEmailClaimProof } from "../paylink/emailClaim"
 import type { PaylinkKit } from "../paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
+import { useRegistrationSpeed } from "../paylink/registrationProverTip"
+import { SpeedRow } from "../withdraw/speedChoice"
 import { belowTicketThresholdCopy, ticketEligibility } from "../paylink/ticketThreshold"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -192,6 +197,7 @@ import {
   quotedRegistrationKind,
   registrationKind,
   registrationQuote,
+  commitRegistrationProverTip,
   saveRegistrationTerms,
   scheduleForRecord,
   signedSchedule,
@@ -1278,8 +1284,15 @@ export function OnboardingScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reacts to the op ending, read fresh
   }, [awaitingEntry, modalBusy, obsidionWallet, contractService, holdExpired])
 
+  // An app's built-in browser is told before the first prompt; an Android one may be tried in
+  // spite of the card, a choice that lasts while the screen is mounted and ends with Start over.
+  const inAppUpFront = walletInAppUpFront(config.rpId)
+  const [tryingHere, setTryingHere] = useState(false)
+  /** No passkey action starts in this browser until the visitor chooses to try anyway. */
+  const inAppHold = !!inAppUpFront && !tryingHere
+
   const leaveTerms = (wantsDeposit: boolean) => {
-    if (ticketHeldRef.current) return
+    if (ticketHeldRef.current || inAppHold) return
     depositIntentRef.current = wantsDeposit
     setStep("create")
     if (mock) return
@@ -1386,7 +1399,14 @@ export function OnboardingScreen({
         : {}),
       feeWaived: outcome.claim.terms?.reduced === true,
       earnedExpected: expectedEarned,
-      ...(ticket ? { paylinkFunded: true, paylinkId: linkIdentity(ticket.fragment) } : {}),
+      ...(ticket
+        ? {
+            paylinkFunded: true,
+            paylinkId: linkIdentity(ticket.fragment),
+            ...(ticket.proverTip !== undefined ? { proverTip: ticket.proverTip } : {}),
+            ...(ticket.speed !== undefined ? { speed: ticket.speed } : {}),
+          }
+        : {}),
     })
     setFreshClaim(outcome.claim)
     watchDeferredBroadcast(outcome.broadcastDone, outcome.startBroadcast)
@@ -2124,13 +2144,33 @@ export function OnboardingScreen({
         min: BigInt(ticketStash.schedule.minDeposit),
       }
     : undefined
+  const ticketCuts =
+    sweepDeductions === undefined
+      ? undefined
+      : { withdrawalCut: sweepDeductions.fpcCut, depositCut: sweepDeductions.fpcCut }
+  // Before the terms exist the stash holds the tip, and the terms take it once signed.
+  const ticketSpeed = useRegistrationSpeed({
+    active: !mock && ticketStash !== null,
+    node: obsidionWallet?.node,
+    noteAmount: ticketStash?.amount !== undefined ? BigInt(ticketStash.amount) : undefined,
+    schedule: ticketSchedule,
+    cuts: ticketCuts,
+    initialSpeed: ticketStash?.speed ?? terms?.speed,
+    onCommit: (tip, speed) => {
+      updateTicketSignup({ proverTip: tip.toString(), speed })
+      if (terms) commitRegistrationProverTip(terms.account, terms.tag, tip, speed)
+    },
+    commitKey: terms ? `${terms.account}:${terms.tag}` : undefined,
+  })
+  const ticketProverTip = mock ? 0n : ticketSpeed.proverTip
   const paylinkQuote =
-    ticketStash && ticketSchedule && sweepDeductions !== undefined
+    ticketStash && ticketSchedule && ticketCuts && ticketProverTip !== undefined
       ? paylinkSignupQuote({
           ...(ticketStash.amount !== undefined ? { paylink: BigInt(ticketStash.amount) } : {}),
           schedule: ticketSchedule,
-          cuts: { withdrawalCut: sweepDeductions.fpcCut, depositCut: sweepDeductions.fpcCut },
+          cuts: ticketCuts,
           sweepFee: relayerFee,
+          proverTip: ticketProverTip,
         })
       : undefined
   const chainLabel = depositChainLabel(config)
@@ -2375,6 +2415,7 @@ export function OnboardingScreen({
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
+    setTryingHere(false)
     // Steering can leave for the campaign, so it waits until the sign-out is saved.
     void signOut({ keepPointers: true }).then(
       () => {
@@ -2424,23 +2465,51 @@ export function OnboardingScreen({
   // Open in browser is the one bright action while this device has a browser to go to.
   const ctaStyle =
     inAppRefusal && currentOpenInBrowserHref(window.location.href) ? "dark" : "gradient"
+  // The card takes the idle sheet. A running attempt keeps its spinner, the hand-off's silent one
+  // included, since what it lands needs no prompt here.
+  const inAppWait = inAppHold && modalBusy
+  const inAppCard = inAppHold && !modalBusy && !(step === "create" && modalRefusal)
 
   // The ceremony's own surface, shared by the terms sheet and the ticket signup's welcome step:
   // refusals and errors above, then the CTA or whatever the ceremony shows in its place.
   const termsNotices = (
     <>
+      {inAppCard && (
+        <InAppBrowserNotice
+          mode={inAppUpFront}
+          onTryHere={() => setTryingHere(true)}
+          reportContext="onboarding"
+          testId="create-in-app-notice"
+          exits={
+            termsDismissible && (
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-invite-pill"
+                data-testid="create-in-app-back"
+                onClick={closeToInvite}
+              >
+                Back
+              </button>
+            )
+          }
+        />
+      )}
       {step === "terms" && registrationsPaused && (
         <p className="ww-deposit-feedback" data-testid="registrations-paused">
           {REGISTRATIONS_PAUSED_NOTICE}
         </p>
       )}
-      {fromPaylink && isTicketSignupCreating(ticketAttempt) && !termsBusy && !inAppDeadEnd && (
-        <p className="ww-invite-modal-error" role="alert">
-          The previous attempt did not finish saving this signup. No ticket was redeemed. Creating
-          another passkey starts a new account; the previous passkey may remain in your password
-          manager.
-        </p>
-      )}
+      {fromPaylink &&
+        isTicketSignupCreating(ticketAttempt) &&
+        !termsBusy &&
+        !inAppDeadEnd &&
+        !inAppCard && (
+          <p className="ww-invite-modal-error" role="alert">
+            The previous attempt did not finish saving this signup. No ticket was redeemed. Creating
+            another passkey starts a new account; the previous passkey may remain in your password
+            manager.
+          </p>
+        )}
       {step === "create" && <IosFloorNotice />}
       {step === "create" && modalRefusal && (
         <PasskeyRefusal
@@ -2535,6 +2604,7 @@ export function OnboardingScreen({
           quote={paylinkQuote}
           tokenSymbol={WALLET_TOKEN_SYMBOL}
           tokenDecimals={tokenDecimalsForNetwork(config.network)}
+          speed={mock ? undefined : <SpeedRow choice={ticketSpeed.choice} outcome={ticketSpeed.outcome} />}
         />
         {ticketThreshold === "below_threshold" && ticketStash.threshold && (
           <p className="ww-invite-modal-error" role="alert">
@@ -2562,7 +2632,7 @@ export function OnboardingScreen({
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
       <GateStep state={gateState} onCancel={cancelModalOp} details={ticketSplit} />
-    ) : termsBusy ? (
+    ) : termsBusy || inAppWait ? (
       <OnboardingSpinnerBody
         label={
           adopting
@@ -2578,8 +2648,8 @@ export function OnboardingScreen({
         cancelLabel="Cancel"
         onCancel={adopting ? undefined : cancelModalOp}
       />
-    ) : modalRefusal && !refusalFor(modalRefusal).retry ? null : ticketSheet ? (
-      // A refusal another attempt cannot fix leaves only its exit.
+    ) : (modalRefusal && !refusalFor(modalRefusal).retry) || inAppCard ? null : ticketSheet ? (
+      // A refusal another attempt cannot fix, or the in-app card, leaves only its exit.
       <PhoneSteps
         reach={sheetReach ?? "unknown"}
         details={ticketSplit}
@@ -2653,7 +2723,7 @@ export function OnboardingScreen({
           <WelcomeStep
             tag={handle}
             resuming={resumingTicket}
-            gated={gateHeld || (ticketSheet && !termsBusy)}
+            gated={gateHeld || (ticketSheet && !termsBusy) || inAppCard}
             busy={termsBusy && !gateHeld}
             split={ticketSplit}
             onClose={termsDismissible ? closeToInvite : undefined}
@@ -2669,7 +2739,7 @@ export function OnboardingScreen({
             // One thing at a time, as on the pending step: the terms stand aside while the passkey
             // runs, and come back under the deposit address the claim returns.
             payment={
-              step === "create" || registrationsPaused
+              step === "create" || registrationsPaused || inAppCard
                 ? undefined
                 : {
                     chainLabel,
@@ -2778,6 +2848,7 @@ export function OnboardingScreen({
                   quote: paylinkQuote,
                   tokenSymbol: WALLET_TOKEN_SYMBOL,
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
+                  speed: mock ? undefined : <SpeedRow choice={ticketSpeed.choice} outcome={ticketSpeed.outcome} />,
                 }
               : undefined
           }

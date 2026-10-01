@@ -57,15 +57,18 @@ if [[ ! -f "$WORKDIR/yarn-project/resolver-service/dest/main.js" || "$REBUILD" =
     mkdir -p "$WORKDIR/noir-projects/$pkg/target"
     cp "$REPO_ROOT/packages/contracts/src/artifacts/target/$pkg/"*.json "$WORKDIR/noir-projects/$pkg/target/"
   done
-  # @oxide/noir-contracts.js also binds oxide's passkey test account, which the wallet does not
-  # bundle; the vendor tree compiles it (scripts/dev-env/sandbox-up.sh runs that bootstrap).
-  PASSKEY_TARGET="$VENDOR/noir-projects/passkey_test_account_contract/target"
-  [[ -f "$PASSKEY_TARGET/passkey_test_account_contract-PasskeyTestAccount.json" ]] || {
-    echo "ERROR: $PASSKEY_TARGET has no compiled artifact. Run: (cd $VENDOR/noir-projects && ./bootstrap.sh passkey_test_account_contract)" >&2
-    exit 1
-  }
-  mkdir -p "$WORKDIR/noir-projects/passkey_test_account_contract"
-  rsync -a "$PASSKEY_TARGET" "$WORKDIR/noir-projects/passkey_test_account_contract/"
+  # @oxide/noir-contracts.js also binds oxide's test contracts, which the wallet does not bundle;
+  # the vendor tree compiles them (scripts/dev-env/sandbox-up.sh runs that bootstrap).
+  for pkg in passkey_test_account_contract:PasskeyTestAccount name_notification_test_contract:NameNotificationTest; do
+    dir="${pkg%%:*}"
+    target="$VENDOR/noir-projects/$dir/target"
+    [[ -f "$target/$dir-${pkg##*:}.json" ]] || {
+      echo "ERROR: $target has no compiled artifact. Run: (cd $VENDOR/noir-projects && ./bootstrap.sh $dir)" >&2
+      exit 1
+    }
+    mkdir -p "$WORKDIR/noir-projects/$dir"
+    rsync -a "$target" "$WORKDIR/noir-projects/$dir/"
+  done
   # oxide-client's refund-proof re-export pulls in these checked-in stub artifacts too, even though
   # the resolver never exercises the frozen-archive refund path.
   rsync -a "$VENDOR/noir-projects/frozen_deposit_refund" "$VENDOR/noir-projects/frozen_notes_refund" \

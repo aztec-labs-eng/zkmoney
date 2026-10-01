@@ -74,3 +74,21 @@ export type {
 
 export { resolveWithdrawalWiring } from "./withdrawalWiring"
 export type { WithdrawalWiring } from "./withdrawalWiring"
+
+export {
+  DEFAULT_PROOF_LATENCY,
+  WithdrawalSpeedupEstimator,
+  burnPosition,
+  estimateWithdrawalSpeedup,
+} from "./withdrawalSpeedup"
+export type {
+  BurnLanding,
+  ProofCalibration,
+  ProofLatency,
+  SpeedupConfidence,
+  SpeedupRollupConstants,
+  WithdrawalSpeedupEstimate,
+  WithdrawalSpeedupEstimatorOptions,
+  WithdrawalSpeedupInput,
+  WithdrawalSpeedupNode,
+} from "./withdrawalSpeedup"

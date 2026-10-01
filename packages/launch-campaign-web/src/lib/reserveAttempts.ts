@@ -1,3 +1,4 @@
+import { reservationMark } from "./escapeMark"
 import { ping, type ReserveFailureCode } from "./metrics"
 
 /** Which reservation attempt of this page load it is: the first, or a later one. */
@@ -36,7 +37,7 @@ export function beginReserveAttempt(): ReserveAttempt {
     reserved(feeWaived) {
       if (outcome) return
       outcome = "reserved"
-      ping("campaign_reserved", { fee_waived: feeWaived, attempt })
+      ping("campaign_reserved", { fee_waived: feeWaived, attempt, ...reservationMark() })
     },
     failed(code) {
       if (outcome) return

@@ -97,9 +97,10 @@ variable "basic_auth_required" {
 }
 
 variable "waf_count_mode" {
-  description = "Count the managed rule groups and rate rule instead of blocking. Null blocks in prod and counts elsewhere; set explicitly for an emergency rollout override. Geo enforcement is controlled separately by the environment."
+  description = "Count the managed rule groups and rate rule instead of blocking. Set true for an emergency rollout override. Geo enforcement is the only per-environment WAF difference and is controlled separately."
   type        = bool
-  default     = null
+  default     = false
+  nullable    = false
 }
 
 variable "waf_rate_limit_per_5min" {

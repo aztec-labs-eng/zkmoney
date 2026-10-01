@@ -749,7 +749,8 @@ describe("RegistrationDepositPrompt — a ticket-funded name", () => {
 
   it("leaves a ready claim to Home's review on Home, and routes to it from anywhere else", async () => {
     await pendingName()
-    ticketTerms()
+    // The prover tip the signup's split committed.
+    ticketTerms({ proverTip: ONE.toString() })
     stash()
     await renderAt("/")
     expect(container.textContent).toBe("")
@@ -760,6 +761,7 @@ describe("RegistrationDepositPrompt — a ticket-funded name", () => {
     expect(text).toContain("Claim your payment")
     // The burn at a 0.1 cut on each leg: 0.5 + 0.1 + 0.01 to the SIPA, 0.1 + 0.1 + 1 on the way.
     expect(text).toContain(`You'll receive${formatUnits(119n * 10n ** 16n, 18)} DAI`)
+    expect(text).toContain(`Network fee${formatUnits(181n * 10n ** 16n, 18)} DAI`)
     expect(text).toContain("Tag priceWaived")
     expect(text).not.toContain(ask("earned_tag"))
     await act(async () => button("Claim your payment")!.click())
@@ -788,6 +790,8 @@ describe("RegistrationDepositPrompt — a ticket-funded name", () => {
     expect(text).toContain("Claim your payment")
     expect(text).not.toContain("Open the link you were sent again")
     expect(text).toContain("Tag priceWaived")
+    // No tip committed: the fee carries none.
+    expect(text).toContain(`Network fee${formatUnits(81n * 10n ** 16n, 18)} DAI`)
     await act(async () => button("Claim your payment")!.click())
     expect(takeClaimPromptRequest()).toBe("paylink-frag")
     expect(h.navigate).toHaveBeenCalledWith("/")

@@ -76,7 +76,12 @@ export interface RegistrationSheetProps {
   }
   /** Paylink-funded signup: split the note instead of asking for an L1 deposit. The quote is
    *  absent while the cut that prices it is unread. */
-  settlement?: { quote?: PaylinkSignupQuote; tokenSymbol: string; tokenDecimals: number }
+  settlement?: {
+    quote?: PaylinkSignupQuote
+    tokenSymbol: string
+    tokenDecimals: number
+    speed?: ReactNode
+  }
   /** Inline feedback under the payment block. */
   notices?: ReactNode
   /** Caller CTAs — deposit, enter-now, log out. */
@@ -337,6 +342,7 @@ function PaylinkSettlementBlock({
   quote,
   tokenSymbol,
   tokenDecimals,
+  speed,
 }: NonNullable<RegistrationSheetProps["settlement"]>) {
   return (
     <>
@@ -353,6 +359,7 @@ function PaylinkSettlementBlock({
             quote={quote}
             tokenSymbol={tokenSymbol}
             tokenDecimals={tokenDecimals}
+            speed={speed}
           />
         </div>
       </div>

@@ -5,6 +5,7 @@ import { MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "../src/policy/passkeyCapabi
 import {
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
+  IN_APP_UP_FRONT_COPY,
   IOS_FLOOR_COPY,
   MAC_BROWSER_FLOOR_COPY,
   MISMATCH_COPY,
@@ -136,6 +137,17 @@ describe("copy", () => {
     // Nothing on the key-only sheet names a route this browser lacks.
     const shown = [noPhone.title, noPhone.subtitle, noPhone.note, noPhone.routes[0]!.label]
     expect(shown.join(" ")).not.toMatch(/scan|QR|phone/i)
+  })
+
+  it("the up-front in-app card names the problem, hedges only where a try is offered, and names no step", () => {
+    const { title, line, tryAnyway } = IN_APP_UP_FRONT_COPY
+    expect(title.leave).toBe("Passkeys don't work in this app's browser")
+    expect(title["leave-or-try"]).toBe("Passkeys may not work in this app's browser")
+    expect(line).toBe("zk.money uses a passkey to create and open your account.")
+    expect(tryAnyway).toBe("Try here anyway")
+    // The way-out block under the title says what to do; a title that said "open" would be wrong
+    // where there is nothing to open.
+    expect([title.leave, title["leave-or-try"]].join(" ")).not.toMatch(/open|tap|copy/i)
   })
 
   it("the sign-in sheet names one action and promises no device", () => {

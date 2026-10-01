@@ -26,12 +26,14 @@ import {
   SwapRoute,
   predictSwapEscrowAddressLocally,
 } from "@oxide/l1-contracts"
+import {
+  ETH_USD_FEED_DECIMALS,
+  ETH_USD_MAX_PRICE_AGE_SECONDS,
+} from "@oxide/oxide-client/eth_usd_price_feed.js"
 import { SWAP_ON_WITHDRAW_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import { MULTICALL3_ADDRESS } from "../../src/services/sipaClaim.js"
 import {
-  ETH_USD_FEED_DECIMALS,
   EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
-  MAX_ETH_USD_AGE_SECONDS,
   RELAYER_FEE_CEILING_BUMP,
   RELAYER_MIN_PRIORITY_FEE_GWEI,
   SwapOnWithdrawSimulator,
@@ -124,13 +126,13 @@ describe("relayerTipFromGas", () => {
     expect(() =>
       relayerTipFromGas({
         ...inputs,
-        ethUsd: { answer: FEED_SCALE, updatedAt: NOW - MAX_ETH_USD_AGE_SECONDS - 1n },
+        ethUsd: { answer: FEED_SCALE, updatedAt: NOW - ETH_USD_MAX_PRICE_AGE_SECONDS - 1n },
       }),
     ).toThrow(/stale/)
     expect(() =>
       relayerTipFromGas({
         ...inputs,
-        ethUsd: { answer: FEED_SCALE, updatedAt: NOW - MAX_ETH_USD_AGE_SECONDS },
+        ethUsd: { answer: FEED_SCALE, updatedAt: NOW - ETH_USD_MAX_PRICE_AGE_SECONDS },
       }),
     ).not.toThrow()
     expect(() => relayerTipFromGas({ ...inputs, ethUsd: fresh(0n) })).toThrow(/answered 0/)
@@ -142,10 +144,9 @@ describe("relayerTipFromGas", () => {
     expect(vendored("oxide-relayer/src/l1_utils.ts")).toMatch(
       new RegExp(`EXECUTOR_MIN_PAYOUT_CALLDATA_GAS = ${EXECUTOR_MIN_PAYOUT_CALLDATA_GAS}n`),
     )
-    const oracle = vendored("oxide-relayer/src/price_oracle/chainlink_price_oracle.ts")
-    expect(oracle).toMatch(/MAX_PRICE_AGE_SECONDS = 60n \* 60n/)
-    expect(MAX_ETH_USD_AGE_SECONDS).toBe(60n * 60n)
-    expect(oracle).toMatch(new RegExp(`FEED_DECIMALS = ${ETH_USD_FEED_DECIMALS}n`))
+    expect(vendored("oxide-relayer/src/price_oracle/chainlink_price_oracle.ts")).toMatch(
+      /readUsdPerEth\(this\.client, this\.feed\)/,
+    )
     const submitter = vendored("oxide-relayer/src/l1_operations/submitter.ts")
     expect(RELAYER_FEE_CEILING_BUMP).toBe(1_125n)
     expect(submitter).toMatch(/FEE_CEILING_BUMP = 1_125n;/)
@@ -470,7 +471,7 @@ describe("SwapOnWithdrawSimulator", () => {
   })
 
   it("refuses to price off a stale feed", async () => {
-    const client = fakeClient({ feedUpdatedAt: NOW - MAX_ETH_USD_AGE_SECONDS - 1n })
+    const client = fakeClient({ feedUpdatedAt: NOW - ETH_USD_MAX_PRICE_AGE_SECONDS - 1n })
     await expect(
       simulator(client).simulate({
         output: "USDC",
