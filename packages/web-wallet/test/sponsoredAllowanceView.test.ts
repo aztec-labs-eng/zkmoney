@@ -92,6 +92,7 @@ describe("allowanceView", () => {
   it("explains the allowance counts transactions, not their value", () => {
     expect(ALLOWANCE_SCOPE).toMatch(/counts transactions, not their value/)
     expect(ALLOWANCE_SCOPE).toMatch(/Deposit and withdrawal limits are separate/)
+    expect(ALLOWANCE_SCOPE).toMatch(/deposit address uses one.*in the background/)
     expect(ALLOWANCE_SCOPE.replace("zk.money", "")).not.toMatch(/money/i)
   })
 })
