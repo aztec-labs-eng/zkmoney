@@ -913,7 +913,7 @@ describe("RegistrationDepositDetailModal", () => {
     expect(byTestId("sign-in-sheet")).toBeNull()
   })
 
-  it("a sweep that won the race shows in place and is not counted as a failure", async () => {
+  it("a sweep that won the race shows as crediting and is not counted as a failure", async () => {
     const { DepositSweptError } = await import("../src/features/deposit/sipaSweep")
     h.manualRegistrationSweep.mockRejectedValueOnce(new DepositSweptError())
     gatedRecovery(() => ({ secretKey: "0x1" }))
@@ -922,7 +922,8 @@ describe("RegistrationDepositDetailModal", () => {
     await flush()
     await act(async () => byTestId("sign-in-continue")!.click())
     await flush()
-    expect(byTestId("manual-sweep-error")?.textContent).toBe(new DepositSweptError().message)
+    expect(byTestId("manual-sweep-crediting")?.textContent).toContain("Crediting")
+    expect(byTestId("manual-sweep-error")).toBeNull()
     expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
   })
 

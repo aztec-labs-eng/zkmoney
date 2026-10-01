@@ -12,6 +12,7 @@ import { Modal } from "../../ui/Modal"
 import { useEffect, useRef, useState } from "react"
 import { isAddress, type Address, type Hex } from "viem"
 import {
+  DEPOSIT_PHASE_COPY,
   depositAmounts,
   sipaSweepAllowed,
   useAztecContext,
@@ -47,9 +48,10 @@ import {
   manualRegistrationSweep,
   registrationRecordForSipa,
 } from "../onboarding/registrationSweep"
+import { registrationSwept } from "../onboarding/webRegistration"
 import { isWalletRejection, useL1Wallet } from "./l1Wallet"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
-import { DepositSweptError, selfSweep, SweepRefusedError } from "./sipaSweep"
+import { DEPOSIT_SWEPT, DepositSweptError, selfSweep, SweepRefusedError } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
 import { DepositProcessingNotice } from "./DepositProcessingNotice"
 import { useSipaProcessing } from "./sipaProcessing"
@@ -127,7 +129,8 @@ export function DepositExitModal({
   const registration = registrationRecordForSipa(record.sipaAddress)
 
   const [destination, setDestination] = useState("")
-  const [phase, setPhase] = useState<"form" | "working" | "done">("form")
+  // "crediting": another sweep moved the funds first, so they are on their way to the balance.
+  const [phase, setPhase] = useState<"form" | "working" | "done" | "crediting">("form")
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
   // Leaving the sheet ends a registration sign-in wherever it is, prompt or held key, before it
   // sweeps, and closes the passkey attempt it was reported as.
@@ -216,6 +219,8 @@ export function DepositExitModal({
     const runRegistrationSweep = async () => {
       if (!obsidionWallet) throw new Error("The wallet is still starting. Try again in a moment.")
       const reg = registrationRecordForSipa(record.sipaAddress)
+      if (reg && (registrationSwept(reg) || reg.phase === "confirmed"))
+        throw new DepositSweptError()
       if (!reg || !canManualRegistrationSweep(reg)) {
         throw new SweepRefusedError(
           "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
@@ -248,12 +253,12 @@ export function DepositExitModal({
         })
       else fireEvent("deposit_recovered", { duration_ms: elapsed(), reason: reason ?? "stuck" })
     } catch (e) {
-      setPhase("form")
-      if (isGateCancelled(e) || isPasskeyCancelled(e) || isWalletRejection(e)) return
       if (e instanceof DepositSweptError) {
-        setRefused(e.message)
+        setPhase("crediting")
         return
       }
+      setPhase("form")
+      if (isGateCancelled(e) || isPasskeyCancelled(e) || isWalletRejection(e)) return
       const scope = next === "sweep" ? "deposit:self-sweep" : "deposit:recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
       if (isPasskeyPolicyError(e)) {
@@ -279,7 +284,9 @@ export function DepositExitModal({
   }
 
   const title =
-    phase === "done"
+    phase === "crediting"
+      ? DEPOSIT_PHASE_COPY.pendingClaim.status
+      : phase === "done"
       ? action === "sweep"
         ? "Deposit on its way"
         : "Deposit recovered"
@@ -542,7 +549,7 @@ export function DepositExitModal({
         </div>
       )}
 
-      {phase === "done" && (
+      {(phase === "done" || phase === "crediting") && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ textAlign: "center", padding: "16px 0 0" }}>
             <DoubleCheckIcon size={40} />
@@ -554,7 +561,9 @@ export function DepositExitModal({
                 margin: "12px 0 0",
               }}
             >
-              {action === "sweep"
+              {phase === "crediting"
+                ? DEPOSIT_SWEPT
+                : action === "sweep"
                 ? registration
                   ? `Your name is registering, and what is left of ${amount} after the fee is on its way into your private balance.`
                   : `${amount} is on its way into your private balance. It should arrive within a few minutes.`

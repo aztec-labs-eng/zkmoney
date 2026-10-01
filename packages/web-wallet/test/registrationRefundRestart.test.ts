@@ -140,7 +140,7 @@ const { manualRegistrationSweep, SWEEP_PRICE_COMMITTED, SWEEP_QUOTE_UNUSABLE } =
   "../src/features/onboarding/registrationSweep"
 )
 const { claimTag } = await import("../src/features/onboarding/oxideOnboarding")
-const { SweepRefusedError } = await import("../src/features/deposit/sipaSweep")
+const { DepositSweptError, SweepRefusedError } = await import("../src/features/deposit/sipaSweep")
 const OWNER = `0x${"11".repeat(20)}` as Address
 const OLD = `0x${"22".repeat(20)}` as Address
 const NEW = `0x${"33".repeat(20)}` as Address
@@ -509,9 +509,20 @@ describe("refund then restart the earned registration", () => {
       h.wait.mockResolvedValueOnce(false)
       const sweep = manualRegistrationSweep(await replacement(), { keys })
       await expect(sweep).rejects.toThrow(
-        /could not determine why\. A relayer may have swept this deposit first, or the deposit is below the registration total\. Network capacity is currently insufficient for this deposit\.$/,
+        /could not determine why\. The deposit may be below the registration total\. Network capacity is currently insufficient for this deposit\.$/,
       )
       await expect(sweep).rejects.not.toBeInstanceOf(SweepRefusedError)
+    })
+
+    it("after a reverted receipt, reads an emptied SIPA as another sweep winning", async () => {
+      h.observer.current = { refreshForSweep: vi.fn(async () => undefined) }
+      // A relayer's sweep lands first and empties the SIPA.
+      h.wait.mockImplementationOnce(async () => {
+        h.balance.mockResolvedValue(0n)
+        return false
+      })
+      const sweep = manualRegistrationSweep(await replacement(), { keys })
+      await expect(sweep).rejects.toBeInstanceOf(DepositSweptError)
     })
   })
 

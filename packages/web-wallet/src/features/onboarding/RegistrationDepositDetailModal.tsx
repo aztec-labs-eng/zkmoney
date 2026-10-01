@@ -7,6 +7,7 @@ import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
+  DEPOSIT_PHASE_COPY,
   sipaSweepAllowed,
   truncateMiddle,
   useAztecContext,
@@ -41,7 +42,7 @@ import { reusePasskeyAccount } from "./oxideOnboarding"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
-import { DepositSweptError } from "../deposit/sipaSweep"
+import { DEPOSIT_SWEPT, DepositSweptError } from "../deposit/sipaSweep"
 import type { RegistrationTerms, SweepDeductions } from "./registrationTerms"
 import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
@@ -408,6 +409,7 @@ export function ManualSweepAction({
   const [destination, setDestination] = useState("")
   const [notice, setNotice] = useState<string>()
   const [error, setError] = useState<string>()
+  const [crediting, setCrediting] = useState(false)
   const [refusal, setRefusal] = useState<RefusalState>()
   const [nudged, setNudged] = useState(false)
   const l1 = useL1Wallet()
@@ -459,7 +461,7 @@ export function ManualSweepAction({
       setStage("idle")
       if (isGateCancelled(err)) return
       if (err instanceof DepositSweptError) {
-        setError(err.message)
+        setCrediting(true)
         return
       }
       fireEvent("action_failed", { action: "registration_deposit", code: failureCode(err) })
@@ -510,7 +512,12 @@ export function ManualSweepAction({
           onChange={(e) => setDestination(e.target.value)}
         />
       )}
-      {!refusal && (
+      {crediting && (
+        <p className="zkm-type-body-sm" data-testid="manual-sweep-crediting">
+          {DEPOSIT_PHASE_COPY.pendingClaim.status}. {DEPOSIT_SWEPT}
+        </p>
+      )}
+      {!refusal && !crediting && (
         <button
           type="button"
           className="zkm-btn-reset ww-deposit-actions__link"

@@ -704,7 +704,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
     })
   })
 
-  it("stops before the passkey when the registration settled while the sheet was open", async () => {
+  it("shows a relayer sweep stamped while the sheet was open as crediting, before the passkey", async () => {
     await getPendingStore().upsert(ACCOUNT, {}, registration())
     await render()
     // The detection tick stamps the sweep after the sheet rendered its offer.
@@ -713,6 +713,18 @@ describe("DepositExitModal — registration-backed deposit", () => {
     expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
     expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
     expect(h.selfSweep).not.toHaveBeenCalled()
+    expect(container.textContent).toContain("Crediting")
+    expect(container.textContent).not.toMatch(/moved on/)
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
+  })
+
+  it("stops before the passkey when the registration failed while the sheet was open", async () => {
+    await getPendingStore().upsert(ACCOUNT, {}, registration())
+    await render()
+    await getPendingStore().upsert(ACCOUNT, { phase: "failed_taken" })
+    await act(async () => button("Sweep now")!.click())
+    expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="deposit-sweep-refused"]')?.textContent).toMatch(
       /registration has moved on/,
     )
@@ -811,12 +823,13 @@ describe("DepositExitModal — opened from Recover", () => {
     expect(button("Recover to 0x0000…00aa")).toBeDefined()
   })
 
-  it("shows a sweep that won the race beside the action instead of reporting a fault", async () => {
+  it("shows a sweep that won the race as crediting instead of reporting a fault", async () => {
     const { recoverDeposit } = await import("../src/features/deposit/sipaRecovery")
     vi.mocked(recoverDeposit).mockRejectedValueOnce(new DepositSweptError())
     await render()
     await act(async () => button("Recover to 0x0000…00aa")!.click())
-    expect(container.querySelector('[data-testid="deposit-sweep-refused"]')?.textContent).toBe(
+    expect(container.textContent).toContain("Crediting")
+    expect(container.textContent).toContain(
       "This deposit has already been swept. It will appear in your balance shortly.",
     )
     expect(h.showReportableError).not.toHaveBeenCalled()

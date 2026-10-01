@@ -371,11 +371,23 @@ describe("selfSweepDeposit", () => {
     expect(store.upsert).toHaveBeenCalledWith(SIPA, { phase: "claimed", sweepTxHash: HASH })
   })
 
-  it("reports a reverted sweep as unexplained, a race being one possibility, and writes nothing", async () => {
+  it("reports a reverted sweep the funds survived as unexplained, and writes nothing", async () => {
     channel.waitForReceipt.mockResolvedValue(false)
-    await expect(selfSweepDeposit(record(), deps())).rejects.toThrow(
-      /could not determine why\. A relayer may have swept this deposit first/,
-    )
+    const sweep = selfSweepDeposit(record(), deps())
+    await expect(sweep).rejects.toThrow(/could not determine why\.$/)
+    await expect(sweep).rejects.not.toBeInstanceOf(DepositSweptError)
+    expect(store.upsert).not.toHaveBeenCalled()
+  })
+
+  it("reads a reverted sweep that left the SIPA empty as another sweep winning", async () => {
+    channel.waitForReceipt.mockResolvedValue(false)
+    const d = deps()
+    const funded = await d.readFunding()
+    d.readFunding
+      .mockReset()
+      .mockResolvedValueOnce(funded)
+      .mockResolvedValueOnce({ ...funded, balance: 0n })
+    await expect(selfSweepDeposit(record(), d)).rejects.toBeInstanceOf(DepositSweptError)
     expect(store.upsert).not.toHaveBeenCalled()
   })
 

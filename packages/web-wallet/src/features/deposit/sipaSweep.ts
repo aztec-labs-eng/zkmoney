@@ -104,9 +104,13 @@ export class SweepRefusedError extends Error {
 export const UNTRACKED_TOKEN_EMPTY =
   "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, report it from Settings before assuming the funds moved."
 
+export const DEPOSIT_SWEPT =
+  "This deposit has already been swept. It will appear in your balance shortly."
+
+/** The funds already left the SIPA: another sweep won, so they are crediting, not failed. */
 export class DepositSweptError extends Error {
   constructor() {
-    super("This deposit has already been swept. It will appear in your balance shortly.")
+    super(DEPOSIT_SWEPT)
     this.name = "DepositSweptError"
   }
 }
@@ -156,13 +160,14 @@ export async function submitSweep(channel: L1ExitChannel, to: Address, data: Hex
 export function revertedSweepMessage(
   hash: Hex,
   state: SipaProcessingState | undefined,
-  otherCause: string,
+  otherCause?: string,
 ): string {
   const capacity =
     state?.blocker?.kind === "capacity"
       ? " Network capacity is currently insufficient for this deposit."
       : ""
-  return `Sweep transaction ${hash} failed, and the wallet could not determine why. ${otherCause}${capacity}`
+  const other = otherCause ? ` ${otherCause}` : ""
+  return `Sweep transaction ${hash} failed, and the wallet could not determine why.${other}${capacity}`
 }
 
 /** The manifest surface the derivation and the sweep bind to. */
@@ -306,14 +311,11 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
 
   const hash = await submitSweep(deps.channel, call.to, call.data)
   if (!(await deps.channel.waitForReceipt(hash))) {
+    // The balance read before signing was not zero, so an empty one now means another sweep won.
+    const after = await deps.readFunding(record.sipaAddress, token).catch(() => undefined)
+    if (after?.balance === 0n) throw new DepositSweptError()
     const state = await deps.checkCapacity?.(live).catch(() => undefined)
-    throw new Error(
-      revertedSweepMessage(
-        hash,
-        state,
-        "A relayer may have swept this deposit first, in which case it is already on its way into your balance.",
-      ),
-    )
+    throw new Error(revertedSweepMessage(hash, state))
   }
   // Deliberately not terminal: the funds are in the portal, not the balance. The record stays on
   // the fast scan lane, and the next sync reads this very transaction's `Sweep` event and drives

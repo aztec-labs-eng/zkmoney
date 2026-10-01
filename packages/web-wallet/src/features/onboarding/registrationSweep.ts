@@ -169,15 +169,18 @@ export async function manualRegistrationSweep(
   const tokens = sipaFundingTokens(config.network, record.depositToken as Address)
   const covers = (balance: bigint, sent: SipaFundingToken) =>
     floor !== undefined && settledBalance(tokens[0], sent, balance) >= floor
-  const { token, status } = await readSipaFunding(publicClient, {
-    sipa: record.sipaAddress as Address,
-    feeToken: tokens[0],
-    fundingTokens: tokens,
-    fee: BigInt(record.fee),
-    fpcFundingCut: fpcCut ?? 0n,
-    accepted: floor === undefined ? undefined : covers,
-    decided: floor !== undefined,
-  })
+  const fee = BigInt(record.fee)
+  const readFunding = () =>
+    readSipaFunding(publicClient, {
+      sipa: record.sipaAddress as Address,
+      feeToken: tokens[0],
+      fundingTokens: tokens,
+      fee,
+      fpcFundingCut: fpcCut ?? 0n,
+      accepted: floor === undefined ? undefined : covers,
+      decided: floor !== undefined,
+    })
+  const { token, status } = await readFunding()
   if (status.balance === 0n) {
     throw new DepositSweptError()
   }
@@ -280,13 +283,12 @@ export async function manualRegistrationSweep(
 
   const hash = await submitSweep(channel, call.to, call.data)
   if (!(await channel.waitForReceipt(hash))) {
+    // The balance read before signing was not zero, so an empty one now means another sweep won.
+    const after = await readFunding().catch(() => undefined)
+    if (after?.status.balance === 0n) throw new DepositSweptError()
     const state = await checkCapacity().catch(() => undefined)
     throw new Error(
-      revertedSweepMessage(
-        hash,
-        state,
-        "A relayer may have swept this deposit first, or the deposit is below the registration total.",
-      ),
+      revertedSweepMessage(hash, state, "The deposit may be below the registration total."),
     )
   }
   // The receipt is authoritative: the detection tick and the rail's sync loop reconcile from the
