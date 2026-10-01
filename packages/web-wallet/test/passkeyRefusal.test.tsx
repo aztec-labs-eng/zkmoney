@@ -26,7 +26,10 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { PasskeyRefusal, refusalFor } = await import("../src/features/identity/PasskeyRefusal")
+const { PasskeyRefusal, noWalletHintFor, refusalFor } = await import(
+  "../src/features/identity/PasskeyRefusal"
+)
+const { __resetPasskeyTelemetryForTests } = await import("../src/lib/passkeyTelemetry")
 const errors = await import("@obsidion/passkey-web")
 const { subscribeErrorModal } = await import("../src/errors/errorModal")
 const { stashClaimLink } = await import("../src/features/paylink/claimStash")
@@ -126,6 +129,82 @@ describe("PasskeyRefusal", () => {
     )
     expect(container.querySelector('[data-testid="passkey-retry"]')).toBeNull()
     expect(container.textContent).toContain("key changed")
+  })
+})
+
+describe("advice for a Mac's own passkey copy", () => {
+  const CHROME_MAC =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+  const CHROME_WINDOWS =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+  const wrongKey = { name: "StoredAddressMismatchError", message: "" }
+
+  const setUserAgent = (value: string) =>
+    Object.defineProperty(navigator, "userAgent", { value, configurable: true })
+
+  /** A Chrome-family Mac whose Client Hints answer with `hints`, read by a fresh tracker. */
+  const onMac = async (hints: Promise<{ platformVersion?: string }>) => {
+    setUserAgent(CHROME_MAC)
+    Object.defineProperty(navigator, "userAgentData", {
+      configurable: true,
+      value: { platform: "macOS", brands: [], getHighEntropyValues: () => hints },
+    })
+    __resetPasskeyTelemetryForTests()
+    await Promise.race([hints.catch(() => {}), Promise.resolve()])
+    await new Promise((resolve) => setTimeout(resolve))
+  }
+
+  afterEach(() => {
+    delete (navigator as { userAgent?: string }).userAgent
+    delete (navigator as { userAgentData?: unknown }).userAgentData
+    __resetPasskeyTelemetryForTests()
+  })
+
+  it("tells a Mac known to be below Apple's fix to update macOS, on the wrong-key card only", async () => {
+    await onMac(Promise.resolve({ platformVersion: "26.3.2" }))
+    expect(refusalFor(wrongKey, "wrong-key").message).toMatch(/ Update macOS to fix this\.$/)
+    expect(refusalFor(wrongKey, "wrong-key").retry).toBe(false)
+    expect(refusalFor(wrongKey, "not-reproduced").message).not.toMatch(/Update macOS/)
+
+    await act(async () => root.render(<PasskeyRefusal error={wrongKey} verdict="wrong-key" />))
+    expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/Update macOS/)
+  })
+
+  it("leaves the update line off when something replaced the page's passkey call", async () => {
+    await onMac(Promise.resolve({ platformVersion: "26.3.2" }))
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: { get: async () => null },
+    })
+    try {
+      expect(refusalFor(wrongKey, "wrong-key").message).not.toMatch(/Update macOS/)
+      expect(refusalFor(wrongKey, "wrong-key").message).toMatch(/wrong key/i)
+    } finally {
+      delete (navigator as { credentials?: unknown }).credentials
+    }
+  })
+
+  it.each<[string, () => Promise<{ platformVersion?: string }>]>([
+    ["at the fix", () => Promise.resolve({ platformVersion: "26.4.0" })],
+    ["with no version", () => Promise.resolve({})],
+    ["whose version has not arrived", () => new Promise<never>(() => {})],
+    ["whose version was refused", () => Promise.reject(new Error("denied"))],
+  ])("leaves the card as it is on a Mac %s", async (_name, hints) => {
+    await onMac(hints())
+    expect(refusalFor(wrongKey, "wrong-key").message).not.toMatch(/Update macOS/)
+    expect(refusalFor(wrongKey, "wrong-key").message).toMatch(/wrong key/i)
+  })
+
+  it("points a Mac that answered with its own copy at the phone", async () => {
+    await onMac(Promise.resolve({}))
+    expect(noWalletHintFor("platform")).toMatch(/pick your phone/)
+    expect(noWalletHintFor("cross-platform")).toBeUndefined()
+    expect(noWalletHintFor(undefined)).toBeUndefined()
+  })
+
+  it("gives no phone hint off a Mac", () => {
+    setUserAgent(CHROME_WINDOWS)
+    expect(noWalletHintFor("platform")).toBeUndefined()
   })
 })
 

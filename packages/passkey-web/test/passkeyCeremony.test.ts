@@ -16,6 +16,7 @@ import {
   extensionAnswersPasskeys,
   isWedgedTabError,
   onPasskeyRequest,
+  passkeyCallReplaced,
   passkeysSupported,
   requestHeldMs,
 } from "../src/ceremony/passkeyCeremony.js"
@@ -93,6 +94,39 @@ describe("extensionAnswersPasskeys", () => {
 
   it("reads no WebAuthn as no extension", () => {
     install(undefined)
+    expect(extensionAnswersPasskeys()).toBe(false)
+  })
+})
+
+describe("passkeyCallReplaced", () => {
+  const install = (descriptor: PropertyDescriptor) =>
+    Object.defineProperty(navigator, "credentials", { configurable: true, ...descriptor })
+
+  afterEach(() => {
+    delete (navigator as { credentials?: unknown }).credentials
+  })
+
+  it("tells a native call from a script's", () => {
+    install({ value: { get: Promise.resolve.bind(Promise) } })
+    expect(passkeyCallReplaced()).toBe(false)
+    install({ value: { get: async () => null } })
+    expect(passkeyCallReplaced()).toBe(true)
+  })
+
+  it.each([
+    ["is absent", { value: {} }],
+    ["is not a function", { value: { get: "get" } }],
+    [
+      "cannot be reached",
+      {
+        get: () => {
+          throw new Error("blocked")
+        },
+      },
+    ],
+  ])("cannot tell when the call %s, which the screens read as no extension", (_name, descriptor) => {
+    install(descriptor)
+    expect(passkeyCallReplaced()).toBeUndefined()
     expect(extensionAnswersPasskeys()).toBe(false)
   })
 })

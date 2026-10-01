@@ -1,8 +1,8 @@
 /**
  * Plain inputs to `passkey_ceremony` values: environment, route, backup flag, error classification,
  * counters and report env. Every function returns only vocabulary members, and never copies an
- * error message, an id or a version string. The one exception is the report env, which names an
- * `other` provider by its AAGUID.
+ * error message, an id or a full version string. The one exception is the report env, which names
+ * an `other` provider by its AAGUID.
  */
 
 import {
@@ -73,6 +73,41 @@ function osMajorFor(os: PasskeyOs, userAgent: UserAgentInfo): number | undefined
   if (os === "macos" || os === "android") return major
   if (os === "windows") return major >= 13 ? 11 : major <= 10 ? 10 : undefined
   return undefined
+}
+
+/** The first two numeric parts of a dotted version, when both are there and in range. */
+function majorMinorOf(version: string): string | undefined {
+  const match = /^(\d+)\.(\d+)(?:\.|$)/.exec(version)
+  if (!match) return undefined
+  const major = Number(match[1])
+  const minor = Number(match[2])
+  if (major < PASSKEY_MAJOR_MIN || major > PASSKEY_MAJOR_MAX || minor > PASSKEY_MAJOR_MAX) {
+    return undefined
+  }
+  return `${major}.${minor}`
+}
+
+/** From this release, Safari on iOS freezes the OS version in its user agent. */
+const IOS_FROZEN_OS_TOKEN_SAFARI = 26
+
+/**
+ * The OS version as `major.minor`, never a patch, and only where the browser tells the truth:
+ * Client Hints on macOS and Android. On iOS, in Safari only: the user agent's OS version while it
+ * is real, and Safari's own version, which ships with iOS, once it is frozen.
+ */
+export function passkeyOsVersionFor(userAgent: UserAgentInfo): string | undefined {
+  const os = userAgent.osFamily
+  if (os === "macos" || os === "android") {
+    return userAgent.osVersionFromHints ? majorMinorOf(userAgent.osVersionReported) : undefined
+  }
+  if (os !== "ios" || userAgent.browserFamily !== "safari") return undefined
+  const safari = majorOf(userAgent.browserVersionReported)
+  if (safari === undefined) return undefined
+  return majorMinorOf(
+    safari >= IOS_FROZEN_OS_TOKEN_SAFARI
+      ? userAgent.browserVersionReported
+      : userAgent.osVersionReported,
+  )
 }
 
 export function passkeyEnvironmentPropsFor(input: {

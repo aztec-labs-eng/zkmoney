@@ -360,13 +360,137 @@ describe("hand-off diagnostics", () => {
     }
   })
 
-  it("has the index the hourly scan reads", async () => {
+  it("has the index the hourly scan reads, beside the two it replaced", async () => {
     const { rows } = await pool.query(
-      `SELECT indexdef FROM pg_indexes WHERE indexname = 'events_signup_forward_idx'`,
+      `SELECT indexname, indexdef FROM pg_indexes
+       WHERE indexname IN ('events_passkey_forward_idx', 'events_signup_forward_idx',
+                           'events_identifier_free_forward_idx')`,
     )
-    expect(rows).toHaveLength(1)
-    expect(rows[0].indexdef).toContain("handoff_received")
-    expect(rows[0].indexdef).toContain("handoff_adopted")
-    expect(rows[0].indexdef).toContain("passkey_ceremony")
+    expect(rows).toHaveLength(3)
+    const current = rows.find((row) => row.indexname === "events_identifier_free_forward_idx")
+    for (const event of [
+      "passkey_ceremony",
+      "handoff_received",
+      "handoff_adopted",
+      "passkey_divergence",
+    ]) {
+      expect(current.indexdef).toContain(event)
+    }
+    expect(current.indexdef).toContain("platform IS DISTINCT FROM 'web'")
+  })
+})
+
+describe("passkey_divergence", () => {
+  it("is stored at the UTC hour with no ids or user agent, and sent once its hour has closed", async () => {
+    const sid = "3b9f2c1a-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+    const fetchFn = vi.fn(
+      async (_url: string, _init: RequestInit) => new Response('{"status":1}', { status: 200 }),
+    )
+    const forwarder = new PosthogForwarder(
+      {
+        environment: "staging",
+        apiKey: "phc_test",
+        host: "https://ph.invalid",
+        flushIntervalMs: 60_000,
+        maxBatch: 100,
+        maxQueue: 100,
+      },
+      fetchFn,
+    )
+    const app = express()
+    app.use(express.json())
+    app.use(
+      "/events",
+      createEventsRouter(pool, forwarder, () => new Date("2026-09-16T10:42:17.123Z")),
+    )
+    let server!: Server
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, () => resolve())
+    })
+    const divergence = {
+      reason: "local_copy_wrong_key",
+      ceremony: "unlock",
+      os: "macos",
+      os_version: "26.2",
+      browser: "chrome",
+      extension_present: "no",
+    }
+    try {
+      const post = (body: Record<string, unknown>) =>
+        fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/events`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "user-agent": "Mozilla/5.0" },
+          body: JSON.stringify({ event: "passkey_divergence", ...body }),
+        })
+      expect(
+        (
+          await post({
+            session_id: null,
+            platform: "web-signup",
+            app_version: "dev",
+            props: divergence,
+          })
+        ).status,
+      ).toBe(204)
+      // A wallet envelope with a session id and extra props still lands as the anonymous row.
+      expect(
+        (
+          await post({
+            session_id: sid,
+            platform: "web",
+            props: { ...divergence, os_version: "26.2.1", route: "same_device" },
+          })
+        ).status,
+      ).toBe(204)
+      const { rows } = await pool.query(
+        `SELECT session_id, platform, user_agent, payload,
+           to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS at
+         FROM events ORDER BY id`,
+      )
+      const { os_version: _version, ...withoutVersion } = divergence
+      expect(rows).toEqual([
+        {
+          session_id: null,
+          platform: "web-signup",
+          user_agent: null,
+          payload: divergence,
+          at: "2026-09-16 10:00:00",
+        },
+        {
+          session_id: null,
+          platform: null,
+          user_agent: null,
+          payload: withoutVersion,
+          at: "2026-09-16 10:00:00",
+        },
+      ])
+      await forwarder.flush()
+      expect(fetchFn).not.toHaveBeenCalled()
+
+      expect(
+        await forwardPasskeyEvents(pool, forwarder, {
+          now: () => new Date("2026-09-16T11:05:00Z"),
+        }),
+      ).toBe(2)
+      const sent: (SentEvent & { event: string })[] = fetchFn.mock.calls.flatMap(
+        ([, init]) => JSON.parse(init.body as string).batch,
+      )
+      expect(sent.map((event) => event.event)).toEqual(["passkey_divergence", "passkey_divergence"])
+      for (const event of sent) {
+        expect(event).toMatchObject({
+          distinct_id: "anonymous",
+          timestamp: "2026-09-16T10:00:00.000Z",
+          properties: withoutVersion,
+        })
+        expect(event.properties).not.toHaveProperty("app_version")
+        expect(event.properties).not.toHaveProperty("route")
+      }
+      // The batch is shuffled: one copy keeps its version, the other never had a valid one.
+      expect(sent.map((event) => event.properties.os_version).sort()).toEqual(["26.2", undefined])
+      expect(JSON.stringify(sent)).not.toContain(sid)
+      expect(JSON.stringify(sent)).not.toContain("26.2.1")
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
   })
 })

@@ -1,6 +1,6 @@
 /**
  * PostHog copy of the rows the events route keeps without an identifier: `passkey_ceremony` rows
- * not from the wallet, and the wallet's hand-off diagnostics. The events route stores them at one
+ * not from the wallet, and the wallet's identifier-free diagnostics. The events route stores them at one
  * UTC hour and captures nothing inline, because PostHog would record the real arrival time and a
  * time-ordered event id. This job sends whole closed hours: the hour's ids shuffled together, each
  * row at that hour under an event uuid derived from its id with a stored key.
@@ -71,8 +71,8 @@ const READ_TIMEOUT = "60s"
 /** Rows that arrive after their hour was sent; a window, because scanning all of history is not. */
 const BEHIND_WINDOW = "6 hours"
 
-/** The job's rows, as the partial index events_signup_forward_idx defines them. */
-export const PASSKEY_ROWS = `event IN ('passkey_ceremony', 'handoff_received', 'handoff_adopted') AND platform IS DISTINCT FROM 'web'`
+/** The job's rows, as the partial index events_identifier_free_forward_idx defines them. */
+export const PASSKEY_ROWS = `event IN ('passkey_ceremony', 'handoff_received', 'handoff_adopted', 'passkey_divergence') AND platform IS DISTINCT FROM 'web'`
 
 /**
  * The first hour still open, from the database clock: an hour is sendable once it has closed and

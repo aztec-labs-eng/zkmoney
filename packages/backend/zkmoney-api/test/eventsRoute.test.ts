@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net"
 import type { Server } from "node:http"
 import express from "express"
 
-import { createEventsRouter } from "../src/routes/events.js"
+import { EventSchema, createEventsRouter } from "../src/routes/events.js"
 import type { Pool } from "../src/db/pool.js"
 import { PosthogForwarder } from "../src/posthog/forwarder.js"
 
@@ -923,6 +923,7 @@ describe("POST /events", () => {
         device_class: "laptop",
         os: "macos",
         os_major: 15,
+        os_version: "15.1",
         browser: "chrome",
         browser_major: 140,
       }
@@ -963,6 +964,7 @@ describe("POST /events", () => {
         device_class: "phone",
         os: "ios",
         os_major: 18,
+        os_version: "26.5",
         browser: "safari",
         browser_major: 26,
         // The signup front sends a flow; the projection drops it, as it does for the campaign.
@@ -1034,6 +1036,47 @@ describe("POST /events", () => {
       expect(batch[0]).not.toHaveProperty("timestamp")
       expect(batch[0].distinct_id).toBe(sid)
       expect(JSON.stringify(batch)).not.toContain(sha)
+    })
+
+    it.each(["web", "web-signup"])(
+      "keeps the wrong-key reason, the OS version and the extension flag on a %s row",
+      async (platform) => {
+        const props = {
+          ceremony: "sign_in",
+          outcome: "refused",
+          reason: "local_copy_wrong_key",
+          route: "same_device",
+          extension_present: "no",
+          device_class: "laptop",
+          os: "macos",
+          os_major: 26,
+          os_version: "26.2",
+        }
+        const res = await postPasskey({ session_id: sid, platform, app_version: sha, props })
+        expect(res.status).toBe(204)
+        expect(JSON.parse(insertParams()[0][5] as string)).toEqual(props)
+      },
+    )
+
+    it.each([
+      ["a patch version", { os_version: "26.2.1" }],
+      ["a bare major", { os_version: "26" }],
+      ["a numeric version", { os_version: 26.2 }],
+      ["a trailing newline", { os_version: "26.2\n" }],
+      ["a boolean extension flag", { extension_present: true }],
+      ["an unlisted extension flag", { extension_present: "maybe" }],
+    ])("drops %s and keeps the row", async (_name, bad) => {
+      const res = await postPasskey({
+        session_id: sid,
+        platform: "web",
+        app_version: sha,
+        props: { ceremony: "sign_in", outcome: "refused", ...bad },
+      })
+      expect(res.status).toBe(204)
+      expect(JSON.parse(insertParams()[0][5] as string)).toEqual({
+        ceremony: "sign_in",
+        outcome: "refused",
+      })
     })
 
     interface EnvelopeCase {
@@ -1378,6 +1421,79 @@ describe("POST /events", () => {
         const res = await postHandoff({ event: "handoff_received", props: "accepted" })
         expect(res.status).toBe(400)
         expect(query).not.toHaveBeenCalled()
+      })
+
+      describe("passkey_divergence", () => {
+        const divergence = {
+          reason: "local_copy_wrong_key",
+          ceremony: "unlock",
+          os: "macos",
+          os_version: "26.2",
+          browser: "chrome",
+          extension_present: "no",
+        }
+        const body = {
+          event: "passkey_divergence",
+          session_id: null,
+          platform: "web-signup",
+          props: divergence,
+        }
+
+        it("is stored at the hour with its props, no ids and no user agent", async () => {
+          const res = await postHandoff({ ...body, app_version: sha })
+          expect(res.status).toBe(204)
+          expect(insertParams()[0]).toEqual([
+            "passkey_divergence",
+            null,
+            "web-signup",
+            sha,
+            null,
+            JSON.stringify(divergence),
+            clock,
+          ])
+          expect(capture).not.toHaveBeenCalled()
+          expect(await sentBatch()).toEqual([])
+        })
+
+        it("keeps only its own props, whatever the envelope and the body claim", async () => {
+          await postHandoff({
+            event: "passkey_divergence",
+            session_id: sid,
+            platform: "web",
+            props: {
+              ...divergence,
+              reason: "passkey_mismatch",
+              os_version: "26.2.1",
+              route: "same_device",
+              provider: "icloud_keychain",
+              browser_major: 140,
+              detail: "free text",
+            },
+          })
+          const params = insertParams()[0]
+          expect(params.slice(0, 5)).toEqual(["passkey_divergence", null, null, null, null])
+          expect(JSON.parse(params[5] as string)).toEqual({
+            ceremony: "unlock",
+            os: "macos",
+            browser: "chrome",
+            extension_present: "no",
+          })
+        })
+
+        it("keeps the likely reason too", async () => {
+          const props = { ...divergence, reason: "no_wallet_for_passkey", ceremony: "sign_in" }
+          await postHandoff({ ...body, props })
+          expect(JSON.parse(insertParams()[0][5] as string)).toEqual(props)
+        })
+
+        // The general path is where an API without this event takes the body: it must store nothing.
+        it("is a body the general path refuses, because of its null session id", async () => {
+          expect(EventSchema.safeParse(body).success).toBe(false)
+          expect(EventSchema.safeParse({ ...body, session_id: undefined }).success).toBe(true)
+          const res = await postHandoff({ ...body, event: "unlisted_event" })
+          expect(res.status).toBe(400)
+          expect(query).not.toHaveBeenCalled()
+        })
       })
     })
   })

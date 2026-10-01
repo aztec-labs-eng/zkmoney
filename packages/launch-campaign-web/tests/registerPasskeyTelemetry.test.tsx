@@ -182,6 +182,8 @@ describe("the register screen reports each passkey attempt once", () => {
         device_class: "phone",
         os: "ios",
         os_major: 18,
+        // Safari's own version, standing in for an OS token frozen at 18.
+        os_version: "26.0",
         browser: "safari",
         browser_major: 26,
       },

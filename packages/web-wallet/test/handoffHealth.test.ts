@@ -104,8 +104,10 @@ describe("the signup channel", () => {
   })
 
   it("keeps the vocabulary closed on both sides of the wire", async () => {
-    const { SIGNUP_HANDOFF_VOCABULARY } = await import("../src/lib/analytics")
-    const { HANDOFF_EVENT_PROPS } = await import("../../backend/zkmoney-api/src/routes/events")
+    const { SIGNUP_HANDOFF_VOCABULARY, SIGNUP_VERSION_PROPS } = await import("../src/lib/analytics")
+    const { HANDOFF_EVENT_PROPS, HANDOFF_EVENT_VERSION_PROPS } = await import(
+      "../../backend/zkmoney-api/src/routes/events"
+    )
     const api = Object.fromEntries(
       [...HANDOFF_EVENT_PROPS].map(([event, props]) => [
         event,
@@ -113,6 +115,11 @@ describe("the signup channel", () => {
       ]),
     )
     expect(api).toEqual(SIGNUP_HANDOFF_VOCABULARY)
+    expect(
+      Object.fromEntries(
+        [...HANDOFF_EVENT_VERSION_PROPS].map(([event, keys]) => [event, [...keys]]),
+      ),
+    ).toEqual(SIGNUP_VERSION_PROPS)
   })
 })
 

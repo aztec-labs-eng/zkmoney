@@ -187,15 +187,23 @@ export function onPasskeyRequest(listener: (active: boolean) => void): () => voi
 }
 
 /**
- * An extension (1Password, Bitwarden, …) answers WebAuthn inside the page when it has swapped
- * `navigator.credentials.get` for its own script. Browser and OS prompts leave it native.
+ * Whether something has replaced `navigator.credentials.get`, or `undefined` when it cannot be
+ * inspected. An extension (1Password, Bitwarden, …) answers WebAuthn inside the page by swapping
+ * it for its own script; browser and OS prompts leave it native.
  */
-export function extensionAnswersPasskeys(): boolean {
+export function passkeyCallReplaced(): boolean | undefined {
   try {
-    return !Function.prototype.toString.call(navigator.credentials.get).includes("[native code]")
+    const get: unknown = navigator.credentials.get
+    if (typeof get !== "function") return undefined
+    return !Function.prototype.toString.call(get).includes("[native code]")
   } catch {
-    return false
+    return undefined
   }
+}
+
+/** An extension answers WebAuthn inside the page. A call that cannot be inspected reads `false`. */
+export function extensionAnswersPasskeys(): boolean {
+  return passkeyCallReplaced() === true
 }
 
 function announce(slot: TabSlot, active: boolean): void {

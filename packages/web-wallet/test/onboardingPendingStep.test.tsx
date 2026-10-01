@@ -182,6 +182,7 @@ vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) =
 }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,
+  fireSignupEvent: vi.fn(),
   lapTimer: () => () => 0,
   failureCode: () => "err",
 }))

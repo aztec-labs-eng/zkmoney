@@ -7,17 +7,20 @@ import {
   IN_APP_BROWSER_ROWS,
   IN_APP_UP_FRONT_COPY,
   IOS_FLOOR_COPY,
+  LOCAL_COPY_NO_WALLET_HINT,
   MAC_BROWSER_FLOOR_COPY,
+  MACOS_UPDATE_LINE,
   MISMATCH_COPY,
   PHONE_HELP_COPY,
   PHONE_STEPS_COPY,
   REFUSAL_FALLBACK,
   REFUSAL_ROWS,
   SIGN_IN_SHEET_COPY,
+  mismatchRowFor,
   refusalFor,
   stepsCopyFor,
 } from "../src/policy/refusalCopy.js"
-import { IOS_PASSKEY_FLOOR } from "../src/policy/userAgentInfo.js"
+import { IOS_PASSKEY_FLOOR, parseUserAgent } from "../src/policy/userAgentInfo.js"
 
 const POLICY_ERRORS = [
   errors.PhoneRequiredError,
@@ -194,6 +197,31 @@ describe("copy", () => {
     expect(MISMATCH_COPY["wrong-key"].message).toMatch(/phone \(scan the QR code with it\)/i)
     expect(MISMATCH_COPY["wrong-key"].message).toMatch(/security key/i)
     expect(MISMATCH_COPY["not-reproduced"].retry).toBe(true)
+  })
+
+  it("adds the update line to the wrong-key card only on a Mac known to be below Apple's fix", () => {
+    const mac = (platformVersion?: string) =>
+      parseUserAgent({
+        userAgent:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+        ...(platformVersion ? { userAgentData: { platform: "macOS", platformVersion } } : {}),
+      })
+    const below = mismatchRowFor("wrong-key", mac("26.3.2"))
+    expect(below.message).toBe(`${MISMATCH_COPY["wrong-key"].message} ${MACOS_UPDATE_LINE}`)
+    expect(below.retry).toBe(false)
+    expect(below.title).toBe(MISMATCH_COPY["wrong-key"].title)
+    // Fixed, unknown, a replaced passkey call, or the weaker verdict: the card with no update line.
+    expect(mismatchRowFor("wrong-key", mac("26.3.2"), true)).toBe(MISMATCH_COPY["wrong-key"])
+    expect(mismatchRowFor("wrong-key", mac("26.4.0"))).toBe(MISMATCH_COPY["wrong-key"])
+    expect(mismatchRowFor("wrong-key", mac())).toBe(MISMATCH_COPY["wrong-key"])
+    expect(mismatchRowFor("not-reproduced", mac("26.3.2"))).toBe(MISMATCH_COPY["not-reproduced"])
+    expect(MACOS_UPDATE_LINE).toMatch(/update macOS/i)
+    expect(MACOS_UPDATE_LINE).not.toMatch(/\d/)
+  })
+
+  it("the no-wallet hint names the phone route the way the wrong-key card does", () => {
+    expect(LOCAL_COPY_NO_WALLET_HINT).toMatch(/iPhone/)
+    expect(LOCAL_COPY_NO_WALLET_HINT).toMatch(/phone \(scan the QR code with it\)/i)
   })
 
   it("names the iOS floor and the two ways past it, and blames nothing else", () => {

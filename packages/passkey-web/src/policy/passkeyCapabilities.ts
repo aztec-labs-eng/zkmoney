@@ -86,6 +86,26 @@ export function safariMislabelsCrossDevice(ua: UserAgentInfo): boolean {
   return !versionBelow(version, MISLABEL_FLOOR) && versionBelow(version, MISLABEL_CEILING)
 }
 
+/** Where Apple fixed a Mac's synced passkey copy returning the wrong key, per macOS major. */
+const MACOS_SYNCED_COPY_FIX: Readonly<Record<number, readonly [minor: number, patch: number]>> = {
+  15: [7, 5],
+  26: [4, 0],
+}
+
+/**
+ * Whether Client Hints place this Mac below its major's fix. It needs the full version: one with
+ * fewer than three numeric parts, or a malformed one, says nothing.
+ */
+export function macosBelowSyncedCopyFix(ua: UserAgentInfo): boolean {
+  if (ua.osFamily !== "macos" || !ua.osVersionFromHints) return false
+  const parts = ua.osVersionReported.split(".")
+  if (parts.length < 3 || !parts.every((part) => /^\d+$/.test(part))) return false
+  const [major, minor, patch] = parts.map(Number) as [number, number, number]
+  const fix = MACOS_SYNCED_COPY_FIX[major]
+  if (!fix) return false
+  return minor === fix[0] ? patch < fix[1] : minor < fix[0]
+}
+
 /** The live browser's answer from its user-agent string alone; Safari sends no Client Hints. */
 export function currentMisreportsCrossDevice(): boolean {
   if (typeof navigator === "undefined") return false

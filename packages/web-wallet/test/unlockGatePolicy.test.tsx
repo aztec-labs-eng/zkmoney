@@ -46,6 +46,7 @@ const h = vi.hoisted(() => ({
   wallet: undefined as unknown,
   assign: vi.fn(),
   fireEvent: vi.fn(),
+  fireSignupEvent: vi.fn(),
 }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -75,7 +76,11 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 vi.mock("../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
 vi.mock("../src/ui/PxeBoot", () => ({ BootSplash: () => <div>boot splash</div> }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../src/lib/analytics", () => ({ fireEvent: h.fireEvent, failureCode: () => "err" }))
+vi.mock("../src/lib/analytics", () => ({
+  fireEvent: h.fireEvent,
+  fireSignupEvent: h.fireSignupEvent,
+  failureCode: () => "err",
+}))
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
     title,
@@ -502,6 +507,7 @@ describe("UnlockGate passkey telemetry", () => {
     // An attempt an earlier test left open ends here, before this test counts anything.
     pageHide()
     h.fireEvent.mockClear()
+    h.fireSignupEvent.mockClear()
     h.wallet = new FakeWallet()
   })
 
@@ -533,6 +539,36 @@ describe("UnlockGate passkey telemetry", () => {
     expect(events()).toEqual([
       expect.objectContaining({ outcome: "refused", reason: "passkey_mismatch", prompts: "1" }),
     ])
+  })
+
+  it.each([
+    ["wrong-key", "local_copy_wrong_key"],
+    ["not-reproduced", "passkey_mismatch"],
+  ])("an unlock refused by this browser's record as %s reports %s", async (verdict, reason) => {
+    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+    h.unlock.mockImplementationOnce(async (_derive, opts) => {
+      await harness.answered("assert", opts?.own)
+      throw Object.assign(new StoredAddressMismatchError(), { verdict })
+    })
+    await render()
+    await tapUnlock()
+    expect(events()).toEqual([
+      expect.objectContaining({ outcome: "refused", reason, prompts: "1" }),
+    ])
+    expect(byTestId("unlock-show-passkeys") !== null).toBe(verdict === "wrong-key")
+    // Only the certain verdict sends the identifier-free diagnostic, once.
+    expect(h.fireSignupEvent.mock.calls).toEqual(
+      verdict === "wrong-key"
+        ? [
+            [
+              {
+                event: "passkey_divergence",
+                props: expect.objectContaining({ reason, ceremony: "unlock" }),
+              },
+            ],
+          ]
+        : [],
+    )
   })
 
   it("Use a different passkey after a refusal adds nothing to the one event it sent", async () => {

@@ -1,6 +1,11 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
-import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "./passkeyCapabilities.js"
-import { IOS_PASSKEY_FLOOR } from "./userAgentInfo.js"
+import {
+  type PhoneReach,
+  MAC_FIREFOX_FLOOR,
+  MAC_SAFARI_FLOOR,
+  macosBelowSyncedCopyFix,
+} from "./passkeyCapabilities.js"
+import { type UserAgentInfo, IOS_PASSKEY_FLOOR } from "./userAgentInfo.js"
 
 export const UNSUPPORTED_BROWSER_MESSAGE =
   "This browser doesn't support passkeys, or the browser features the wallet needs with them. " +
@@ -261,6 +266,31 @@ export const MISMATCH_COPY: Readonly<Record<"wrong-key" | "not-reproduced", Refu
       "security key.",
   },
 }
+
+/**
+ * Added to the wrong-key card on a Mac known to be below Apple's fix, unless something replaced
+ * the page's passkey call: an extension's wrong key is not one the update fixes.
+ */
+export const MACOS_UPDATE_LINE = "Update macOS to fix this."
+
+/** The mismatch card for a verdict, as this browser should see it. */
+export function mismatchRowFor(
+  verdict: keyof typeof MISMATCH_COPY,
+  userAgent: UserAgentInfo,
+  callReplaced = false,
+): RefusalRow {
+  const row = MISMATCH_COPY[verdict]
+  const update = verdict === "wrong-key" && !callReplaced && macosBelowSyncedCopyFix(userAgent)
+  return update ? { ...row, message: `${row.message} ${MACOS_UPDATE_LINE}` } : row
+}
+
+/**
+ * Added to "No wallet for this passkey" on a Mac that answered with its own copy, which may be
+ * the copy returning the wrong key.
+ */
+export const LOCAL_COPY_NO_WALLET_HINT =
+  "If you made your passkey on your iPhone, sign in again and, in the browser's prompt, pick " +
+  "your phone (scan the QR code with it)."
 
 /**
  * A phone's one-tap step before a sign-in's second prompt. The first approval could not settle

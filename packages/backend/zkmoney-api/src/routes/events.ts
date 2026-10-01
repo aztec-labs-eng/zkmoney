@@ -126,10 +126,11 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "campaign_phone_help_shown",
   "campaign_phone_help_exit",
   "campaign_phone_help_answer",
-  // The wallet's identifier-free hand-off diagnostics: stored and forwarded only through their own
+  // The wallet's identifier-free diagnostics: stored and forwarded only through their own
   // projection and the hourly job, never FORWARDED_PROPS.
   "handoff_received",
   "handoff_adopted",
+  "passkey_divergence",
 ])
 
 type ForwardedPropSpec =
@@ -575,6 +576,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
       "ambiguous_passkey",
       "related_origin",
       "passkey_mismatch",
+      "local_copy_wrong_key",
       "request_stuck",
       "no_credential_returned",
       "unsupported_algorithm",
@@ -611,6 +613,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
     attempt: ["1", "2", "3+"],
     elapsed: ["under_1s", "1_10s", "10_60s", "over_60s"],
     phone_reach: ["ok", "no_hybrid", "unknown"],
+    extension_present: ["yes", "no"],
     device_class: ["phone", "laptop"],
     os: ["ios", "macos", "android", "windows", "linux", "chromeos", "unknown"],
     browser: ["safari", "chrome", "edge", "firefox", "samsung", "brave", "unknown"],
@@ -634,6 +637,10 @@ export const PASSKEY_CEREMONY_MAJOR_PROPS: ReadonlySet<string> = new Set([
   "os_major",
   "browser_major",
 ])
+
+/** `passkey_ceremony` props that carry a `major.minor` version and never a patch. */
+export const PASSKEY_CEREMONY_VERSION_PROPS: ReadonlySet<string> = new Set(["os_version"])
+export const PASSKEY_VERSION_PATTERN = /^[1-9]\d{0,2}\.(?:0|[1-9]\d{0,2})$/
 
 const PASSKEY_PLATFORMS: ReadonlySet<string> = new Set(["web", "web-signup", "campaign-web"])
 /** The wallet front that carries no identifier: its build version is stored and never exported. */
@@ -671,6 +678,12 @@ export function projectPasskeyProps(
   for (const [key, value] of Object.entries(props ?? {})) {
     if (key === "flow" && platform !== "web") continue
     if (typeof value === "string" && PASSKEY_CEREMONY_ENUM_PROPS.get(key)?.has(value)) {
+      payload[key] = value
+    } else if (
+      PASSKEY_CEREMONY_VERSION_PROPS.has(key) &&
+      typeof value === "string" &&
+      PASSKEY_VERSION_PATTERN.test(value)
+    ) {
       payload[key] = value
     } else if (
       PASSKEY_CEREMONY_MAJOR_PROPS.has(key) &&
@@ -724,9 +737,9 @@ export function projectPasskeyCeremony(body: z.infer<typeof PasskeyCeremonySchem
 }
 
 /**
- * The wallet's hand-off diagnostics and their allowed values, mirroring web-wallet
+ * The wallet's identifier-free diagnostics and their allowed values, mirroring web-wallet
  * `SIGNUP_HANDOFF_VOCABULARY` (src/lib/analytics.ts); its export contract test fails when the two
- * drift. Sent on the signup platform before any consent answer, so they are kept like a signup
+ * drift. Sent on the signup platform whatever the consent answer, so they are kept like a signup
  * passkey result: no identifier, no user agent, the UTC hour.
  */
 export const HANDOFF_EVENT_PROPS: ReadonlyMap<
@@ -752,11 +765,25 @@ export const HANDOFF_EVENT_PROPS: ReadonlyMap<
       key_source: ["handoff", "cache", "ceremony"],
       material: ["accepted", "none"],
     },
+    // One per sign-in or unlock where this computer's own passkey copy looks diverged: the certain
+    // wrong key, or a Mac's own copy finding no wallet.
+    passkey_divergence: {
+      reason: ["local_copy_wrong_key", "no_wallet_for_passkey"],
+      ceremony: ["sign_in", "unlock"],
+      os: ["ios", "macos", "android", "windows", "linux", "chromeos", "unknown"],
+      browser: ["safari", "chrome", "edge", "firefox", "samsung", "brave", "unknown"],
+      extension_present: ["yes", "no"],
+    },
   }).map(([event, props]) => [
     event,
     new Map(Object.entries(props).map(([key, values]) => [key, new Set(values)] as const)),
   ]),
 )
+
+/** The diagnostics' props kept by `PASSKEY_VERSION_PATTERN`; mirrors `SIGNUP_VERSION_PROPS`. */
+export const HANDOFF_EVENT_VERSION_PROPS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["passkey_divergence", new Set(["os_version"])],
+])
 
 const HandoffEventSchema = EventSchema.extend({
   session_id: z.unknown().optional(),
@@ -769,9 +796,12 @@ export function projectHandoffProps(
   props: Record<string, unknown> | undefined,
 ): Record<string, string> {
   const vocabulary = HANDOFF_EVENT_PROPS.get(event)
+  const versions = HANDOFF_EVENT_VERSION_PROPS.get(event)
   const payload: Record<string, string> = {}
   for (const [key, value] of Object.entries(props ?? {})) {
-    if (typeof value === "string" && vocabulary?.get(key)?.has(value)) payload[key] = value
+    if (typeof value !== "string") continue
+    if (vocabulary?.get(key)?.has(value)) payload[key] = value
+    else if (versions?.has(key) && PASSKEY_VERSION_PATTERN.test(value)) payload[key] = value
   }
   return payload
 }

@@ -13,6 +13,7 @@ import type {
   PasskeyRequestHook,
   PasskeyRequestSignal,
 } from "../ceremony/passkeyCeremony.js"
+import { passkeyCallReplaced } from "../ceremony/passkeyCeremony.js"
 import { currentDevicePosture } from "./devicePosture.js"
 import {
   type PhoneReach,
@@ -32,6 +33,7 @@ import {
   classifyPasskeyError,
   elapsedBucketFor,
   passkeyEnvironmentPropsFor,
+  passkeyOsVersionFor,
   passkeyRouteFor,
   phoneReachFor,
   promptsBucketFor,
@@ -45,6 +47,7 @@ import {
   type PasskeyCeremonyKind,
   type PasskeyCredentialCreated,
   type PasskeyElapsed,
+  type PasskeyExtensionPresent,
   type PasskeyFlow,
   type PasskeyOutcome,
   type PasskeyPhoneReach,
@@ -69,6 +72,8 @@ export type PasskeyCeremonyProps = {
   attempt?: PasskeyAttempt
   elapsed?: PasskeyElapsed
   phone_reach?: PasskeyPhoneReach
+  extension_present?: PasskeyExtensionPresent
+  os_version?: string
 } & PasskeyEnvironmentProps
 
 export type PasskeyTelemetryEnvironment = Pick<PasskeyTelemetrySnapshot, "posture" | "userAgent">
@@ -134,6 +139,8 @@ export type PasskeyTelemetryOptions = {
   syncEnvironment?: () => PasskeyTelemetryEnvironment
   /** The provider a snapshot names before any request of this page load. */
   fallbackProvider?: () => PasskeyProvider
+  /** Whether the page's passkey call has been replaced; `undefined` when it cannot tell. */
+  callReplaced?: () => boolean | undefined
   pageHideTarget?: EventTarget
 }
 
@@ -185,6 +192,8 @@ type Attempt = {
   /** Its event is decided; requests its run still makes are silent. */
   closed: boolean
   phoneReach?: PasskeyPhoneReach
+  /** Read once, at the attempt's first issued request. */
+  callReplaced?: { value: boolean | undefined }
 }
 
 type Ending =
@@ -237,6 +246,7 @@ const defaultPageHideTarget = (): EventTarget | undefined => {
 export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): PasskeyTelemetry {
   const now = options.now ?? defaultNow
   const syncEnvironment = options.syncEnvironment ?? defaultSyncEnvironment
+  const callReplaced = options.callReplaced ?? passkeyCallReplaced
   const pageHideTarget = options.pageHideTarget ?? defaultPageHideTarget()
 
   let environment: PasskeyTelemetryEnvironment | undefined
@@ -355,6 +365,13 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       undefined,
     )
     const env = currentEnvironment()
+    const environment = passkeyEnvironmentPropsFor(env)
+    const osVersion = passkeyOsVersionFor(env.userAgent)
+    const replaced =
+      environment.device_class === "laptop" &&
+      (attempt.ceremony === "sign_in" || attempt.ceremony === "unlock")
+        ? attempt.callReplaced?.value
+        : undefined
     const props: PasskeyCeremonyProps = {
       ceremony: attempt.ceremony,
       ...(attempt.flow ? { flow: attempt.flow } : {}),
@@ -372,7 +389,11 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       ...(attempt.number === undefined ? {} : { attempt: attemptBucketFor(attempt.number) }),
       ...(last ? { elapsed: elapsedBucketFor((last.settledAt ?? now()) - last.issuedAt) } : {}),
       ...(attempt.phoneReach ? { phone_reach: attempt.phoneReach } : {}),
-      ...passkeyEnvironmentPropsFor(env),
+      ...(replaced === undefined
+        ? {}
+        : { extension_present: replaced ? ("yes" as const) : ("no" as const) }),
+      ...environment,
+      ...(osVersion === undefined ? {} : { os_version: osVersion }),
     }
     quiet(() => Promise.resolve(options.send(props)).catch(() => {}))
   }
@@ -393,6 +414,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       if (!call || call.issuedAt !== undefined) return
       call.issuedAt = now()
       if (!call.attempt.closed) call.attempt.number ??= ++attemptsIssued
+      call.attempt.callReplaced ??= { value: quiet(callReplaced) }
       return
     }
     if (signal.kind === "create") latestAaguid = signal.evidence?.aaguid

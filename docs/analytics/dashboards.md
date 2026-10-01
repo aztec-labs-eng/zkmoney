@@ -26,7 +26,7 @@ space, never joinable to a device.
 
 ## What consent lets the dashboards see
 
-Ordinary wallet events and paylink lifecycle events leave the device only from a browser whose `analyticsConsent` is on. It is off by default, and the wallet asks for it once, at the end of signup. Events from before an answer are dropped, not buffered, and are never sent later. Only the identifier-free signup stream (signup passkey results and the campaign hand-off diagnostics), the paylink-web landing beacon and the campaign pings report without it.
+Ordinary wallet events and paylink lifecycle events leave the device only from a browser whose `analyticsConsent` is on. It is off by default, and the wallet asks for it once, at the end of signup. Events from before an answer are dropped, not buffered, and are never sent later. Only the identifier-free signup stream (signup passkey results, the campaign hand-off diagnostics and the passkey divergence diagnostic), the paylink-web landing beacon and the campaign pings report without it.
 
 So every device panel counts consenting browsers, and a missing step is not drop-off unless the same browser had consented before that step. In particular:
 
@@ -37,6 +37,8 @@ So every device panel counts consenting browsers, and a missing step is not drop
 - A returning user who signs in on a new browser is never asked; they report only after turning analytics on in Settings.
 
 The campaign hand-off diagnostics, `handoff_received` and `handoff_adopted`, go on that same identifier-free signup stream whatever the answer: closed props, no session id, no cookie, stored at the hour. They count hand-off receipts and key sources in aggregate and are never a signup ([Campaign dashboards](./campaign-dashboards.md), Hand-off health).
+
+`passkey_divergence` goes on the same stream, on the same footing, from a sign-in or an unlock, including in a browser that declined analytics or was never asked. The wallet sends it when this computer's own copy of a passkey looks diverged (see [Passkeys](#7-passkeys), Divergence). It carries six closed props and nothing else: `reason`, `ceremony`, `os`, `os_version`, `browser` and `extension_present`. Like the other rows on this stream, it is stored with the wallet's build version, which stays in Postgres and is left off the PostHog copy. It is collected with no identifier, which is not the same as unlinkable: a browser that did agree to analytics also sends those values on its identified `passkey_ceremony` row, so in a quiet hour the two can be matched by value and hour. The match adds nothing to what the identified row already holds.
 
 Consented wallet events also carry the browser's approximate country and first-level region (see [Wallet geography](#8-wallet-geography)). No other stream carries them, whatever its consent answer.
 
@@ -159,9 +161,10 @@ streams out of the denominator. A new wallet is first seen at `wallet_entered`: 
 Every passkey action in the launch campaign and the web wallet ends in at most one
 `passkey_ceremony` event: ceremony, outcome and reason, provider, whether a credential was created,
 route, request count (`prompts`), attempt number, last request duration (`elapsed`), on laptop
-creations the phone-route check (`phone_reach`), device class, and OS and browser families with
-majors. The values are the closed list in
-`packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
+creations the phone-route check (`phone_reach`), on laptop sign-ins and unlocks whether the page's
+passkey call had been replaced (`extension_present`), device class, OS and browser families with
+majors, and the OS version to the minor (`os_version`, such as `26.2`, never a patch). The values
+are the closed list in `packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
 
 This data comes from two collection methods, and `platform` tells them apart. A passkey step that the
 signup flow opened is identifier-free and no consent is asked for it — `campaign-web` on the
@@ -217,8 +220,8 @@ Caveats:
   ping sent again after an unacknowledged delivery keeps its event id, hour, event name and distinct
   id; PostHog treats such copies as duplicates but merges them only eventually, so a count can
   include both for a while. Wallet signup rows (`web-signup`) ride those same batches, and so do
-  the wallet's hand-off diagnostics (`handoff_received`, `handoff_adopted`); only the consent-gated
-  `web` rows arrive in real time.
+  the wallet's hand-off diagnostics (`handoff_received`, `handoff_adopted`) and `passkey_divergence`;
+  only the consent-gated `web` rows arrive in real time.
 - **Only `in_app_cancel` is certainly the user's choice.** `prompt_closed` is the browser's
   `NotAllowedError`, which covers a user dismissal, a timeout and "no eligible passkey" alike.
 - **`phone_reach` sizes laptops that cannot reach a phone; it does not explain closed QR sheets.**
@@ -233,7 +236,22 @@ Caveats:
 - **`not_reported` readings are hypotheses.** An all-zero AAGUID names no provider (security keys
   under `attestation: "none"` report one); panels always show its raw share.
 - **OS versions are as reported.** iOS versions come from the user agent, where iOS 26 Safari
-  reports 18; macOS, Windows and Android majors come only from client hints.
+  reports 18; macOS, Windows and Android majors come only from client hints. `os_major` keeps that
+  meaning, so an iOS 26 Safari row reads `os_major = 18`.
+- **`os_version` is sent only where the browser tells the truth.** macOS and Android: Client Hints,
+  so Chrome, Brave and Edge only; Safari and Firefox on a Mac send none. iOS: Safari only. From
+  Safari 26 it is Safari's own version, which ships with iOS and stands in for it; below that it is
+  the user agent's OS version, which is real there. Other iOS browsers, Windows, Linux and ChromeOS
+  send none. It never carries a patch, so `15.7` covers macOS 15.7.0 to 15.7.4 and 15.7.5 alike.
+  Rows from builds before it lack it.
+- **`extension_present` says what the page looked like, not who answered.** It is read once, when
+  a laptop sign-in's or unlock's first request goes out. `no` means the page's passkey call looked
+  native; `yes` means something had replaced it, which is how a password manager's extension steps
+  in, but not that the extension answered. It is absent when the call could not be inspected. On a
+  Chrome-family Mac, `no` still leaves iCloud Keychain, Google Password Manager and the Chrome
+  profile; on Safari it is most likely iCloud Keychain, though a manager that answers through the
+  system's own sheet reads the same. A macOS version (Chrome only) and a likely manager (Safari
+  only) never land on one row.
 - **Browser families are as detected.** Brave is counted only when its brand is exposed, so Brave
   counts are incomplete, and Brave's majors are Chromium's.
 - **Attempts are per page load.** `attempt = 1` is the first action in a page load that showed a
@@ -275,6 +293,21 @@ Caveats:
 - **The 5-event floor is display-only.** Rate panels hide small groups, but the raw events stay
   queryable by PostHog project members.
 
+**Divergence.** A Mac reading its iCloud-synced copy of a passkey made on an iPhone can return the wrong key ([secret-key.md](../account/secret-key.md#known-prf-issues), issue 1). Two things report it, and they are never added together.
+
+- `passkey_ceremony` with `reason = local_copy_wrong_key` is the certain verdict: a laptop whose own copy answered with a key that does not open the account. It is reached two ways. Where this browser holds the account's record (an unlock, or a sign-in to a remembered account), the slot the record is bound to was read and did not reproduce the recorded address. On a sign-in pinned to a typed tag, both key slots were read, the answer is the account's own passkey and the account has one key. The weaker "this attempt didn't open it" keeps `passkey_mismatch`. These rows are sign-ins and unlocks, so they come only from a browser that agreed to analytics, and a browser that has only ever signed in was never asked. Zero rows is not evidence of absence.
+- `passkey_divergence` is the count to read. It is sent with no identifier, whatever the consent answer, with a `reason`:
+  - `local_copy_wrong_key`: the same certain verdict.
+  - `no_wallet_for_passkey`: a sign-in on a Mac laptop that this computer answered with its own copy and that found no wallet. This is a profile, not proof: picking a passkey that has no wallet looks the same.
+
+  An ordinary `passkey_mismatch` sends none; it mostly means the wrong passkey was picked.
+
+The event counts attempts, not people: every retry that ends the same way sends another, and nothing ties two events together. The `no_wallet_for_passkey` reason is sent when the sign-in ends, before the sign-in screen checks the tag the visitor typed, so it includes sign-ins the screen then showed to be a different passkey or a record the registry could not confirm. One fault can land under both reasons: the wrong-key card, then Show passkeys answered by the same copy. Safari on an iPad reports itself as a Mac, so Safari rows, which never carry `os_version`, include tablets.
+
+No panel reads `passkey_divergence` yet. Query it by `reason`, `os_version`, `browser` and `extension_present`. For scale on the signup stream, count `passkey_ceremony` rows with `reason = no_wallet_for_passkey`, `ceremony = sign_in`, `platform = web-signup`, `route = same_device` and `os = macos`, and give their share of all rows with those filters minus the reason. `flow` is not stored on `web-signup` rows, so those are every sign-in the signup flow opened, the campaign hand-off's fallback and a passkey reused during signup alike; they cannot isolate hand-offs.
+
+What neither can see: Safari on a Mac from 18.6 up to 26 reports every answer as another device's, so a local read there sends no verdict, no divergence event and no `same_device` route. Safari 26.0 to 26.3 is taken at its word, though which device it says answered has not been measured there. Two other places where the same miss can surface keep `passkey_mismatch` and send no event: a stored-record mismatch inside the campaign hand-off, and unlocks on the deposit and pending-registration paths.
+
 Staging check (operator, not CI): seed with `pnpm posthog:seed --env staging --dry --prune` first and read what it would remove, then `pnpm posthog:seed --env staging --prune` (see [Metrics environments](./environments.md#dashboards)). The seeder matches insights by name. A panel whose spec lists its former names is renamed in place; a renamed panel without them — the wallet creation chart among them — leaves its predecessor published beside the new one until `--prune`. Then send a fixture set to the staging `/events`
 endpoint that includes a `SecurityError` creation, a created credential followed by a cancelled
 chained assertion, a failed create followed by a successful sign-in in one page load, a group under
@@ -284,8 +317,9 @@ filter, then open the seeded dashboard and compare the rendered values with the 
 including series count, percentage formatting, axis assignment, and the values after a date-filter
 change. Campaign fixtures reach PostHog only after their hour has closed; wait for them first.
 
-Apply migrations `010_posthog_passkey_cursor.sql` and `014_signup_forward_index.sql` before
-deploying the API. They add the cursor and the index the hourly send reads; without them the send
+Apply migrations `010_posthog_passkey_cursor.sql`, `014_signup_forward_index.sql` and
+`015_identifier_free_forward_index.sql` before deploying the API. They add the cursor and the index
+the hourly send reads (015's, which also covers `passkey_divergence`); without them the send
 logs `[posthog-passkey] forward failed` every run and sends nothing, while ingest is unaffected.
 
 Recovery (campaign send): the job keeps its state in the single `posthog_passkey_cursor` row —

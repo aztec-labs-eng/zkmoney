@@ -47,6 +47,7 @@ import {
   PASSKEY_NOT_ON_DEVICE,
   PasskeyRefusal,
   isPasskeyNotOffered,
+  noWalletHintFor,
   QUEUED_REGISTRATION,
   REGISTRY_UNANCHORED,
   RESERVED_REGISTRATION,
@@ -73,6 +74,7 @@ import {
   diagnoseUnknown,
   lookupPasskeyByTag,
   type MissDiagnosis,
+  type PinnedEvidence,
   type UnknownDiagnosis,
 } from "./findPasskeyByTag"
 import {
@@ -214,18 +216,33 @@ const reservedCard = (tag: string): Refusal => ({
   resumeTag: tag,
 })
 
+/** A sole key is proven only by a read that found one; an entry with no read proves nothing. */
+const pinnedEvidence = (moreKeys: boolean | undefined): PinnedEvidence => ({
+  laptop: currentDevicePosture() === "laptop",
+  moreKeys: moreKeys !== false,
+})
+
 /**
  * What a sign-in result means for its passkey attempt. `unknown` found no wallet, or, pinned to a
  * tag's account, is read the way the refusal card reads it. Every other result succeeded.
  */
 const enterOutcome =
-  (pinnedTo?: string) =>
+  (pinned?: Pick<Found, "l2Address" | "moreKeys">) =>
   (result: EnterResult): PasskeyClassification | undefined => {
     if (result.entered || result.reason !== "unknown") return undefined
-    if (pinnedTo === undefined) return { outcome: "refused", reason: "no_wallet_for_passkey" }
-    return diagnoseUnknown(result, pinnedTo) === "REGISTRY_UNANCHORED"
-      ? { outcome: "failed", reason: "registry_unconfirmed" }
-      : { outcome: "refused", reason: "passkey_mismatch" }
+    if (pinned === undefined) return { outcome: "refused", reason: "no_wallet_for_passkey" }
+    const mismatch = (wrongKey: boolean): PasskeyClassification => ({
+      outcome: "refused",
+      reason: wrongKey ? "local_copy_wrong_key" : "passkey_mismatch",
+    })
+    if (result.storedAddressMismatch && result.verdict) {
+      return mismatch(result.verdict === "wrong-key")
+    }
+    const diagnosis = diagnoseUnknown(result, pinned.l2Address, pinnedEvidence(pinned.moreKeys))
+    if (diagnosis === "REGISTRY_UNANCHORED") {
+      return { outcome: "failed", reason: "registry_unconfirmed" }
+    }
+    return mismatch(diagnosis === "LOCAL_COPY_WRONG_KEY")
   }
 
 /**
@@ -371,9 +388,9 @@ export function EnterAppScreen() {
   )
 
   // A refusal is not an error to report, but it is a failed entry for the funnel.
-  const refuse = (e: Error, action: Entry["action"] = "enter") => {
+  const refuse = (e: Error, action: Entry["action"] = "enter", hint?: string) => {
     fireEvent("action_failed", { action, code: failureCode(e) })
-    setRefusal({ name: e.name, message: e.message })
+    setRefusal({ name: e.name, message: hint ? `${e.message} ${hint}` : e.message })
   }
   const failByTag = (outcome: keyof typeof BY_TAG_FAILURE_CODES) =>
     fireEvent("action_failed", { action: "enter:by-tag", code: BY_TAG_FAILURE_CODES[outcome] })
@@ -752,11 +769,7 @@ export function EnterAppScreen() {
           setRefusal({ name: STORED_ADDRESS_MISMATCH, message: "", verdict: result.verdict })
           return
         }
-        // A sole key is proven only by a read that found one; an entry with no read proves nothing.
-        const diagnosis = diagnoseUnknown(result, entry.l2Address, {
-          laptop: currentDevicePosture() === "laptop",
-          moreKeys: entry.moreKeys !== false,
-        })
+        const diagnosis = diagnoseUnknown(result, entry.l2Address, pinnedEvidence(entry.moreKeys))
         failByTag(diagnosis)
         // This computer's copy of the account's one key answered with the wrong value: the same card
         // as a record mismatch, whose way on is another device.
@@ -776,7 +789,11 @@ export function EnterAppScreen() {
       // A cancel during the diagnosis ends here: neither card is the cancelled attempt's to show.
       const diagnosed = await diagnosedMiss(result, entry, live)
       if (diagnosed || !live()) return
-      refuse(new NoWalletForPasskeyError(), entry.action)
+      refuse(
+        new NoWalletForPasskeyError(),
+        entry.action,
+        noWalletHintFor(result.observed?.attachment),
+      )
     } else if (result.reason === "confirm") {
       claimRef.current = result.claim
       accountRef.current = result.account
@@ -982,7 +999,7 @@ export function EnterAppScreen() {
                 restoreCache: false,
                 own,
               }),
-            enterOutcome(target.l2Address),
+            enterOutcome(target),
           )
         } catch (e) {
           if (reloadIfSwitched({ tag: target.tag, action: "enter:by-tag" })) return

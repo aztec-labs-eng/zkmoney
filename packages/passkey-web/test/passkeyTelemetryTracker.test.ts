@@ -22,11 +22,14 @@ import {
   type PasskeyTelemetryOptions,
   createPasskeyTelemetry,
 } from "../src/policy/passkeyTelemetryTracker.js"
+import { passkeyReportEnvFor } from "../src/policy/passkeyTelemetry.js"
 import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_CEREMONY_INTEGER_PROPS,
+  PASSKEY_CEREMONY_VERSION_PROPS,
   PASSKEY_MAJOR_MAX,
   PASSKEY_MAJOR_MIN,
+  PASSKEY_VERSION_PATTERN,
 } from "../src/policy/passkeyTelemetryVocabulary.js"
 import { parseUserAgent } from "../src/policy/userAgentInfo.js"
 import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony.js"
@@ -50,6 +53,7 @@ const HINTED_MAC_PROPS = {
   os_major: 15,
   browser: "chrome",
   browser_major: 140,
+  os_version: "15.1",
 }
 
 /** Every object any tracker in this file sent through the default harness. */
@@ -70,6 +74,8 @@ function harness(options: Partial<PasskeyTelemetryOptions> = {}) {
       posture: "laptop",
       userAgent: parseUserAgent({ userAgent: CHROME_MAC }),
     }),
+    // Cannot tell, so rows carry no extension flag unless a test supplies a reading.
+    callReplaced: () => undefined,
     pageHideTarget,
     ...options,
   })
@@ -159,6 +165,10 @@ afterEach(() => {
         expect(Number.isInteger(value), key).toBe(true)
         expect(value as number).toBeGreaterThanOrEqual(PASSKEY_MAJOR_MIN)
         expect(value as number).toBeLessThanOrEqual(PASSKEY_MAJOR_MAX)
+        continue
+      }
+      if ((PASSKEY_CEREMONY_VERSION_PROPS as readonly string[]).includes(key)) {
+        expect(value, key).toMatch(PASSKEY_VERSION_PATTERN)
         continue
       }
       expect(Object.keys(PASSKEY_CEREMONY_ENUM_PROPS), key).toContain(key)
@@ -1459,6 +1469,7 @@ describe("never in the way", () => {
         os_major: 18,
         browser: "safari",
         browser_major: 26,
+        os_version: "26.0",
       }),
     ])
   })
@@ -1779,5 +1790,193 @@ describe("a browser that labels another device's answer as this one's", () => {
     expect(h.sent).toEqual([
       expect.objectContaining({ route: "same_device", device_class: "phone" }),
     ])
+  })
+})
+
+describe("the OS version", () => {
+  const signIn = async (h: ReturnType<typeof harness>) => {
+    const ceremony = h.telemetry.wrap(
+      scripted(h.telemetry.requestHook, h.advance, [{ answer: LOCAL_ASSERT }]),
+    )
+    await h.telemetry.track({ ceremony: "sign_in" }, () => ceremony.assert(assertRequest()))
+  }
+
+  it("is absent until Client Hints supply it on a Mac", async () => {
+    const full = deferred<PasskeyTelemetryEnvironment>()
+    const h = harness({ environment: () => full.promise })
+    await signIn(h)
+    full.resolve(HINTED_MAC)
+    await full.promise
+    await signIn(h)
+    expect(h.sent[0]).not.toHaveProperty("os_version")
+    expect(h.sent[1]).toMatchObject({ os_version: "15.1" })
+  })
+
+  it("never carries a patch, on a row or in the report env", async () => {
+    const environment: PasskeyTelemetryEnvironment = {
+      posture: "laptop",
+      userAgent: parseUserAgent({
+        userAgent: CHROME_MAC,
+        userAgentData: { platform: "macOS", platformVersion: "26.3.2" },
+      }),
+    }
+    const h = harness({
+      environment: () => Promise.resolve(environment),
+      syncEnvironment: () => environment,
+    })
+    await signIn(h)
+    expect(h.sent).toEqual([expect.objectContaining({ os_major: 26, os_version: "26.3" })])
+    const reportEnv = passkeyReportEnvFor(h.telemetry.snapshot())
+    expect(reportEnv).not.toHaveProperty("os_version")
+    expect(JSON.stringify([h.sent, reportEnv])).not.toMatch(/\d+\.\d+\.\d+/)
+  })
+})
+
+describe("the extension flag", () => {
+  const phoneAnswer: PasskeyAnswerEvidence = {
+    authenticatorAttachment: "cross-platform",
+    backupEligible: true,
+  }
+
+  /** One attempt that makes `steps.length` assertions. */
+  const attempt = async (
+    h: ReturnType<typeof harness>,
+    context: PasskeyAttemptContext,
+    steps: Step[] = [{ answer: LOCAL_ASSERT }],
+  ) => {
+    const ceremony = h.telemetry.wrap(scripted(h.telemetry.requestHook, h.advance, [...steps]))
+    await h.telemetry.track(context, async () => {
+      for (let i = 0; i < steps.length; i++) await ceremony.assert(assertRequest())
+    })
+  }
+
+  it.each([
+    ["sign_in", false, "no"],
+    ["sign_in", true, "yes"],
+    ["unlock", false, "no"],
+    ["unlock", true, "yes"],
+  ] as const)(
+    "on a laptop %s reads a replaced call of %s as %s",
+    async (ceremony, replaced, flag) => {
+      const h = harness({ callReplaced: () => replaced })
+      await attempt(h, { ceremony })
+      expect(h.sent).toEqual([expect.objectContaining({ extension_present: flag })])
+    },
+  )
+
+  it("is read once, at the attempt's first request", async () => {
+    const callReplaced = vi.fn<() => boolean>().mockReturnValueOnce(false).mockReturnValue(true)
+    const h = harness({ callReplaced })
+    await attempt(h, { ceremony: "sign_in" }, [{ answer: LOCAL_ASSERT }, { answer: LOCAL_ASSERT }])
+    expect(h.sent).toEqual([expect.objectContaining({ extension_present: "no", prompts: "2+" })])
+    expect(callReplaced).toHaveBeenCalledTimes(1)
+  })
+
+  it("is left off when the reading fails, and not read again", async () => {
+    const callReplaced = vi
+      .fn<() => boolean>()
+      .mockImplementationOnce(() => {
+        throw new Error("cannot inspect")
+      })
+      .mockReturnValue(false)
+    const h = harness({ callReplaced })
+    await attempt(h, { ceremony: "sign_in" }, [{ answer: LOCAL_ASSERT }, { answer: LOCAL_ASSERT }])
+    expect(h.sent).toHaveLength(1)
+    expect(h.sent[0]).not.toHaveProperty("extension_present")
+    expect(callReplaced).toHaveBeenCalledTimes(1)
+  })
+
+  it("describes the page, whichever device answers", async () => {
+    const h = harness({ callReplaced: () => false })
+    await attempt(h, { ceremony: "sign_in" }, [{ answer: phoneAnswer }])
+    expect(h.sent).toEqual([
+      expect.objectContaining({ route: "phone_qr", extension_present: "no" }),
+    ])
+  })
+
+  it("is captured before the full environment arrives", async () => {
+    const h = harness({ environment: () => new Promise(() => {}), callReplaced: () => true })
+    await attempt(h, { ceremony: "sign_in" })
+    expect(h.sent).toEqual([expect.objectContaining({ extension_present: "yes" })])
+    expect(h.sent[0]).not.toHaveProperty("os_version")
+  })
+
+  it("is left off a phone, an approval, a creation and a row with no request", async () => {
+    const phone: PasskeyTelemetryEnvironment = {
+      posture: "phone",
+      userAgent: parseUserAgent({ userAgent: SAFARI_IPHONE }),
+    }
+    const onPhone = harness({
+      environment: () => Promise.resolve(phone),
+      syncEnvironment: () => phone,
+      callReplaced: () => false,
+    })
+    await attempt(onPhone, { ceremony: "sign_in" })
+
+    const approval = harness({ callReplaced: () => false })
+    await attempt(approval, { ceremony: "approve_tx" })
+
+    // A creation that follows up with an assertion of its own.
+    const creation = harness({ callReplaced: () => false })
+    const ceremony = creation.telemetry.wrap(
+      scripted(creation.telemetry.requestHook, creation.advance, [
+        { answer: QR_CREATE },
+        { answer: LOCAL_ASSERT },
+      ]),
+    )
+    await creation.telemetry.track({ ceremony: "create" }, async () => {
+      await ceremony.create(createRequest())
+      await ceremony.assert(assertRequest())
+    })
+
+    const callReplaced = vi.fn(() => false)
+    const promptFree = harness({ callReplaced })
+    promptFree.telemetry
+      .begin({ ceremony: "sign_in" })
+      .end({ outcome: "refused", reason: "no_wallet_for_passkey" })
+
+    for (const h of [onPhone, approval, creation, promptFree]) {
+      expect(h.sent).toHaveLength(1)
+      expect(h.sent[0]).not.toHaveProperty("extension_present")
+    }
+    expect(callReplaced).not.toHaveBeenCalled()
+  })
+
+  describe("with the page's own passkey call", () => {
+    const install = (descriptor: PropertyDescriptor) =>
+      Object.defineProperty(navigator, "credentials", { configurable: true, ...descriptor })
+
+    afterEach(() => {
+      delete (navigator as { credentials?: unknown }).credentials
+    })
+
+    it.each([
+      ["a native call", { value: { get: Promise.resolve.bind(Promise) } }, "no"],
+      ["a script call", { value: { get: async () => null } }, "yes"],
+    ] as const)("reads %s as %s", async (_name, descriptor, flag) => {
+      install(descriptor)
+      const h = harness({ callReplaced: undefined })
+      await attempt(h, { ceremony: "sign_in" })
+      expect(h.sent).toEqual([expect.objectContaining({ extension_present: flag })])
+    })
+
+    it.each([
+      ["no call", { value: {} }],
+      ["a call that is not a function", { value: { get: "get" } }],
+      [
+        "a call it cannot reach",
+        {
+          get: () => {
+            throw new Error("blocked")
+          },
+        },
+      ],
+    ] as const)("leaves the flag off with %s", async (_name, descriptor) => {
+      install(descriptor)
+      const h = harness({ callReplaced: undefined })
+      await attempt(h, { ceremony: "sign_in" })
+      expect(h.sent).toHaveLength(1)
+      expect(h.sent[0]).not.toHaveProperty("extension_present")
+    })
   })
 })

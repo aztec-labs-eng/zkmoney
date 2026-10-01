@@ -20,6 +20,7 @@ import {
   classifyPasskeyError,
   elapsedBucketFor,
   passkeyEnvironmentPropsFor,
+  passkeyOsVersionFor,
   passkeyReportEnvFor,
   passkeyRouteFor,
   phoneReachFor,
@@ -56,6 +57,50 @@ const env = (snapshot: UserAgentSnapshot, posture: DevicePosture = "laptop") =>
 const hinted = (userAgent: string, platform: string, platformVersion?: string) => ({
   userAgent,
   userAgentData: { platform, platformVersion },
+})
+
+describe("passkeyOsVersionFor", () => {
+  const version = (snapshot: UserAgentSnapshot) => passkeyOsVersionFor(parseUserAgent(snapshot))
+  const iphone = (osToken: string, rest: string) => ({
+    userAgent: `Mozilla/5.0 (iPhone; CPU iPhone OS ${osToken} like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${rest}`,
+  })
+
+  it("reads macOS and Android to the minor from Client Hints, never the patch", () => {
+    expect(version(hinted(UA.chromeMac, "macOS", "26.2.0"))).toBe("26.2")
+    expect(version(hinted(UA.chromeMac, "macOS", "15.7.4"))).toBe("15.7")
+    expect(version(hinted(UA.chromeAndroid, "Android", "14.0.0"))).toBe("14.0")
+  })
+
+  it("reads nothing from a frozen user agent or a version with no minor", () => {
+    expect(version({ userAgent: UA.chromeMac })).toBeUndefined()
+    expect(version({ userAgent: UA.chromeAndroid })).toBeUndefined()
+    expect(version(hinted(UA.chromeMac, "macOS"))).toBeUndefined()
+    expect(version(hinted(UA.chromeAndroid, "Android", "14"))).toBeUndefined()
+    expect(version(hinted(UA.chromeMac, "macOS", "0.5.0"))).toBeUndefined()
+    expect(version(hinted(UA.chromeMac, "macOS", "1000.1.0"))).toBeUndefined()
+  })
+
+  it("reads nothing on Windows, Linux or ChromeOS", () => {
+    expect(version(hinted(UA.chromeWindows, "Windows", "15.0.0"))).toBeUndefined()
+    expect(version(hinted(UA.chromeLinux, "Linux", "6.8.0"))).toBeUndefined()
+    expect(version(hinted(UA.chromeOs, "Chrome OS", "16.0.0"))).toBeUndefined()
+  })
+
+  it("takes Safari's own version on iOS once the OS token is frozen", () => {
+    expect(version({ userAgent: UA.safariIphone })).toBe("26.0")
+    expect(version(iphone("18_7", "Version/26.5 Mobile/15E148 Safari/604.1"))).toBe("26.5")
+  })
+
+  it("takes the OS token on iOS while it is real, where Safari's version can lag", () => {
+    expect(version(iphone("18_4", "Version/18.4 Mobile/15E148 Safari/604.1"))).toBe("18.4")
+    expect(version(iphone("15_7", "Version/15.6,2 Mobile/15E148 Safari/604.1"))).toBe("15.7")
+  })
+
+  it("reads nothing from an iOS browser that is not Safari", () => {
+    expect(version(iphone("18_7", "CriOS/140.0.0.0 Mobile/15E148 Safari/604.1"))).toBeUndefined()
+    expect(version(iphone("18_7", "FxiOS/140.0 Mobile/15E148 Safari/605.1.15"))).toBeUndefined()
+    expect(version(iphone("18_7", "Mobile/15E148"))).toBeUndefined()
+  })
 })
 
 describe("passkeyEnvironmentPropsFor", () => {
@@ -105,6 +150,10 @@ describe("passkeyEnvironmentPropsFor", () => {
       browser: "safari",
       browser_major: 26,
     })
+  })
+
+  it("carries no OS version of its own", () => {
+    expect(env(hinted(UA.chromeMac, "macOS", "26.2.0"))).not.toHaveProperty("os_version")
   })
 
   it("reports Brave with its Chromium major", () => {

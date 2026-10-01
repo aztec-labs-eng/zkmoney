@@ -1,4 +1,9 @@
 import { sha256 } from "@noble/hashes/sha2"
+import {
+  PASSKEY_BROWSER_FAMILIES,
+  PASSKEY_EXTENSION_PRESENT,
+  PASSKEY_OS_FAMILIES,
+} from "@obsidion/passkey-web"
 import { isDemoMode } from "../dev/demoFlag"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 
@@ -134,10 +139,10 @@ export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefine
 
 /**
  * Opt-in consent gate. Fails closed: until App.tsx binds the config-backed getter AND the user has
- * granted consent (local config `analyticsConsent`), no event leaves the device. Three things do not
- * pass through it: a passkey result the signup flow opened and the campaign hand-off diagnostics,
- * which carry no identifier (see `fireSignupEvent`), and a report the user submits by hand, which
- * is its own consent.
+ * granted consent (local config `analyticsConsent`), no event leaves the device. Two things do not
+ * pass through it: the identifier-free events (see `fireSignupEvent`), which are a passkey result
+ * the signup flow opened, the campaign hand-off diagnostics and `passkey_divergence`, and a report
+ * the user submits by hand, which is its own consent.
  */
 let consentGranted: () => boolean = () => false
 
@@ -296,7 +301,7 @@ const SIGNUP_PLATFORM = "web-signup"
 const SIGNUP_FLOWS: ReadonlySet<string> = new Set(["onboarding", "handoff"])
 
 /**
- * The campaign hand-off diagnostics' closed vocabulary. zkmoney-api's HANDOFF_EVENT_PROPS mirrors
+ * The identifier-free diagnostics' closed vocabulary. zkmoney-api's HANDOFF_EVENT_PROPS mirrors
  * it; the export contract test fails when the two drift.
  */
 export const SIGNUP_HANDOFF_VOCABULARY = {
@@ -316,7 +321,18 @@ export const SIGNUP_HANDOFF_VOCABULARY = {
     key_source: ["handoff", "cache", "ceremony"],
     material: ["accepted", "none"],
   },
+  // The environment props take the `passkey_ceremony` row's own values.
+  passkey_divergence: {
+    reason: ["local_copy_wrong_key", "no_wallet_for_passkey"],
+    ceremony: ["sign_in", "unlock"],
+    os: [...PASSKEY_OS_FAMILIES],
+    browser: [...PASSKEY_BROWSER_FAMILIES],
+    extension_present: [...PASSKEY_EXTENSION_PRESENT],
+  },
 } as const
+
+/** The diagnostics' props that take a `major.minor` version instead of a listed value. */
+export const SIGNUP_VERSION_PROPS = { passkey_divergence: ["os_version"] } as const
 
 type Vocabulary = typeof SIGNUP_HANDOFF_VOCABULARY
 
@@ -335,15 +351,30 @@ export type HandoffAdoption = {
   material: Vocabulary["handoff_adopted"]["material"][number]
 }
 
+/**
+ * This computer's own copy of a passkey looks diverged: it certainly returned the wrong key, or a
+ * Mac answered a sign-in with it and no wallet was found.
+ */
+export type PasskeyDivergence = {
+  reason: Vocabulary["passkey_divergence"]["reason"][number]
+  ceremony: Vocabulary["passkey_divergence"]["ceremony"][number]
+  os: Vocabulary["passkey_divergence"]["os"][number]
+  browser: Vocabulary["passkey_divergence"]["browser"][number]
+  extension_present?: Vocabulary["passkey_divergence"]["extension_present"][number]
+  os_version?: string
+}
+
 /** Events sent on the signup platform, whatever the consent answer. */
 export type SignupEvent =
   | { event: "passkey_ceremony"; props: AnalyticsProps }
   | { event: "handoff_received"; props: HandoffReceipt }
   | { event: "handoff_adopted"; props: HandoffAdoption }
+  | { event: "passkey_divergence"; props: PasskeyDivergence }
 
 /**
- * An event the signup flow sends before it can ask for consent, on the footing the campaign's
- * pings have always used: no session id, no viewport, no cookie, and no consent answer consulted.
+ * An identifier-free event, on the footing the campaign's pings have always used: no session id,
+ * no viewport, no cookie, and no consent answer consulted. The signup flow sends its own before it
+ * can ask for consent; `passkey_divergence` leaves a sign-in or unlock whatever the answer.
  * The build version rides along and the API keeps it off the export.
  */
 export function fireSignupEvent({ event, props }: SignupEvent): void {
@@ -351,6 +382,8 @@ export function fireSignupEvent({ event, props }: SignupEvent): void {
     if (!analyticsUrl || isDemoMode()) return
     postWithoutCookies("/events", {
       event,
+      // Null, so an API without this event refuses the body instead of storing its user agent.
+      ...(event === "passkey_divergence" ? { session_id: null } : {}),
       platform: SIGNUP_PLATFORM,
       app_version: appVersion,
       props,

@@ -138,10 +138,14 @@ describe("the wallet's own errors", () => {
       "../src/platform/auth/sessionErrors"
     )
     const { GateCancelledError } = await import("../src/features/identity/ceremonyGate")
+    const tagged = (verdict: string) => Object.assign(new StoredAddressMismatchError(), { verdict })
     const cases: [Error, string, string][] = [
       [new PasskeyMismatchError(), "refused", "passkey_mismatch"],
       [new HintedKeyMismatchError(), "refused", "passkey_mismatch"],
       [new StoredAddressMismatchError(), "refused", "passkey_mismatch"],
+      [tagged("not-reproduced"), "refused", "passkey_mismatch"],
+      // Only the certain verdict takes its own reason.
+      [tagged("wrong-key"), "refused", "local_copy_wrong_key"],
       [new SignerKeyMismatchError(), "failed", "signer_mismatch"],
       [new NoPasskeySessionError(), "failed", "session_lost"],
       [new SessionChangedError(), "failed", "session_lost"],
@@ -219,6 +223,232 @@ describe("the wallet's own errors", () => {
     expect(props()).toEqual([
       expect.objectContaining({ ceremony: "sign_in", outcome: "succeeded", prompts: "2+" }),
     ])
+  })
+})
+
+describe("a passkey copy that looks diverged", () => {
+  const CHROME_MAC =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+  const CHROME_WINDOWS =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+  const SAFARI_IPHONE =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
+  const NO_WALLET = { outcome: "refused", reason: "no_wallet_for_passkey" } as const
+
+  /** Every body posted so far, whatever its event. */
+  const everyPost = () =>
+    fetchSpy.mock.calls.map(([url, init]) => ({
+      url: String(url),
+      credentials: init?.credentials,
+      body: JSON.parse(String(init?.body)),
+    }))
+  const divergences = () => everyPost().filter(({ body }) => body.event === "passkey_divergence")
+
+  /** A fresh tracker in a browser with this user agent. */
+  const on = async (userAgent: string, consent: boolean) => {
+    Object.defineProperty(navigator, "userAgent", { value: userAgent, configurable: true })
+    const { passkeyTelemetry } = await load(consent)
+    const { inner } = await authenticator(passkeyTelemetry.requestHook)
+    return { passkeyTelemetry, inner, ceremony: passkeyTelemetry.wrap(inner) }
+  }
+  const wrongKey = async () => {
+    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+    return Object.assign(new StoredAddressMismatchError(), { verdict: "wrong-key" })
+  }
+
+  afterEach(() => {
+    delete (navigator as { userAgent?: string }).userAgent
+    delete (navigator as { userAgentData?: unknown }).userAgentData
+    delete (navigator as { credentials?: unknown }).credentials
+  })
+
+  it("sends the certain wrong key with no id and no cookie, even without consent", async () => {
+    const { passkeyTelemetry, ceremony } = await on(CHROME_MAC, false)
+    const error = await wrongKey()
+    await expect(
+      passkeyTelemetry.track({ ceremony: "unlock", flow: "unlock" }, async () => {
+        await ceremony.assert(ASSERT)
+        throw error
+      }),
+    ).rejects.toBe(error)
+
+    // Only the diagnostic leaves: the attempt's own row waits on a consent that was not given.
+    expect(everyPost()).toEqual([
+      {
+        url: `${API}/events`,
+        credentials: "omit",
+        body: {
+          event: "passkey_divergence",
+          session_id: null,
+          platform: "web-signup",
+          app_version: "dev",
+          props: {
+            reason: "local_copy_wrong_key",
+            ceremony: "unlock",
+            os: "macos",
+            browser: "chrome",
+          },
+        },
+      },
+    ])
+  })
+
+  it("sends it beside the attempt's own row once analytics is allowed", async () => {
+    const { passkeyTelemetry, ceremony } = await on(CHROME_MAC, true)
+    const error = await wrongKey()
+    await passkeyTelemetry
+      .track({ ceremony: "sign_in", flow: "enter" }, async () => {
+        await ceremony.assert(ASSERT)
+        throw error
+      })
+      .catch(() => {})
+    expect(everyPost().map(({ body }) => [body.event, body.platform, body.session_id])).toEqual([
+      ["passkey_ceremony", "web", expect.stringMatching(UUID)],
+      ["passkey_divergence", "web-signup", null],
+    ])
+    expect(props()).toEqual([expect.objectContaining({ reason: "local_copy_wrong_key" })])
+  })
+
+  it.each(["enter", "handoff"] as const)(
+    "sends a Mac's own copy finding no wallet on a %s sign-in as the likely case",
+    async (flow) => {
+      const { passkeyTelemetry, ceremony } = await on(CHROME_MAC, false)
+      await passkeyTelemetry.track(
+        { ceremony: "sign_in", flow },
+        () => ceremony.assert(ASSERT),
+        () => NO_WALLET,
+      )
+      expect(divergences().map(({ body }) => body)).toEqual([
+        {
+          event: "passkey_divergence",
+          session_id: null,
+          platform: "web-signup",
+          app_version: "dev",
+          props: {
+            reason: "no_wallet_for_passkey",
+            ceremony: "sign_in",
+            os: "macos",
+            browser: "chrome",
+          },
+        },
+      ])
+      // A hand-off's own row is identifier-free already; an ordinary sign-in's waits on consent.
+      expect(posted()).toHaveLength(flow === "handoff" ? 1 : 0)
+    },
+  )
+
+  it("sends one for an attempt that asked twice", async () => {
+    const { passkeyTelemetry, ceremony } = await on(CHROME_MAC, false)
+    await passkeyTelemetry.track(
+      { ceremony: "sign_in", flow: "enter" },
+      async () => {
+        await ceremony.assert(ASSERT)
+        await ceremony.assert(ASSERT)
+      },
+      () => NO_WALLET,
+    )
+    expect(divergences()).toHaveLength(1)
+  })
+
+  it("carries the macOS version and whether the page's passkey call was replaced", async () => {
+    Object.defineProperty(navigator, "userAgentData", {
+      configurable: true,
+      value: {
+        platform: "macOS",
+        brands: [],
+        getHighEntropyValues: () => Promise.resolve({ platformVersion: "26.2.1" }),
+      },
+    })
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: { get: () => {} },
+    })
+    const { passkeyTelemetry, ceremony } = await on(CHROME_MAC, false)
+    const error = await wrongKey()
+    await passkeyTelemetry
+      .track({ ceremony: "unlock", flow: "unlock" }, async () => {
+        await ceremony.assert(ASSERT)
+        throw error
+      })
+      .catch(() => {})
+    expect(divergences().map(({ body }) => body.props)).toEqual([
+      {
+        reason: "local_copy_wrong_key",
+        ceremony: "unlock",
+        os: "macos",
+        browser: "chrome",
+        extension_present: "yes",
+        os_version: "26.2",
+      },
+    ])
+  })
+
+  it.each<[string, string, "local" | "cross-device", "sign_in" | "unlock"]>([
+    ["a Windows laptop's sign-in", CHROME_WINDOWS, "local", "sign_in"],
+    ["a phone's sign-in", SAFARI_IPHONE, "local", "sign_in"],
+    ["a Mac sign-in another device answered", CHROME_MAC, "cross-device", "sign_in"],
+    ["a Mac unlock", CHROME_MAC, "local", "unlock"],
+  ])("sends nothing for a no-wallet result on %s", async (_name, userAgent, route, kind) => {
+    const { passkeyTelemetry, inner, ceremony } = await on(userAgent, false)
+    inner.opts.route = route
+    await passkeyTelemetry.track(
+      { ceremony: kind, flow: kind === "sign_in" ? "enter" : "unlock" },
+      () => ceremony.assert(ASSERT),
+      () => NO_WALLET,
+    )
+    expect(divergences()).toEqual([])
+  })
+
+  it("sends nothing for a no-wallet result with no request, where no device answered", async () => {
+    const { passkeyTelemetry } = await on(CHROME_MAC, false)
+    passkeyTelemetry
+      .begin({ ceremony: "sign_in", flow: "handoff" })
+      .end({ outcome: "refused", reason: "no_wallet_for_passkey" })
+    expect(divergences()).toEqual([])
+  })
+
+  it("sends nothing for a success or an ordinary mismatch", async () => {
+    const { passkeyTelemetry, ceremony } = await on(CHROME_MAC, true)
+    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+    await passkeyTelemetry.track({ ceremony: "sign_in", flow: "enter" }, () =>
+      ceremony.assert(ASSERT),
+    )
+    await passkeyTelemetry
+      .track({ ceremony: "unlock", flow: "unlock" }, async () => {
+        await ceremony.assert(ASSERT)
+        throw new StoredAddressMismatchError()
+      })
+      .catch(() => {})
+    expect(posted()).toHaveLength(2)
+    expect(divergences()).toEqual([])
+  })
+
+  it("sends nothing for a wrong key met outside a sign-in or unlock", async () => {
+    const { passkeyTelemetry, ceremony } = await on(CHROME_MAC, true)
+    const error = await wrongKey()
+    await passkeyTelemetry
+      .track({ ceremony: "approve_tx", flow: "send" }, async () => {
+        await ceremony.assert(ASSERT)
+        throw error
+      })
+      .catch(() => {})
+    expect(props()).toEqual([
+      expect.objectContaining({ ceremony: "approve_tx", reason: "local_copy_wrong_key" }),
+    ])
+    expect(divergences()).toEqual([])
+  })
+
+  it("sends nothing with no analytics URL", async () => {
+    vi.stubEnv("VITE_ZKMONEY_API_URL", "")
+    const { passkeyTelemetry, ceremony } = await on(CHROME_MAC, true)
+    const error = await wrongKey()
+    await passkeyTelemetry
+      .track({ ceremony: "unlock", flow: "unlock" }, async () => {
+        await ceremony.assert(ASSERT)
+        throw error
+      })
+      .catch(() => {})
+    expect(fetchSpy).not.toHaveBeenCalled()
   })
 })
 

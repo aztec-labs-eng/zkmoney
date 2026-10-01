@@ -66,7 +66,12 @@ let onStatement: (sql: string) => void = () => {}
 const GRACE_MS = 5 * 60 * 1000
 const closedBefore = (clock: unknown) =>
   new Date(utcHour(new Date(new Date(String(clock)).getTime() - GRACE_MS)))
-const HOURLY = new Set(["passkey_ceremony", "handoff_received", "handoff_adopted"])
+const HOURLY = new Set([
+  "passkey_ceremony",
+  "handoff_received",
+  "handoff_adopted",
+  "passkey_divergence",
+])
 const passkeyRows = () => table.filter((r) => HOURLY.has(r.event) && r.platform !== "web")
 const inRange = (from: unknown, to: unknown) =>
   passkeyRows().filter((r) => r.created_at >= (from as Date) && r.created_at < (to as Date))
@@ -236,10 +241,11 @@ describe("forwardPasskeyEvents", () => {
     }
     expect(
       readFileSync(
-        new URL("../src/db/migrations/014_signup_forward_index.sql", import.meta.url),
+        new URL("../src/db/migrations/015_identifier_free_forward_index.sql", import.meta.url),
         "utf8",
       ),
     ).toContain(PASSKEY_ROWS)
+    for (const event of HOURLY) expect(PASSKEY_ROWS).toContain(`'${event}'`)
   })
 
   it("shuffles the whole hour before splitting it into posts", async () => {
@@ -364,6 +370,13 @@ describe("forwardPasskeyEvents", () => {
 
   it("sends a mixed hour, each row under its own event and vocabulary", async () => {
     const received = { receipt: "rejected", rejection: "no_key", extra: "dropped" }
+    const divergence = {
+      reason: "no_wallet_for_passkey",
+      ceremony: "sign_in",
+      os: "macos",
+      browser: "safari",
+      extension_present: "no",
+    }
     table = [
       row({ platform: "web-signup", app_version: "dev" }),
       row({
@@ -378,17 +391,30 @@ describe("forwardPasskeyEvents", () => {
         app_version: null,
         payload: { key_source: "handoff", material: "accepted" },
       }),
+      row({
+        event: "passkey_divergence",
+        platform: "web-signup",
+        app_version: "dev",
+        // As an older API might have stored it: only its own props leave.
+        payload: { ...divergence, os_version: "26.2.1", route: "same_device", session: "x" },
+      }),
       // Not an hourly event: never read, never sent.
       row({ event: "campaign_wallet_handoff", platform: "campaign-web" }),
     ]
-    expect(await run()).toBe(3)
+    expect(await run()).toBe(4)
 
     const byEvent = Object.fromEntries(posts()[0].map((event) => [event.event, event]))
     expect(Object.keys(byEvent).sort()).toEqual([
       "handoff_adopted",
       "handoff_received",
       "passkey_ceremony",
+      "passkey_divergence",
     ])
+    expect(byEvent.passkey_divergence.properties).toEqual({
+      ...divergence,
+      platform: "web-signup",
+      ...flags,
+    })
     for (const event of Object.values(byEvent)) {
       expect(event).toMatchObject({
         distinct_id: "anonymous",
@@ -496,10 +522,11 @@ describe("forwardPasskeyEvents", () => {
           flow: "enter",
           aaguid: "fbfc3007-154e-4ecc-8c0b-6e020557d7bd",
           os_major: 15.5,
+          os_version: "15.5.1",
           os: "macos",
         },
       }),
-      row({ app_version: "dev", payload: { ...props, os: "ios" } }),
+      row({ app_version: "dev", payload: { ...props, os: "ios", os_version: "26.5" } }),
       row({ app_version: sha, payload: { ...props, os: "android" } }),
       row({ platform: "web\nweird", app_version: "1", payload: { ...props, os: "windows" } }),
     ]
@@ -509,7 +536,13 @@ describe("forwardPasskeyEvents", () => {
       posts()[0].map((event) => [event.properties.os as string, event]),
     )
     expect(byOs.macos.properties).toEqual({ ...props, os: "macos", ...flags })
-    expect(byOs.ios.properties).toEqual({ ...props, os: "ios", platform: "campaign-web", ...flags })
+    expect(byOs.ios.properties).toEqual({
+      ...props,
+      os: "ios",
+      os_version: "26.5",
+      platform: "campaign-web",
+      ...flags,
+    })
     expect(byOs.android.properties).toEqual({
       ...props,
       os: "android",

@@ -1,16 +1,22 @@
 import type { ReactNode } from "react"
 import {
+  currentDevicePosture,
+  currentUserAgentInfoSync,
   type DevicePosture,
+  extensionAnswersPasskeys,
   IN_APP_BROWSER_ROWS,
   isNoCredentialError,
   isPasskeyCancelled,
-  MISMATCH_COPY,
+  LOCAL_COPY_NO_WALLET_HINT,
+  mismatchRowFor,
+  type PasskeyAttachment,
   type RefusalRow,
   type RefusalState,
   refusalFor as sharedRefusalFor,
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
+import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import type { MismatchVerdict } from "../../platform/auth/WebAlphaAuthService"
 import { OpenInBrowser } from "./OpenInBrowser"
 
@@ -117,8 +123,26 @@ const WALLET_ROWS: Record<string, RefusalRow> = {
 }
 
 export function refusalFor(error: { name: string }, verdict?: MismatchVerdict): RefusalRow {
-  if (error.name === STORED_ADDRESS_MISMATCH && verdict) return MISMATCH_COPY[verdict]
+  if (error.name === STORED_ADDRESS_MISMATCH && verdict) {
+    // The tracker holds the Client Hints version once it has arrived; until then, no update line.
+    return mismatchRowFor(
+      verdict,
+      passkeyTelemetry.snapshot().userAgent,
+      extensionAnswersPasskeys(),
+    )
+  }
   return sharedRefusalFor(error, WALLET_ROWS)
+}
+
+/**
+ * The line a "No wallet for this passkey" card adds when a Mac answered with its own copy:
+ * `attachment` is the answer's, as the ceremony read it.
+ */
+export function noWalletHintFor(attachment: PasskeyAttachment | undefined): string | undefined {
+  const local = currentDevicePosture() === "laptop" && attachment === "platform"
+  return local && currentUserAgentInfoSync().osFamily === "macos"
+    ? LOCAL_COPY_NO_WALLET_HINT
+    : undefined
 }
 
 export type PromptCause = { title: string; detail: string }

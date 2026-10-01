@@ -4,6 +4,7 @@ import {
   currentMisreportsCrossDevice,
   currentPhoneReach,
   currentTrustsAttachmentLabel,
+  macosBelowSyncedCopyFix,
   mayStartLaptopCeremony,
   safariMislabelsCrossDevice,
   probePhoneReach,
@@ -23,10 +24,9 @@ const firefoxMac = (version: string) =>
   parseUserAgent({
     userAgent: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:${version}) Gecko/20100101 Firefox/${version}`,
   })
-const edgeWindows = parseUserAgent({
-  userAgent:
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.2592.56",
-})
+const edgeWindowsUa =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.2592.56"
+const edgeWindows = parseUserAgent({ userAgent: edgeWindowsUa })
 
 describe("probePhoneReach", () => {
   it("proceeds when hybrid transport is reported or unknown", () => {
@@ -167,6 +167,39 @@ describe("safariMislabelsCrossDevice", () => {
     expect(safariMislabelsCrossDevice(parseUserAgent({ userAgent: safariMacUa("18.6") }))).toBe(
       true,
     )
+  })
+})
+
+describe("macosBelowSyncedCopyFix", () => {
+  const CHROME_MAC_UA =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+  const hinted = (platformVersion: string, platform = "macOS", userAgent = CHROME_MAC_UA) =>
+    parseUserAgent({ userAgent, userAgentData: { platform, platformVersion } })
+
+  it("holds below the fix of macOS 15 and of macOS 26", () => {
+    for (const version of ["15.0.0", "15.6.1", "15.7.4", "26.0.0", "26.3.2", "15.7.4.1"]) {
+      expect(macosBelowSyncedCopyFix(hinted(version)), version).toBe(true)
+    }
+  })
+
+  it("does not hold at or above the fix, or on a major with no known fix", () => {
+    for (const version of ["15.7.5", "15.8.0", "26.4.0", "26.10.0", "14.7.1", "27.0.0"]) {
+      expect(macosBelowSyncedCopyFix(hinted(version)), version).toBe(false)
+    }
+  })
+
+  it("says nothing of a version that is short or malformed", () => {
+    for (const version of ["15", "15.7", "26.3", "15.6.x", "15..4", "15.7.", "x.7.4"]) {
+      expect(macosBelowSyncedCopyFix(hinted(version)), version).toBe(false)
+    }
+  })
+
+  it("reads Client Hints only, and only on a Mac", () => {
+    // Safari and Firefox send no hints; their user agent's version is frozen.
+    expect(macosBelowSyncedCopyFix(safari("26.2"))).toBe(false)
+    expect(macosBelowSyncedCopyFix(firefoxMac("139.0"))).toBe(false)
+    expect(macosBelowSyncedCopyFix(chromeMac)).toBe(false)
+    expect(macosBelowSyncedCopyFix(hinted("15.0.0", "Windows", edgeWindowsUa))).toBe(false)
   })
 })
 

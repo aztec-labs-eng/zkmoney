@@ -1,8 +1,8 @@
 /**
  * The closed vocabulary of the `passkey_ceremony` event and the error-report `env` object. Every
- * value either front sends, and every value the API stores, is one of these, except the `env`
- * object's `aaguid`. Imports nothing, so the API can read this file by path and fail when its
- * projection drifts from it.
+ * value either front sends, and every value the API stores, is one of these or fits a pattern
+ * here, except the `env` object's `aaguid`. Imports nothing, so the API can read this file by path
+ * and fail when its projection drifts from it.
  */
 
 export const PASSKEY_CEREMONY_EVENT = "passkey_ceremony"
@@ -44,6 +44,7 @@ export const PASSKEY_REFUSAL_REASONS = [
   "ambiguous_passkey",
   "related_origin",
   "passkey_mismatch",
+  "local_copy_wrong_key",
 ] as const
 export type PasskeyRefusalReason = (typeof PASSKEY_REFUSAL_REASONS)[number]
 
@@ -113,6 +114,13 @@ export type PasskeyElapsed = (typeof PASSKEY_ELAPSED)[number]
 export const PASSKEY_PHONE_REACHES = ["ok", "no_hybrid", "unknown"] as const
 export type PasskeyPhoneReach = (typeof PASSKEY_PHONE_REACHES)[number]
 
+/**
+ * On a laptop sign-in or unlock: whether something had replaced the page's passkey call when the
+ * request went out. `yes` does not say an extension answered.
+ */
+export const PASSKEY_EXTENSION_PRESENT = ["yes", "no"] as const
+export type PasskeyExtensionPresent = (typeof PASSKEY_EXTENSION_PRESENT)[number]
+
 export const PASSKEY_DEVICE_CLASSES = ["phone", "laptop"] as const
 export type PasskeyDeviceClass = (typeof PASSKEY_DEVICE_CLASSES)[number]
 
@@ -169,6 +177,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS = {
   attempt: PASSKEY_ATTEMPTS,
   elapsed: PASSKEY_ELAPSED,
   phone_reach: PASSKEY_PHONE_REACHES,
+  extension_present: PASSKEY_EXTENSION_PRESENT,
   device_class: PASSKEY_DEVICE_CLASSES,
   os: PASSKEY_OS_FAMILIES,
   browser: PASSKEY_BROWSER_FAMILIES,
@@ -177,6 +186,12 @@ export const PASSKEY_CEREMONY_ENUM_PROPS = {
 
 /** Every event prop that takes a major version. */
 export const PASSKEY_CEREMONY_INTEGER_PROPS = ["os_major", "browser_major"] as const
+
+/** Every event prop that takes a `major.minor` version, such as `26.2`. Never a patch. */
+export const PASSKEY_CEREMONY_VERSION_PROPS = ["os_version"] as const
+
+/** A major of 1–999 and a minor of 0–999, neither zero-padded. */
+export const PASSKEY_VERSION_PATTERN = /^[1-9]\d{0,2}\.(?:0|[1-9]\d{0,2})$/
 
 /** The error-report `env` object's keys. */
 export const PASSKEY_REPORT_ENV_KEYS = [

@@ -32,6 +32,7 @@ const h = vi.hoisted(() => ({
   claimStash: undefined as string | undefined,
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
+  fireSignupEvent: vi.fn(),
   saveWalletIdentity: vi.fn(),
   getConfig: vi.fn(),
   reservedNameHashes: vi.fn(),
@@ -116,6 +117,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn()
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,
+  fireSignupEvent: h.fireSignupEvent,
   failureCode: (e: unknown) => (e instanceof Error ? e.name : "err"),
 }))
 vi.mock("../src/features/onboarding/InvitationChrome", () => ({
@@ -1674,6 +1676,7 @@ describe("EnterAppScreen passkey telemetry", () => {
     // An attempt an earlier test left open ends here, before this test counts anything.
     pageHide()
     h.fireEvent.mockClear()
+    h.fireSignupEvent.mockClear()
   })
 
   /** A sign-in that asks through its own scope once past the gate and waits for the test. */
@@ -1708,13 +1711,13 @@ describe("EnterAppScreen passkey telemetry", () => {
   }
 
   /** The screen with @alice's passkey read off L1, so Login is the pinned sign-in. */
-  const toFoundPasskey = async () => {
+  const toFoundPasskey = async (keys: { moreKeys?: boolean } = { moreKeys: false }) => {
     h.lookup.mockResolvedValue({
       kind: "resolved",
       tag: "alice",
       candidate: { credentialId: "cred-alice", pubkeyHex: "ab" },
       l2Address: L2,
-      moreKeys: false,
+      ...keys,
     })
     await toScreen("/enter?handle=alice")
     expect(byTestId("sign-in-login")!.hasAttribute("disabled")).toBe(false)
@@ -1769,6 +1772,43 @@ describe("EnterAppScreen passkey telemetry", () => {
     ])
   })
 
+  describe("no wallet for a passkey, by the device that answered", () => {
+    const CHROME_MAC =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+    const CHROME_WINDOWS =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+    const SAFARI_IPHONE =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
+    const HINT = "pick your phone (scan the QR code with it)"
+
+    afterEach(() => {
+      delete (navigator as { userAgent?: string }).userAgent
+    })
+
+    it.each([
+      ["a Mac's own copy", CHROME_MAC, "platform", true],
+      ["another device, on a Mac", CHROME_MAC, "cross-platform", false],
+      ["an unknown device, on a Mac", CHROME_MAC, undefined, false],
+      ["a Windows laptop's own copy", CHROME_WINDOWS, "platform", false],
+      ["an iPhone's own copy", SAFARI_IPHONE, "platform", false],
+    ])("answered by %s", async (_name, userAgent, attachment, hinted) => {
+      Object.defineProperty(navigator, "userAgent", { value: userAgent, configurable: true })
+      await toScreen()
+      answeredEntry(() => ({
+        entered: false,
+        reason: "unknown",
+        ...(attachment ? { observed: { credentialId: "cred-x", attachment } } : {}),
+      }))
+      await click("sign-in-show-passkeys")
+      expect(refused()?.dataset.reason).toBe("NoWalletForPasskeyError")
+      expect(container.textContent).toContain("No wallet was found for this passkey")
+      expect(container.textContent?.includes(HINT)).toBe(hinted)
+      expect(events()).toEqual([
+        expect.objectContaining({ outcome: "refused", reason: "no_wallet_for_passkey" }),
+      ])
+    })
+  })
+
   it("a nameless account succeeds, and the waitlist's refusal after it sends no passkey event", async () => {
     await toScreen()
     answeredEntry(() => nameless())
@@ -1792,6 +1832,30 @@ describe("EnterAppScreen passkey telemetry", () => {
   })
 
   it.each([
+    ["wrong-key", "local_copy_wrong_key"],
+    ["not-reproduced", "passkey_mismatch"],
+  ])("a sign-in refused by this browser's record as %s reports %s", async (verdict, reason) => {
+    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+    await toScreen()
+    answeredEntry(() => {
+      throw Object.assign(new StoredAddressMismatchError(), { verdict })
+    })
+    await click("sign-in-show-passkeys")
+    expect(events()).toEqual([
+      expect.objectContaining({ outcome: "refused", reason, prompts: "1" }),
+    ])
+    expect(byTestId("enter-show-passkeys") !== null).toBe(verdict === "wrong-key")
+  })
+
+  /** Neither address is the tag's account, and this computer's own copy answered. */
+  const BOTH_SLOTS_MISS = {
+    entered: false,
+    reason: "unknown",
+    addresses: [OTHER_L2, `0x${"ce".repeat(32)}`],
+    observed: { credentialId: "cred-alice", attachment: "platform" },
+  }
+
+  it.each([
     ["an entered account", ENTERED, { outcome: "succeeded" }],
     [
       "a record the registry could not confirm",
@@ -1803,6 +1867,41 @@ describe("EnterAppScreen passkey telemetry", () => {
       { entered: false, reason: "unknown", addresses: [OTHER_L2] },
       { outcome: "refused", reason: "passkey_mismatch" },
     ],
+    [
+      "this computer's copy of the account's one key missing on both slots",
+      BOTH_SLOTS_MISS,
+      { outcome: "refused", reason: "local_copy_wrong_key" },
+    ],
+    [
+      "both slots missing on another device's answer",
+      {
+        ...BOTH_SLOTS_MISS,
+        observed: { credentialId: "cred-alice", attachment: "cross-platform" },
+      },
+      { outcome: "refused", reason: "passkey_mismatch" },
+    ],
+    [
+      "this browser's record certainly getting the wrong key",
+      {
+        entered: false,
+        reason: "unknown",
+        addresses: [OTHER_L2],
+        storedAddressMismatch: true,
+        verdict: "wrong-key",
+      },
+      { outcome: "refused", reason: "local_copy_wrong_key" },
+    ],
+    [
+      "this browser's record not reproduced this time",
+      {
+        entered: false,
+        reason: "unknown",
+        addresses: [OTHER_L2],
+        storedAddressMismatch: true,
+        verdict: "not-reproduced",
+      },
+      { outcome: "refused", reason: "passkey_mismatch" },
+    ],
   ])("a pinned sign-in ending in %s reports it", async (_name, result, expected) => {
     await toFoundPasskey()
     answeredEntry(() => result)
@@ -1810,6 +1909,54 @@ describe("EnterAppScreen passkey telemetry", () => {
     expect(events()).toEqual([
       expect.objectContaining({ ceremony: "sign_in", flow: "enter", prompts: "1", ...expected }),
     ])
+    // The row, the card and the identifier-free diagnostic read the same verdict.
+    const { reason } = expected as { reason?: string }
+    const wrongKey = reason === "local_copy_wrong_key"
+    expect(byTestId("enter-show-passkeys") !== null).toBe(wrongKey)
+    expect(h.fireSignupEvent.mock.calls).toEqual(
+      wrongKey
+        ? [
+            [
+              {
+                event: "passkey_divergence",
+                props: expect.objectContaining({ reason, ceremony: "sign_in" }),
+              },
+            ],
+          ]
+        : [],
+    )
+  })
+
+  it.each<[string, { moreKeys?: boolean }]>([
+    ["with more keys than the one pinned", { moreKeys: true }],
+    ["whose key count was not read", {}],
+  ])("a pinned miss on an account %s stays a mismatch", async (_name, keys) => {
+    await toFoundPasskey(keys)
+    answeredEntry(() => BOTH_SLOTS_MISS)
+    await click("sign-in-login")
+    expect(events()).toEqual([
+      expect.objectContaining({ outcome: "refused", reason: "passkey_mismatch" }),
+    ])
+    expect(byTestId("enter-show-passkeys")).toBeNull()
+  })
+
+  it("a pinned miss on a phone stays a mismatch", async () => {
+    Object.defineProperty(navigator, "userAgent", {
+      configurable: true,
+      value:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+    })
+    try {
+      await toFoundPasskey()
+      answeredEntry(() => BOTH_SLOTS_MISS)
+      await click("sign-in-login")
+      expect(events()).toEqual([
+        expect.objectContaining({ outcome: "refused", reason: "passkey_mismatch" }),
+      ])
+      expect(byTestId("enter-show-passkeys")).toBeNull()
+    } finally {
+      delete (navigator as { userAgent?: string }).userAgent
+    }
   })
 
   it("a pinned sign-in the wrong passkey answered reads as a passkey mismatch", async () => {

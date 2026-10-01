@@ -162,6 +162,10 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
         "address_publish_deferred",
         "diagnostic on the deferred-broadcast path; read ad hoc, no panel of its own",
       ],
+      [
+        "passkey_divergence",
+        "identifier-free diagnostic of a diverged passkey copy; read ad hoc until rows exist",
+      ],
     ])
     const referenced = new Set<string>()
     for (const dashboard of DASHBOARDS) {
