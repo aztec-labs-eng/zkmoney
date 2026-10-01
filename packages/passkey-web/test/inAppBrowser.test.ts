@@ -33,8 +33,9 @@ const UA = {
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/480.0.0.0;FBBV/0;FBDV/iPhone15,2;FBMD/iPhone;FBSN/iOS;FBSV/18.5;FBSS/3;FBCR/;FBID/phone;FBLC/en_US;FBOP/5]",
   iosGoogleApp:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) GSA/380.0.0 Mobile/15E148 Safari/604.1",
+  // Telegram-iOS's in-app browser builds Safari's user agent, with the device's build number.
   iosTelegram:
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Telegram-iOS/11.5",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/22F76 Safari/604.1",
   iosLinkedIn:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [LinkedInApp]/9.29.1234",
   androidLinkedIn:
@@ -198,7 +199,6 @@ describe("the live browser", () => {
       UA.iosInstagram,
       UA.iosFacebook,
       UA.iosWebView,
-      UA.iosTelegram,
       UA.iosLinkedIn,
     ]) {
       vi.stubGlobal("navigator", { userAgent })
@@ -226,6 +226,27 @@ describe("the live browser", () => {
     expect(currentInAppUpFront()).toBeUndefined()
     vi.stubGlobal("navigator", undefined)
     expect(currentInAppUpFront()).toBeUndefined()
+  })
+
+  it("knows Telegram's browser, which sends Safari's user agent, by the bridge it injects", () => {
+    vi.stubGlobal("navigator", { userAgent: UA.iosTelegram })
+    expect(currentIsIosInAppBrowser()).toBe(false)
+
+    vi.stubGlobal("TelegramWebviewProxy", {})
+    expect(currentIsIosInAppBrowser()).toBe(true)
+    expect(currentInAppUpFront()).toBe("leave")
+    // Telegram hands an x-safari link to iOS, so the link is offered.
+    expect(currentAppDropsOpenLink()).toBe(false)
+    expect(currentOpenInBrowserHref(page)).toBe("x-safari-https://launch.zk.money/")
+    expect(inAppBrowserRefusal({ name: "NotAllowedError", message: "" })).toEqual({
+      name: "InAppBrowser",
+      message: "",
+    })
+
+    vi.stubGlobal("navigator", { userAgent: UA.iosTelegram, standalone: true })
+    expect(currentIsIosInAppBrowser()).toBe(false)
+    vi.stubGlobal("navigator", { userAgent: UA.macSafari })
+    expect(currentIsIosInAppBrowser()).toBe(false)
   })
 
   it("knows only X's app drops the link, on iPhone and on Android", () => {

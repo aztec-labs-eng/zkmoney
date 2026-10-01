@@ -764,6 +764,8 @@ const UA = {
     "Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
   iosSafari:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+  iosTelegram:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/22F76 Safari/604.1",
   iosInAppClaimingSafari:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1 SomeApp/1.0",
   androidWebView:
@@ -1167,6 +1169,23 @@ describe("an app's built-in browser, before any request", () => {
     expect(container.querySelector("input")).not.toBeNull()
     expect(shown()).toEqual([])
     expect(taps()).toEqual([])
+  })
+
+  it("on iPhone in Telegram, which sends Safari's user agent, opens on the card with Safari's link", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.iosTelegram)
+    Object.assign(window, { TelegramWebviewProxy: {} })
+    try {
+      await render()
+      expect(notice()?.dataset.mode).toBe("leave")
+      expect(container.querySelector("input")).toBeNull()
+      expect(openLink()).toBe("x-safari-https://launch.zk.money/?via=in_app_card&in_app=ios_other")
+      expect(shown()).toEqual([
+        ["campaign_in_app_shown", { when: "up_front", in_app: "ios_other" }, "up_front"],
+      ])
+    } finally {
+      delete (window as { TelegramWebviewProxy?: unknown }).TelegramWebviewProxy
+    }
   })
 
   it("a Home Screen web app opens on the form", async () => {

@@ -38,9 +38,16 @@ function isHomeScreenWebApp(): boolean {
   return (globalThis.navigator as { standalone?: boolean } | undefined)?.standalone === true
 }
 
-/** The live browser's answer: its user-agent string, less a Home Screen web app. */
+/** Telegram's own browser sends Safari's user agent; the bridge it injects into every page doesn't. */
+function isTelegramWebView(): boolean {
+  return (globalThis as { TelegramWebviewProxy?: unknown }).TelegramWebviewProxy !== undefined
+}
+
+/** The live browser's answer: its user-agent string or Telegram's bridge, less a Home Screen web app. */
 export function currentIsIosInAppBrowser(): boolean {
-  return isIosInAppBrowser(currentUserAgentInfoSync()) && !isHomeScreenWebApp()
+  const info = currentUserAgentInfoSync()
+  const inApp = isIosInAppBrowser(info) || (info.osFamily === "ios" && isTelegramWebView())
+  return inApp && !isHomeScreenWebApp()
 }
 
 /**
