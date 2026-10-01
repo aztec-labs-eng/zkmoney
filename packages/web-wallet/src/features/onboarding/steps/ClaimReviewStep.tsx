@@ -26,9 +26,12 @@ export function ClaimReviewStep({
   claimable = true,
   onClaim,
   onClose,
+  speed,
 }: {
   /** Absent while the portal cut that prices the split is unread: no claim until it lands. */
   quote?: PaylinkSignupQuote
+  /** The speed choice the split commits. */
+  speed?: ReactNode
   tokenSymbol: string
   tokenDecimals: number
   memo?: string
@@ -65,7 +68,12 @@ export function ClaimReviewStep({
             wallet. Registration can take up to 40 minutes.
           </span>
         </p>
-        <PaylinkSignupRows quote={quote} tokenSymbol={tokenSymbol} tokenDecimals={tokenDecimals} />
+        <PaylinkSignupRows
+          quote={quote}
+          tokenSymbol={tokenSymbol}
+          tokenDecimals={tokenDecimals}
+          speed={speed}
+        />
         {quote?.covers === false && (
           <p className="ww-invite-modal-error" role="alert">
             This payment cannot cover the account deposit.

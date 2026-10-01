@@ -265,6 +265,13 @@ variable "enable_web_wallet_previews" {
   default     = false
 }
 
+variable "enable_tag_redirect_distribution" {
+  description = "Serve <tag>.<zone> redirects through a wildcard CloudFront distribution. Prod-only; staging's wildcard belongs to wallet previews."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "web_wallet_basic_auth_required" {
   description = "Fail closed until the web-wallet KeyValueStore basic-auth key exists. Set false only for a reviewed public launch. The tier's preview hosts follow the same gate."
   type        = bool

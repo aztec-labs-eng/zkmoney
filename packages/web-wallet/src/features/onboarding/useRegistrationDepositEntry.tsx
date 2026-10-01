@@ -56,10 +56,32 @@ export function registrationTagForSipa(sipaAddress: string): string | undefined 
   return record?.intent === "registration" ? loadWalletIdentity()?.handle : undefined
 }
 
+/** The tag a deposit row wears: none once the deposit went back and left the name unpaid. */
+export function registrationTagForDeposit(sipaAddress: string): string | undefined {
+  const pending = registrationRecordForSipa(sipaAddress)
+  return pending && refundedAwaitingPayment(pending)
+    ? undefined
+    : registrationTagForSipa(sipaAddress)
+}
+
+/**
+ * The deposit was recovered and the registration is waiting for payment again, so the feed shows
+ * the returned funds and the registration as two rows.
+ */
+function refundedAwaitingPayment(record: PendingRegistrationRecord): boolean {
+  const deposit = SIPADepositStore.get(webStorage).get(record.sipaAddress as Address)
+  return (
+    deposit?.phase === "recovered" &&
+    record.phase === "awaiting_deposit" &&
+    record.fundedAt === undefined
+  )
+}
+
 /**
  * The active wallet's registration the feed should still speak for: the open one, else the latest
  * confirmed one — unless the SIPA rail has taken the deposit over (its record holds the funds; from
  * there the rail's own deposit row and detail show, as for any deposit, instead of a duplicate).
+ * A registration whose deposit was recovered speaks again while it waits for payment.
  */
 export function registrationForFeed(): PendingRegistrationRecord | null {
   const identity = loadWalletIdentity()
@@ -73,7 +95,9 @@ export function registrationForFeed(): PendingRegistrationRecord | null {
     null
   if (!speaking) return null
   const deposit = SIPADepositStore.get(webStorage).get(speaking.sipaAddress as never)
-  return !deposit || isUnfundedSipaDeposit(deposit) ? speaking : null
+  return !deposit || isUnfundedSipaDeposit(deposit) || refundedAwaitingPayment(speaking)
+    ? speaking
+    : null
 }
 
 export interface RegistrationDepositEntry {
@@ -137,12 +161,13 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   )
   // Before the sweep the address still holds the deposit; after it, the stamped terms or the
   // funding transfer do.
-  const live = useDepositWatch(
+  const watch = useDepositWatch(
     config,
     record && record.phase === "awaiting_deposit"
       ? { token: record.depositToken as never, address: record.sipaAddress as never }
       : null,
   )
+  const live = watch.balance
   // Stamp the live gross, here and on the rail; the sweep empties the address.
   useEffect(() => {
     if (!record || live <= 0n) return
@@ -166,7 +191,9 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     funding === undefined ? undefined : funding?.normalized ?? 0n,
     terms?.depositAmount ? BigInt(terms.depositAmount) : 0n,
   )
+  const returned = refundedAwaitingPayment(record)
   const seen =
+    returned ||
     depositAdmitted ||
     record.phase === "confirmed" ||
     (gross ?? 0n) > 0n ||
@@ -199,14 +226,15 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   })
   // A short deposit credits nothing, so the row names what was deposited, unsigned, the way the
   // rail's own rows name a deposit no sweep will move. An unpriceable one names it the same way.
-  const amountLabel =
-    credit !== undefined
-      ? credit > 0n
-        ? `+${usdFigure(formatUnits(credit, decimals))}`
-        : ""
-      : (short || scheduleUnavailable) && gross !== undefined && gross > 0n
-      ? usdFigure(formatUnits(gross, decimals))
-      : undefined
+  const amountLabel = returned
+    ? ""
+    : credit !== undefined
+    ? credit > 0n
+      ? `+${usdFigure(formatUnits(credit, decimals))}`
+      : ""
+    : (short || scheduleUnavailable) && gross !== undefined && gross > 0n
+    ? usdFigure(formatUnits(gross, decimals))
+    : undefined
   const feeLabel =
     feeOwed === undefined
       ? undefined
@@ -229,6 +257,20 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
           total: quote.total,
           tokenSymbol: WALLET_TOKEN_SYMBOL,
           kind,
+          heldToken: live > 0n ? watch.token : undefined,
+          terms:
+            live > 0n || kind === undefined
+              ? undefined
+              : {
+                  total: quote.total,
+                  fee: feeOwed,
+                  sweepFee,
+                  fpcCut: deductions?.fpcCut,
+                  tokenSymbol: WALLET_TOKEN_SYMBOL,
+                  tokenDecimals: decimals,
+                  kind,
+                  scheduleUnavailable,
+                },
         }
       : undefined
   return {

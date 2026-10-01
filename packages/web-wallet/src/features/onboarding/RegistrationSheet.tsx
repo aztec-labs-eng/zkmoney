@@ -67,6 +67,8 @@ export interface RegistrationSheetProps {
     chainId?: number
     /** Already at the address, in base units; drives the shortfall line. */
     received?: bigint
+    /** The token already at the address: a top-up stays in it, since balances are not summed. */
+    receivedToken?: Address
     /** The machine has the deposit: report rather than ask. */
     funded?: boolean
     /** "Checked just now · Check again · Retry", under the address. */
@@ -74,7 +76,12 @@ export interface RegistrationSheetProps {
   }
   /** Paylink-funded signup: split the note instead of asking for an L1 deposit. The quote is
    *  absent while the cut that prices it is unread. */
-  settlement?: { quote?: PaylinkSignupQuote; tokenSymbol: string; tokenDecimals: number }
+  settlement?: {
+    quote?: PaylinkSignupQuote
+    tokenSymbol: string
+    tokenDecimals: number
+    speed?: ReactNode
+  }
   /** Inline feedback under the payment block. */
   notices?: ReactNode
   /** Caller CTAs — deposit, enter-now, log out. */
@@ -151,6 +158,7 @@ function RegistrationSheetPayment({
   chainLabel,
   network,
   received,
+  receivedToken,
   funded,
   checkNote,
   floor,
@@ -304,6 +312,8 @@ function RegistrationSheetPayment({
             token={token}
             chainId={chainId}
             total={remaining ?? total}
+            heldToken={remaining !== undefined ? receivedToken : undefined}
+            terms={remaining === undefined ? terms : undefined}
             overLimit={overLimit}
             funding={registration.funding}
             note={warning}
@@ -332,6 +342,7 @@ function PaylinkSettlementBlock({
   quote,
   tokenSymbol,
   tokenDecimals,
+  speed,
 }: NonNullable<RegistrationSheetProps["settlement"]>) {
   return (
     <>
@@ -348,6 +359,7 @@ function PaylinkSettlementBlock({
             quote={quote}
             tokenSymbol={tokenSymbol}
             tokenDecimals={tokenDecimals}
+            speed={speed}
           />
         </div>
       </div>

@@ -108,6 +108,12 @@ vi.mock("../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
   publishedBurn: () => publishedBurn(),
 }))
 
+const recordBurnDuration = vi.hoisted(() => vi.fn(async (_ms: number) => {}))
+vi.mock("../src/features/withdraw/burnTiming", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/withdraw/burnTiming")>()),
+  recordBurnDuration,
+}))
+
 const { claimLinkToL1 } = await import("../src/features/paylink/sponsoredPaylink")
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
 const { getOperationStore } = await import("../src/features/operations/operations")
@@ -141,6 +147,7 @@ describe("claimLinkToL1", () => {
     mockTuple.mockReturnValue({ ...PORTAL_ONLY })
     escrowAmount = parseUnits("120", 18)
     claimToL1.mockClear()
+    recordBurnDuration.mockClear()
     firePaylinkEvent.mockClear()
     publishedBurn.mockResolvedValue(undefined)
   })
@@ -185,6 +192,7 @@ describe("claimLinkToL1", () => {
     // Both halves of the fee are on the record, and the display amount is net of them.
     expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
     expect(record.fpcFundingCut).toBe(CUT.toString())
+    expect(record.proverTip).toBeUndefined()
     expect(record.amount).toBe(formatUnits(escrowAmount - WITHDRAW_RELAYER_TIP - CUT, 18))
     const { recipient, opts } = burnArgs()
     expect(recipient).toBe(RECIPIENT.toLowerCase())
@@ -193,6 +201,50 @@ describe("claimLinkToL1", () => {
       proverTip: 0n,
       withdrawal: { tuple: PORTAL_ONLY, portal: PORTAL_STATE },
     })
+  })
+
+  it("burns the chosen prover tip, records it, and nets it off the amount", async () => {
+    const tip = parseUnits("0.5", 18)
+    const record = await claimLinkToL1(
+      deps(),
+      "frag-tip",
+      RECIPIENT,
+      screener,
+      vi.fn(),
+      undefined,
+      "DAI",
+      undefined,
+      undefined,
+      undefined,
+      tip,
+    )
+    expect(burnArgs().opts.proverTip).toBe(tip)
+    expect(record.proverTip).toBe(tip.toString())
+    expect(record.amount).toBe(formatUnits(escrowAmount - WITHDRAW_RELAYER_TIP - CUT - tip, 18))
+    expect(recordBurnDuration).toHaveBeenCalledTimes(1)
+    expect(recordBurnDuration.mock.calls[0]![0]).toBeGreaterThanOrEqual(0)
+  })
+
+  it("refuses a link the fee and the tip would consume, before any record exists", async () => {
+    const tip = parseUnits("0.5", 18)
+    escrowAmount = WITHDRAW_RELAYER_TIP + CUT + tip
+    await expect(
+      claimLinkToL1(
+        deps(),
+        "frag-tip-floor",
+        RECIPIENT,
+        screener,
+        vi.fn(),
+        undefined,
+        "DAI",
+        undefined,
+        undefined,
+        undefined,
+        tip,
+      ),
+    ).rejects.toThrow(/too little/)
+    expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect(claimToL1).not.toHaveBeenCalled()
   })
 
   it("leaves a burn that reached the node to the chain, record and operation both", async () => {
@@ -212,6 +264,8 @@ describe("claimLinkToL1", () => {
       state: "sent",
       txHash: L2_TX,
     })
+    // Only a burn this flow saw mine has a confirm-to-mined time.
+    expect(recordBurnDuration).not.toHaveBeenCalled()
   })
 
   it("fails the record, and the operation, when the burn fails after proving began", async () => {
@@ -349,6 +403,29 @@ describe("claimLinkToL1", () => {
       ),
     ).rejects.toThrow(/nothing left to swap/)
     expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect(claimToL1).not.toHaveBeenCalled()
+  })
+
+  it("plans the escrow net of the prover tip the burn carries", async () => {
+    mockTuple.mockReturnValue(SWAP_TUPLE)
+    const tip = parseUnits("0.5", 18)
+    // Enough for the swap without the tip; the tip leaves the escrow nothing.
+    escrowAmount = WITHDRAW_RELAYER_TIP + CUT + RELAYER_TIP + tip
+    await expect(
+      claimLinkToL1(
+        deps(),
+        "frag-swap-tip",
+        RECIPIENT,
+        screener,
+        vi.fn(),
+        undefined,
+        "USDC",
+        SWAP_COMMIT,
+        undefined,
+        undefined,
+        tip,
+      ),
+    ).rejects.toThrow(/nothing left to swap/)
     expect(claimToL1).not.toHaveBeenCalled()
   })
 

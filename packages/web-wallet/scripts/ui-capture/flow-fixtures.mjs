@@ -17,6 +17,7 @@ export function flowFixturePlugin(walletDir) {
     ["features/deposit/sipaProcessingObserver.ts", "deposit-processing.ts"],
     ["features/allowance/readAllowance.ts", "allowance.ts"],
     ["features/withdraw/withdrawQuote.tsx", "withdraw-quote.ts"],
+    ["features/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
     ["features/requests/accountlessRequest.ts", "request-landing.ts"],
     ["lib/feedback.ts", "feedback.ts"],
     ["features/onboarding/webRegistration.ts", "registration.ts"],

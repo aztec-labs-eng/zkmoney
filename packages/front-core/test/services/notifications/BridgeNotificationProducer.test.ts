@@ -164,6 +164,33 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
   })
 
+  describe("ETH sent to a deposit address", () => {
+    const ETH = {
+      tokenAddress: "0x0000000000000000000000000000000000000000",
+      tokenSymbol: "ETH",
+      tokenDecimals: 18,
+    } as const
+
+    it.each([
+      ["0.05", "0.05 ETH"],
+      ["0.123456789123456789", "0.12346 ETH"],
+      // One wei: dollars would round it to "$0.00".
+      ["0.000000000000000001", "<0.00001 ETH"],
+    ])("names a recovery of %s in ETH", async (amount, figure) => {
+      producer.start()
+      feed.emit([sipaDeposit({ ...ETH, phase: "recovered", amount })])
+      await producer.flush()
+
+      const description = `${figure} returned to your wallet`
+      expect(notifications.list()).toEqual([
+        expect.objectContaining({ title: "Deposit recovered", description }),
+      ])
+      const reloaded = new AppNotificationStore(storage)
+      await reloaded.load()
+      expect(reloaded.list()).toEqual([expect.objectContaining({ description })])
+    })
+  })
+
   it("creates one unread failure notification for a fresh failed deposit", async () => {
     producer.start()
 

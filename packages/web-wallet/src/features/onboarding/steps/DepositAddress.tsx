@@ -9,12 +9,13 @@ import {
   type PortalCapacityStore,
   type RequiredCredit,
 } from "@obsidion/front-core"
-import { Icon } from "@obsidion/web-ds"
+import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig, l1ChainFor } from "../../../config/env"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import { showErrorModal, showReportableError } from "../../../errors/errorModal"
 import { shortAddr } from "../../../ui/format"
 import { useCopy } from "../../../ui/hooks"
+import { Modal } from "../../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import {
   getL1Clients,
@@ -23,6 +24,7 @@ import {
   isWrongNetwork,
   useL1Wallet,
 } from "../../deposit/l1Wallet"
+import { depositTokensFor, type DepositTokenOption } from "../../deposit/loadDepositFacts"
 import {
   capacityHold,
   registrationRequiredCredit,
@@ -38,7 +40,15 @@ import { readL1DepositTokenBalance } from "../../deposit/l1DepositTokenBalance"
 import { OneTimeAddressWarning } from "../../deposit/OneTimeAddressWarning"
 import { formatPublicLimit } from "../../limits/publicLimit"
 import { reportRegistrationDepositShown } from "../registrationFunnel"
+import {
+  DEPOSIT_TERMS_PENDING,
+  depositTermsSplit,
+  formatDepositAmount,
+  formatDepositDue,
+  type DepositTerms,
+} from "./DepositTermsRows"
 import connectIcon from "../../../assets/deposit/eth-fill.svg"
+import ethIcon from "../../../assets/deposit/ethereum.webp"
 
 /** `0x4a88F2...3d6A9f`. The full address rides the copy button's label and title. */
 function shorten(address: Address): string {
@@ -224,6 +234,10 @@ interface PayTarget {
   /** The ask is over a per-deposit limit, so no new payment starts. */
   overLimit?: OverLimit
   funding: RegistrationFunding
+  /** A top-up is paid in the token already at the address: the sweep reads each token on its own. */
+  heldToken?: Address
+  /** What `total` covers, shown before the wallet is asked; unset for a top-up. */
+  terms?: DepositTerms
 }
 
 /** The network warning, then the deposit screen's connect row. */
@@ -240,6 +254,19 @@ export function DepositPayBlock({
       <ConnectedWalletPay {...target} />
     </>
   )
+}
+
+/**
+ * `total` (fee-token base units) in `pick`'s base units, rounded up so a coarser token never
+ * underpays. The ask sits above the floor by more than the sweep swap's slippage, so parity holds.
+ */
+export function pickedAmount(
+  total: bigint,
+  feeDecimals: number,
+  pick: { decimals: number },
+): bigint {
+  const scale = 10n ** BigInt(Math.max(feeDecimals - pick.decimals, 0))
+  return (total + scale - 1n) / scale
 }
 
 // Session-scoped: closing a sheet or disconnecting must not forget an in-flight payment.
@@ -261,9 +288,19 @@ function setPayment(key: string, payment?: Payment) {
 
 /**
  * The deposit screen's connect row: RainbowKit to connect, then one click transfers `total` from
- * the screened account. The sheet's own check spots the deposit landing.
+ * the screened account, in whichever accepted token the user picks (the sweep swaps it into the
+ * fee token). The sheet's own check spots the deposit landing.
  */
-function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding }: PayTarget) {
+function ConnectedWalletPay({
+  address,
+  token,
+  chainId,
+  total,
+  overLimit,
+  funding,
+  heldToken,
+  terms,
+}: PayTarget) {
   const l1 = useL1Wallet({ expectedChainId: chainId })
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
   const key = `${chainId}:${token.toLowerCase()}:${address.toLowerCase()}`
@@ -271,6 +308,17 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
   const state = payment?.state ?? "idle"
   // The last check refused this payment; nothing was sent.
   const [refusal, setRefusal] = useState<string>()
+  // First entry is the fee token; a non-mainnet network lists only it.
+  const tokens = depositTokensFor(getConfig().network)
+  const [picked, setPicked] = useState<DepositTokenOption>(tokens[0])
+  const [confirming, setConfirming] = useState(false)
+  const held = heldToken
+    ? tokens.find((t) => (t.address ?? token).toLowerCase() === heldToken.toLowerCase())
+    : undefined
+  const pick = held ?? picked
+  // By symbol: off mainnet the list is rebuilt each render.
+  const swapped = pick.symbol !== tokens[0].symbol
+  const amount = pickedAmount(total, tokens[0].decimals, pick)
 
   const pay = async () => {
     const current = payments.get(key)
@@ -287,12 +335,12 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
       if (config.l1ChainId !== chainId) throw new Error("Switch to the registration network first.")
       const publicClient = l1PublicClient(config)
       if (!hash) {
-        const balance = await readL1DepositTokenBalance(l1.account!, token)
-        if (balance.raw < total) {
+        const balance = await readL1DepositTokenBalance(l1.account!, pick.address ?? token)
+        if (balance.raw < amount) {
           setPayment(key, undefined)
           setRefusal(
             `This wallet holds ${balance.display}, and this payment needs ${formatUnits(
-              total,
+              amount,
               balance.decimals,
             )} ${balance.symbol}. Add ${
               balance.symbol
@@ -306,15 +354,16 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
         setPayment(key, { state: "sending" })
         const { walletClient, account, chain } = await getL1Clients(chainId, l1.account!)
         hash = await walletClient.writeContract({
-          address: token,
+          address: pick.address ?? token,
           abi: erc20Abi,
           functionName: "transfer",
-          args: [address, total],
+          args: [address, amount],
           account,
           chain,
         })
       }
       setPayment(key, { state: "confirming", hash })
+      setConfirming(false)
       const receipt = await publicClient.waitForTransactionReceipt({
         hash,
         onReplaced: ({ reason, transaction }) => {
@@ -357,7 +406,7 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
       ? "Connect your wallet"
       : total === 0n
       ? "Wallet connected"
-      : `Pay from ${l1.walletName ?? "wallet"}`
+      : `Pay ${formatDepositDue(total, tokens[0].decimals)} from ${l1.walletName ?? "wallet"}`
   const subtitle = !l1.account
     ? "Use WalletConnect, Rainbow, or MetaMask"
     : total === 0n
@@ -393,7 +442,9 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
         type="button"
         className="zkm-btn-reset zkm-pressable ww-deposit__connect"
         disabled={disabled}
-        onClick={() => void (state === "check" || l1.account ? pay() : l1.connect())}
+        onClick={() =>
+          void (state === "check" ? pay() : l1.account ? setConfirming(true) : l1.connect())
+        }
       >
         <span className="ww-deposit__connect-icon">
           <img src={connectIcon} alt="" width={24} height={24} />
@@ -418,6 +469,230 @@ function ConnectedWalletPay({ address, token, chainId, total, overLimit, funding
           Disconnect
         </button>
       )}
+      {/* Once the transfer is broadcast the row tracks it; the modal is only the ask. */}
+      {confirming && l1.account && state in PAY_STAGE_LABEL && (
+        <PayConfirmModal
+          from={`${l1.walletName ?? "Wallet"} · ${shortAddr(l1.account)}`}
+          to={address}
+          total={total}
+          feeToken={tokens[0]}
+          tokens={held ? [held] : tokens}
+          pick={pick}
+          onPick={setPicked}
+          amount={amount}
+          swapped={swapped}
+          topUp={!!held}
+          terms={terms}
+          state={state as keyof typeof PAY_STAGE_LABEL}
+          canStart={!overLimit && cleared && funding.canFund}
+          reason={reason}
+          onConfirm={() => void pay()}
+          onClose={() => {
+            setRefusal(undefined)
+            setConfirming(false)
+          }}
+        />
+      )}
     </>
+  )
+}
+
+const PAY_STAGE_LABEL = {
+  idle: "Confirm payment",
+  checking: "Checking network capacity…",
+  sending: "Approve the transfer in your wallet",
+}
+
+/** The deposit screen's confirmation step for a fixed registration ask: what is sent, and what it buys. */
+function PayConfirmModal({
+  from,
+  to,
+  total,
+  feeToken,
+  tokens,
+  pick,
+  onPick,
+  amount,
+  swapped,
+  topUp,
+  terms,
+  state,
+  canStart,
+  reason,
+  onConfirm,
+  onClose,
+}: {
+  from: string
+  to: Address
+  /** Fee-token base units. */
+  total: bigint
+  feeToken: DepositTokenOption
+  tokens: DepositTokenOption[]
+  pick: DepositTokenOption
+  onPick: (token: DepositTokenOption) => void
+  /** `total` in `pick`'s base units. */
+  amount: bigint
+  swapped: boolean
+  topUp: boolean
+  terms?: DepositTerms
+  state: keyof typeof PAY_STAGE_LABEL
+  /** A new payment may start. */
+  canStart: boolean
+  reason?: string
+  onConfirm: () => void
+  onClose: () => void
+}) {
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const busy = state !== "idle"
+  const usd = (v?: bigint) =>
+    v === undefined ? DEPOSIT_TERMS_PENDING : formatDepositAmount(v, feeToken.decimals)
+  const split = terms && !terms.scheduleUnavailable ? depositTermsSplit(terms) : undefined
+  const tokenIcon = <img src={pick.icon} alt="" width={16} height={16} />
+  return (
+    <Modal
+      variant="bare"
+      label="Pay from wallet"
+      className="ww-deposit-warning ww-fund"
+      onClose={busy ? undefined : onClose}
+    >
+      <div className="ww-deposit-warning__close">
+        <TopNavIconButton icon="x" ariaLabel="Close" onClick={() => !busy && onClose()} />
+      </div>
+      <span className="ww-deposit__connect-icon">
+        <Icon name="coins" size={24} color="#fff" />
+      </span>
+      <div>
+        <GradientText size={32} weight={700}>
+          {formatDepositDue(total, feeToken.decimals)}
+        </GradientText>
+        <div className="ww-fund__addr">
+          {topUp ? "Registration top-up" : "Registration payment"}
+        </div>
+      </div>
+      <div className="ww-fund__fields">
+        <div className="ww-deposit__facts" data-testid="registration-pay-breakdown">
+          <div className="ww-deposit__fact">
+            <span>From</span>
+            <b>{from}</b>
+          </div>
+          <div className="ww-deposit__fact">
+            <span id="registration-pay-with">Token</span>
+            {tokens.length > 1 && !busy ? (
+              <button
+                type="button"
+                className="zkm-btn-reset ww-deposit__pill"
+                aria-haspopup="listbox"
+                aria-expanded={pickerOpen}
+                aria-labelledby="registration-pay-with"
+                onClick={() => setPickerOpen((o) => !o)}
+              >
+                {tokenIcon}
+                {pick.symbol}
+                <Icon name={pickerOpen ? "chevron-up" : "chevron-down"} size={16} />
+              </button>
+            ) : (
+              <b>
+                {tokenIcon}
+                {pick.symbol}
+              </b>
+            )}
+            {pickerOpen && !busy && (
+              <div
+                className="ww-deposit__picker"
+                role="listbox"
+                aria-labelledby="registration-pay-with"
+              >
+                {tokens.map((t) => (
+                  <button
+                    key={t.symbol}
+                    type="button"
+                    role="option"
+                    className="zkm-btn-reset ww-deposit__picker-row"
+                    aria-selected={t.symbol === pick.symbol}
+                    onClick={() => {
+                      onPick(t)
+                      setPickerOpen(false)
+                    }}
+                  >
+                    <img src={t.icon} alt="" width={30} height={30} />
+                    <span>
+                      <b>{t.symbol}</b>
+                      <small>1 {t.symbol} ≈ $1</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="ww-deposit__fact">
+            <span>Network</span>
+            <b>
+              <img src={ethIcon} alt="" width={16} height={16} />
+              Ethereum (ERC20)
+            </b>
+          </div>
+          <div className="ww-deposit__fact">
+            <span>To</span>
+            <b title={to}>{shorten(to)}</b>
+          </div>
+          <hr className="ww-divider" />
+          <div className="ww-deposit__fact">
+            <span>You send</span>
+            <b data-testid="registration-pay-amount">
+              {formatUnits(amount, pick.decimals)} {pick.symbol}
+            </b>
+          </div>
+          {split && (
+            <>
+              <div className="ww-deposit__fact">
+                <span>Tag price</span>
+                <b>
+                  {terms!.kind === "earned_tag" ? (
+                    <span style={{ color: "var(--accent-green)" }}>Waived</span>
+                  ) : (
+                    usd(split.price)
+                  )}
+                </b>
+              </div>
+              <div className="ww-deposit__fact">
+                <span>Network funding</span>
+                <b>{usd(split.funding)}</b>
+              </div>
+              <hr className="ww-divider" />
+              <div className="ww-deposit__fact">
+                <span>Opening balance</span>
+                <b data-testid="registration-pay-opening">
+                  {/* A swap settles at the market rate, so the figure is an estimate. */}
+                  {swapped && split.opening !== undefined ? "~" : ""}
+                  {usd(split.opening)}
+                </b>
+              </div>
+            </>
+          )}
+          {swapped && (
+            <p className="ww-limits__note">
+              {pick.symbol} is swapped to {feeToken.symbol} at the market rate
+              {split ? ", so the opening balance can differ" : ""}.
+            </p>
+          )}
+        </div>
+      </div>
+      {reason && !busy && (
+        <p
+          className="ww-capacity__reason"
+          role="status"
+          data-testid="registration-pay-confirm-reason"
+        >
+          {reason}
+        </p>
+      )}
+      <PrimaryGradientButton
+        title={PAY_STAGE_LABEL[state]}
+        isLoading={busy}
+        isDisabled={!busy && !canStart}
+        onClick={onConfirm}
+        style={{ width: "100%", height: 48 }}
+      />
+    </Modal>
   )
 }

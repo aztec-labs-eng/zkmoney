@@ -19,6 +19,11 @@ import {
   type SwapEscrowArgs,
 } from "@oxide/l1-contracts"
 import {
+  AGGREGATOR_V3_READ_ABI,
+  ETH_USD_FEED_DECIMALS,
+  ETH_USD_MAX_PRICE_AGE_SECONDS,
+} from "@oxide/oxide-client/eth_usd_price_feed.js"
+import {
   decodeAbiParameters,
   decodeFunctionResult,
   encodeAbiParameters,
@@ -52,28 +57,6 @@ export const RELAYER_FEE_CEILING_BUMP = 1_125n
 
 /** The lowest priority fee the relayer prices with, gwei. Mirrors oxide-relayer's `DEFAULT_L1_MIN_PRIORITY_FEE_GWEI`. */
 export const RELAYER_MIN_PRIORITY_FEE_GWEI = 0.1
-
-/** Every Chainlink ETH/USD feed the relayer prices with answers in 8 decimals; it never reads the scale. */
-export const ETH_USD_FEED_DECIMALS = 8n
-
-/** Oldest feed answer the relayer prices with. Older, and it refuses to quote, so no tip would move it. */
-export const MAX_ETH_USD_AGE_SECONDS = 60n * 60n
-
-const AGGREGATOR_V3_ABI = [
-  {
-    type: "function",
-    name: "latestRoundData",
-    stateMutability: "view",
-    inputs: [],
-    outputs: [
-      { name: "roundId", type: "uint80" },
-      { name: "answer", type: "int256" },
-      { name: "startedAt", type: "uint256" },
-      { name: "updatedAt", type: "uint256" },
-      { name: "answeredInRound", type: "uint80" },
-    ],
-  },
-] as const
 
 const MULTICALL3_ETH_BALANCE_ABI = [
   {
@@ -197,9 +180,9 @@ export function requireFreshEthUsd(
     throw new Error(`ETH/USD feed answered ${ethUsd.answer}; the relayer refuses to price with it`)
   }
   const age = blockTimestamp - ethUsd.updatedAt
-  if (age > MAX_ETH_USD_AGE_SECONDS) {
+  if (age > ETH_USD_MAX_PRICE_AGE_SECONDS) {
     throw new Error(
-      `ETH/USD feed is stale: answer is ${age}s old, the relayer prices with at most ${MAX_ETH_USD_AGE_SECONDS}s`,
+      `ETH/USD feed is stale: answer is ${age}s old, the relayer prices with at most ${ETH_USD_MAX_PRICE_AGE_SECONDS}s`,
     )
   }
   return ethUsd.answer
@@ -308,7 +291,7 @@ export class SwapOnWithdrawSimulator {
     ])
     const [, answer, , updatedAt] = await this.client.readContract({
       address: deployment.ethUsdFeed,
-      abi: AGGREGATOR_V3_ABI,
+      abi: AGGREGATOR_V3_READ_ABI,
       functionName: "latestRoundData",
     })
 

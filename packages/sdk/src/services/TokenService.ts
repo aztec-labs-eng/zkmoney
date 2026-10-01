@@ -47,6 +47,8 @@ export interface SponsoredExitPlanOptions {
   userAccount?: ObsidionAccount
   useRawAmount?: boolean
   withdrawal: WithdrawalOptions
+  /** Paid to the first prover of the burn's checkpoint, out of `amount`. */
+  proverTip?: bigint
 }
 
 /** One exit's share of a signature taken over several ({@link TokenService.authorizeSponsoredExits}). */
@@ -581,8 +583,9 @@ export class TokenService extends ServiceContractBase {
    * The consolidated bridge holds the balance state directly, so there is no
    * cross-contract burn and no `authwit_nonce`. The burn settles into the
    * deployment's plain withdrawal executor, which pays `WITHDRAW_RELAYER_TIP` to
-   * the relayer and the rest to `l1Recipient` (see `planWithdrawal`); the prover
-   * tip is `0n`.
+   * the relayer and the rest to `l1Recipient` (see `planWithdrawal`). The portal
+   * keeps `proverTip` (default `0n`) off the top for the first prover of the burn's
+   * checkpoint.
    *
    * Routed through `buildTeeOperation + sendAndWait`, so the final
    * `BatchCall.send` flows back through `wallet.sendTx` and the
@@ -593,6 +596,8 @@ export class TokenService extends ServiceContractBase {
     amount: string,
     options: MethodOptions<{
       withdrawal: WithdrawalOptions
+      /** Paid to the first prover of the burn's checkpoint, out of `amount`. */
+      proverTip?: bigint
       userAccount?: Account
       useRawAmount?: boolean
       /**
@@ -655,7 +660,12 @@ export class TokenService extends ServiceContractBase {
           this.wallet,
           this.contractService,
           tokenContract.address,
-          { from: userAccount.getAddress(), recipient: l1Recipient, amount: rawAmount },
+          {
+            from: userAccount.getAddress(),
+            recipient: l1Recipient,
+            amount: rawAmount,
+            proverTip: options.proverTip,
+          },
           options.withdrawal,
         )
         const { batchCall, sendOpts } = await buildTeeOperation(
@@ -880,6 +890,8 @@ export class TokenService extends ServiceContractBase {
       withdrawal: WithdrawalOptions
       /** A signature taken earlier over this exit's intent; the exit asks for none of its own. */
       authorization?: SponsoredExitAuthorization
+      /** See {@link exitToL1Private}. */
+      proverTip?: bigint
     }>,
   ): Promise<{
     txHash: string
@@ -1002,14 +1014,19 @@ export class TokenService extends ServiceContractBase {
    * exit as `authorization`.
    */
   public async authorizeSponsoredExits(
-    exits: { l1Recipient: EthAddress; amount: string; withdrawal: WithdrawalOptions }[],
+    exits: {
+      l1Recipient: EthAddress
+      amount: string
+      withdrawal: WithdrawalOptions
+      proverTip?: bigint
+    }[],
     sponsor: ClaimSponsorContext,
-    options: Omit<SponsoredExitPlanOptions, "withdrawal"> = {},
+    options: Omit<SponsoredExitPlanOptions, "withdrawal" | "proverTip"> = {},
   ): Promise<SponsoredExitAuthorization[]> {
     const nonces = exits.map(() => Fr.random())
     const plans = []
     for (const [i, exit] of exits.entries()) {
-      const planOptions = { ...options, withdrawal: exit.withdrawal }
+      const planOptions = { ...options, withdrawal: exit.withdrawal, proverTip: exit.proverTip }
       plans.push(
         await this.planSponsoredExit(
           exit.l1Recipient,
@@ -1059,7 +1076,13 @@ export class TokenService extends ServiceContractBase {
       this.wallet,
       this.contractService,
       tokenContract.address,
-      { from: user, recipient: l1Recipient, amount: rawAmount, authwitNonce },
+      {
+        from: user,
+        recipient: l1Recipient,
+        amount: rawAmount,
+        proverTip: options.proverTip,
+        authwitNonce,
+      },
       options.withdrawal,
     )
     const intentHash = await computeAuthWitMessageHash(

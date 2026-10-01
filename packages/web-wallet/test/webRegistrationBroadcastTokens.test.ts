@@ -23,10 +23,13 @@ const TUPLE = {
   token: MANIFEST_TOKEN,
 }
 
-const { buildSipaSweepBroadcasts, sendTx } = vi.hoisted(() => ({
+const { buildSipaSweepBroadcasts, sendTx, readSipaDeployed } = vi.hoisted(() => ({
   buildSipaSweepBroadcasts: vi.fn(),
   sendTx: vi.fn(),
+  readSipaDeployed: vi.fn(),
 }))
+
+vi.mock("../src/features/deposit/sipaSweep", () => ({ readSipaDeployed }))
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -45,6 +48,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => TUPLE,
+  l1PublicClient: () => ({}),
 }))
 vi.mock("../src/config/classArtifacts", () => ({
   getWebBroadcasterArtifact: async () => ({}),
@@ -97,6 +101,14 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
   beforeEach(() => {
     buildSipaSweepBroadcasts.mockReset().mockReturnValue([])
     sendTx.mockReset()
+    readSipaDeployed.mockReset().mockResolvedValue(false)
+  })
+
+  it("omits the deploy call for a SIPA that already has code", async () => {
+    readSipaDeployed.mockResolvedValue(true)
+    await broadcastTokens(Network.SANDBOX)
+    expect(readSipaDeployed).toHaveBeenCalledWith(expect.anything(), PAYLOAD.sipaAddress)
+    expect(buildSipaSweepBroadcasts.mock.calls[0][2].deployed).toBe(true)
   })
 
   it("broadcasts a sweep for DAI, USDC and USDT on mainnet", async () => {

@@ -73,17 +73,25 @@ const expectedAtCreation = (posture: DevicePosture, securityKey: boolean): Passk
  *
  * An unreported attachment refuses on either posture. Nothing downstream may pick a slot from a
  * route the browser declined to name.
+ *
+ * `providerName` is what answered, for a laptop refusal to name; it is dropped unless the browser
+ * reported this device, since an unreported answer says nothing about where the passkey went.
  */
 export function checkCreationRoute(
   posture: DevicePosture,
   attachment: PasskeyAttachment | undefined,
   securityKey: boolean,
+  providerName?: string,
 ): void {
   if (attachment === expectedAtCreation(posture, securityKey)) return
   // Each refusal names the device this ceremony was already using: the key it started on, this
   // phone's own passkey, or the phone a laptop is waiting for.
   if (securityKey) throw new SecurityKeyRequiredError()
-  throw posture === "phone" ? new LocalPasskeyRequiredError() : new PhoneRequiredError()
+  if (posture === "phone") throw new LocalPasskeyRequiredError()
+  throw new PhoneRequiredError({
+    ceremony: "create",
+    providerName: attachment === "platform" ? providerName : undefined,
+  })
 }
 
 /** The route rule for a sign-in: a laptop still needs another device, a phone takes any answer. */

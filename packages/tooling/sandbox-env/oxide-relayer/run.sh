@@ -99,15 +99,18 @@ if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$
     mkdir -p "$WORKDIR/noir-projects/$pkg/target"
     cp "$REPO_ROOT/packages/contracts/src/artifacts/target/$pkg/"*.json "$WORKDIR/noir-projects/$pkg/target/"
   done
-  # @oxide/noir-contracts.js also binds oxide's passkey test account, which the wallet does not
-  # bundle; the vendor tree compiles it (scripts/dev-env/sandbox-up.sh runs that bootstrap).
-  PASSKEY_TARGET="$VENDOR/noir-projects/passkey_test_account_contract/target"
-  [[ -f "$PASSKEY_TARGET/passkey_test_account_contract-PasskeyTestAccount.json" ]] || {
-    echo "ERROR: $PASSKEY_TARGET has no compiled artifact. Run: (cd $VENDOR/noir-projects && ./bootstrap.sh passkey_test_account_contract)" >&2
-    exit 1
-  }
-  mkdir -p "$WORKDIR/noir-projects/passkey_test_account_contract"
-  rsync -a "$PASSKEY_TARGET" "$WORKDIR/noir-projects/passkey_test_account_contract/"
+  # @oxide/noir-contracts.js also binds oxide's test contracts, which the wallet does not bundle;
+  # the vendor tree compiles them (scripts/dev-env/sandbox-up.sh runs that bootstrap).
+  for pkg in passkey_test_account_contract:PasskeyTestAccount name_notification_test_contract:NameNotificationTest; do
+    dir="${pkg%%:*}"
+    target="$VENDOR/noir-projects/$dir/target"
+    [[ -f "$target/$dir-${pkg##*:}.json" ]] || {
+      echo "ERROR: $target has no compiled artifact. Run: (cd $VENDOR/noir-projects && ./bootstrap.sh $dir)" >&2
+      exit 1
+    }
+    mkdir -p "$WORKDIR/noir-projects/$dir"
+    rsync -a "$target" "$WORKDIR/noir-projects/$dir/"
+  done
   rsync -a "$VENDOR/noir-projects/frozen_deposit_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
     "$VENDOR/noir-projects/unprocessed_deposit_refund" "$WORKDIR/noir-projects/"
   mkdir -p "$WORKDIR/noir-projects/resolver_circuit/pinned"
@@ -172,6 +175,6 @@ ARGS=(run
   # {portal} is resolved per deployment by the relayer: one manifest can serve several
   # (a roll appends the new portal beside the retired ones), and it refuses to let them
   # share a database. The l2Token tag still scopes the whole set to one anvil run.
-  --sqlite-path "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.{portal}.sqlite3")
+  --state "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.{portal}.sqlite3")
 
 exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" "${ARGS[@]}" "$@"

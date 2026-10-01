@@ -15,6 +15,7 @@ import {
   runPasskeyCreation,
 } from "../src/policy/drivers.js"
 import { candidatesFrom } from "../src/policy/evidence.js"
+import { PhoneRequiredError } from "../src/policy/passkeyErrors.js"
 import { hmac } from "@noble/hashes/hmac"
 import { sha256 as nobleSha256 } from "@noble/hashes/sha256"
 import {
@@ -37,6 +38,7 @@ function create(
   extra: {
     observe?: (event: ObservedCeremony) => void | Promise<void>
     misreportsCrossDevice?: boolean
+    attachmentLabelTrusted?: boolean
   } = {},
 ) {
   const ceremony = new FakePasskeyCeremony(fake)
@@ -486,6 +488,133 @@ describe("a browser that mislabels a cross-device answer", () => {
   })
 })
 
+describe("naming what answered a refused laptop sign-up", () => {
+  const WINDOWS_HELLO_AAGUIDS = [
+    "08987058-cadc-4b81-b6e1-30de50dcbe96",
+    "9ddd1817-af5a-4672-a2b9-3e3dd95000a9",
+    "6028b017-b1d4-4c02-b4b3-afcdafc96bb2",
+  ]
+  const trusted = { attachmentLabelTrusted: true }
+  // A sign-up with no name to give says where to create the passkey.
+  const unnamed = new PhoneRequiredError({ ceremony: "create" }).message
+
+  it("names a password manager that answered on this device", async () => {
+    const { ceremony, run } = create("laptop", { route: "local", aaguid: BITWARDEN }, trusted)
+    await expect(run).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      providerName: "Bitwarden",
+      message: new PhoneRequiredError({ providerName: "Bitwarden" }).message,
+    })
+    expect(ceremony.assertRequests).toHaveLength(0)
+  })
+
+  it("points Windows Hello at Windows' own prompt, whichever of its ids answered", async () => {
+    for (const aaguid of WINDOWS_HELLO_AAGUIDS) {
+      const { run } = create("laptop", { route: "local", aaguid }, trusted)
+      await expect(run).rejects.toMatchObject({
+        providerName: "Windows Hello",
+        message: expect.stringMatching(/^Windows Hello saved this passkey on this computer/),
+      })
+    }
+  })
+
+  it("says this device, not this computer, for a phone's own manager in desktop mode", async () => {
+    // A desktop-mode Android phone counts as a laptop, and its local answer is on the phone.
+    const { run } = create(
+      "laptop",
+      { route: "local", manager: "gpm", aaguid: GPM_AAGUID },
+      trusted,
+    )
+    const err = await run.then(
+      () => undefined,
+      (e: Error) => e,
+    )
+    expect(err?.message).toMatch(/^Google Password Manager saved this passkey on this device/)
+    expect(err?.message).not.toContain("this computer")
+  })
+
+  it("names nothing it cannot identify", async () => {
+    for (const aaguid of [UNMEASURED, ZERO_AAGUID, undefined]) {
+      const { run } = create("laptop", { route: "local", aaguid }, trusted)
+      await expect(run).rejects.toMatchObject({ providerName: undefined, message: unnamed })
+    }
+  })
+
+  it("names nothing unless the browser's label is trusted", async () => {
+    for (const extra of [
+      {},
+      { attachmentLabelTrusted: false },
+      { ...trusted, misreportsCrossDevice: true },
+    ]) {
+      const { run } = create("laptop", { route: "local", aaguid: BITWARDEN }, extra)
+      await expect(run).rejects.toMatchObject({ providerName: undefined, message: unnamed })
+    }
+  })
+
+  it("names nothing when the browser did not say which device answered", async () => {
+    const { run } = create(
+      "laptop",
+      { route: "local", aaguid: BITWARDEN, attachment: null },
+      trusted,
+    )
+    await expect(run).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      providerName: undefined,
+      message: unnamed,
+    })
+  })
+
+  it("names nothing for a security key's id labelled as this device", async () => {
+    const { run } = create(
+      "laptop",
+      { route: "local", manager: "security-key", aaguid: YUBIKEY_5_USB_A_AAGUID },
+      trusted,
+    )
+    await expect(run).rejects.toMatchObject({ providerName: undefined, message: unnamed })
+  })
+
+  it("names nothing for a phone's answer an untrusted browser labelled as this device", async () => {
+    const { run } = create(
+      "laptop",
+      {
+        route: "cross-device",
+        manager: "icloud",
+        aaguid: APPLE_ICLOUD_AAGUID,
+        transports: ["hybrid", "internal"],
+        attachment: "platform",
+      },
+      { attachmentLabelTrusted: false },
+    )
+    await expect(run).rejects.toMatchObject({ providerName: undefined, message: unnamed })
+  })
+
+  it("names nothing for the follow-up prompt, which names the credential and not the device", async () => {
+    for (const [manager, aaguid] of [
+      ["icloud", APPLE_ICLOUD_AAGUID],
+      ["gpm", GPM_AAGUID],
+      ["1password", ONEPASSWORD_AAGUID],
+    ] as const) {
+      const { ceremony, run } = create(
+        "laptop",
+        {
+          route: "cross-device",
+          manager,
+          aaguid,
+          prfAtCreate: false,
+          assertAttachment: "platform",
+        },
+        trusted,
+      )
+      await expect(run).rejects.toMatchObject({
+        name: "PhoneRequiredError",
+        providerName: undefined,
+        message: unnamed,
+      })
+      expect(ceremony.assertRequests).toHaveLength(1)
+    }
+  })
+})
+
 describe("the fake's security key", () => {
   it("applies the browser's contextualisation once on either route, and nothing of its own", () => {
     // Asserted against the primitives, not against the fake's own table: every other key test
@@ -806,7 +935,11 @@ describe("runPasskeyAssertion", () => {
 
   it("laptop: a local answer is refused, after the observer saw it", async () => {
     const { result, phases } = await assertion("laptop", { route: "local" })
-    await expect(result).rejects.toThrow(named("PhoneRequiredError"))
+    // A sign-in keeps its own wording: its passkey already lives on a phone or a key.
+    await expect(result).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      message: new PhoneRequiredError().message,
+    })
     expect(phases).toEqual(["asserted"])
   })
 

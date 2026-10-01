@@ -7,3 +7,4 @@
 export const DOCS_URL = "https://docs.zk.money"
 export const TERMS_URL = `${DOCS_URL}/terms`
 export const PRIVACY_POLICY_URL = `${DOCS_URL}/privacy-policy`
+export const PASSKEYS_DOCS_URL = `${DOCS_URL}/docs/passkeys`

@@ -49,6 +49,7 @@ import {
   type ClaimSponsorContext,
   ContractService,
   fetchSipaEvents,
+  readSipaBroadcastTxHashes,
   fetchSipaResolverOperators,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -96,6 +97,7 @@ import { trackBackgroundProve, userFlowActive } from "../provingGate"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
 import { sipaFundingTokens } from "./loadDepositFacts"
+import { readSipaDeployed } from "./sipaSweep"
 
 /** TestERC20 mint is minter-gated (sandbox faucet convenience; a real sender already holds funds). */
 const TEST_ERC20_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -508,6 +510,12 @@ export interface SipaDepositGateway {
     sipa: SelfResolvedSipa,
     operationId?: string,
   ): Promise<void>
+  /** Txs from `fromBlock` on that broadcast one of `user`'s deposit addresses. */
+  broadcastTxHashes(
+    wallet: ObsidionWallet,
+    user: AztecAddress,
+    fromBlock: number,
+  ): Promise<Set<string>>
 }
 
 let singleton: RealSipaDepositGateway | undefined
@@ -1180,6 +1188,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       resweepable: sipaArgs.resweepable,
       intentHash: intent.intentHash,
       sipa: address,
+      deployed: await readSipaDeployed(this.publicClient, address),
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
       deployArgs: sipaArgs,
       intentData: intent.intentData,
@@ -1223,6 +1232,17 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     })
     if (subscribe) noteSubscribed(keys.account, fpcAddress, railId)
     maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
+  }
+
+  async broadcastTxHashes(
+    wallet: ObsidionWallet,
+    user: AztecAddress,
+    fromBlock: number,
+  ): Promise<Set<string>> {
+    const tuple = await getOxideTuple(this.config)
+    await this.ensureDiscovery(wallet, tuple)
+    const token = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token"))
+    return readSipaBroadcastTxHashes(wallet, token, user, fromBlock)
   }
 
   async broadcastResolvedSipa(

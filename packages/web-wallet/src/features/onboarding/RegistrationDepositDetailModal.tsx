@@ -44,6 +44,7 @@ import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrat
 import type { RegistrationTerms, SweepDeductions } from "./registrationTerms"
 import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
+import { SELF_SWEEP_PRIVACY } from "../deposit/DepositExitModal"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
 import {
@@ -55,7 +56,7 @@ import {
 import { ADDRESS_RECHECK_NOTE, AddressCapacityPanel } from "../deposit/AddressCapacity"
 import { PendingLimitsLink, WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../limits/capacitySources"
-import { DepositLimitRows } from "./steps/DepositTermsRows"
+import { DepositLimitRows, type DepositTerms } from "./steps/DepositTermsRows"
 import { InfoButton } from "../limits/InfoButton"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
 import type { RegistrationFunding } from "./registrationFunding"
@@ -139,6 +140,10 @@ export function RegistrationDepositDetailModal({
     total: bigint
     tokenSymbol: string
     kind?: RegistrationKind
+    /** The token already at the address; a top-up stays in it. */
+    heldToken?: Address
+    /** What `total` covers, for a first payment. */
+    terms?: DepositTerms
   }
   onClose: () => void
 }) {
@@ -311,6 +316,8 @@ function PayAtAddress({
     total: bigint
     tokenSymbol: string
     kind?: RegistrationKind
+    heldToken?: Address
+    terms?: DepositTerms
   }
 }) {
   const { network } = getConfig()
@@ -360,6 +367,8 @@ function PayAtAddress({
         token={pay.token}
         chainId={pay.chainId}
         total={pay.total}
+        heldToken={pay.heldToken}
+        terms={pay.terms}
         overLimit={overLimit}
         funding={funding}
       />
@@ -519,6 +528,15 @@ export function ManualSweepAction({
               : SWEEP_STAGE_LABELS[stage as L1ExitStage]
             : "Sweep manually"}
         </button>
+      )}
+      {!refusal && !busy && (
+        <p
+          className="zkm-type-body-sm"
+          data-testid="manual-sweep-privacy"
+          style={{ color: "var(--text-secondary)", marginTop: 6 }}
+        >
+          {SELF_SWEEP_PRIVACY}
+        </p>
       )}
       {refusal && (
         <PasskeyRefusal

@@ -38,7 +38,8 @@ import {
 
 import { claimSponsorContext } from "./claimSponsorship"
 import { RAIL_REGISTRATION_BROADCAST } from "./rails"
-import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { readSipaDeployed } from "../deposit/sipaSweep"
 import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 import type { WebWalletConfig } from "../../config/env"
 
@@ -127,6 +128,7 @@ export function createWebRegistrationBroadcaster(
       resweepable: payload.sipaArgs.resweepable,
       intentHash: payload.sipaArgs.intentHash,
       sipa: payload.sipaAddress,
+      deployed: await readSipaDeployed(l1PublicClient(config), payload.sipaAddress),
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
       deployArgs: payload.sipaArgs,
       intentData: payload.registrationData,

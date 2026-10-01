@@ -1,4 +1,4 @@
-/** The fresh-address sheet: chips, per-leg pricing, MAX, review, the hand-off, resume. */
+/** The fresh-address sheet: chips, per-leg pricing, MAX, review, speed, the hand-off, resume. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -60,16 +60,19 @@ vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // stable routes pay out the burn less their floor, the ETH route that at $3000 an ether.
 vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/withdraw/withdrawQuote")>()),
-  useSwapSimulation: (args: { receiveAsset: Route; amountAtomic?: bigint }) => {
-    const { floor: floorAtomic, tip: swapRelayerTip, status, amounts } = routes[args.receiveAsset]
+  useSwapSimulation: (args: { receiveAsset: Route; amountAtomic?: bigint; proverTip?: bigint }) => {
+    const { floor, tip: swapRelayerTip, status, amounts } = routes[args.receiveAsset]
     amounts.push(args.amountAtomic)
     if (status === "unavailable") return { status }
     const swapGas = args.receiveAsset === "ETH" ? ETH_GAS : undefined
+    const proverTip = args.proverTip ?? 0n
+    const floorAtomic = floor + proverTip
     const fee = {
       withdrawalRelayerTip: 0n,
       fpcFundingCut: 0n,
       swapRelayerTip,
       swapGas,
+      proverTip,
       floorAtomic,
     }
     const net = (args.amountAtomic ?? 0n) - floorAtomic
@@ -80,6 +83,33 @@ vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => ({
   },
 }))
 
+// The faster option the review offers, and how many burns it was asked to cover.
+const faster = vi.hoisted(() => ({
+  offer: undefined as
+    | {
+        proverTip: bigint
+        standardEtaSeconds: number
+        tippedEtaSeconds: number
+        worstSpeedupSeconds: number
+      }
+    | undefined,
+  legs: [] as (number | undefined)[],
+  loading: false,
+}))
+vi.mock("../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/withdraw/useFasterWithdrawal")>()),
+  useFasterWithdrawal: ({ active, legs }: { active: boolean; legs?: number }) => {
+    if (!active) return { loading: false }
+    faster.legs.push(legs)
+    return { offer: faster.offer, loading: faster.loading }
+  },
+}))
+vi.mock("../src/features/withdraw/burnTiming", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/withdraw/burnTiming")>()),
+  recordBurnDuration: vi.fn(),
+}))
+
+const { recordBurnDuration } = await import("../src/features/withdraw/burnTiming")
 const { FEE_UNAVAILABLE_COPY } = await import("../src/features/withdraw/withdrawQuote")
 const sheet = await import("../src/features/withdraw/WithdrawFreshModal")
 
@@ -115,9 +145,9 @@ describe("WithdrawFreshModal", () => {
     Array.from(container.querySelectorAll(".ww-sheet__fact"))
       .find((f) => f.querySelector("span")?.textContent === label)
       ?.querySelector("b")?.textContent
-  const quote = (route: Route, amountOut: bigint, decimals: number) => {
-    const { tip: relayerTip, floor: floorAtomic } = routes[route]
-    return { relayerTip, amountOut, decimals, floorAtomic }
+  const quote = (route: Route, amountOut: bigint, decimals: number, proverTip = 0n) => {
+    const { tip: relayerTip, floor } = routes[route]
+    return { relayerTip, amountOut, decimals, floorAtomic: floor + proverTip, proverTip }
   }
   const fired = (event: string) =>
     vi.mocked(fireEvent).mock.calls.filter(([name]) => name === event).length
@@ -143,6 +173,10 @@ describe("WithdrawFreshModal", () => {
   beforeEach(async () => {
     vi.mocked(fireEvent).mockClear()
     vi.mocked(showReportableError).mockClear()
+    vi.mocked(recordBurnDuration).mockClear()
+    faster.offer = undefined
+    faster.loading = false
+    faster.legs = []
     submit.mockReset().mockImplementation(() => new Promise(() => {}))
     resumeSubmit.mockReset().mockImplementation(() => new Promise(() => {}))
     onDone.mockReset()
@@ -277,6 +311,103 @@ describe("WithdrawFreshModal", () => {
     expect(fireEvent).toHaveBeenCalledWith("withdraw_confirmed")
   })
 
+  describe("speed", () => {
+    const TIP = parseUnits("0.5", 18)
+    const offer = {
+      proverTip: TIP,
+      standardEtaSeconds: 44 * 60,
+      tippedEtaSeconds: 12 * 60,
+      worstSpeedupSeconds: 30 * 60,
+    }
+    const speed = () => container.querySelector('[aria-haspopup="listbox"]')?.textContent
+    const openSpeeds = async () => {
+      await act(async () => picker().click())
+      return Array.from(container.querySelectorAll<HTMLButtonElement>('[role="option"]'))
+    }
+    const toReview = async (amount = "20") => {
+      await type(amount)
+      await click("Review")
+    }
+    const sentTips = () => {
+      const { quotes } = submit.mock.calls[0][1]
+      return [quotes.gas.proverTip, quotes.funds.proverTip]
+    }
+
+    it("says it is checking while the first Faster quote loads", async () => {
+      faster.loading = true
+      await toReview()
+      expect(speed()).toBeUndefined()
+      expect(container.querySelector('[aria-busy="true"]')?.textContent).toBe("SpeedChecking…")
+    })
+
+    it("offers Standard alone without a faster option", async () => {
+      await toReview()
+      expect(speed()).toBeUndefined()
+      await click("Withdraw privately")
+      expect(sentTips()).toEqual([0n, 0n])
+    })
+
+    it("asks for an offer covering both legs, and one leg on a resume", async () => {
+      await toReview()
+      expect(faster.legs.at(-1)).toBe(2)
+      await mount({ groupId: GROUP, fundsDisplay: "20" })
+      await click("Review")
+      expect(faster.legs.at(-1)).toBe(1)
+    })
+
+    it("shows Faster settled, with no tips, when a tip would not save a minute for certain", async () => {
+      faster.offer = { ...offer, worstSpeedupSeconds: 59 }
+      await toReview()
+      expect(speed()).toBe("Faster")
+      expect((picker() as HTMLButtonElement).disabled).toBe(true)
+      expect(container.textContent).not.toContain("The tip is paid either way")
+      expect(row("Withdrawal fee")).toBe("$0.55")
+      await click("Withdraw privately")
+      expect(sentTips()).toEqual([0n, 0n])
+    })
+
+    it("prices Faster at one tip, on the funds leg alone, and submits it", async () => {
+      faster.offer = offer
+      await toReview()
+      expect(speed()).toBe("Standard")
+      const options = await openSpeeds()
+      expect(options.map((o) => o.textContent)).toEqual([
+        "StandardAbout 44 min",
+        "FasterAbout 12 min · 0.5 DAI",
+      ])
+      await act(async () => options[1]!.click())
+      expect(speed()).toBe("Faster")
+      expect(routes.DAI.amounts.at(-1)).toBe(parseUnits("20.6", 18))
+      expect(routes.ETH.amounts.at(-1)).toBe(parseUnits("5.45", 18))
+      expect(row("Withdrawal fee")).toBe("$1.05")
+      expect(row("Sending total")).toBe("$26.05")
+      await click("Withdraw privately")
+      expect(submit.mock.calls[0][1].quotes).toEqual({
+        funds: quote("DAI", 20_000_000n, 6, TIP),
+        gas: quote("ETH", parseUnits("5", 18) / 3000n, 18),
+      })
+    })
+
+    it("disables Faster when the balance can't cover the tip", async () => {
+      // $25.55 at Standard leaves $74.45.
+      faster.offer = { ...offer, proverTip: parseUnits("75", 18) }
+      await toReview()
+      const [, fasterOption] = await openSpeeds()
+      expect(fasterOption!.disabled).toBe(true)
+      expect(fasterOption!.textContent).toBe(`Faster${sheet.BALANCE_TIP_BLOCKED_COPY}`)
+      await act(async () => picker().click())
+      await click("Withdraw privately")
+      expect(sentTips()).toEqual([0n, 0n])
+
+      await mount({ groupId: GROUP, fundsDisplay: "20" })
+      faster.offer = { ...offer, proverTip: parseUnits("74", 18) }
+      await click("Review")
+      const [, fits] = await openSpeeds()
+      expect(fits!.disabled).toBe(false)
+      expect(fits!.textContent).toBe("FasterAbout 12 min · 74 DAI")
+    })
+  })
+
   it("offers DAI as a direct withdrawal: its own floor, and no swap estimate to review", async () => {
     await pick("DAI")
     await click("MAX")
@@ -329,6 +460,23 @@ describe("WithdrawFreshModal", () => {
     expect(fired("proving_cancelled")).toBe(0)
     // The funds leg starts only once the gas leg has mined.
     expect(fired("withdraw_submitted")).toBe(mined)
+  })
+
+  it.each([
+    ["the full flow", undefined, "gas", "Withdraw privately"],
+    ["a resume", { groupId: GROUP, fundsDisplay: "20" }, "funds", "Send remaining funds"],
+  ] as const)("keeps the first leg's confirm → mined time: %s", async (_, resume, leg, cta) => {
+    const gateway = resume ? resumeSubmit : submit
+    gateway.mockImplementation(async (_deps, _input, onStage) => {
+      for (const l of resume ? ["funds"] : ["gas", "funds"]) {
+        for (const s of ["building", "proving", "submitting"])
+          onStage(stageOf(l as never, s as Stage))
+      }
+      return { groupId: GROUP, [leg]: MINED }
+    })
+    if (resume) await mount(resume)
+    await confirm(cta)
+    expect(recordBurnDuration).toHaveBeenCalledOnce()
   })
 
   it.each([

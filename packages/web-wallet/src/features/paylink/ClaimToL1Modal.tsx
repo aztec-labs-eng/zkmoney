@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
 import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { Fr } from "@aztec/aztec.js/fields"
-import type { AddressScreener } from "@obsidion/front-core"
+import type { AddressScreener, WithdrawalSpeedupNode } from "@obsidion/front-core"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -20,6 +20,8 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { useSavedL1Wallets, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
+import type { FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
+import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "../withdraw/speedChoice"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import type { SwapCommit, SwapLeg, WithdrawStage } from "../withdraw/withdrawGateway"
 import {
@@ -41,6 +43,7 @@ import { closedLinkMessage } from "./claimWindow"
 import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
+import { Warning } from "../../ui/Warning"
 
 /** What the caller needs to run `claimLinkToL1` once the user confirms. */
 export interface ClaimToL1Choice {
@@ -54,6 +57,8 @@ export interface ClaimToL1Choice {
   zkProof?: PaylinkL1Proof
   /** Email swap route: the leg the proof was bound to, planned before verification. */
   swap?: SwapLeg
+  /** Paid to the first prover of the burn's checkpoint, out of the burn. */
+  proverTip: bigint
 }
 
 /**
@@ -77,6 +82,7 @@ export function ClaimToL1Modal({
   onConfirm,
   planSwap,
   onClaimInstead,
+  node,
 }: {
   link: PaymentLink
   /** The wallet can sign — the confirm CTA waits on it. */
@@ -95,9 +101,12 @@ export function ClaimToL1Modal({
     receiveAsset: WithdrawalReceiveAsset,
     quote: SwapCommit,
     amount: bigint,
+    proverTip: bigint,
   ) => Promise<SwapLeg | undefined>
   /** The fee-free route: claim into a zk.money account instead. */
   onClaimInstead?: () => void
+  /** Prices the faster option; without it the review offers no speed choice. */
+  node?: WithdrawalSpeedupNode
 }) {
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
@@ -125,6 +134,9 @@ export function ClaimToL1Modal({
     leg: SwapLeg
     quote: SwapCommit
     display: WithdrawalQuoteState
+    proverTip: bigint
+    /** The offer a tipped leg was planned on. */
+    offer?: FasterWithdrawal
   }>()
   const [emailCaller, setEmailCaller] = useState<{ payee: Address; caller: Fr }>()
   const isEmail = link.flavor === "email"
@@ -216,6 +228,14 @@ export function ClaimToL1Modal({
     const tuple = await readSource()
     return fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
   }, [readSource])
+  // The proof binds a tipped leg's escrow, so the leg keeps its tip and offer until the user
+  // picks Standard, whatever later quotes say.
+  const speedChoice = useSpeedChoice({
+    active: phase !== "recipient",
+    node,
+    held: swapLeg && swapLeg.proverTip > 0n ? swapLeg.offer : undefined,
+  })
+  const { speed } = speedChoice
   const quote = useSwapSimulation({
     receiveAsset,
     amountAtomic,
@@ -224,10 +244,21 @@ export function ClaimToL1Modal({
     sourceKey: link.tokenAddress ?? "unresolved-paylink",
     simulate: simulateSourceSwap,
     readCut: readSourceCut,
+    proverTip: speedChoice.pricedTip,
   })
   // A planned leg fixes the escrow the proof binds to, so the sheet keeps showing the quote that
   // leg was planned on; a fresher simulation would show figures the burn does not commit to.
   const displayQuote = swapLeg?.display ?? quote
+  // Judged only on a priced fee: an unread one blocks Confirm on its own.
+  const speedOutcome = useSpeedOutcome(
+    speedChoice,
+    speedChoice.offer && displayQuote.fee
+      ? amountAtomic !== undefined &&
+          amountAtomic >
+            displayQuote.fee.floorAtomic - displayQuote.fee.proverTip + speedChoice.offer.proverTip
+      : undefined,
+  )
+  const { proverTip } = speedOutcome
   const swapMinimumAtomic = swapFloorAtomic(displayQuote)
   const belowSwapFloor =
     !receiveOption.direct && amountAtomic !== undefined && amountAtomic <= swapMinimumAtomic
@@ -235,8 +266,11 @@ export function ClaimToL1Modal({
     !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
       ? { relayerTip: quote.fee.swapRelayerTip, ...quote.estimate }
       : undefined
+  // A planned leg's escrow is funded net of its tip, so that tip is the one the burn carries.
+  const burnTip = swapLeg?.proverTip ?? proverTip
   const confirmable =
-    receiveOption.direct || (isEmail ? swapLeg !== undefined : swapCommit !== undefined)
+    (receiveOption.direct || (isEmail ? swapLeg !== undefined : swapCommit !== undefined)) &&
+    displayQuote.fee?.proverTip === burnTip
 
   // Who the burn pays: the recipient, or the planned escrow on a swap route.
   const emailPayee =
@@ -262,18 +296,35 @@ export function ClaimToL1Modal({
     }
   }, [emailPayee, readSource])
 
+  // A speed choice that changes the tip moves the escrow, so its plan and the proof bound to it go.
+  const replan = !!swapLeg && (speedChoice.held ? speed === "standard" : proverTip > 0n)
+  useEffect(() => {
+    if (!replan) return
+    emailAbort.current?.abort()
+    attempt.current++
+    planningAttempt.current++
+    verifying.current = false
+    planned.current = false
+    setSwapLeg(undefined)
+    setZkProof(undefined)
+    setEmailStage(undefined)
+  }, [replan])
+
   // A failed plan stays failed until the address or asset changes: re-planning on every quote
   // refresh would loop on a persistent error.
   useEffect(() => {
     if (!isEmail || receiveOption.direct || !ready || !valid || !cleared || planned.current) return
     if (!swapCommit || belowSwapFloor || amountAtomic === undefined) return
+    if (quote.fee?.proverTip !== proverTip) return
     planned.current = true
     const owned = planningAttempt.current
     const commit = swapCommit
-    planSwap(getAddress(recipient), receiveAsset, commit, amountAtomic)
+    const tip = proverTip
+    const plannedOffer = tip > 0n ? speedChoice.offer : undefined
+    planSwap(getAddress(recipient), receiveAsset, commit, amountAtomic, tip)
       .then((leg) => {
         if (planningAttempt.current === owned && leg)
-          setSwapLeg({ leg, quote: commit, display: quote })
+          setSwapLeg({ leg, quote: commit, display: quote, proverTip: tip, offer: plannedOffer })
       })
       .catch((e) => {
         if (planningAttempt.current === owned)
@@ -292,6 +343,8 @@ export function ClaimToL1Modal({
     recipient,
     receiveAsset,
     planSwap,
+    proverTip,
+    speedChoice.offer,
   ])
 
   const leave = () => {
@@ -331,6 +384,7 @@ export function ClaimToL1Modal({
           quote: swapLeg?.quote ?? swapCommit,
           zkProof,
           swap: swapLeg?.leg,
+          proverTip: burnTip,
         },
         (s) => {
           if (s === "proving" && cancelled.current) throw cancellation
@@ -466,14 +520,13 @@ export function ClaimToL1Modal({
         </b>
       </div>
       <hr className="ww-divider" />
+      {phase === "confirm" && <SpeedRow choice={speedChoice} outcome={speedOutcome} />}
       <div className="ww-deposit__fact">
         <span>Network fee</span>
         <b>{fee ? usdFigure(fee) : "$--"}</b>
       </div>
       {receiveOption.direct && displayQuote.status === "unavailable" && (
-        <p className="ww-withdraw__warning" role="status">
-          {FEE_UNAVAILABLE_COPY}
-        </p>
+        <Warning title={FEE_UNAVAILABLE_COPY} />
       )}
     </div>
   )

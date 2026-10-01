@@ -36,6 +36,7 @@ const h = vi.hoisted(() => ({
   probePhoneReach: vi.fn(),
   setObsidionAccount: vi.fn(),
   reportHandoffAdopted: vi.fn(),
+  hasRootBreadcrumb: true,
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -70,10 +71,11 @@ vi.mock("../src/lib/analytics", () => ({
 }))
 vi.mock("../src/lib/handoffHealth", () => ({ reportHandoffAdopted: h.reportHandoffAdopted }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-// A saved identity only counts as onboarded beside this browser's root-passkey breadcrumb.
+// A saved identity only counts as onboarded beside this browser's root-passkey breadcrumb, and an
+// app's browser is told before any request only where there is none.
 vi.mock("../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/platform/auth/WebPasskeyIdentityMap")>()),
-  hasMskRootBreadcrumb: () => true,
+  hasMskRootBreadcrumb: () => h.hasRootBreadcrumb,
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
   useL1Wallet: () => ({ account: null, walletName: null, connect: vi.fn() }),
@@ -147,19 +149,6 @@ vi.mock("../src/features/onboarding/steps/ClaimTagModal", () => ({
   ),
   AllSetModal: () => <div>all-set</div>,
 }))
-// The real carousel spends the first "Next →" on the hand-off's prompt and ends on "Let's go!".
-vi.mock("../src/features/onboarding/steps/OnboardingCarousel", () => ({
-  OnboardingCarousel: ({ onDone, onStart }: { onDone: () => void; onStart?: () => void }) => (
-    <>
-      {onStart && (
-        <button data-testid="carousel-next" onClick={onStart}>
-          Next
-        </button>
-      )}
-      <button onClick={onDone}>Let's go!</button>
-    </>
-  ),
-}))
 vi.mock("../src/features/onboarding/oxideOnboarding", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/oxideOnboarding")>()),
   getClaimStatus: h.getClaimStatus,
@@ -203,9 +192,6 @@ const press = async (find: () => HTMLElement | undefined | null) => {
 const pressLabel = (label: string) => press(() => buttons().find((b) => b.textContent === label))
 const deposit = () => press(() => buttons().find((b) => b.textContent?.startsWith("Deposit")))
 const continueAtSteps = () => press(() => byTestId("phone-steps-continue"))
-/** The intro's first tap, which is what a hand-off's prompt rides on. */
-const startHandoff = () => press(() => byTestId("carousel-next"))
-const leaveIntro = () => pressLabel("Let's go!")
 
 const HANDOFF = "/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12"
 const RESOLVED = { recovered: {}, msk: fakeKeys.secretKey, slot: "first" }
@@ -260,6 +246,7 @@ beforeEach(async () => {
   h.collectOnboardingKeys.mockResolvedValue(fakeKeys)
   h.claimTag.mockResolvedValue(CUSTODY)
   h.probePhoneReach.mockResolvedValue("unknown")
+  h.hasRootBreadcrumb = true
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -475,13 +462,34 @@ describe("signup create step — passkey telemetry", () => {
         prompts: "0",
       }),
     ])
+    // The gate hands the phone check back only once a route is picked.
+    expect(events()[0]).not.toHaveProperty("phone_reach")
+  })
+
+  it("a laptop create past the phone steps carries the phone check", async () => {
+    h.probePhoneReach.mockResolvedValue("ok")
+    const held = await toCreateRequest()
+    await act(async () => held.answer())
+    await flush()
+    expect(events()).toEqual([
+      expect.objectContaining({ ceremony: "create", outcome: "succeeded", phone_reach: "ok" }),
+    ])
+  })
+
+  it("a laptop create the browser closed carries what the check could not tell", async () => {
+    const held = await toCreateRequest()
+    await act(async () => held.reject(new DOMException("closed", "NotAllowedError")))
+    await flush()
+    expect(events()).toEqual([
+      expect.objectContaining({ reason: "prompt_closed", phone_reach: "unknown" }),
+    ])
   })
 })
 
 /**
- * The campaign hand-off as it ships: a silent attempt on mount, the intro's first tap spending a
- * prompt when the bridge material was not enough, and the terms sheet as the fallback that can ask
- * again. A run that asks nothing reports nothing — a prompt-free success is no ceremony.
+ * The campaign hand-off as it ships: a silent attempt on mount, and the terms sheet's Deposit
+ * spending a prompt when the bridge material was not enough. A run that asks nothing reports
+ * nothing — a prompt-free success is no ceremony.
  */
 describe("signup hand-off — passkey telemetry", () => {
   /** A fresh page for a hand-off URL, since the silent attempt fires on mount. */
@@ -523,11 +531,11 @@ describe("signup hand-off — passkey telemetry", () => {
     expect(events()).toEqual([])
   })
 
-  it("the intro's first tap spends the hand-off's one prompt and reports it", async () => {
+  it("the terms sheet's Deposit spends the hand-off's one prompt and reports it", async () => {
     await silentRefuses()
     await openHandoff()
     handoffAsks()
-    await startHandoff()
+    await deposit()
     expect(h.resolveHandoff).toHaveBeenCalledTimes(2)
     expect(h.resolveHandoff.mock.calls[1][6]).toBeFalsy()
     expect(events()).toEqual([
@@ -544,23 +552,9 @@ describe("signup hand-off — passkey telemetry", () => {
   it("entering the wallet on a claim the silent attempt won sends no passkey event at all", async () => {
     h.resolveHandoff.mockResolvedValueOnce(RESOLVED)
     await openHandoff()
-    await leaveIntro()
-    // The identity the claim saved is what the wallet's gate reads: the intro ends inside it.
+    // The identity the claim saved is what the wallet's gate reads: the spinner enters on it.
     expect(h.navigate).toHaveBeenCalled()
     expect(events()).toEqual([])
-  })
-
-  it("the terms sheet is the fallback, and its Deposit is a second hand-off attempt", async () => {
-    await silentRefuses()
-    await openHandoff()
-    // The intro ends with no account, so the sheet that can ask again takes over.
-    await leaveIntro()
-    handoffAsks()
-    await deposit()
-    expect(h.resolveHandoff).toHaveBeenCalledTimes(2)
-    expect(events()).toEqual([
-      expect.objectContaining({ ceremony: "sign_in", flow: "handoff", outcome: "succeeded" }),
-    ])
   })
 
   it("a prompt the user closes is reported as the browser's close, once", async () => {
@@ -569,7 +563,7 @@ describe("signup hand-off — passkey telemetry", () => {
     handoffAsks(() => {
       throw new DOMException("closed", "NotAllowedError")
     })
-    await startHandoff()
+    await deposit()
     expect(events()).toEqual([
       expect.objectContaining({
         ceremony: "sign_in",
@@ -588,7 +582,7 @@ describe("signup hand-off — passkey telemetry", () => {
       await (args[4] as () => Promise<unknown>)()
       return RESOLVED
     })
-    await startHandoff()
+    await deposit()
     expect(byTestId("sign-in-cancel")).not.toBeNull()
     act(() => {
       byTestId("sign-in-cancel")!.click()
@@ -621,7 +615,7 @@ describe("signup hand-off — passkey telemetry", () => {
       await silentRefuses()
       await openHandoff()
       handoffAsks()
-      await startHandoff()
+      await deposit()
       expect(events()).toEqual([
         expect.objectContaining({
           ceremony: "sign_in",
@@ -639,7 +633,7 @@ describe("signup hand-off — passkey telemetry", () => {
     }
   })
 
-  it("leaving the intro while the tap's hand-off is still asking sends nothing", async () => {
+  it("leaving while the hand-off's prompt is still asking sends nothing", async () => {
     await silentRefuses()
     await openHandoff()
     const held: { request?: HeldRequest } = {}
@@ -648,7 +642,7 @@ describe("signup hand-off — passkey telemetry", () => {
       await held.request.settled
       return RESOLVED
     })
-    await startHandoff()
+    await deposit()
     expect(held.request).toBeDefined()
     act(() => {
       root.unmount()
@@ -676,7 +670,6 @@ describe("signup hand-off — health report", () => {
   it("reports the key source of a campaign hand-off's adoption, once", async () => {
     h.resolveHandoff.mockResolvedValueOnce(resolvedFrom("handoff"))
     await open()
-    await leaveIntro()
     expect(h.reportHandoffAdopted.mock.calls).toEqual([["handoff"]])
   })
 
@@ -687,13 +680,13 @@ describe("signup hand-off — health report", () => {
     expect(h.reportHandoffAdopted).not.toHaveBeenCalled()
   })
 
-  it("reports nothing for a silent run that needs a prompt, then once for the tap's ceremony", async () => {
+  it("reports nothing for a silent run that needs a prompt, then once for the Deposit's ceremony", async () => {
     const { CeremonyRequiredError } = await import("../src/features/onboarding/oxideOnboarding")
     h.resolveHandoff.mockRejectedValueOnce(new CeremonyRequiredError())
     await open()
     expect(h.reportHandoffAdopted).not.toHaveBeenCalled()
     h.resolveHandoff.mockResolvedValueOnce(resolvedFrom("ceremony"))
-    await startHandoff()
+    await deposit()
     expect(h.reportHandoffAdopted.mock.calls).toEqual([["ceremony"]])
   })
 
@@ -737,7 +730,7 @@ describe("signup hand-off — health report", () => {
   })
 })
 
-/** A reminder-email hand-off opened inside an app: the intro's passkey fails, the card follows it. */
+/** A reminder-email hand-off opened inside an app: its passkey fails, the card follows it. */
 describe("signup hand-off in an app's built-in browser", () => {
   const REMINDER = "/claim/taga?entry=passkey&rp=localhost&choose=1"
   const UA = {
@@ -755,7 +748,7 @@ describe("signup hand-off in an app's built-in browser", () => {
 
   type Gate = (options: { anchor: boolean }) => Promise<{ signal: AbortSignal }>
   /**
-   * The silent attempt finds no material; the tap's attempt waits at the gate's sheet, then asks
+   * The silent attempt finds no material; the Deposit's attempt waits at the gate's sheet, then asks
    * `asks` times, each request held for the test.
    */
   const handoffAsks = (asks = 1) => {
@@ -788,9 +781,9 @@ describe("signup hand-off in an app's built-in browser", () => {
     await act(async () => root.render(strict ? <React.StrictMode>{tree}</React.StrictMode> : tree))
     await flush()
   }
-  /** The intro's tap, then Continue on the gate's sheet: the request is now in the browser. */
+  /** The terms sheet's Deposit, then Continue on the gate's sheet: the request is now in the browser. */
   const tapThroughSheet = async () => {
-    await startHandoff()
+    await deposit()
     expect(byTestId("sign-in-continue")).not.toBeNull()
     await press(() => byTestId("sign-in-continue"))
   }
@@ -805,15 +798,31 @@ describe("signup hand-off in an app's built-in browser", () => {
     h.resolveHandoff.mockReset()
   })
 
+  it("with no passkey record here, an iPhone app's browser is told before any request, and nothing is reported", async () => {
+    h.hasRootBreadcrumb = false
+    const requests = handoffAsks()
+    await open(UA.iosInstagram, true)
+    // The silent attempt found no material; the sheet now shows the card, not the terms.
+    expect(byTestId("create-in-app-notice")?.dataset.mode).toBe("leave")
+    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toBe(
+      `x-safari-http://${window.location.host}${REMINDER}`,
+    )
+    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(false)
+    expect(requests).toHaveLength(0)
+    expect(failures()).toEqual([])
+    expect(events()).toEqual([])
+  })
+
+  // The cases below hold a root passkey record: a passkey worked here once, so the sheet asks,
+  // and the card follows the failure.
   it.each([false, true])(
-    "an iPhone app browser's instant close during the intro lands on the card, not the terms (strict: %s)",
+    "an iPhone app browser's instant close lands on the card, not the terms (strict: %s)",
     async (strict) => {
       const requests = handoffAsks()
       await open(UA.iosInstagram, strict)
       await tapThroughSheet()
       await act(async () => requests.at(-1)!.reject(new DOMException("closed", "NotAllowedError")))
       await flush()
-      await leaveIntro()
       expect(refused()?.dataset.reason).toBe("InAppBrowser")
       expect(byTestId("open-in-browser-link")!.getAttribute("href")).toBe(
         `x-safari-http://${window.location.host}${REMINDER}`,
@@ -827,16 +836,6 @@ describe("signup hand-off in an app's built-in browser", () => {
     },
   )
 
-  it("a failure that lands after Let's go! lands on the same card", async () => {
-    const requests = handoffAsks()
-    await open(UA.iosX)
-    await tapThroughSheet()
-    await leaveIntro()
-    await act(async () => requests.at(-1)!.reject(new DOMException("closed", "NotAllowedError")))
-    await flush()
-    expect(refused()?.dataset.reason).toBe("InAppBrowser")
-  })
-
   it("a not-supported second approval lands on the card with its retry on the sheet", async () => {
     const requests = handoffAsks(2)
     await open(UA.android)
@@ -849,7 +848,6 @@ describe("signup hand-off in an app's built-in browser", () => {
       ),
     )
     await flush()
-    await leaveIntro()
     expect(refused()?.dataset.reason).toBe("NotSupportedError")
     expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
     expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)

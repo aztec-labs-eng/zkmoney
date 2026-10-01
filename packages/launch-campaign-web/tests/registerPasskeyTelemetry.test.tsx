@@ -274,6 +274,8 @@ describe("the register screen reports each passkey attempt once", () => {
         outcome: "cancelled",
         reason: "in_app_cancel",
         prompts: "0",
+        // jsdom has no getClientCapabilities, so the check could not tell.
+        phone_reach: "unknown",
       }),
     ])
   })

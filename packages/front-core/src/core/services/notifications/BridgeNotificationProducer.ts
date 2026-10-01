@@ -25,7 +25,9 @@ import type {
 import { SnapshotNotificationProducer } from "./NotificationProducer"
 import type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
 import { dollars } from "./TransferReceiveNotificationProducer"
+import { isNativeEth } from "../../../oxide/sipaFunding"
 import { logger } from "src/utils/logger"
+import { tokenAmount } from "src/utils/tokenAmount"
 
 export type BridgeNotificationFeed = NotificationFeed<ActivityItem>
 
@@ -213,11 +215,15 @@ function notificationTimestamp(item: BridgeActivityItem): number | undefined {
 
 /**
  * The figure the push names, in the dollars the balance is in: a withdrawal names its burn, a
- * deposit what credits the balance once the fee has come off.
+ * deposit what credits the balance once the fee has come off. ETH sent to a deposit address is
+ * named in ETH.
  */
 function amountLabel(item: BridgeActivityItem): string {
-  const amount = item.kind === "bridge.withdrawal" ? item.record.amount : depositFigure(item.record)
-  return dollars(Number(amount))
+  if (item.kind === "bridge.withdrawal") return dollars(Number(item.record.amount))
+  const figure = depositFigure(item.record)
+  return isNativeEth(item.record.tokenAddress)
+    ? `${tokenAmount(figure)} ETH`
+    : dollars(Number(figure))
 }
 
 /**
