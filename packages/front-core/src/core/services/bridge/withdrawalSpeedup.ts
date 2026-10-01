@@ -75,6 +75,8 @@ export interface WithdrawalSpeedupInput {
 export interface WithdrawalSpeedupEstimate {
   /** The burn's epoch. */
   epoch: EpochNumber
+  /** The burn's 1-based checkpoint index in its epoch: how many checkpoints its partial proof covers. */
+  checkpointIndex: number
   /** Seconds from now until the burn is finalizable without a tip. */
   standardEtaSeconds: number
   /** Seconds from now until the burn is finalizable with a tip. */
@@ -146,6 +148,7 @@ export function estimateWithdrawalSpeedup(
   )
   return {
     epoch,
+    checkpointIndex,
     standardEtaSeconds: standard - now,
     tippedEtaSeconds: tipped - now,
     speedupSeconds: standard - tipped,

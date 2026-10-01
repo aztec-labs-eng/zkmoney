@@ -58,6 +58,7 @@ describe("estimateWithdrawalSpeedup", () => {
       calibration: fallback,
     })
     // Lands in the epoch's second slot: 120 + 900 × 2/32 after landing.
+    expect(estimate.checkpointIndex).toBe(2)
     expect(now + estimate.tippedEtaSeconds).toBe(start(10) + 132 + 176.25)
     expect(estimate.speedupSeconds).toBe(start(11) + 900 - (start(10) + 308.25))
   })

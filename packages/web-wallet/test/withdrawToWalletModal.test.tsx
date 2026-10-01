@@ -86,19 +86,34 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 // Records what the modal hands the simulation while leaving the real hook and estimate in place.
-// `proverTip` stands in for a priced tip the modal does not set itself.
 const quotedAmounts: (bigint | undefined)[] = []
-const quoteTip = vi.hoisted(() => ({ proverTip: undefined as bigint | undefined }))
 vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/features/withdraw/withdrawQuote")>()
   return {
     ...actual,
     useSwapSimulation: (args: Parameters<typeof actual.useSwapSimulation>[0]) => {
       quotedAmounts.push(args.amountAtomic)
-      return actual.useSwapSimulation({ ...args, proverTip: quoteTip.proverTip ?? args.proverTip })
+      return actual.useSwapSimulation(args)
     },
   }
 })
+// The faster option the confirm step offers; undefined offers Standard alone.
+const faster = vi.hoisted(() => ({
+  offer: undefined as
+    | {
+        proverTip: bigint
+        standardEtaSeconds: number
+        tippedEtaSeconds: number
+        worstSpeedupSeconds: number
+      }
+    | undefined,
+  loading: false,
+}))
+vi.mock("../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/withdraw/useFasterWithdrawal")>()),
+  useFasterWithdrawal: ({ active }: { active: boolean }) =>
+    active ? { offer: faster.offer, loading: faster.loading } : { loading: false },
+}))
 
 const { FEE_UNAVAILABLE_COPY } = await import("../src/features/withdraw/withdrawQuote")
 const { WithdrawToWalletModal } = await import("../src/features/withdraw/WithdrawToWalletModal")
@@ -165,7 +180,8 @@ describe("WithdrawToWalletModal", () => {
     portalControl.address = DEFAULT_PORTAL
     portalControl.cut = CUT
     portalControl.fail = false
-    quoteTip.proverTip = undefined
+    faster.offer = undefined
+    faster.loading = false
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -232,34 +248,138 @@ describe("WithdrawToWalletModal", () => {
     expect(container.textContent).toContain("up to 40 minutes")
   })
 
+  describe("speed", () => {
+    const TIP = parseUnits("0.5", 18)
+    const offer = {
+      proverTip: TIP,
+      standardEtaSeconds: 44 * 60,
+      tippedEtaSeconds: 12 * 60,
+      worstSpeedupSeconds: 30 * 60,
+    }
+    const speed = () => container.querySelector('[aria-haspopup="listbox"]')?.textContent
+    const settle = () =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, 50))
+      })
+    const chooseFaster = async () => {
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!.click()
+      })
+      const option = Array.from(container.querySelectorAll('[role="option"]')).find((o) =>
+        o.textContent?.startsWith("Faster"),
+      ) as HTMLButtonElement
+      await act(async () => option.click())
+      await settle()
+    }
+    const toConfirm = async (amount: string) => {
+      await type(amount)
+      await click("Review")
+      await settle()
+    }
+
+    it("says it is checking while the first Faster quote loads", async () => {
+      faster.loading = true
+      await toConfirm("2")
+      expect(speed()).toBeUndefined()
+      expect(container.querySelector('[aria-busy="true"]')?.textContent).toBe("SpeedChecking…")
+    })
+
+    it("offers Standard alone when there is no faster option", async () => {
+      await toConfirm("2")
+      expect(speed()).toBeUndefined()
+      await clickConfirm()
+      expect(submit.mock.calls[0]![7]).toBe(0n)
+    })
+
+    it("lists both speeds with their ETAs and the tip, defaulting to Standard", async () => {
+      faster.offer = offer
+      await toConfirm("2")
+      expect(speed()).toBe("Standard")
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!.click()
+      })
+      expect(
+        Array.from(container.querySelectorAll('[role="option"]')).map((o) => o.textContent),
+      ).toEqual(["StandardAbout 44 min", "FasterAbout 12 min · 0.5 DAI"])
+      expect(row("Withdrawal fee")).toBe(`$${FEE}`)
+      await clickConfirm()
+      expect(submit.mock.calls[0]![7]).toBe(0n)
+    })
+
+    it("charges the tip in the fee and burns it when Faster is chosen", async () => {
+      portalControl.address = `0x${"74".repeat(20)}`
+      faster.offer = offer
+      await toConfirm("2")
+      await chooseFaster()
+      expect(speed()).toBe("Faster")
+      expect(container.textContent).toContain(
+        "Usually faster, not guaranteed. The tip is paid either way.",
+      )
+      expect(row("Withdrawal fee")).toBe("$0.85")
+      expect(row("Send")).toBe("$1.15")
+      await clickConfirm()
+      expect(submit.mock.calls[0]![7]).toBe(TIP)
+    })
+
+    it("falls back to Standard when the faster option goes away", async () => {
+      faster.offer = offer
+      await toConfirm("2")
+      await chooseFaster()
+      expect(row("Withdrawal fee")).toBe("$0.85")
+      faster.offer = undefined
+      // The tree the sheet was opened with, so it re-renders in place instead of remounting.
+      await act(async () => {
+        root.render(
+          <ScreeningProvider screener={passThroughScreener}>
+            <WithdrawToWalletModal
+              recipient={RECIPIENT}
+              walletName="Rainbow"
+              receiveAsset="DAI"
+              onClose={onClose}
+              onDone={onDone}
+            />
+          </ScreeningProvider>,
+        )
+      })
+      await settle()
+      expect(speed()).toBeUndefined()
+      expect(row("Withdrawal fee")).toBe(`$${FEE}`)
+      await clickConfirm()
+      expect(submit.mock.calls[0]![7]).toBe(0n)
+    })
+
+    const openSpeeds = async () => {
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!.click()
+      })
+      return Array.from(container.querySelectorAll<HTMLButtonElement>('[role="option"]'))
+    }
+
+    it("disables Faster on an amount the tip would leave nothing of", async () => {
+      faster.offer = { ...offer, proverTip: parseUnits("2", 18) }
+      await toConfirm("2")
+      expect(speed()).toBe("Standard")
+      const [, fasterOption] = await openSpeeds()
+      expect(fasterOption!.disabled).toBe(true)
+      expect(fasterOption!.textContent).toBe("FasterThe amount can't cover the tip")
+    })
+
+    it("shows Faster settled, with no tip, when a tip would not save a minute for certain", async () => {
+      faster.offer = { ...offer, worstSpeedupSeconds: 59 }
+      await toConfirm("2")
+      expect(speed()).toBe("Faster")
+      const trigger = container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!
+      expect(trigger.disabled).toBe(true)
+      expect(container.textContent).not.toContain("The tip is paid either way")
+      expect(container.textContent).toContain("Already as fast as it can be, so no tip is needed.")
+      expect(row("Withdrawal fee")).toBe(`$${FEE}`)
+      await clickConfirm()
+      expect(submit.mock.calls[0]![7]).toBe(0n)
+    })
+  })
+
   // A swap escrow's simulation nets the relayer tip off its own input, so it is handed the burn.
   // Simulate the typed amount instead and the tip comes off twice, under-stating every estimate.
-  it("charges a quoted prover tip in the fee and hands it to the burn", async () => {
-    portalControl.address = `0x${"74".repeat(20)}`
-    quoteTip.proverTip = parseUnits("0.5", 18)
-    await type("1.5")
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50))
-    })
-    expect(row("Withdrawal fee")).toBe("$0.85")
-    await type("2")
-    await click("Review")
-    expect(row("Send")).toBe("$1.15")
-    await clickConfirm()
-    expect(submit.mock.calls[0]![7]).toBe(parseUnits("0.5", 18))
-  })
-
-  it("raises the direct route's minimum above a prover tip that would leave nothing", async () => {
-    portalControl.address = `0x${"75".repeat(20)}`
-    quoteTip.proverTip = parseUnits("2", 18)
-    await type("1.5")
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50))
-    })
-    expect(input().placeholder).toBe("Minimum $2.35")
-    expect(button("Review").disabled).toBe(true)
-  })
-
   it("simulates the amount that is burned", async () => {
     await renderSwapRoute()
     quotedAmounts.length = 0
@@ -387,7 +507,9 @@ describe("WithdrawToWalletModal", () => {
   it("hands off to the bell after the passkey and resets the form only then", async () => {
     onDone.mockImplementation(() => root.render(null))
     let settle: (record: unknown) => void = () => {}
-    submit.mockImplementation(asOperation(() => new Promise((resolve) => (settle = resolve)), "withdraw"))
+    submit.mockImplementation(
+      asOperation(() => new Promise((resolve) => (settle = resolve)), "withdraw"),
+    )
     await type("2")
     await click("Review")
     await click("Confirm withdrawal")
