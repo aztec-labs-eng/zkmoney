@@ -20,6 +20,7 @@ import { useUserFlowActive } from "../provingGate"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
+import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { shortAddr, usdFigure } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
@@ -129,6 +130,8 @@ export function DepositScreen() {
   // `qr-copy`: Copy inside the open QR sheet, which repeats only the capacity warning.
   const [warning, setWarning] = useState<"copy" | "qr" | "qr-copy">()
   const [showQr, setShowQr] = useState(false)
+  // A phone cannot scan its own screen, so the QR is offered on desktop only.
+  const phone = usePhoneLayout()
   const [fundOpen, setFundOpen] = useState(false)
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   // A funding click made while disconnected, waiting on the wallet the picker is asking for.
@@ -649,16 +652,18 @@ export function DepositScreen() {
             </div>
 
             <div className="ww-deposit__actions">
-              <button
-                type="button"
-                className={["zkm-btn-reset ww-deposit__btn", ready ? "zkm-pressable" : ""]
-                  .filter(Boolean)
-                  .join(" ")}
-                disabled={!ready}
-                onClick={showQrCode}
-              >
-                Show <Icon name="qr-code" size={24} />
-              </button>
+              {!phone && (
+                <button
+                  type="button"
+                  className={["zkm-btn-reset ww-deposit__btn", ready ? "zkm-pressable" : ""]
+                    .filter(Boolean)
+                    .join(" ")}
+                  disabled={!ready}
+                  onClick={showQrCode}
+                >
+                  Show <Icon name="qr-code" size={24} />
+                </button>
+              )}
               <button
                 type="button"
                 className={["zkm-btn-reset ww-deposit__btn", ready ? "zkm-pressable" : ""]
@@ -718,7 +723,7 @@ export function DepositScreen() {
                   ? shortAddr(l1.account)
                   : bridgeMode
                   ? "Approve the transfer in your browser"
-                  : "Use WalletConnect, Rainbow, or MetaMask"}
+                  : "Use Rainbow, MetaMask, Rabby, or WalletConnect"}
               </span>
             </span>
             <Icon name="chevron-right" size={16} color="var(--text-secondary)" />

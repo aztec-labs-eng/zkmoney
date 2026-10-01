@@ -53,6 +53,8 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({
     disconnect: vi.fn(),
   }),
 }))
+const layout = vi.hoisted(() => ({ phone: false }))
+vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => layout.phone }))
 vi.mock("uqr", () => ({
   renderSVG: (value: string) => `<svg data-uri="${value}"></svg>`,
 }))
@@ -124,6 +126,7 @@ describe("DepositScreen — one-time address warning", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+    layout.phone = false
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
@@ -166,6 +169,14 @@ describe("DepositScreen — one-time address warning", () => {
 
     await act(async () => copyButton(container)!.click())
     expect(container.textContent).toContain("This is a unique")
+  })
+
+  it("offers no QR on a phone, which cannot scan its own screen", async () => {
+    layout.phone = true
+    hideOneTimeAddressWarning()
+    await open()
+    expect(button(container, "Show")).toBeUndefined()
+    expect(copyButton(container)).toBeTruthy()
   })
 
   it("skips the warning on Show QR once hide is persisted", async () => {
