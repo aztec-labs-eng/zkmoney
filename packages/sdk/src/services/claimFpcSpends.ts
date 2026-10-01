@@ -46,7 +46,7 @@ export async function readClaimFpcSubscriptionNotes(
   const notes: NoteDao[] = await wallet.pxe.debug.getNotes(filter)
   return notes.flatMap((dao) => {
     const [rail, uses, refilledAt] = dao.note.items
-    if (refilledAt === undefined || Number(rail.toBigInt()) !== railId) return []
+    if (!rail || !uses || !refilledAt || Number(rail.toBigInt()) !== railId) return []
     return [
       {
         txHash: dao.txHash.toString(),
