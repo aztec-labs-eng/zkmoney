@@ -65,7 +65,7 @@ The big apply — the app-tier foundation (VPC/ALB/RDS/ECS cluster/ECR/WAF/basti
 shells. Chicken-and-egg with the immutable ECR: services can't pull images before they're pushed,
 images can't push before the ECR exists.
 
-By default (`publish_dns = false`) the apply creates **no** public `<service>.zk.money` records —
+By default (`publish_dns = false`) the apply creates **no** public `<service>.zk.money` or `*.zk.money` records —
 services stand up on their `*.cloudfront.net` domains only, undiscoverable under zk.money until you
 publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible in CT logs).
 
@@ -186,9 +186,9 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
 - **todo** — Verify healthy on the `*.cloudfront.net` domains first (the ECS ones need a
   `-H "Host: <service>.zk.money"` override — the ALB routes by that host header).
 - **todo** — Publish DNS: set `publish_dns = true` and `terraform apply` — creates the
-  `*.zk.money` A-alias records (just `account` for the initial launch; the addresses record is
-  separate). Only once the services are healthy, so the hostnames resolve straight to working
-  services.
+  service aliases and `*.zk.money` A/AAAA aliases for tag redirects. Exact service hosts take
+  precedence. Confirm the campaign's `invite.zk.money` record and distribution are live first,
+  then publish only once the services are healthy.
 - **todo** — Smoke: `curl -fsS https://account.zk.money/health`.
 
 ## Prod-backed PR previews

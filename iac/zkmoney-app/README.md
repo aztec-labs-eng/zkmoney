@@ -58,9 +58,11 @@ Via `module.app_tier`, per tier: VPC, RDS Postgres, ECS cluster + services
 (account-service everywhere; oidc-jwk-cron, zkmoney-api, config-service where the
 tier's enable flags say so), ALB, the shared-backend and canonical-wallet CloudFront WAFs, public DNS/ACM-cert wiring, the
 address-registry and config-service static stores, the staging-only prod-backed wallet preview
-host (`web_wallet_prod_preview_zone`), and the SSM parameter layer — REPLACE
+host (`web_wallet_prod_preview_zone`), the prod-only `*.zk.money` tag redirect distribution, and the SSM parameter layer — REPLACE
 shells created by Terraform on staging (`create_secret_parameters = true`), created entirely
 out-of-band by the seeder on prod so no secret value ever enters TF state.
+
+The production tag redirect distribution is selected by `enable_tag_redirect_distribution = var.environment == "prod"` in `environment.tf`. When `publish_dns` is true, wildcard A and AAAA records send unclaimed single-label hosts to it. It sends `alice.zk.money/` to `https://invite.zk.money/@alice`; that invite endpoint resolves the campaign link, serves its preview card, and redirects unknown tags to the launch site. Exact service DNS records keep their own hosts. Staging's `*.staging.zk.money` remains assigned to wallet previews.
 
 The GitHub Actions OIDC roles live in the account roots, not here: dev's in `iac/accounts/dev`, staging's in
 `iac/accounts/staging`, prod's admin deploy role in `iac/accounts/prod/deploy-role.tf`. The one

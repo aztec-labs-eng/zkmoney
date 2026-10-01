@@ -131,6 +131,7 @@ module "app_tier" {
   }[var.environment]
   # Preview hosts serve unreviewed PR bundles — never on prod; prod-BACKED previews are hosted on staging.
   enable_web_wallet_previews                  = var.environment == "staging"
+  enable_tag_redirect_distribution            = var.environment == "prod"
   web_wallet_prod_preview_zone                = var.environment == "staging" ? "preview.zk.money" : null
   web_wallet_prod_preview_campaign_api_domain = var.environment == "staging" ? "api.launch.zk.money" : null
   web_wallet_waf_count_mode                   = var.web_wallet_waf_count_mode
