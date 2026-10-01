@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   enterWithPasskey: vi.fn(),
   confirmTag: vi.fn(),
   lookup: vi.fn(),
+  probe: vi.fn(),
   getOxideTuple: vi.fn(async () => ({})),
   recoverFromCache: vi.fn(async () => undefined),
   showReportableError: vi.fn(),
@@ -112,6 +113,10 @@ vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportab
 vi.mock("../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/analytics")>()),
   fireEvent: h.fireEvent,
+}))
+vi.mock("../src/features/onboarding/nameAvailability", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/nameAvailability")>()),
+  probeNameAvailability: h.probe,
 }))
 vi.mock("../src/features/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -394,6 +399,7 @@ beforeEach(() => {
   h.enterWithPasskey.mockReset()
   h.confirmTag.mockReset()
   h.lookup.mockReset().mockResolvedValue({ kind: "notFound" })
+  h.probe.mockReset().mockResolvedValue({ status: "unknown", grantValid: false, grantBound: false })
   h.getOxideTuple.mockReset().mockResolvedValue({})
   h.recoverFromCache.mockReset().mockResolvedValue(undefined)
   h.showReportableError.mockClear()
@@ -715,6 +721,24 @@ describe("the field", () => {
     expect(byTestId("by-tag-lookupFailed")).toBeNull()
     expect(login().disabled).toBe(false)
   })
+
+  it.each([
+    ["reserved", "reserved", "true"],
+    ["blocked-reserved", "reserved", "true"],
+    ["available", "notFound", "false"],
+    ["unknown", "notFound", "false"],
+  ])(
+    "a tag the network has no account for, with the name %s, reads as %s",
+    async (status, kind, chooserFirst) => {
+      h.probe.mockResolvedValue({ status, grantValid: false, grantBound: false })
+      await arrive()
+      await type("alice")
+      await blur()
+      expect(byTestId(`by-tag-${kind}`)?.textContent).toBe("alice")
+      expect(screen()!.dataset.chooserFirst).toBe(chooserFirst)
+      expect(screen()!.dataset.resolving).toBe("false")
+    },
+  )
 
   it("only the current read lands: an older answer neither repopulates the field nor overwrites a newer notice", async () => {
     await arrive()
