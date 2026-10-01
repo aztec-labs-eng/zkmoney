@@ -113,6 +113,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
 
   const fundBy = async (params: PaylinkParams, amount: bigint) => {
     const fund = await senderService.fundSplitLink(params, amount, {
+      resolveSpendMetadata,
       resolveDepositSpendMetadata,
     })
     await fund.txPromise
@@ -450,6 +451,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
 
     await fundBy(senderPot, 100000n)
     const crossFund = await senderService.fundSplitLink(receiverPot, 100000n, {
+      resolveSpendMetadata,
       resolveDepositSpendMetadata,
     })
     await crossFund.txPromise

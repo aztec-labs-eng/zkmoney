@@ -2006,7 +2006,10 @@ export class PaylinkService extends ServiceBase {
   public async fundSplitLink(
     params: PaylinkParams,
     amount: bigint,
-    options?: MethodOptions<{ resolveDepositSpendMetadata?: DepositSpendMetadataResolver }>,
+    options?: MethodOptions<{
+      resolveSpendMetadata?: SpendMetadataResolver
+      resolveDepositSpendMetadata?: DepositSpendMetadataResolver
+    }>,
   ) {
     assert(amount > 0n, "amount must be greater than 0")
     const roster = this.splitRosterArgs(params)
