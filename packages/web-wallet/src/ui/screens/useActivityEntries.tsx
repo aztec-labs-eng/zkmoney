@@ -127,7 +127,8 @@ function getActivityFeed(): ActivityFeed {
 /**
  * The exit a deposit row offers, or null where it offers none. A sweep may still land on a stuck
  * deposit, so it stays pending and only says so in the subline; one no sweep can move is a state of
- * its own. "Sweep manually" opens the two-exit sheet, "Recover" the recover-only one.
+ * its own. An unfunded address offers neither. "Sweep manually" opens the two-exit sheet, "Recover"
+ * the recover-only one.
  *
  * `canSweep` is whether the sheet offers the sweep. A confirmed capacity blocker withholds it
  * until a later read clears it; the deposit still waits, and recovery never depends on capacity.
@@ -143,6 +144,7 @@ export function depositExitOffer(
   waiting: boolean
   title: string
 } | null {
+  if (isUnfundedSipaDeposit(record)) return null
   const reason = recoveryReasonFor(record)
   // A registration-backed deposit follows the registration's own gate on the rail's stuck clock;
   // see registrationRecordForSipa for why the plain sweep can never move one.

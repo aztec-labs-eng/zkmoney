@@ -113,5 +113,6 @@ describe("depositDetailOffer", () => {
       ),
     ).toBeNull()
     expect(depositDetailOffer({ ...fresh, phase: "broadcast", amount: "0" }, cleared)).toBeNull()
+    expect(depositDetailOffer({ ...stuck, phase: "broadcast", amount: "0" }, cleared)).toBeNull()
   })
 })
