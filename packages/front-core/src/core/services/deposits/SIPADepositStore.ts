@@ -137,6 +137,8 @@ export interface SIPADepositRecord {
   walletAddress?: string
   walletProvider?: string
   walletImageUrl?: string
+  /** ms epoch the user copied this address: the intent to send that makes it awaiting funds. */
+  copiedAt?: number
 }
 
 const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"
@@ -168,6 +170,18 @@ export function isUnfundedSipaDeposit(record: SIPADepositRecord): boolean {
     Number(record.amount) === 0 &&
     !record.sweepTxHash &&
     !record.inboxIndex
+  )
+}
+
+/** How long a copied, unpaid address shows as awaiting funds. Funds sent later still credit. */
+export const AWAITING_FUNDS_MS = 60 * 60_000
+
+/** An unpaid address the user copied within the last hour. */
+export function isAwaitingFunds(record: SIPADepositRecord, now: number): boolean {
+  return (
+    record.copiedAt !== undefined &&
+    now < record.copiedAt + AWAITING_FUNDS_MS &&
+    isUnfundedSipaDeposit(record)
   )
 }
 

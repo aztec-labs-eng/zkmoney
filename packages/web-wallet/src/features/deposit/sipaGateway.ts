@@ -68,7 +68,9 @@ import {
   depositSipaImplementation,
   deriveStealthKey,
   deriveBootstrapKey,
+  isAwaitingFunds,
   isFailedSubmission,
+  isUnfundedSipaDeposit,
   setupSipaDiscovery,
   syncSipaDeposits,
   SIPADepositStore,
@@ -434,12 +436,18 @@ export interface SipaDepositGateway {
   /**
    * A pooled, already-broadcast address, or null when the pool holds none. Never proves, never
    * prompts a passkey, so screens may call it on open without a click. Popping consumes the entry.
+   * An address still awaiting funds is returned again instead.
    */
   pooledDepositAddress(
     wallet: ObsidionWallet,
     contractService: ContractService,
     tag: string,
   ): Promise<DepositAddress | null>
+  /**
+   * Copying an address is the intent to send: it shows as awaiting funds and is shown again until
+   * paid or an hour passes. A send from the connected wallet clears it, so it is never offered again.
+   */
+  markCopied(address: Address, copied: boolean): Promise<void>
   /**
    * Whether the address handed out for `tag` has had its broadcast land — the deferred slot the
    * sync loop finishes in the background. A screen holding a deferred address polls this to
@@ -823,11 +831,40 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     this.bind(wallet)
     const tuple = await getOxideTuple(this.config)
     const cacheKey = this.addressCacheKey(tuple, tag)
+    const name = tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag
+    // A copied address the user may still pay stays the one shown.
+    const last = readCachedSipa(cacheKey)
+    await this.store.load()
+    const lastRecord = last && this.store.get(last.address)
+    if (lastRecord && isAwaitingFunds(lastRecord, Date.now()))
+      return { address: last.address, name }
     const entry = await takeFromSipaPool(cacheKey)
     if (!entry) return null
     await this.rearmDepositRecord(entry.address)
     void this.refillPool(wallet, contractService, tuple, cacheKey)
-    return { address: entry.address, name: tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag }
+    return { address: entry.address, name }
+  }
+
+  async markCopied(address: Address, copied: boolean): Promise<void> {
+    try {
+      await this.store.load()
+      const now = Date.now()
+      await this.store.update(address, (record) => {
+        if (!copied)
+          return { phase: record.phase, reorgEpoch: record.reorgEpoch, copiedAt: undefined }
+        if (!isUnfundedSipaDeposit(record)) return null
+        // Paid soon after, it should be seen at once rather than on the slow lane.
+        return {
+          phase: record.phase,
+          reorgEpoch: record.reorgEpoch,
+          copiedAt: now,
+          startTime: now,
+          lastScanAt: 0,
+        }
+      })
+    } catch (err) {
+      console.warn("[sipaGateway] could not mark the deposit address", err)
+    }
   }
 
   async addressPublished(tag: string, address: Address): Promise<boolean> {
@@ -846,14 +883,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   private async rearmDepositRecord(address: Address): Promise<void> {
     try {
       await this.store.load()
-      const record = this.store.get(address)
-      if (!record || record.phase !== "broadcast" || Number(record.amount) !== 0) return
-      await this.store.upsert(record.sipaAddress, {
-        phase: record.phase,
-        reorgEpoch: record.reorgEpoch,
-        startTime: Date.now(),
-        lastScanAt: 0,
-      })
+      const now = Date.now()
+      await this.store.update(address, (record) =>
+        isUnfundedSipaDeposit(record)
+          ? { phase: record.phase, reorgEpoch: record.reorgEpoch, startTime: now, lastScanAt: 0 }
+          : null,
+      )
     } catch (err) {
       console.warn("[sipaGateway] could not rearm the deposit record", err)
     }

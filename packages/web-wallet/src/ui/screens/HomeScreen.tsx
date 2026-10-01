@@ -57,7 +57,9 @@ function HomeTransactions({
   onViewAll: () => void
 }) {
   const [tab, setTab] = useState<(typeof HOME_TXN_TABS)[number]>("Transactions")
-  const visible = (tab === "Pending" ? entries.filter((e) => e.pending) : entries).slice(0, 3)
+  const visible = (
+    tab === "Pending" ? entries.filter((e) => e.pending) : entries.filter((e) => !e.awaitingFunds)
+  ).slice(0, 3)
 
   return (
     <div className="ww-home-txns">

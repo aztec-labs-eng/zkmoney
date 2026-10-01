@@ -12,7 +12,12 @@
  * render is not required by any current consumer.
  */
 
-import type { SIPADepositRecord, SIPADepositStore } from "../deposits/SIPADepositStore"
+import {
+  AWAITING_FUNDS_MS,
+  isAwaitingFunds,
+  type SIPADepositRecord,
+  type SIPADepositStore,
+} from "../deposits/SIPADepositStore"
 import { isStuckSweep, STUCK_SWEEP_MS } from "../deposits/sipaStuck"
 import type { SipaProcessingState } from "../deposits/sipaProcessing"
 import type { WithdrawalRecord } from "./types"
@@ -87,7 +92,7 @@ export class ActivityFeed {
       .list()
       .filter((record) => hiddenBehindOwnWithdrawal(record, withdrawals, now))
     // A shown deposit's processing reason also waits for the stuck clock (`sipaReasonShown`).
-    this.wakeFor(this.processing ? this.sipaDeposits.list() : hidden, now)
+    this.wakeFor(this.processing ? this.sipaDeposits.list() : hidden, this.sipaDeposits.list(), now)
     const items: ActivityItem[] = [
       ...this.sipaDeposits
         .list()
@@ -107,15 +112,21 @@ export class ActivityFeed {
   /**
    * A hidden deposit still sweeping surfaces on its own once its sweep has stalled, and a shown one
    * then starts stating its processing reason; no store write marks that moment, so the feed
-   * re-emits when the earliest such clock runs out.
+   * re-emits when the earliest such clock runs out. An awaiting address leaves the feed the same way.
    */
-  private wakeFor(records: readonly SIPADepositRecord[], now: number): void {
+  private wakeFor(
+    records: readonly SIPADepositRecord[],
+    all: readonly SIPADepositRecord[],
+    now: number,
+  ): void {
     if (this.wake) clearTimeout(this.wake)
     this.wake = null
-    const due = records
-      .filter((r) => (r.phase === "sweeping" || r.phase === "broadcast") && !r.sweepTxHash)
-      .map((r) => r.startTime + STUCK_SWEEP_MS)
-      .filter((at) => at > now)
+    const due = [
+      ...records
+        .filter((r) => (r.phase === "sweeping" || r.phase === "broadcast") && !r.sweepTxHash)
+        .map((r) => r.startTime + STUCK_SWEEP_MS),
+      ...all.filter((r) => isAwaitingFunds(r, now)).map((r) => r.copiedAt! + AWAITING_FUNDS_MS),
+    ].filter((at) => at > now)
     if (due.length === 0 || this.changedListeners.size === 0) return
     this.wake = setTimeout(() => this.emit(), Math.max(0, Math.min(...due) - now))
   }

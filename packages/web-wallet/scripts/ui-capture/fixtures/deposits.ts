@@ -27,6 +27,7 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
       return desktopState() ? { ...address, address: nextPooledAddress() } : address
     },
     addressPublished: async () => true,
+    markCopied: async () => {},
     deposit: async (params) => {
       if (desktopState()) {
         // The helper approved the send, then no hash arrived: the browser wallet may still send it.

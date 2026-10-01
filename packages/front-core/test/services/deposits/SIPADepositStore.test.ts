@@ -4,6 +4,8 @@ import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAd
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
 import {
   SIPADepositStore,
+  AWAITING_FUNDS_MS,
+  isAwaitingFunds,
   isUnfundedSipaDeposit,
   type SIPADepositPhase,
   type SIPADepositRecord,
@@ -263,5 +265,23 @@ describe("isUnfundedSipaDeposit", () => {
     // hide real money sitting on L1.
     expect(isUnfundedSipaDeposit(record({ sweepTxHash: "0xfeed" as `0x${string}` }))).toBe(false)
     expect(isUnfundedSipaDeposit(record({ inboxIndex: "7" }))).toBe(false)
+  })
+})
+
+describe("isAwaitingFunds", () => {
+  const base = { ...makeFallback(), sipaAddress: SIPA_ADDR, amount: "0" }
+  const copiedAt = 5_000
+
+  it("holds for an hour after the copy while the address is unpaid", () => {
+    const record: SIPADepositRecord = { ...base, phase: "resolved", copiedAt }
+    expect(isAwaitingFunds(record, copiedAt + AWAITING_FUNDS_MS - 1)).toBe(true)
+    expect(isAwaitingFunds(record, copiedAt + AWAITING_FUNDS_MS)).toBe(false)
+  })
+
+  it("needs a copy and no funds", () => {
+    expect(isAwaitingFunds({ ...base, phase: "broadcast" }, copiedAt)).toBe(false)
+    expect(isAwaitingFunds({ ...base, phase: "sweeping", amount: "10", copiedAt }, copiedAt)).toBe(
+      false,
+    )
   })
 })

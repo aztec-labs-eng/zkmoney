@@ -464,9 +464,13 @@ export function DepositScreen() {
   // The warning gates first use, and every use while capacity is zero or unconfirmed: the
   // clipboard is written on "Got it", not before.
   const warnBeforeSharing = () => !!capacityWarning || !isOneTimeAddressWarningHidden()
+  const copyShown = (address: DepositAddress["address"]) => {
+    void copy(address)
+    void gateway.markCopied(address, true)
+  }
   const copyAddress = () => {
     if (warnBeforeSharing()) setWarning("copy")
-    else void copy(shown!.address)
+    else copyShown(shown!.address)
   }
 
   const showQrCode = () => {
@@ -745,6 +749,7 @@ export function DepositScreen() {
             setSent(next)
             // The address was spent; the next visit derives a fresh one.
             setDeposit(undefined)
+            void gateway.markCopied(next.address, false)
             // A known hash replaces the hold; if the marker cannot be removed, the funded record ends it.
             clearUnresolvedSend(network, unresolvedScope, { address: next.address }).catch(
               (err: unknown) => console.warn("[deposit] could not remove the unresolved send", err),
@@ -784,6 +789,7 @@ export function DepositScreen() {
             setFundOpen(false)
             // That address may already hold the transfer; it is never offered again.
             setDeposit(undefined)
+            void gateway.markCopied(shown.address, false)
           }}
         />
       )}
@@ -805,7 +811,7 @@ export function DepositScreen() {
           onClose={() => setWarning(undefined)}
           onGotIt={() => {
             if (warning === "qr") setShowQr(true)
-            else if (shown) void copy(shown.address)
+            else if (shown) copyShown(shown.address)
             setWarning(undefined)
           }}
         />
@@ -822,7 +828,7 @@ export function DepositScreen() {
           copied={copied}
           limits={limits}
           // The capacity reading can change while the sheet is open, so each copy asks again.
-          onCopy={() => (capacityWarning ? setWarning("qr-copy") : void copy(shown.address))}
+          onCopy={() => (capacityWarning ? setWarning("qr-copy") : copyShown(shown.address))}
           onClose={() => setShowQr(false)}
         />
       )}

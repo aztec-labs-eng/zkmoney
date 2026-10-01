@@ -26,6 +26,7 @@ import {
   canSelfFinalizeWithdrawal,
   globalEventEmitter,
   isSettledSipaPhase,
+  isAwaitingFunds,
   isUnfundedSipaDeposit,
   sipaSweepAllowed,
   isWithdrawalDelayed,
@@ -424,6 +425,8 @@ export interface ActivityEntry {
   incomingRequest?: boolean
   /** A request nobody has paid yet: Pending only, never Sent or Received, until money moves. */
   unpaidRequest?: boolean
+  /** A copied deposit address not paid yet: Pending only. */
+  awaitingFunds?: boolean
   node: ReactNode
 }
 
@@ -974,6 +977,31 @@ export function useActivityEntries(): ActivityEntriesState {
       }
       if (item.kind === "bridge.sipaDeposit") {
         const burn = migrationBurns.get(item.record.sipaAddress.toLowerCase())
+        // The row leads back to the address, which the deposit screen shows again.
+        const { copiedAt } = item.record
+        if (!burn && copiedAt !== undefined && isAwaitingFunds(item.record, Date.now())) {
+          return [
+            {
+              id: item.record.sipaAddress,
+              ts: copiedAt,
+              direction: "in",
+              pending: true,
+              awaitingFunds: true,
+              node: (
+                <ActivityListRow
+                  key={item.record.sipaAddress}
+                  counterparty="Deposit"
+                  timestamp={rowTimestamp(copiedAt)}
+                  amount=""
+                  statusLabel="Awaiting funds"
+                  avatarIcon="arrow-down-circle"
+                  onClick={() => navigate("/deposit")}
+                  ariaLabel="Open deposit address"
+                />
+              ),
+            },
+          ]
+        }
         // A migration's arrival shows from the burn on, funded or not; unfunded behind a failed
         // burn, it never receives anything.
         if (

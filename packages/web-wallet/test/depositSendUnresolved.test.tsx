@@ -44,6 +44,7 @@ const gateway = {
     const address = pool.next.shift()
     return address ? { address, name: "alice.oxide.eth" } : null
   }),
+  markCopied: vi.fn(async () => {}),
 }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 const loadDepositDisplayFacts = vi.hoisted(() =>
