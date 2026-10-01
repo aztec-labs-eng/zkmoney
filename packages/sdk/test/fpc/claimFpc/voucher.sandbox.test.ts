@@ -162,7 +162,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
 
   describe("voucher rail: a subscription minted by a gift", () => {
     // Its own FPC: the four rails above fill MAX_RAILS. Rail 0 is an open rail that also commits
-    // the gift leaf, rail 1 the voucher rail the gifts land on. Allowance 10 on the open rail: the
+    // the gift leaf, rail 1 the voucher rail the gifts land on. Allowance 12 on the open rail: the
     // subscribe burns one, and every gift below burns two (the batch and the use it hands over).
     let vfpc: ClaimFPCFixture
     let vfpcContract: ClaimFPCContract
@@ -274,7 +274,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         wallet,
         admin,
         sponsoredFeePaymentMethod,
-        await makeTestClaimFpcConfig([openRailSpec({ maxTx: 10 }), voucherRailSpec()]),
+        await makeTestClaimFpcConfig([openRailSpec({ maxTx: 12 }), voucherRailSpec()]),
       )
       openRail = fixtureRail(vfpc, TEST_RAIL_REGISTERED)
       voucherRail = fixtureRail(vfpc, TEST_RAIL_VOUCHER)
@@ -350,7 +350,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         const giftNotes = notes.filter((n) => n.txHash === giftTx.toString())
         expect(Math.min(...giftNotes.map((n) => n.uses))).toBe(before - 2)
         // The subscribe wrote the first note of the allowance; every note shares its refill stamp.
-        expect(Math.max(...notes.map((n) => n.uses))).toBe(9)
+        expect(Math.max(...notes.map((n) => n.uses))).toBe(11)
         expect(new Set(notes.map((n) => n.refilledAt)).size).toBe(1)
         expect(Math.min(...notes.map((n) => n.uses))).toBe(await usesOf(me, openRail))
       },
