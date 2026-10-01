@@ -888,9 +888,15 @@ async function resumeTickBody(
 
   if (swept && record.sweptAt === undefined) {
     // The sweep landed but the registry read above is still zero (RPC lag / reorg window): stamp it
-    // and keep polling the registry, which is the authoritative close.
+    // and keep polling the registry, which is the authoritative close. A sweep only succeeds on a
+    // deposit at the floor, so a swept record is funded even when no tick saw the funds first.
     await pendingStore
-      .upsert(account, { sweptAt: now(), sweepTxHash: sweeps[0].txHash })
+      .upsert(account, {
+        sweptAt: now(),
+        sweepTxHash: sweeps[0].txHash,
+        fundedAt: record.fundedAt ?? now(),
+        phase: "funded",
+      })
       .catch(() => {})
     return backoff(RESUME_DETECT_POLL_MS)
   }
