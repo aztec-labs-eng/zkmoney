@@ -146,7 +146,11 @@ describe("GateStep", () => {
     expect(link.target).toBe("_blank")
     // Reading the docs is not a sign-up.
     expect(link.closest("button")).toBeNull()
+    // jsdom cannot open a tab: stop the navigation, keep the click.
+    container.addEventListener("click", (e) => e.preventDefault(), { once: true })
+    await act(async () => link.click())
     expect(proceed).not.toHaveBeenCalled()
+    expect(byTestId("phone-steps")).not.toBeNull()
   })
 
   it("a creation that can reach no phone shows the key-only sheet and opens on the key", async () => {

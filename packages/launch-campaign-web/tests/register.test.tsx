@@ -236,7 +236,12 @@ describe("laptop preflight", () => {
     expect(link.target).toBe("_blank")
     // Outside the button, so reading the docs is not a sign-up.
     expect(link.closest("button")).toBeNull()
+    // jsdom cannot open a tab: stop the navigation, keep the click.
+    container.addEventListener("click", (e) => e.preventDefault(), { once: true })
+    await act(async () => link.click())
+    await flush()
     expect(account.select).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
   })
 
   it("refuses a browser below the floor, without a ceremony or a retry", async () => {
