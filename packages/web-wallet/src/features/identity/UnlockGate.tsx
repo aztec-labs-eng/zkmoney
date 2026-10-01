@@ -109,7 +109,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
           setRefusal({ name: e.name, message: e.message })
           return
         }
-        // Closed prompts returned above, an iOS app's included: only a NotSupportedError is left.
+        // Closed prompts returned above, an iOS app's included: what is left can't run passkeys.
         const unusable = inAppBrowserRefusal(e)
         if (unusable) {
           fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })

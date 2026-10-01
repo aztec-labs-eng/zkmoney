@@ -49,14 +49,23 @@ const IN_APP_ROW: RefusalRow = {
   message: "If you opened this link inside another app, open it in your phone's browser instead.",
 }
 
+export const PASSKEY_SERVICE_REFUSAL = "PasskeyService"
+
 /**
  * A browser that cannot run a passkey, most often an app's built-in one. Apart from
- * `REFUSAL_ROWS` because neither is a policy error. The iOS in-app row offers no retry: that
+ * `REFUSAL_ROWS` because none is a policy error. The iOS in-app row offers no retry: that
  * browser has never answered a passkey request.
  */
 export const IN_APP_BROWSER_ROWS: Readonly<Record<string, RefusalRow>> = {
   NotSupportedError: IN_APP_ROW,
   [IN_APP_BROWSER_REFUSAL]: { ...IN_APP_ROW, retry: false },
+  [PASSKEY_SERVICE_REFUSAL]: {
+    title: "This phone couldn't use a passkey",
+    retry: true,
+    message:
+      "Check that this phone has a screen lock, and update Google Play services and this browser " +
+      "from the Play Store. Then try again, or use another device.",
+  },
 }
 
 /**

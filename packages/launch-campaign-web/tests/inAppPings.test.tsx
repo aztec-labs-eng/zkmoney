@@ -173,16 +173,13 @@ describe("the in-app browser card's counts", () => {
     ])
   })
 
-  it("counts a browser the rule missed only after its failure, as after_miss", async () => {
+  it("counts nothing for Chrome on Android, whose failure gets the check-this-phone card", async () => {
     account.select.mockRejectedValueOnce(
       new DOMException("Error connecting to Web Authentication service.", "NotSupportedError"),
     )
     await open(UA.androidChrome)
-    expect(sent).toEqual([])
     await signUp()
-    expect(sent).toEqual([
-      ["campaign_in_app_shown", { when: "after_miss", in_app: "android_other" }],
-    ])
+    expect(sent).toEqual([])
   })
 
   it("counts every Copy link tap", async () => {

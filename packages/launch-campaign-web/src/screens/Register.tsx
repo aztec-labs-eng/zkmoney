@@ -6,6 +6,7 @@ import {
   currentDevicePosture,
   currentInAppUpFront,
   currentPhoneReach,
+  inAppBrowserRefusal,
   isPasskeyPolicyError,
   isUnsupportedAlgorithmError,
   mayStartLaptopCeremony,
@@ -251,8 +252,9 @@ export function Register({ onClose }: { onClose: () => void }) {
       return
     }
     r?.failed("retry")
-    if (name === "NotSupportedError") {
-      setStep({ id: "refused", reason: { name, message: message ?? "" }, cause: err })
+    const refusal = inAppBrowserRefusal(err)
+    if (refusal) {
+      setStep({ id: "refused", reason: refusal, cause: err })
       return
     }
     setStep({ id: "error", message: err instanceof Error ? err.message : undefined, cause: err })

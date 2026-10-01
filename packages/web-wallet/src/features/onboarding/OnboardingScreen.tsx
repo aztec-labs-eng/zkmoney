@@ -61,6 +61,7 @@ import {
   currentOpenInBrowserHref,
   inAppBrowserRefusal,
   isPasskeyPolicyError,
+  passkeyServiceRefusal,
   type PasskeyAttemptContext,
   type PasskeyAttemptHandle,
   type PasskeyRequestScope,
@@ -488,7 +489,7 @@ export function OnboardingScreen({
   const ticketHeldRef = useRef(false)
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
   const [inlineNotice, setInlineNotice] = useState<string>()
-  // A policy refusal on the pending step's retry, rendered with its own retry.
+  // A refusal on the pending step's retry, rendered with its own retry.
   const [pendingRefusal, setPendingRefusal] = useState<RefusalState>()
   const [queuedNote, setQueuedNote] = useState<string>()
   // An identity save that failed, kept as the entry to try again once storage answers. The effects
@@ -874,7 +875,7 @@ export function OnboardingScreen({
         const portable =
           (lastAttempt.current === CREATE_PASSKEY || lastAttempt.current === HANDOFF_PASSKEY) &&
           !loadWalletIdentity()
-        const unusable = portable ? inAppBrowserRefusal(err) : undefined
+        const unusable = portable ? inAppBrowserRefusal(err) : passkeyServiceRefusal(err)
         if (unusable) {
           setModalRefusal({ ...unusable, cause: err })
           // Held while a hand-off's spinner waits, so the wait ends on the card rather than the terms.
@@ -1750,9 +1751,12 @@ export function OnboardingScreen({
                 )
                 return
               }
-              if (isPasskeyPolicyError(err)) {
+              const refusal = isPasskeyPolicyError(err)
+                ? { name: err.name, message: err.message }
+                : passkeyServiceRefusal(err)
+              if (refusal) {
                 fireEvent("action_failed", { action: "pending_retry", code: failureCode(err) })
-                setPendingRefusal({ name: err.name, message: err.message })
+                setPendingRefusal(refusal)
                 return
               }
               throw err
@@ -1833,6 +1837,11 @@ export function OnboardingScreen({
           if (isGateCancelled(err)) return
           // Handed off, so the bell reports it; a queued signup still here can claim again.
           if (claimHandedOff.current) return beginClaim()
+          const refusal = passkeyServiceRefusal(err)
+          if (refusal) {
+            fireEvent("action_failed", { action: "paylink_settle", code: failureCode(err) })
+            return setInlineNotice(refusalFor(refusal).message)
+          }
           throw err
         } finally {
           setBusyStage(undefined)

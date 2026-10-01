@@ -9,7 +9,9 @@ import {
   inAppBrowserRefusal,
   isIosInAppBrowser,
   openInBrowserHref,
+  passkeyServiceRefusal,
 } from "../src/policy/inAppBrowser.js"
+import { PASSKEY_SERVICE_REFUSAL } from "../src/policy/refusalCopy.js"
 import { parseUserAgent } from "../src/policy/userAgentInfo.js"
 
 /** Shapes of published user agents, not device captures. */
@@ -273,6 +275,7 @@ describe("inAppBrowserRefusal", () => {
 
   const unsupported = { name: "NotSupportedError", message: "Error connecting to service" }
   const closed = { name: "NotAllowedError", message: "The operation was not allowed." }
+  const unreadable = { name: "NotReadableError", message: "credential manager failed" }
 
   it("refuses a browser that can't run passkeys on any device", () => {
     for (const userAgent of [UA.androidWebView, UA.iosSafari, UA.macSafari]) {
@@ -298,6 +301,20 @@ describe("inAppBrowserRefusal", () => {
     expect(inAppBrowserRefusal(new Error("network"))).toBeUndefined()
     expect(inAppBrowserRefusal(null)).toBeUndefined()
     expect(inAppBrowserRefusal("NotSupportedError")).toBeUndefined()
+  })
+
+  it("refuses Android's failed passkey service as one refusal, outside an app's own browser", () => {
+    vi.stubGlobal("navigator", { userAgent: UA.androidChrome })
+    for (const err of [unsupported, unreadable]) {
+      expect(inAppBrowserRefusal(err)?.name).toBe(PASSKEY_SERVICE_REFUSAL)
+    }
+    vi.stubGlobal("navigator", { userAgent: UA.androidWebView })
+    expect(passkeyServiceRefusal(unsupported)).toBeUndefined()
+    expect(passkeyServiceRefusal(unreadable)?.name).toBe(PASSKEY_SERVICE_REFUSAL)
+    for (const userAgent of [UA.macSafari, UA.windowsChrome, UA.iosSafari]) {
+      vi.stubGlobal("navigator", { userAgent })
+      expect(inAppBrowserRefusal(unreadable)).toBeUndefined()
+    }
   })
 
   it("matches by name, so a DOMException and a plain object both count", () => {

@@ -845,6 +845,7 @@ const attempts = () =>
   campaignPings().filter(([event]) => event === "campaign_reserve_attempted").length
 const notSupported = () =>
   new DOMException("Error connecting to Web Authentication service.", "NotSupportedError")
+const notReadable = () => new DOMException("credential manager failed", "NotReadableError")
 const dismissed = () =>
   new DOMException("The operation either timed out or was not allowed.", "NotAllowedError")
 
@@ -901,12 +902,16 @@ describe("the way out of an app's built-in browser", () => {
     expect(buttonNamed("Back")).toBeDefined()
   })
 
-  it("Chrome itself keeps Try again beside the way out", async () => {
-    await failOnPhone(UA.androidChrome, notSupported())
-    expect(openLink()).toBe(
-      "intent://launch.zk.money/#Intent;scheme=https;package=com.android.chrome;end",
-    )
-    expect(buttonNamed("Try again")?.className).toContain("lcw-btn-glass")
+  it.each([
+    ["NotSupportedError", notSupported],
+    ["NotReadableError", notReadable],
+  ])("Chrome on Android with %s says to check the phone, with Try again", async (_name, err) => {
+    await failOnPhone(UA.androidChrome, err())
+    expect(refused()?.getAttribute("data-reason")).toBe("PasskeyService")
+    expect(refused()?.textContent).toContain("screen lock")
+    expect(container.textContent).not.toContain("Something went wrong")
+    expect(escapeBlock()).toBeNull()
+    expect(buttonNamed("Try again")?.className).toContain("lcw-btn-gradient")
   })
 
   it("carries the invite in the page's address while shown, and takes it back on Back", async () => {
@@ -1002,28 +1007,21 @@ describe("the way out of an app's built-in browser", () => {
     expect(refused()).not.toBeNull()
   })
 
-  it("Copy link and the report link start no attempt; Try again and Back, Continue start one each", async () => {
+  it("Copy link and the report link start no attempt; Back, then Continue starts one", async () => {
     useClipboard({ writeText: vi.fn(async () => {}) })
-    posture.device = "phone"
-    useUserAgent(UA.androidChrome)
     account.select.mockRejectedValue(notSupported())
-    await render()
-    await signUp()
+    await failOnPhone(UA.androidWebView, notSupported())
     expect(attempts()).toBe(1)
     await act(async () => clickText("Copy link"))
     await act(async () => clickText("Report this issue"))
     await flush()
     expect(attempts()).toBe(1)
-    await act(async () => clickText("Try again"))
-    await flush()
-    await flush()
-    expect(attempts()).toBe(2)
     await act(async () => clickText("Back"))
     await flush()
     await act(async () => clickText("Continue"))
     await flush()
     await flush()
-    expect(attempts()).toBe(3)
+    expect(attempts()).toBe(2)
   })
 
   it("a laptop gets the message with Try again, no way out and an untouched address", async () => {
@@ -1154,14 +1152,6 @@ describe("an app's built-in browser, before any request", () => {
     expect(refused()).toBeNull()
     expect(notice()).toBeNull()
     expect(container.textContent).toContain("Choose your zk.money")
-  })
-
-  it("a browser the rule misses gets no card up front, and its failure counts as after_miss", async () => {
-    await failOnPhone(UA.androidChrome, notSupported())
-    expect(refused()?.getAttribute("data-reason")).toBe("NotSupportedError")
-    expect(shown().map(([, props]) => props)).toEqual([
-      { when: "after_miss", in_app: "android_other" },
-    ])
   })
 
   it("counts Copy link and Open in browser taps on the up-front card", async () => {

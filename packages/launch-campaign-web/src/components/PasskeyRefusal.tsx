@@ -2,6 +2,7 @@ import {
   currentDevicePosture,
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
+  PASSKEY_SERVICE_REFUSAL,
   REFUSAL_ROWS,
   currentInAppUpFront,
   currentOpenInBrowserHref,
@@ -34,6 +35,7 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
       "No campaign account was found for this passkey. Create an account to reserve a tag, or " +
       "open zk.money on the device you signed up on.",
   },
+  [PASSKEY_SERVICE_REFUSAL]: IN_APP_BROWSER_ROWS[PASSKEY_SERVICE_REFUSAL]!,
   NotSupportedError: IN_APP_BROWSER_ROWS.NotSupportedError!,
   NoPrfError: {
     ...REFUSAL_ROWS.NoPrfError!,

@@ -775,6 +775,18 @@ describe("pending step — a policy refusal on retry", () => {
     expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(2)
     expect(container.querySelector('[data-testid="pending-refused"]')).toBeNull()
   })
+
+  it("renders Android's failed passkey service the same way", async ({ onTestFinished }) => {
+    const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Linux; Android 14; Pixel 8")
+    onTestFinished(() => ua.mockRestore())
+    await seedRecord({ broadcast: false, fundedAt: Date.now() })
+    h.reusePasskeyAccount.mockRejectedValueOnce(new DOMException("failed", "NotReadableError"))
+    await render("/claim/taga")
+    await click("Retry")
+    const refused = container.querySelector<HTMLElement>('[data-testid="pending-refused"]')
+    expect(refused?.dataset.reason).toBe("PasskeyService")
+    expect(h.showReportableError).not.toHaveBeenCalled()
+  })
 })
 
 describe("pending step — a refusal another attempt cannot fix", () => {
