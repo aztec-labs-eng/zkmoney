@@ -526,13 +526,18 @@ export async function readStrandedToken(
 ): Promise<{ record: SIPADepositRecord; token: SipaFundingToken; balance: string }> {
   const config = getConfig()
   // A registration address has a deposit record only once the registration seeds one.
-  await healRegistrationDeposits(config).catch(() => 0)
+  const healed = await healRegistrationDeposits(config).then(
+    () => true,
+    () => false,
+  )
   const store = SIPADepositStore.get(new WebStorageAdapter())
   await store.load()
   const record = store.get(sipa)
   if (!record) {
     throw new Error(
-      "This wallet has no deposit at that address. Open the wallet that made the address and try there.",
+      healed
+        ? "This wallet has no deposit at that address. Open the wallet that made the address and try there."
+        : "Couldn't check this wallet's registration addresses. Check your connection and try again.",
     )
   }
   if (record.l1ChainId !== config.l1ChainId) {
