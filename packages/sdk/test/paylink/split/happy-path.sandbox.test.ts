@@ -20,17 +20,16 @@ import {
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
-  waitForPaylinkDepositMined,
   getChainTimestamp,
-} from "../../utils"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
+} from "../../utils/index.js"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
+import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { PaylinkService } from "../../../src/services/PaylinkService"
+import { PaylinkService } from "../../../src/services/PaylinkService.js"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
+import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
@@ -46,8 +45,8 @@ import {
   derivePotSigningPubkey,
   signPotProposal,
   type PotMemberSignature,
-} from "../../../src/services/paylink/potSigning"
-import type { PaylinkParams } from "../../../src/services/PaylinkService"
+} from "../../../src/services/paylink/potSigning.js"
+import type { PaylinkParams } from "../../../src/services/PaylinkService.js"
 
 describe("PaylinkSplit: shared-pot lifecycle", () => {
   let wallet: ObsidionWalletTest
@@ -109,13 +108,11 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
       token,
       masterSecret: Fr.random(),
     })
-    await waitForPaylinkDepositMined(node, params)
     return params
   }
 
   const fundBy = async (params: PaylinkParams, amount: bigint) => {
     const fund = await senderService.fundSplitLink(params, amount, {
-      resolveSpendMetadata,
       resolveDepositSpendMetadata,
     })
     await fund.txPromise
@@ -335,7 +332,6 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
       token,
       masterSecret: Fr.random(),
     })
-    await waitForPaylinkDepositMined(node, params)
 
     await fundBy(params, 500000n)
 
@@ -366,7 +362,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
       )
       const before = await extraTokenService.getBalance(extra)
       const claim = await extraService.claimSplitPayout(params, {
-        sendOptions: { fee: { paymentMethod: receiverSponsoredFee } },
+        sendOptions: { from: extra.getAddress(), fee: { paymentMethod: receiverSponsoredFee } },
       })
       await claim.txPromise
       expect((await extraTokenService.getBalance(extra)) - before).toBe(amounts[i + 2]!)
@@ -390,11 +386,9 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
       })
 
     const p1 = await mk(senderService)
-    await waitForPaylinkDepositMined(node, p1)
     // Same PXE: slot 0 is registered locally, so pot #2 takes the next slot.
     const p2 = await mk(senderService)
     expect(p2.secret.toBigInt()).not.toBe(p1.secret.toBigInt())
-    await waitForPaylinkDepositMined(node, p2)
 
     // Wiped wallet: a fresh PXE holds neither instance, so only the on-chain init nullifiers
     // can stop it re-deriving slots 0/1 — pot #3 must mine on slot 2 without a collision.
@@ -416,7 +410,6 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     const p3 = await mk(freshService)
     expect(p3.secret.toBigInt()).not.toBe(p1.secret.toBigInt())
     expect(p3.secret.toBigInt()).not.toBe(p2.secret.toBigInt())
-    await waitForPaylinkDepositMined(node, p3)
   }, 1_200_000)
 
   it("two different creators open overlapping pots back to back on the same day", async () => {
@@ -440,10 +433,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
         token,
         masterSecret: Fr.random(),
       },
-      { sendOptions: { fee: { paymentMethod: receiverSponsoredFee } } },
     )
-    await waitForPaylinkDepositMined(node, senderPot)
-    await waitForPaylinkDepositMined(node, receiverPot)
 
     const escrowOf = async (svc: PaylinkService, p: PaylinkParams) =>
       svc.getContractAddress(p)
@@ -460,7 +450,6 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
 
     await fundBy(senderPot, 100000n)
     const crossFund = await senderService.fundSplitLink(receiverPot, 100000n, {
-      resolveSpendMetadata,
       resolveDepositSpendMetadata,
     })
     await crossFund.txPromise

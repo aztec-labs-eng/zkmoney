@@ -28,19 +28,26 @@ import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAcc
 import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { PaylinkService, type PaylinkSponsorContext } from "../../../src/services/PaylinkService.js"
 import { TokenService } from "../../../src/services/TokenService.js"
-import { ContractService } from "../../../src"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { TIMEOUT, getChainTimestamp } from "../../utils"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
-import { derivePotSigningPubkey, signPotProposal } from "../../../src/services/paylink/potSigning"
+import { ContractService } from "../../../src/index.js"
+import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import { TIMEOUT, getChainTimestamp } from "../../utils/index.js"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+import type { PaylinkParams } from "../../../src/services/PaylinkService.js"
+import {
+  derivePotSigningPubkey,
+  signPotProposal,
+} from "../../../src/services/paylink/potSigning.js"
 import {
   type ClaimFPCFixture,
-  byAnyEntry,
+  TEST_RAIL_REGISTERED,
+  fixtureRail,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
+  nameClaimGate,
+  openRailSpec,
   predictOxideAccount,
   setupClaimFPC,
-} from "../../utils/claimFpcFixture"
+} from "../../utils/claimFpcFixture.js"
 
 const ALICE_BOOTSTRAP_PK =
   "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
@@ -120,10 +127,13 @@ describe("PaylinkSplit: two creators, one day", () => {
    * account-setup legs, exactly as the web wallet's `claimSponsorContext` decides it.
    */
   const sponsorFor = async (creator: Creator): Promise<PaylinkSponsorContext> => {
+    const rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
     const base = {
       fpcAddress: fpc.fpcAddress,
       fpcArtifact: fpc.fpcArtifact,
-      policy: fpc.policy,
+      railId: rail.railId,
+      gate: rail.gate,
+      policy: rail.policy,
     }
     if (creator.subscribed) return base
     const { witness } = await makeNameClaimWitness(
@@ -131,15 +141,8 @@ describe("PaylinkSplit: two creators, one day", () => {
       creator.nameHash,
       creator.bootstrapPk,
     )
-    const [pubKeyX, pubKeyY] = await creator.authProvider.getPubkeys()
     creator.subscribed = true
-    return {
-      ...base,
-      subscribe: {
-        claim: witness,
-        setupPubkey: { x: Array.from(pubKeyX), y: Array.from(pubKeyY) },
-      },
-    }
+    return { ...base, subscribe: { gate: nameClaimGate(witness) } }
   }
 
   const nullifierMined = async (nullifier: Fr): Promise<boolean> => {
@@ -181,7 +184,7 @@ describe("PaylinkSplit: two creators, one day", () => {
       sandbox.wallet,
       sandbox.accounts[0]!,
       sandbox.sponsoredFeePaymentMethod,
-      await makeTestClaimFpcConfig([byAnyEntry()], { maxDailyTx: 24 }),
+      await makeTestClaimFpcConfig([openRailSpec({ maxTx: 24 })]),
     )
 
     alice = await makeCreator(ALICE_BOOTSTRAP_PK, "split-two-creators-alice")
@@ -199,18 +202,25 @@ describe("PaylinkSplit: two creators, one day", () => {
     // and the slot-0 rotation (the SDK seats the creator first) differ.
     const config = { threshold: 1, expiresAt, token }
 
-    const alicePot = await alice.service.mintSplitLink(
-      { ...config, members, signerPubkeys, masterSecret: alice.linkMaster },
-      await sponsorFor(alice),
-    )
-    expect(await nullifierMined(await claimSubscriptionNullifier(alice.bootstrapPk))).toBe(true)
-
+    // A mint is no transaction: each creator's first sponsored batch is their seed fund below,
+    // which carries the subscribe and emits the escrow's initialization nullifier.
+    const alicePot = await alice.service.mintSplitLink({
+      ...config,
+      members,
+      signerPubkeys,
+      masterSecret: alice.linkMaster,
+    })
     const bobPot = await bob.service.mintSplitLink({
       ...config,
       members: [...members].reverse(),
       signerPubkeys: [...signerPubkeys].reverse(),
       masterSecret: bob.linkMaster,
     })
+
+    // Each creator seeds their own pot with the SAME amount.
+    await alice.service.fundSponsoredSplitLink(alicePot, FUND_AMOUNT, await sponsorFor(alice))
+    await bob.service.fundSponsoredSplitLink(bobPot, FUND_AMOUNT, await sponsorFor(bob))
+    expect(await nullifierMined(await claimSubscriptionNullifier(alice.bootstrapPk))).toBe(true)
     expect(await nullifierMined(await claimSubscriptionNullifier(bob.bootstrapPk))).toBe(true)
 
     // The two batch-level emissions that could have collided, pinned by value. (The third, the
@@ -235,9 +245,6 @@ describe("PaylinkSplit: two creators, one day", () => {
       (await claimSubscriptionNullifier(bob.bootstrapPk)).toString(),
     )
 
-    // Each creator seeds their own pot with the SAME amount.
-    await alice.service.fundSponsoredSplitLink(alicePot, FUND_AMOUNT, await sponsorFor(alice))
-    await bob.service.fundSponsoredSplitLink(bobPot, FUND_AMOUNT, await sponsorFor(bob))
     expect((await alice.service.getSplitLinkStatus(alicePot)).potTotal).toBe(FUND_AMOUNT)
     expect((await bob.service.getSplitLinkStatus(bobPot)).potTotal).toBe(FUND_AMOUNT)
   }, 2_400_000)

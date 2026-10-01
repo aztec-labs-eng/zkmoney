@@ -33,7 +33,7 @@ import {
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
 import { claimFpcSponsoredFee } from "../../../src/feePaymentMethod/claimFpcBatchGas.js"
-import { classWitnessFor } from "../../utils/claimFpcFixture"
+import { classWitnessFor } from "../../utils/claimFpcFixture.js"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
@@ -45,18 +45,29 @@ import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAcc
 import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { PaylinkService, type PaylinkSponsorContext } from "../../../src/services/PaylinkService.js"
 import { TokenService } from "../../../src/services/TokenService.js"
-import { ContractService } from "../../../src"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { RECEIVER_ACCOUNT_INDEX, TIMEOUT, getChainTimestamp, setupAdditionalPXE } from "../../utils"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
-import { derivePotSigningPubkey, signPotProposal } from "../../../src/services/paylink/potSigning"
+import { ContractService } from "../../../src/index.js"
+import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import {
+  RECEIVER_ACCOUNT_INDEX,
+  TIMEOUT,
+  getChainTimestamp,
+  setupAdditionalPXE,
+} from "../../utils/index.js"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox.js"
+import {
+  derivePotSigningPubkey,
+  signPotProposal,
+} from "../../../src/services/paylink/potSigning.js"
 import {
   type ClaimFPCFixture,
-  byAnyEntry,
+  TEST_RAIL_REGISTERED,
+  fixtureRail,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
+  nameClaimGate,
+  openRailSpec,
   setupClaimFPC,
-} from "../../utils/claimFpcFixture"
+} from "../../utils/claimFpcFixture.js"
 
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("split-sponsored")))
@@ -125,7 +136,7 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
       sandbox.teeSigner,
     )
 
-    const config = await makeTestClaimFpcConfig([byAnyEntry()], { maxDailyTx: 12 })
+    const config = await makeTestClaimFpcConfig([openRailSpec({ maxTx: 12 })])
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
@@ -162,10 +173,13 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
     ]
     const masterSecret = Fr.random()
     const expiresAt = BigInt((await getChainTimestamp(node)) + 86400)
+    const rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
     const sponsor: PaylinkSponsorContext = {
       fpcAddress: fpc.fpcAddress,
       fpcArtifact: fpc.fpcArtifact,
-      policy: fpc.policy,
+      railId: rail.railId,
+      gate: rail.gate,
+      policy: rail.policy,
     }
     const info = await node.getNodeInfo()
     const chain = { chainId: new Fr(info.l1ChainId), version: new Fr(info.rollupVersion) }
@@ -185,32 +199,37 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
       return { memberIndex, signature }
     }
 
-    // Pot #1: the creator's first-ever sponsored batch — subscribe + account setup fold in.
+    // Pot #1. The mint is no transaction; the creator's first sponsored batch is the first fund
+    // below, where the subscribe folds in.
     const { witness } = await makeNameClaimWitness(userAddr, NAME_HASH, BOOTSTRAP_PK)
-    const [pubKeyX, pubKeyY] = await userAuthProvider.getPubkeys()
-    const p1 = await userService.mintSplitLink(
-      { members, signerPubkeys, threshold: 1, expiresAt, token, masterSecret },
-      {
-        ...sponsor,
-        subscribe: {
-          claim: witness,
-          setupPubkey: { x: Array.from(pubKeyX), y: Array.from(pubKeyY) },
-        },
-      },
-    )
+    const p1 = await userService.mintSplitLink({
+      members,
+      signerPubkeys,
+      threshold: 1,
+      expiresAt,
+      token,
+      masterSecret,
+    })
     expect(p1.members).toHaveLength(2)
     expect(p1.signerPubkeys).toHaveLength(2)
 
     // Pot #2, same creator, same master secret, straight after — must land on a fresh slot
     // and mine without touching pot #1's nullifiers.
-    const p2 = await userService.mintSplitLink(
-      { members, signerPubkeys, threshold: 1, expiresAt, token, masterSecret },
-      sponsor,
-    )
+    const p2 = await userService.mintSplitLink({
+      members,
+      signerPubkeys,
+      threshold: 1,
+      expiresAt,
+      token,
+      masterSecret,
+    })
     expect(p2.secret.toBigInt()).not.toBe(p1.secret.toBigInt())
 
-    // Two sponsored contributions of the SAME amount by the same member.
-    await userService.fundSponsoredSplitLink(p1, FUND_AMOUNT, sponsor)
+    // Two sponsored contributions of the SAME amount by the same member; the first subscribes.
+    await userService.fundSponsoredSplitLink(p1, FUND_AMOUNT, {
+      ...sponsor,
+      subscribe: { gate: nameClaimGate(witness) },
+    })
     await userService.fundSponsoredSplitLink(p1, FUND_AMOUNT, sponsor)
     const funded = await userService.getSplitLinkStatus(p1)
     expect(funded.potTotal).toBe(FUND_AMOUNT * 2n)
@@ -263,6 +282,7 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
     const accountContract = Contract.at(userAddr, accountArtifact, wallet)
     const accountWitness = await classWitnessFor(await user.getContractInstance())
 
+    const rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
     const sendBareBatch = async () => {
       const authCall = (
         await accountContract.methods.authorize_intents!(padIntentHashes([])).request()
@@ -270,7 +290,8 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
-        policy: fpc.policy,
+        railId: rail.railId,
+        policy: rail.policy,
         user: userAddr,
         innerCalls: [authCall],
         classWitnesses: [accountWitness],
@@ -282,7 +303,7 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
         from: NO_FROM,
         sendMessagesAs: userAddr,
         additionalScopes: [userAddr],
-        fee: claimFpcSponsoredFee(fpc.policy, [authCall]),
+        fee: claimFpcSponsoredFee(rail.policy, [authCall]),
       })
     }
 
