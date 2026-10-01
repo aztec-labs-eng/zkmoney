@@ -31,6 +31,9 @@ const posture = vi.hoisted(() => ({
   deferred: undefined as { promise: Promise<string> } | undefined,
 }))
 
+/** How long the browser held the request each test error stands for. */
+const held = vi.hoisted(() => new WeakMap<object, number>())
+
 vi.mock("@obsidion/passkey-web", async (orig) => {
   const actual = (await orig()) as Record<string, unknown>
   return {
@@ -39,6 +42,7 @@ vi.mock("@obsidion/passkey-web", async (orig) => {
     currentPhoneReach: () => posture.deferred?.promise ?? Promise.resolve(posture.reach),
     currentUserAgentInfo: async () => ({ osFamily: "ios", osVersionReported: "18.3" }),
     iosBelowFloor: () => posture.iosBelow,
+    requestHeldMs: (err: object) => held.get(err),
   }
 })
 
@@ -188,11 +192,19 @@ describe("laptop preflight", () => {
     await signUp()
     const steps = container.querySelector('[data-testid="phone-steps"]')
     expect(steps).not.toBeNull()
-    expect(steps?.textContent).toContain("Create account by saving a passkey on your phone")
-    expect(steps?.textContent).toContain("What you should see next")
+    expect(steps?.textContent).toContain("Scan QR code to save the key on your phone")
+    expect(steps?.textContent).toContain(
+      "This creates your account. One-time setup, about 20 seconds.",
+    )
+    // The picture is blurred decoration; the button over it is what names the step.
+    expect([...steps!.querySelectorAll("img")].map((img) => img.alt)).toEqual(["", "", ""])
+    const show = [...steps!.querySelectorAll("button")].find(
+      (b) => b.textContent === "Show QR Code",
+    )
+    expect(show).toBeDefined()
     expect(account.select).not.toHaveBeenCalled()
 
-    await act(async () => clickText("Create account using my phone"))
+    await act(async () => clickText("Show QR Code"))
     await flush()
     await flush()
     // The button is the phone route, so the browser's sheet opens on the QR code.
@@ -217,6 +229,25 @@ describe("laptop preflight", () => {
       ["security-key"],
       expect.any(Function),
     )
+  })
+
+  it("links the passkeys docs from the sheet without starting a ceremony", async () => {
+    await render()
+    await signUp()
+    const steps = container.querySelector('[data-testid="phone-steps"]')!
+    const link = [...steps.querySelectorAll("a")].find(
+      (a) => a.textContent === "How passkeys work on zk.money",
+    )!
+    expect(link.getAttribute("href")).toBe("https://docs.zk.money/docs/passkeys")
+    expect(link.target).toBe("_blank")
+    // Outside the button, so reading the docs is not a sign-up.
+    expect(link.closest("button")).toBeNull()
+    // jsdom cannot open a tab: stop the navigation, keep the click.
+    container.addEventListener("click", (e) => e.preventDefault(), { once: true })
+    await act(async () => link.click())
+    await flush()
+    expect(account.select).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
   })
 
   it("refuses a browser below the floor, without a ceremony or a retry", async () => {
@@ -344,9 +375,7 @@ describe("phone posture", () => {
 describe("refusals and cancels", () => {
   it("a dismissed sheet returns to the name entry and fires passkey_cancelled", async () => {
     posture.device = "phone"
-    account.select.mockRejectedValue(
-      Object.assign(new Error("dismissed"), { name: "NotAllowedError" }),
-    )
+    account.select.mockRejectedValue(dismissedAfter(1_500))
     await render()
     await signUp()
     expect(container.querySelector('[data-testid="passkey-refused"]')).toBeNull()
@@ -355,6 +384,27 @@ describe("refusals and cancels", () => {
       code: "passkey_cancelled",
       attempt: "1",
     })
+  })
+
+  it("a phone sheet refused at once says why, and Try again re-runs the entry", async () => {
+    posture.device = "phone"
+    account.select.mockRejectedValueOnce(dismissedAfter(40))
+    await render()
+    await signUp()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    expect(pane?.getAttribute("data-reason")).toBe("InstantClose")
+    expect(pane?.querySelector("h2")?.textContent).toBe("This browser couldn't open a passkey")
+    expect(pane?.textContent).toContain("open it in Safari or Chrome")
+    expect(metrics.ping).toHaveBeenCalledWith("campaign_reserve_failed", {
+      code: "passkey_cancelled",
+      attempt: "1",
+    })
+
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    expect(account.select).toHaveBeenCalledTimes(2)
+    expect(join).toHaveBeenCalled()
   })
 
   it("a policy refusal shows the wallet's words and Try again re-runs the entry", async () => {
@@ -400,7 +450,7 @@ describe("refusals and cancels", () => {
     account.select.mockRejectedValueOnce(refusal)
     await render()
     await signUp()
-    await act(async () => clickText("Create account using my phone"))
+    await act(async () => clickText("Show QR Code"))
     await flush()
     await flush()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
@@ -418,7 +468,7 @@ describe("refusals and cancels", () => {
     account.select.mockRejectedValueOnce(refusal)
     await render()
     await signUp()
-    await act(async () => clickText("Create account using my phone"))
+    await act(async () => clickText("Show QR Code"))
     await flush()
     await flush()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
@@ -450,7 +500,7 @@ describe("refusals and cancels", () => {
       await render()
       await signUp()
       if (device === "laptop") {
-        await act(async () => clickText("Create account using my phone"))
+        await act(async () => clickText("Show QR Code"))
         await flush()
         await flush()
       }
@@ -471,7 +521,7 @@ describe("refusals and cancels", () => {
     account.select.mockRejectedValueOnce(new DeviceBoundPasskeyError())
     await render()
     await signUp()
-    await act(async () => clickText("Create account using my phone"))
+    await act(async () => clickText("Show QR Code"))
     await flush()
     await flush()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
@@ -685,7 +735,7 @@ describe("reservation attempt pings", () => {
     await render()
     await signUp()
     expect(campaignPings()).toEqual([attempted("1")])
-    await act(async () => clickText("Create account using my phone"))
+    await act(async () => clickText("Show QR Code"))
     await flush()
     await flush()
     expect(campaignPings()).toEqual([attempted("1"), started("1"), reserved("1")])
@@ -764,6 +814,8 @@ const UA = {
     "Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
   iosSafari:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+  iosTelegram:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/22F76 Safari/604.1",
   iosInAppClaimingSafari:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1 SomeApp/1.0",
   androidWebView:
@@ -794,6 +846,13 @@ const notSupported = () =>
 const dismissed = () =>
   new DOMException("The operation either timed out or was not allowed.", "NotAllowedError")
 
+/** A closed sheet whose request the browser held for `ms`. */
+function dismissedAfter(ms: number) {
+  const err = dismissed()
+  held.set(err, ms)
+  return err
+}
+
 const notice = () => container.querySelector<HTMLElement>('[data-testid="in-app-notice"]')
 
 /** Past the up-front card, where an Android app's browser offers a way through. */
@@ -818,7 +877,7 @@ async function failOnLaptop(userAgent: string, err: unknown) {
   account.select.mockRejectedValueOnce(err)
   await render()
   await signUp()
-  await act(async () => clickText("Create account using my phone"))
+  await act(async () => clickText("Show QR Code"))
   await flush()
   await flush()
 }
@@ -1169,6 +1228,23 @@ describe("an app's built-in browser, before any request", () => {
     expect(taps()).toEqual([])
   })
 
+  it("on iPhone in Telegram, which sends Safari's user agent, opens on the card with Safari's link", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.iosTelegram)
+    Object.assign(window, { TelegramWebviewProxy: {} })
+    try {
+      await render()
+      expect(notice()?.dataset.mode).toBe("leave")
+      expect(container.querySelector("input")).toBeNull()
+      expect(openLink()).toBe("x-safari-https://launch.zk.money/?via=in_app_card&in_app=ios_other")
+      expect(shown()).toEqual([
+        ["campaign_in_app_shown", { when: "up_front", in_app: "ios_other" }, "up_front"],
+      ])
+    } finally {
+      delete (window as { TelegramWebviewProxy?: unknown }).TelegramWebviewProxy
+    }
+  })
+
   it("a Home Screen web app opens on the form", async () => {
     posture.device = "phone"
     useUserAgent(UA.iosX)
@@ -1186,14 +1262,26 @@ describe("an app's built-in browser, before any request", () => {
     ["iPhone Safari", UA.iosSafari],
     ["Android Chrome", UA.androidChrome],
     ["an in-app browser claiming Safari", UA.iosInAppClaimingSafari],
-  ])("%s still returns quietly on a dismissed sheet", async (_name, userAgent) => {
-    await failOnPhone(userAgent, dismissed())
+  ])("%s still returns quietly on a sheet closed by hand", async (_name, userAgent) => {
+    await failOnPhone(userAgent, dismissedAfter(1_500))
     expect(refused()).toBeNull()
     expect(container.textContent).toContain("Choose your zk.money")
   })
 
-  it("a laptop still returns quietly on a dismissed sheet", async () => {
-    await failOnLaptop(UA.macSafari, dismissed())
+  it.each([
+    ["iPhone Safari", UA.iosSafari],
+    ["Android Chrome", UA.androidChrome],
+    ["an in-app browser claiming Safari", UA.iosInAppClaimingSafari],
+  ])("%s gets the card on a sheet refused at once", async (_name, userAgent) => {
+    await failOnPhone(userAgent, dismissedAfter(40))
+    expect(refused()?.getAttribute("data-reason")).toBe("InstantClose")
+    expect(escapeBlock()).toBeNull()
+    expect(buttonNamed("Try again")).toBeDefined()
+    expect(buttonNamed("Back")).toBeDefined()
+  })
+
+  it("a laptop still returns quietly on a dismissed sheet, however fast", async () => {
+    await failOnLaptop(UA.macSafari, dismissedAfter(40))
     expect(refused()).toBeNull()
     expect(container.textContent).toContain("Choose your zk.money")
   })

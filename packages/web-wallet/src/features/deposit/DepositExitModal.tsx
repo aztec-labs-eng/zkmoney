@@ -78,6 +78,9 @@ const STUCK_COPY =
 
 const SWEEP_SUMMARY = "No relayer has picked this deposit up."
 
+export const SELF_SWEEP_PRIVACY =
+  "Sweeping it yourself is less private: it publicly links your Ethereum wallet to this deposit."
+
 const SWEEP_GAS =
   "You pay its Ethereum network fee in ETH; your wallet shows the amount before you approve."
 
@@ -339,7 +342,7 @@ export function DepositExitModal({
             {canSweep
               ? sweepBlocked
                 ? SWEEP_SUMMARY
-                : `${SWEEP_SUMMARY} You can sweep it yourself.`
+                : `${SWEEP_SUMMARY} You can sweep it yourself. ${SELF_SWEEP_PRIVACY}`
               : reason === "registration-quote"
               ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
               : reason === "unsweepable"

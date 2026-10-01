@@ -498,7 +498,7 @@ describe("useClaimLinkFlow", () => {
     // mirrors each stage.
     expect(container.textContent).toContain("Preparing transaction…")
     expect(container.textContent).not.toContain("Proving")
-    expect(container.textContent).toContain("Don't close this screen")
+    expect(container.textContent).toContain("Keep this tab open")
     expect(container.textContent).not.toContain("Claim your payment")
     expect(onDone).not.toHaveBeenCalled()
 
@@ -1081,9 +1081,9 @@ describe("ClaimProvingModal", () => {
     )
     expect(container.textContent).toContain("Signing in with Google")
     expect(container.textContent).toContain("Cancel")
-    expect(container.textContent).not.toContain("Don't close this screen")
+    expect(container.textContent).not.toContain("Keep this tab open")
     await act(async () => root.render(<ClaimProvingModal beat="proving-jwt" onLeave={vi.fn()} />))
-    expect(container.textContent).toContain("Don't close this screen")
+    expect(container.textContent).toContain("Keep this tab open")
     act(() => root.unmount())
   })
 })

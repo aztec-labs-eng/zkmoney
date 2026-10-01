@@ -10,7 +10,7 @@ import {
 import type { ReactNode } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import qrPreview from "../../assets/onboarding/passkey-qr-preview.png"
-import { TERMS_URL } from "../../lib/links"
+import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { routeForHints, type GateState } from "./ceremonyGate"
 
 /** The device the steps ask for, drawn so the sheet reads at a glance for people who skip the words. */
@@ -70,11 +70,11 @@ function WarningMark() {
 
 /**
  * The creation sheet, the campaign's sign-up sheet in the wallet's frame so a passkey is offered the
- * same way on both fronts: what the browser shows next and why the phone, the phone as the button
- * and a security key as the link under it, each opening the browser's sheet on its own route. Where
- * the browser reports no phone route the key is the only way, so the sheet says so and skips the
- * preview. `reach` is required so a new call site cannot silently show a browser the phone route it
- * just said it lacks.
+ * same way on both fronts. The phone is the button drawn over a blurred picture of the browser's QR
+ * step, so the picture is not taken for the code to scan; a security key is the link under the card.
+ * Each opens the browser's sheet on its own route. Where the browser reports no phone route the key
+ * is the only way, so the sheet says so and skips the preview. `reach` is required so a new call
+ * site cannot silently show a browser the phone route it just said it lacks.
  */
 export function PhoneSteps({
   onChoose,
@@ -88,7 +88,7 @@ export function PhoneSteps({
   onCancel?: () => void
   cancelLabel?: string
   reach: PhoneReach
-  /** What the signup commits to, above the button: a payment's split. */
+  /** What the signup commits to, above both routes: a payment's split. */
   details?: ReactNode
   /** Both routes wait: what they would commit to is not priced yet, or cannot be afforded. */
   disabled?: boolean
@@ -109,33 +109,50 @@ export function PhoneSteps({
         <p className="ww-phone-steps__sub">{copy.subtitle}</p>
       </div>
       {phone ? (
-        <div className="ww-phone-steps__preview">
-          <figure className="ww-phone-steps__shot">
-            <span className="ww-phone-steps__crop">
-              <img src={qrPreview} alt="The QR code your browser shows" width={304} height={333} />
-            </span>
-            <figcaption className="ww-phone-steps__label">
-              {PHONE_STEPS_COPY.previewLabel}
-            </figcaption>
-          </figure>
-          <div className="ww-phone-steps__why">
-            <p className="ww-phone-steps__why-title">
-              <Icon name="shield-check" size={16} color="var(--accent-green)" />
-              {PHONE_STEPS_COPY.why.title}
-            </p>
-            <p className="ww-phone-steps__why-body">{PHONE_STEPS_COPY.why.body}</p>
+        <>
+          {details}
+          <div className="ww-phone-steps__preview">
+            <div className="ww-phone-steps__shot">
+              <span className="ww-phone-steps__crop">
+                <img src={qrPreview} alt="" width={304} height={333} />
+              </span>
+              <button
+                type="button"
+                className="zkm-btn-reset ww-phone-steps__show"
+                data-testid="phone-steps-continue"
+                disabled={disabled}
+                onClick={() => onChoose([route.hint])}
+              >
+                <span className="ww-phone-steps__pill">{route.label}</span>
+              </button>
+            </div>
+            <div className="ww-phone-steps__why">
+              <p className="ww-phone-steps__why-title">
+                <Icon name="shield-check" size={16} color="var(--accent-green)" />
+                {PHONE_STEPS_COPY.why.title}
+              </p>
+              <p className="ww-phone-steps__why-body">
+                {PHONE_STEPS_COPY.why.body}{" "}
+                <a href={PASSKEYS_DOCS_URL} target="_blank" rel="noreferrer">
+                  {PHONE_STEPS_COPY.why.link}
+                </a>
+                .
+              </p>
+            </div>
           </div>
-        </div>
+        </>
       ) : (
-        <p className="ww-phone-steps__hint">{PHONE_STEPS_COPY.noPhone.note}</p>
+        <>
+          <p className="ww-phone-steps__hint">{PHONE_STEPS_COPY.noPhone.note}</p>
+          {details}
+          <PrimaryGradientButton
+            title={route.label}
+            testId="phone-steps-continue"
+            isDisabled={disabled}
+            onClick={() => onChoose([route.hint])}
+          />
+        </>
       )}
-      {details}
-      <PrimaryGradientButton
-        title={route.label}
-        testId="phone-steps-continue"
-        isDisabled={disabled}
-        onClick={() => onChoose([route.hint])}
-      />
       {alt && (
         <button
           type="button"

@@ -9,6 +9,7 @@ import {
   isPasskeyPolicyError,
   isUnsupportedAlgorithmError,
   mayStartLaptopCeremony,
+  requestHeldMs,
 } from "@obsidion/passkey-web"
 import iconUserSearch from "../assets/icon-user-search.svg"
 import { GlassPill, GradientButton } from "../components/Chrome"
@@ -16,6 +17,7 @@ import { InAppBrowserNotice } from "../components/InAppBrowserNotice"
 import { IosFloorNotice } from "../components/IosFloorNotice"
 import { Modal, Spinner } from "../components/Modal"
 import {
+  INSTANT_CLOSE_REFUSAL,
   PasskeyRefusal,
   type RefusalState,
   UNSUPPORTED_ALGORITHM_REFUSAL,
@@ -60,6 +62,9 @@ function normalizeHandle(raw: string): string {
 
 /** Pause after the last keystroke before the availability check fires. */
 const AVAILABILITY_DEBOUNCE_MS = 400
+
+/** Faster than a person can close a passkey sheet. */
+const INSTANT_CLOSE_MS = 1_000
 
 type LiveAvailability = { handle: string; status: NameAvailability }
 
@@ -158,15 +163,27 @@ export function Register({ onClose }: { onClose: () => void }) {
     tagEarned: false,
   })
 
-  /** A dismissed sheet surfaces as NotAllowedError: return to the name entry, quietly. */
+  /**
+   * A dismissed sheet surfaces as NotAllowedError: return to the name entry, quietly. On a phone,
+   * one that came back too fast to be a person's dismissal gets a card, since no sheet was shown.
+   */
   const onCeremonyError = (err: unknown, r: ReserveAttempt | null) => {
     const { name, message } = (err ?? {}) as { name?: string; message?: string }
+    resume.current = () => void beginEntry(attempt.current!.entry)
     if (name === "NotAllowedError") {
       r?.failed("passkey_cancelled")
+      const heldMs = requestHeldMs(err)
+      if (currentDevicePosture() === "phone" && heldMs !== undefined && heldMs < INSTANT_CLOSE_MS) {
+        setStep({
+          id: "refused",
+          reason: { name: INSTANT_CLOSE_REFUSAL, message: message ?? "" },
+          cause: err,
+        })
+        return
+      }
       setStep({ id: "pick" })
       return
     }
-    resume.current = () => void beginEntry(attempt.current!.entry)
     if (isPasskeyPolicyError(err)) {
       r?.failed("passkey_refused")
       setStep({ id: "refused", reason: err })

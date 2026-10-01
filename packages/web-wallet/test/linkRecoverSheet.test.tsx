@@ -154,7 +154,7 @@ describe("LinkRecoverModal", () => {
       )
     })
     await act(async () => button("Reclaim funds")!.click())
-    expect(container.textContent).toContain("Don't close this screen")
+    expect(container.textContent).toContain("Keep this tab open")
     await endSigningAndHandOff()
     expect(onClose).toHaveBeenCalledOnce()
 
