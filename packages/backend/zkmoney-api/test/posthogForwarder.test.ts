@@ -63,6 +63,52 @@ describe("PosthogForwarder", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal)
   })
 
+  it("sendAcknowledged() posts outside the queue and needs PostHog's ack body", async () => {
+    const fetchFn = vi.fn(async () => new Response('{"status":1}', { status: 200 }))
+    const forwarder = new PosthogForwarder(config, fetchFn)
+    const uuid = "64d29034-0510-4e84-89bc-30dca6bd9339"
+    const events = [
+      { uuid, event: "e", distinctId: "s", timestamp: "2026-09-16T10:00:00.000Z" },
+      { event: "f", distinctId: "s" },
+    ]
+    expect(await forwarder.sendAcknowledged(events)).toBe(true)
+    const [, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit]
+    const [first, second] = JSON.parse(init.body as string).batch
+    expect(first).toMatchObject({ uuid, event: "e", timestamp: "2026-09-16T10:00:00.000Z" })
+    expect(second).not.toHaveProperty("uuid")
+    expect(forwarder.available()).toBe(config.maxQueue)
+    expect(JSON.parse(init.body as string)).not.toHaveProperty("historical_migration")
+    expect(init.redirect).toBe("error")
+
+    // A backlog drain goes down PostHog's historical path.
+    expect(await forwarder.sendAcknowledged(events, { historical: true })).toBe(true)
+    const [, historical] = fetchFn.mock.calls[1] as unknown as [string, RequestInit]
+    expect(JSON.parse(historical.body as string).historical_migration).toBe(true)
+
+    for (const reply of [
+      new Response('{"status":0}', { status: 200 }),
+      new Response("<html></html>", { status: 200 }),
+      new Response(null, { status: 200 }),
+      new Response('{"status":1}', { status: 503 }),
+    ]) {
+      fetchFn.mockResolvedValueOnce(reply)
+      expect(await forwarder.sendAcknowledged(events)).toBe(false)
+    }
+    fetchFn.mockRejectedValueOnce(new Error("network down"))
+    expect(await forwarder.sendAcknowledged(events)).toBe(false)
+    expect(forwarder.dropped).toBe(0)
+  })
+
+  it("queued captures still count any HTTP success as sent", async () => {
+    const fetchFn = vi.fn(async () => new Response('{"status":0}', { status: 200 }))
+    const forwarder = new PosthogForwarder(config, fetchFn)
+    forwarder.capture({ event: "e", distinctId: "s" })
+    await forwarder.flush()
+    await forwarder.flush()
+    expect(fetchFn).toHaveBeenCalledOnce()
+    expect(forwarder.available()).toBe(config.maxQueue)
+  })
+
   it("splits the queue into maxBatch-sized requests", async () => {
     const fetchFn = okFetch()
     const forwarder = new PosthogForwarder(config, fetchFn)
@@ -148,16 +194,6 @@ describe("PosthogForwarder", () => {
     expect(fetchFn).toHaveBeenCalledOnce()
   })
 
-  it("tryCapture rejects at capacity without evicting; capture still evicts oldest", () => {
-    const forwarder = new PosthogForwarder(config, okFetch(), vi.fn())
-    for (let i = 0; i < 3; i++)
-      expect(forwarder.tryCapture({ event: `e${i}`, distinctId: "s" })).toBe(true)
-    expect(forwarder.tryCapture({ event: "e3", distinctId: "s" })).toBe(false)
-    expect(forwarder.dropped).toBe(0)
-    forwarder.capture({ event: "e4", distinctId: "s" })
-    expect(forwarder.dropped).toBe(1)
-  })
-
   it("counts an in-flight batch against capacity until it settles", async () => {
     let release!: () => void
     const gate = new Promise<void>((r) => {
@@ -177,20 +213,28 @@ describe("PosthogForwarder", () => {
     expect(forwarder.available()).toBe(3)
   })
 
-  it("capture() overflow never evicts a pinned (cursor-tracked) entry", () => {
-    const forwarder = new PosthogForwarder(config, okFetch(), vi.fn())
-    expect(forwarder.tryCapture({ event: "pinned-0", distinctId: "s" })).toBe(true)
-    forwarder.capture({ event: "plain-0", distinctId: "s" })
-    forwarder.capture({ event: "plain-1", distinctId: "s" })
-    // Full. The oldest entry is pinned; overflow must evict the oldest UNPINNED instead.
-    forwarder.capture({ event: "plain-2", distinctId: "s" })
-    expect(forwarder.dropped).toBe(1)
-    expect(forwarder.tryCapture({ event: "pinned-x", distinctId: "s" })).toBe(false)
-    // Fill the queue with pinned entries only: a new plain event drops itself.
-    const all = new PosthogForwarder(config, okFetch(), vi.fn())
-    for (let i = 0; i < 3; i++) all.tryCapture({ event: `p${i}`, distinctId: "s" })
-    all.capture({ event: "plain", distinctId: "s" })
-    expect(all.dropped).toBe(1)
-    expect(all.available()).toBe(0)
+  it("capture() drops the new event while the whole capacity is an in-flight send", async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    const fetchFn = vi.fn(async () => {
+      await gate
+      return { ok: true, status: 200 }
+    })
+    const reportDrop = vi.fn()
+    const forwarder = new PosthogForwarder({ ...config, maxBatch: 3 }, fetchFn, reportDrop)
+    for (let i = 0; i < 3; i++) forwarder.capture({ event: `e${i}`, distinctId: "s" })
+    const inflight = forwarder.flush()
+    forwarder.capture({ event: "late", distinctId: "s" })
+    expect(reportDrop).toHaveBeenCalledWith(1, "queue_full")
+    release()
+    await inflight
+    const events = fetchFn.mock.calls.flatMap((c) =>
+      JSON.parse((c as unknown as [string, RequestInit])[1].body as string).batch.map(
+        (e: { event: string }) => e.event,
+      ),
+    )
+    expect(events).toEqual(["e0", "e1", "e2"])
   })
 })

@@ -25,6 +25,11 @@ env:
 
 jobs:
   gate:
+    # workflow_run also fires when the preview build job was skipped. Reject those completions
+    # before GitHub allocates a runner; only a successful PR build can have a deployable bundle.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -196,7 +201,7 @@ jobs:
         run: |
           if [ "$TARGET" = prod-preview ]; then
             zone="$(.github/scripts/read-ssm-facts.sh staging web-wallet/prod-preview/host-zone)"
-            [ "$zone" != NONE ] || { echo "::error::web-wallet/prod-preview/host-zone fact is NONE — apply iac/deployment as staging"; exit 1; }
+            [ "$zone" != NONE ] || { echo "::error::web-wallet/prod-preview/host-zone fact is NONE — apply iac/zkmoney-app as staging"; exit 1; }
             {
               echo "VITE_SITE_ORIGIN=https://launch.zk.money"
               echo "VITE_ENS_DOMAIN=zk.money"
@@ -213,7 +218,7 @@ jobs:
           PAIRED_WALLET_URL: ${{ needs.gate.outputs.paired_wallet_url }}
           PASSKEY_ENVIRONMENT: ${{ needs.gate.outputs.target == 'prod-preview' && 'prod-preview' || 'preview' }}
         run: |
-          pnpm --filter @obsidion/passkey-web build
+          pnpm build:passkey-web
           node scripts/passkeys/assert-target.mjs "$PKG_DIR/dist" "$PASSKEY_ENVIRONMENT"
           [ "$(cat "$PKG_DIR/dist/preview-target.txt")" = "$TARGET" ] || { echo "::error::Preview target changed; rebuild this PR"; exit 1; }
           [ "$(cat "$PKG_DIR/dist/preview-mode.txt")" = "$PREVIEW_MODE" ] || { echo "::error::Preview selection changed; rebuild this PR"; exit 1; }

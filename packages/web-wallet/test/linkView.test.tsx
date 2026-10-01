@@ -6,6 +6,8 @@ import { CLAIM_STASH_KEY } from "../src/features/paylink/claimStash"
 
 const FRAGMENT = "abc123"
 const BAD_FRAGMENT = "not-a-link"
+const EMAIL_FRAGMENT = "email-link"
+const { Unsupported } = vi.hoisted(() => ({ Unsupported: class extends Error {} }))
 
 const navigate = vi.fn()
 const showReportableError = vi.fn()
@@ -69,8 +71,10 @@ vi.mock("../src/features/paylink/PaylinkVisitorScreen", () => ({
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   decodeLink: (fragment: string) => {
     if (fragment === BAD_FRAGMENT) throw new Error("Invalid paylink link")
+    if (fragment === EMAIL_FRAGMENT) throw new Unsupported()
     return linkShape(fragment)
   },
+  EmailPaylinkUnsupportedError: Unsupported,
   viewLink: (...args: unknown[]) => viewLinkMock(...args),
   emitLinkOpened: (...args: unknown[]) => emitLinkOpened(...args),
 }))
@@ -140,6 +144,22 @@ describe("LinkViewScreen", () => {
     expect(container.textContent).toContain("This link is malformed or incomplete")
     expect(navigate).not.toHaveBeenCalled()
     expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
+    expect(emitLinkOpened).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["an onboarded browser", { handle: "alice", address: "0x1" }],
+    ["a visitor", null],
+  ])("keeps %s on the unsupported card for an email link: no stash, no signup", async (_, who) => {
+    identity = who
+    await render(EMAIL_FRAGMENT)
+    expect(container.textContent).toContain(
+      "Email-locked payment links aren't supported in this wallet. Ask the sender for a new link.",
+    )
+    expect(visitor()).toBeNull()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
+    expect(viewLinkMock).not.toHaveBeenCalled()
     expect(emitLinkOpened).not.toHaveBeenCalled()
   })
 

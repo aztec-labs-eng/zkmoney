@@ -74,7 +74,11 @@ function scannerOver(
   storage: IStorageAdapter,
 ): TransferEventScanner {
   return new TransferEventScanner({
-    source: { headBlock: async () => 10, listIncoming: async () => events },
+    source: {
+      headBlock: async () => 10,
+      listIncoming: async () => events,
+      blockTimestampMs: async (b) => b * 1000,
+    },
     storage,
     transactionStore: txStorage,
     tags,
@@ -284,6 +288,7 @@ describe("createTagForwardResolver", () => {
   it("narrows the registry union: resolved → l2Address, notFound → null, invalid tag → null", async () => {
     const resolved = createTagForwardResolver(async () => ({
       status: "resolved",
+      account: "0x00000000000000000000000000000000000000aa",
       l2Address: SENDER_L2,
       rollupId: "aztec-dev",
       sipaStealthPublicKey: { x: 1n, y: 2n },

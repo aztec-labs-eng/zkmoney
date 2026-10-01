@@ -49,6 +49,7 @@ export async function sendErrorReport(payload: ErrorModalPayload): Promise<boole
         session_id: reportId(),
         platform: "web",
         app_version: appVersion,
+        env: payload.env,
       }),
     })
     return res.ok

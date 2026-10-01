@@ -5,13 +5,14 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Buffer32 } from "@aztec/foundation/buffer"
 import {
   deployNamePortal,
+  deployNameRegistryStack,
   updateDomainOwner,
   updateRegistrationController,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployOxidePortal,
-  deployPool,
+  deployPlainWithdrawalExecutor,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
   deploySIPAImplementations,
@@ -22,11 +23,9 @@ import {
   OxidePortalAbi,
   TestERC20Abi,
   TestERC20Bytecode,
-  PoolContract,
   type OxidePortalContract,
 } from "@oxide/l1-contracts"
 import type { P256PublicKey } from "@oxide/oxide-lib/encryption.js"
-import { deployNameRegistryStack } from "../../../src/oxide/nameRegistryStack.js"
 import {
   getContract,
   type Address,
@@ -105,16 +104,25 @@ export type RegistrationDeployOpts = {
   feeBeneficiary: Address
   registrationMin: bigint
   registrationFee: bigint
+  /**
+   * The portal's `FPC_FUNDING_CUT`, skimmed off every deposit and withdrawal. Zero by default so
+   * amounts arrive whole; a suite that prices the cut sets it, and the deployer receives it.
+   */
+  fpcFundingCut?: bigint
+}
+
+/** The portal's shared deposit bucket (`Caps`): its refill rate per second and its ceiling, in
+ *  token base units. Both are immutable once the portal is deployed. */
+export type PortalCapsOpts = {
+  rate: bigint
+  globalLimit: bigint
 }
 
 export interface DeploymentResultWithNitro {
   tokenPortal: Address
   testToken: Address
   registryAddress: Address
-  /**
-   * The oxide NameRegistry the Pool binds as the sole issuer of SIPAs it admits deposits from —
-   * NOT `registryAddress`, which is the Aztec rollup registry.
-   */
+  /** The oxide NameRegistry — NOT `registryAddress`, which is the Aztec rollup registry. */
   nameRegistry: Address
   /** Where user records live; the NameRegistry holds only the name → owner mapping. */
   accountMetadataRegistry: Address
@@ -129,7 +137,8 @@ export interface DeploymentResultWithNitro {
   accountFactory?: Address
   /** The NamePortal the controller notifies a claimed name through — present only with `registration`. */
   namePortal?: Address
-  pool: Address
+  /** Every withdrawal settles into it; it pays the relayer tip and forwards the rest. */
+  plainWithdrawalExecutor: Address
   /** Blessed on `sipaFactory` and served under this stack's rollup version. Each pins its own
    *  `depositFee()`; the harness gives the registration one the heavier fee. */
   depositSIPAImplementation: Address
@@ -159,6 +168,8 @@ export async function deploySandboxOxidePortalStack(
     // Deploy a real register()-capable registry (+ a fresh OxideAccountFactory) instead of the
     // placeholder-arg one; feeToken is the test token so a funded SIPA can pay the registration fee.
     registration?: RegistrationDeployOpts
+    // Deposit bucket for suites that exercise capacity; omitted, the bucket is effectively unlimited.
+    caps?: PortalCapsOpts
   },
 ): Promise<DeploymentResultWithNitro> {
   const account = walletClient.account!
@@ -195,9 +206,7 @@ export async function deploySandboxOxidePortalStack(
 
   const certManagerEth = await deployTestCertManager(extendedClient, fixture.rootArgs)
   const nitroValidatorEth = await deployNitroValidator(extendedClient, certManagerEth)
-  // The Pool binds a NameRegistry immutably — sole issuer of the SIPAs it admits deposits from —
-  // and reads `sipaImplementation()` off it in its constructor, so a real registry has to exist
-  // first. Without `registration` opts nothing here resolves or REGISTERS a name, so the verifier /
+  // Without `registration` opts nothing here resolves or REGISTERS a name, so the verifier /
   // factory slots take the owner address (the constructor only rejects a zero factory) and no
   // payment policy exists. With them, deploy a real register()-capable stack over a fresh
   // OxideAccountFactory: registration sweeps resolve the payment policy live via
@@ -254,31 +263,18 @@ export async function deploySandboxOxidePortalStack(
     )
     await updateDomainOwner(walletClient, publicClient, nameRegistry, reg.domainOwner)
   }
-  const poolEth = await deployPool(
-    extendedClient,
-    aztec.rollup,
-    owner,
-    EthAddress.fromString(nameRegistry),
-  )
-  const { depositSIPAImplementation, registrationSIPAImplementation } =
-    await deploySIPAImplementations(walletClient, publicClient, {
-      sipaFactory,
-      depositPool: poolEth.toString() as Address,
-      depositFee: HARNESS_DEPOSIT_FEE,
-      registrationFee: HARNESS_REGISTRATION_FEE,
-    })
   const frozenNotesVerifierEth = await deployFrozenNotesRefundVerifier(extendedClient)
   const frozenDepositVerifierEth = await deployFrozenDepositRefundVerifier(extendedClient)
   const unprocessedDepositVerifierEth = await deployUnprocessedDepositRefundVerifier(extendedClient)
 
   const portal = await deployOxidePortal(extendedClient, {
     owner,
-    pool: poolEth,
     // The portal skims a cut of deposits/withdrawals to an L1 FPCFunder that tops up the ClaimFPC.
-    // A zero cut keeps deposited amounts whole, which is what the balance assertions here expect,
-    // and leaves the funder inert -- the payout is guarded on `cut > 0`.
-    fpcFunder: EthAddress.ZERO,
-    fpcFundingCut: 0n,
+    // A zero cut keeps deposited amounts whole, which is what most balance assertions here expect,
+    // and leaves the funder inert -- the payout is guarded on `cut > 0`. A suite that sets a cut
+    // has it paid to the deployer.
+    fpcFunder: reg?.fpcFundingCut ? owner : EthAddress.ZERO,
+    fpcFundingCut: reg?.fpcFundingCut ?? 0n,
     certManager: certManagerEth,
     nitroValidator: nitroValidatorEth,
     underlying: EthAddress.fromString(testToken),
@@ -289,13 +285,22 @@ export async function deploySandboxOxidePortalStack(
       frozenDeposit: frozenDepositVerifierEth,
       unprocessedDeposit: unprocessedDepositVerifierEth,
     },
-    rate: CAPS_RATE,
-    globalLimit: CAPS_GLOBAL_LIMIT,
+    rate: options.caps?.rate ?? CAPS_RATE,
+    globalLimit: options.caps?.globalLimit ?? CAPS_GLOBAL_LIMIT,
   })
 
-  await new PoolContract(extendedClient, poolEth).registerPortal(portal.address, {
-    waitForReceipt: true,
-  })
+  const { depositSIPAImplementation, registrationSIPAImplementation } =
+    await deploySIPAImplementations(walletClient, publicClient, {
+      sipaFactory,
+      portal: portal.address.toString() as Address,
+      nameRegistry,
+      depositFee: HARNESS_DEPOSIT_FEE,
+      registrationFee: HARNESS_REGISTRATION_FEE,
+    })
+  const plainWithdrawalExecutor = await deployPlainWithdrawalExecutor(
+    extendedClient,
+    portal.address,
+  )
 
   return {
     tokenPortal: portal.address.toString() as Address,
@@ -307,7 +312,7 @@ export async function deploySandboxOxidePortalStack(
     sipaResolver,
     accountFactory,
     namePortal,
-    pool: poolEth.toString() as Address,
+    plainWithdrawalExecutor: plainWithdrawalExecutor.toString() as Address,
     depositSIPAImplementation,
     registrationSIPAImplementation,
     portal,

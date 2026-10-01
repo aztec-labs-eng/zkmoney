@@ -33,15 +33,7 @@ export async function historicTokenContext(
   account: ObsidionAccount,
   historic: OxideEnvTuple,
 ): Promise<{ tokenService: TokenService; teeSigner: TeeSigner }> {
-  const config = getConfig()
-  const teeSigner = await loadTeeSigner(
-    config.enclaveUrl ? `${config.enclaveUrl}/rpc` : historic.enclaveUrl,
-    historic.portal as Hex,
-    createPublicClient({
-      chain: config.l1Chain,
-      transport: fallback([http(config.l1RpcUrl, { timeout: 10_000 })]),
-    }) as unknown as Parameters<typeof loadTeeSigner>[2],
-  )
+  const teeSigner = await historicTeeSigner(historic)
   const tokenService = await TokenService.create(
     wallet,
     account,
@@ -49,4 +41,16 @@ export async function historicTokenContext(
     teeSigner,
   )
   return { tokenService, teeSigner }
+}
+
+export async function historicTeeSigner(historic: OxideEnvTuple): Promise<TeeSigner> {
+  const config = getConfig()
+  return loadTeeSigner(
+    config.enclaveUrl ? `${config.enclaveUrl}/rpc` : historic.enclaveUrl,
+    historic.portal as Hex,
+    createPublicClient({
+      chain: config.l1Chain,
+      transport: fallback([http(config.l1RpcUrl, { timeout: 10_000 })]),
+    }) as unknown as Parameters<typeof loadTeeSigner>[2],
+  )
 }

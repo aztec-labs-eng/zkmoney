@@ -1,7 +1,7 @@
 /**
- * The rungs a withdrawal climbs, one per phase, in order. One table so every
- * presenter — mobile's tx-detail ladder, the web detail sheet — names the same
- * steps and advances them on the same phase transitions.
+ * The rungs a withdrawal climbs, in order. One table so every presenter names the same steps and
+ * advances them on the same phases. The names follow `WITHDRAWAL_PHASE_COPY`: everything between the
+ * burn and the payout is one rung.
  */
 
 import type { WithdrawalPhase } from "./types"
@@ -12,24 +12,41 @@ export interface WithdrawalStep {
   label: string
 }
 
-export const WITHDRAWAL_STEPS: readonly WithdrawalStep[] = [
-  { phase: "submitting", label: "L2 submitted" },
-  { phase: "l2_mined", label: "L2 confirmed" },
-  { phase: "awaiting_proven", label: "Proven" },
-  { phase: "finalizing_l1", label: "L1 finalized" },
-  { phase: "done", label: "Completed" },
-]
+const SENT: WithdrawalStep = { phase: "submitting", label: "Sent on Aztec" }
+const RELEASING: WithdrawalStep = { phase: "finalizing_l1", label: "Releasing to Ethereum" }
+const SWAPPING: WithdrawalStep = { phase: "swapping", label: "Swapping" }
+const PAID: WithdrawalStep = { phase: "done", label: "Paid" }
+
+/** The ladder of a withdrawal paid out directly. */
+export const WITHDRAWAL_STEPS: readonly WithdrawalStep[] = [SENT, RELEASING, PAID]
+
+const SWAP_STEPS: readonly WithdrawalStep[] = [SENT, RELEASING, SWAPPING, PAID]
+
+/** The ladder for a record: a swap-on-withdraw adds its swap before the payout. */
+export function withdrawalSteps(swap: boolean): readonly WithdrawalStep[] {
+  return swap ? SWAP_STEPS : WITHDRAWAL_STEPS
+}
 
 /**
  * Index of the rung currently in progress. `done` and `recovered` return past the last rung —
- * every rung is complete. `failed` parks at the proving rung: the record keeps no marker of how
- * far it actually got before it died. A swap waiting on its escrow (`swapping`, `recoverable`) is
- * released on L1 and working on the last rung.
+ * every rung is complete. `failed` parks on the releasing rung: the record keeps no marker of how
+ * far it actually got before it died.
  */
-export function withdrawalStepIndex(phase: WithdrawalPhase): number {
-  if (phase === "done" || phase === "recovered") return WITHDRAWAL_STEPS.length
-  if (phase === "swapping" || phase === "recoverable") return WITHDRAWAL_STEPS.length - 1
-  if (phase === "failed") return 2
-  const index = WITHDRAWAL_STEPS.findIndex((step) => step.phase === phase)
-  return index === -1 ? 0 : index
+export function withdrawalStepIndex(phase: WithdrawalPhase, swap = false): number {
+  const steps = withdrawalSteps(swap)
+  switch (phase) {
+    case "done":
+    case "recovered":
+      return steps.length
+    case "l2_mined":
+    case "awaiting_proven":
+    case "finalizing_l1":
+    case "failed":
+      return 1
+    case "swapping":
+    case "recoverable":
+      return steps.length - (swap ? 2 : 1)
+    default:
+      return 0
+  }
 }

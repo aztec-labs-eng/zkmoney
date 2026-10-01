@@ -448,7 +448,7 @@ function invert(map: Readonly<Record<string, number>>): Readonly<Record<number, 
 }
 
 /* -------------------------------------------------------------------------- */
-/*  base64url (RN Buffer polyfill lacks the "base64url" encoding)             */
+/*  base64url (some Buffer polyfills lack the "base64url" encoding)           */
 /* -------------------------------------------------------------------------- */
 
 function toBase64Url(bytes: Uint8Array): string {

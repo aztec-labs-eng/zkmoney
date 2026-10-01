@@ -1,7 +1,12 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { reportButtonServer } from "../../../backend/zkmoney-api/test/pg/reportButtonServer"
+import {
+  contractColumns,
+  reportButtonServer,
+  reportEnvironments,
+  type ReportEnvironment,
+} from "../../../backend/zkmoney-api/test/pg/reportButtonServer"
 
 vi.mock("../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../../src/ui/hooks", () => ({ writeClipboard: vi.fn() }))
@@ -14,99 +19,191 @@ vi.mock("@obsidion/web-ds", () => ({
   TopNavIconButton: ({ ariaLabel, onClick }: any) => <button onClick={onClick}>{ariaLabel}</button>,
 }))
 
+const IPHONE =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
+const iphoneEnv = {
+  device_class: "phone",
+  os: "ios",
+  os_major: 18,
+  browser: "safari",
+  browser_major: 26,
+  provider: "unknown",
+}
+
 let backend: Awaited<ReturnType<typeof reportButtonServer>>
-let analytics: typeof import("../../src/lib/analytics")
-let errors: typeof import("../../src/errors/errorModal")
-let Host: typeof import("../../src/errors/ErrorModalHost")["ErrorModalHost"]
 let root: Root
 let container: HTMLDivElement
+/** Accepted report row IDs and their report-scoped client IDs. */
+const accepted: { environment: ReportEnvironment; id: string; sessionId: string }[] = []
 
 beforeAll(async () => {
+  Object.defineProperty(navigator, "userAgent", { value: IPHONE, configurable: true })
   backend = await reportButtonServer()
-  vi.stubEnv("VITE_ZKMONEY_API_URL", backend.url)
-  vi.stubEnv("VITE_APP_VERSION", "1.2.3")
-  analytics = await import("../../src/lib/analytics")
-  errors = await import("../../src/errors/errorModal")
-  Host = (await import("../../src/errors/ErrorModalHost")).ErrorModalHost
 })
 afterAll(async () => {
-  await backend?.close()
-  vi.unstubAllEnvs()
+  if (!backend) return
+  try {
+    await backend.drain()
+    for (const environment of reportEnvironments) {
+      const rows = await backend.rows(environment)
+      expect(rows.map((row) => row.id)).toEqual(
+        accepted.filter((report) => report.environment === environment).map((report) => report.id),
+      )
+      for (const row of rows) {
+        // Nothing claims a report for export, so its delivery state keeps the column defaults.
+        expect(row).toMatchObject({
+          posthog_attempts: 0,
+          posthog_payload: null,
+          posthog_delivered_at: null,
+        })
+      }
+    }
+  } finally {
+    await backend.close()
+    vi.unstubAllEnvs()
+  }
+  expect(backend.exported().every((event) => event.environment)).toBe(true)
+  expect(backend.reportExports()).toEqual([])
+  for (const environment of reportEnvironments) {
+    expect(
+      backend
+        .analyticsExports()
+        .filter((event) => event.environment === environment)
+        .map((event) => event.event)
+        .sort(),
+    ).toEqual(["onboarding_started", "paylink_funnel"])
+  }
+  const exported = JSON.stringify(backend.exported())
+  expect(exported).not.toMatch(/private|report_id/)
+  for (const { sessionId } of accepted) expect(exported).not.toContain(sessionId)
 })
 beforeEach(() => {
   container = document.createElement("div")
   document.body.append(container)
   root = createRoot(container)
-  act(() => root.render(<Host />))
 })
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  window.history.replaceState({}, "", "/")
+  window.sessionStorage.removeItem("webwallet.demo")
 })
 
-describe("Report button through HTTP, Postgres and the capture worker", () => {
-  it.each([false, true])(
-    "delivers sanitized reports with analytics consent %s",
-    async (consent) => {
-      analytics.bindAnalyticsConsent(() => consent)
-      expect(analytics.analyticsEnabled()).toBe(consent)
-      backend.setAvailable(false)
-      act(() =>
-        errors.showReportableError(
-          new TypeError("Failed to fetch alice@private.example"),
-          "deposit:send",
-        ),
+async function wallet(environment: ReportEnvironment, consent: boolean) {
+  vi.resetModules()
+  vi.stubEnv("VITE_ZKMONEY_API_URL", backend.urls[environment])
+  vi.stubEnv("VITE_APP_VERSION", "1.2.3")
+  const analytics = await import("../../src/lib/analytics")
+  const errors = await import("../../src/errors/errorModal")
+  const Host = (await import("../../src/errors/ErrorModalHost")).ErrorModalHost
+  analytics.bindAnalyticsConsent(() => consent)
+  act(() => root.render(<Host />))
+  return { analytics, errors }
+}
+
+/** Clicks Report and returns how many requests the click sent. */
+async function clickReport() {
+  const report = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Report",
+  )!
+  expect(report).toBeDefined()
+  const realFetch = globalThis.fetch
+  let request: Promise<Response> | undefined
+  const observe = vi.spyOn(globalThis, "fetch").mockImplementation((...args) => {
+    request = realFetch(...args)
+    return request
+  })
+  let requests = 0
+  try {
+    await act(async () => {
+      report.click()
+      await request
+    })
+    requests = observe.mock.calls.length
+  } finally {
+    observe.mockRestore()
+  }
+  expect(container.textContent).toContain("Sent")
+  return requests
+}
+
+describe("Report button through real ingest and Postgres", () => {
+  it.each([
+    ["staging", false],
+    ["staging", true],
+    ["production", false],
+    ["production", true],
+  ] as const)("stores the %s report with analytics consent %s", async (environment, consent) => {
+    const { analytics, errors } = await wallet(environment, consent)
+    expect(analytics.analyticsEnabled()).toBe(consent)
+    const before = await backend.rows(environment)
+    act(() =>
+      errors.showReportableError(
+        new TypeError("Failed to fetch alice@private.example"),
+        "deposit:send",
+      ),
+    )
+    expect(container.textContent).toContain(
+      "The report includes your device type, OS, browser and passkey provider.",
+    )
+    expect(await clickReport()).toBe(1)
+    const rows = await backend.rows(environment)
+    expect(rows).toHaveLength(before.length + 1)
+    const stored = rows.at(-1)!
+    accepted.push({ environment, id: stored.id, sessionId: stored.session_id })
+    expect(stored.session_id).toBe(analytics.reportId())
+    expect(stored.session_id).not.toBe(analytics.sessionId())
+    expect(stored).toMatchObject({
+      title: "Unexpected error",
+      message: "Failed to fetch alice@private.example",
+      context: "deposit:send",
+      platform: "web",
+      app_version: "1.2.3",
+      report_environment: environment,
+    })
+    expect(stored.detail).toContain("TypeError: Failed to fetch alice@private.example")
+    expect(stored.user_agent).toEqual(expect.any(String))
+    expect(stored.env).toEqual(iphoneEnv)
+    // The reader sees only the contract columns; the stored env is not among them.
+    const visible = (await backend.visible(environment)).find((row) => row.id === stored.id)
+    expect(Object.keys(visible ?? {}).sort()).toEqual([...contractColumns].sort())
+    expect(visible).toMatchObject({
+      title: stored.title,
+      message: stored.message,
+      detail: stored.detail,
+      context: stored.context,
+      session_id: stored.session_id,
+      platform: stored.platform,
+      app_version: stored.app_version,
+      user_agent: stored.user_agent,
+      created_at: stored.created_at,
+      report_environment: environment,
+    })
+  })
+
+  it("limits each restricted reader to its own environment's provider view", async () => {
+    const insert = "INSERT INTO error_reports (title, message) VALUES ('reader', 'write')"
+    for (const environment of reportEnvironments) {
+      const other = environment === "staging" ? "production" : "staging"
+      await expect(backend.readAs(environment, "SELECT * FROM error_reports")).rejects.toThrow(
+        /permission denied/,
       )
-      const report = [...container.querySelectorAll("button")].find(
-        (b) => b.textContent === "Report",
-      )!
-      expect(report).toBeDefined()
-      const realFetch = globalThis.fetch
-      let request: Promise<Response> | undefined
-      const observe = vi.spyOn(globalThis, "fetch").mockImplementation((...args) => {
-        request = realFetch(...args)
-        return request
-      })
-      try {
-        await act(async () => {
-          report.click()
-          await request
-        })
-      } finally {
-        observe.mockRestore()
-      }
-      expect(container.textContent).toContain("Sent")
-      const rows = await backend.rows()
-      const stored = rows.at(-1)!
-      expect(stored.message).toContain("alice@private.example")
-      expect(stored.session_id).toBe(analytics.reportId())
-      expect(stored.session_id).not.toBe(analytics.sessionId())
-      expect(await backend.flush()).toBe(0)
-      expect((await backend.rows()).at(-1)!.posthog_delivered_at).toBeNull()
-      backend.setAvailable(true)
-      await backend.retry()
-      expect(await backend.flush()).toBe(1)
-      const exported = backend.captures.at(-1)!
-      expect(exported.properties).toMatchObject({
-        report_id: stored.posthog_uuid,
-        error_category: "network",
-        metrics_environment: "staging",
-        platform: "web",
-        app_version: "1.2.3",
-        context: "deposit:send",
-      })
-      expect(exported.distinct_id).toBe(`error-report:${stored.posthog_uuid}`)
-      expect(exported.timestamp).toBe(stored.created_at.toISOString())
-      for (const secret of [
-        "alice",
-        "private.example",
-        analytics.sessionId(),
-        analytics.reportId(),
-        analytics.baseMetricsId(),
-      ]) {
-        expect(JSON.stringify(exported)).not.toContain(secret)
-      }
-      expect((await backend.rows()).at(-1)!.posthog_delivered_at).not.toBeNull()
-    },
-  )
+      await expect(
+        backend.readAs(environment, "SELECT * FROM cloud_console_error_reports", other),
+      ).rejects.toThrow(/permission denied/)
+      await expect(backend.readAs(environment, insert)).rejects.toThrow(/read-only transaction/)
+      await expect(
+        backend.readAs(environment, `BEGIN READ WRITE; ${insert}; COMMIT`),
+      ).rejects.toThrow(/permission denied/)
+    }
+  })
+
+  it("suppresses demo Report submissions before they reach ingestion", async () => {
+    window.history.replaceState({}, "", "/?demo=activity")
+    const { errors } = await wallet("staging", true)
+    const before = await backend.rows("staging")
+    act(() => errors.showReportableError(new Error("demo fixture"), "deposit:send"))
+    expect(await clickReport()).toBe(0)
+    expect(await backend.rows("staging")).toEqual(before)
+  })
 })

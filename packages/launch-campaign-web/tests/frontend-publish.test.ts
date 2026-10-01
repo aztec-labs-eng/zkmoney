@@ -36,6 +36,7 @@ describe("frontend publish plan", () => {
     expect(cacheControl("index.html")).toBe("no-cache, no-store, must-revalidate")
     expect(cacheControl("push-sw.js")).toBe("no-cache, must-revalidate")
     expect(cacheControl("og.png")).toBe("no-cache, must-revalidate")
+    expect(cacheControl("eligibility/0xabc.bin")).toBe("public, max-age=31536000, immutable")
   })
 
   it("maps only staging PR handles into the preview prefix", () => {
@@ -46,8 +47,12 @@ describe("frontend publish plan", () => {
   })
 
   it("maps prod-backed previews — prod bundles, launch-pr handles — into the campaign subtree", () => {
-    expect(previewKeyPrefix("launch-pr-1482", "prod", true)).toBe("campaign/previews/launch-pr-1482/")
-    expect(() => previewKeyPrefix("launch-pr-1482", "staging", true)).toThrow(/publish them as prod/)
+    expect(previewKeyPrefix("launch-pr-1482", "prod", true)).toBe(
+      "campaign/previews/launch-pr-1482/",
+    )
+    expect(() => previewKeyPrefix("launch-pr-1482", "staging", true)).toThrow(
+      /publish them as prod/,
+    )
     expect(() => previewKeyPrefix("pr-1482", "prod", true)).toThrow(/launch-pr-<number>/)
     expect(() => previewKeyPrefix("launch-pr-1482", "staging")).toThrow(/pr-<number>/)
     expect(() => previewKeyPrefix(undefined, "prod", true)).toThrow(/needs a preview handle/)
@@ -82,18 +87,18 @@ describe("frontend publish plan", () => {
 
 describe("frontend metrics targeting", () => {
   it.each(["dev", "staging", "prod"])(
-    "builds %s with its metrics destination despite ambient overrides",
+    "builds %s with its metrics and passkey targets despite ambient overrides",
     (tier) => {
       const dir = mkdtempSync(join(tmpdir(), "campaign-build-"))
       try {
         writeFileSync(
           join(dir, "gh"),
-          `#!/bin/sh\nprintf '[{"name":"VITE_METRICS_ENVIRONMENT","value":"incorrect"}]'\n`,
+          `#!/bin/sh\nprintf '[{"name":"VITE_METRICS_ENVIRONMENT","value":"incorrect"},{"name":"VITE_PASSKEY_ENVIRONMENT","value":"incorrect"}]'\n`,
           { mode: 0o755 },
         )
         writeFileSync(
           join(dir, "pnpm"),
-          '#!/bin/sh\nprintf "METRICS=%s" "$VITE_METRICS_ENVIRONMENT"\n',
+          '#!/bin/sh\nprintf "METRICS=%s PASSKEY=%s" "$VITE_METRICS_ENVIRONMENT" "$VITE_PASSKEY_ENVIRONMENT"\n',
           { mode: 0o755 },
         )
         const result = spawnSync(
@@ -105,11 +110,13 @@ describe("frontend metrics targeting", () => {
               ...process.env,
               PATH: `${dir}:${process.env.PATH}`,
               VITE_METRICS_ENVIRONMENT: "incorrect",
+              VITE_PASSKEY_ENVIRONMENT: "incorrect",
             },
           },
         )
         expect(result.status, result.stderr).toBe(0)
-        expect(result.stdout).toContain(`METRICS=${tier === "prod" ? "production" : "staging"}`)
+        const environment = tier === "prod" ? "production" : tier
+        expect(result.stdout).toContain(`METRICS=${environment} PASSKEY=${environment}`)
       } finally {
         rmSync(dir, { recursive: true, force: true })
       }
@@ -155,7 +162,7 @@ describe("frontend metrics targeting", () => {
         )
         expect(result.status).toBe(1)
         expect(result.stderr).toContain(
-          `Metrics artifact must target ${tier === "prod" ? "production" : "staging"}`,
+          `Metrics artifact must target ${tier === "prod" ? "production" : tier}`,
         )
         expect(result.stdout).not.toContain("aws credentials")
         expect(result.stdout).not.toContain("aws profile")

@@ -1,3 +1,8 @@
+import { type PasskeyReportEnv, isWedgedTabError, passkeyReportEnvFor } from "@obsidion/passkey-web"
+import { passkeyTelemetry } from "../lib/passkeyTelemetry"
+import { sponsorshipErrorCopy } from "../features/allowance/sponsorshipError"
+import { reloadPage } from "../platform/storage/walletStorage"
+
 /**
  * Module-level emitter for the global error/info modal, callable from any
  * catch block without a React context. `ErrorModalHost` (mounted once at the
@@ -16,6 +21,10 @@ export type ErrorModalPayload = {
   showReport?: boolean
   /** Flow tag included in shared error reports, e.g. "deposit:send". */
   context?: string
+  /** Device and passkey provider when the modal was raised; a report sends it. */
+  env?: PasskeyReportEnv
+  /** A way to try the failed step again, offered as a button that closes the modal first. */
+  retry?: { label: string; run: () => void }
 }
 
 let listener: ((payload: ErrorModalPayload) => void) | null = null
@@ -24,25 +33,72 @@ let listener: ((payload: ErrorModalPayload) => void) | null = null
 let pending: ErrorModalPayload[] = []
 const MAX_PENDING = 3
 
-export function showErrorModal(payload: ErrorModalPayload): void {
+export function showErrorModal(raised: Omit<ErrorModalPayload, "env">): void {
+  const payload = { ...raised, env: reportEnv() }
   if (listener) listener(payload)
   else if (pending.length < MAX_PENDING) pending.push(payload)
+}
+
+/** The error shows whether or not the device can be described. */
+function reportEnv(): PasskeyReportEnv | undefined {
+  try {
+    return passkeyReportEnvFor(passkeyTelemetry.snapshot())
+  } catch {
+    return undefined
+  }
 }
 
 /** Normalize a caught value into the reportable modal used for unexpected failures. */
 export function showReportableError(
   raw: unknown,
   context: string,
-  options: { title?: string; message?: string } = {},
+  options: { title?: string; message?: string; retry?: ErrorModalPayload["retry"] } = {},
 ): void {
-  const error = raw instanceof Error ? raw : new Error(String(raw))
+  const sponsorship = sponsorshipErrorCopy(raw, context)
+  if (sponsorship) {
+    showErrorModal({ ...sponsorship, context })
+    return
+  }
+  if (isWedgedTabError(raw)) {
+    showErrorModal({
+      title: "Passkey request still open",
+      message: (raw as Error).message,
+      context,
+      retry: { label: "Reload page", run: () => void reloadPage() },
+    })
+    return
+  }
+  const error = raw instanceof Error ? raw : new Error(nonErrorMessage(raw))
   showErrorModal({
     title: options.title ?? "Unexpected error",
     message: options.message ?? error.message,
     detail: error.stack,
     showReport: true,
     context,
+    ...(options.retry ? { retry: options.retry } : {}),
   })
+}
+
+function nonErrorMessage(raw: unknown): string {
+  if (typeof raw !== "object" || raw === null) return String(raw)
+  try {
+    return objectMessage(raw as Record<string, unknown>)
+  } catch {
+    return "Non-Error object that cannot be read"
+  }
+}
+
+function objectMessage(raw: Record<string, unknown>): string {
+  const { message, shortMessage, code } = raw
+  const text = [message, shortMessage].find(
+    (v): v is string => typeof v === "string" && v.trim() !== "",
+  )
+  const codeText = typeof code === "number" || typeof code === "string" ? String(code) : undefined
+  if (text) return codeText ? `${text} (code ${codeText})` : text
+  if (codeText) return `Error code ${codeText}`
+  const keys = Object.keys(raw).filter((k) => /^[A-Za-z_$][\w$]{0,31}$/.test(k))
+  if (keys.length === 0) return "Non-Error object with no named keys"
+  return `Non-Error object with keys: ${keys.slice(0, 10).join(", ")}`
 }
 
 export function subscribeErrorModal(l: (payload: ErrorModalPayload) => void): () => void {

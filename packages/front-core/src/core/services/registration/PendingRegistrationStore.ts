@@ -70,6 +70,9 @@ export interface PendingRegistrationRecord {
   /** ms epoch of the last broadcast. Paces the re-broadcast nudge: without it a funded record that
    *  never gets swept re-broadcasts on every poll, each one a client proof. */
   lastBroadcastAt?: number
+  /** ms epoch a session began proving a broadcast that has not landed. A tick inside the in-flight
+   *  window leaves the record to that session instead of proving again. */
+  broadcastStartedAt?: number
   /** ms epoch a funding transfer at/above the floor was first seen at the SIPA. */
   fundedAt?: number
   /** The L1 transfer that funded the SIPA (self-initiated deposits only; a third-party's is invisible). */
@@ -78,6 +81,13 @@ export interface PendingRegistrationRecord {
   sweptAt?: number
   /** The deploy-and-sweep tx that registered the name. */
   sweepTxHash?: Hex
+  /** The recovered deposit that bought wallet entry: on the refunded record once its funded stamp
+   *  is gone, and on the addresses that replaced it. */
+  refundedEntry?: { sipaAddress: string; recoveryTxHash: Hex; amount: string }
+  /** The address this one replaced. `refunded`: its deposit was recovered first. `broadcastSpent`:
+   *  it, or one before it, used the account's one-shot broadcast, so only a manual sweep registers
+   *  this address and the tick never re-broadcasts it. */
+  replaced?: { sipaAddress: string; refunded: boolean; broadcastSpent: boolean }
 
   phase: PendingRegistrationPhase
   /** ms epoch before which resume must not re-run mutating calls (server Retry-After / backoff floor). */
@@ -90,7 +100,7 @@ export interface PendingRegistrationRecord {
   endTime?: number
 }
 
-const KEY_PENDING_REGISTRATION = "@obsidion/pending-registration/records"
+export const PENDING_REGISTRATION_STORAGE_KEY = "@obsidion/pending-registration/records"
 
 /** Silent re-broadcasts stop being silent past either bound; detection continues. */
 export const ESCALATION_MAX_RETRIES = 3
@@ -162,7 +172,7 @@ export class PendingRegistrationStore {
   private constructor(storage: IStorageAdapter) {
     this.store = new RecordStorage<PendingRegistrationRecord>({
       storage,
-      storageKey: KEY_PENDING_REGISTRATION,
+      storageKey: PENDING_REGISTRATION_STORAGE_KEY,
       keyOf: (r) => r.account.toLowerCase(),
       sortBy: (r) => r.startTime,
       label: "PendingRegistrationStore",
@@ -184,6 +194,11 @@ export class PendingRegistrationStore {
 
   async load(): Promise<void> {
     return this.store.load()
+  }
+
+  /** Re-reads storage so records another tab wrote or closed are visible here. */
+  async reload(): Promise<void> {
+    return this.store.reload()
   }
 
   get(account: string): PendingRegistrationRecord | null {

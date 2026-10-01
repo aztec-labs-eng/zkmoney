@@ -61,6 +61,7 @@ const XMTP_CATCH_UP_TIMEOUT_MS = 120_000
 async function createLeaderClient(
   dbEncryptionKey: Uint8Array,
   getWallet: () => ObsidionWallet | undefined,
+  signal: AbortSignal,
 ): Promise<XmtpClientHandle> {
   const config = getConfig()
   const msk = await getAuthService().getSecretKey()
@@ -71,13 +72,18 @@ async function createLeaderClient(
     dbEncryptionKey,
     env: config.xmtpEnv,
     storage,
+    signal,
   })
+  if (signal.aborted) {
+    client.close()
+    throw new Error("xmtp client construction abandoned")
+  }
   // Sends are usable the moment the client exists — don't hold them behind the catch-up drain
   // below, which can run for a long time on a fresh installation.
   setXmtpSender(client, client.xmtpAddress)
 
   try {
-    return await mountReceivePipeline(client, storage, getWallet)
+    return await mountReceivePipeline(client, storage, getWallet, signal)
   } catch (err) {
     setXmtpSender(null)
     client.close()
@@ -90,6 +96,7 @@ async function mountReceivePipeline(
   client: WebXmtpClient,
   storage: WebStorageAdapter,
   getWallet: () => ObsidionWallet | undefined,
+  signal: AbortSignal,
 ): Promise<XmtpClientHandle> {
   // KTD-10: a fresh installation pulls history from the account's other installations. Must
   // finish before the driver starts so its cursors still sit at zero. No history server on `local`.
@@ -99,6 +106,7 @@ async function mountReceivePipeline(
   let awaitingSyncReply = false
   if (deviceSyncAvailable && client.isFirstInstallation) {
     awaitingSyncReply = !(await importHistory(client, console)).imported
+    if (signal.aborted) throw new Error("xmtp client construction abandoned")
   }
 
   const receiverLogger = {
@@ -169,6 +177,13 @@ async function mountReceivePipeline(
   let stopPublisher: (() => void) | null = null
   setXmtpInboxState("catching-up")
   await driver.start()
+  if (signal.aborted) {
+    setXmtpInboxState("idle")
+    XmtpInboxReceiverDriver.resetInstance()
+    // The driver's first poll is already queued; a closed client is what stops it.
+    client.close()
+    throw new Error("xmtp client construction abandoned")
+  }
   const stopImporter = awaitingSyncReply
     ? startHistoryImporter(client, console, () => driver.requestHistoryReplay())
     : null
@@ -228,7 +243,7 @@ export function XmtpMount(): null {
         return () => document.removeEventListener("visibilitychange", listener)
       },
       deriveDbKey: () => getAuthService().getDerivedKey("xmtp-store"),
-      createClient: (key) => createLeaderClient(key, () => walletRef.current),
+      createClient: (key, signal) => createLeaderClient(key, () => walletRef.current, signal),
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
     })

@@ -148,8 +148,8 @@ export class ObsidionAccountContractManager {
 
   /**
    * Raw master tagging public key point. v5 `PublicKeys` carries only the
-   * domain-separated hash, so consumers that need the point (tag attestation,
-   * app-attest enrollment) re-derive it from the account secret here.
+   * domain-separated hash, so consumers that need the point (tag attestation)
+   * re-derive it from the account secret here.
    */
   public async getMasterTaggingPublicKey() {
     return (await deriveKeys(this.secretKey)).masterTaggingPublicKey
@@ -191,7 +191,6 @@ export class ObsidionAccountContractManager {
         creationTxHash: nullified.creationTxHash,
         ownerAddressPreimage: completeAddress,
         masterNullifierHidingKey: keys.masterNullifierHidingSecretKey,
-        masterFallbackSecretKey: keys.masterFallbackSecretKey,
       }
     }
   }

@@ -190,17 +190,4 @@ const initFPC = async (contractService: ContractService) => {
   } catch (e) {
     console.warn("Failed to register sponsor FPC:", e)
   }
-
-  // Register ObsidionFPC from registry (if deployed on this network)
-  try {
-    const obsidionFPCAddress = await contractService.getContractAddress(
-      DEFAULT_CONTRACTS.obsidionFPC,
-    )
-    if (obsidionFPCAddress) {
-      await contractService.registerContractWithName(DEFAULT_CONTRACTS.obsidionFPC)
-      logger.log("ObsidionFPC registered at:", obsidionFPCAddress.toString())
-    }
-  } catch (e) {
-    logger.warn("Failed to register ObsidionFPC:", e)
-  }
 }

@@ -11,33 +11,36 @@ import { linkWithdrawalIdentity, linkVoucherUses, type PaylinkExitDeps } from ".
 import type { SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import type { PaymentLink } from "./types"
 
+/** PXE + contracts + enclave, before an account exists to sign with. */
+export type PaylinkKit = Omit<SponsoredPaylinkDeps, "account">
+
+/**
+ * Everything a sponsored paylink call needs except the signing account — live on the visitor
+ * page, where the PXE is up but the passkey has not been reused yet.
+ */
+export function usePaylinkKit(): PaylinkKit | undefined {
+  const { obsidionWallet, rollupAddress } = useAztecContext()
+  const { tokenService, teeSigner } = useAssetContext()
+  const { contractService } = useContractServiceContext()
+  return useMemo(
+    () =>
+      obsidionWallet && tokenService && teeSigner && contractService && rollupAddress
+        ? { wallet: obsidionWallet, tokenService, contractService, teeSigner, rollupAddress }
+        : undefined,
+    [obsidionWallet, tokenService, teeSigner, contractService, rollupAddress],
+  )
+}
+
 /**
  * Everything a sponsored paylink call needs, or undefined until all contexts are live —
  * `rollupAddress` hydrates one node call after the wallet, so the gate covers both.
  */
 export function usePaylinkDeps(): SponsoredPaylinkDeps | undefined {
-  const { obsidionWallet, rollupAddress } = useAztecContext()
+  const kit = usePaylinkKit()
   const { obsidionAccount } = useAccountContext()
-  const { tokenService, teeSigner } = useAssetContext()
-  const { contractService } = useContractServiceContext()
   return useMemo(
-    () =>
-      obsidionWallet &&
-      obsidionAccount &&
-      tokenService &&
-      teeSigner &&
-      contractService &&
-      rollupAddress
-        ? {
-            wallet: obsidionWallet,
-            account: obsidionAccount,
-            tokenService,
-            contractService,
-            teeSigner,
-            rollupAddress,
-          }
-        : undefined,
-    [obsidionWallet, obsidionAccount, tokenService, teeSigner, contractService, rollupAddress],
+    () => (kit && obsidionAccount ? { ...kit, account: obsidionAccount } : undefined),
+    [kit, obsidionAccount],
   )
 }
 
@@ -46,15 +49,15 @@ export function usePaylinkDeps(): SponsoredPaylinkDeps | undefined {
  * no account, since the whole point is a holder who has none. Undefined until the enclave connects.
  */
 export function useLinkExitDeps(): PaylinkExitDeps | undefined {
-  const { obsidionWallet } = useAztecContext()
+  const { obsidionWallet, rollupAddress } = useAztecContext()
   const { teeSigner } = useAssetContext()
   const { contractService } = useContractServiceContext()
   return useMemo(
     () =>
       obsidionWallet && teeSigner && contractService
-        ? { wallet: obsidionWallet, contractService, teeSigner }
+        ? { wallet: obsidionWallet, contractService, teeSigner, rollupAddress }
         : undefined,
-    [obsidionWallet, teeSigner, contractService],
+    [obsidionWallet, teeSigner, contractService, rollupAddress],
   )
 }
 
@@ -133,7 +136,8 @@ export function useLinkVoucher(
  *
  * A `failed` record is not one: the cash-out throws only pre-mine, so the escrow still holds the
  * funds and the link can be cashed out again. Reporting it would tell the holder they withdrew and
- * take away the retry, with the money still sitting there.
+ * take away the retry, with the money still sitting there. Nor is a registration burn: the link
+ * paid for this wallet's own account, and the signup that started it is still on screen.
  */
 export function useLinkWithdrawal(
   link: PaymentLink | null | undefined,
@@ -151,7 +155,10 @@ export function useLinkWithdrawal(
   return useMemo(
     () =>
       identity
-        ? records.find((r) => r.phase !== "failed" && r.paylinkId === identity.id)
+        ? records.find(
+            (r) =>
+              r.phase !== "failed" && r.intent !== "registration" && r.paylinkId === identity.id,
+          )
         : undefined,
     [records, identity],
   )

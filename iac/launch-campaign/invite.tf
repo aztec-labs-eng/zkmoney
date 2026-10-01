@@ -2,7 +2,8 @@
 # inviteDomainRewrite in middleware.ts rewrites <host>/<code> to the API's /invite/<code>. CloudFront
 # behaviors are path-based, and the site distribution's static policies would drop the landing's
 # cookies and the origin stamp, so the invite host is its own distribution with the API as its only
-# origin. Other paths on it redirect to the site.
+# origin. Valid invite links honor the site's KeyValueStore basic-auth curtain; other paths redirect
+# to the site, which applies the same curtain.
 
 resource "aws_cloudfront_function" "invite_viewer_request" {
   count   = local.invite_enabled ? 1 : 0
@@ -11,7 +12,7 @@ resource "aws_cloudfront_function" "invite_viewer_request" {
   publish = true
   code = templatefile("${path.module}/function/viewer-request.js.tftpl", {
     mode                = "invite"
-    basic_auth_required = var.basic_auth_required
+    basic_auth_required = local.basic_auth_required
     site_host           = local.site_host
     invite_host         = local.invite_domain
     preview_host_suffix = ""
@@ -56,6 +57,11 @@ resource "aws_cloudfront_distribution" "invite" {
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.invite_viewer_request[0].arn
+    }
+
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.frontend_viewer_response.arn
     }
   }
 

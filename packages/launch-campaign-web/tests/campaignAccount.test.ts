@@ -9,12 +9,26 @@ import {
   PhoneRequiredError,
   SingleSaltProviderError,
   UnsupportedProviderError,
+  deriveMskHexFromPrf,
+  type PasskeyCeremony,
+  type PasskeyRequestHook,
+  type PasskeyRequestScope,
 } from "@obsidion/passkey-web"
-import { GPM_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
-import { FakePasskeyCeremony } from "../../passkey-web/test/support/fakePasskeyCeremony"
+import {
+  APPLE_ICLOUD_AAGUID,
+  GPM_AAGUID,
+  YUBIKEY_5_USB_A_AAGUID,
+  ZERO_AAGUID,
+} from "@obsidion/core/constants"
+import {
+  FakePasskeyCeremony,
+  type FakeCeremonyOptions,
+} from "../../passkey-web/test/support/fakePasskeyCeremony"
 import {
   __setCeremonyForTests,
+  __setMisreportsCrossDeviceForTests,
   __setPostureForTests,
+  __setTrustsAttachmentLabelForTests,
   __setExtraProvidersForTests,
   completeReservation,
   currentCampaignIdentity,
@@ -23,7 +37,12 @@ import {
   reserveName,
   selectCampaignIdentity,
 } from "../src/registration/campaignAccount"
-import { DOMAIN_SIGN_PREIMAGE } from "../src/registration/accountServiceClient"
+import {
+  DOMAIN_RESERVATION_PREIMAGE,
+  DOMAIN_SIGN_PREIMAGE,
+} from "../src/registration/accountServiceClient"
+import { INVITE_CODE_HEADER } from "../lib/invite/constants"
+import { rememberInviteArrival, resetInviteArrivalForTests } from "../src/lib/inviteArrival"
 
 const OXIDE_ACCOUNT = "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921"
 const CLAIM = { signature: `0x${"ab".repeat(65)}`, nonce: "1", deadline: "1790000000" }
@@ -36,7 +55,10 @@ type ApiOptions = {
   /** Answer 429 (unavailable) for any candidate not in `known`. */
   unavailableOthers?: boolean
   account?: { status: number; body: unknown }
-  updateStatus?: number
+  /** Per update-user call, the last repeating. */
+  updateStatus?: number | number[]
+  /** The recovery route's answer; 409 (nothing to recover) unless set. */
+  recoverStatus?: number
 }
 
 type Seen = {
@@ -44,11 +66,22 @@ type Seen = {
   reserveBody?: Record<string, string>
   reserveHeaders?: Headers
   updateBody?: Record<string, unknown>
+  updateCalls: number
+  recoverBody?: Record<string, unknown>
+  recoverHeaders?: Headers
+  signInBody?: Record<string, unknown>
+  signInHeaders?: Headers
   verifiedAddresses: string[]
+  /** Metric pings, as posted. */
+  pings: { init: RequestInit; raw: string }[]
 }
 
 function stubApi(options: ApiOptions = {}): Seen {
-  const seen: Seen = { verifiedAddresses: [] }
+  const seen: Seen = { verifiedAddresses: [], updateCalls: 0, pings: [] }
+  const updateStatus = () => {
+    const statuses = [options.updateStatus ?? 200].flat()
+    return statuses[Math.min(seen.updateCalls++, statuses.length - 1)]
+  }
   const account = options.account ?? { status: 200, body: { account: OXIDE_ACCOUNT } }
   vi.stubGlobal(
     "fetch",
@@ -60,6 +93,8 @@ function stubApi(options: ApiOptions = {}): Seen {
         case "/api/auth/siwe/nonce":
           return json({ nonce: "n" })
         case "/api/auth/siwe/verify":
+          seen.signInBody = JSON.parse(String(init?.body))
+          seen.signInHeaders = new Headers(init?.headers)
           return json({})
         case "/api/admission/verify": {
           const body = JSON.parse(String(init?.body)) as { address: string }
@@ -78,12 +113,29 @@ function stubApi(options: ApiOptions = {}): Seen {
           seen.reserveBody = JSON.parse(String(init?.body))
           seen.reserveHeaders = new Headers(init?.headers)
           return json(CLAIM)
-        case "/api/auth/update-user":
+        case "/api/registration/reservation":
+          seen.recoverBody = JSON.parse(String(init?.body))
+          seen.recoverHeaders = new Headers(init?.headers)
+          return json({ handle: seen.recoverBody!.handle }, options.recoverStatus ?? 409)
+        case "/api/auth/update-user": {
           seen.updateBody = JSON.parse(String(init?.body))
-          if (options.updateStatus && options.updateStatus !== 200) {
-            return json({ statusCode: options.updateStatus }, options.updateStatus)
-          }
-          return json({ user: { id: "u1", name: "n", image: null, handle: "alice", inviteCountGeneral: 0, inviteCountShareOnX: 0 } })
+          const status = updateStatus()
+          if (status !== 200) return json({ statusCode: status }, status)
+          return json({
+            user: {
+              id: "u1",
+              name: "n",
+              image: null,
+              handle: "alice",
+              inviteCountGeneral: 0,
+              inviteCountShareOnX: 0,
+              tagEarned: false,
+            },
+          })
+        }
+        case "/svc/usage/events":
+          seen.pings.push({ init: init!, raw: String(init?.body) })
+          return new Response(null, { status: 204 })
         default:
           throw new Error(`unexpected fetch ${url.pathname}`)
       }
@@ -106,10 +158,10 @@ function installLocalStorage(): void {
 }
 
 /** A phone provider: platform attachment, local route, both slots, backup-eligible. */
-const phoneFake = (over = {}) =>
+const phoneFake = (over: FakeCeremonyOptions = {}) =>
   new FakePasskeyCeremony({ manager: "gpm", route: "local", ...over })
 /** A laptop-over-QR provider: cross-platform attachment, cross-device route. */
-const laptopFake = (over = {}) =>
+const laptopFake = (over: FakeCeremonyOptions = {}) =>
   new FakePasskeyCeremony({ manager: "gpm", route: "cross-device", ...over })
 
 beforeEach(() => {
@@ -121,6 +173,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
   __setCeremonyForTests(new FakePasskeyCeremony())
   __setPostureForTests(undefined)
+  __setMisreportsCrossDeviceForTests(undefined)
+  __setTrustsAttachmentLabelForTests(undefined)
   __setExtraProvidersForTests(undefined)
   delete (globalThis as { localStorage?: unknown }).localStorage
 })
@@ -165,6 +219,38 @@ describe("creation route and gate refusals leave no identity", () => {
     await expect(selectCampaignIdentity("create", "alice")).rejects.toBeInstanceOf(Err as never)
     expect(currentCampaignIdentity()).toBeUndefined()
     expect(localStorage.getItem("lcw.passkey-hint")).toBeNull()
+  })
+
+  it("names what answered a laptop locally only when the browser's label is trusted", async () => {
+    stubApi()
+    __setPostureForTests("laptop")
+    __setCeremonyForTests(phoneFake({ aaguid: GPM_AAGUID }))
+    __setTrustsAttachmentLabelForTests(true)
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      providerName: "Google Password Manager",
+    })
+    __setCeremonyForTests(phoneFake({ aaguid: GPM_AAGUID }))
+    __setTrustsAttachmentLabelForTests(false)
+    // Unnamed, a sign-up is told where to create the passkey.
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      providerName: undefined,
+      message: new PhoneRequiredError({ ceremony: "create" }).message,
+    })
+  })
+
+  it("with no fixed answer, the live browser decides whether a refusal names the provider", async () => {
+    stubApi()
+    __setPostureForTests("laptop")
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+    })
+    __setCeremonyForTests(phoneFake({ aaguid: GPM_AAGUID }))
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toMatchObject({
+      providerName: "Google Password Manager",
+    })
   })
 })
 
@@ -220,6 +306,8 @@ describe("reserveName binds the claim to the wallet's subject", () => {
     expect(seen.accountQuery?.get("bootstrap")).toBe(identity.address)
     expect(seen.reserveBody?.keyId).toBe(identity.address.toLowerCase())
     expect(seen.reserveBody?.userAddress).toBe(OXIDE_ACCOUNT)
+    // The proxy binds this to the signed-in user, so the name and the hash travel together.
+    expect(seen.reserveBody?.handle).toBe("alice")
   })
 
   it("signs the request preimage over the predicted subject with the bootstrap key", async () => {
@@ -245,6 +333,37 @@ describe("reserveName binds the claim to the wallet's subject", () => {
       retryAfterSec: undefined,
     })
     expect(seen.reserveBody).toBeUndefined()
+  })
+})
+
+describe("sign-in carries the invite the page arrived with", () => {
+  afterEach(() => resetInviteArrivalForTests())
+
+  async function signInSeen(): Promise<Seen> {
+    const seen = stubApi()
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    await selectCampaignIdentity("create", "alice")
+    await reserveName("alice", "oxidestaging.eth")
+    return seen
+  }
+
+  it("sends the arrival code as a header, leaving the body as it was", async () => {
+    rememberInviteArrival("bcd2345")
+    const seen = await signInSeen()
+    expect(seen.signInHeaders?.get(INVITE_CODE_HEADER)).toBe("bcd2345")
+    expect(Object.keys(seen.signInBody ?? {}).sort()).toEqual([
+      "chainId",
+      "message",
+      "signature",
+      "walletAddress",
+    ])
+  })
+
+  it("sends no header without an arrival code", async () => {
+    const seen = await signInSeen()
+    expect(seen.signInHeaders).toBeDefined()
+    expect(seen.signInHeaders?.get(INVITE_CODE_HEADER)).toBeNull()
   })
 })
 
@@ -275,6 +394,38 @@ describe("a wallet whose key lives on a security key", () => {
     const identity = await selectCampaignIdentity("create", "alice")
     expect(identity.slot).toBe("first")
     expect(identity.candidates.first).toMatch(/^0x[0-9a-f]{64}$/)
+  })
+
+  it("keeps the key's creation transports on the hint, and reuses them on a sign-in with that key", async () => {
+    stubApi()
+    __setCeremonyForTests(keyFake())
+    __setPostureForTests("laptop")
+    const created = await selectCampaignIdentity("create", "alice")
+    expect(created.passkey.transports).toEqual(["usb"])
+    expect(passkeyHandoffHint()?.transports).toEqual(["usb"])
+    const hint = JSON.parse(localStorage.getItem("lcw.passkey-hint") ?? "null")
+    expect(hint.hint.transports).toEqual(["usb"])
+
+    stubApi({ known: [created.address.toLowerCase()] })
+    const entered = await selectCampaignIdentity("passkey", "alice")
+    expect(entered.address).toBe(created.address)
+    expect(entered.passkey.transports).toEqual(["usb"])
+    expect(entered.passkey.pubkeyHex).toBe(created.passkey.pubkeyHex)
+
+    localStorage.removeItem("lcw.passkey-hint")
+    stubApi({ known: [created.address.toLowerCase()] })
+    const forgotten = await selectCampaignIdentity("passkey", "alice")
+    expect(forgotten.passkey).not.toHaveProperty("transports")
+    expect(forgotten.passkey).not.toHaveProperty("pubkeyHex")
+  })
+
+  it("a creation that reports no transports stores a hint without them", async () => {
+    stubApi()
+    __setCeremonyForTests(phoneFake({ transports: [] }))
+    __setPostureForTests("phone")
+    const identity = await selectCampaignIdentity("create", "alice")
+    expect(identity.passkey).not.toHaveProperty("transports")
+    expect(passkeyHandoffHint()).not.toHaveProperty("transports")
   })
 
   it("takes a key on a phone too, on both the direct and the chained path", async () => {
@@ -324,6 +475,113 @@ describe("a wallet whose key lives on a security key", () => {
     )
     expect(currentCampaignIdentity()).toBeUndefined()
     expect(seen.reserveBody).toBeUndefined()
+  })
+})
+
+describe("a browser that mislabels a cross-device answer", () => {
+  /** iCloud Keychain on the phone, reached over QR, labelled as the laptop's own. */
+  const applePhone = (over: FakeCeremonyOptions = {}) =>
+    new FakePasskeyCeremony({
+      manager: "icloud",
+      route: "cross-device",
+      aaguid: APPLE_ICLOUD_AAGUID,
+      transports: ["hybrid", "internal"],
+      attachment: "platform",
+      ...over,
+    })
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+  it("reads the live user agent when the seam is unset", async () => {
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15",
+    })
+    stubApi()
+    __setCeremonyForTests(applePhone())
+    __setPostureForTests("laptop")
+    const identity = await selectCampaignIdentity("create", "alice")
+    expect(identity.slot).toBe("first")
+  })
+
+  it("creates on a laptop from Apple's mislabelled answer, bound to the first slot", async () => {
+    stubApi()
+    const fake = applePhone()
+    __setCeremonyForTests(fake)
+    __setPostureForTests("laptop")
+    __setMisreportsCrossDeviceForTests(true)
+    const identity = await selectCampaignIdentity("create", "alice")
+    expect(identity.slot).toBe("first")
+    const credentialId = [...fake.creds.keys()][0]!
+    expect(identity.candidates.first).toBe(deriveMskHexFromPrf(fake.prfFor(credentialId, "first")))
+    expect(passkeyHandoffHint()?.credentialId).toBe(credentialId)
+    await flush()
+    expect(JSON.parse(localStorage.getItem("lcw.passkeyEnv")!).attachment).toBe("platform")
+  })
+
+  it("without the seam the mislabel is refused as before, leaving nothing behind", async () => {
+    stubApi()
+    __setCeremonyForTests(applePhone())
+    __setPostureForTests("laptop")
+    __setMisreportsCrossDeviceForTests(false)
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toBeInstanceOf(
+      PhoneRequiredError,
+    )
+    expect(currentCampaignIdentity()).toBeUndefined()
+    expect(localStorage.getItem("lcw.passkey-hint")).toBeNull()
+  })
+
+  it("corrects only a measured phone provider over the phone route, never an unmeasured one or a key", async () => {
+    const key = new FakePasskeyCeremony({
+      manager: "security-key",
+      route: "cross-device",
+      transports: ["usb"],
+      backupEligible: false,
+      aaguid: YUBIKEY_5_USB_A_AAGUID,
+      attachment: "platform",
+    })
+    const manager = laptopFake({
+      aaguid: "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f",
+      transports: ["hybrid"],
+      attachment: "platform",
+    })
+    for (const fake of [manager, key]) {
+      stubApi()
+      __setCeremonyForTests(fake)
+      __setPostureForTests("laptop")
+      __setMisreportsCrossDeviceForTests(true)
+      await expect(selectCampaignIdentity("create", "alice")).rejects.toBeInstanceOf(
+        PhoneRequiredError,
+      )
+      expect(currentCampaignIdentity()).toBeUndefined()
+    }
+  })
+
+  it("signs in on a laptop from this computer's own copy, labelled either way", async () => {
+    const fake = phoneFake()
+    __setCeremonyForTests(fake)
+    __setPostureForTests("phone")
+    stubApi()
+    const phone = await selectCampaignIdentity("create", "alice")
+
+    // A sign-in admits the local copy: a `platform` answer passes whether or not the browser is
+    // known to mislabel, and the request names this computer without a security key, so a
+    // password manager's extension may answer.
+    fake.opts.route = "cross-device"
+    fake.opts.attachment = "platform"
+    __setPostureForTests("laptop")
+    for (const misreports of [false, true]) {
+      __setMisreportsCrossDeviceForTests(misreports)
+      stubApi({ known: [phone.address.toLowerCase()] })
+      const entered = await selectCampaignIdentity("passkey", "alice")
+      expect(entered.address).toBe(phone.address)
+      expect(fake.assertRequests.at(-1)?.hints).toEqual(["client-device"])
+    }
+
+    stubApi({ known: [] })
+    await expect(selectCampaignIdentity("passkey", "alice")).rejects.toBeInstanceOf(
+      NoWalletForPasskeyError,
+    )
+    expect(currentCampaignIdentity()).toBeUndefined()
   })
 })
 
@@ -432,11 +690,33 @@ describe("completeReservation binds the name to the selected key", () => {
   })
 
   it("throws when the server refuses the write as a different key (409)", async () => {
-    stubApi({ updateStatus: 409 })
+    const seen = stubApi({ updateStatus: 409 })
     __setCeremonyForTests(phoneFake())
     __setPostureForTests("phone")
     await selectCampaignIdentity("create", "alice")
     await expect(completeReservation("alice")).rejects.toThrow(/session changed/i)
+    // The claim server held nothing to recover, so the write was not repeated.
+    expect(seen.recoverBody?.handle).toBe("alice")
+    expect(seen.updateCalls).toBe(1)
+  })
+
+  it("recovers a reservation the campaign never recorded, then saves the name again", async () => {
+    const seen = stubApi({ updateStatus: [409, 200], recoverStatus: 200 })
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    const identity = await selectCampaignIdentity("create", "alice")
+    const user = await completeReservation("alice")
+    expect(user?.handle).toBe("alice")
+    expect(seen.updateCalls).toBe(2)
+    const keyId = identity.address.toLowerCase()
+    expect(seen.recoverBody).toEqual({ keyId, timestamp: expect.any(Number), handle: "alice" })
+    expect(Math.abs((seen.recoverBody!.timestamp as number) - Date.now() / 1000)).toBeLessThan(5)
+    // Signed by the same key the reservation was made under, over the claim server's preimage.
+    const preimage = DOMAIN_RESERVATION_PREIMAGE(keyId, seen.recoverBody!.timestamp as number)
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(preimage))
+    const hash = `0x${Buffer.from(digest).toString("hex")}` as Hex
+    const signature = seen.recoverHeaders?.get("x-obsidion-bootstrap-signature") as Hex
+    expect(await recoverAddress({ hash, signature })).toBe(identity.address)
   })
 })
 
@@ -458,5 +738,172 @@ describe("RP-scoped handoff hints", () => {
     const hint = { credentialId: "current-credential" }
     localStorage.setItem("lcw.passkey-hint", JSON.stringify({ rpId: rpId(), hint }))
     expect(passkeyHandoffHint()).toEqual(hint)
+  })
+})
+
+describe("a passkey attempt reports one identifier-free result", () => {
+  const BITWARDEN_AAGUID = "d548826e-79b4-db40-a3d8-11116f7e8349"
+  /** This test's page load: the tracker and the modules that report to it, imported anew. */
+  let page: {
+    passkeyTelemetry: typeof import("../src/lib/passkeyTelemetry").passkeyTelemetry
+    account: typeof import("../src/registration/campaignAccount")
+    passkeyWeb: typeof import("@obsidion/passkey-web")
+    admission: typeof import("../src/registration/admissionLookup")
+  }
+
+  beforeEach(async () => {
+    vi.resetModules()
+    page = {
+      passkeyTelemetry: (await import("../src/lib/passkeyTelemetry")).passkeyTelemetry,
+      account: await import("../src/registration/campaignAccount"),
+      passkeyWeb: await import("@obsidion/passkey-web"),
+      admission: await import("../src/registration/admissionLookup"),
+    }
+  })
+
+  const onRequest: PasskeyRequestHook = (signal) => page.passkeyTelemetry.requestHook(signal)
+  /** The page's ceremony, on a phone. */
+  const onPhone = (ceremony: PasskeyCeremony) => {
+    page.account.__setCeremonyForTests(ceremony)
+    page.account.__setPostureForTests("phone")
+  }
+  const select = (entry: "create" | "passkey", own?: PasskeyRequestScope) =>
+    page.account.selectCampaignIdentity(entry, "alice", undefined, own)
+
+  /** Register opens the attempt around the selection, and names its requests; here the test does. */
+  const attempt = <T>(
+    ceremony: "create" | "sign_in",
+    run: (own: PasskeyRequestScope) => Promise<T>,
+  ) => page.passkeyTelemetry.track({ ceremony }, run)
+
+  const passkeyPings = (seen: Seen) =>
+    seen.pings.filter(({ raw }) => JSON.parse(raw).event === "passkey_ceremony")
+  const passkeyProps = (seen: Seen) => passkeyPings(seen).map(({ raw }) => JSON.parse(raw).props)
+
+  /** Issues each request, then rejects it with `error`, as a browser sheet that closes does. */
+  const rejecting = (error: unknown): PasskeyCeremony => ({
+    async create(request) {
+      onRequest({ phase: "issued", kind: "create", request })
+      throw error
+    },
+    async assert(request) {
+      onRequest({ phase: "issued", kind: "assert", request })
+      throw error
+    },
+  })
+
+  /** A phone passkey the campaign never learned of, for the sign-in cases. */
+  async function created(fake: FakePasskeyCeremony): Promise<void> {
+    stubApi()
+    onPhone(fake)
+    await attempt("create", (own) => select("create", own))
+  }
+
+  it("a created account posts one campaign ping with no id, key or user agent", async () => {
+    const seen = stubApi()
+    onPhone(phoneFake({ aaguid: GPM_AAGUID, onRequest }))
+    const identity = await attempt("create", (own) => select("create", own))
+
+    const pings = passkeyPings(seen)
+    expect(pings).toHaveLength(1)
+    expect(pings[0]!.init.credentials).toBe("omit")
+    expect(JSON.parse(pings[0]!.raw)).toEqual({
+      event: "passkey_ceremony",
+      platform: "campaign-web",
+      app_version: "1",
+      props: expect.objectContaining({
+        ceremony: "create",
+        outcome: "succeeded",
+        provider: "google_password_manager",
+        credential_created: "yes",
+        route: "same_device",
+        prompts: "1",
+        attempt: "1",
+      }),
+    })
+    for (const leak of [
+      "session_id",
+      "aaguid",
+      "credentialId",
+      "pubkey",
+      GPM_AAGUID,
+      identity.passkey.credentialId,
+      identity.passkey.pubkeyHex!,
+      navigator.userAgent,
+    ]) {
+      expect(pings[0]!.raw).not.toContain(leak)
+    }
+  })
+
+  it("a dismissed sheet is a closed prompt, and the caller still gets the browser's error", async () => {
+    const seen = stubApi()
+    const dismissed = new DOMException("Dismissed", "NotAllowedError")
+    onPhone(rejecting(dismissed))
+    await expect(attempt("create", (own) => select("create", own))).rejects.toBe(dismissed)
+    expect(passkeyProps(seen)).toEqual([
+      expect.objectContaining({
+        ceremony: "create",
+        outcome: "cancelled",
+        reason: "prompt_closed",
+        credential_created: "no",
+        prompts: "1",
+        attempt: "1",
+      }),
+    ])
+  })
+
+  it("an unmeasured provider is refused and named by its slug", async () => {
+    const seen = stubApi()
+    onPhone(phoneFake({ aaguid: BITWARDEN_AAGUID, onRequest }))
+    await expect(attempt("create", (own) => select("create", own))).rejects.toBeInstanceOf(
+      page.passkeyWeb.UnsupportedProviderError,
+    )
+    expect(passkeyProps(seen)).toEqual([
+      expect.objectContaining({
+        ceremony: "create",
+        outcome: "refused",
+        reason: "provider_not_supported",
+        provider: "bitwarden",
+        credential_created: "yes",
+        attempt: "1",
+      }),
+    ])
+    expect(passkeyPings(seen)[0]!.raw).not.toContain(BITWARDEN_AAGUID)
+  })
+
+  it("a sign-in the campaign knows no account for is refused", async () => {
+    const fake = phoneFake({ onRequest })
+    await created(fake)
+    const seen = stubApi({ known: [] })
+    await expect(attempt("sign_in", (own) => select("passkey", own))).rejects.toBeInstanceOf(
+      page.passkeyWeb.NoWalletForPasskeyError,
+    )
+    expect(passkeyProps(seen)).toEqual([
+      expect.objectContaining({
+        ceremony: "sign_in",
+        outcome: "refused",
+        reason: "no_wallet_for_passkey",
+        prompts: "1",
+        attempt: "2",
+      }),
+    ])
+    expect(passkeyProps(seen)[0]).not.toHaveProperty("credential_created")
+  })
+
+  it("an admission outage after the passkey answered fails after the prompt", async () => {
+    const fake = phoneFake({ onRequest })
+    await created(fake)
+    const seen = stubApi({ verifyStatus: 503 })
+    await expect(attempt("sign_in", (own) => select("passkey", own))).rejects.toBeInstanceOf(
+      page.admission.AdmissionUnavailableError,
+    )
+    expect(passkeyProps(seen)).toEqual([
+      expect.objectContaining({
+        ceremony: "sign_in",
+        outcome: "failed",
+        reason: "after_prompt",
+        attempt: "2",
+      }),
+    ])
   })
 })

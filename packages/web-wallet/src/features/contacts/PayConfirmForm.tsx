@@ -1,5 +1,7 @@
 import { ConfirmationSheetDetailRow, PrimaryGradientButton } from "@obsidion/web-ds"
 import { usd } from "../../ui/format"
+import { useBusyLabel } from "../operations/operations"
+import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 
 export function PayConfirmForm({
   title,
@@ -21,6 +23,8 @@ export function PayConfirmForm({
   isSend: boolean
   onConfirm: () => void
 }) {
+  const busyLabel = useBusyLabel()
+  const unsponsored = useSponsoredActionBlock(isSend)
   return (
     <div className="ww-pay__form">
       <div className="ww-pay__summary">
@@ -30,15 +34,12 @@ export function PayConfirmForm({
       </div>
       {/* Reachable when the balance lands after Continue — the CTA is dead without this. */}
       {overspent && <span className="ww-pay__error">Balance not enough</span>}
+      <SponsoredActionNotice reason={unsponsored} />
       <PrimaryGradientButton
         title={
-          busy
-            ? "Another transaction in progress…"
-            : ready
-              ? `Confirm & ${isSend ? "send" : "request"}`
-              : "Connecting…"
+          busy ? busyLabel : ready ? `Confirm & ${isSend ? "send" : "request"}` : "Connecting…"
         }
-        isDisabled={!ready || overspent || busy}
+        isDisabled={!ready || overspent || busy || !!unsponsored}
         onClick={onConfirm}
       />
     </div>

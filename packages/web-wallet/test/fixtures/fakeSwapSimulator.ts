@@ -17,14 +17,17 @@ export function fakeSwapSimulator(sdk: typeof import("@obsidion/sdk"), control: 
     async simulate(args: SwapSimulationArgs): Promise<SwapSimulation> {
       control.calls.push(args)
       if (control.failure) throw control.failure
-      const { processorTip, proverTip, fpcFundingCut } = args.deductions
-      const funding = args.amount - processorTip - proverTip - fpcFundingCut
+      const { withdrawalRelayerTip, proverTip, fpcFundingCut } = args.deductions
+      const funding = args.amount - withdrawalRelayerTip - proverTip - fpcFundingCut
       const tip = {
         relayerTip: control.relayerTip,
         breakEven: (control.relayerTip * 2n) / 3n,
-        gasLimit: 300_000n,
+        gasLimit: 300_384n,
         maxFeePerGas: 10n ** 9n,
         ethUsd: 3000n * 10n ** 8n,
+        gasEstimate: 300_000n,
+        baseFee: 10n ** 9n,
+        priorityFee: 0n,
       }
       if (funding <= control.relayerTip) throw new sdk.SwapTipExceedsInputError(tip, funding)
       const swapInput = funding - control.relayerTip

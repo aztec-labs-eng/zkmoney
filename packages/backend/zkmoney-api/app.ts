@@ -5,8 +5,9 @@
  * POSTs to /paylink-events. Reads are plain SQL, except paylink_events, which is read only through
  * its k-anonymous views. /feedback (the settings feedback + bug-report sheets) is email-only: it
  * relays to company@obsidion.xyz via Mailgun and stores nothing; unconfigured Mailgun answers 503. With a key for its metrics environment, the service dual-writes to PostHog server-side:
- * /events rows pass through near-realtime; paylink rows ship only as a delayed, further-coarsened
- * copy (src/posthog/). Error reports use a durable worker to export sanitized diagnostics.
+ * /events rows pass through near-realtime, except passkey results not from the wallet, which ship
+ * hourly once their hour has closed; paylink rows ship only as a delayed, further-coarsened copy,
+ * in acknowledged batches (src/posthog/). Error reports stay in Postgres and are not exported.
  * Postgres stays authoritative.
  *
  * Factory + guarded-main shape (mirrors account-service): createApp never calls listen; main()
@@ -23,8 +24,8 @@ import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-r
 import { resolveAnalyticsPepper, resolvePepperVersion } from "./src/analyticsPepper.js"
 import { requireMetricsKey, resolveMetricsKey } from "./src/metricsKey.js"
 import { createPool } from "./src/db/pool.js"
-import { startErrorReportForwardJob } from "./src/posthog/errorReportForward.js"
 import { createPosthogForwarder } from "./src/posthog/forwarder.js"
+import { startPasskeyForwardJob } from "./src/posthog/passkeyForward.js"
 import {
   resolvePosthogPaylinkPepper,
   startPaylinkForwardJob,
@@ -35,7 +36,7 @@ import { createEventsRouter } from "./src/routes/events.js"
 import { createFeedbackRouter } from "./src/routes/feedback.js"
 import { createPaylinkEventsRouter } from "./src/routes/paylinkEvents.js"
 
-dotenv.config({ path: [".env", "../.env"] })
+dotenv.config()
 
 export async function createApp(): Promise<{ app: Express; shutdown: () => Promise<void> }> {
   // Throws before anything is served: pids must never be derived from a weak or absent pepper,
@@ -45,7 +46,7 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   const ingestGate = requireMetricsKey(resolveMetricsKey())
 
   const app: Express = express()
-  // Trust exactly one proxy hop (CloudFront) so express-rate-limit reads the real client IP.
+  // req.ip is the CloudFront hop in front of the ALB; limiters key on the /svc viewer header first (viewerKey).
   app.set("trust proxy", 1)
   app.use(cors())
   // text/plain is parsed as JSON too: the paylink-web landing beacon POSTs with a text/plain
@@ -55,12 +56,14 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   const pool = createPool()
 
   // PostHog dual-write (off without a key for this metrics environment): /events forwards inline
-  // post-insert; the paylink funnel ships only as the delayed degraded copy, and only when the
-  // second pepper is configured.
+  // post-insert, except passkey results not from the wallet, which the hourly passkey job sends;
+  // the paylink funnel ships only as the delayed degraded copy, and only when the second pepper
+  // is configured.
   const posthog = createPosthogForwarder()
-  const stopErrorReportForward = startErrorReportForwardJob(pool)
+  let stopPasskeyForward: (() => Promise<void>) | undefined
   let stopPaylinkForward: (() => Promise<void>) | undefined
   if (posthog) {
+    stopPasskeyForward = startPasskeyForwardJob(pool, posthog)
     const paylinkPepper = resolvePosthogPaylinkPepper()
     if (paylinkPepper) stopPaylinkForward = startPaylinkForwardJob(pool, posthog, paylinkPepper)
     else console.warn("[posthog] POSTHOG_PAYLINK_PEPPER unset; paylink copy disabled")
@@ -94,9 +97,8 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   return {
     app,
     shutdown: async () => {
-      // Order matters: the paylink job's in-flight run must land its captures in the forwarder
-      // BEFORE the final flush — the cursor may already sit past those rows.
-      await stopErrorReportForward?.()
+      // The jobs settle their in-flight runs before the forwarder's final flush and the pool closes.
+      await stopPasskeyForward?.()
       await stopPaylinkForward?.()
       await posthog?.stop()
       await pool.end()

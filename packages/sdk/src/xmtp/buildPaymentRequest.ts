@@ -1,6 +1,6 @@
 /**
  * Builders for the `AztecPaymentRequestContent` payloads — one per kind, covering the
- * request lifecycle, pot signatures, and the group ledger. Fulfilment has no payload: it rides
+ * request lifecycle, pot signatures, and the group ledger. Fulfillment has no payload: it rides
  * the on-chain `Transfer.meta`.
  *
  * Pure functions — no side effects, no I/O — so they can be unit-tested in Node
@@ -18,7 +18,7 @@ import {
 } from "./types.js"
 
 export interface BuildPaymentRequestArgs {
-  /** Join key minted by the requester (`0x`-hex field); echoed back on decline, rides `Transfer.meta` on fulfilment. */
+  /** Join key minted by the requester (`0x`-hex field); echoed back on decline, rides `Transfer.meta` on fulfillment. */
   requestId: string
   /** Requester's Aztec tag (normalized, e.g. `"alice"`) — the payee. */
   requesterTag: string

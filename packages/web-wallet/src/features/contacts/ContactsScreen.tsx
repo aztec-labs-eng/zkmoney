@@ -5,7 +5,7 @@ import {
   useContactsDirectory,
   type ContactRow as DirectoryRow,
 } from "@obsidion/front-core"
-import { ContactRow, GradientText, avatarColors } from "@obsidion/web-ds"
+import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
 import { PhoneIcon } from "../../ui/PhoneIcon"
 import { useShellActions } from "../../ui/AppShell"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
@@ -42,8 +42,10 @@ function ContactGroup({ label, contacts, phone }: {
   )
 }
 
-/** The phone owns its header and shared search; desktop keeps the shell search. */
+/** The phone owns its header and shared search; desktop keeps the shell search, and Add contact
+ *  sends the cursor there. */
 export function ContactsScreen() {
+  const navigate = useNavigate()
   const { contacts } = useContactsDirectory()
   const phone = usePhoneLayout()
   const { openScanner, scannerAvailable } = useShellActions()
@@ -64,6 +66,16 @@ export function ContactsScreen() {
         <GradientText size={24} weight={700}>
           Contacts
         </GradientText>
+        {!phone && (
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-contacts__add"
+            onClick={() => navigate("/contacts", { replace: true, state: { searchFocus: true } })}
+          >
+            <Icon name="user-follow" size={16} color="#fff" />
+            Add contact
+          </button>
+        )}
       </div>
       {phone && (
         <div className="ww-contacts__search">

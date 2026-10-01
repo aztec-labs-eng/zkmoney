@@ -42,8 +42,7 @@ export type BaseTransaction = {
   description?: string
   /**
    * Original-flow kind — the user's source flow (`"send"`, `"withdraw"`,
-   * or `"paylink-create"`). NEVER `"cancel"` — race-leg rows aren't
-   * persisted as Transaction records.
+   * or `"paylink-create"`).
    * Default `"send"` on read for back-compat with legacy persisted records
    * that pre-date the kind field.
    */
@@ -73,7 +72,9 @@ export type TokenTransaction = BaseTransaction & {
   // Sender-attached note: persisted on an outgoing send, or decoded from an incoming transfer's on-chain meta.
   memo?: string
   senderL2Address?: string
-  /** Payment request this transfer fulfils (from the on-chain `Transfer.meta`). */
+  /** Recipient's @tag on an outgoing send, so a send to someone not saved still reads as them. */
+  toTag?: string
+  /** Payment request this transfer fulfills (from the on-chain `Transfer.meta`). */
   requestId?: string
   /** Verifier-attested raw amount in base units (scanned rows only). Trusted, unlike `token.amount`'s wire-decimals display. */
   amountAtomic?: string
@@ -147,6 +148,8 @@ export type PaylinkTransaction = BaseTransaction & {
    * own — the create row carries the whole round trip — so this is where its hash is readable.
    */
   refundTxHash?: string
+  /** Which recovery returned the escrow; unset on rows refunded before it was recorded. */
+  refundKind?: "cancel" | "reclaim"
   isClaimed?: boolean
   // Escrow exited by the v4->v5 migration and landed on L1. No chain signal ever reaches this row
   // post-cutover (the reconciler polls the canonical node), so this local flip is the only truth.

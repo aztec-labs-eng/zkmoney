@@ -28,11 +28,18 @@ vi.mock("@obsidion/web-ds", () => ({
     label,
     value,
     onChange,
+    error,
   }: {
     label: string
     value?: string
     onChange: (v: string) => void
-  }) => <input aria-label={label} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />,
+    error?: string
+  }) => (
+    <>
+      <input aria-label={label} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
+      {error && <span role="alert">{error}</span>}
+    </>
+  ),
   TopNavIconButton: ({ onClick }: { onClick: () => void }) => (
     <button aria-label="Close" onClick={onClick} />
   ),
@@ -99,13 +106,26 @@ describe("RequestContactModal", () => {
     await act(async () => setNativeValue(input, value))
   }
 
-  it("gates Request money on a positive amount, accepting a leading $", async () => {
+  it("gates Request funds on a positive amount, accepting a leading $", async () => {
     await render()
     expect(container.textContent).toContain("@cyphergirl.zk.money")
-    expect(button("Request money")?.disabled).toBe(true)
+    expect(button("Request funds")?.disabled).toBe(true)
 
     await fill("Amount", "$45")
-    expect(button("Request money")?.disabled).toBe(false)
+    expect(button("Request funds")?.disabled).toBe(false)
+  })
+
+  it.each([
+    ["1.234", "Use up to 2 decimal places"],
+    ["$1.234", "Use up to 2 decimal places"],
+    ["9007199254740993", "Amount is too large"],
+    ["1e3", "Enter a number"],
+    ["0", "Enter an amount above $0."],
+  ])("names the mistake in %s", async (input, message) => {
+    await render()
+    await fill("Amount", input)
+    expect(container.querySelector("[role=alert]")?.textContent).toBe(message)
+    expect(button("Request funds")?.disabled).toBe(true)
   })
 
   it.each(["1,000", "1,234", "1,23e3", "١٫٢٣٤", "9007199254740993"])(
@@ -113,7 +133,7 @@ describe("RequestContactModal", () => {
     async (input) => {
       await render()
       await fill("Amount", input)
-      expect(button("Request money")?.disabled).toBe(true)
+      expect(button("Request funds")?.disabled).toBe(true)
       expect(requestFromContact).not.toHaveBeenCalled()
     },
   )
@@ -123,7 +143,7 @@ describe("RequestContactModal", () => {
     async (input) => {
       await render()
       await fill("Amount", input)
-      await act(async () => button("Request money")?.click())
+      await act(async () => button("Request funds")?.click())
       expect(container.textContent).toContain("$12.34")
       await act(async () => button("Confirm request")?.click())
       expect(requestFromContact).toHaveBeenCalledWith(
@@ -138,7 +158,7 @@ describe("RequestContactModal", () => {
     await render(onRequested)
     await fill("Amount", "45")
     await fill("Add note (optional)", " Pizza dinner ")
-    await act(async () => button("Request money")?.click())
+    await act(async () => button("Request funds")?.click())
 
     expect(container.textContent).toContain("Receive")
     expect(container.textContent).toContain("$45.00")
@@ -155,7 +175,7 @@ describe("RequestContactModal", () => {
   it("omits the note row and sends note undefined when left empty", async () => {
     await render()
     await fill("Amount", "10")
-    await act(async () => button("Request money")?.click())
+    await act(async () => button("Request funds")?.click())
     expect(container.textContent).not.toContain("Note")
 
     await act(async () => button("Confirm request")?.click())
@@ -173,7 +193,7 @@ describe("RequestContactModal", () => {
     const onClose = vi.fn()
     await render(undefined, onClose)
     await fill("Amount", "10")
-    await act(async () => button("Request money")?.click())
+    await act(async () => button("Request funds")?.click())
     expect(container.querySelector("[aria-label='Close']")).not.toBeNull()
 
     await act(async () => button("Confirm request")?.click())
@@ -193,7 +213,7 @@ describe("RequestContactModal", () => {
     const onRequested = vi.fn()
     await render(onRequested)
     await fill("Amount", "10")
-    await act(async () => button("Request money")?.click())
+    await act(async () => button("Request funds")?.click())
     await act(async () => button("Confirm request")?.click())
 
     expect(onRequested).not.toHaveBeenCalled()

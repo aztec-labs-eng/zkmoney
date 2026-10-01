@@ -7,6 +7,8 @@ const PROFILE: ProfileSuppliedConfig = {
   l1RpcUrl: "https://profile.example/rpc",
   registry: "0xf6f71b313ce6b2da11e17c8bd80fb11af9887cec" as Address,
   registrationController: "0x5555555555555555555555555555555555555555" as Address,
+  l2Token: `0x${"ab".repeat(32)}`,
+  nodeUrl: "https://node.profile.example",
 }
 
 const OWNED_KEYS = [
@@ -21,6 +23,7 @@ const OWNED_KEYS = [
   "ACCOUNT_RATE_LIMIT_PEPPER",
   "ACCOUNT_REGISTRATION_FEE",
   "ACCOUNT_REGISTRATION_MIN",
+  "ACCOUNT_REGISTRATION_EARNED_MIN",
   "NODE_ENV",
 ]
 
@@ -31,9 +34,10 @@ beforeEach(() => {
   process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = `0x${"1".repeat(64)}`
   process.env.ALLOW_RAW_KEYS = "true"
   process.env.ENABLED_SERVICES = "domain"
-  // A resolved controller makes the standard schedule mandatory.
-  process.env.ACCOUNT_REGISTRATION_FEE = "0"
-  process.env.ACCOUNT_REGISTRATION_MIN = "0"
+  // A resolved controller makes both schedules' amounts mandatory.
+  process.env.ACCOUNT_REGISTRATION_FEE = "10000000000000000000"
+  process.env.ACCOUNT_REGISTRATION_MIN = "5000000000000000000"
+  process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
 })
 
 describe("loadConfig — profile mode", () => {

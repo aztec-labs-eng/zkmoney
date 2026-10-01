@@ -1,21 +1,17 @@
-import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
+import type { Fr } from "@aztec/foundation/curves/bn254"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import {
   OxidePortalAbi,
-  SwapEscrowAbi,
   SwapEscrowFactoryAbi,
   SwapRoute,
   encodeSwapEscrowDeploy,
+  encodeSwapEscrowRecoverERC20,
   predictSwapEscrowAddressLocally,
   type SwapEscrowArgs,
 } from "@oxide/l1-contracts"
-import {
-  encodeL1OperationCalldata,
-  L1OperationCondition,
-} from "@oxide/oxide-lib/l1_operation_calldata.js"
+import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { encodeFunctionData, multicall3Abi } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
-import type { SIPABroadcasterContract } from "@obsidion/contracts"
 import type { SwapOnWithdrawOutput } from "@obsidion/core/types"
 import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
 
@@ -25,17 +21,10 @@ export { SWAP_ON_WITHDRAW_OUTPUTS } from "@obsidion/core/constants"
 export type { SwapOnWithdrawOutput } from "@obsidion/core/types"
 
 /**
- * The two halves of oxide's swap-on-withdraw, planned client-side: the withdrawal burns to a
- * counterfactual `SwapEscrow` whose CREATE2 address commits to `(route, recipient, recoveryAddress,
- * relayerTip, nonce)`, and a SIPABroadcaster L1-operation broadcast tells relayers to deploy that escrow and
- * run the swap once the withdrawal lands on L1.
- *
- * Port of oxide-client's `buildSwapOnWithdraw` over the wallet's own SIPABroadcaster binding —
- * the vendored original imports `@oxide/noir-contracts.js`, which the wallet build excludes
- * (see `scripts/build-oxide-tee.mjs`). Like the original, both halves ride ONE L2 tx: the
- * broadcast joins the sponsored burn batch as a TEE-unsigned call — `[authorize_intents,
- * withdraw, broadcast, publish_da]` fills `MAX_SPONSORED_CALLS` exactly (see `withdrawGateway`
- * in web-wallet).
+ * A swap-on-withdraw, planned before the burn: the withdrawal pays a counterfactual `SwapEscrow`
+ * whose CREATE2 address commits to `(route, recipient, recoveryCommitment, relayerTip, nonce)`. The
+ * burn and the broadcast that tells relayers to run the swap are built from `escrowArgs` by
+ * `planWithdrawal`, through oxide-client's `buildSwapOnWithdraw`, and ride one L2 tx.
  */
 export interface SwapOnWithdrawPlan {
   /** The counterfactual escrow the withdrawal must burn to. */
@@ -46,6 +35,16 @@ export interface SwapOnWithdrawPlan {
   escrowArgs: SwapEscrowArgs
   /** `SwapEscrowFactory.deployAndExecute(escrowArgs)` calldata — the broadcast payload. */
   deployCalldata: Hex
+  recovery: SwapRecovery
+}
+
+/**
+ * Who can take back DAI the swap route cannot deliver: `account` signs `recoverERC20` through
+ * ERC-1271, and `salt` hides it in the escrow's `recoveryCommitment`.
+ */
+export interface SwapRecovery {
+  account: Address
+  salt: Fr
 }
 
 const ROUTE_BY_OUTPUT: Record<SwapOnWithdrawOutput, SwapRoute> = {
@@ -65,9 +64,10 @@ export function swapOutputForRoute(route: number): SwapOnWithdrawOutput | undefi
   )
 }
 
-/** Everything the portal and the escrow take out of a burn before the swap runs. */
+/** Everything the portal, the executor and the escrow take out of a burn before the swap runs. */
 export interface SwapDeductions {
-  processorTip: bigint
+  /** The relayer tip the plain withdrawal executor pays out of the burn. */
+  withdrawalRelayerTip: bigint
   proverTip: bigint
   /**
    * `OxidePortal.FPC_FUNDING_CUT` — skimmed to `FPC_FUNDER` on release, so the escrow never sees
@@ -80,15 +80,15 @@ export interface SwapDeductions {
 }
 
 /**
- * What the escrow actually swaps: the burn minus every deduction ahead of it. The portal pays the
- * tips and the FPC cut out of the burned amount, then the escrow holds back its relayer tip, so
- * this — not the typed amount — is the quote's exact input and the amount the route must be able
- * to fill.
+ * What the escrow actually swaps: the burn minus every deduction ahead of it. The portal takes the
+ * prover tip and the FPC cut, the executor pays the withdrawal relayer tip, then the escrow holds
+ * back its own relayer tip, so this — not the typed amount — is the quote's exact input and the
+ * amount the route must be able to fill.
  */
 export function swapInputAmount(amount: bigint, deductions: SwapDeductions): bigint {
   return (
     amount -
-    deductions.processorTip -
+    deductions.withdrawalRelayerTip -
     deductions.proverTip -
     deductions.fpcFundingCut -
     deductions.relayerTip
@@ -100,21 +100,17 @@ export function planSwapOnWithdraw(args: {
   output: SwapOnWithdrawOutput
   /** Final L1 recipient of the swap output (must accept ETH on the ETH route). */
   l1Recipient: Address
-  /**
-   * Signs the escrow's `recoverERC20` for DAI the route cannot deliver. Committed in the escrow
-   * address; the zero address has no key and is refused.
-   */
-  recoveryAddress: Address
+  recovery: SwapRecovery
   /** The gross burn amount, raw token units. */
   amount: bigint
-  processorTip: bigint
+  withdrawalRelayerTip: bigint
   proverTip: bigint
   fpcFundingCut: bigint
   /** DAI the escrow pays whoever completes the swap. */
   relayerTip: bigint
   /**
-   * Per-withdrawal value the escrow address and the recovery key commit to; the caller allocates
-   * it because the recovery key is derived from it before the plan exists.
+   * Per-withdrawal value the escrow address commits to; the caller allocates it because the
+   * recovery salt may be derived from it before the plan exists.
    */
   nonce: Hex
 }): SwapOnWithdrawPlan {
@@ -123,15 +119,22 @@ export function planSwapOnWithdraw(args: {
   const swapInput = swapInputAmount(args.amount, args)
   if (swapInput <= 0n) {
     throw new Error(
-      `planSwapOnWithdraw: nothing left to swap — amount ${args.amount} minus processorTip ` +
-        `${args.processorTip}, proverTip ${args.proverTip}, fpcFundingCut ${args.fpcFundingCut} ` +
+      `planSwapOnWithdraw: nothing left to swap — amount ${args.amount} minus withdrawalRelayerTip ` +
+        `${args.withdrawalRelayerTip}, proverTip ${args.proverTip}, fpcFundingCut ${args.fpcFundingCut} ` +
         `and relayerTip ${args.relayerTip} leaves ${swapInput}`,
     )
+  }
+  // No key signs for the zero address, so the escrow could never be recovered.
+  if (BigInt(args.recovery.account) === 0n) {
+    throw new Error("planSwapOnWithdraw: the recovery account must be nonzero")
   }
   const escrowArgs: SwapEscrowArgs = {
     route: swapRouteForOutput(args.output),
     recipient: args.l1Recipient,
-    recoveryAddress: args.recoveryAddress,
+    recoveryCommitment: deriveRecoveryCommitment(
+      args.recovery.salt,
+      EthAddress.fromString(args.recovery.account),
+    ).toString() as Hex,
     relayerTip: args.relayerTip,
     nonce: args.nonce,
   }
@@ -139,6 +142,7 @@ export function planSwapOnWithdraw(args: {
     escrow: predictSwapEscrowAddressLocally(args.swapEscrowFactory, escrowArgs),
     escrowArgs,
     deployCalldata: encodeSwapEscrowDeploy(escrowArgs),
+    recovery: args.recovery,
   }
 }
 
@@ -154,12 +158,12 @@ export function buildSwapEscrowExecuteCall(factory: Address, args: SwapEscrowArg
 }
 
 /**
- * `SwapEscrow.recoverERC20(signature, target, token, nonce, deadline)`, the escape hatch for DAI the
- * committed route cannot deliver. A reverting `deployAndExecute` unwinds the clone, so an escrow
- * whose swap never ran has no code: the deploy-only `deploy` leg and the recovery then ride one
- * Multicall3 `aggregate3`, all-or-nothing, the way {@link buildSipaSweepCall} deploys and sweeps a
- * SIPA. The signature comes from the derived recovery key (front-core
- * `buildSwapEscrowRecoverErc20Digest` + `signSipaRecovery`); any EOA can submit.
+ * `SwapEscrow.recoverERC20`, the escape hatch for DAI the committed route cannot deliver: the
+ * recovery account's ERC-1271 signature over `swapEscrowERC20RecoveryDigest`, plus the salt and
+ * account that open the escrow's `recoveryCommitment`. A reverting `deployAndExecute` unwinds the
+ * clone, so an escrow whose swap never ran has no code: the deploy-only `deploy` leg and the
+ * recovery then ride one Multicall3 `aggregate3`, all-or-nothing, the way {@link buildSipaSweepCall}
+ * deploys and sweeps a SIPA. Any EOA can submit.
  */
 export function buildSwapEscrowRecoverCall(params: {
   /** Whether the escrow already has code (`getCode` non-empty). */
@@ -167,6 +171,7 @@ export function buildSwapEscrowRecoverCall(params: {
   factory: Address
   escrow: Address
   args: SwapEscrowArgs
+  recovery: SwapRecovery
   signature: Hex
   target: Address
   token: Address
@@ -175,10 +180,14 @@ export function buildSwapEscrowRecoverCall(params: {
   deadline: bigint
   multicall3?: Address
 }): SwapEscrowCall {
-  const recoverData = encodeFunctionData({
-    abi: SwapEscrowAbi,
-    functionName: "recoverERC20",
-    args: [params.signature, params.target, params.token, params.nonce, params.deadline],
+  const recoverData = encodeSwapEscrowRecoverERC20({
+    recoverySalt: params.recovery.salt.toString() as Hex,
+    account: params.recovery.account,
+    signature: params.signature,
+    target: params.target,
+    token: params.token,
+    nonce: params.nonce,
+    deadline: params.deadline,
   })
   if (params.deployed) {
     return { to: params.escrow, data: recoverData }
@@ -214,29 +223,4 @@ export async function readFpcFundingCut(
     abi: OxidePortalAbi,
     functionName: "FPC_FUNDING_CUT",
   })) as bigint
-}
-
-/**
- * The L1-operation broadcast completing a swap plan: `SwapEscrowFactory` is the target, the
- * withdrawn token is the relayer's payout, the escrow `deployAndExecute` calldata is the payload,
- * executable once the broadcast block is proven and the withdrawal sits in the Outbox. The encoder
- * owns the tier→method mapping; dispatching on `tier.method` is the same call oxide-client's
- * `broadcastL1Operation` makes.
- */
-export function swapBroadcastCall(
-  broadcaster: SIPABroadcasterContract,
-  plan: Pick<SwapOnWithdrawPlan, "deployCalldata">,
-  addresses: { swapEscrowFactory: Address; dai: Address },
-): ContractFunctionInteraction {
-  const { tier, bytesLen, fields } = encodeL1OperationCalldata(
-    Buffer.from(plan.deployCalldata.slice(2), "hex"),
-  )
-  const method = (broadcaster.methods as Record<string, (...a: unknown[]) => unknown>)[tier.method]
-  return method!(
-    EthAddress.fromString(addresses.swapEscrowFactory),
-    EthAddress.fromString(addresses.dai),
-    bytesLen,
-    fields,
-    L1OperationCondition.broadcastBlockProven(),
-  ) as ContractFunctionInteraction
 }

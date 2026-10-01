@@ -3,9 +3,10 @@ data "aws_partition" "current" {}
 data "aws_region" "current" {}
 
 locals {
-  alert_topic_name = "${var.name_prefix}-alerts"
-  alert_topic_arn  = "arn:${data.aws_partition.current.partition}:sns:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:${local.alert_topic_name}"
-  alarm_arn        = "arn:${data.aws_partition.current.partition}:cloudwatch:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:alarm:${var.name_prefix}-*"
+  alert_topic_name       = "${var.name_prefix}-alerts"
+  alert_topic_arn        = "arn:${data.aws_partition.current.partition}:sns:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:${local.alert_topic_name}"
+  notification_topic_arn = coalesce(var.notification_topic_arn, aws_sns_topic.alerts.arn)
+  alarm_arn              = "arn:${data.aws_partition.current.partition}:cloudwatch:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:alarm:${var.name_prefix}-*"
 }
 
 data "aws_iam_policy_document" "alerts_key" {
@@ -162,7 +163,7 @@ resource "aws_db_event_subscription" "this" {
   for_each = var.rds_event_subscriptions
 
   name             = "${var.name_prefix}-${each.key}"
-  sns_topic        = aws_sns_topic.alerts.arn
+  sns_topic        = local.notification_topic_arn
   source_type      = "db-instance"
   source_ids       = each.value.source_ids
   event_categories = each.value.event_categories
@@ -235,8 +236,8 @@ resource "aws_cloudwatch_metric_alarm" "this" {
   }
 
   actions_enabled           = var.actions_enabled
-  alarm_actions             = [aws_sns_topic.alerts.arn]
-  ok_actions                = var.notify_recovery ? [aws_sns_topic.alerts.arn] : []
+  alarm_actions             = [local.notification_topic_arn]
+  ok_actions                = var.notify_recovery ? [local.notification_topic_arn] : []
   insufficient_data_actions = []
 
   tags = merge(

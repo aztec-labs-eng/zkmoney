@@ -109,14 +109,15 @@ pub contract PaylinkDirect {
         );
     }
 
-    /// Bearer claim straight to an Ethereum address: the link is the credential and the payout
-    /// target is not an L2 identity, so there is nothing to authorize. Consumes the same nullifier
-    /// as `claim` and the refund. Publishes the recipient and amount in the withdrawal log, so an
-    /// L1 claim is visible to anyone holding the link.
+    /// Bearer claim to L1: the link is the credential and the payout is not an L2 identity, so
+    /// there is nothing to authorize. The burn goes to `executor`, which runs the user payload that
+    /// `user_payload_hash` commits to. Consumes the same nullifier as `claim` and the refund.
+    /// Publishes the payout in the withdrawal log, so an L1 claim is visible to anyone holding the
+    /// link.
     #[external("private")]
-    fn claim_to_l1(l1_recipient: EthAddress, processor_tip: u128, prover_tip: u128) {
+    fn claim_to_l1(executor: EthAddress, user_payload_hash: Field, prover_tip: u128) {
         assert_is_initialized_private(self.context);
-        assert(!l1_recipient.is_zero(), "l1 recipient required");
+        assert(!executor.is_zero(), "executor required");
         let (note, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
             self.context,
             DIRECT_HASH,
@@ -124,8 +125,8 @@ pub contract PaylinkDirect {
         );
 
         execute_claim_to_l1(
-            l1_recipient,
-            processor_tip,
+            executor,
+            user_payload_hash,
             prover_tip,
             self.address,
             from_claimable_val,

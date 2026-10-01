@@ -1,10 +1,23 @@
+import docsDepositMd from "../content/deposit.md?raw"
+import docsDesktopMd from "../content/desktop.md?raw"
+import docsFaqJson from "../content/faq.json?raw"
+import docsGetStartedMd from "../content/get-started.md?raw"
+import docsGlossaryMd from "../content/glossary.md?raw"
 import docsHowItWorksMd from "../content/how-it-works.md?raw"
-import docsGuidesMd from "../content/guides.md?raw"
 import docsIndexMd from "../content/index.md?raw"
 import docsLimitsMd from "../content/limits.md?raw"
-import docsSecurityMd from "../content/security-and-exit.md?raw"
-import howItWorksMd from "../../web-wallet-desktop/HOW-IT-WORKS.md?raw"
-import userGuideMd from "../../web-wallet-desktop/USER-GUIDE.md?raw"
+import docsPasskeysMd from "../content/passkeys.md?raw"
+import docsPrivacyMd from "../content/privacy.md?raw"
+import docsPrivacyPolicyMd from "../content/privacy-policy.md?raw"
+import docsReceiveAndSendMd from "../content/receive-and-send.md?raw"
+import docsRunAnEnclaveMd from "../content/run-an-enclave.md?raw"
+import docsRunARelayerMd from "../content/run-a-relayer.md?raw"
+import docsTermsMd from "../content/terms.md?raw"
+import docsTrustMd from "../content/trust.md?raw"
+import docsExitMd from "../content/exit.md?raw"
+import docsWithdrawMd from "../content/withdraw.md?raw"
+import { SHOW_DRAFTS } from "./env"
+import { type FaqEntry, type FaqRenderOptions, faqMarkdown, parseFaq, visibleFaq } from "./faq"
 
 export type DocPage = {
   /** Browser-tab title. */
@@ -18,8 +31,124 @@ export type DocPage = {
 export type Route =
   { kind: "download" } | { kind: "doc"; path: string; page: DocPage } | { kind: "not-found" }
 
-export type NavItem = { path: string; group: string; label: string }
+export type NavItem = {
+  path: string
+  group: string
+  label: string
+  /** Leaves the docs: the download page is served from its own host, and has no sidebar. */
+  external?: true
+}
 export type NavGroup = { group: string; items: NavItem[] }
+
+/**
+ * Every page the site serves, in sidebar order. Every entry is product documentation written in
+ * this package; content/ is the only source.
+ *
+ * The FAQ is structured entries in content/faq.json, rendered to markdown by src/faq.ts. Its route
+ * exists only while at least one entry renders — every entry on a preview build, `published` ones
+ * otherwise. With none, the page is not-found and the sidebar has no link, which keeps the rule
+ * that no page can exist unlisted.
+ */
+export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Record<string, DocPage> {
+  return {
+    "/docs": {
+      title: "zk.money documentation",
+      markdown: docsIndexMd,
+      nav: { group: "Overview", label: "Overview" },
+    },
+    ...(visibleFaq(faq, faqOptions).length > 0
+      ? {
+          "/docs/faq": {
+            title: "FAQ — zk.money",
+            markdown: faqMarkdown(faq, faqOptions),
+            nav: { group: "Overview", label: "FAQ" },
+          },
+        }
+      : {}),
+    "/docs/get-started": {
+      title: "Get started — zk.money",
+      markdown: docsGetStartedMd,
+      nav: { group: "Using zk.money", label: "Get started" },
+    },
+    "/docs/deposit": {
+      title: "Deposit — zk.money",
+      markdown: docsDepositMd,
+      nav: { group: "Using zk.money", label: "Deposit" },
+    },
+    "/docs/receive-and-send": {
+      title: "Receive and send — zk.money",
+      markdown: docsReceiveAndSendMd,
+      nav: { group: "Using zk.money", label: "Receive and send" },
+    },
+    "/docs/withdraw": {
+      title: "Withdraw — zk.money",
+      markdown: docsWithdrawMd,
+      nav: { group: "Using zk.money", label: "Withdraw" },
+    },
+    "/docs/limits": {
+      title: "Limits — zk.money",
+      markdown: docsLimitsMd,
+      nav: { group: "About the system", label: "Limits" },
+    },
+    "/docs/trust": {
+      title: "Trust model — zk.money",
+      markdown: docsTrustMd,
+      nav: { group: "About the system", label: "Trust model" },
+    },
+    "/docs/passkeys": {
+      title: "Passkeys — zk.money",
+      markdown: docsPasskeysMd,
+      nav: { group: "About the system", label: "Passkeys" },
+    },
+    "/docs/privacy": {
+      title: "Privacy — zk.money",
+      markdown: docsPrivacyMd,
+      nav: { group: "About the system", label: "Privacy" },
+    },
+    "/docs/exit": {
+      title: "Exiting zk.money",
+      markdown: docsExitMd,
+      nav: { group: "About the system", label: "Exiting zk.money" },
+    },
+    "/docs/glossary": {
+      title: "Glossary — zk.money",
+      markdown: docsGlossaryMd,
+      nav: { group: "About the system", label: "Glossary" },
+    },
+    "/docs/desktop": {
+      title: "How to run the desktop app — zk.money",
+      markdown: docsDesktopMd,
+      nav: { group: "Run zk.money locally", label: "How to run the desktop app" },
+    },
+    "/docs/how-it-works": {
+      title: "How the desktop app works — zk.money",
+      markdown: docsHowItWorksMd,
+      nav: { group: "Run zk.money locally", label: "How the desktop app works" },
+    },
+    "/docs/run-an-enclave": {
+      title: "How to run an enclave — zk.money",
+      markdown: docsRunAnEnclaveMd,
+      nav: { group: "Run zk.money locally", label: "How to run an enclave" },
+    },
+    "/docs/run-a-relayer": {
+      title: "How to run a relayer — zk.money",
+      markdown: docsRunARelayerMd,
+      nav: { group: "Run zk.money locally", label: "How to run a relayer" },
+    },
+    // Top level, not under /docs: the Privacy Policy's own text sends readers to
+    // docs.zk.money/terms, and a later move to zk.money/terms needs no path change.
+    "/privacy-policy": {
+      title: "Privacy Policy — zk.money",
+      markdown: docsPrivacyPolicyMd,
+      nav: { group: "Legal", label: "Privacy Policy" },
+    },
+    "/terms": {
+      title: "Terms of Use — zk.money",
+      markdown: docsTermsMd,
+      nav: { group: "Legal", label: "Terms of Use" },
+    },
+  }
+}
 
 const DOCS_PREFIX = "docs."
 const DOWNLOAD_PREFIX = "download."
@@ -28,64 +157,24 @@ function isDocsHost(hostname: string): boolean {
   return hostname.startsWith(DOCS_PREFIX)
 }
 
-/** The docs' cross-references point at repo files; on the page they point at each other. */
-function rewriteDocLinks(markdown: string): string {
-  return markdown
-    .replaceAll("(./USER-GUIDE.md)", "(/guide)")
-    .replaceAll("(./HOW-IT-WORKS.md)", "(/how-it-works)")
+/** The browser's hostname; empty under the prerender, which has no location. */
+export function currentHostname(): string {
+  return globalThis.location?.hostname ?? ""
 }
 
-/**
- * Every page the site serves, in sidebar order. Entries under /docs are product documentation
- * written in this package; /guide and /how-it-works are the desktop docs, bundled verbatim at
- * build time from their canonical home in packages/web-wallet-desktop/.
- */
-export const DOC_PAGES: Record<string, DocPage> = {
-  "/docs": {
-    title: "zk.money documentation",
-    markdown: docsIndexMd,
-    nav: { group: "zk.money", label: "Start here" },
-  },
-  "/docs/how-it-works": {
-    title: "How zk.money works",
-    markdown: docsHowItWorksMd,
-    nav: { group: "zk.money", label: "How it works" },
-  },
-  "/docs/guides": {
-    title: "Using zk.money",
-    markdown: docsGuidesMd,
-    nav: { group: "zk.money", label: "Using zk.money" },
-  },
-  "/docs/limits": {
-    title: "Limits and availability — zk.money",
-    markdown: docsLimitsMd,
-    nav: { group: "zk.money", label: "Limits and availability" },
-  },
-  "/docs/security-and-exit": {
-    title: "Security and exit — zk.money",
-    markdown: docsSecurityMd,
-    nav: { group: "zk.money", label: "Security and exit" },
-  },
-  "/guide": {
-    title: "zk.money Desktop — User guide",
-    markdown: rewriteDocLinks(userGuideMd),
-    nav: { group: "Desktop app", label: "User guide" },
-  },
-  "/how-it-works": {
-    title: "zk.money Desktop — How it works",
-    markdown: rewriteDocLinks(howItWorksMd),
-    nav: { group: "Desktop app", label: "How the desktop app works" },
-  },
-}
+export const DOC_PAGES: Record<string, DocPage> = buildDocPages(parseFaq(docsFaqJson), {
+  showDrafts: SHOW_DRAFTS,
+})
 
 /**
- * The site's whole route table. `vercel.json` hands every unmatched path to index.html, so this
+ * The site's whole route table. `vercel.json` hands every unmatched path to not-found.html, so this
  * function — not the CDN — decides what a path renders, and an unknown path says so. One deploy
  * serves an environment's download host and its docs host; the docs host puts the docs index at
  * its root.
  */
 export function resolveRoute(pathname: string, hostname: string): Route {
-  const requested = pathname.replace(/\/+$/, "") || "/"
+  // A fragment names a place inside a page, so it never takes part in choosing one.
+  const requested = pathname.replace(/#.*$/, "").replace(/\/+$/, "") || "/"
   const path = requested === "/" && isDocsHost(hostname) ? "/docs" : requested
   if (path === "/") return { kind: "download" }
   if (!Object.hasOwn(DOC_PAGES, path)) return { kind: "not-found" }
@@ -99,13 +188,27 @@ export function downloadPageHref(hostname: string): string {
     : "/"
 }
 
-/** The sidebar, derived from the route table, so the two can never disagree. */
-export function docNav(): NavGroup[] {
+/** The group the download page joins: it is the first thing you do to run zk.money yourself. */
+const DOWNLOAD_NAV_GROUP = "Run zk.money locally"
+
+/**
+ * The sidebar, derived from the route table, so the two can never disagree — plus the download
+ * page, which is a page of this deploy served from the other host rather than a docs route.
+ */
+export function docNav(hostname: string): NavGroup[] {
   const items: NavItem[] = Object.entries(DOC_PAGES).map(([path, page]) => ({
     path,
     group: page.nav.group,
     label: page.nav.label,
   }))
+  // First in its group, and only there: the group's position comes from the pages around it.
+  const at = items.findIndex((item) => item.group === DOWNLOAD_NAV_GROUP)
+  items.splice(at < 0 ? items.length : at, 0, {
+    path: downloadPageHref(hostname),
+    group: DOWNLOAD_NAV_GROUP,
+    label: "Download the desktop app",
+    external: true,
+  })
   return [...new Set(items.map((item) => item.group))].map((group) => ({
     group,
     items: items.filter((item) => item.group === group),

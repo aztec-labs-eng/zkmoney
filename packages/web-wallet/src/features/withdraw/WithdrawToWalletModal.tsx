@@ -1,48 +1,55 @@
 import { Modal } from "../../ui/Modal"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
+  NOMINAL_USD_VALUATION,
   upsertSavedL1WalletContact,
   useAccountContext,
   useAssetContext,
   useAztecContext,
   useBalance,
   useContractServiceContext,
-  type WithdrawalRecord,
+  withdrawalLimits,
+  withdrawalMax,
 } from "@obsidion/front-core"
-import { provingProgress } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { chargedAmount } from "../deposit/DepositFromWalletModal"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import {
-  amountError,
-  decimalInput,
-  floorToCents,
-  parseAmount,
-  shortAddr,
-  usd,
-  usdFigure,
-} from "../../ui/format"
+import { amountError, decimalInput, parseAmount, usdFigure } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
-import { openNotificationsPanel } from "../../ui/NotificationsPanel"
-import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
+import { useBusyLabel } from "../operations/operations"
+import { OperationHandOff } from "../operations/OperationHandOff"
+import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
+import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
+import { Warning } from "../../ui/Warning"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 import { getConfig } from "../../config/env"
 import {
+  FEE_UNAVAILABLE_COPY,
   swapFloorAtomic,
   SwapFeeNote,
+  SwapGasWarning,
   useSwapSimulation,
   WithdrawalEstimate,
   withdrawalFeeDisplay,
-  WITHDRAW_TIP_DISPLAY,
 } from "./withdrawQuote"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
-import ethIcon from "../../assets/deposit/ethereum.webp"
+import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
+import { estimateText, WithdrawReview } from "./WithdrawReview"
+import { recordBurnDuration } from "./burnTiming"
+import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "./speedChoice"
+import {
+  LimitNotice,
+  OperationLimits,
+  usdFigureGrouped,
+  type LimitProblem,
+} from "../limits/publicLimit"
+import { LimitsInfoButton } from "../limits/AboutLimitsSheet"
 
 const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
 
@@ -50,27 +57,29 @@ const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
  * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient.
  *
  * The passkey ceremony is the last beat needing the user: the modal holds them through the prepare
- * and sign beats, then closes and pops the notification panel, where the withdrawal record's own
- * live row (minted by `BridgeNotificationProducer` off its phase) carries the proof. Cancel is only
- * honoured before the burn starts; past that the passkey sheet's own dismiss is the way out, and it
- * fails the withdrawal pre-mine. `onDone` — and with it the tracking sheet the screen opens — is
- * therefore only reached by a burn that mines before the hand-off.
+ * and sign beats, then `OperationHandOff` closes it while the burn carries on under the bell, with
+ * no cancel since the burn is away. Cancel is only honoured while
+ * the burn is still building; past that the passkey sheet's own dismiss is the way out, and it fails
+ * the withdrawal pre-mine. `onDone` fires once per burn: at the hand-off, or when it mines first.
  */
 export function WithdrawToWalletModal({
   recipient,
   walletName,
-  receiveAsset,
+  receiveAsset: initialAsset = "DAI",
+  recipientIsContract,
   onClose,
   onDone,
 }: {
   recipient: Address
   /** User label for the destination; saved with the contact on success. */
   walletName?: string
-  /** Output choice: DAI burns straight to the recipient; anything else routes through oxide's
-   *  swap escrow (see `submitSponsoredWithdrawal`). */
-  receiveAsset: WithdrawalReceiveAsset
+  /** The output the sheet opens on: DAI burns straight to the recipient; anything else routes
+   *  through oxide's swap escrow (see `submitSponsoredWithdrawal`). */
+  receiveAsset?: WithdrawalReceiveAsset
+  /** The ETH route pays with a plain transfer, which a contract can reject. */
+  recipientIsContract?: boolean
   onClose: () => void
-  onDone: (record: WithdrawalRecord) => void
+  onDone: () => void
 }) {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
@@ -81,82 +90,124 @@ export function WithdrawToWalletModal({
 
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
   const [stage, setStage] = useState<WithdrawStage>("building")
-  const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
   const [amount, setAmount] = useState("")
+  const [receiveAsset, setReceiveAsset] = useState(initialAsset)
   const [failedOnce, setFailedOnce] = useState(false)
   const cancelled = useRef(false)
-  const handedOff = useRef(false)
+  const left = useRef(false)
 
   const outcome = useProvingOutcome("withdraw")
 
-  // Also the fallback exit for a burn that never signs (an already-authorized session), so the
-  // modal can never sit on a spinner nothing will clear.
-  const handOff = useCallback(() => {
-    if (handedOff.current) return
-    handedOff.current = true
+  const leave = () => {
+    left.current = true
     outcome.finish()
-    openNotificationsPanel()
-    onClose()
-  }, [onClose, outcome])
+    onDone()
+  }
 
-  useEffect(() => {
-    if (phase !== "working") return
-    const onSigning = () => setBeat("signing")
-    const onSigned = (e: { failed?: boolean }) => !e.failed && handOff()
-    provingProgress.on("signing-start", onSigning)
-    provingProgress.on("signing-end", onSigned)
-    return () => {
-      provingProgress.off("signing-start", onSigning)
-      provingProgress.off("signing-end", onSigned)
-    }
-  }, [phase, handOff])
-
-  const symbol = walletAsset?.symbol ?? "zkUSD"
   const parsed = parseAmount(amount)
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
-  // The typed amount is what lands; the burn is that plus the tip the portal pays the finalizer.
-  // `charged` is the decimal-safe parse, so it is undefined for anything the burn would reject —
-  // and it gates the exact-units comparison below, which would otherwise throw on bad input.
-  const charged = chargedAmount(amount, WITHDRAW_TIP_DISPLAY, DEFAULT_DECIMALS)
-  // The burn is `charged`, and the simulation nets the processor tip off its own input — so
-  // simulating the typed amount would subtract that tip a second time and under-state every estimate.
+  const tipDisplay = formatUnits(WITHDRAW_RELAYER_TIP, DEFAULT_DECIMALS)
+  // The typed amount is what leaves the balance, so it is the burn. `charged` is its decimal-safe
+  // parse: undefined for anything the burn would reject, which gates the exact-units comparisons
+  // below that would otherwise throw on bad input.
+  const charged = chargedAmount(amount, "0", DEFAULT_DECIMALS)
   const chargedAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
+  // Kept through the working phase, so a failed or cancelled burn comes back to the same choice.
+  const speed = useSpeedChoice({ active: phase !== "amount", node: obsidionWallet?.node })
+  // A swap simulation nets its own fees off its input, so it is priced on the burn.
   const quote = useSwapSimulation({
     receiveAsset,
     amountAtomic: chargedAtomic,
     recipient,
     network: getConfig().network,
+    proverTip: speed.pricedTip,
   })
-  // A swap route must also leave the escrow something to swap once the tips and the portal's FPC cut
-  // come out, or the plan throws at submit. That floor is priced live, off the relayer's simulated
-  // gas; the flat $1 stays the direct route's own minimum. A swap the simulation cannot price has no
-  // tip to commit to, so it never validates.
-  const swapMinimumAtomic = swapFloorAtomic(quote)
-  const minimum = Math.max(1, Number(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS)))
-  const swapPriced = receiveOption.direct || quote.fee !== undefined
+  // Judged only on a priced fee: an unread one blocks Confirm on its own.
+  const speedOutcome = useSpeedOutcome(
+    speed,
+    speed.offer && quote.fee
+      ? chargedAtomic !== undefined &&
+          chargedAtomic > quote.fee.floorAtomic - quote.fee.proverTip + speed.offer.proverTip
+      : undefined,
+  )
+  const { proverTip } = speedOutcome
+  const feeDisplay = withdrawalFeeDisplay(quote)
+  // What the recipient loses to the fee on a direct route. A swap escrow takes its remaining fees
+  // out of the burn itself, so only the withdrawal relayer tip comes off here.
+  const chargeDisplay = receiveOption.direct ? feeDisplay : tipDisplay
+  // A swap route must leave the escrow something to swap once the tips and the portal's FPC cut come
+  // out, or the plan throws at submit. That floor is priced live, off the relayer's simulated gas.
+  // A route that cannot be priced has no fee to charge and no tip to commit to, so it never
+  // validates.
+  const swapMinimumAtomic = receiveOption.direct ? 0n : swapFloorAtomic(quote)
+  // The fee comes out of the burn, so a withdrawal at or below it would pay the recipient nothing.
+  const chargeAtomic =
+    chargeDisplay !== undefined ? parseUnits(chargeDisplay, DEFAULT_DECIMALS) : undefined
+  const floorAtomic = bigIntMax(swapMinimumAtomic, chargeAtomic ?? 0n)
+  const minimum = Math.max(1, Number(formatUnits(floorAtomic, DEFAULT_DECIMALS)))
+  // The balance is the deployment's settlement token, which policy values at a stated $1.
+  const valuation = NOMINAL_USD_VALUATION
+  const limits =
+    chargedAtomic !== undefined
+      ? withdrawalLimits({ debitAtomic: chargedAtomic, decimals: DEFAULT_DECIMALS, valuation })
+      : undefined
+  const problem: LimitProblem | undefined =
+    limits?.publicLimit === "valuation-unavailable"
+      ? "valuation"
+      : limits?.publicLimit === "over"
+      ? "public"
+      : limits?.protocolCeiling === "over"
+      ? "protocol"
+      : undefined
   const valid =
     charged !== undefined &&
+    chargeAtomic !== undefined &&
     parsed >= 1 &&
-    parseUnits(amount, DEFAULT_DECIMALS) > swapMinimumAtomic &&
-    swapPriced
+    parseUnits(amount, DEFAULT_DECIMALS) > floorAtomic &&
+    quote.fee !== undefined &&
+    !problem
   // The tip the burn commits to is the one on screen: a swap confirms only off a settled simulation.
   const swapCommit =
     !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
-      ? { relayerTip: quote.fee.relayerTip, ...quote.estimate }
+      ? { relayerTip: quote.fee.swapRelayerTip, ...quote.estimate }
       : undefined
-  const confirmable = receiveOption.direct || swapCommit !== undefined
+  // Likewise the prover tip: the fee on screen was priced with the one the burn will carry.
+  const confirmable =
+    (receiveOption.direct || swapCommit !== undefined) && quote.fee?.proverTip === proverTip
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
+  // Checked apart from `valid`: an amount over both the balance and the limit names the balance.
   const overspent =
     assetsLoaded &&
-    valid &&
-    parseUnits(charged, DEFAULT_DECIMALS) > (walletAsset?.balanceAtomic ?? 0n)
-  const maxAmount = walletAsset
-    ? floorToCents(bigIntMax(walletAsset.balanceAtomic - WITHDRAW_PROCESSOR_TIP, 0n), DEFAULT_DECIMALS)
-    : "0"
+    chargedAtomic !== undefined &&
+    chargedAtomic > (walletAsset?.balanceAtomic ?? 0n)
+  // The fee comes out of what is typed, so MAX needs no room for it.
+  const max = walletAsset
+    ? withdrawalMax({
+        spendableAtomic: walletAsset.balanceAtomic,
+        decimals: DEFAULT_DECIMALS,
+        valuation,
+      })
+    : undefined
+  const maxAmount =
+    max?.status === "available" ? formatUnits(max.atomic, DEFAULT_DECIMALS) : undefined
+  const floorFigure = usdFigure(formatUnits(floorAtomic, DEFAULT_DECIMALS))
+  const short =
+    assetsLoaded &&
+    walletAsset &&
+    quote.fee !== undefined &&
+    walletAsset.balanceAtomic <= floorAtomic
+      ? `Your balance can't cover the withdrawal fee (${floorFigure}).`
+      : undefined
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
-  const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
-  const feeDisplay = withdrawalFeeDisplay(receiveAsset, quote)
+  const busyLabel = useBusyLabel()
+  const feeFigure = feeDisplay === undefined ? "$--" : usdFigure(feeDisplay)
+  // What is left of the burn once the whole fee is out, in the burned asset.
+  const sent =
+    valid && chargedAtomic !== undefined
+      ? usdFigure(formatUnits(chargedAtomic - floorAtomic, DEFAULT_DECIMALS))
+      : "$--"
+  const unsponsored = useSponsoredActionBlock(phase === "confirm")
 
   const run = async () => {
     if (!valid) return
@@ -164,10 +215,8 @@ export function WithdrawToWalletModal({
     outcome.start("building")
     setPhase("working")
     setStage("building")
-    setBeat("preparing")
     const cancellation = new Error("Cancelled")
     cancelled.current = false
-    handedOff.current = false
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
     try {
@@ -183,6 +232,8 @@ export function WithdrawToWalletModal({
         recipient,
         charged,
         (s) => {
+          // Only here. `submitting` lands after the burn has mined, and the gateway answers a
+          // cancel by dropping the record — past this point that would erase a real withdrawal.
           if (s === "proving" && cancelled.current) throw cancellation
           outcome.updateStage(s)
           setStage(s)
@@ -190,17 +241,21 @@ export function WithdrawToWalletModal({
         walletName,
         receiveAsset,
         swapCommit,
+        proverTip,
       )
       outcome.finish()
       // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
       // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
-      fireEvent("withdraw_submitted", {
-        duration_ms: elapsed(),
-        amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
-      })
+      if (record.phase !== "submitting") {
+        const durationMs = elapsed()
+        void recordBurnDuration(durationMs)
+        fireEvent("withdraw_submitted", {
+          duration_ms: durationMs,
+          amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+        })
+      }
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
-      if (handedOff.current) return
-      onDone(record)
+      if (!left.current) onDone()
     } catch (e) {
       if (e === cancellation || isPasskeyCancelled(e)) {
         outcome.cancel()
@@ -209,6 +264,7 @@ export function WithdrawToWalletModal({
       }
       outcome.finish()
       fireEvent("action_failed", { action: "withdraw:submit", code: failureCode(e) })
+      if (left.current) return
       showReportableError(e, "withdraw:submit")
       setFailedOnce(true)
       setPhase("confirm")
@@ -216,80 +272,29 @@ export function WithdrawToWalletModal({
   }
 
   // No dismissing mid-burn: the record is already seeded and the proof cannot be abandoned safely.
-  const dismiss = () => {
-    if (phase !== "working") onClose()
-  }
-
-  const breakdown = (
-    <div className="ww-deposit__facts">
-      {phase === "confirm" && (
-        <>
-          <div className="ww-deposit__fact">
-            <span>To</span>
-            <b>{destination}</b>
-          </div>
-          <div className="ww-deposit__fact">
-            <span>Token</span>
-            <b>{symbol}</b>
-          </div>
-          <div className="ww-deposit__fact">
-            <span>Network</span>
-            <b>
-              <img src={ethIcon} alt="" width={16} height={16} />
-              Ethereum (ERC20)
-            </b>
-          </div>
-        </>
-      )}
-      <div className="ww-deposit__fact">
-        <span>Receive as</span>
-        <b>
-          <img src={receiveOption.icon} alt="" width={16} height={16} />
-          {receiveOption.symbol}
-        </b>
-      </div>
-      <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
-      {receiveOption.direct && (
-        <div className="ww-deposit__fact">
-          <span>You receive</span>
-          <b>{valid ? usd(parsed) : "$--"}</b>
-        </div>
-      )}
-      {/* Only the processor tip is added on top of the typed amount; a swap route's remaining fees
-          come out of the burn, so its figure carries no leading plus. */}
-      <div className="ww-deposit__fact">
-        <span>Fee</span>
-        <b>
-          {feeDisplay === undefined
-            ? "$--"
-            : `${receiveOption.direct ? "+" : ""}${usdFigure(feeDisplay)}`}
-        </b>
-      </div>
-      {!receiveOption.direct && <SwapFeeNote state={quote} amountAtomic={chargedAtomic} />}
-      <hr className="ww-divider" />
-      <div className="ww-deposit__fact">
-        <span>Total</span>
-        <b>{charged ? usdFigure(charged) : "$--"}</b>
-      </div>
-    </div>
-  )
+  const dismiss = phase === "working" ? undefined : onClose
 
   return (
-    <Modal variant="bare" label="Withdraw" className="ww-deposit-warning ww-fund" onClose={phase === "working" ? undefined : onClose}>
+    <Modal
+      variant="bare"
+      label="Withdraw"
+      className={phase === "confirm" ? "ww-deposit-warning ww-sheet--detail" : "ww-deposit-warning"}
+      onClose={dismiss}
+    >
       {phase !== "working" && (
         <>
           <div className="ww-deposit-warning__close">
             <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
           </div>
-          <span className="ww-deposit__connect-icon">
-            <Icon name="tray-withdraw" size={24} color="#fff" />
-          </span>
-          <div>
-            <GradientText size={24} weight={700}>
-              Withdraw
-            </GradientText>
-            <div className="ww-fund__addr">{destination}</div>
-          </div>
+          {phase === "confirm" && (
+            <span className="ww-deposit__connect-icon">
+              <Icon name="tray-withdraw" size={24} color="#fff" />
+            </span>
+          )}
+          <GradientText size={24} weight={700}>
+            Withdraw
+          </GradientText>
+          <TeeSignerNotice />
         </>
       )}
 
@@ -297,50 +302,98 @@ export function WithdrawToWalletModal({
         <>
           <div className="ww-fund__fields">
             <span className="ww-fund__label ww-withdraw__amount-label">
-              Amount
+              <span>Amount from your balance</span>
               <span>
-                Available: <b>${walletBalance}</b>
+                Available: <b>{usdFigureGrouped(String(walletBalance))}</b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">
               <span>
                 <input
-                  aria-label="Amount"
+                  aria-label="Amount from your balance"
                   inputMode="decimal"
                   autoFocus
                   data-autofocus
-                  placeholder={`Minimum ${usdFigure(String(minimum))}`}
+                  placeholder={`Minimum ${usdFigureGrouped(String(minimum))}`}
                   value={amount}
                   onChange={(e) => setAmount(decimalInput(e.target.value))}
                 />
-                <small>${valid ? parsed : 0}</small>
+                <small>{usdFigureGrouped(String(Number.isFinite(parsed) ? parsed : 0))}</small>
               </span>
               <span className="ww-withdraw__amount-side">
                 <button
                   type="button"
                   className="zkm-btn-reset ww-withdraw__paste"
-                  onClick={() => walletAsset && setAmount(maxAmount)}
+                  disabled={!maxAmount}
+                  onClick={() => maxAmount && setAmount(maxAmount)}
                 >
                   MAX
                 </button>
-                <span className="ww-deposit__pill">{symbol}</span>
+                <WithdrawalAssetPicker inline value={receiveAsset} onChange={setReceiveAsset} />
               </span>
             </label>
-            {overspent && <span className="ww-pay__error">Balance not enough</span>}
+            <OperationLimits
+              operation="withdrawal"
+              minimum={usdFigureGrouped(String(minimum))}
+              info={
+                <LimitsInfoButton
+                  topic="limit"
+                  label="About the withdrawal limit"
+                  capacity={{ kind: "active" }}
+                />
+              }
+            />
+            {short ? (
+              <span className="ww-pay__error">{short}</span>
+            ) : problem && !overspent ? (
+              <LimitNotice
+                operation="withdrawal"
+                problem={problem}
+                maximum={
+                  maxAmount && max?.status === "available" && max.bound !== "protocol-ceiling"
+                    ? usdFigureGrouped(maxAmount)
+                    : undefined
+                }
+                onUseMaximum={maxAmount ? () => setAmount(maxAmount) : undefined}
+              />
+            ) : (
+              overspent && <span className="ww-pay__error">Balance not enough</span>
+            )}
             {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
-            {breakdown}
+            <div className="ww-deposit__input ww-sheet__fact">
+              <span>Withdrawal fee</span>
+              <b style={{ fontSize: 14 }}>{feeFigure}</b>
+            </div>
+            {receiveOption.direct ? (
+              quote.status === "unavailable" && <Warning title={FEE_UNAVAILABLE_COPY} />
+            ) : (
+              <>
+                <SwapFeeNote state={quote} />
+                <div className="ww-fund__label">
+                  <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
+                </div>
+                <SwapGasWarning state={quote} amountAtomic={chargedAtomic} />
+              </>
+            )}
+            {recipientIsContract && receiveAsset === "ETH" && (
+              <Warning title="This address is a contract">
+                The ETH route pays it with a plain transfer, and a contract that rejects ETH would
+                leave the funds stuck at the swap escrow. Pick a different address, or receive USDC
+                or USDT instead.
+              </Warning>
+            )}
             {!cleared && (
               <ScreeningNotice
                 verdict={verdict}
                 checkingCopy="Checking address…"
                 blockedFallback="This address can't receive withdrawals."
-                errorCopy="Couldn't verify this address."
+                errorCopy="Couldn't verify this address. Check your internet connection or try another address."
                 onRetry={rescreen}
               />
             )}
           </div>
           <PrimaryGradientButton
-            title="Withdraw money"
+            title="Review"
             isDisabled={!valid || overspent || !cleared}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}
@@ -351,22 +404,33 @@ export function WithdrawToWalletModal({
       {phase === "confirm" && (
         <>
           <div className="ww-fund__fields">
-            {breakdown}
-            {/* Reachable when the balance lands after continue — the CTA is dead without this. */}
+            <WithdrawReview
+              recipient={recipient}
+              walletName={walletName}
+              asset={receiveAsset}
+              send={
+                receiveOption.direct ? sent : `${sent} ≈ ${estimateText(swapCommit, receiveAsset)}`
+              }
+              fee={feeFigure}
+              total={charged ? usdFigure(charged) : "$--"}
+              speed={<SpeedRow choice={speed} outcome={speedOutcome} />}
+            />
+            {/* Reachable when the balance lands after review — the CTA is dead without this. */}
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
           </div>
+          <SponsoredActionNotice reason={unsponsored} />
           <PrimaryGradientButton
-            title={busy ? "Another transaction in progress…" : ready ? "Confirm Withdrawal" : "Connecting…"}
-            isDisabled={!ready || !valid || overspent || !confirmable || busy}
+            title={busy ? busyLabel : ready ? "Confirm withdrawal" : "Connecting…"}
+            isDisabled={!ready || !valid || overspent || !confirmable || busy || !!unsponsored}
             onClick={run}
-            style={{ width: "100%", height: 48 }}
+            style={{ width: "100%" }}
           />
         </>
       )}
 
       {phase === "working" && (
-        <PayWorking
-          beat={beat}
+        <OperationHandOff
+          onLeave={leave}
           onCancel={
             stage === "building"
               ? () => {

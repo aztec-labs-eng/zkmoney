@@ -4,14 +4,33 @@
  */
 import { expect, type Page } from "@playwright/test"
 import { CHAIN_POLL, mineBlocks } from "./chain"
-import { continuePastPhoneSteps, readAccountStorage } from "./browser"
+import { continuePastPhoneSteps, readAccountStorage, readWalletKey, walletEntries } from "./browser"
 import { fundRegistrationDeposit } from "./l1"
+
+// registrationTerms.ts: one key per `account:tag`, all under this prefix (the legacy single key
+// is the prefix itself).
+const TERMS_KEY = "webwallet.registration.terms"
+
+/** The stored quote, whichever registration on this device holds one. */
+const termsSnapshot = async (page: Page) =>
+  Object.values(await walletEntries(page, TERMS_KEY))[0] ?? null
+
+/** The signed schedule the wallet stored at claim time, once it is there. */
+export async function storedRegistrationTerms(
+  page: Page,
+  timeoutMs = 30_000,
+): Promise<{ fee: string; minDeposit: string; feeWaived: boolean }> {
+  await expect.poll(() => termsSnapshot(page), { timeout: timeoutMs }).not.toBeNull()
+  return JSON.parse((await termsSnapshot(page))!) as never
+}
 
 // PendingRegistrationStore key; WebStorageAdapter scopes it as `obsidion.<storageId>.<key>`.
 const RECORDS_KEY = "@obsidion/pending-registration/records"
 
 /** The durable registration record's fields the e2e asserts on. */
 export interface StoredRegistrationRecord {
+  /** The predicted L1 OxideAccount the record is keyed by. */
+  account: string
   tag: string
   phase: string
   sipaAddress: string
@@ -54,7 +73,7 @@ export async function revealedDepositAddress(page: Page, timeoutMs = 300_000): P
  * Drive the full onboarding flow and land on the wallet home. Each stage transition is an on-chain
  * assertion: the register dialog is reached after a live Registry claim-status read; the deposit
  * address is revealed once the durable record + signed NameClaim exist; funding the address on L1
- * is what the deposit watch turns into instant access ("All set!" → carousel → home). Confirmation
+ * is what the deposit watch turns into instant access ("All set!" → home). Confirmation
  * — the relayer's sweep writing the Registry — is proven separately below, by waiting for the
  * background detection tick to settle the identity and cache the NameClaim artifacts.
  *
@@ -82,7 +101,12 @@ export async function onboard(
   page: Page,
   handle: string,
   flowTimeout: number,
-  opts?: { consent?: "grant" | "decline" },
+  opts?: {
+    consent?: "grant" | "decline"
+    /** Funds the revealed address; the default sends the deployment's standard total. */
+    fund?: (depositAddress: string) => Promise<void>
+    posture?: "laptop" | "phone"
+  },
 ): Promise<string> {
   await page.goto(`/claim/${handle}`)
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
@@ -91,33 +115,32 @@ export async function onboard(
   await page.getByTestId("unlock-access").click()
   await expectRegistrationSheet(page, handle)
   // Deposit: real passkey ceremony, then the claim chains automatically on the same spinner and
-  // the pending step reveals the registration deposit address.
+  // the pending step reveals the registration deposit address. A laptop holds at the phone steps
+  // first; a phone's own passkey opens at once.
   await page.getByRole("button", { name: /^Deposit/ }).click()
-  await continuePastPhoneSteps(page)
+  if (opts?.posture !== "phone") await continuePastPhoneSteps(page)
   const depositAddress = await revealedDepositAddress(page)
   // The deferred SIPA broadcast is what the relayer sweeps from — wait for it to land before
   // funding, so a broadcast failure surfaces here instead of as a sweep that never comes.
   await expect
     .poll(async () => (await pendingRegistrationRecord(page))?.broadcast, { timeout: 180_000 })
     .toBe(true)
-  await fundRegistrationDeposit(depositAddress)
-  // The deposit covers the quote, so entry is instant — before the relayer's sweep.
-  await expect(page.getByTestId("all-set")).toBeVisible({ timeout: 180_000 })
-  // Onboarding carousel: two Next slides, then "Let's go!" opens the analytics consent
-  // prompt — the last gate before Home. Decline by default so other specs send nothing.
-  await page.getByRole("button", { name: /^Next/ }).click()
-  await page.getByRole("button", { name: /^Next/ }).click()
-  await page.getByRole("button", { name: /Let's go!/ }).click()
-  await expect(page.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible()
+  await (opts?.fund ?? fundRegistrationDeposit)(depositAddress)
+  // The deposit covers the quote, so entry is instant — before the relayer's sweep. "All set!" is
+  // deliberately transient (1.4s), so synchronize on the consent prompt it hands to — the last gate
+  // before Home. Decline by default so other specs send nothing.
+  await expect(page.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible({
+    timeout: 180_000,
+  })
   await page
     .getByRole("button", {
       name: (opts?.consent ?? "decline") === "grant" ? "Share anonymous data" : "No thanks",
     })
     .click()
   await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: flowTimeout })
-  const address = await page.evaluate(
-    () => JSON.parse(localStorage.getItem("webwallet.identity")!).address as string,
-  )
+  const address = (
+    JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as { address: string }
+  ).address
   expect(address).toMatch(/^0x/)
   // Settlement rides the relayer's sweep plus the L1→L2 credit, whose message ripens only in a
   // mined L2 block — nothing mines on its own under --no-ticker, so mine one between reads. The
@@ -128,8 +151,20 @@ export async function onboard(
       return isIdentitySettled(page)
     }, CHAIN_POLL)
     .toBe(true)
+  // The settled identity's passkey-name hint lands a moment later, behind the identity map's
+  // lock. A reload before it would ask for the name on the next plain /enter.
+  await expect.poll(() => passkeyNameHint(page), { timeout: 30_000 }).toBe(handle)
   expect(await hasCachedNameClaim(page, address, 120_000)).toBe(true)
   return address
+}
+
+/** The name the identity map remembers for the session's passkey, or null. */
+export async function passkeyNameHint(page: Page): Promise<string | null> {
+  const credentialId = await readWalletKey(page, "webwallet.credentialId")
+  const raw = await readWalletKey(page, "obsidion.obsidion_web_passkey_identity_map")
+  if (!credentialId || !raw) return null
+  const map = JSON.parse(raw) as { entries?: Record<string, { usertag?: string }> }
+  return map.entries?.[credentialId]?.usertag ?? null
 }
 
 /**
@@ -138,11 +173,9 @@ export async function onboard(
  * Registry resolves the name to the account, so this is where the e2e proves the sweep landed. A
  * retracted identity (the name race was lost) reads as unsettled.
  */
-export function isIdentitySettled(page: Page): Promise<boolean> {
-  return page.evaluate(() => {
-    const raw = localStorage.getItem("webwallet.identity")
-    return raw ? (JSON.parse(raw) as { pending?: boolean }).pending !== true : false
-  })
+export async function isIdentitySettled(page: Page): Promise<boolean> {
+  const raw = await readWalletKey(page, "webwallet.identity")
+  return raw ? (JSON.parse(raw) as { pending?: boolean }).pending !== true : false
 }
 
 /** {@link isIdentitySettled}, polled — for callers that mine their own blocks. */

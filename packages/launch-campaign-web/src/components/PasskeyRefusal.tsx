@@ -1,8 +1,22 @@
-import { refusalFor as sharedRefusalFor, type RefusalRow, type RefusalState } from "@obsidion/passkey-web"
+import {
+  currentDevicePosture,
+  IN_APP_BROWSER_REFUSAL,
+  IN_APP_BROWSER_ROWS,
+  REFUSAL_ROWS,
+  currentIsInAppBrowser,
+  currentOpenInBrowserHref,
+  refusalFor as sharedRefusalFor,
+  type RefusalRow,
+  type RefusalState,
+} from "@obsidion/passkey-web"
+import { currentBrowserEscapeUrl } from "../lib/browserEscapeUrl"
 import { GlassPill, GradientButton } from "./Chrome"
+import { OpenInBrowser } from "./OpenInBrowser"
 import { ReportErrorLink } from "./ReportError"
 
 export type { RefusalState }
+
+export const UNSUPPORTED_ALGORITHM_REFUSAL = "UnsupportedAlgorithmError"
 
 /**
  * The campaign's own refusal rows beside the shared ones: a wallet-created passkey the campaign has
@@ -17,10 +31,40 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
       "No campaign account was found for this passkey. Create an account to reserve a tag, or " +
       "open zk.money on the device you signed up on.",
   },
+  NotSupportedError: IN_APP_BROWSER_ROWS.NotSupportedError!,
+  NoPrfError: {
+    ...REFUSAL_ROWS.NoPrfError!,
+    message:
+      "This passkey didn't return the key the wallet needs. Select Try again, then use a security " +
+      "key or choose a different passkey manager in your browser's prompt. On a computer, you can " +
+      "also open this page in your phone's browser and sign up there. You can delete the " +
+      "passkey this attempt saved from the password manager that holds it.",
+  },
+  [UNSUPPORTED_ALGORITHM_REFUSAL]: {
+    title: "This passkey can't protect a wallet",
+    retry: true,
+    message:
+      "Your passkey manager made a type of key that the wallet can't use. Update your browser, then " +
+      "select Try again and save the passkey in Google Password Manager, iCloud Keychain or " +
+      "1Password. You can delete the passkey this attempt saved from the passkey manager that holds it.",
+  },
+}
+
+const LAPTOP_ROWS: Record<string, RefusalRow> = {
+  DeviceBoundPasskeyError: {
+    ...REFUSAL_ROWS.DeviceBoundPasskeyError!,
+    message:
+      "This passkey can't be backed up, so it can't protect an account. Select Try again, choose " +
+      "your browser's option for a phone or another device, and scan the QR code. Save the passkey " +
+      "in a passkey manager that syncs on that phone, such as iCloud Keychain or Google Password " +
+      "Manager. Or use your security key. If a password manager on this computer offers to save " +
+      "the passkey, decline it.",
+  },
 }
 
 export function refusalFor(error: { name: string }): RefusalRow {
-  return sharedRefusalFor(error, CAMPAIGN_ROWS)
+  const laptopRow = currentDevicePosture() === "laptop" ? LAPTOP_ROWS[error.name] : undefined
+  return laptopRow ?? sharedRefusalFor(error, CAMPAIGN_ROWS)
 }
 
 /**
@@ -33,24 +77,49 @@ export function PasskeyRefusal({
   onRetry,
   onBack,
   busy = false,
+  cause,
 }: {
   error: RefusalState
   onRetry: () => void
   onBack: () => void
   busy?: boolean
+  cause?: unknown
 }) {
-  const row = refusalFor(error)
-  return (
-    <div className="lcw-result" data-testid="passkey-refused" data-reason={error.name}>
-      <h2>{row.title}</h2>
-      <p role="alert">{row.message ?? error.message}</p>
+  // An iOS in-app browser's refusal takes the in-app row. An app's own browser never answers a
+  // passkey request, so there the row offers no retry.
+  const found = refusalFor(
+    error.name === IN_APP_BROWSER_REFUSAL ? { name: "NotSupportedError" } : error,
+  )
+  const row = found.openInBrowser && currentIsInAppBrowser() ? { ...found, retry: false } : found
+  const message = row.message ?? error.message
+  const escapeUrl = row.openInBrowser ? currentBrowserEscapeUrl() : undefined
+  const escapeHref = escapeUrl ? currentOpenInBrowserHref(escapeUrl) : undefined
+  const RetryButton = escapeHref ? GlassPill : GradientButton
+  const actions = (
+    <>
       {row.retry && (
-        <GradientButton onClick={onRetry} disabled={busy}>
+        <RetryButton onClick={onRetry} disabled={busy}>
           Try again
-        </GradientButton>
+        </RetryButton>
       )}
       <GlassPill onClick={onBack}>Back</GlassPill>
-      <ReportErrorLink context="campaign:reserve" title={`Passkey refused: ${error.name}`} error={error.name} />
+    </>
+  )
+  return (
+    <div
+      className="lcw-result lcw-result--refusal"
+      data-testid="passkey-refused"
+      data-reason={error.name}
+    >
+      <h2>{row.title}</h2>
+      <p role="alert">{message}</p>
+      {escapeUrl && escapeHref && <OpenInBrowser href={escapeHref} url={escapeUrl} />}
+      {escapeHref ? <div className="lcw-result__actions">{actions}</div> : actions}
+      <ReportErrorLink
+        context="campaign:reserve"
+        title={`Passkey refused: ${error.name}`}
+        error={cause ?? message}
+      />
     </div>
   )
 }

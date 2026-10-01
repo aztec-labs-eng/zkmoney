@@ -2,7 +2,6 @@ export {
   APP_NOTIFICATION_LIMIT,
   APP_NOTIFICATION_STORAGE_KEY,
   AppNotificationStore,
-  toNativeNotificationDTO,
 } from "./AppNotificationStore"
 export type {
   AppNotificationEntry,
@@ -11,7 +10,6 @@ export type {
   BridgeNotificationTarget,
   CreateAppNotificationInput,
   CreateAppNotificationResult,
-  NativeNotificationProjection,
   TransferNotificationTarget,
   PaylinkClaimedNotificationTarget,
   PaylinkReclaimableNotificationTarget,
@@ -20,10 +18,11 @@ export type {
   PotInviteNotificationTarget,
   PotActivityNotificationTarget,
   GroupActivityNotificationTarget,
+  MigrationResidualsNotificationTarget,
 } from "./AppNotificationStore"
 export { NotificationProducerRegistry, SnapshotNotificationProducer } from "./NotificationProducer"
 export type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
-export { BridgeNotificationProducer } from "./BridgeNotificationProducer"
+export { BridgeNotificationProducer, sipaDepositInflightLabel } from "./BridgeNotificationProducer"
 export type {
   BridgeNotificationFeed,
   BridgeNotificationOptions,
@@ -42,6 +41,14 @@ export {
 export type { PaylinkClaimedNotificationProducerOptions } from "./PaylinkClaimedNotificationProducer"
 export { ReorgNotificationProducer, reorgNotificationInput } from "./ReorgNotificationProducer"
 export type { ReorgNotificationProducerOptions } from "./ReorgNotificationProducer"
+export {
+  RegistrationNotificationProducer,
+  registrationStage,
+} from "./RegistrationNotificationProducer"
+export type {
+  RegistrationNotificationProducerOptions,
+  RegistrationStage,
+} from "./RegistrationNotificationProducer"
 export {
   CONTACT_ADDED_PRODUCER_ID,
   contactAddedNotificationInput,

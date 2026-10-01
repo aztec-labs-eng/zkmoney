@@ -1,12 +1,12 @@
 /**
  * The self-finalize exit in the browser: when no relayer has released a proven withdrawal, the user
- * submits the `Pool.processWithdrawals` batch themselves, carrying their own burn as its single
- * entry. Nobody chooses the payee: the burn named the recipient before it was ever signed, and the
- * processor tip the burn offered is paid to whoever submits — here, the user.
+ * submits its `OxidePortal.withdraw` call themselves. Nobody chooses the payee: the burn named the
+ * recipient before it was ever signed. The call names who takes the relayer tip the burn offered,
+ * plus the deployment's withdrawal subsidy: the channel's `target`.
  *
  * The sdk owns the calldata (`buildWithdrawFinalizationCall`); this file supplies the browser
- * collaborators — the manifest-derived pool + portal identity, the pre-submit already-released
- * read, and the submission channel it shares with the deposit exits.
+ * collaborators — the manifest-derived portal identity and executor, the pre-submit
+ * already-released read, and the submission channel it shares with the deposit exits.
  *
  * Unlike the deposit exits this module exposes no `getConfig()`-shaped entry of its own: the node
  * and the TEE signer live in React context, so the call site hands them in — or hands in nothing,
@@ -51,7 +51,10 @@ export interface FinalizeWallet {
 }
 
 /** The calldata builder, already bound to whatever chain access it needs. */
-export type FinalizationBuilder = (burnTxHash: Hex) => Promise<WithdrawFinalizationCall>
+export type FinalizationBuilder = (
+  burnTxHash: Hex,
+  tipRecipient: Address,
+) => Promise<WithdrawFinalizationCall>
 
 export interface SelfFinalizeDeps {
   channel: L1ExitChannel
@@ -68,30 +71,29 @@ export function walletFinalizationBuilder(
   wallet: FinalizeWallet,
   ctx: {
     portalContext: WithdrawalPortalContext
-    pool: Hex
-    withdrawalSubsidyManager: Hex
+    plainWithdrawalExecutor: Hex
+    withdrawalSubsidy?: Hex
     l1: PublicClient
   },
 ): FinalizationBuilder {
-  return (burnTxHash) =>
+  return (burnTxHash, tipRecipient) =>
     buildWithdrawFinalizationCall(
       {
         node: wallet.node,
         signer: wallet.signer,
         portalContext: ctx.portalContext,
-        pool: ctx.pool,
-        withdrawalSubsidyManager: ctx.withdrawalSubsidyManager,
+        plainWithdrawalExecutor: ctx.plainWithdrawalExecutor,
         l1: ctx.l1,
       },
-      { burnTxHash },
+      { burnTxHash, tipRecipient, withdrawalSubsidy: ctx.withdrawalSubsidy },
     )
 }
 
 /**
  * Guard the finalization, then submit it. The already-released read is the cheap honest refusal:
  * the signature behind the calldata replays the burn checkpoint's blocks, which is too expensive
- * to spend on a withdrawal that is already done. It is not a correctness guard — the Pool skips a
- * released entry rather than reverting — just a way to stop before the expensive part.
+ * to spend on a withdrawal that is already done. A relayer can still win the race after it, and
+ * then the portal reverts this transaction.
  */
 export async function selfFinalizeWithdrawal(
   record: WithdrawalRecord,
@@ -112,26 +114,25 @@ export async function selfFinalizeWithdrawal(
 
   let call
   try {
-    call = await deps.build(record.l2TxHash)
+    call = await deps.build(record.l2TxHash, deps.channel.target)
   } catch (err) {
     throw new Error(finalizationFailureMessage(err), { cause: err })
   }
 
   const hash = await deps.channel.sendTransaction(call.to, call.data)
   if (!(await deps.channel.waitForReceipt(hash))) {
+    // A relayer that released it while this transaction was in flight is the likely revert.
+    if (await isSpent(deps.l1, deps.portalContext.l1Portal, call.withdrawalId).catch(() => false)) {
+      throw new Error(ALREADY_RELEASED)
+    }
     throw new Error(
       `Finalization transaction ${hash} reverted, so nothing moved and the withdrawal is still finalizable. Try again in a little while.`,
     )
   }
-  // A successful receipt does not prove WE released it: the Pool try/catches its one entry, so a
-  // relayer that won the race leaves this transaction succeeding having moved nothing. That costs
-  // the bookkeeping nothing — `finalizeTxHash` is only a link, and the tracker's `isSpent` pass
-  // reaches `done` either way.
-  //
-  // Deliberately phase-preserving: only that pass may write `done`, and it needs to see the release
-  // on chain. Read the phase and the epoch back rather than echoing the snapshot: the tracker can
-  // write `done` or demote the record while the receipt is awaited, and the snapshot would rewind
-  // the one and un-fence the other.
+  // Deliberately phase-preserving: only the tracker's `isSpent` pass may write `done`, and it needs
+  // to see the release on chain. Read the phase and the epoch back rather than echoing the
+  // snapshot: the tracker can write `done` or demote the record while the receipt is awaited, and
+  // the snapshot would rewind the one and un-fence the other.
   const current = deps.store.get(record.l2TxHash) ?? record
   await deps.store.patch(record.l2TxHash, {
     phase: current.phase,
@@ -150,24 +151,26 @@ function finalizationFailureMessage(err: unknown): string {
     case "already-finalized":
       return ALREADY_RELEASED
     case "not-yet-finalizable":
-      return "This withdrawal can be finalized once it has been proven. Try again in a little while."
+      return "This withdrawal can't be finalized yet. Try again in a little while."
     case "enclave-unavailable":
       return "The signing service is unreachable. Try again in a little while."
   }
 }
 
 export interface SelfFinalizeOptions {
-  /** Injected-wallet mode: pins the submitting account to the app's selection. */
+  /** Injected-wallet mode: pins the submitting (and tipped) account to the app's selection. */
   from?: Hex
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
 }
 
 /**
- * Where the finalization is signed. No destination is ever asked for: the payee is fixed by the
- * burn, and whoever submits is only paying gas — so the desktop launcher's helper page is handed
- * the burn's own payee purely to show it. On a swap that is the escrow, not the recipient, and the
- * helper says so rather than naming an address this transaction does not pay.
+ * Where the finalization is signed, and who takes the relayer tip. No destination is ever asked
+ * for: the payee is fixed by the burn. An injected wallet submits and is tipped. The desktop
+ * launcher's helper page picks its account only after the calldata is built — the bridge carries a
+ * finished transaction and reports back only its hash — so there the tip and the subsidy go to the
+ * withdrawal's own recipient instead of the submitter. On a swap the payee is the escrow, not the
+ * recipient, and the helper says so rather than naming an address this transaction does not pay.
  */
 export async function finalizeChannel(params: {
   config: WebWalletConfig
@@ -183,9 +186,9 @@ export async function finalizeChannel(params: {
   if (!isDesktopL1SubmitActive()) {
     return await injectedWalletChannel(config, { from: opts.from, onStage: opts.onStage })
   }
-  const { release, final, viaEscrow } = withdrawalRecipients(record)
+  const { final, viaEscrow } = withdrawalRecipients(record)
   return desktopBridgeChannel({
-    destination: release,
+    destination: final,
     chainId: config.l1ChainId,
     publicClient: params.publicClient,
     display: {
@@ -205,9 +208,9 @@ export async function finalizeChannel(params: {
  * `import.meta.env.DEV` is a build-time literal, so a production build drops this body and the
  * dynamic import with it.
  */
-async function demoBuilder(pool: Address): Promise<FinalizationBuilder | undefined> {
+async function demoBuilder(portal: Address): Promise<FinalizationBuilder | undefined> {
   if (!import.meta.env.DEV || !isDemoMode()) return undefined
-  return (await import("../../dev/demoFinalization")).demoFinalizationBuilder(pool)
+  return (await import("../../dev/demoFinalization")).demoFinalizationBuilder(portal)
 }
 
 /**
@@ -222,16 +225,16 @@ export async function selfFinalize(
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   const wiring = resolveWithdrawalWiring(await getOxideTuple(config), BigInt(config.l1ChainId))
-  if (!wiring?.withdrawalSubsidyManager) {
+  if (!wiring) {
     throw new Error("Finalizing by hand isn't available on this network.")
   }
   const ctx = { portalContext: wiring.portalContext, l1: publicClient }
   const build =
-    (await demoBuilder(wiring.pool as Address)) ??
+    (await demoBuilder(wiring.portal)) ??
     walletFinalizationBuilder(needWallet(wallet), {
       ...ctx,
-      pool: wiring.pool,
-      withdrawalSubsidyManager: wiring.withdrawalSubsidyManager,
+      plainWithdrawalExecutor: wiring.plainWithdrawalExecutor,
+      withdrawalSubsidy: wiring.withdrawalSubsidy,
     })
   const channel = await finalizeChannel({ config, record, publicClient, opts })
 

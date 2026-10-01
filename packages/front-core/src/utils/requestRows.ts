@@ -1,5 +1,5 @@
 /**
- * Payment-request → activity-feed row projection shared by mobile and web. Platforms decorate the
+ * Payment-request → activity-feed row projection. Platforms decorate the
  * rows with their own action sets and avatars. Fulfilled outgoing links keep a paid-link row;
  * the matching verified receive is omitted from Activity and resolved only for "Paid by".
  */
@@ -17,7 +17,7 @@ export interface RequestRowView {
   counterparty: string
   /** Bare tag — drives the gradient avatar and contact navigation. Unset for link requests. */
   contactTag?: string
-  statusLabel: "You owe" | "Owes you" | "Pending" | "Payment detected"
+  statusLabel: "You owe" | "Owes you" | "Unpaid" | "Payment detected"
   /** Signed fiat, or "Any amount" for a zero-amount link request. */
   amount: string
   /** Raw USD amount — prefill for a fulfilling send. */
@@ -111,73 +111,72 @@ export function buildRequestRows(
   linkedDeposits: ReadonlyArray<RequestLinkedDeposit> = [],
 ): RequestRowView[] {
   const depositsByAddress = new Map(linkedDeposits.map((d) => [d.sipaAddress.toLowerCase(), d]))
-  return (
-    requests
-      // Pot and group messages (`invite`/`link`) are not bills — they render in the contact chat,
-      // never as owed amounts.
-      .filter((r) => r.status === "pending" && !isExpired(r, now) && !r.invite && !r.link)
-      .map((r): RequestRowView => {
-        const base = { id: r.id, timestampMs: r.createdAt, amountValue: r.amount }
-        if (r.direction === "incoming") {
-          return {
-            ...base,
-            kind: "incoming",
-            counterparty: `@${r.contactTag}`,
-            contactTag: r.contactTag,
-            statusLabel: "You owe",
-            amount: usd(r.amount, "-"),
-            direction: "out",
-          }
-        }
-        if (r.kind === "link") {
-          // The funding→claimed window otherwise renders identically to "nobody has paid" — the
-          // deposit row is suppressed for link SIPAs and the paid row waits on the claim.
-          const deposit = r.sipaAddress
-            ? depositsByAddress.get(r.sipaAddress.toLowerCase())
-            : undefined
-          return {
-            ...base,
-            kind: "outgoingLink",
-            counterparty: "Requested via link",
-            statusLabel: deposit && depositShowsFunds(deposit) ? "Payment detected" : "Pending",
-            amount: r.amount > 0 ? usd(r.amount, "+") : "Any amount",
-            direction: "in",
-          }
-        }
+  return requests
+    // Pot and group messages (`invite`/`link`) are not bills — they render in the contact chat,
+    // never as owed amounts.
+    .filter((r) => r.status === "pending" && !isExpired(r, now) && !r.invite && !r.link)
+    .map((r): RequestRowView => {
+      const base = { id: r.id, timestampMs: r.createdAt, amountValue: r.amount }
+      if (r.direction === "incoming") {
         return {
           ...base,
-          kind: "outgoingContact",
+          kind: "incoming",
           counterparty: `@${r.contactTag}`,
           contactTag: r.contactTag,
-          statusLabel: "Owes you",
-          amount: usd(r.amount, "+"),
+          statusLabel: "You owe",
+          amount: usd(r.amount, "-"),
+          direction: "out",
+        }
+      }
+      if (r.kind === "link") {
+        // The funding→claimed window otherwise renders identically to "nobody has paid" — the
+        // deposit row is suppressed for link SIPAs and the paid row waits on the claim.
+        const deposit = r.sipaAddress
+          ? depositsByAddress.get(r.sipaAddress.toLowerCase())
+          : undefined
+        return {
+          ...base,
+          kind: "outgoingLink",
+          counterparty: "Requested via link",
+          statusLabel: deposit && depositShowsFunds(deposit) ? "Payment detected" : "Unpaid",
+          amount: r.amount > 0 ? usd(r.amount, "+") : "Any amount",
           direction: "in",
         }
-      })
-  )
+      }
+      return {
+        ...base,
+        kind: "outgoingContact",
+        counterparty: `@${r.contactTag}`,
+        contactTag: r.contactTag,
+        statusLabel: "Owes you",
+        amount: usd(r.amount, "+"),
+        direction: "in",
+      }
+    })
 }
 
 /**
- * Drop pending incoming requests whose fulfilling send is still in flight: the pending send row
- * already shows the payment, so the request must not keep offering Decline / Send. A failed send
- * drops off the pending set and the request reappears.
+ * Drop pending incoming requests a send has answered: the send row shows the payment, so the
+ * request must not keep offering Decline / Send beside it. Only a failed send lets it reappear.
+ * A landed send normally marks its request fulfilled; this covers the one the wallet stopped
+ * watching mid-flight, which nothing marks because `fulfilled` is terminal and the chain decides.
  */
-export function withoutInFlightRequests<
+export function withoutAnsweredRequests<
   T extends Pick<PaymentRequest, "id" | "direction" | "status">,
 >(
   requests: readonly T[],
   transactions: ReadonlyArray<Pick<Transaction, "action" | "status"> & { requestId?: string }>,
 ): T[] {
-  const inFlight = new Set<string>()
+  const answered = new Set<string>()
   for (const tx of transactions) {
-    if (tx.action === "send" && tx.status === "pending" && tx.requestId) {
-      inFlight.add(tx.requestId.toLowerCase())
+    if (tx.action === "send" && tx.status !== "failed" && tx.requestId) {
+      answered.add(tx.requestId.toLowerCase())
     }
   }
-  if (inFlight.size === 0) return [...requests]
+  if (answered.size === 0) return [...requests]
   return requests.filter(
     (r) =>
-      !(r.direction === "incoming" && r.status === "pending" && inFlight.has(r.id.toLowerCase())),
+      !(r.direction === "incoming" && r.status === "pending" && answered.has(r.id.toLowerCase())),
   )
 }
 

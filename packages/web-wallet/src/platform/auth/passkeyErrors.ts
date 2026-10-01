@@ -71,7 +71,7 @@ export class NoWalletForPasskeyError extends PasskeyPolicyError {
   constructor() {
     super(
       "No wallet was found for this passkey from this device. Open zk.money on the device you " +
-        "signed up on, or contact support.",
+        "signed up on, or sign in with the passkey you registered with.",
     )
     this.name = "NoWalletForPasskeyError"
   }
@@ -102,7 +102,7 @@ export class RotatedCredentialError extends PasskeyPolicyError {
 /** More than one candidate key was anchored: nothing was written. */
 export class AmbiguousPasskeyError extends PasskeyPolicyError {
   constructor() {
-    super("This passkey matches more than one wallet. Contact support before continuing.")
+    super("This passkey matches more than one wallet, so zk.money cannot tell which one to open.")
     this.name = "AmbiguousPasskeyError"
   }
 }

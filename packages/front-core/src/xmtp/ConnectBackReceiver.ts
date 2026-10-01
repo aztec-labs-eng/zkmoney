@@ -29,8 +29,8 @@
  * A permanent add conflict returns a terminal `accepted(false)` and may not
  * re-loop.
  *
- * Depends only on injected structural collaborators — no React Native, no XMTP
- * SDK. The mount injects `createClaimedTagVerifier` over its Registry resolver.
+ * Depends only on injected structural collaborators — no XMTP SDK. The mount injects
+ * `createClaimedTagVerifier` over its Registry resolver.
  */
 
 import type { Contact } from "../core/storages/ContactStorage.js"

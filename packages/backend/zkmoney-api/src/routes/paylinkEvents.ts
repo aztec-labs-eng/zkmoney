@@ -4,14 +4,30 @@ import rateLimit from "express-rate-limit"
 import { z } from "zod"
 
 import type { Pool } from "../db/pool.js"
-import { ipKey } from "./events.js"
+import { viewerKey } from "./events.js"
+
+/**
+ * Amount ranges, plus `unknown` for an event whose amount the client could not read: every
+ * link_opened (the amount is on chain), a claim whose note read failed, a refund without its create
+ * row. `unknown` is never a range.
+ */
+export const PAYLINK_AMOUNT_BUCKETS = [
+  "<5",
+  "<10",
+  "<50",
+  "<100",
+  "<500",
+  "<1k",
+  ">=1k",
+  "unknown",
+] as const
 
 /** Closed enums + hex/token grammars only — nothing free-form ever reaches the table. */
 export const PaylinkEventSchema = z.object({
   paylink_ph: z.string().regex(/^[0-9a-f]{64}$/),
   stage: z.enum(["created", "link_opened", "claimed", "refunded"]),
   flavor: z.enum(["direct", "email", "zk"]),
-  amount_bucket: z.enum(["<5", "<10", "<50", "<100", "<500", "<1k", ">=1k"]),
+  amount_bucket: z.enum(PAYLINK_AMOUNT_BUCKETS),
   // 64 chars: deployed builds bake the full 40-char commit SHA, not a semver.
   app_version: z
     .string()
@@ -21,16 +37,16 @@ export const PaylinkEventSchema = z.object({
 
 const paylinkLimiter = rateLimit({
   windowMs: 60_000,
-  max: 120,
+  max: 300,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => ipKey(req.ip || "unknown"),
+  keyGenerator: viewerKey,
   message: { error: "Too many events" },
 })
 
 const globalLimiter = rateLimit({
   windowMs: 60_000,
-  max: 3_000,
+  max: 10_000,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: () => "global",

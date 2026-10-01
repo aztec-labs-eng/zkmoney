@@ -4,7 +4,7 @@
  * wallet would refuse at boot cannot be baked. Nothing here may import browser or sdk code.
  */
 
-import type { ResolvedWalletProfile } from "@obsidion/config-client"
+import { assertProfileUrlShape, type ResolvedWalletProfile } from "@obsidion/config-client"
 import { Network } from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
 
@@ -24,12 +24,27 @@ export function parseNetwork(raw: string | undefined): Network {
   return network
 }
 
+/**
+ * A profile URL set outside the build (the desktop launcher's setting) must have the shape artifact
+ * addresses derive from. Sandbox profiles are flat files and skip the rule.
+ */
+export function assertHostProfileUrl(url: string, network: Network): void {
+  if (network === Network.SANDBOX) return
+  try {
+    assertProfileUrlShape(url)
+  } catch (error) {
+    throw new Error(
+      `The configuration URL set in zk.money Desktop is refused: ${(error as Error).message}`,
+    )
+  }
+}
+
 type PolicyInput = Pick<ResolvedWalletProfile, "profile" | "versionId" | "snapshot">
 
 const EPHEMERAL_MANIFEST = /\/(dev|sandbox)(\.v\d+)?\.json([?#]|$)/
 
 /**
- * The version's oxide pointer, held to the release-guard invariants mobile also applies: present,
+ * The version's oxide pointer, held to the release-guard invariants: present,
  * no dev/sandbox manifest on a durable network, a pinned mainnet cut. Returns a copy of the
  * pointer so callers seed one object.
  */

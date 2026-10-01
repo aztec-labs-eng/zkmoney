@@ -4,6 +4,7 @@ import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent } from "../src/lib/analytics"
 import { provingProgress } from "@obsidion/proving-progress"
+import { asOperation, endSigningAndHandOff } from "./support/handOff"
 
 let location: ReturnType<typeof useLocation>
 function LocationProbe() {
@@ -12,6 +13,7 @@ function LocationProbe() {
 }
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  useAssetContext: () => ({ teeSignerError: null }),
   useBalance: () => ({
     walletAsset: { balance: 100, balanceAtomic: 100n * 10n ** 18n, decimals: 18 },
     walletBalance: "100",
@@ -21,6 +23,12 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     atomic: BigInt(Math.round(Number(s))) * 10n ** BigInt(d),
     human: Number(s),
   }),
+}))
+const allowanceGate = vi.hoisted(() => ({ reason: undefined as string | undefined }))
+vi.mock("../src/features/allowance/SponsoredActionNotice", () => ({
+  useSponsoredActionBlock: (enabled: boolean) => (enabled ? allowanceGate.reason : undefined),
+  SponsoredActionNotice: ({ reason }: { reason?: string }) =>
+    reason ? <p data-testid="sponsored-action-blocked">{reason}</p> : null,
 }))
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: () => null,
@@ -47,7 +55,10 @@ vi.mock("@obsidion/web-ds", () => ({
 // The pot entry point on the amount step reads the flag; the shipped default is off.
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ splitLinksEnabled: false }) }))
 vi.mock("../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
-vi.mock("../src/ui/PayModalChrome", () => ({ PayModalChrome: () => null }))
+vi.mock("../src/ui/PayModalChrome", () => ({
+  PayModalChrome: ({ onBack }: { onBack?: () => void }) =>
+    onBack ? <button onClick={onBack}>Back</button> : null,
+}))
 const deps = {}
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => deps }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
@@ -55,14 +66,9 @@ const showReportableError = vi.fn()
 vi.mock("../src/errors/errorModal", () => ({
   showReportableError: (...a: unknown[]) => showReportableError(...a),
 }))
-const progress = { stage: vi.fn(), done: vi.fn(), fail: vi.fn(), cancel: vi.fn() }
-const trackCreateProgress = vi.fn((_summary: string) => progress)
-vi.mock("../src/features/notifications/txProgress", () => ({
-  trackCreateProgress: (summary: string) => trackCreateProgress(summary),
-}))
 
 type Stage = (s: string) => void
-type Opts = { onLink?: (l: unknown) => void; voucher?: boolean }
+type Opts = { onLink?: (l: unknown) => void; voucher?: boolean; email?: string }
 const link = {
   url: "https://wallet/link#frag",
   fragment: "frag",
@@ -80,7 +86,10 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   voucherAvailable: () => voucherAvailable(),
   DEFAULT_CLAIM_WINDOW_DAYS: 30,
   hasPendingDeposits: () => false,
-  createSponsoredLink: (...a: Parameters<typeof createSponsoredLink>) => createSponsoredLink(...a),
+  createSponsoredLink: asOperation(
+    (...a: Parameters<typeof createSponsoredLink>) => createSponsoredLink(...a),
+    "paylink-create",
+  ),
 }))
 
 const { NewLinkScreen } = await import("../src/features/paylink/NewLinkScreen")
@@ -120,6 +129,7 @@ describe("NewLinkScreen", () => {
   })
 
   afterEach(() => {
+    allowanceGate.reason = undefined
     act(() => root.unmount())
     container.remove()
     vi.clearAllMocks()
@@ -141,6 +151,19 @@ describe("NewLinkScreen", () => {
     expect(button("Create paylink")).toBeDefined()
   }
 
+  it("holds the create, with the reason beside it, when the allowance proves it cannot be paid for", async () => {
+    allowanceGate.reason = "No sponsored transactions left. Next allowance eligible in about 2 h."
+    await act(async () => setInput("25"))
+    await act(async () => button("Next")?.click())
+    expect(container.querySelector('[data-testid="sponsored-action-blocked"]')).toBeNull()
+    await act(async () => button("Confirm")?.click())
+    expect(button("Create paylink")?.disabled).toBe(true)
+    expect(container.querySelector('[data-testid="sponsored-action-blocked"]')?.textContent).toBe(
+      allowanceGate.reason,
+    )
+    expect(createSponsoredLink).not.toHaveBeenCalled()
+  })
+
   it("leaves for the link's sheet when the passkey ceremony ends, with the deposit still proving", async () => {
     let resolveCreate!: (v: unknown) => void
     createSponsoredLink.mockImplementation(
@@ -155,22 +178,35 @@ describe("NewLinkScreen", () => {
     )
     await reachCreate()
     await act(async () => button("Create paylink")?.click())
-    expect(trackCreateProgress).toHaveBeenCalledWith(expect.stringContaining("paylink"))
-    expect(progress.stage.mock.calls.map(([s]) => s)).toEqual(["building", "proving"])
     expect(location.pathname).toBe("/create")
 
     await act(async () => provingProgress.emitSigningStart())
     expect(container.textContent).toContain("Confirm with passkey")
-    await act(async () => provingProgress.emitSigningEnd())
+    await endSigningAndHandOff()
     expect(location.pathname).toBe("/activity")
     expect(location.state).toEqual({ openPaylink: link.url })
     expect(container.textContent).toBe("Activity")
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
 
     await act(async () => resolveCreate({ ...link, txHash: "0xcreate" }))
-    expect(progress.done).toHaveBeenCalledWith("0xcreate")
     expect(location.pathname).toBe("/activity")
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
+  })
+
+  it("leaves a failure past the hand-off to the create's row", async () => {
+    let rejectCreate!: (e: Error) => void
+    createSponsoredLink.mockImplementation((_deps, _amount, _onStage, opts) => {
+      opts.onLink?.(link)
+      return new Promise((_, reject) => {
+        rejectCreate = reject
+      }) as never
+    })
+    await reachCreate()
+    await act(async () => button("Create paylink")?.click())
+    await endSigningAndHandOff()
+    expect(location.pathname).toBe("/activity")
+    await act(async () => rejectCreate(new Error("boom")))
+    expect(showReportableError).not.toHaveBeenCalled()
   })
 
   it.each([true, false])(
@@ -185,7 +221,6 @@ describe("NewLinkScreen", () => {
         expect.any(Function),
         expect.objectContaining({ voucher, onLink: expect.any(Function) }),
       )
-      expect(progress.done).toHaveBeenCalledWith("0xcreate")
     },
   )
 
@@ -193,7 +228,6 @@ describe("NewLinkScreen", () => {
     await reachCreate()
     await act(async () => button("Create paylink")?.click())
     await act(async () => new Promise((r) => setTimeout(r)))
-    expect(progress.done).toHaveBeenCalledWith("0xcreate")
     expect(location.pathname).toBe("/activity")
     expect(location.state).toEqual({ openPaylink: link.url })
     expect(container.textContent).toBe("Activity")
@@ -217,7 +251,6 @@ describe("NewLinkScreen", () => {
     expect(location.pathname).toBe("/create")
 
     await act(async () => rejectCreate(new Error("NotAllowedError")))
-    expect(progress.fail).toHaveBeenCalledWith("NotAllowedError")
     expect(showReportableError).toHaveBeenCalled()
     expect(button("Create paylink")).toBeDefined()
   })
@@ -226,7 +259,6 @@ describe("NewLinkScreen", () => {
     createSponsoredLink.mockRejectedValueOnce(new Error("boom"))
     await reachCreate()
     await act(async () => button("Create paylink")?.click())
-    expect(progress.fail).toHaveBeenCalledWith("boom")
     expect(showReportableError).toHaveBeenCalled()
     expect(location.pathname).toBe("/create")
     expect(button("Create paylink")).toBeDefined()
@@ -244,7 +276,6 @@ describe("NewLinkScreen", () => {
     await reachCreate()
     await act(async () => button("Create paylink")?.click())
     await act(async () => resolveCreate({ ...link, txHash: "0xcreate" }))
-    expect(progress.done).toHaveBeenCalledWith("0xcreate")
     expect(location.pathname).toBe("/activity")
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
   })
@@ -264,7 +295,6 @@ describe("NewLinkScreen", () => {
     expect(button("Cancel")?.disabled).toBe(false)
     await act(async () => button("Cancel")?.click())
     await act(async () => continueCreate())
-    expect(progress.cancel).toHaveBeenCalled()
     expect(button("Create paylink")).toBeDefined()
     await act(async () => root.render(null))
     expect(
@@ -291,9 +321,36 @@ describe("NewLinkScreen", () => {
       cancel.click()
       rejectCreate(error)
     })
-    expect(progress.fail).toHaveBeenCalledWith("Create failed")
     expect(showReportableError).toHaveBeenCalledWith(error, "paylink:create")
     await act(async () => root.render(null))
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
+  })
+
+  it("Back steps confirm → expiry → amount, and an edited expiry reaches the create", async () => {
+    await reachCreate()
+    await act(async () => button("Back")?.click())
+    const select = container.querySelector("select")!
+    await act(async () => {
+      select.value = "7"
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+    await act(async () => button("Back")?.click())
+    expect(button("Next")).toBeDefined()
+    expect(button("Back")).toBeUndefined()
+    await act(async () => button("Next")?.click())
+    await act(async () => button("Confirm")?.click())
+    await act(async () => button("Create paylink")?.click())
+    expect(createSponsoredLink.mock.calls[0]![3]).toMatchObject({ expiryDays: 7 })
+  })
+
+    it("offers no email lock, so the link it creates carries no email", async () => {
+    await act(async () => setInput("25"))
+    await act(async () => button("Next")?.click())
+    expect(container.textContent).toContain("Link expiry")
+    expect(container.textContent).not.toContain("Protect payment")
+    await act(async () => button("Confirm")?.click())
+    await act(async () => button("Create paylink")?.click())
+    expect(createSponsoredLink).toHaveBeenCalledOnce()
+    expect(createSponsoredLink.mock.calls[0]![3].email).toBeUndefined()
   })
 })

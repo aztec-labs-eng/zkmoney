@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react"
 
-/** Canonical icon names. SF Symbol names from the SwiftUI app are accepted as aliases. */
+/** Canonical icon names. SF Symbol names are accepted as aliases. */
 export type IconName =
   | "arrow-right"
   | "arrow-left"
@@ -92,7 +92,7 @@ export type IconName =
   | "x-logo"
   | "x-octagon"
 
-/** SF Symbol → canonical name aliases, so specs ported from SwiftUI keep working. */
+/** SF Symbol → canonical name aliases. */
 const SF_ALIASES: Record<string, IconName> = {
   "arrow.right": "arrow-right",
   "arrow.left": "arrow-left",
@@ -171,9 +171,8 @@ const octagon = "M7.9 2h8.2L22 7.9v8.2L16.1 22H7.9L2 16.1V7.9z"
 const exclaim = "M11 6.8h2v6.7h-2zM11 15.4h2v2.4h-2z"
 
 /*
- * Path data for the custom glyphs is taken verbatim from the app's
- * IconShapes.swift (Figma traces / Streamline Remix), so the web icons match
- * the iOS glyphs exactly. Generic icons (chevrons, ±, alerts…) are drawn on a
+ * Path data for the custom glyphs comes from Figma traces / Streamline Remix.
+ * Generic icons (chevrons, ±, alerts…) are drawn on a
  * 24x24 grid.
  */
 const ICONS: Record<IconName, IconDef> = {
@@ -267,12 +266,11 @@ const ICONS: Record<IconName, IconDef> = {
     ),
   },
   "bank": {
-    viewBox: "0 0 16.6667 16.6667",
     evenodd: true,
     content: (
       <path
         fillRule="evenodd"
-        d="M0 15H16.6667V16.6667H0ZM1.66667 8.33333H3.33333V14.1667H1.66667ZM5.83333 8.33333H7.5V14.1667H5.83333ZM9.16667 8.33333H10.8333V14.1667H9.16667ZM13.3333 8.33333H15V14.1667H13.3333ZM0 4.16667L8.33333 0L16.6667 4.16667V7.5H0ZM8.33333 3.33333C7.87308 3.33333 7.5 3.70642 7.5 4.16667C7.5 4.62691 7.87308 5 8.33333 5C8.79358 5 9.16667 4.62691 9.16667 4.16667C9.16667 3.70642 8.79358 3.33333 8.33333 3.33333Z"
+        d="M3 3H21C21.5523 3 22 3.44771 22 4V20C22 20.5523 21.5523 21 21 21H3C2.44772 21 2 20.5523 2 20V4C2 3.44771 2.44772 3 3 3ZM20 12H4V19H20V12ZM20 8V5H4V8H20Z"
       />
     ),
   },
@@ -763,7 +761,7 @@ const ICONS: Record<IconName, IconDef> = {
 }
 
 export interface IconProps {
-  /** Canonical name (e.g. "clock") or an SF Symbol name from the mobile app (e.g. "clock.fill"). */
+  /** Canonical name (e.g. "clock") or an SF Symbol name (e.g. "clock.fill"). */
   name: IconName | string
   /** Height in px (width scales with the glyph's aspect ratio). Default 20. */
   size?: number
@@ -782,8 +780,7 @@ export function resolveIconName(name: string): IconName | undefined {
 }
 
 /**
- * Vector icon set: custom glyphs use the exact path data from the app's
- * IconShapes.swift; generic glyphs are drawn on a 24x24 grid. Color inherits
+ * Vector icon set: custom glyphs use traced path data; generic glyphs are drawn on a 24x24 grid. Color inherits
  * from text color unless `color` is set.
  */
 export function Icon({ name, size = 20, color, strokeWidth = 2, className, style }: IconProps) {

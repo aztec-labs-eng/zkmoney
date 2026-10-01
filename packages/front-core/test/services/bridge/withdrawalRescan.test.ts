@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { Fr } from "@aztec/aztec.js/fields"
 import { getAddress, type Hash, type Hex } from "viem"
 import { planSwapOnWithdraw, type ScannedWithdrawEvent } from "@obsidion/sdk"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
@@ -11,7 +12,7 @@ import { withdrawalRecipients } from "../../../src/core/services/bridge/withdraw
 
 const RECIPIENT = getAddress(`0x${"b0".repeat(20)}`)
 const FACTORY = getAddress(`0x${"fa".repeat(20)}`)
-const RECOVERY = getAddress(`0x${"5a".repeat(20)}`)
+const RECOVERY = { account: getAddress(`0x${"5a".repeat(20)}`), salt: new Fr(9n) }
 const NONCE = `0x${"77".repeat(32)}` as Hex
 const TIP = 5n * 10n ** 18n
 const DIRECT_TX = `0x${"11".repeat(32)}` as Hash
@@ -27,9 +28,9 @@ const plan = planSwapOnWithdraw({
   swapEscrowFactory: FACTORY,
   output: "USDC",
   l1Recipient: RECIPIENT,
-  recoveryAddress: RECOVERY,
+  recovery: RECOVERY,
   amount: 100n * 10n ** 18n,
-  processorTip: 0n,
+  withdrawalRelayerTip: 0n,
   proverTip: 0n,
   fpcFundingCut: 0n,
   relayerTip: TIP,
@@ -46,7 +47,7 @@ const EVENTS: ScannedWithdrawEvent[] = [
       output: "USDC",
       recipient: RECIPIENT,
       factory: FACTORY,
-      recoveryAddress: RECOVERY,
+      recoveryCommitment: plan.escrowArgs.recoveryCommitment,
       relayerTip: TIP,
       nonce: NONCE,
     },
@@ -154,7 +155,7 @@ describe("rebuildWithdrawals", () => {
       swapEscrow: plan.escrow,
       swapEscrowFactory: FACTORY,
       swapNonce: NONCE,
-      swapRecoveryAddress: RECOVERY,
+      swapRecoveryCommitment: plan.escrowArgs.recoveryCommitment,
       swapRelayerTip: TIP.toString(),
       startTime: 2_000,
       rebuilt: true,
@@ -170,6 +171,49 @@ describe("rebuildWithdrawals", () => {
       escrow: plan.escrow,
       args: plan.escrowArgs,
     })
+  })
+
+  it("regroups the legs of a fresh-address withdrawal", async () => {
+    const store = await newStore()
+    const GROUP_ID = `0x${"c1".repeat(16)}` as Hex
+    const GAS_TX = `0x${"55".repeat(32)}` as Hash
+    const source = makeSource([
+      { ...EVENTS[0]!, group: { id: GROUP_ID, leg: "funds" } },
+      {
+        txHash: GAS_TX,
+        blockNumber: 18,
+        l1Recipient: RECIPIENT,
+        amount: 10n ** 18n,
+        group: { id: GROUP_ID, leg: "gas" },
+      },
+      EVENTS[1]!,
+    ])
+
+    await rebuildWithdrawals({ source, store, tokenSymbol: "DAI" })
+
+    expect(store.getByL2TxHash(GAS_TX)).toMatchObject({ groupId: GROUP_ID, groupLeg: "gas" })
+    expect(store.getByL2TxHash(SWAP_TX)).toMatchObject({
+      groupId: GROUP_ID,
+      groupLeg: "funds",
+      swapEscrow: plan.escrow,
+    })
+    const direct = store.getByL2TxHash(DIRECT_TX)!
+    expect(direct.groupId).toBeUndefined()
+    expect(direct.groupLeg).toBeUndefined()
+  })
+
+  it("skips a burn whose meta names no L1 address", async () => {
+    const store = await newStore()
+    const NO_RECIPIENT_TX = `0x${"44".repeat(32)}` as Hash
+    const source = makeSource([
+      { txHash: NO_RECIPIENT_TX, blockNumber: 15, amount: 10n ** 18n },
+      EVENTS[1]!,
+    ])
+
+    const rebuilt = await rebuildWithdrawals({ source, store, tokenSymbol: "DAI" })
+
+    expect(rebuilt.map((r) => r.l2TxHash)).toEqual([DIRECT_TX])
+    expect(store.getByL2TxHash(NO_RECIPIENT_TX)).toBeNull()
   })
 
   it("stamps the fallback time on a burn whose block cannot be read, and creates nothing twice", async () => {

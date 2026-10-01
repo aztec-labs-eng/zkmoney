@@ -17,17 +17,12 @@ import type { IStorageAdapter } from "../../storages/adapter"
 import { isHash } from "viem"
 import {
   WITHDRAWAL_TERMINAL_PHASES,
-  type WithdrawalCancelReason,
   type WithdrawalPhase,
   type WithdrawalRecord,
 } from "./types"
 import { RecordStorage } from "./RecordStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
 
-const CANCEL_REASON_ERROR_MESSAGES: Record<WithdrawalCancelReason, string> = {
-  "before-signing": "Cancelled before signing",
-  "via-on-chain-race": "Cancelled via on-chain race",
-}
 
 const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"
 
@@ -63,6 +58,11 @@ const RELEASED_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
   "done",
 ])
 
+/** What a reorg can still undo: a mined burn not yet released. */
+function isDemotable(phase: WithdrawalPhase): boolean {
+  return !RELEASED_PHASES.has(phase) && phase !== "failed" && phase !== "submitting"
+}
+
 function mergeWithdrawalRecords(
   existing: WithdrawalRecord,
   incoming: WithdrawalRecord,
@@ -78,7 +78,8 @@ function mergeWithdrawalRecords(
     l2TxHash: incoming.l2TxHash ?? existing.l2TxHash,
     blockNumber: incoming.blockNumber ?? existing.blockNumber,
     rawAmount: incoming.rawAmount ?? existing.rawAmount,
-    processorTip: incoming.processorTip ?? existing.processorTip,
+    relayerTip: incoming.relayerTip ?? existing.relayerTip,
+    fpcFundingCut: incoming.fpcFundingCut ?? existing.fpcFundingCut,
     withdrawalId: incoming.withdrawalId ?? existing.withdrawalId,
     l1TxHash: incoming.l1TxHash ?? existing.l1TxHash,
     finalizeTxHash: incoming.finalizeTxHash ?? existing.finalizeTxHash,
@@ -199,34 +200,43 @@ export class WithdrawalStorage {
   async patch(
     currentKey: string,
     patch: Partial<WithdrawalRecord> & Pick<WithdrawalRecord, "phase">,
+    /** Reject when the write does not persist, instead of warning. */
+    opts?: { strict?: boolean },
   ): Promise<WithdrawalRecord> {
     await this.load()
     const existing = this.get(currentKey)
     if (!existing) {
       throw new Error(`WithdrawalStorage.patch: no record for key ${currentKey}`)
     }
-    const epoch = existing.reorgEpoch ?? 0
-    if (epoch > 0 && (patch.reorgEpoch ?? 0) !== epoch) return existing
-    const next: WithdrawalRecord = { ...existing, ...patch, localId: existing.localId }
-    const stamped = this.stampTerminal(next)
-    const stored = await this.store.setRecord(keyForRecord(stamped), stamped)
-    this.indexReplace(existing.l2TxHash, stored)
-    return stored
+    let previousHash: string | undefined
+    const stored = await this.store.updateRecord(
+      keyForRecord(existing),
+      (current) => {
+        const base = current ?? existing
+        previousHash = base.l2TxHash
+        const epoch = base.reorgEpoch ?? 0
+        if (epoch > 0 && (patch.reorgEpoch ?? 0) !== epoch) return null
+        return this.stampTerminal({ ...base, ...patch, localId: base.localId })
+      },
+      opts,
+    )
+    if (stored) this.indexReplace(previousHash, stored)
+    return stored ?? existing
   }
 
   /**
    * Persist the mined L2 burn data while keeping the record keyed by localId.
    *
-   * `processorTip` is the tip the burn offered, in raw token units — the portal pays it out of
-   * `rawAmount`, so recording it alongside is what lets the UI name what the recipient receives. A
-   * caller that does not know it leaves it out and the record carries no breakdown.
+   * `relayerTip` is the tip the burn offered, in raw token units. It is the deduction only the
+   * burn knows; the portal's `fpcFundingCut` sits on the record from creation. A caller that does
+   * not know the tip leaves it out and the record carries no breakdown.
    */
   async markMined(
     localId: string,
     l2TxHash: string,
     blockNumber: number,
     rawAmount: string,
-    processorTip?: string,
+    relayerTip?: string,
   ): Promise<WithdrawalRecord> {
     // Fail fast on a malformed hash — silently storing a non-0x / non-hex
     // string would trip the tx-effect / receipt lookups later under the guise
@@ -237,57 +247,23 @@ export class WithdrawalStorage {
       )
     }
     await this.load()
-    const existing = this.store.getByKey(localId.toLowerCase())
-    if (!existing) {
-      throw new Error(`WithdrawalStorage.markMined: no record for localId ${localId}`)
-    }
-    const next: WithdrawalRecord = {
-      ...existing,
-      l2TxHash,
-      blockNumber,
-      rawAmount,
-      processorTip: processorTip ?? existing.processorTip,
-      phase: "l2_mined",
-    }
-    const stored = await this.store.setRecord(keyForRecord(next), next)
-    this.indexReplace(existing.l2TxHash, stored)
-    return stored
-  }
-
-  /**
-   * Cancel an in-flight withdrawal by stable `localId`. Patches `phase` to
-   * `"failed"` with `cancelReason` set so the activity-row presenter can
-   * distinguish a user-driven cancel from a generic pre-mine failure.
-   *
-   * Late-event guard: a `cancelByLocalId` firing AFTER the row reached
-   * `done` is silently no-op'd. `patch()` does NOT go through
-   * `mergeWithdrawalRecords`, so without this guard a late race-terminal
-   * subscriber event could flip a completed withdrawal to `"failed"`.
-   */
-  async cancelByLocalId(
-    localId: string,
-    cancelReason: WithdrawalCancelReason,
-  ): Promise<WithdrawalRecord> {
-    await this.load()
-    const existing = this.get(localId)
-    if (!existing) {
-      throw new Error(`WithdrawalStorage.cancelByLocalId: no record for key ${localId}`)
-    }
-    // Late-event guard: a released row outranks any cancel.
-    if (RELEASED_PHASES.has(existing.phase)) return existing
-    // Idempotence guard: the first cancel wins so a stale pre-submit cancel
-    // arriving after a `via-on-chain-race` race-terminal can't clobber the
-    // canonical race cancelReason.
-    if (existing.phase === "failed" && existing.cancelReason !== undefined) {
-      return existing
-    }
-    // Thread the current epoch so a cancel on a demoted record isn't fenced as stale.
-    return this.patch(localId, {
-      phase: "failed",
-      cancelReason,
-      error: CANCEL_REASON_ERROR_MESSAGES[cancelReason],
-      reorgEpoch: existing.reorgEpoch,
+    let previousHash: string | undefined
+    const stored = await this.store.updateRecord(localId.toLowerCase(), (existing) => {
+      if (!existing) {
+        throw new Error(`WithdrawalStorage.markMined: no record for localId ${localId}`)
+      }
+      previousHash = existing.l2TxHash
+      return {
+        ...existing,
+        l2TxHash,
+        blockNumber,
+        rawAmount,
+        relayerTip: relayerTip ?? existing.relayerTip,
+        phase: "l2_mined",
+      }
     })
+    this.indexReplace(previousHash, stored!)
+    return stored!
   }
 
   /**
@@ -296,8 +272,9 @@ export class WithdrawalStorage {
    * post-mine phase and the receipt poll re-verifies it), clears `endTime`, and
    * bumps `reorgEpoch` so stale forward patches are fenced. `droppedBurn: true`
    * is the reorg exception to never-fails-post-mine: the burn dropped, the
-   * record lands `failed` terminally. Refuses every released phase (L1-derived),
-   * `failed`, and pre-mine `submitting` — returns the record unchanged.
+   * record lands `failed` until `reviveDroppedBurn` sees the burn on chain.
+   * Refuses every released phase (L1-derived), `failed`, and pre-mine
+   * `submitting` — returns the record unchanged.
    *
    * `finalizeTxHash` is dropped: it names a release of the very burn the reorg invalidated, so
    * showing it would link the row to a transaction that no longer settles it. Offering the manual
@@ -305,39 +282,90 @@ export class WithdrawalStorage {
    */
   async demote(keyOrHash: string, opts: { droppedBurn?: boolean } = {}): Promise<WithdrawalRecord> {
     await this.load()
-    const existing = this.get(keyOrHash)
-    if (!existing) {
+    const found = this.get(keyOrHash)
+    if (!found) {
       throw new Error(`WithdrawalStorage.demote: no record for key ${keyOrHash}`)
     }
-    if (
-      RELEASED_PHASES.has(existing.phase) ||
-      existing.phase === "failed" ||
-      existing.phase === "submitting"
-    ) {
-      return existing
-    }
-    const reorgEpoch = (existing.reorgEpoch ?? 0) + 1
-    const next: WithdrawalRecord = opts.droppedBurn
-      ? {
-          ...existing,
-          phase: "failed",
-          reorgEpoch,
-          endTime: Date.now(),
-          droppedBurn: true,
-          error: "Withdrawal transaction dropped in a reorg",
-          finalizeTxHash: undefined,
-        }
-      : {
-          ...existing,
-          phase: existing.phase === "finalizing_l1" ? "awaiting_proven" : "l2_mined",
-          reorgEpoch,
-          endTime: undefined,
-          phaseEnteredAt: Date.now(),
-          finalizeTxHash: undefined,
-        }
-    const stored = await this.store.setRecord(keyForRecord(next), next)
-    this.indexReplace(existing.l2TxHash, stored)
+    let previousHash: string | undefined
+    const stored = await this.store.updateRecord(keyForRecord(found), (current) => {
+      const existing = current ?? found
+      previousHash = existing.l2TxHash
+      if (!isDemotable(existing.phase)) return null
+      const reorgEpoch = (existing.reorgEpoch ?? 0) + 1
+      return opts.droppedBurn
+        ? {
+            ...existing,
+            phase: "failed",
+            reorgEpoch,
+            endTime: Date.now(),
+            droppedBurn: true,
+            burnDroppedAt: undefined,
+            error: "Withdrawal transaction dropped in a reorg",
+            finalizeTxHash: undefined,
+          }
+        : {
+            ...existing,
+            phase: existing.phase === "finalizing_l1" ? "awaiting_proven" : "l2_mined",
+            reorgEpoch,
+            endTime: undefined,
+            burnDroppedAt: undefined,
+            phaseEnteredAt: Date.now(),
+            finalizeTxHash: undefined,
+          }
+    })
+    if (!stored) return found
+    this.indexReplace(previousHash, stored)
     return stored
+  }
+
+  /**
+   * Returns a dropped-burn failure to tracking once its burn is seen on chain: `l2_mined`, the
+   * failure cleared, and `reorgEpoch` bumped so writes from before the failure stay fenced. Null
+   * for any record that is not a dropped-burn failure.
+   */
+  async reviveDroppedBurn(keyOrHash: string): Promise<WithdrawalRecord | null> {
+    await this.load()
+    const found = this.get(keyOrHash)
+    if (!found) {
+      throw new Error(`WithdrawalStorage.reviveDroppedBurn: no record for key ${keyOrHash}`)
+    }
+    let revived = false
+    const stored = await this.store.updateRecord(keyForRecord(found), (current) => {
+      const existing = current ?? found
+      if (existing.phase !== "failed" || !existing.droppedBurn) return null
+      revived = true
+      return {
+        ...existing,
+        phase: "l2_mined",
+        reorgEpoch: (existing.reorgEpoch ?? 0) + 1,
+        phaseEnteredAt: Date.now(),
+        endTime: undefined,
+        error: undefined,
+        droppedBurn: undefined,
+        burnDroppedAt: undefined,
+      }
+    })
+    return revived ? stored : null
+  }
+
+  /**
+   * Records when the burn first read as dropped, or clears it with `undefined`. Touches no other
+   * field, so the phase and the epoch fence stand. Sets only on a record `demote` would accept,
+   * and never moves a time already recorded.
+   */
+  async setBurnDroppedAt(keyOrHash: string, at: number | undefined): Promise<WithdrawalRecord> {
+    await this.load()
+    const found = this.get(keyOrHash)
+    if (!found) {
+      throw new Error(`WithdrawalStorage.setBurnDroppedAt: no record for key ${keyOrHash}`)
+    }
+    const stored = await this.store.updateRecord(keyForRecord(found), (current) => {
+      const existing = current ?? found
+      const recorded = existing.burnDroppedAt !== undefined
+      if (at === undefined) return recorded ? { ...existing, burnDroppedAt: undefined } : null
+      return recorded || !isDemotable(existing.phase) ? null : { ...existing, burnDroppedAt: at }
+    })
+    return stored ?? found
   }
 
   async remove(currentKey: string): Promise<void> {

@@ -1,7 +1,7 @@
 # @obsidion/xmtp-bot
 
-A Node CLI that acts as a persistent full counterparty for development: the mobile app or the
-web wallet can chat with it, send it tokens (which land as spendable balance), and exchange
+A Node CLI that acts as a persistent full counterparty for development: the web wallet can chat
+with it, send it tokens (which land as spendable balance), and exchange
 payment requests — all without a second device. It runs the same front-core inbox pipeline the
 real clients run (transfer, connect-back, and payment-request receivers over node adapters), so
 exercising the bot exercises the shared code.
@@ -19,7 +19,7 @@ Plan: `docs/plans/2026-07-30-001-feat-xmtp-bot-web-counterparty-plan.md`. The or
 - The sandbox stack up (`cd packages/web-wallet && pnpm sandbox:up`)
 - Node `>= 20.10.0`
 - Funding: send the bot tokens from any wallet (they arrive spendable), or via the portal rail:
-  `cd packages/backend && pnpm sandbox:fund-oxide <botL2> <amountWei>` then paste its
+  `cd packages/tooling/sandbox-env && pnpm sandbox:fund-oxide <botL2> <amountWei>` then paste its
   DEPOSIT_PARAMS into `pnpm start claim-deposit <leafIndex> <amount> <messageSecret>`
   (amounts are atomic — check the token's decimals with `pnpm start balance`)
 
@@ -86,7 +86,7 @@ edit the sandbox profile — the document stays the single knob.
 URL is itself the intent. `XMTP_BOT_CONFIG_VERSION` pins a version instead of following the
 document's `current`.
 
-The CLI auto-loads `.env` files from the repo root, `packages/wallet-web/`, `packages/mobile/wallet-mobile/`, and the current working directory. Frontend-public names are accepted as fallbacks too: `EXPO_PUBLIC_ENS_GATEWAY_URL` / `VITE_ENS_GATEWAY_URL` and `EXPO_PUBLIC_AZTEC_NODE_URL` / `VITE_AZTEC_NODE_URL`. Explicit flags and unprefixed env vars still take precedence.
+The CLI auto-loads `.env` files from the repo root, `packages/wallet-web/`, and the current working directory. Frontend-public names are accepted as fallbacks too: `VITE_ENS_GATEWAY_URL`, `VITE_L1_RPC_URL` and `VITE_AZTEC_NODE_URL`. Explicit flags and unprefixed env vars still take precedence.
 
 ## Testnet quickstart
 
@@ -107,7 +107,7 @@ Sends take noticeably longer than on sandbox because the PXE has the prover
 **enabled** for testnet (real proofs are required). Expect tens of seconds per
 `send-payment`. Funding via `bridge.drip_to_private` only works if your testnet
 deployment uses a bridge that permits open drips — otherwise the bot needs to
-be funded manually from the mobile wallet to its L2 address (printed on first
+be funded manually from a wallet to its L2 address (printed on first
 `register`).
 
 `XMTP_BOT_JSON=1` switches logging to JSON-per-line (use with `listen`). `XMTP_BOT_DEBUG=1` enables
@@ -121,10 +121,9 @@ packet rides inline in the link fragment, so there is no connect store and the o
 infrastructure is the XMTP env. Neither command bootstraps the Aztec PXE, so they start fast.
 
 > The bot **mirrors** the inline CBOR codec (`encodeInline` / `decodeInline`) and link helpers from
-> the mobile app, guarded by a committed golden vector
+> front-core, guarded by a committed golden vector
 > (`packages/front-core/test/handshake/fixtures/inline-golden-vector.json`) so the two stay
-> byte-for-byte in sync. The XMTP connect-back uses the same `ConnectBackCodec`. The link/QR format
-> and connect version (`1.0:<network>`) mirror `wallet-mobile/src/utils/qrPayload.ts`.
+> byte-for-byte in sync. The XMTP connect-back uses the same `ConnectBackCodec`.
 
 ### Bot generates, phone scans (tests the app's **scanner** side)
 
@@ -178,8 +177,7 @@ by:
 1. **Our deployed `sponsorFPC`** (preferred) — taken from the profile snapshot via
    `ContractService`, registered on the PXE, used via `ObsidionFeeJuicePaymentMethod`. Same FPC the
    wallet itself uses.
-2. **Aztec Labs' default `SponsoredFPC`** — fallback only when the document has no entry. Mirrors
-   the `setupFeePaymentMethod` behavior in `packages/backend/src/deploy.ts`.
+2. **Aztec Labs' default `SponsoredFPC`** — fallback only when the document has no entry.
 
 The PXE data directory is `pxe-{rollupAddress}` in the CWD (matches the relayer). After a sandbox
 restart the rollup address changes, so a fresh PXE dir is created — no manual cleanup.
@@ -188,9 +186,9 @@ restart the rollup address changes, so a fresh PXE dir is created — no manual 
 
 `send-payment` calls `ensureFunded` which dispatches
 `obsidionTokenBridge.drip_to_private(amountAtomic)` against the bridge address from the profile
-snapshot — the same code path the mobile wallet's `useFaucet` hook uses. If the bridge address is
-absent, the CLI warns and continues; the operator can faucet manually from the mobile wallet to
-the L2 address logged on first `register`.
+snapshot. If the bridge address is
+absent, the CLI warns and continues; the operator can fund the L2 address logged on first
+`register` manually from a wallet.
 
 ## App Attest bypass
 

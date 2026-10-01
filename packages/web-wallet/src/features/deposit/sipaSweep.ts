@@ -1,7 +1,7 @@
 /**
  * The self-sweep exit in the browser: the user submits the relayer's own deploy-and-sweep
  * transaction for a deposit no relayer picked up, pushing the funds FORWARD into the portal and on
- * into their private balance. Any EOA may submit it; the pool tip returns to whoever is named as
+ * into their private balance. Any EOA may submit it; the deposit fee returns to whoever is named as
  * `relayer`, which here is the user's own L1 address.
  *
  * A received deposit is the deposit intent: the deploy-and-sweep binds the SIPA clone to
@@ -15,29 +15,47 @@
  * Nothing is settled here. A confirmed sweep only moves the funds into the portal; the L2 claim is
  * the sync loop's job on its next pass, which reads the very `Sweep` event this transaction emits.
  */
-import { createPublicClient, isAddress, type Address, type Hex, type PublicClient } from "viem"
+import {
+  createPublicClient,
+  formatUnits,
+  isAddress,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
+import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   buildDepositIntent,
   buildSipaSweepCall,
+  classifyPortalCapError,
   readDepositSIPAImplementation,
   readSipaFundingStatus,
   SELF_BROADCAST_RESWEEPABLE,
   TX_AMOUNT_CAP,
-  type SipaDeployArgs,
+  type PortalCapErrorKind,
+  type SipaSweepDeployArgs,
   type SipaFundingStatus,
 } from "@obsidion/sdk"
 import {
   computeSIPAAddress,
+  computeAccountSIPAAddress,
   depositAmounts,
   SIPADepositStore,
+  sipaSweepAllowed,
   type SIPADepositRecord,
+  type SipaProcessingState,
+  type SipaSweepBlocker,
+  type SipaSweepSubject,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { sipaProcessingObserver } from "./sipaProcessing"
 import {
   desktopBridgeChannel,
   injectedWalletChannel,
@@ -61,19 +79,88 @@ import {
 export function canSelfSweep(
   record: Pick<
     SIPADepositRecord,
-    "phase" | "startTime" | "sweepTxHash" | "recipientHash" | "recoveryAddress"
+    "phase" | "startTime" | "sweepTxHash" | "recipientHash" | "recoveryAddress" | "origin"
   >,
   now: number = Date.now(),
 ): boolean {
-  return isStuckSweep(record, now) && !!record.recipientHash && !!record.recoveryAddress
+  return (
+    isStuckSweep(record, now) &&
+    !!record.recipientHash &&
+    !!(record.recoveryAddress || record.origin)
+  )
+}
+
+/**
+ * A sweep stopped for a reason the user can act on: capacity, the per-deposit ceiling or a frozen portal. The sheet
+ * shows it beside the action instead of reporting it as a fault.
+ */
+export class SweepRefusedError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "SweepRefusedError"
+  }
+}
+
+const RECOVER_INSTEAD = "Recover it to an Ethereum address instead."
+
+const BLOCKED: Record<SipaSweepBlocker["kind"], string> = {
+  "capacity":
+    "Network capacity is currently insufficient for this deposit, so the sweep was stopped before signing. Check again later, or recover the deposit.",
+  "ceiling": `This deposit is larger than the network's total deposit capacity, so it can't be swept. ${RECOVER_INSTEAD}`,
+  "operation-cap": `This deposit is larger than the network can process in one deposit, so it can't be swept. ${RECOVER_INSTEAD}`,
+}
+
+const REFUSED: Record<PortalCapErrorKind, string> = {
+  "global-limit":
+    "Network capacity is currently insufficient for this deposit, so the sweep did not go through. Check again later, or recover the deposit.",
+  "tx-limit": BLOCKED["operation-cap"],
+  "frozen":
+    "The network is not accepting deposits right now, so the sweep did not go through. You can recover the deposit.",
+}
+
+/** Re-reads the deposit's portal before a manual sweep and stops it while a blocker is confirmed. */
+export async function assertSweepCapacity(
+  check: (() => Promise<SipaProcessingState | undefined>) | undefined,
+): Promise<void> {
+  const state = await check?.()
+  if (!sipaSweepAllowed(state)) throw new SweepRefusedError(BLOCKED[state!.blocker!.kind])
+}
+
+/**
+ * Submit a sweep, turning a portal refusal decoded from the estimate into its own copy. A deploy-and-sweep batch
+ * hides the portal's revert, and so does the desktop helper page; those failures pass through unchanged.
+ */
+export async function submitSweep(channel: L1ExitChannel, to: Address, data: Hex): Promise<Hex> {
+  try {
+    return await channel.sendTransaction(to, data)
+  } catch (err) {
+    const kind = classifyPortalCapError(err)
+    throw kind ? new SweepRefusedError(REFUSED[kind]) : err
+  }
+}
+
+/**
+ * A reverted receipt carries no reason. A capacity read taken now can show a current blocker, but not that it caused
+ * this failure, so the copy says both.
+ */
+export function revertedSweepMessage(
+  hash: Hex,
+  state: SipaProcessingState | undefined,
+  otherCause: string,
+): string {
+  const capacity =
+    state?.blocker?.kind === "capacity"
+      ? " Network capacity is currently insufficient for this deposit."
+      : ""
+  return `Sweep transaction ${hash} failed, and the wallet could not determine why. ${otherCause}${capacity}`
 }
 
 /** The manifest surface the derivation and the sweep bind to. */
 export interface SweepManifest {
   sipaFactory: Address
-  /** The pool the factory serves this generation's implementations under. */
-  pool: Address
-  /** Part of the CREATE2 preimage, so it stays even though the implementation is keyed on the pool. */
+  /** The portal the factory serves this generation's implementations under. */
+  portal: Address
+  /** Part of the CREATE2 preimage, so it stays even though the implementation is keyed on the portal. */
   rollupVersion: bigint
   token: Address
 }
@@ -81,14 +168,21 @@ export interface SweepManifest {
 export interface SweepDeps {
   channel: L1ExitChannel
   manifest: SweepManifest
-  /** The deposit implementation this pool is served by (`SIPAFactory.implementationFor`). */
+  /** The deposit implementation this portal is served by (`SIPAFactory.implementationFor`). */
   implementation: Address
   /** Non-empty `getCode` — a deployed SIPA is swept directly, an undeployed one deploy-and-swept. */
   readDeployed: (sipa: Address) => Promise<boolean>
   readFunding: (sipa: Address, token: Address) => Promise<SipaFundingStatus>
   /** Offline create2 prediction (`computeSIPAAddress`), checked before any deploy. */
-  predict: (args: SipaDeployArgs) => Promise<Address>
+  predict: (args: SipaSweepDeployArgs) => Promise<Address>
   store: Pick<SIPADepositStore, "upsert" | "get">
+  /**
+   * A new capacity read of the deposit's own portal, given the funding just read; undefined where
+   * no observer runs.
+   */
+  checkCapacity?: (
+    live: Omit<SipaSweepSubject, "sipaAddress">,
+  ) => Promise<SipaProcessingState | undefined>
   /** Injectable for tests. */
   build?: typeof buildSipaSweepCall
 }
@@ -103,10 +197,22 @@ export interface SweepDeps {
  * stranger's address.
  */
 export function sweepDeployArgs(
-  record: Pick<SIPADepositRecord, "recipientHash" | "recoveryAddress">,
+  record: Pick<SIPADepositRecord, "recipientHash" | "recoveryAddress" | "origin">,
   manifest: SweepManifest,
   implementation: Address,
-): SipaDeployArgs {
+): SipaSweepDeployArgs {
+  if (record.origin) {
+    const origin = record.origin
+    const common = {
+      implementation: origin.implementation,
+      intentHash: origin.intentHash,
+      rollupVersion: BigInt(origin.rollupVersion),
+      resweepable: origin.resweepable,
+    }
+    return origin.protocol === "account"
+      ? { ...common, recoveryCommitment: origin.recoveryCommitment }
+      : { ...common, recoveryAddress: origin.recoveryAddress }
+  }
   const { intentHash } = buildDepositIntent({
     implementation,
     recipientCommitment: record.recipientHash as Hex,
@@ -123,11 +229,11 @@ export function sweepDeployArgs(
 /**
  * Guard the sweep, then submit it. The funding read is the honest failure: a relayer that won the
  * race leaves nothing to sweep and the transaction would revert in the user's wallet, and a balance
- * that fell to the fee floor or was topped up past the per-transaction cap can never be swept at all.
+ * that fell to the fee floor or was topped up past the per-operation ceiling can never be swept at all.
  */
 export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDeps): Promise<Hex> {
   const { manifest } = deps
-  if (!record.recipientHash || !record.recoveryAddress) {
+  if (!record.recipientHash || (!record.recoveryAddress && !record.origin)) {
     throw new Error(
       "This wallet is still looking up this deposit's details. Sweeping becomes available once it has them.",
     )
@@ -138,15 +244,25 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
     throw new Error("This deposit has already been swept. It will appear in your balance shortly.")
   }
   if (!funding.sweepable) {
-    // The pool keeps the fee and forwards the rest, and the cap measures what it forwards.
-    const reason =
-      funding.balance - funding.fee > TX_AMOUNT_CAP
-        ? "is over the network's per-transaction deposit cap"
-        : "is at or below the network's deposit fee"
-    throw new Error(
-      `This deposit ${reason}, so it can't be moved into your private balance. Recover it to an Ethereum address instead.`,
+    // The fee and the portal's cut come off first, and the ceiling measures what is forwarded after
+    // them. `scaledBalance` is the balance in the fee's denomination.
+    throw new SweepRefusedError(
+      funding.scaledBalance - funding.fee - funding.fpcFundingCut > TX_AMOUNT_CAP
+        ? BLOCKED["operation-cap"]
+        : `This deposit is at or below the network's deposit fee, so it can't be moved into your private balance. ${RECOVER_INSTEAD}`,
     )
   }
+  // The rail may not have seen this funding yet.
+  const decimals = record.tokenDecimals ?? DEFAULT_DECIMALS
+  const live = {
+    l1ChainId: record.l1ChainId,
+    origin: record.origin,
+    phase: record.phase,
+    amount: formatUnits(funding.balance, decimals),
+    tokenAddress: token,
+    tokenDecimals: decimals,
+  }
+  await assertSweepCapacity(deps.checkCapacity && (() => deps.checkCapacity!(live)))
 
   // The deposit intent: forward the whole balance to the recipient, no fee, no proofs. The record
   // revealed at sweep is `abi.encode(recipientCommitment)`; the clone delegates to the deposit impl.
@@ -167,7 +283,7 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
 
   const call = (deps.build ?? buildSipaSweepCall)({
     deployed,
-    sipaFactory: manifest.sipaFactory,
+    sipaFactory: record.origin?.sipaFactory ?? manifest.sipaFactory,
     sipa: record.sipaAddress,
     deployArgs,
     sweepArgs: {
@@ -178,10 +294,15 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
     },
   })
 
-  const hash = await deps.channel.sendTransaction(call.to, call.data)
+  const hash = await submitSweep(deps.channel, call.to, call.data)
   if (!(await deps.channel.waitForReceipt(hash))) {
+    const state = await deps.checkCapacity?.(live).catch(() => undefined)
     throw new Error(
-      `Sweep transaction ${hash} failed. A relayer may have swept this deposit first, in which case it is already on its way into your balance, or the network's deposit limit was reached. Try again later.`,
+      revertedSweepMessage(
+        hash,
+        state,
+        "A relayer may have swept this deposit first, in which case it is already on its way into your balance.",
+      ),
     )
   }
   // Deliberately not terminal: the funds are in the portal, not the balance. The record stays on
@@ -204,14 +325,14 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
   }
   return {
     sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-    pool: requireTupleField(tuple, "pool") as Address,
+    portal: requireTupleField(tuple, "portal") as Address,
     rollupVersion: BigInt(rollupVersion),
     token: requireTupleField(tuple, "token") as Address,
   }
 }
 
 export interface SelfSweepOptions {
-  /** Required in bridge mode: the address the pool tip is paid to. */
+  /** Required in bridge mode: the address the deposit fee is paid to. */
   destination?: Address
   /** Injected-wallet mode: pins the submitting (and tipped) account to the app's selection. */
   from?: Hex
@@ -263,12 +384,14 @@ export async function selfSweep(
 ): Promise<Hex> {
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
-  const manifest = sweepManifestFrom(await getOxideTuple(config))
-  const implementation = await readDepositSIPAImplementation(
-    publicClient,
-    manifest.sipaFactory,
-    manifest.pool,
-  )
+  const tuple = await getOxideTuple(config)
+  const manifest = sweepManifestFrom(tuple)
+  const [implementation, cut] = await Promise.all([
+    record.origin
+      ? Promise.resolve(record.origin.implementation)
+      : readDepositSIPAImplementation(publicClient, manifest.sipaFactory, manifest.portal),
+    fpcFundingCut(publicClient, manifest.portal),
+  ])
   const channel = await sweepChannel({ config, record, publicClient, opts })
 
   return await selfSweepDeposit(record, {
@@ -276,10 +399,24 @@ export async function selfSweep(
     manifest,
     implementation,
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
+    // A 6-dec stable on the SIPA is measured against the 18-dec DAI fee it swaps into.
     readFunding: (sipa, token) =>
-      readSipaFundingStatus(publicClient, { sipa, token, implementation }),
-    predict: (args) => Promise.resolve(sipaAddressFromArgs(manifest.sipaFactory, args)),
+      readSipaFundingStatus(publicClient, {
+        sipa,
+        token,
+        implementation,
+        fpcFundingCut: cut,
+        balanceScale:
+          10n ** BigInt(Math.max(DEFAULT_DECIMALS - (record.tokenDecimals ?? DEFAULT_DECIMALS), 0)),
+      }),
+    predict: (args) =>
+      Promise.resolve(
+        sipaAddressFromArgs(record.origin?.sipaFactory ?? manifest.sipaFactory, args),
+      ),
     store: SIPADepositStore.get(new WebStorageAdapter()),
+    checkCapacity: (live) =>
+      sipaProcessingObserver()?.refreshForSweep(record.sipaAddress, live) ??
+      Promise.resolve(undefined),
   })
 }
 
@@ -288,15 +425,25 @@ export async function selfSweep(
  * Mirrors `SIPAFactory.predictSIPA`, which stays the source of truth; this is the pre-deploy
  * parity check.
  */
-function sipaAddressFromArgs(sipaFactory: Address, args: SipaDeployArgs): Address {
-  return computeSIPAAddress({
+function sipaAddressFromArgs(sipaFactory: Address, args: SipaSweepDeployArgs): Address {
+  const common = {
     sipaFactory: EthAddress.fromString(sipaFactory),
     implementation: EthAddress.fromString(args.implementation),
     intentHash: Buffer.from(args.intentHash.slice(2), "hex"),
-    recoveryAddress: EthAddress.fromString(args.recoveryAddress),
     rollupVersion: args.rollupVersion,
     resweepable: args.resweepable,
-  }).toString() as Address
+  }
+  return (
+    "recoveryAddress" in args
+      ? computeSIPAAddress({
+          ...common,
+          recoveryAddress: EthAddress.fromString(args.recoveryAddress),
+        })
+      : computeAccountSIPAAddress({
+          ...common,
+          recoveryCommitment: Fr.fromString(args.recoveryCommitment),
+        })
+  ).toString() as Address
 }
 
 /** Whether the SIPA clone already exists on L1. */

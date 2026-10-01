@@ -1,7 +1,8 @@
-/** What a screen shows while its gate holds: the phone steps, or a phone's one tap before a second prompt. */
+/** What a screen shows while its gate holds: the creation sheet, or a phone's one tap before a second prompt. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { PHONE_STEPS_COPY } from "@obsidion/passkey-web"
 import type { GateState } from "../src/features/identity/ceremonyGate"
 
 declare global {
@@ -14,20 +15,24 @@ vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
     title,
     testId,
+    isDisabled,
     onClick,
   }: {
     title: string
     testId?: string
+    isDisabled?: boolean
     onClick?: () => void
   }) => (
-    <button data-testid={testId} onClick={onClick}>
+    <button data-testid={testId} disabled={isDisabled} onClick={onClick}>
       {title}
     </button>
   ),
-  NumberedStepRow: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Icon: () => null,
 }))
 
-const { ApproveAgainStep, GateStep } = await import("../src/features/identity/PhoneSteps")
+const { ApproveAgainStep, GateStep, PhoneSteps } = await import(
+  "../src/features/identity/PhoneSteps"
+)
 
 let container: HTMLDivElement
 let root: Root
@@ -45,7 +50,7 @@ const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-tes
 const click = (testId: string) => act(() => byTestId(testId)!.click())
 
 /** A gate holding with `prompt`, its `proceed` a spy. */
-const holding = (prompt: "phone-steps" | "approve-again") => {
+const holding = (prompt: "phone-steps" | "sign-in" | "approve-again") => {
   const proceed = vi.fn()
   const state: Extract<GateState, { kind: "awaiting-action" }> = {
     kind: "awaiting-action",
@@ -84,7 +89,7 @@ describe("GateStep", () => {
       root.render(<GateStep state={state} onCancel={onCancel} cancelLabel="Stop" />),
     )
     expect(byTestId("approve-again")).not.toBeNull()
-    expect(byTestId("phone-steps")).toBeNull()
+    expect(byTestId("sign-in-sheet")).toBeNull()
     expect(container.textContent).toContain("approve twice")
     expect(byTestId("approve-again-cancel")!.textContent).toBe("Stop")
     await click("approve-again-continue")
@@ -93,23 +98,81 @@ describe("GateStep", () => {
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
 
-  it("the phone steps: Continue proceeds with no route", async () => {
-    const { state, proceed } = holding("phone-steps")
+  it("a sign-in shows the bare Sign in sheet, and Continue proceeds with no route", async () => {
+    const { state, proceed } = holding("sign-in")
     await act(async () =>
       root.render(<GateStep state={state} onCancel={() => {}} cancelLabel="Stop" />),
     )
-    expect(byTestId("phone-steps")).not.toBeNull()
-    expect(byTestId("approve-again")).toBeNull()
-    expect(byTestId("phone-steps-cancel")!.textContent).toBe("Stop")
-    await click("phone-steps-continue")
+    expect(byTestId("sign-in-sheet")).not.toBeNull()
+    expect(byTestId("phone-steps")).toBeNull()
+    expect(container.textContent).toContain("Sign in")
+    await click("sign-in-continue")
     expect(proceed).toHaveBeenCalledWith()
   })
 
-  it("the phone steps with a choice: the route picked is what proceeds", async () => {
+  it("a creation shows the campaign's sheet: the button opens on the phone, the link on the key", async () => {
     const { state, proceed } = holding("phone-steps")
-    await act(async () => root.render(<GateStep state={state} choose />))
-    expect(byTestId("phone-steps-cancel")).toBeNull()
+    await act(async () => root.render(<GateStep state={state} />))
+    expect(byTestId("phone-steps")).not.toBeNull()
+    expect(byTestId("sign-in-sheet")).toBeNull()
+    const text = container.textContent!
+    expect(text).toContain(PHONE_STEPS_COPY.title)
+    expect(text).toContain(PHONE_STEPS_COPY.subtitle)
+    expect(container.querySelector(".ww-phone-steps__label")?.textContent).toBe(
+      "What you should see next",
+    )
+    expect(text).toContain(PHONE_STEPS_COPY.why.title)
+    expect(text).toContain(PHONE_STEPS_COPY.why.body)
+    expect(text).toContain("agree to the Terms & Conditions")
+    expect(byTestId("phone-steps-continue")!.textContent).toBe("Create account using my phone")
+    expect(byTestId("phone-steps-security-key")!.textContent).toBe(
+      "Have a security key? Use it instead",
+    )
     await click("phone-steps-continue")
-    expect(proceed).toHaveBeenCalledWith("hybrid")
+    expect(proceed).toHaveBeenLastCalledWith("phone")
+    await click("phone-steps-security-key")
+    expect(proceed).toHaveBeenLastCalledWith("security-key")
+  })
+
+  it("a creation that can reach no phone shows the key-only sheet and opens on the key", async () => {
+    const { state, proceed } = holding("phone-steps")
+    await act(async () => root.render(<GateStep state={{ ...state, reach: "no-hybrid" }} />))
+    const text = container.textContent!
+    expect(text).toContain("Create account with your security key")
+    expect(text).toContain(PHONE_STEPS_COPY.noPhone.note)
+    expect(container.querySelector(".ww-phone-steps__preview")).toBeNull()
+    expect(byTestId("phone-steps-security-key")).toBeNull()
+    expect(text).not.toMatch(/scan|QR|phone/i)
+    await click("phone-steps-continue")
+    expect(proceed).toHaveBeenCalledWith("security-key")
+  })
+
+  it("a creation shows the split it is given between the preview and its button", async () => {
+    const { state } = holding("phone-steps")
+    await act(async () =>
+      root.render(<GateStep state={state} details={<p data-testid="split">You keep $18</p>} />),
+    )
+    const split = byTestId("split")!
+    const preview = container.querySelector(".ww-phone-steps__preview")!
+    const button = byTestId("phone-steps-continue")!
+    expect(split.textContent).toBe("You keep $18")
+    expect(preview.compareDocumentPosition(split) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(split.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
+
+describe("PhoneSteps", () => {
+  it("holds both routes while the signup is held", async () => {
+    const onChoose = vi.fn()
+    await act(async () => root.render(<PhoneSteps reach="ok" onChoose={onChoose} disabled />))
+    const button = byTestId("phone-steps-continue") as HTMLButtonElement
+    const link = byTestId("phone-steps-security-key") as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(link.disabled).toBe(true)
+    await act(async () => {
+      button.click()
+      link.click()
+    })
+    expect(onChoose).not.toHaveBeenCalled()
   })
 })

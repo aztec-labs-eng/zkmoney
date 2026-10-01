@@ -141,24 +141,6 @@ describe("TransactionStorage — cancel + kind", () => {
   })
 
   describe("kind field round-trip", () => {
-    it("cancel-leg row with kind: 'cancel' round-trips through storage", async () => {
-      const { transactions, adapter } = setup()
-      const cancelLeg: TokenTransaction = {
-        action: "send",
-        token: sampleToken(),
-        timestamp: 1000,
-        status: "pending",
-        txHash: "0xcancelleg",
-        kind: "cancel",
-      }
-      await adapter.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify([cancelLeg]))
-
-      const txs = await transactions.getTransactions()
-      expect(txs).toHaveLength(1)
-      expect(txs[0].kind).toBe("cancel")
-      expect(txs[0].txHash).toBe("0xcancelleg")
-    })
-
     it("legacy records (no kind) read back as kind: 'send'", async () => {
       const { transactions, adapter } = setup()
       const legacyRow = {
@@ -197,34 +179,6 @@ describe("TransactionStorage — cancel + kind", () => {
         txHash: "0xoriginal",
         kind: "send",
       })
-    })
-
-    it("querying for all txs by tx hash returns BOTH the original and the cancel-leg", async () => {
-      const { transactions, adapter } = setup()
-      const sharedHash = "0xshared"
-      const original: TokenTransaction = {
-        action: "send",
-        token: sampleToken(),
-        timestamp: 5000,
-        status: "pending",
-        txHash: sharedHash,
-        kind: "send",
-      }
-      const cancelLeg: TokenTransaction = {
-        action: "send",
-        token: sampleToken(),
-        timestamp: 5100,
-        status: "pending",
-        txHash: sharedHash,
-        kind: "cancel",
-      }
-      await adapter.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify([original, cancelLeg]))
-
-      const txs = await transactions.getTransactions()
-      const matching = txs.filter((tx) => tx.txHash === sharedHash)
-      expect(matching).toHaveLength(2)
-      const kinds = matching.map((tx) => tx.kind).sort()
-      expect(kinds).toEqual(["cancel", "send"])
     })
   })
 

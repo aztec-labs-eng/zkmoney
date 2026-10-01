@@ -1,7 +1,7 @@
 /**
- * Rate limiting ahead of `/domain/sign`. Keyed by viewer address: the device keyId is
- * caller-supplied and untrusted until the credential gate verifies it, so keying on it here would
- * let an attacker rotate keyIds to evade the limit.
+ * Rate limiting ahead of `/domain/sign`, `/domain/reservation` and the unauthenticated `GET /domain/available`.
+ * Keyed by viewer address: the device keyId is caller-supplied and untrusted until the credential gate verifies it,
+ * so keying on it here would let an attacker rotate keyIds to evade the limit.
  *
  * Two ceilings, both keyed the same way. The name budget buys distinct names: a viewer coming back
  * for the name it already paid for — a re-issued claim, a reload, a resumed ceremony — rides free,
@@ -32,11 +32,15 @@ import type { PgRateLimitStore } from "./PgRateLimitStore.js"
 const ONBOARDING_WINDOW_MS = 10 * 60 * 1000
 
 /** Distinct names one viewer may sign for per window. Retries of a charged name are free. */
-export const ONBOARDING_GATED_MAX = 2
+export const ONBOARDING_GATED_MAX = 3
 
 /** Requests one viewer may make per window whatever names they name. Generous next to the name
  * budget, because its job is only to bound the work a free retry can repeat. */
-export const ONBOARDING_REQUEST_MAX = 40
+export const ONBOARDING_REQUEST_MAX = 100
+
+/** Availability probes one viewer may make per minute. Typing a tag probes per keystroke pause, so this is loose; it
+ * bounds the L1 clock and ledger-pool reads each probe costs. */
+export const AVAILABILITY_MAX = 60
 
 /** The `nameHash` shape `/domain/sign` takes. The limiter and the route schema must agree on it. */
 export const NAME_HASH_HEX = /^0x[0-9a-fA-F]{64}$/
@@ -136,6 +140,11 @@ const both =
 /** The limiter handlers, built once so no call site can mint a second budget by accident. */
 export interface AccountServiceLimiters {
   onboardingGated: RequestHandler
+  /** The request ceiling alone, the same limiter `onboardingGated` runs first: for gated requests
+   * that name no name, so they share the ceiling without spending the name budget. */
+  onboardingRequests: RequestHandler
+  /** `GET /domain/available`, unauthenticated: its own per-viewer budget, never the onboarding one. */
+  availability: RequestHandler
 }
 
 const passThrough: RequestHandler = (_req, _res, next) => next()
@@ -151,7 +160,11 @@ export function createLimiters(
   trustedProxyToken = "",
 ): AccountServiceLimiters {
   if (disabled || !store) {
-    return { onboardingGated: passThrough }
+    return {
+      onboardingGated: passThrough,
+      onboardingRequests: passThrough,
+      availability: passThrough,
+    }
   }
 
   const build = (
@@ -177,15 +190,25 @@ export function createLimiters(
   const byViewer = viewerKey(trustedProxyToken)
   const charge = perNameCharge(store, ONBOARDING_WINDOW_MS, byViewer)
 
+  const requests = build(
+    "onboarding-requests",
+    ONBOARDING_WINDOW_MS,
+    ONBOARDING_REQUEST_MAX,
+    "Too many onboarding requests",
+    byViewer,
+  )
+
   return {
+    availability: build(
+      "availability",
+      60_000,
+      AVAILABILITY_MAX,
+      "Too many availability checks",
+      byViewer,
+    ),
+    onboardingRequests: requests,
     onboardingGated: both(
-      build(
-        "onboarding-requests",
-        ONBOARDING_WINDOW_MS,
-        ONBOARDING_REQUEST_MAX,
-        "Too many onboarding requests",
-        byViewer,
-      ),
+      requests,
       releaseOnRefuse(
         build(
           "onboarding-gated",

@@ -7,7 +7,13 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { Address } from "viem"
-import { assertJwtEmailMatchesCommitment, EmailMismatchError, PaylinkService } from "@obsidion/sdk"
+import {
+  assertJwtEmailMatchesCommitment,
+  EmailMismatchError,
+  PaylinkService,
+  paylinkL1Caller,
+  plainUserPayload,
+} from "@obsidion/sdk"
 import {
   EncryptedStorageAdapter,
   ZkJwtService,
@@ -44,9 +50,23 @@ export type EmailClaimStage = "signing-in" | "proving-jwt"
 /** What an email-locked claim proves against: the note's commitment and the lane's email. */
 export type EmailLock = { paylinkType: string; commitment?: string; email?: string }
 
-/** Invoke directly from a click: the popup opens before the first await. No account/cache access. */
+/**
+ * The zkJWT `caller` an email link's L1 claim binds: the deployment's plain withdrawal executor and
+ * the payload paying `payee` — the recipient, or the swap escrow on a swap route.
+ */
+export function emailL1Caller(executor: Address, payee: Address): Promise<Fr> {
+  return paylinkL1Caller({
+    executor: EthAddress.fromString(executor),
+    userPayload: plainUserPayload(EthAddress.fromString(payee)),
+  })
+}
+
+/**
+ * Invoke directly from a click: the popup opens before the first await, so `caller` comes from
+ * {@link emailL1Caller} ahead of it. No account/cache access.
+ */
 export async function obtainEmailL1Proof(
-  recipient: Address,
+  caller: Fr,
   params: EmailLock,
   onStage: (stage: EmailClaimStage) => void,
   isActive: () => boolean,
@@ -55,7 +75,6 @@ export async function obtainEmailL1Proof(
   if (!params.commitment) throw new Error("This link's escrow has not been read yet — try again")
   const clientId = getConfig().googleClientId
   if (!clientId) throw new Error("Google sign-in is not configured here")
-  const caller = EthAddress.fromString(recipient).toField()
   const preimage = Fr.random().toBigInt()
   const nonce = PaylinkService.computeNonce(preimage, caller.toBigInt())
   onStage("signing-in")
@@ -98,6 +117,7 @@ export async function obtainEmailClaimProof(
   claimerAddress: { toString(): string; toBigInt(): bigint },
   params: EmailLock,
   onStage?: (stage: EmailClaimStage) => void,
+  signal?: AbortSignal,
 ): Promise<CachedZkProof> {
   const commitment = params.commitment
   if (!commitment) throw new Error("This link's escrow has not been read yet — try again")
@@ -114,7 +134,7 @@ export async function obtainEmailClaimProof(
   onStage?.("signing-in")
   const preimage = Fr.random().toBigInt()
   const nonce = PaylinkService.computeNonce(preimage, claimerAddress.toBigInt())
-  const jwt = await signInWithGoogleIdToken(nonce, clientId, params.email)
+  const jwt = await signInWithGoogleIdToken(nonce, clientId, params.email, signal)
 
   // Wrong-account guard: catches a commitment mismatch before the expensive prove.
   assertJwtEmailMatchesCommitment(jwt, "google", BigInt(commitment), params.email)
@@ -128,9 +148,9 @@ export async function obtainEmailClaimProof(
       onError: reject,
     })
   })
-  // The prove caches under the proof's own email commitment; a miss here means the signed-in
-  // account's email is not the one the link is locked to.
+  // The account already matched the commitment above, so a miss here is the cache, not the email:
+  // the prove stored the proof under a key this lookup did not find.
   const proof = await svc.getCachedZkProof(caller, commitment)
-  if (!proof) throw new EmailMismatchError({ lockedTo: params.email })
+  if (!proof) throw new Error("Your email was verified but the proof could not be found afterwards. Try again.")
   return proof
 }

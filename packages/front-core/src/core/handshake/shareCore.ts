@@ -6,7 +6,7 @@ import { normalizeTag } from "../../utils/normalizeTag"
 
 /**
  * Pure generate-side core for the serverless QR / link contact handshake. The platform React hooks
- * (mobile `useQRHandshakeShare`, web) wrap this with storage / XMTP / UI state; the build→record
+ * wrap this with storage / XMTP / UI state; the build→record
  * flow itself is unit-testable with plain injected collaborators.
  */
 
@@ -21,8 +21,7 @@ export interface MintQRHandshakeShareDeps {
   ownXmtpHandle: Address
   /** Chain segment of the packet `version` (e.g. "testnet"). */
   chain: Network
-  /** Wallet origin to mint on — `mintableOrigin(location.origin, network)` on web, `walletBaseUrl`
-   *  on mobile, which has no origin of its own. */
+  /** Wallet origin to mint on, e.g. `mintableOrigin(location.origin, network)`. */
   baseUrl: string
   /** Optional own L2 (Aztec) address for direct display / payment. */
   l2Address?: string

@@ -48,8 +48,12 @@ jobs:
         vars.WEB_WALLET_PREVIEW_HOST_ZONE) || vars.LAUNCH_CAMPAIGN_PREVIEW_WALLET_URL }}
       VITE_PASSKEY_ENVIRONMENT: ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'prod-preview' || 'preview' }}
       VITE_ENS_DOMAIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_ENS_DOMAIN }}
-      VITE_REGISTRATION_MIN: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_MIN }}
-      VITE_REGISTRATION_FEE: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_FEE }}
+      # The wallet's own profile: the queue page reads the Registry the way the wallet does.
+      VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
+      VITE_REGISTRATION_ASK_DEPOSIT_TOTAL:
+        ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_ASK_DEPOSIT_TOTAL }}
+      VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
+        ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
       VITE_REGISTRATION_TOKEN_SYMBOL: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_TOKEN_SYMBOL }}
       VITE_REGISTRATION_TOKEN_DECIMALS:
         ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_REGISTRATION_TOKEN_DECIMALS }}
@@ -107,8 +111,20 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build declared workspace dependencies
+        run: pnpm build:launch-deps
+
       - name: Typecheck
         run: pnpm --filter @obsidion/launch-campaign-web typecheck
+
+      # Hashing the real list is minutes of Poseidon and the list rarely changes, so a build
+      # whose eligibility inputs are unchanged restores the artifact instead of recomputing it.
+      # The generator still checks what it restored against the committed anchor.
+      - name: Cache the eligibility artifact
+        uses: actions/cache@v4
+        with:
+          path: packages/launch-campaign-web/public/eligibility
+          key: eligibility-artifact-${{ hashFiles('packages/launch-campaign-web/lib/eligibility/data/**') }}
 
       - name: Build
         run: |

@@ -122,3 +122,25 @@ export function l1ContactHeader(entry: Contact): { title: string; subtitle: stri
 export function l1AliasDraft(entry: Contact): string {
   return isUserLabel(entry.name) ? entry.name.trim() : ""
 }
+
+/** The name a user gave a zk.money contact, if any. A contact saves under its tag, and a connect
+ *  can save one under its messaging address before the tag resolves; neither is a rename. */
+export function l2ContactLabel(entry: Pick<Contact, "name" | "tag">): string | undefined {
+  const name = entry.name.trim()
+  if (!name || !entry.tag || name === entry.tag || /^0x[0-9a-f]+$/i.test(name)) return undefined
+  return name
+}
+
+/** How Activity and other lists name a saved contact: its rename, else its @tag; an Ethereum
+ *  wallet by its label. */
+export function contactDisplayName(contact: Pick<ContactRow, "name" | "tag" | "addressKind">): string {
+  if (contact.addressKind === "ethereum-l1") return contact.name
+  return l2ContactLabel(contact) ?? `@${contact.tag}`
+}
+
+/** Detail header for a zk.money contact: a renamed one leads with its name over its full tag. */
+export function l2ContactHeader(entry: Contact): { title: string; subtitle: string } {
+  const handle = entry.tag ?? entry.name
+  const label = l2ContactLabel(entry)
+  return label ? { title: label, subtitle: `@${handle}.zk.money` } : { title: `@${handle}`, subtitle: ".zk.money" }
+}

@@ -1,7 +1,7 @@
 name: CI — Postgres-backed Services
 
 # Reached only through ci.yml, which owns the pull_request/push triggers and
-# the path and draft gating. A direct trigger here would double every run.
+# the package-plan and draft gating. A direct trigger here would double every run.
 on:
   workflow_call:
     secrets:
@@ -17,8 +17,11 @@ env:
   AZTEC_VERSION: 5.2.0
 
 jobs:
-  account-service:
-    name: Account Service
+  # account-service's store and route suites bring up a throwaway Docker Postgres through the
+  # package's pg config; the canonical package test stays environment-free. The app wiring those
+  # suites boot imports the vendored @oxide output, so the declared closure is built first.
+  account-service-pg:
+    name: account-service (Postgres stores + routes)
     runs-on: ubuntu-latest
 
     steps:
@@ -38,11 +41,7 @@ jobs:
         uses: pnpm/action-setup@v4
 
       - name: Install Foundry
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          # forge builds the vendored oxide L1 contracts (build-oxide-tee.mjs).
-          version: v1.3.0
-          token: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/scripts/install-foundry.sh
 
       - name: Setup pnpm store
         run: .github/scripts/setup-pnpm.sh
@@ -57,25 +56,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build vendor @oxide/* (materializes @oxide/l1-contracts/dest)
-        run: node scripts/build-oxide-tee.mjs
+      - name: Build declared workspace dependencies
+        run: pnpm --filter '@obsidion/account-service...' --filter '!@obsidion/account-service' --filter '!@oxide/*' -r --if-present run build
 
-      - name: Build @obsidion/core
-        run: pnpm --filter @obsidion/core build
-
-      # account-service resolves its boot config through the leaf, which publishes only dist/.
-      - name: Build @obsidion/config-client
-        run: pnpm --filter @obsidion/config-client build
-
-      - name: Build @obsidion/service-runtime
-        run: pnpm --filter @obsidion/service-runtime build
-
-      - name: Typecheck
-        run: pnpm --filter @obsidion/account-service typecheck
-
-      # Store + unit tests; globalSetup brings up a throwaway Docker Postgres.
-      - name: Run account-service tests
-        run: pnpm --filter @obsidion/account-service test:ts
+      - name: Run account-service Postgres tests
+        run: pnpm --filter @obsidion/account-service test:pg
 
   # Pins the paylink reporting views' privacy algorithm (k=5 floors, link_opened exclusion,
   # grant surface) on a throwaway Docker Postgres via the package's vitest globalSetup.
@@ -108,16 +93,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build @obsidion/service-runtime
-        run: pnpm --filter @obsidion/service-runtime build
+      - name: Build declared workspace dependencies
+        run: pnpm --filter '@obsidion/zkmoney-api...' --filter '!@obsidion/zkmoney-api' -r --if-present run build
 
       - name: Run zkmoney-api view tests
         run: pnpm --filter @obsidion/zkmoney-api test:pg
 
+  # Web and campaign report submission through real zkmoney-api ingest on disposable Docker
+  # Postgres. Both suites use the same globalSetup container name, so they run in sequence.
   report-button:
-    name: Report button consent flow
+    name: Report submission (web wallet + campaign)
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -132,5 +118,12 @@ jobs:
           key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-
       - run: pnpm install --frozen-lockfile
-      - name: Run Report-button integration tests
+      - name: Build declared workspace dependencies
+        run: pnpm --filter '@obsidion/zkmoney-api...' --filter '!@obsidion/zkmoney-api' -r --if-present run build
+      # The canonical campaign typecheck excludes this suite, which also compiles the ingest harness.
+      - name: Typecheck campaign report tests
+        run: pnpm --filter @obsidion/launch-campaign-web typecheck:reports
+      - name: Run web wallet report tests
         run: pnpm --filter @obsidion/web-wallet test:reports
+      - name: Run campaign report tests
+        run: pnpm --filter @obsidion/launch-campaign-web test:reports

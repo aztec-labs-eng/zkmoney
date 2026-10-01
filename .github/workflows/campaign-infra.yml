@@ -1,8 +1,7 @@
 name: Helper — Launch Campaign Infra
 
-# The campaign's terraform apply, as one reusable job. Callers: deploy-launch-campaign-infra.yml
-# (CD, on a push to next) and deploy-new-campaign.yml (dispatch). Not triggered directly, so the
-# path filter and the branch gate live on the caller.
+# The campaign's terraform apply, as one reusable job. Caller: deploy-new-campaign.yml. Not triggered
+# directly, so the path filter and the branch gate live on the caller.
 #
 # Runs under the tier's shared admin role, read from the target environment's AWS_DEPLOY_ROLE_ARN
 # variable — a role ARN is not a secret, and an environment variable is the only form both a
@@ -58,8 +57,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build the Lambda bundles
         run: |
+          pnpm build:core
           pnpm --filter @obsidion/launch-campaign-web build:api-lambda
           pnpm --filter @obsidion/launch-campaign-web build:push-lambda
+          pnpm --filter @obsidion/launch-campaign-web build:facts-lambda
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:

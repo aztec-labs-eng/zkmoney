@@ -8,8 +8,10 @@ import {
   INVITE_CODE_RE,
   INVITE_COOKIE_MAX_AGE_SECONDS,
   INVITE_COOKIE_NAME,
+  INVITE_TAG_PATH_PREFIX,
   type InviteLinkSourceType,
 } from "../lib/invite/constants"
+import { rememberInviteArrival } from "./lib/inviteArrival"
 import { DEV_TOOLS_ENABLED, referralLink, type WaitlistUser } from "./mocks"
 
 export interface InviteLinkInfo {
@@ -19,106 +21,38 @@ export interface InviteLinkInfo {
 }
 
 let cached: InviteLinkInfo[] | null = null
-/** Server's word on whether a card may still arrive; false means the bytes are already there or
- * none is coming. */
-let cardPending = true
 let pending: Promise<InviteLinkInfo[] | null> | null = null
+// Bumped by a reset, so a fetch that was in flight for the previous account is dropped when it lands.
+let generation = 0
+
+/** Drops the cached links: they belong to the account that fetched them, and a different one has
+ * signed in. A fetch still in flight is dropped with them. */
+export function resetInviteLinks(): void {
+  cached = null
+  pending = null
+  generation++
+}
 
 /** Fetches the user's invite links once per session; a failed fetch retries on the next call. */
 export function prefetchInviteLinks(): Promise<InviteLinkInfo[] | null> {
   if (cached) return Promise.resolve(cached)
-  pending ??= (async () => {
+  if (pending) return pending
+  const asked = generation
+  pending = (async () => {
     try {
       const res = await fetch("/api/invites/mine", { headers: { accept: "application/json" } })
       if (!res.ok) return null
-      const { links, ogImagePending } = (await res.json()) as {
-        links: InviteLinkInfo[]
-        ogImagePending?: boolean
-      }
+      const { links } = (await res.json()) as { links: InviteLinkInfo[] }
+      if (asked !== generation) return null
       cached = links
-      cardPending = ogImagePending ?? true
       return links
     } catch {
       return null
     } finally {
-      if (!cached) pending = null
+      if (asked === generation && !cached) pending = null
     }
   })()
   return pending
-}
-
-const cachedOgCardUrl = () => cached?.find((link) => link.ogImageUrl)?.ogImageUrl ?? null
-
-export interface OgCardState {
-  /** URL of the user's generated OG card, null while none is known. */
-  url: string | null
-  /** True while the card may still arrive; false once it exists or the watch gave up (callers
-   * switch to their terminal fallback then, never before). */
-  pending: boolean
-}
-
-/** Backoff for the card watch. Generation takes ~10s, so the early tries sit close together and
- * the tail stretches out to cover a slow one without a burst of requests. */
-const OG_PROBE_DELAYS_MS = [1000, 2000, 4000, 8000, 15000, 30000]
-
-/** Whether the browser can load `url` yet. The cache-buster keeps a failed load from being
- * replayed out of the browser's own image cache on the next try. */
-function cardLoads(url: string, attempt: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const img = new Image()
-    img.onload = () => resolve(true)
-    img.onerror = () => resolve(false)
-    img.src = `${url}${url.includes("?") ? "&" : "?"}v=${attempt}`
-  })
-}
-
-/**
- * The user's generated OG card. Its address is known from the first links fetch, so this watches
- * the image store directly rather than re-asking the API: the retries land on whatever serves the
- * card (a CDN in production) instead of the backend. Settles when the card loads, when the server
- * says none is coming, or when the watch runs out.
- */
-export function useOgCardUrl(): OgCardState {
-  const [url, setUrl] = useState<string | null>(cachedOgCardUrl)
-  const [settled, setSettled] = useState(false)
-  useEffect(() => {
-    if (url) return
-    let cancelled = false
-    let timer: number | undefined
-    let attempt = 0
-    const settle = () => {
-      if (!cancelled) setSettled(true)
-    }
-    const later = (run: () => void) => {
-      if (attempt >= OG_PROBE_DELAYS_MS.length) return settle()
-      timer = window.setTimeout(run, OG_PROBE_DELAYS_MS[attempt++])
-    }
-    const watch = (candidate: string) => {
-      void cardLoads(candidate, attempt).then((ok) => {
-        if (cancelled) return
-        if (ok) setUrl(candidate)
-        else later(() => watch(candidate))
-      })
-    }
-    const start = () => {
-      void prefetchInviteLinks().then((links) => {
-        if (cancelled) return
-        const candidate = links?.find((link) => link.ogImageUrl)?.ogImageUrl ?? null
-        if (candidate && !cardPending) return setUrl(candidate)
-        if (candidate) return watch(candidate)
-        // A reachable server with no card address has generation switched off; an unreachable one
-        // is worth asking again.
-        if (links) return settle()
-        later(start)
-      })
-    }
-    start()
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [url])
-  return { url, pending: !url && !settled }
 }
 
 export interface InviteUrlState {
@@ -173,6 +107,26 @@ export function displayInviteUrl(url: string): string {
   return url.replace(/^https?:\/\//, "")
 }
 
+/** The public form of an invite link: the invite host with `@{tag}` as the path instead of the
+ * code. The server resolves the tag back to the owner's general-invite link, so attribution still
+ * rides the coded cookie; the prefix keeps a tag that spells a code from resolving as one. A link
+ * served under the campaign host (launch.staging.zk.money/invite/…) is rewritten to its public
+ * invite domain (invite.staging.zk.money/@{tag}); any other host — the dedicated invite domain, or
+ * localhost's /invite path — keeps its base and swaps only the code. */
+export function tagInviteUrl(linkUrl: string, handle: string): string {
+  const segment = `${INVITE_TAG_PATH_PREFIX}${encodeURIComponent(handle)}`
+  const tagged = linkUrl.replace(/[^/]+$/, segment)
+  try {
+    const url = new URL(tagged)
+    if (url.hostname.startsWith("launch.")) {
+      return `https://${url.hostname.replace(/^launch\./, "invite.")}/${segment}`
+    }
+  } catch {
+    // Not absolute; the swapped-code form is all there is.
+  }
+  return tagged
+}
+
 /**
  * Cross-host attribution fallback: the invite landing page redirects here with ?invite=<code>.
  * Re-setting the cookie first-party covers deployments where the landing page's own cookie can't
@@ -192,6 +146,7 @@ export function captureInviteParam(): void {
   if (!code) return
   inviteArrivalSeen = true
   if (INVITE_CODE_RE.test(code)) {
+    rememberInviteArrival(code)
     document.cookie = `${INVITE_COOKIE_NAME}=${code}; path=/; max-age=${INVITE_COOKIE_MAX_AGE_SECONDS}; samesite=lax`
   }
   url.searchParams.delete("invite")

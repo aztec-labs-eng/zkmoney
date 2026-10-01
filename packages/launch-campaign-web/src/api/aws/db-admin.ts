@@ -10,6 +10,7 @@ import { loadDbEnv } from "../env"
 import { runFactsForward } from "../factsForward"
 import { migrate } from "../migrate"
 import { createPosthogFactsSender } from "../posthog"
+import { readDeployedFactsKey } from "./factsKey"
 import { loadSecretsIntoEnv } from "./secrets"
 
 export type DbAdminInvokeEvent =
@@ -36,7 +37,12 @@ export async function runDbAdminTask(event: DbAdminInvokeEvent): Promise<unknown
       case "lcw.access":
         return await runAccess(db, event.argv)
       case "lcw.facts-forward":
-        return await runFactsForward(db, event.argv, createPosthogFactsSender())
+        return await runFactsForward(
+          db,
+          event.argv,
+          createPosthogFactsSender(),
+          readDeployedFactsKey,
+        )
       case "lcw.db-migrate":
         return { applied: await migrate(db) }
       default:

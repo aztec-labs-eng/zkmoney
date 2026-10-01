@@ -26,6 +26,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
   }),
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
+  isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => ({
     account: "0x00000000000000000000000000000000000000aa",
     connecting: false,
@@ -54,6 +55,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   DoubleCheckIcon: () => null,
+  Icon: () => null,
   PrimaryGradientButton: ({
     title,
     onClick,
@@ -109,7 +111,7 @@ const record = {
   swapEscrow: `0x${"e5".repeat(20)}`,
   swapEscrowFactory: `0x${"fa".repeat(20)}`,
   swapNonce: `0x${"77".repeat(32)}`,
-  swapRecoveryAddress: `0x${"5a".repeat(20)}`,
+  swapRecoveryCommitment: `0x${"5a".repeat(32)}`,
   swapRelayerTip: "5000000000000000000",
 } as WithdrawalRecord
 
@@ -159,10 +161,10 @@ describe("SwapExitModal", () => {
       expect(container.textContent).toMatch(/instead of swapping it/)
     })
 
-    it("promises what the factory route delivers: gas out, tip back, a lost race costs nothing", () => {
+    it("promises what the factory route delivers: gas out, the reserved fee back, a lost race costs nothing", () => {
       const text = container.textContent!
       expect(text).toMatch(/paid in the asset you chose/)
-      expect(text).toMatch(/tip.*comes back to your wallet/)
+      expect(text).toMatch(/comes back to your wallet/)
       expect(text).toMatch(/completes without doing anything/)
     })
 
@@ -171,6 +173,14 @@ describe("SwapExitModal", () => {
       expect(h.executeSwapWithdrawal).toHaveBeenCalledWith(record, expect.anything())
       expect(container.textContent).toContain("Swap complete")
       expect(container.textContent).toMatch(/Swapped to USDC and sent to/)
+    })
+
+    it("withdraws the swap once the tracker parks the escrow as unfillable", async () => {
+      expect(button(/^Run the swap now$/)).toBeTruthy()
+      await render("stuck", { ...record, phase: "recoverable" })
+      expect(button(/^Run the swap now$/)).toBeUndefined()
+      expect(container.textContent).toContain("Recover withdrawal")
+      expect(button(/^Recover DAI to/)).toBeTruthy()
     })
 
     it("starts the recovery destination at the withdrawal's recipient and lets it be changed", async () => {
@@ -223,6 +233,16 @@ describe("SwapExitModal", () => {
         "withdrawal:recovery",
         expect.objectContaining({ title: "Recovery failed" }),
       )
+      expect(button(/^Recover DAI to/)).toBeTruthy()
+    })
+
+    it.each([
+      ["a closed passkey prompt", Object.assign(new Error("closed"), { name: "NotAllowedError" })],
+      ["a rejected wallet request", Object.assign(new Error("rejected"), { code: 4001 })],
+    ])("returns to the form quietly on %s", async (_, err) => {
+      h.recoverSwapWithdrawal.mockRejectedValueOnce(err)
+      await act(async () => button(/^Recover DAI to/)!.click())
+      expect(h.showReportableError).not.toHaveBeenCalled()
       expect(button(/^Recover DAI to/)).toBeTruthy()
     })
   })

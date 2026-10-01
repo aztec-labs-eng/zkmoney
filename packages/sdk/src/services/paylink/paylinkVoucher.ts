@@ -1,3 +1,4 @@
+import { planPayout, type WithdrawalOptions } from "../plainWithdrawal.js"
 /**
  * A paylink's voucher: the escrow's own single-use subscription on the ClaimFPC voucher rail, gifted
  * by the creator in the create batch and spent by whoever holds the link. These legs take a wallet,
@@ -22,9 +23,13 @@ import {
   ensureContractRegisteredInPXE,
   type ContractName,
 } from "@obsidion/contracts"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import { contractClassWitness, registerSponsorFpc, type ClaimSponsorContext, linkChainInfo } from "../claimSponsor.js"
+import {
+  contractClassWitness,
+  registerSponsorFpc,
+  type ClaimSponsorContext,
+  linkChainInfo,
+} from "../claimSponsor.js"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { buildSponsoredTeeOperation } from "../sponsoredTeeOperation.js"
 import { buildOperationCall } from "./paylinkClaimSubmit.js"
@@ -48,8 +53,8 @@ export interface PaylinkVoucherDeps {
 }
 
 /** Rebuild the escrow from the link and give this PXE its keys, its tag and its sender. Idempotent. */
-async function registerEscrow(
-  deps: PaylinkVoucherDeps,
+export async function registerEscrow(
+  deps: Pick<PaylinkVoucherDeps, "wallet" | "contractService">,
   params: PaylinkParams,
 ): Promise<{
   instance: ContractInstanceWithAddress
@@ -121,11 +126,9 @@ export interface PaylinkExitArgs extends PaylinkVoucherDeps {
   tokenAddress: AztecAddress
   signer: TeeSigner
   l1Recipient: EthAddress
-  /** Defaults to the wallet's flat processor tip; the portal pays `amount - tips` on L1. */
-  processorTip?: bigint
+  /** Defaults to zero; the portal pays it out of `amount` on L1. */
   proverTip?: bigint
-  /** Non-token calls riding the burn unsigned by the TEE: a swap escrow's deploy broadcast. */
-  teeUnsignedInteractions?: ContractFunctionInteraction[]
+  withdrawal: WithdrawalOptions
   operationId?: string
   zkProof?: PaylinkL1Proof
 }
@@ -133,28 +136,35 @@ export interface PaylinkExitArgs extends PaylinkVoucherDeps {
 /**
  * Burn a vouchered link's escrow to `l1Recipient` through the ClaimFPC voucher rail. The escrow is
  * the batch's `user` and its own note pays, so no account call rides the batch and no account is
- * needed to build it. Email exits carry a zkJWT proof bound to the Ethereum destination.
+ * needed to build it. Email exits carry a zkJWT proof bound to the payout.
  */
 export async function exitPaylinkWithVoucher(
   args: PaylinkExitArgs,
 ): Promise<{ txHash: string; blockNumber: number; amount: bigint; l1Recipient: string }> {
   const { params } = args
-  const processorTip = args.processorTip ?? WITHDRAW_PROCESSOR_TIP
   const proverTip = args.proverTip ?? 0n
+  const { instance, keys, artifact } = await registerEscrow(args, params)
+  const { amount, tokenAddress } = await readPaylinkEscrowNote(args, params)
+  if (!tokenAddress.equals(args.tokenAddress)) {
+    throw new Error("The paylink note token differs from its withdrawal source")
+  }
+  const payout = await planPayout(
+    args.wallet,
+    args.contractService,
+    args.tokenAddress,
+    { from: instance.address, recipient: args.l1Recipient, amount, proverTip },
+    args.withdrawal,
+  )
   const claimArgs = await paylinkL1ClaimArgs(
     params.paylinkType,
-    args.l1Recipient,
-    { processorTip, proverTip },
+    { executor: payout.plainWithdrawal.executor, userPayload: payout.userPayload },
+    proverTip,
     args.zkProof,
   )
-  const { instance, keys, artifact } = await registerEscrow(args, params)
-  const { amount } = await readPaylinkEscrowNote(args, params)
-  if (amount <= processorTip + proverTip) {
-    throw new Error(`the escrow's ${amount} does not cover the ${processorTip + proverTip} in tips`)
-  }
   const fpcArtifact = await registerSponsorFpc(args.wallet, args.sponsor)
   const tokenArtifact = await args.contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.oxideToken,
+    args.tokenAddress,
   )
   await ensureContractRegisteredInPXE(args.wallet.pxe, args.wallet.node, args.tokenAddress, () =>
     Promise.resolve(tokenArtifact),
@@ -182,16 +192,27 @@ export async function exitPaylinkWithVoucher(
           kind: "outerCall",
           interaction: escrow.methods.claim_to_l1!(...claimArgs),
           additionalScopes: [instance.address],
+          withdrawals: [
+            {
+              executor: payout.plainWithdrawal.executor,
+              userPayload: payout.userPayload,
+              amount,
+              proverTip,
+            },
+          ],
         },
       ],
       buildOperationCall,
       resolveSpendMetadata: makePaylinkSpendMetadataResolver(
         instance,
-        (await findEscrowDepositTx(args.wallet.node, instance))?.txHash,
+        (
+          await findEscrowDepositTx(args.wallet.node, instance)
+        )?.txHash,
         keys,
       ),
       operationClassWitnesses: [await contractClassWitness(instance)],
-      teeUnsignedInteractions: args.teeUnsignedInteractions,
+      teeUnsignedInteractions: payout.broadcasts,
+      plainWithdrawal: payout.plainWithdrawal,
       // The escrow note sizes any swap escrow the caller planned; a burn of anything else would
       // strand it in an escrow that never executes.
       expectedWithdrawalAmount: amount,

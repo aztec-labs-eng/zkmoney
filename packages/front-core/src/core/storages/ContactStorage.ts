@@ -139,7 +139,7 @@ const addressKindOf = (entry: Contact): AddressKind => entry.addressKind ?? "azt
  * one contact instead of forking a duplicate. Two genuinely-different real
  * providers for one address stay distinct.
  */
-/** Unresolved provider (mirrors the mobile `UNKNOWN_PROVIDER_SLUG`). */
+/** Unresolved provider. */
 const UNKNOWN_PROVIDER_SLUG = "unknown"
 const GENERIC_L1_PROVIDERS: ReadonlySet<string> = new Set(["", UNKNOWN_PROVIDER_SLUG, "manual"])
 const isGenericProvider = (provider: string | undefined): boolean =>
@@ -150,9 +150,8 @@ export const L1_PLACEHOLDER_NAME = "External Wallet"
 /**
  * Whether an L1 wallet name is a real user label — non-empty (after trimming) and
  * not the "External Wallet" placeholder. The source of truth for the "show
- * the label, else the address" rule; the DS `ContactRow`, the mobile
- * `isRealWalletLabel`, and the SwiftUI `isUserWalletLabel` mirror this exact
- * rule (kept in lockstep by hand — those packages can't import front-core).
+ * the label, else the address" rule; the DS `ContactRow` mirrors this exact
+ * rule (kept in lockstep by hand — it can't import front-core).
  */
 export const isUserLabel = (name: string | null | undefined): boolean =>
   !!name && name.trim().length > 0 && name.trim() !== L1_PLACEHOLDER_NAME
@@ -326,7 +325,7 @@ export class ContactStorage {
   private storage: IStorageAdapter
   private entries: Contact[] = []
   private loadPromise: Promise<void> | null = null
-  /** Cross-context write mutex (web: navigator.locks). Absent = writes run directly (mobile). */
+  /** Cross-context write mutex (web: navigator.locks). Absent = writes run directly. */
   private lock?: StorageLock
   private listeners = new Set<() => void>()
 
@@ -387,7 +386,7 @@ export class ContactStorage {
     return this.loadPromise
   }
 
-  /** Public initializer kept for caller compatibility (mobile calls this on mount). */
+  /** Public initializer: loads persisted entries. */
   public async initialize(): Promise<void> {
     await this.ensureLoaded()
   }

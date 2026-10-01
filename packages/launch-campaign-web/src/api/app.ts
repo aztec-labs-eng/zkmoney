@@ -12,7 +12,7 @@ import { setCookie } from "hono/cookie"
 import { cors } from "hono/cors"
 import { HTTPException } from "hono/http-exception"
 import type { ContentfulStatusCode } from "hono/utils/http-status"
-import { isAddress, toHex, type Hex } from "viem"
+import { isAddress, namehash, toHex, type Hex } from "viem"
 import {
   ELIGIBLE_ADDRESS_CATEGORY_ID,
   type EligibleAddressCategoryId,
@@ -25,6 +25,8 @@ import {
   INVITE_COOKIE_NAME,
   OG_IMAGE_HEIGHT,
   OG_IMAGE_WIDTH,
+  SITE_CARD,
+  inviteTagFromPath,
   ogImageKey,
 } from "../../lib/invite/constants"
 import { EDGE_VIEWER_IP_HEADER, ORIGIN_VERIFY_HEADER } from "../../lib/originTrust"
@@ -36,14 +38,16 @@ import {
   claimedCategories,
   claimExists,
   ELIGIBILITY_ROOT,
-  ELIGIBILITY_TREE,
   insertClaim,
   setUserCategoryFlag,
 } from "./eligibility"
 import {
   createInlineBackgroundTasks,
   ensureInviteLinks,
+  ensureOgImageWithin,
   findInviteByCode,
+  findInviteByHandle,
+  inviteOwnerHandle,
   recordInviteVisit,
 } from "./invites"
 import {
@@ -53,17 +57,35 @@ import {
   savePushSubscription,
 } from "./push"
 import { setAccessGranted } from "./access"
-import { resolveCamp, subjectAddress } from "./campaignStatus"
+import {
+  creditedReferrals,
+  recordTagEarned,
+  resolveCamp,
+  subjectAddress,
+  tagEarnedRecorded,
+} from "./campaignStatus"
 import { createRateLimiter } from "./rateLimit"
 import { acceptedStamps, originStampMatches, stampsOverlap } from "./originStamp"
 import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
+  ENTITLEMENT_PUSH_TIMEOUT_MS,
   grantEntitlement,
   proxyCheckAvailability,
   proxyPredictAccount,
+  proxyReservationLookup,
   proxyReserveName,
 } from "./registration"
+import {
+  enableReminders,
+  reminderContactEmail,
+  remindersOnUrl,
+  unsubscribeReminders,
+  type ReminderDeps,
+} from "./reminders"
+import { recordReservation, reservedHandle } from "./reservations"
+import { parseTagClaimedRequest, verifyAndRecordTagClaimed } from "./tagClaimed"
+import { isBareTag } from "../tagShape"
 
 /** h3-shaped JSON error ({statusCode, statusMessage}), rendered as-is by the app's onError. */
 function apiError(statusCode: 400 | 401 | 403 | 404 | 409, statusMessage: string): HTTPException {
@@ -75,16 +97,31 @@ function apiError(statusCode: 400 | 401 | 403 | 404 | 409, statusMessage: string
 const escapeHtml = (value: string) =>
   value.replace(
     /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!),
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
   )
 
-// Exactly one path segment under og/, so the key can never traverse out of the store directory.
-const OG_KEY_RE = /^og\/[a-z0-9_.-]{1,64}\.png$/
+/** The unsubscribe route's pages. */
+const reminderPage = (heading: string, body: string) => `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>${heading}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" /></head>
+<body style="margin:0;padding:48px 24px;background:#111114;color:#fdfdfd;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;text-align:center">
+<h1 style="font-size:20px">${heading}</h1>
+${body}
+</body>
+</html>
+`
+
+// One file under og/ or og/v<n>/, so the key can never traverse out of the store directory.
+const OG_KEY_RE = /^og\/(?:v[0-9]{1,3}\/)?[a-z0-9_.-]{1,64}\.png$/
+
+// How long the invite landing page waits for an outdated card to render before serving the site
+// card and finishing the work off-request.
+const OG_VISIT_WAIT_MS = 5_000
 
 const ELIGIBILITY_CATEGORIES: number[] = Object.values(ELIGIBLE_ADDRESS_CATEGORY_ID)
 
 const MINUTE = 60_000
-
 
 /** The transport peer: the dev server's Node socket or the API Gateway event, duck-typed off c.env
  * (no AWS imports). Unspoofable, but behind the Vercel rewrite it is the edge, not the viewer. */
@@ -170,6 +207,9 @@ const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
   trustedProxyToken: "",
   rateLimitPepper: "launch-campaign-dev-pepper",
   entitlementsToken: "",
+  entitlementsTimeoutMs: ENTITLEMENT_PUSH_TIMEOUT_MS,
+  reminderMailer: null,
+  serverEvents: null,
 }
 
 /**
@@ -231,9 +271,8 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * counted separately, so a flood on one route never spends another's allowance.
    */
   const limiter = createRateLimiter(db, ctx.rateLimitPepper, (c) => clientAddress(c, originTrust))
-  app.use("/api/auth/*", limiter.limit("auth", { limit: 15, windowMs: MINUTE }))
-  app.use("/api/eligibility/tree", limiter.limit("tree", { limit: 5, windowMs: MINUTE }))
-  app.use("/api/eligibility/claim", limiter.limit("claim", { limit: 3, windowMs: 60 * MINUTE }))
+  app.use("/api/auth/*", limiter.limit("auth", { limit: 18, windowMs: MINUTE }))
+  app.use("/api/eligibility/claim", limiter.limit("claim", { limit: 5, windowMs: 60 * MINUTE }))
   app.use(
     "/api/registration/available",
     limiter.limit("available", { limit: 15, windowMs: MINUTE }),
@@ -244,8 +283,11 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   app.use("/api/invite-visit/:code", limiter.limit("invite-visit", { limit: 30, windowMs: MINUTE }))
   app.use("/api/invites/mine", limiter.limit("invites", { limit: 10, windowMs: MINUTE }))
   app.use("/api/admission", limiter.limit("admission", { limit: 10, windowMs: MINUTE }))
+  app.use("/api/registration/owner", limiter.limit("owner", { limit: 10, windowMs: MINUTE }))
   app.use("/api/eligibility/root", limiter.limit("root", { limit: 20, windowMs: MINUTE }))
   app.use("/api/og-images/*", limiter.limit("og-images", { limit: 60, windowMs: MINUTE }))
+  app.use("/api/reminders", limiter.limit("reminders", { limit: 10, windowMs: MINUTE }))
+  app.use("/api/reminders/*", limiter.limit("reminders", { limit: 10, windowMs: MINUTE }))
 
   /** The signed-in user's id, or a 401. */
   async function requireUserId(c: Context): Promise<string> {
@@ -255,25 +297,32 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   }
 
   /**
-   * Tells account-service what this user earned, so it prices their name accordingly. Called
-   * wherever a camp can be reached; idempotent on the far side, so a repeat is a no-op and a
-   * failure costs a retry on the user's next action rather than the tag.
+   * Tells account-service what this user earned, so it prices their name accordingly, and stamps
+   * the tag-earned milestone. Called wherever a camp can be reached; idempotent on the far side,
+   * so a repeat is a no-op and a failure costs a retry on the user's next action rather than the
+   * tag.
    */
   async function syncEntitlement(userId: string): Promise<void> {
-    if (!ctx.entitlementsToken) return
-    const pushed = await dbGet<{ camp: string | null }>(
-      db,
-      `select "entitlement_camp" as "camp" from "user" where "id" = ?`,
-      [userId],
-    )
-    if (pushed?.camp) return
+    const stampDue = !(await tagEarnedRecorded(db, userId))
+    let pushDue = false
+    if (ctx.entitlementsToken) {
+      const pushed = await dbGet<{ camp: string | null }>(
+        db,
+        `select "entitlement_camp" as "camp" from "user" where "id" = ?`,
+        [userId],
+      )
+      pushDue = !pushed?.camp
+    }
+    if (!stampDue && !pushDue) return
     const camp = await resolveCamp(db, userId)
     if (camp === null) return
+    if (stampDue) await recordTagEarned(db, userId, camp)
+    if (!pushDue) return
     const subject = await subjectAddress(db, userId)
     if (!subject) return
     const granted = await grantEntitlement(
       { accountServiceUrl: ctx.accountServiceUrl },
-      { subject, camp, token: ctx.entitlementsToken },
+      { subject, camp, token: ctx.entitlementsToken, timeoutMs: ctx.entitlementsTimeoutMs },
     )
     if (granted) {
       await dbRun(db, `update "user" set "entitlement_camp" = ? where "id" = ?`, [camp, userId])
@@ -285,10 +334,16 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * tab of this origin and can be replaced between the reservation and this write, so a session
    * whose user does not own `bootstrapAddress` is refused (409) rather than given the name, and the
    * answer is the user the name was bound to, so the client never re-reads a session that may have
-   * moved again. Writes without a handle (the contact email) pass through to better-auth untouched.
+   * moved again. The handle itself is bound by the reserve proxy on the claim server's 200; a write
+   * naming any other handle is refused (409), so a user's handle is only ever a tag the claim server
+   * reserved for their key. Writes without a handle (the contact email) pass through to better-auth
+   * untouched.
    */
   app.post("/api/auth/update-user", async (c, next) => {
-    const body = (await c.req.raw.clone().json().catch(() => null)) as Record<string, unknown> | null
+    const body = (await c.req.raw
+      .clone()
+      .json()
+      .catch(() => null)) as Record<string, unknown> | null
     if (!body || typeof body !== "object" || !("handle" in body)) return next()
     const { bootstrapAddress, ...rest } = body
     if (typeof bootstrapAddress !== "string" || !isAddress(bootstrapAddress)) {
@@ -302,6 +357,10 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       [session.user.id, bootstrapAddress.toLowerCase()],
     )
     if (!owned) throw apiError(409, "The session belongs to a different key")
+    const reserved = await reservedHandle(db, session.user.id)
+    if (!reserved || reserved !== rest.handle) {
+      throw apiError(409, "The handle does not match the reserved name")
+    }
     const written = await auth.handler(
       new Request(c.req.raw.url, {
         method: "POST",
@@ -319,29 +378,109 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
 
   app.all("/api/auth/*", (c) => auth.handler(c.req.raw))
 
-  /** Reserves a name through the claim server (registration-fee.md; src/api/registration.ts). No
+  /**
+   * Reserves a name through the claim server (registration-fee.md; src/api/registration.ts). No
    * session required — the request is authenticated by the caller's own bootstrap-key signature,
-   * the same credential account-service's gate checks. */
+   * the same credential account-service's gate checks, which is also what lets `keyId` name the
+   * campaign user the reservation is recorded for. A 200 binds the handle to that user and credits
+   * their inviter (src/api/reservations.ts); any refusal is relayed with nothing written, so a
+   * referral stays pending until a reserve succeeds. The relayed status never changes on a
+   * recording failure: the reservation exists in the claim server regardless, and a client retry
+   * would burn one of its claim attempts; `/api/registration/reservation` records it from the
+   * claim server's ledger instead.
+   */
   app.post("/api/registration/reserve", async (c) => {
     const body = (await c.req.json().catch(() => null)) as {
       keyId?: unknown
       nameHash?: unknown
       userAddress?: unknown
+      handle?: unknown
     } | null
+    const keyId = typeof body?.keyId === "string" ? body.keyId : ""
+    const handle = typeof body?.handle === "string" ? body.handle : ""
     const result = await proxyReserveName(
       { accountServiceUrl: ctx.accountServiceUrl, trustedProxyToken: ctx.trustedProxyToken },
       {
-        keyId: typeof body?.keyId === "string" ? body.keyId : "",
+        keyId,
         nameHash: typeof body?.nameHash === "string" ? body.nameHash : "",
         userAddress: typeof body?.userAddress === "string" ? body.userAddress : "",
+        handle,
+        ensDomain: ctx.ensDomain,
         signature: c.req.header(BOOTSTRAP_SIGNATURE_HEADER),
         viewerAddress: clientAddress(c, originTrust),
       },
     )
+    if (result.status >= 200 && result.status < 300) {
+      const hold = (result.body as { hold?: { deadline?: unknown } } | null)?.hold?.deadline
+      try {
+        const recorded = await recordReservation(db, {
+          keyId,
+          handle,
+          holdDeadline: typeof hold === "string" ? hold : undefined,
+        })
+        if (recorded?.inviterId) await syncEntitlement(recorded.inviterId)
+      } catch (error) {
+        console.error("[registration] recording the reservation failed:", error)
+      }
+    }
     if (result.retryAfterSec !== undefined) {
       c.header("Retry-After", String(result.retryAfterSec))
     }
     return c.json(result.body as object, result.status as ContentfulStatusCode)
+  })
+
+  /**
+   * Records a reservation the claim server holds but the campaign never wrote (a reserve whose
+   * recording failed after the claim server's 200), without another `/domain/sign`. Same
+   * authentication as reserve: the key's own signature, here over account-service's timestamped
+   * reservation preimage, which its gate verifies before it lists the names that key claimed. The
+   * handle is bound only when the claim server holds the name for the key with a signed claim
+   * (`issued`), and the record ends when that hold does, so a recovery days after the reserve
+   * never outlives the claim server's hold. A hold whose sign failed is listed too, and stays
+   * pending here as its refused reserve did.
+   */
+  app.post("/api/registration/reservation", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as {
+      keyId?: unknown
+      timestamp?: unknown
+      handle?: unknown
+    } | null
+    const keyId = typeof body?.keyId === "string" ? body.keyId : ""
+    const handle = typeof body?.handle === "string" ? body.handle : ""
+    if (!isBareTag(handle)) throw apiError(400, "handle must be a bare tag, 3-30 chars")
+    if (!ctx.ensDomain) throw apiError(400, "ensDomain is not configured")
+    const result = await proxyReservationLookup(
+      { accountServiceUrl: ctx.accountServiceUrl, trustedProxyToken: ctx.trustedProxyToken },
+      {
+        keyId,
+        timestamp: typeof body?.timestamp === "number" ? body.timestamp : NaN,
+        signature: c.req.header(BOOTSTRAP_SIGNATURE_HEADER),
+        viewerAddress: clientAddress(c, originTrust),
+      },
+    )
+    if (result.status < 200 || result.status >= 300) {
+      if (result.retryAfterSec !== undefined) {
+        c.header("Retry-After", String(result.retryAfterSec))
+      }
+      return c.json(result.body as object, result.status as ContentfulStatusCode)
+    }
+    const issued = (
+      result.body as { issued?: { nameHash?: unknown; hold?: { deadline?: unknown } }[] } | null
+    )?.issued
+    const nameHash = namehash(`${handle}.${ctx.ensDomain}`)
+    const entry = Array.isArray(issued)
+      ? issued.find((i) => String(i?.nameHash).toLowerCase() === nameHash)
+      : undefined
+    if (!entry) throw apiError(409, "The claim server issued no claim of this name to the key")
+    const deadline = entry.hold?.deadline
+    const recorded = await recordReservation(db, {
+      keyId,
+      handle,
+      holdDeadline: typeof deadline === "string" ? deadline : undefined,
+    })
+    if (!recorded) throw apiError(404, "No campaign user signs in with this key")
+    if (recorded.inviterId) await syncEntitlement(recorded.inviterId)
+    return c.json({ handle })
   })
 
   app.get("/api/registration/account", async (c) => {
@@ -350,6 +489,27 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       { bootstrap: c.req.query("bootstrap") ?? "" },
     )
     return c.json(result.body as object, result.status as ContentfulStatusCode)
+  })
+
+  /**
+   * The session user's handle and the account their tag registers to: the OxideAccount predicted
+   * for the key they sign in with. The queue page matches it against the Registry's owner before
+   * it hands a registered tag to the wallet.
+   */
+  app.get("/api/registration/owner", async (c) => {
+    const userId = await requireUserId(c)
+    const handle = await reservedHandle(db, userId)
+    const bootstrap = await subjectAddress(db, userId)
+    if (!handle || !bootstrap) throw apiError(404, "No reserved tag for this session")
+    const result = await proxyPredictAccount(
+      { accountServiceUrl: ctx.accountServiceUrl },
+      { bootstrap },
+    )
+    if (result.status !== 200) {
+      return c.json(result.body as object, result.status as ContentfulStatusCode)
+    }
+    const account = (result.body as { account?: unknown } | null)?.account ?? null
+    return c.json({ handle, account })
   })
 
   /** Proactive availability of a bare tag (registration-fee.md; src/api/registration.ts). No
@@ -368,16 +528,9 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     return c.json(result.body as object, result.status as ContentfulStatusCode)
   })
 
-  /** The full tree, downloaded by the client for local (address-never-leaves-the-browser)
-   * checks. Cacheable because the client keys its fetch URL by the current root (below), so a
-   * cached tree can never be paired with a rotated root. */
-  app.get("/api/eligibility/tree", (c) => {
-    c.header("Cache-Control", "public, max-age=300")
-    return c.json(ELIGIBILITY_TREE)
-  })
-
-  /** The current trust-anchor root, never cached: the client compares it on every page load and
-   * again right after the wallet signs, rebuilding its checker when a deploy rotated the tree. */
+  /** The current trust-anchor root, never cached: the client names the leaf-hash artifact with it
+   * (a static file, not served from here), compares it on every page load and again right after the
+   * wallet signs, rebuilding its checker when a deploy rotated the tree. */
   app.get("/api/eligibility/root", (c) => {
     c.header("Cache-Control", "no-store")
     return c.json({ root: ELIGIBILITY_ROOT })
@@ -489,38 +642,40 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     const links = await ensureInviteLinks(db, session.user.id)
     await syncEntitlement(session.user.id)
     const handle = (session.user as { handle?: string | null }).handle ?? null
-    if (links.some((link) => !link.ogImageKey)) {
-      // Card generation failed at sign-up (or predates configuration); retry off-request.
+    const currentKey = handle ? ogImageKey(handle) : null
+    const cardPending = links.some((link) => !link.ogImageKey || link.ogImageKey !== currentKey)
+    if (cardPending) {
+      // Card generation failed at sign-up, predates configuration, or the stored card is an older
+      // design; retry off-request.
       await ctx.background.ensureOgImage({ id: session.user.id, handle })
     }
     // The key is derived from the handle, so the card's address is known before it exists. Serving
     // it either way lets the client watch the image store itself rather than re-asking this route;
     // `ogImagePending` below is what says whether the bytes are there yet.
-    const cardUrl = (key: string | null) => {
-      const resolved = key ?? (handle ? ogImageKey(handle) : null)
-      return resolved && ctx.og ? ctx.og.publicUrl(resolved) : null
-    }
+    const cardUrl = currentKey && ctx.og ? ctx.og.publicUrl(currentKey) : null
     return c.json({
       links: links.map((link) => ({
         sourceType: link.sourceType,
         url: `${ctx.inviteBaseUrl}/${link.code}`,
-        ogImageUrl: cardUrl(link.ogImageKey),
+        ogImageUrl: cardUrl,
       })),
       // Whether a card may still arrive; false with OG generation unconfigured, so the client
       // never waits on one.
-      ogImagePending: ctx.og !== null && links.some((link) => !link.ogImageKey),
+      ogImagePending: ctx.og !== null && cardPending,
     })
   })
 
-  /** The signed-in user's admission state (src/api/rewards.ts). */
+  /** The signed-in user's admission state (src/api/rewards.ts) plus their credited referral
+   * count, so the queue screens can flip to "3 of 3" on the poll rather than on a reload. */
   app.get("/api/admission", async (c) => {
     const userId = await requireUserId(c)
     await syncEntitlement(userId)
     const state = await admissionState(db, userId)
     // Sessions cascade away with their user row; reaching here without one is a delete race.
     if (!state) throw apiError(404, "Unknown user")
+    const friendsReserved = await creditedReferrals(db, userId)
     c.header("Cache-Control", "private, no-store")
-    return c.json(state)
+    return c.json({ ...state, friendsReserved })
   })
 
   /** Admission by key (src/api/admissionVerify.ts): signature-authenticated and cookie-free, so it
@@ -603,16 +758,106 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     return c.json({ ok: true })
   })
 
+  const reminderDeps: ReminderDeps = {
+    mailer: ctx.reminderMailer,
+    events: ctx.serverEvents,
+    siteUrl: ctx.siteUrl,
+  }
+
+  /** The signed-in user's saved contact address, for the reminder sheet; get-session never carries
+   * it. */
+  app.get("/api/reminders", async (c) => {
+    const userId = await requireUserId(c)
+    return c.json({ contactEmail: await reminderContactEmail(db, userId) })
+  })
+
+  /** Turns reminder emails on for the signed-in user's reservation and sends the confirmation
+   * (ULT-1048). The browser's IANA zone rides along so the emails quote the deadline in the
+   * user's local time. */
+  app.post("/api/reminders", async (c) => {
+    const userId = await requireUserId(c)
+    const body = (await c.req.json().catch(() => null)) as { timezone?: unknown } | null
+    const timezone = typeof body?.timezone === "string" ? body.timezone : null
+    const result = await enableReminders(db, reminderDeps, userId, timezone)
+    if (result.kind === "no-email") {
+      throw apiError(409, "Add a contact email before turning on reminders")
+    }
+    if (result.kind === "no-reservation") throw apiError(409, "Reminders need a reserved tag")
+    return c.json({
+      enabled: true,
+      confirmationSent: result.kind === "enabled" ? result.confirmationSent : false,
+      alreadyOn: result.kind === "already-on",
+    })
+  })
+
+  /**
+   * Opt-out from the emails' footer link and List-Unsubscribe header. Sessionless — possession of
+   * the unguessable token is the authorization — and the answer never distinguishes recorded /
+   * repeat / unknown token, so the route is not a token oracle. Only POST opts out: the RFC 8058
+   * one-click form mail clients send, or the button on the page GET renders. A link scanner that
+   * follows the footer link changes nothing.
+   */
+  app.get("/api/reminders/unsubscribe", (c) => {
+    const token = encodeURIComponent(c.req.query("token") ?? "")
+    const action = escapeHtml(`/api/reminders/unsubscribe?token=${token}`)
+    return c.html(
+      reminderPage(
+        "Turn off reminder emails?",
+        `<p style="color:#9a9aa2">You will stop getting reminders about your reserved tag.</p>
+<form method="post" action="${action}"><button type="submit" style="padding:12px 24px;border:0;border-radius:999px;background:#fdfdfd;color:#111114;font:inherit;font-weight:600;cursor:pointer">Turn off reminders</button></form>`,
+      ),
+    )
+  })
+  app.post("/api/reminders/unsubscribe", async (c) => {
+    await unsubscribeReminders(db, c.req.query("token") ?? "")
+    const remindersOn = escapeHtml(remindersOnUrl(ctx.siteUrl))
+    return c.html(
+      reminderPage(
+        "Reminder emails are off",
+        `<p style="color:#9a9aa2">You can turn them back on any time from the CLAIM TAG BEFORE pill on your reservation, or <a href="${remindersOn}" style="color:#fdfdfd">turn them on now</a> in the browser you reserved your tag in.</p>`,
+      ),
+    )
+  })
+
+  /** The wallet reports a confirmed claim (core's `campaignTagClaimedPreimage`): signature-
+   * authenticated and cookie-free like /api/admission/verify, so it is CORS-open for the wallet
+   * origin and passes the curtain. Stamping tag_claimed_at stops the tag's expiry reminder. */
+  app.use("/api/registration/claimed", cors())
+  app.use(
+    "/api/registration/claimed",
+    limiter.limit("tag-claimed", { limit: 10, windowMs: MINUTE }),
+  )
+  app.post("/api/registration/claimed", async (c) => {
+    const req = parseTagClaimedRequest(await c.req.json().catch(() => null))
+    if (!req) throw apiError(400, "Invalid tag-claimed payload")
+    const result = await verifyAndRecordTagClaimed(db, req)
+    if (result.kind === "unauthorized") throw apiError(401, "Unauthorized")
+    if (result.kind === "unknown-address") throw apiError(404, "Unknown address")
+    if (result.kind === "handle-mismatch") {
+      throw apiError(409, "The handle does not match the reserved name")
+    }
+    return c.json({ ok: true })
+  })
+
   /**
    * The invite landing page: records the visit, drops the attribution cookie, and serves OG meta
    * tags (crawlers read these; the per-link card is the og:image, the static site card the
-   * fallback) with an instant redirect to the main site for humans. Unknown codes redirect without tracking. Mounted twice: /invite/:code
-   * is the public path (the Vercel rewrite and the invite-domain middleware both target it), and
+   * fallback) with an instant redirect to the main site for humans. Unknown codes and tags redirect
+   * without tracking. Mounted twice: /invite/:code is the public path (the Vercel rewrite and both
+   * invite-domain edges target it, for the coded and the @tag form alike), and
    * /api/invite-visit/:code keeps the pre-AWS URL working.
    */
   const inviteVisit = async (c: Context) => {
-    const code = c.req.param("code") ?? ""
-    const link = INVITE_CODE_RE.test(code) ? await findInviteByCode(db, code) : null
+    const segment = c.req.param("code") ?? ""
+    // The public form of the link is invite.zk.money/@{tag}: the prefix decides the lookup, so a
+    // tag that spells a code (or a code that spells a tag) never credits the other owner. A tag
+    // resolves to its owner's general-invite link, so attribution still rides the coded cookie.
+    const tag = inviteTagFromPath(segment)
+    const link = tag
+      ? await findInviteByHandle(db, tag)
+      : INVITE_CODE_RE.test(segment)
+      ? await findInviteByCode(db, segment)
+      : null
     const siteUrl = requestSiteUrl(c, ctx)
     if (!link) return c.redirect(siteUrl, 302)
 
@@ -647,10 +892,34 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     // The ?invite param is the cross-host fallback: when the cookie above cannot span the invite
     // and app hosts, the app sets its own first-party cookie from it (src/invites.ts).
     const target = `${siteUrl}/?invite=${link.code}`
-    // The per-link card when it exists, the static site card (public/og.png, same 1200x630)
-    // otherwise; crawlers get a full large-image preview either way.
-    const cardImageUrl = link.ogImageKey && ctx.og ? ctx.og.publicUrl(link.ogImageKey) : null
-    const ogImageUrl = cardImageUrl ?? `${siteUrl.replace(/\/$/, "")}/og.png`
+    // The owner's current card, the static site card otherwise; crawlers get a full large-image
+    // preview either way. A missing or outdated card renders here, so the first crawl after a
+    // design change can already carry the new one.
+    const handle = ctx.og ? await inviteOwnerHandle(db, link) : null
+    const currentKey = handle ? ogImageKey(handle) : null
+    let cardKey = link.ogImageKey === currentKey ? currentKey : null
+    if (!cardKey && currentKey && link.userId) {
+      const owner = { id: link.userId, handle }
+      cardKey = await ensureOgImageWithin(
+        db,
+        ctx.og,
+        ctx.background,
+        owner,
+        OG_VISIT_WAIT_MS,
+      ).catch((error) => {
+        console.error("invite card refresh failed:", error)
+        return null
+      })
+    }
+    const card =
+      cardKey && ctx.og
+        ? {
+            url: ctx.og.publicUrl(cardKey),
+            width: OG_IMAGE_WIDTH,
+            height: OG_IMAGE_HEIGHT,
+            alt: `I reserved my zk.money tag: @${handle}.zk.money`,
+          }
+        : { url: `${siteUrl.replace(/\/$/, "")}/og.png`, ...SITE_CARD }
     return c.html(`<!doctype html>
 <html lang="en">
 <head>
@@ -659,16 +928,16 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta property="og:site_name" content="zk.money" />
 <meta property="og:title" content="You&rsquo;re invited to zk.money" />
-<meta property="og:description" content="Private payments with public tags. Join the waitlist for the new zk.money." />
+<meta property="og:description" content="Private payments with public tags. Reserve your zk.money tag." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="${escapeHtml(`${ctx.inviteBaseUrl}/${link.code}`)}" />
-<meta property="og:image" content="${escapeHtml(ogImageUrl)}" />
-<meta property="og:image:width" content="${OG_IMAGE_WIDTH}" />
-<meta property="og:image:height" content="${OG_IMAGE_HEIGHT}" />
+<meta property="og:image" content="${escapeHtml(card.url)}" />
+<meta property="og:image:width" content="${card.width}" />
+<meta property="og:image:height" content="${card.height}" />
 <meta property="og:image:type" content="image/png" />
-<meta property="og:image:alt" content="You&rsquo;re invited to zk.money, private payments on Ethereum" />
+<meta property="og:image:alt" content="${escapeHtml(card.alt)}" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:image" content="${escapeHtml(ogImageUrl)}" />
+<meta name="twitter:image" content="${escapeHtml(card.url)}" />
 <meta http-equiv="refresh" content="0;url=${escapeHtml(target)}" />
 </head>
 <body>

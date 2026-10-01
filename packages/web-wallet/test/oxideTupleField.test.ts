@@ -22,8 +22,8 @@ describe("requireTupleField", () => {
   })
 
   it("treats a blank field as absent — it is just as unusable", () => {
-    expect(() => requireTupleField(tuple({ l2SipaBroadcaster: "" }), "l2SipaBroadcaster")).toThrow(
-      /lacks l2SipaBroadcaster/,
+    expect(() => requireTupleField(tuple({ l2Broadcaster: "" }), "l2Broadcaster")).toThrow(
+      /lacks l2Broadcaster/,
     )
     expect(() => requireTupleField(tuple({ portal: "   " }), "portal")).toThrow(/lacks portal/)
   })

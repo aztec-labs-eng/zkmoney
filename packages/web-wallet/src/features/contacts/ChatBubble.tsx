@@ -65,6 +65,7 @@ export function ChatBubble({
               ? message.amount.replace(/^[+-]/, "")
               : message.amount}
           </span>
+          {message.memo && <span className="ww-bubble__memo">{message.memo}</span>}
           {message.invite && (
             <span className="ww-bubble__time">
               {splitModeInviteLine(message.potMode, right ? "You" : leftName)}

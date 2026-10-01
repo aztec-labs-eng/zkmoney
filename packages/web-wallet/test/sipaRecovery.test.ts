@@ -5,7 +5,14 @@
  * fake, so what these tests assert is the wiring.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { Address, Hex } from "viem"
+import {
+  encodeAbiParameters,
+  encodeEventTopics,
+  erc20Abi,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 
 const SIPA = `0x${"11".repeat(20)}` as Address
@@ -19,6 +26,16 @@ const l1Clients = vi.hoisted(() => ({ getL1Clients: vi.fn() }))
 const bridge = vi.hoisted(() => ({ submitViaDesktopBridge: vi.fn() }))
 
 vi.mock("../src/features/deposit/l1Wallet", () => l1Clients)
+// The refund memo the recovery leaves lists the tokens the registration accepts, per network.
+vi.mock("../src/config/env", async (original) => ({
+  ...(await original<object>()),
+  getConfig: () => ({ l1ChainId: 11155111 }),
+}))
+// The refund settle prices the entry it buys against the portal's cut, and will not decide without.
+vi.mock("../src/features/fees/fpcFundingCut", () => ({
+  currentFpcFundingCut: async () => 10n ** 17n,
+  fpcFundingCut: async () => 10n ** 17n,
+}))
 vi.mock("../src/platform/desktopBridge", () => ({
   isDesktopL1SubmitActive: () => false,
   ...bridge,
@@ -123,7 +140,7 @@ describe("recoverSipaDeposit", () => {
     waitForReceipt: vi.fn(async () => true),
   }
   const run = vi.fn(async () => HASH)
-  const store = { upsert: vi.fn() }
+  const store = { get: vi.fn(() => null), upsert: vi.fn() }
   const stealthKey = { scalar: 7n, publicKey: { x: 1n, y: 2n } }
 
   const deployment = {
@@ -131,11 +148,35 @@ describe("recoverSipaDeposit", () => {
     candidates: [],
     predict: vi.fn(async () => SIPA),
   }
-  const deps = (readBalance: () => Promise<bigint>) => ({
+  const DAI = { address: TUPLE_TOKEN, symbol: "DAI", decimals: 18 }
+  const USDC = { address: TYPED, symbol: "USDC", decimals: 6 }
+  /** Answers the holding read with `balance` in the first token asked for, unless `held` says otherwise. */
+  const holding = (balance: bigint, held?: typeof USDC) =>
+    vi.fn(async (_sipa: Address, tokens: (typeof DAI)[]) => ({
+      token: held ?? tokens[0],
+      status: { balance, scaledBalance: balance, fee: 0n, fpcFundingCut: 0n, sweepable: false },
+    }))
+  const deps = (readHolding: ReturnType<typeof holding>, tokens = [DAI], eth = 0n) => ({
     channel,
     chainId: 11155111,
-    token: TUPLE_TOKEN,
-    readBalance,
+    tokens: tokens as [typeof DAI, ...(typeof DAI)[]],
+    readHolding,
+    readEthBalance: vi.fn(async () => eth),
+    readReceipt: async () =>
+      ({
+        status: "success",
+        logs: [
+          {
+            address: RECORD_TOKEN,
+            topics: encodeEventTopics({
+              abi: erc20Abi,
+              eventName: "Transfer",
+              args: { from: SIPA, to: WALLET },
+            }),
+            data: encodeAbiParameters([{ type: "uint256" }], [5n * 10n ** 18n]),
+          },
+        ],
+      } as never),
     deployment,
     store,
     stealthKey: async () => stealthKey as never,
@@ -147,11 +188,11 @@ describe("recoverSipaDeposit", () => {
   })
 
   it("refuses a deposit whose note has not been discovered", async () => {
-    const readBalance = vi.fn(async () => 5n)
+    const readHolding = holding(5n)
     await expect(
-      recoverSipaDeposit(record({ messageSecret: "" }), deps(readBalance)),
+      recoverSipaDeposit(record({ messageSecret: "" }), deps(readHolding)),
     ).rejects.toThrow(/still looking up this deposit's details/)
-    expect(readBalance).not.toHaveBeenCalled()
+    expect(readHolding).not.toHaveBeenCalled()
     expect(run).not.toHaveBeenCalled()
   })
 
@@ -159,10 +200,7 @@ describe("recoverSipaDeposit", () => {
     // A sweep that won the race leaves a zero balance: recoverERC20 would still confirm, moving
     // nothing while marking the record recovered.
     await expect(
-      recoverSipaDeposit(
-        record({ tokenAddress: RECORD_TOKEN }),
-        deps(async () => 0n),
-      ),
+      recoverSipaDeposit(record({ tokenAddress: RECORD_TOKEN }), deps(holding(0n))),
     ).rejects.toThrow(/already been swept/)
     expect(run).not.toHaveBeenCalled()
   })
@@ -170,20 +208,19 @@ describe("recoverSipaDeposit", () => {
   it("flags the current-token fallback as inconclusive on a zero balance", async () => {
     // Without its own tokenAddress the read hit the CURRENT deployment's token — wrong contract
     // for a historic-generation SIPA, so zero must not read as "swept".
-    await expect(
-      recoverSipaDeposit(
-        record(),
-        deps(async () => 0n),
-      ),
-    ).rejects.toThrow(/predates token tracking/)
+    await expect(recoverSipaDeposit(record(), deps(holding(0n)))).rejects.toThrow(
+      /predates token tracking/,
+    )
     expect(run).not.toHaveBeenCalled()
   })
 
   it("runs the recovery against the channel's target and the record's token", async () => {
-    const readBalance = vi.fn(async () => 5n)
+    const RECORD = { address: RECORD_TOKEN, symbol: "DAI", decimals: 18 }
+    const readHolding = holding(5n, RECORD)
     const rec = record({ tokenAddress: RECORD_TOKEN })
-    await expect(recoverSipaDeposit(rec, deps(readBalance))).resolves.toBe(HASH)
-    expect(readBalance).toHaveBeenCalledWith(SIPA, RECORD_TOKEN)
+    await expect(recoverSipaDeposit(rec, deps(readHolding))).resolves.toBe(HASH)
+    // The manifest token leads so the others scale into its units; a token the list lacks is added.
+    expect(readHolding).toHaveBeenCalledWith(SIPA, [DAI, RECORD])
     expect(run).toHaveBeenCalledWith(
       expect.objectContaining({
         record: rec,
@@ -199,11 +236,82 @@ describe("recoverSipaDeposit", () => {
     )
   })
 
+  it("recovers ETH with recoverETH's zero-address token, reading no ERC-20", async () => {
+    const readHolding = holding(0n)
+    const rec = record({ tokenAddress: zeroAddress, tokenSymbol: "ETH", tokenDecimals: 18 })
+    await expect(recoverSipaDeposit(rec, deps(readHolding, [DAI], 10n ** 16n))).resolves.toBe(HASH)
+    expect(readHolding).not.toHaveBeenCalled()
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ record: rec, token: zeroAddress }))
+  })
+
+  it("refuses an ETH deposit whose address holds no ETH", async () => {
+    const rec = record({ tokenAddress: zeroAddress, tokenSymbol: "ETH", tokenDecimals: 18 })
+    await expect(recoverSipaDeposit(rec, deps(holding(0n)))).rejects.toThrow(/holds no ETH/)
+    expect(run).not.toHaveBeenCalled()
+  })
+
   it("falls back to the manifest token for a record predating token tracking", async () => {
-    const readBalance = vi.fn(async () => 5n)
-    await expect(recoverSipaDeposit(record(), deps(readBalance))).resolves.toBe(HASH)
-    expect(readBalance).toHaveBeenCalledWith(SIPA, TUPLE_TOKEN)
+    const readHolding = holding(5n)
+    await expect(recoverSipaDeposit(record(), deps(readHolding))).resolves.toBe(HASH)
+    expect(readHolding).toHaveBeenCalledWith(SIPA, [DAI])
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ token: TUPLE_TOKEN }))
+  })
+
+  it("moves the accepted token that holds the funds, not the one the record names", async () => {
+    const rec = record({ tokenAddress: TUPLE_TOKEN })
+    const readHolding = holding(5_000_000n, USDC)
+    await expect(recoverSipaDeposit(rec, deps(readHolding, [DAI, USDC]))).resolves.toBe(HASH)
+    // The manifest token leads even when the record names another: DAI dust must not outrank a
+    // six-decimal stable read in raw units.
+    expect(readHolding).toHaveBeenCalledWith(SIPA, [DAI, USDC])
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        token: TYPED,
+        record: expect.objectContaining({
+          tokenAddress: TYPED,
+          tokenSymbol: "USDC",
+          tokenDecimals: 6,
+        }),
+      }),
+    )
+  })
+
+  it("remembers a registration deposit's recovery as its refund, whatever surface ran it", async () => {
+    const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
+    const { registrationRefunded } = await import(
+      "../src/features/onboarding/registrationQuoteRecovery"
+    )
+    localStorage.clear()
+    const pending = await getPendingStore().upsert(
+      WALLET,
+      {},
+      {
+        tag: "demo",
+        nameHash: HASH,
+        l2Address: "0xaa",
+        l1ChainId: 11155111,
+        sipaAddress: SIPA,
+        fee: "1",
+        beneficiary: WALLET,
+        depositToken: RECORD_TOKEN,
+        broadcast: true,
+        phase: "funded",
+        fundedAt: NOW,
+        retries: 0,
+        startTime: NOW,
+      },
+    )
+    expect(registrationRefunded(pending)).toBe(false)
+    // Another token recovered off the address is not the registration's refund.
+    await recoverSipaDeposit(record(), deps(holding(5n)))
+    expect(registrationRefunded(pending)).toBe(false)
+    expect(getPendingStore().get(WALLET)?.phase).toBe("funded")
+    await recoverSipaDeposit(
+      record({ tokenAddress: RECORD_TOKEN }),
+      deps(holding(5n, { address: RECORD_TOKEN, symbol: "DAI", decimals: 18 })),
+    )
+    expect(registrationRefunded(pending)).toBe(true)
+    expect(getPendingStore().get(WALLET)).toMatchObject({ phase: "awaiting_deposit" })
   })
 })
 
@@ -361,11 +469,14 @@ describe("desktopBridgeChannel", () => {
 
 describe("unsweepableCopy", () => {
   const ONE_DAI = "1000000000000000000"
+  const QUARTER_DAI = "250000000000000000"
+  // A record whose whole deduction is 1.25 DAI, a quarter of it the portal's cut.
+  const FEE_WITH_CUT = "1250000000000000000"
   const copy = (patch: Partial<SIPADepositRecord>) => unsweepableCopy(record(patch))
 
   it("names the fee when the deposit is at or below the floor", () => {
     for (const amount of ["0.4", "1"]) {
-      const text = copy({ amount, fee: ONE_DAI })
+      const text = copy({ amount, fee: ONE_DAI, fpcFundingCut: "0" })
       expect(text).toContain("at or below the network's deposit fee (1 DAI)")
       expect(text).toContain("holds more than 1 DAI in total")
       // Two ways out, read as a choice.
@@ -373,25 +484,60 @@ describe("unsweepableCopy", () => {
     }
   })
 
-  it("names the cap only where the amount the pool would forward exceeds it", () => {
-    const over = copy({ amount: "4200", fee: ONE_DAI })
-    expect(over).toContain("over the network's per-transaction deposit cap (2583 DAI)")
+  it("names the ceiling case only where the amount the pool would forward exceeds it", () => {
+    const over = copy({ amount: "4200", fee: ONE_DAI, fpcFundingCut: "0" })
+    expect(over).toContain("larger than the network can process in one deposit")
+    expect(over).toContain("Waiting won't change this.")
     expect(over).not.toContain("deposit fee (")
     expect(over).not.toContain("same deposit address")
     expect(over).toContain("You can recover the funds")
-    // The pool keeps the fee, so a gross of exactly cap + fee forwards exactly the cap.
-    expect(copy({ amount: "2584", fee: ONE_DAI })).not.toContain("per-transaction deposit cap")
-    expect(copy({ amount: "2585", fee: ONE_DAI })).toContain("per-transaction deposit cap")
+    // The pool keeps the fee, so a gross of exactly ceiling + fee forwards exactly the ceiling.
+    expect(copy({ amount: "2584", fee: ONE_DAI, fpcFundingCut: "0" })).not.toContain(
+      "larger than the network",
+    )
+    expect(copy({ amount: "2585", fee: ONE_DAI, fpcFundingCut: "0" })).toContain(
+      "larger than the network",
+    )
     // With no fee on the record the gross is all there is to measure against.
-    expect(copy({ amount: "2583" })).not.toContain("per-transaction deposit cap")
-    expect(copy({ amount: "2584" })).toContain("per-transaction deposit cap")
+    expect(copy({ amount: "2583" })).not.toContain("larger than the network")
+    expect(copy({ amount: "2584" })).toContain("larger than the network")
+  })
+
+  it("never shows the internal ceiling or a wait, and points to the published limit", () => {
+    for (const tokenSymbol of ["DAI", "USDC", "TEST"]) {
+      const text = copy({ amount: "4200", fee: ONE_DAI, fpcFundingCut: "0", tokenSymbol })
+      expect(text).not.toMatch(/2[,.]?583/)
+      expect(text).not.toMatch(/\b(minute|hour|refill|later)\b/i)
+      expect(text).toContain("Each deposit is limited to $2,500 sent, including fees.")
+      expect(text).toContain(`The limit counts 1 ${tokenSymbol} as $1.`)
+    }
+  })
+
+  it("names the fee in the token sent", () => {
+    const floor = copy({ amount: "0.4", fee: ONE_DAI, fpcFundingCut: "0", tokenSymbol: "USDC" })
+    expect(floor).toContain("deposit fee (1 USDC)")
+    expect(floor).toContain("holds more than 1 USDC in total")
+    const small = copy({
+      amount: "0.2",
+      fee: "350000000000000000",
+      fpcFundingCut: "0",
+      tokenSymbol: "USDC",
+    })
+    expect(small).toContain("deposit fee (0.35 USDC)")
+  })
+
+  it("names the whole deduction, not the sweep fee alone", () => {
+    // 1.2 DAI clears the 1 DAI sweep fee and still cannot move: the record's fee is the 1.25 total.
+    const text = copy({ amount: "1.2", fee: FEE_WITH_CUT, fpcFundingCut: QUARTER_DAI })
+    expect(text).toContain("at or below the network's deposit fee (1.25 DAI)")
+    expect(text).toContain("holds more than 1.25 DAI in total")
   })
 
   it("claims no cause it cannot prove between the fee and the cap", () => {
-    const text = copy({ amount: "95", fee: ONE_DAI })
+    const text = copy({ amount: "95", fee: ONE_DAI, fpcFundingCut: "0" })
     expect(text).toContain("can't be moved into your private balance")
     expect(text).not.toContain("deposit fee (")
-    expect(text).not.toContain("per-transaction deposit cap")
+    expect(text).not.toContain("larger than the network")
     expect(text).toContain("recover the funds")
   })
 
@@ -400,7 +546,7 @@ describe("unsweepableCopy", () => {
   })
 
   it("promises no recovery to a deposit discovered without its note secret", () => {
-    const text = copy({ amount: "0.4", fee: ONE_DAI, messageSecret: "" })
+    const text = copy({ amount: "0.4", fee: ONE_DAI, fpcFundingCut: "0", messageSecret: "" })
     expect(text).toContain("at or below the network's deposit fee")
     expect(text).toContain("hasn't discovered yet")
   })

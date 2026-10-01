@@ -4,59 +4,34 @@ import {
   XmtpLifecycle,
   messagingCapability,
   type XmtpClientHandle,
-  type XmtpLockManager,
+  type XmtpLifecycleDeps,
   type XmtpUiState,
 } from "../src/platform/xmtp/xmtpLifecycle"
-
-/** In-process Web Locks fake: one exclusive lock, FIFO queue, pending requests abortable. */
-class FakeLocks implements XmtpLockManager {
-  private holding = false
-  private queue: Array<{ run: () => void; signal?: AbortSignal }> = []
-
-  request(
-    _name: string,
-    options: { signal?: AbortSignal },
-    cb: (lock: unknown) => Promise<void>,
-  ): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      const entry = {
-        signal: options.signal,
-        run: () => {
-          this.holding = true
-          void Promise.resolve()
-            .then(() => cb({}))
-            .then(resolve, reject)
-            .finally(() => {
-              this.holding = false
-              this.pump()
-            })
-        },
-      }
-      if (entry.signal?.aborted) return reject(new DOMException("aborted", "AbortError"))
-      entry.signal?.addEventListener("abort", () => {
-        const i = this.queue.indexOf(entry)
-        if (i >= 0) {
-          this.queue.splice(i, 1)
-          reject(new DOMException("aborted", "AbortError"))
-        }
-      })
-      this.queue.push(entry)
-      this.pump()
-    })
-  }
-
-  private pump(): void {
-    if (this.holding) return
-    const next = this.queue.shift()
-    if (next) next.run()
-  }
-}
+import { FakeLocks } from "./support/fakeLocks"
 
 const DB_KEY = new Uint8Array(32).fill(7)
 
 interface TabOptions {
-  createClient?: (key: Uint8Array) => Promise<XmtpClientHandle>
+  createClient?: XmtpLifecycleDeps["createClient"]
   deriveDbKey?: () => Promise<Uint8Array>
+}
+
+/** A createClient fake that records the signal it was handed and settles on demand. */
+function deferredClient() {
+  const signals: AbortSignal[] = []
+  let settle: { resolve: (c: XmtpClientHandle) => void; reject: (e: unknown) => void } | undefined
+  const createClient: XmtpLifecycleDeps["createClient"] = (_key, signal) => {
+    signals.push(signal)
+    return new Promise<XmtpClientHandle>((resolve, reject) => {
+      settle = { resolve, reject }
+    })
+  }
+  return {
+    createClient,
+    signals,
+    resolve: (c: XmtpClientHandle) => settle?.resolve(c),
+    reject: (e: unknown) => settle?.reject(e),
+  }
 }
 
 /** A simulated tab: its own visibility + lifecycle over the shared lock. */
@@ -65,7 +40,9 @@ function makeTab(locks: FakeLocks, opts: TabOptions = {}) {
   const visibilityListeners = new Set<() => void>()
   const states: XmtpUiState[] = []
   const close = vi.fn()
-  const createClient = vi.fn(opts.createClient ?? (async () => ({ close })))
+  const createClient = vi.fn<XmtpLifecycleDeps["createClient"]>(
+    opts.createClient ?? (async () => ({ close })),
+  )
   const lifecycle = new XmtpLifecycle({
     locks,
     isVisible: () => visible,
@@ -221,8 +198,10 @@ describe("XmtpLifecycle", () => {
   it("a transient construction failure retries on the next visibility transition", async () => {
     const locks = new FakeLocks()
     let fail = true
+    const signals: AbortSignal[] = []
     const tab = makeTab(locks, {
-      createClient: async () => {
+      createClient: async (_key, signal) => {
+        signals.push(signal)
         if (fail) throw new Error("network down")
         return { close: vi.fn() }
       },
@@ -241,21 +220,40 @@ describe("XmtpLifecycle", () => {
     await flush()
     expect(tab.states.at(-1)).toBe("leader")
     expect(tab.createClient).toHaveBeenCalledTimes(2)
+    // The failed attempt's signal fired; the retry got a fresh one.
+    expect(signals[0]!.aborted).toBe(true)
+    expect(signals[1]!.aborted).toBe(false)
   })
 
-  it("a hung createClient times out into 'error' and frees the lock", async () => {
+  it("a successful construction keeps its signal un-aborted", async () => {
+    const locks = new FakeLocks()
+    const deferred = deferredClient()
+    const tab = makeTab(locks, { createClient: deferred.createClient })
+    tab.lifecycle.start()
+    await flush()
+    expect(deferred.signals[0]!.aborted).toBe(false)
+    deferred.resolve({ close: vi.fn() })
+    await flush()
+    expect(tab.states.at(-1)).toBe("leader")
+    expect(deferred.signals[0]!.aborted).toBe(false)
+  })
+
+  it("a hung createClient times out into 'error', aborts its signal and frees the lock", async () => {
     vi.useFakeTimers()
     try {
       const locks = new FakeLocks()
-      const a = makeTab(locks, { createClient: () => new Promise(() => {}) })
+      const deferred = deferredClient()
+      const a = makeTab(locks, { createClient: deferred.createClient })
       const b = makeTab(locks)
       a.lifecycle.start()
       await vi.advanceTimersByTimeAsync(0)
       expect(a.createClient).toHaveBeenCalledTimes(1)
       expect(a.states.at(-1)).toBe("another-tab")
+      expect(deferred.signals[0]!.aborted).toBe(false)
 
       await vi.advanceTimersByTimeAsync(XMTP_CREATE_CLIENT_TIMEOUT_MS)
       expect(a.states.at(-1)).toBe("error")
+      expect(deferred.signals[0]!.aborted).toBe(true)
 
       b.lifecycle.start()
       await vi.advanceTimersByTimeAsync(0)
@@ -263,6 +261,61 @@ describe("XmtpLifecycle", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("a construction that settles after the timeout is closed", async () => {
+    vi.useFakeTimers()
+    try {
+      const locks = new FakeLocks()
+      const deferred = deferredClient()
+      const tab = makeTab(locks, { createClient: deferred.createClient })
+      tab.lifecycle.start()
+      await vi.advanceTimersByTimeAsync(XMTP_CREATE_CLIENT_TIMEOUT_MS)
+      expect(tab.states.at(-1)).toBe("error")
+
+      const late = { close: vi.fn() }
+      deferred.resolve(late)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(late.close).toHaveBeenCalledTimes(1)
+      expect(tab.states.at(-1)).toBe("error")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("stop() during construction aborts the signal and stays 'off' when construction then fails", async () => {
+    const locks = new FakeLocks()
+    const deferred = deferredClient()
+    const tab = makeTab(locks, { createClient: deferred.createClient })
+    tab.lifecycle.start()
+    await flush()
+    expect(deferred.signals[0]!.aborted).toBe(false)
+
+    tab.lifecycle.stop()
+    expect(deferred.signals[0]!.aborted).toBe(true)
+    expect(tab.states.at(-1)).toBe("off")
+
+    deferred.reject(new Error("abandoned"))
+    await flush()
+    expect(tab.states.at(-1)).toBe("off")
+  })
+
+  it("stop() during key derivation never constructs", async () => {
+    const locks = new FakeLocks()
+    let releaseKey: (() => void) | undefined
+    const tab = makeTab(locks, {
+      deriveDbKey: () =>
+        new Promise<Uint8Array>((resolve) => {
+          releaseKey = () => resolve(DB_KEY)
+        }),
+    })
+    tab.lifecycle.start()
+    await flush()
+    tab.lifecycle.stop()
+    releaseKey?.()
+    await flush()
+    expect(tab.createClient).not.toHaveBeenCalled()
+    expect(tab.states.at(-1)).toBe("off")
   })
 
   it("never constructs a client without a 32-byte derived db key", async () => {
@@ -276,7 +329,7 @@ describe("XmtpLifecycle", () => {
     const good = makeTab(locks)
     good.lifecycle.start()
     await flush()
-    expect(good.createClient).toHaveBeenCalledWith(DB_KEY)
+    expect(good.createClient).toHaveBeenCalledWith(DB_KEY, expect.any(AbortSignal))
   })
 })
 

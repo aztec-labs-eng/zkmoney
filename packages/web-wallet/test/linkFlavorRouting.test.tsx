@@ -33,6 +33,7 @@ vi.mock("../src/features/paylink/SplitLinkScreen", () => ({
   SplitLinkScreen: ({ fragment }: { fragment: string }) => <div>pot screen {fragment}</div>,
 }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
+  EmailPaylinkUnsupportedError: class EmailPaylinkUnsupportedError extends Error {},
   decodeLink: () => {
     if (!decoded.link) throw new Error("malformed")
     return decoded.link

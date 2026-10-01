@@ -224,58 +224,34 @@ fn claim(
   bounded-vector `len` do not affect the final partial chunk.
 - `assert_valid(h_iss, aud_hash, jwk_id, iat)` checks the issuer-scoped signing key and OAuth client
   against the on-chain `OidcKeyRegistry`, then asserts `now <= iat + 14 days`. The proof binds
-  `iat`, so the contract rejects the proof after `iat + 14 days`. The mobile cache checks the
+  `iat`, so the contract rejects the proof after `iat + 14 days`. The client cache can check the
   allowlists before reuse — see [zkjwt-proof-caching.md](zkjwt-proof-caching.md).
 
 ## 5b. Claim to L1
 
-Both flavours also expose `claim_to_l1`, which releases the escrow straight to an Ethereum address
-instead of an L2 account. It reads and nullifies the note exactly as `claim` does and enforces the
-same claim window, then burns the full amount through the per-link token's `withdraw` with the
-escrow as `from` (no authwit is needed because the escrow calls the token on itself). The burn emits
-the L2→L1 portal message and the public withdrawal log that the ordinary
-[withdrawal flow](../bridge/withdrawals.md) finalizes.
+Both flavours also expose `claim_to_l1`, which releases the escrow to Ethereum instead of an L2 account. It reads and nullifies the note exactly as `claim` does and enforces the same claim window, then burns the full amount through the per-link token's `withdraw` with the escrow as `from` (no authwit is needed because the escrow calls the token on itself), naming the caller's `executor` and `user_payload_hash`. The burn emits the L2→L1 portal message and the public withdrawal log, and the wallet's batch broadcasts the release L1 operation beside it (sdk `planPayout`); the ordinary [withdrawal flow](../bridge/withdrawals.md) finalizes it from there.
 
 ```noir
 // PaylinkDirect
-fn claim_to_l1(l1_recipient: EthAddress, processor_tip: u128, prover_tip: u128)
+fn claim_to_l1(executor: EthAddress, user_payload_hash: Field, prover_tip: u128)
 
 // PaylinkEmail — same zkJWT inputs as claim, then
-fn claim_to_l1(..., l1_recipient: EthAddress, processor_tip: u128, prover_tip: u128)
+fn claim_to_l1(..., executor: EthAddress, user_payload_hash: Field, prover_tip: u128)
 ```
 
-- **No authwit gate on either flavour.** The direct link is a bearer credential and the payout
-  target is not an L2 identity, so there is nothing to authorize. For the email flavour the proof's
-  `caller` public input is verified as `l1_recipient.to_field()`, so possession of a valid proof is
-  the authorization and a proof cannot be redirected to another address. The circuit is unchanged;
-  the login nonce simply commits to the Ethereum address, which means the claimer picks the
-  destination before the OAuth round-trip and one login authorizes one destination.
+- **No authwit gate on either flavour.** The direct link is a bearer credential and the payout target is not an L2 identity, so there is nothing to authorize. For the email flavour the proof's `caller` public input is verified as `poseidon2(executor, user_payload_hash)`, so possession of a valid proof is the authorization and a proof cannot be replayed through another executor or to another payout. The zkJWT circuit is the one `claim` uses; the login nonce commits to that hash, which means the claimer fixes the destination before the OAuth round-trip and one login authorizes one payout (sdk `paylinkL1Caller`).
 - **Who pays.** Any subscriber's ClaimFPC batch may carry `claim_to_l1` like any other call, and a
   link its creator gifted a voucher to pays for itself: the escrow spends its own single-use note on
   the FPC's `voucher` rail, as the batch's `user`, with no account call in the batch
   (`exitPaylinkWithVoucher`; see
-  [Fee sponsorship §2.10](../fees/fpc.md#210-vouchers-a-subscription-minted-by-a-gift)).
+  [Fee sponsorship §1.10](../fees/fpc.md#110-vouchers-a-subscription-minted-by-a-gift)).
 - **Same nullifier.** An L1 claim consumes the escrow nullifier from §3, so any later `claim`,
   `claim_to_l1`, or refund fails, and `isPaylinkClaimed` reports it the same way.
-- **Tips are caller parameters.** The token asserts `processor_tip + prover_tip <= amount` and the
-  portal pays `amount - tips` to the recipient. The escrow enforces no floor or ceiling: the party
-  producing the call (the bearer, or the proof holder) is the party entitled to the payout. A
-  zero-tip burn may sit unfinalized on production and cannot be refunded, so wallet callers pass
-  `WITHDRAW_PROCESSOR_TIP`.
-- **An L1 claim is public.** The withdrawal log is unencrypted (recipient, amount, tips) and lands
-  in the same transaction as the deterministic escrow nullifier, so the creator or any other link
-  holder can learn the claimer's Ethereum address and the amount. Claiming on L2 stays private.
+- **The payout is a caller parameter.** The escrow commits to whatever `executor`, `user_payload_hash` and `prover_tip` the party producing the call (the bearer, or the proof holder) supplies, and enforces no floor or ceiling; the token asserts `prover_tip <= amount`. Wallet callers burn to the deployment's `PlainWithdrawalExecutor` with the payload `(recipient, WITHDRAW_RELAYER_TIP)` (sdk `planPayout`, `paylinkL1ClaimArgs`). At release the portal keeps the prover tip, takes its FPC cut, and hands the rest to the executor, which pays the relayer tip to the releasing relayer and the remainder to the recipient.
+- **An L1 claim is public.** The published withdrawal log is unencrypted — executor, user payload hash, amount, prover tip, randomness, the plain executor's `(recipient, relayerTip)` payload and the enclave signature — and lands in the same transaction as the deterministic escrow nullifier, so the creator or any other link holder can learn the claimer's Ethereum address and the amount. Claiming on L2 stays private.
 - The escrow note can never exceed the token's per-transaction cap, because `deposit` funds it
   through `transfer`, which enforces the same cap. `claim_to_l1` therefore needs no amount guard.
-- **Swap on claim needs no contract support.** `l1_recipient` is opaque to the escrow, so a claim
-  that should land as ETH/USDC/USDT burns to the counterfactual `SwapEscrow` from
-  `planSwapOnWithdraw` and rides the factory `deploy` broadcast in the same tx as a TEE-unsigned
-  call — the two halves a direct swap-on-withdraw uses. `PaylinkService.claimSponsoredPaylinkToL1`
-  takes the recipient plus `teeUnsignedInteractions` for exactly this.
-  Two paylink-specific constraints: the note fixes the amount, so the route is only offerable when
-  `amount − tips − FPC cut − relayer tip > 0`; and for the email flavour the proof's `caller` is the
-  escrow address, so the escrow args (route, recipient, tip, nonce) must be drawn and persisted
-  before the OAuth round-trip and before the burn.
+- **Swap on claim needs no contract support.** The payload's recipient is opaque to the escrow, so a claim that should land as ETH/USDC/USDT names the counterfactual `SwapEscrow` from `planSwapOnWithdraw` as the recipient, and the same tx broadcasts the release paired with the escrow's swap operation — the same halves a direct swap-on-withdraw uses. `PaylinkService.claimSponsoredPaylinkToL1` takes the recipient plus the swap args in `withdrawal.swap` for exactly this. Two paylink-specific constraints: the note fixes the amount, so the route is only offerable when `amount − prover tip − FPC cut − withdrawal relayer tip − escrow relayer tip > 0`; and for the email flavour the proof's `caller` commits to the escrow address, so the escrow args (route, recipient, tip, nonce) must be drawn and persisted before the OAuth round-trip and before the burn.
 
 ## 6. Refund
 

@@ -9,10 +9,10 @@
 # promote. Each layer — infra, contracts, backend, web wallet — is a tick-what-you-ship input, all
 # on by default; unless both profile slices (infra and contracts) are ticked, publish-profile and
 # finalize are skipped and the store is untouched.
-# The composed profile document travels between jobs as a workflow artifact, so a failed layer still
-# cannot leave a torn document in the store. Called by the v-tag production release and dispatchable
-# directly for staging. Every credentialed job sits behind the tier's GH environment (prod
-# additionally behind required reviewers — expect up to five approval waves: prepare, the
+# The composed profile and its artifact-release bundle travel between jobs as one workflow artifact,
+# so a failed layer still cannot leave a torn document in the store. Called by the v-tag production
+# release and dispatchable directly for dev and staging. Every credentialed job sits behind the tier's GH
+# environment (prod additionally behind required reviewers — expect up to five approval waves: prepare, the
 # build/contracts fan-out, publish-profile, roll/publish, finalize), and a credential-free guard
 # refuses production unless the caller is running from a release tag.
 # `scripts/deployctl all deploy --promote` remains the workstation-parity path; each job here drives
@@ -22,10 +22,11 @@
 # the bundle as the wallet's fallback for an unreachable store, and it runs before finalize
 # publishes the document. Two consequences. A run that also ships a slice layer bakes the version
 # being moved off — the fallback is one deploy behind until build-web bakes the run's composed
-# document instead of the store. And for a profile id the store does not have yet — a
+# document instead of the store. And for a generation with no current.json yet — a
 # MANIFEST_AZTEC_VERSION bump, or a tier's first stand-up — dispatch once with web_wallet unticked
-# (publishes the document), then once with only web_wallet ticked; a run that forgets fails at
-# build-web and publishes nothing.
+# and bootstrap_generation ticked (publishes and promotes the document, with an artifact closure
+# holding only that deployment's classes), then once with only web_wallet ticked; a run that
+# forgets fails at build-web and publishes nothing.
 
 name: Deploy zkMoney
 
@@ -51,13 +52,21 @@ on:
         required: false
         type: boolean
         default: true
+      bootstrap_generation:
+        required: false
+        type: boolean
+        default: false
+      bootstrap_infra:
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       target:
         description: "Deployment target (production runs only from release tags)"
         required: true
         type: choice
-        options: [staging]
+        options: [dev, staging]
       infra:
         description: "Infra — terraform apply + infra profile slice"
         required: false
@@ -78,6 +87,16 @@ on:
         required: false
         type: boolean
         default: true
+      bootstrap_generation:
+        description: "Generation has no history yet (new tier or MANIFEST_AZTEC_VERSION bump) — start its artifact closure from this deployment"
+        required: false
+        type: boolean
+        default: false
+      bootstrap_infra:
+        description: "Fresh dev account only — create ECS task families without tracking a deployed image"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   id-token: write
@@ -111,8 +130,16 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
           TARGET: ${{ inputs.target }}
+          BOOTSTRAP_INFRA: ${{ inputs.bootstrap_infra }}
         run: |
+          if [ "$BOOTSTRAP_INFRA" = true ] && { [ "$TARGET" != dev ] || [ "${{ inputs.infra }}" != true ] || [ "${{ inputs.backend }}" = true ]; }; then
+            echo "::error::bootstrap_infra requires dev infra without backend"
+            exit 1
+          fi
           case "$TARGET" in
+            dev)
+              [[ "$REF" == refs/heads/* ]] || { echo "::error::dev requires a branch ref"; exit 1; }
+              ;;
             staging) ;;
             prod)
               # Semver-exact, matching deploy-prod-release.yml's trigger: a `v*` glob would also
@@ -124,7 +151,7 @@ jobs:
               fi
               ;;
             *)
-              echo "::error::target must be staging or prod, got: $TARGET"
+              echo "::error::target must be dev, staging, or prod, got: $TARGET"
               exit 1
               ;;
           esac
@@ -136,22 +163,17 @@ jobs:
     name: Gates + infra (${{ inputs.target }})
     needs: guard
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     timeout-minutes: 60
+    outputs:
+      current_etag: ${{ steps.current-pointer.outputs.current_etag }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || inputs.target == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
-
-      # Refuses a tier that runs no backend services, and a service with no build recipe in
-      # packages/backend/images.json, before any credentialed work starts.
-      - name: Check the tier's service set
-        env:
-          TARGET: ${{ inputs.target }}
-        run: .github/scripts/resolve-backend-matrix.sh
 
       - name: Gates — inputs, publish env, /obsidion/${{ inputs.target }}/*
         env:
@@ -165,15 +187,41 @@ jobs:
           OXIDE_PORTAL: ${{ vars.OXIDE_PORTAL }}
         run: .github/scripts/deploy-gates.sh "${{ inputs.target }}"
 
+      - name: Verify the artifact-history base
+        if: inputs.infra && inputs.contracts
+        env:
+          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
+        run: .github/scripts/publish-artifacts.sh preflight "${{ inputs.target }}"
+
+      - name: Snapshot current profile pointer
+        if: inputs.infra && inputs.contracts
+        id: current-pointer
+        env:
+          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+        run: .github/scripts/publish-manifest.sh snapshot-current "${{ inputs.target }}"
+
       - uses: hashicorp/setup-terraform@v3
         if: inputs.infra
         with:
           terraform_version: "1.10.5"
           terraform_wrapper: false
 
-      - name: Terraform apply — iac/deployment
+      - name: Terraform apply — iac/zkmoney-app
         if: inputs.infra
-        run: scripts/deployctl infra deploy --target "${{ inputs.target }}"
+        run: |
+          if [ "${{ inputs.bootstrap_infra }}" = true ]; then
+            export TF_VAR_oidc_jwk_cron_track_deployed_image=false
+            export TF_VAR_account_service_track_deployed_image=false
+            export TF_VAR_zkmoney_api_track_deployed_image=false
+          fi
+          scripts/deployctl infra deploy --target "${{ inputs.target }}"
+
+      # Read the service list after a first tier apply has published its facts.
+      - name: Check the tier's service set
+        env:
+          TARGET: ${{ inputs.target }}
+        run: .github/scripts/resolve-backend-matrix.sh
 
       - name: Compose infra profile slice
         if: inputs.infra
@@ -198,7 +246,9 @@ jobs:
     needs: guard
     # Every layer but infra consumes the compiled artifacts.
     if: (inputs.contracts || inputs.backend || inputs.web_wallet)
-    runs-on: gantry-aztec-8cpu
+    runs-on: >-
+      ${{ inputs.target == 'prod' && fromJSON('["self-hosted","linux","x64","gantry-aztec-8cpu-ondemand"]')
+          || 'gantry-aztec-8cpu' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -275,8 +325,11 @@ jobs:
     name: Build images (${{ inputs.target }})
     needs: [prepare, toolchain]
     if: inputs.backend
-    runs-on: gantry-x64-8cpu
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    # The On-Demand Aztec class also has Docker and the 100 GB disk needed for image builds.
+    runs-on: >-
+      ${{ inputs.target == 'prod' && fromJSON('["self-hosted","linux","x64","gantry-aztec-8cpu-ondemand"]')
+          || 'gantry-x64-8cpu' }}
+    environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -294,7 +347,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || inputs.target == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - uses: docker/setup-buildx-action@v3
@@ -314,7 +367,7 @@ jobs:
     needs: [prepare, toolchain]
     if: inputs.contracts
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -341,11 +394,11 @@ jobs:
         run: .github/scripts/install-foundry.sh
 
       - name: Build workspace packages
-        run: pnpm --filter @obsidion/sdk build
+        run: pnpm build:sdk
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || inputs.target == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       # The infra slice composed by prepare; the contracts slice composes on top of it, so the
@@ -363,10 +416,19 @@ jobs:
           OXIDE_PORTAL: ${{ vars.OXIDE_PORTAL }}
         run: .github/scripts/contracts-stage.sh "${{ inputs.target }}"
 
+      - name: Prepare artifact release
+        if: inputs.infra
+        env:
+          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
+        run: .github/scripts/publish-artifacts.sh prepare "${{ inputs.target }}" "${{ github.sha }}"
+
       - uses: actions/upload-artifact@v4
         with:
           name: profile-contracts
-          path: .deploy-state/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
+          path: |
+            .deploy-state/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
+            .deploy-state/profiles/artifact-release
           retention-days: 1
           if-no-files-found: error
 
@@ -379,7 +441,7 @@ jobs:
     needs: [prepare, toolchain]
     if: inputs.web_wallet
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     timeout-minutes: 60
     steps:
       # Same presence gate as deploy-web-wallet.yml: an empty var bakes an empty string
@@ -437,9 +499,7 @@ jobs:
       # @obsidion/web-ds is aliased to source), so build the front-core chain first. The leaf
       # goes first: its build rebuilds @obsidion/core's dist, which the chain then consumes.
       - name: Build @obsidion deps
-        run: |
-          pnpm --filter @obsidion/config-client build
-          pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build
+        run: pnpm build:web-deps
 
       # The Predicate API key is NOT baked — the CDN's /svc proxy injects it from SSM;
       # /svc/usage is the same-origin zkmoney-api path the CDN serves.
@@ -453,9 +513,9 @@ jobs:
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
-          VITE_PASSKEY_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+          VITE_PASSKEY_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
           VITE_ZKMONEY_API_URL: /svc/usage
-          VITE_METRICS_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+          VITE_METRICS_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
           VITE_APP_VERSION: ${{ github.sha }}
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
@@ -483,13 +543,6 @@ jobs:
           WEB_WALLET_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
         run: .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
 
-      - name: Assert the campaign origin reached the bridge page
-        env:
-          V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
-        run: |
-          origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$V_CAMPAIGN")"
-          grep -qF "$origin" packages/web-wallet/dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
-
       - uses: actions/upload-artifact@v4
         with:
           name: web-dist
@@ -499,22 +552,23 @@ jobs:
 
   # ── Stage 3: publish the profile, roll, publish the wallet, promote ─────────
   # Contracts before the publish, so the version it writes carries the oxide pointer the deploy
-  # bound to; the publish before the roll, so the new tasks have a valid version to resolve. Two
-  # store writes, one document: this adds the version, finalize moves `current` onto it.
+  # bound to; artifacts before the profile, and the profile before the roll, so the new tasks have
+  # a complete version to resolve. Two profile-store writes, one document: this adds the version,
+  # finalize moves `current` onto it.
   #
   # It cannot move `current`: an image already up resolves it on every restart, and a pointer
   # newer than that image is exactly what strands it.
   publish-profile:
     name: Publish profile (${{ inputs.target }})
     needs: [prepare, toolchain, build-images, contracts, build-web]
-    # Only a contracts run authors the oxide pointer, so only it can hand the roll a version whose
-    # expectedGitSha matches the manifest this deploy read. Other runs keep following `current`.
-    # Infra too: this writes the same document finalize promotes, and an entry missing a slice is
-    # the incomplete one the publisher rejects. Otherwise the roll's own gate, so a run that cannot
-    # reach the roll never writes the store.
-    if: ${{ !cancelled() && inputs.backend && inputs.infra && inputs.contracts && needs.prepare.result == 'success' && needs.build-images.result == 'success' && needs.contracts.result == 'success' && (!inputs.web_wallet || needs.build-web.result == 'success') }}
+    # Runs on every run that ticks both slices, backend or not: the artifact release and the
+    # version it pins are one publication, and finalize only ever promotes what this wrote. Only a
+    # contracts run authors the oxide pointer, so only such a run can hand the roll a version whose
+    # expectedGitSha matches the manifest this deploy read; an entry missing a slice is the
+    # incomplete one the publisher rejects.
+    if: ${{ !cancelled() && inputs.infra && inputs.contracts && needs.prepare.result == 'success' && (!inputs.backend || needs.build-images.result == 'success') && needs.contracts.result == 'success' && (!inputs.web_wallet || needs.build-web.result == 'success') }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     timeout-minutes: 30
     outputs:
       version: ${{ steps.publish.outputs.version }}
@@ -523,7 +577,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || inputs.target == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - uses: actions/download-artifact@v4
@@ -536,13 +590,15 @@ jobs:
           node-version: 24
       - uses: ./.github/actions/setup-pnpm
       - name: Build @obsidion/config-client
-        run: pnpm --filter @obsidion/config-client build
+        run: pnpm build:config-client
 
       - name: Publish this deploy's version, leaving current alone
         id: publish
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
-        run: .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"
+        run: |
+          .github/scripts/publish-artifacts.sh publish "${{ inputs.target }}" "${{ github.sha }}"
+          .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"
 
   # One job per layer mutation: a job holds exactly one concurrency group, and each must hold the
   # group its standalone workflow takes. Never cancel-in-progress — the group holds other workflows' runs.
@@ -553,7 +609,7 @@ jobs:
     # publish-profile is demanded only on the runs that reach it — the both-slices gate it carries.
     if: ${{ !cancelled() && inputs.backend && needs.prepare.result == 'success' && needs.build-images.result == 'success' && (!inputs.contracts || needs.contracts.result == 'success') && (!(inputs.infra && inputs.contracts) || needs['publish-profile'].result == 'success') && (!inputs.web_wallet || needs.build-web.result == 'success') }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     concurrency:
       group: deploy-backend-${{ inputs.target }}
       cancel-in-progress: false
@@ -563,7 +619,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || inputs.target == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Roll services
@@ -576,7 +632,7 @@ jobs:
     needs: [prepare, toolchain, build-images, contracts, build-web]
     if: ${{ !cancelled() && inputs.web_wallet && needs.prepare.result == 'success' && needs.build-web.result == 'success' && (!inputs.backend || needs.build-images.result == 'success') && (!inputs.contracts || needs.contracts.result == 'success') }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     concurrency:
       group: deploy-web-${{ inputs.target }}
       cancel-in-progress: false
@@ -586,7 +642,7 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || inputs.target == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - uses: actions/download-artifact@v4
@@ -599,20 +655,21 @@ jobs:
 
   finalize:
     name: Promote (${{ inputs.target }})
-    needs: [prepare, toolchain, contracts, roll, publish-web]
+    needs: [prepare, toolchain, contracts, publish-profile, roll, publish-web]
     # Promotion requires a complete entry for this commit, so both profile-producing layers must
-    # have run. A partial-layer deploy leaves the profile store untouched instead of asking the
-    # publisher to reject an incomplete entry. Every selected downstream layer must have SUCCEEDED.
-    if: ${{ !cancelled() && inputs.infra && inputs.contracts && needs.prepare.result == 'success' && needs.contracts.result == 'success' && (!inputs.backend || needs.roll.result == 'success') && (!inputs.web_wallet || needs.publish-web.result == 'success') }}
+    # have run and publish-profile must have written the version and its artifact release. A
+    # partial-layer deploy leaves the profile store untouched instead of asking the publisher to
+    # reject an incomplete entry. Every selected downstream layer must have SUCCEEDED.
+    if: ${{ !cancelled() && inputs.infra && inputs.contracts && needs.prepare.result == 'success' && needs.contracts.result == 'success' && needs['publish-profile'].result == 'success' && (!inputs.backend || needs.roll.result == 'success') && (!inputs.web_wallet || needs.publish-web.result == 'success') }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: ${{ inputs.target == 'prod' && 'production' || inputs.target }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || inputs.target == 'dev' && secrets.AWS_DEPLOY_ROLE_DEV || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       # The contracts artifact contains both required profile slices.
@@ -628,9 +685,10 @@ jobs:
           node-version: 24
       - uses: ./.github/actions/setup-pnpm
       - name: Build @obsidion/config-client
-        run: pnpm --filter @obsidion/config-client build
+        run: pnpm build:config-client
 
       - name: Promote — the single store write
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          EXPECTED_CURRENT_ETAG: ${{ needs.prepare.outputs.current_etag }}
         run: PROMOTE=true .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"

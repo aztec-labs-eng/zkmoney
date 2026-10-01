@@ -5,6 +5,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 
 const requestRows: { rows: unknown[] } = { rows: [] }
 const created = {
@@ -177,7 +178,7 @@ describe("NewSplitLinkScreen", () => {
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
-    localStorage.clear()
+    for (const key of walletStorage.keys()) walletStorage.removeItem(key)
     requestRows.rows = []
     createSplitLink.mockClear()
     sendPotInvites.mockClear()
@@ -192,7 +193,7 @@ describe("NewSplitLinkScreen", () => {
   const DRAFT_ID = "1700000000-ab12cd"
 
   const seedDraft = (over: Record<string, unknown> = {}) =>
-    localStorage.setItem(
+    walletStorage.setItem(
       "obsidion.pot-draft",
       JSON.stringify({
         draftId: DRAFT_ID,

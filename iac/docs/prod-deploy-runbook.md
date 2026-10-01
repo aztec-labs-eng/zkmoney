@@ -23,7 +23,7 @@ tip of `next` that received approval.
 - **todo** — `release-production` GitHub Environment created with required reviewers and the
   deployer App credentials; `production` holds the deployment configuration and credentials but
   admits only protected `v*` tags after the tag-only release workflow lands.
-- **todo** — `zk.money` hosted zone exists in the prod account (the backend-tier module's `aws_route53_zone`
+- **todo** — `zk.money` hosted zone exists in the prod account (the app-tier module's `aws_route53_zone`
   data source resolves it at plan time).
 - **todo** — GitHub secret `OXIDE_SUBMODULE_PAT` present (vendored oxide submodule during build).
 
@@ -32,21 +32,27 @@ tip of `next` that received approval.
 The prod root's first slice — account-service's KMS signing keys plus the SSM secret shells.
 
 - **todo** — domainOwner KMS signing key: `terraform apply` creates it AWS-managed
-  (`module.backend_tier.module.account_service_domain_owner`). The first apply after the
+  (`module.app_tier.module.account_service_domain_owner`). The first apply after the
   managed-key switch REPLACES the imported BYOK key — the old key goes to a 30-day pending
   deletion and the derived Ethereum address rotates. No import step: the material never
   exists outside KMS.
 - **todo** — Derive + record the key address for the Phase 6 on-chain wiring, e.g.
   `node iac/scripts/kms-eoa-address.mjs "$(TF_DATA_DIR=.terraform-prod terraform
-  -chdir=iac/deployment output -raw domain_owner_alias)"`.
+  -chdir=iac/zkmoney-app output -raw domain_owner_alias)"`.
 - **todo** — Retire the paymaster-signer KMS key + bundler SSM param (created by an earlier slice;
   the claim server neither sponsors nor bundles, so neither is used): the next `terraform apply`
   schedules the `account_service_paymaster_signer` KMS deletion (7-day window), and the seeded
   `/obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY` param can be deleted with
   `aws ssm delete-parameter`.
-- **todo** — Seed the standard registration schedule (`ACCOUNT_REGISTRATION_FEE`,
-  `ACCOUNT_REGISTRATION_MIN`, fee-token base units) via `iac/scripts/seed-secrets.sh prod` —
-  mandatory at boot once the mainnet oxide manifest carries the `RegistrationController`.
+- **todo** — Seed the registration schedules (`ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN`,
+  `ACCOUNT_REGISTRATION_EARNED_MIN`, fee-token base units) via `iac/scripts/seed-secrets.sh prod` —
+  mandatory at boot once the mainnet oxide manifest carries the `RegistrationController`. Standard:
+  $4.90 fee, $9.50 minimum; reduced (earned tags): $4.40 minimum plus
+  `ACCOUNT_REGISTRATION_EARNED_FEE`, which is optional and defaults to the registration sweep fee.
+- **todo** — After seeding, confirm every signed fee is at or above the deployed registration
+  SIPA's `depositFee()` (read via `implementationFor(pool, 2)` on the manifest's `sipaFactory`,
+  then `depositFee()`), and that it equals `ACCOUNT_REGISTRATION_SWEEP_FEE` if that is set. A fee
+  below it makes every sweep revert; the staging runbook has the `cast` lines.
 
 > The KMS-signing PoC keys (`module.eoa` / `module.eoa_byok`) are gone from the config; the apply
 > that drops them schedules a 7-day KMS deletion (their funded EOA is preserved offline). See the
@@ -54,9 +60,8 @@ The prod root's first slice — account-service's KMS signing keys plus the SSM 
 
 ## Phase 2 — Foundation, address registry, images
 
-The big apply — the backend-tier foundation (VPC/ALB/RDS/ECS cluster/ECR/WAF/bastion + zone lookup
-+ edge/ALB certs), the address registry, `account-service` (the only service enabled so far —
-`oidc-jwk-cron` is deferred; see "Re-enabling deferred services" below), and the remaining SSM
+The big apply — the app-tier foundation (VPC/ALB/RDS/ECS cluster/ECR/WAF/bastion + zone lookup
++ edge/ALB certs), the address registry, the enabled backend workloads, and the remaining SSM
 shells. Chicken-and-egg with the immutable ECR: services can't pull images before they're pushed,
 images can't push before the ECR exists.
 
@@ -64,7 +69,7 @@ By default (`publish_dns = false`) the apply creates **no** public `<service>.zk
 services stand up on their `*.cloudfront.net` domains only, undiscoverable under zk.money until you
 publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible in CT logs).
 
-- **todo** — 2a. Apply the tier. `terraform apply -var environment=prod` from `iac/deployment`
+- **todo** — 2a. Apply the tier. `terraform apply -var environment=prod` from `iac/zkmoney-app`
   (prod backend-config at init — see that root's README). Stands up the foundation
   (incl. the `obsidion-prod` ECR + the SSM `REPLACE` shells), the address registry, and the ECS
   services. **Services will crashloop here** — no image tag exists yet (2b), DBs aren't bootstrapped
@@ -98,10 +103,12 @@ It's idempotent — every param is skipped if already set, so the admin key from
 alone (nothing is categorically excluded; the skip is just a consequence of the value already
 existing). It:
 
-- **generates** `common/ADMIN_SECRET_KEY` and `common/FPC_PASSWORD` if unset, backing up any
-  freshly generated value to a 0600 file;
+- **generates** `deploy/ADMIN_SECRET_KEY` and `deploy/FPC_PASSWORD` if unset, backing up any freshly generated value to a 0600 file, and mirrors them into `oidc-jwk-cron/`;
+- **prompts** for the optional canonical `deploy/AZTEC_NODE_API_KEY` and mirrors it into `oidc-jwk-cron/` and `account-service/` when present;
 - **prompts** for `common/L1_RPC_URL`, account-service's `OXIDE_ACCOUNT_L1_RPC_URL`, and the
-  standard registration schedule (`ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN`);
+  registration schedules (`ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN`,
+  `ACCOUNT_REGISTRATION_EARNED_MIN`; `ACCOUNT_REGISTRATION_EARNED_FEE` is optional and defaults to
+  the registration sweep fee);
 - leaves `*/DATABASE_URL` to `rds-bootstrap.sh` (Phase 4).
 
 The Registry is not an SSM value: account-service resolves it (and the optional
@@ -123,7 +130,7 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 `zkmoney-api`.
 
 - **todo** — `aws ssm start-session --target "$(TF_DATA_DIR=.terraform-prod terraform
-  -chdir=iac/deployment output -raw bastion_instance_id)"`, then run the script with
+  -chdir=iac/zkmoney-app output -raw bastion_instance_id)"`, then run the script with
   `TIER=prod` and `RDS_MASTER_SECRET_ARN` /
   `RDS_ENDPOINT` / `RDS_PORT` from the terraform outputs.
 - **todo** — Apply account-service DB migrations through an RDS tunnel (the runtime image has no AWS
@@ -136,7 +143,7 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 ## Phase 5 — Deploy mainnet contracts + publish the profile
 
 - **todo** — Before the first contracts deploy after `obsidion-deploy-state-prod` exists (the
-  bucket and its `deploy/state-bucket` fact come from the same reviewed `iac/deployment` apply
+  bucket and its `deploy/state-bucket` fact come from the same reviewed `iac/zkmoney-app` apply
   Phase 2 uses): confirm the old registry copy holds no in-flight bridge claim —
   `s3://obsidion-prod-address-registry/deploy-state/mainnet.json` has `pendingClaims: {}` and
   `deploy-state/mainnet/passwordFpcBootstrap.json` is absent. A contracts deploy that finds an
@@ -166,7 +173,7 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 Once the mainnet contracts and the Phase-1 key addresses are known:
 
 - **todo** — domainOwner: authorize its address to sign `NameClaim` on the `Registry`.
-- The task-role `kms:Sign` grant is Terraform-managed (backend-tier's
+- The task-role `kms:Sign` grant is Terraform-managed (app-tier's
   `aws_iam_role_policy.account_service_kms_sign`), so it lands with the Phase-2 apply — confirm it.
 
 ## Phase 7 — Cut the release
@@ -220,30 +227,6 @@ only part is the delegation:
 - **Rollback** — each ECS service has a `deployment_circuit_breaker` (auto-rollback on a failed
   deploy); to roll back manually, re-point the service at an earlier task-def revision.
 
-## Re-enabling deferred services (oidc-jwk-cron)
+## OIDC JWK cron
 
-`oidc-jwk-cron` (the OidcKeyRegistry JWK sync worker) is **deferred from the initial prod
-launch (2026-07-14)** — only `account-service` ships first. It is gated off behind a tier flag, so
-re-enabling is one flag flip and re-running the relevant phases. `account-service`
-and all shared infra (VPC/ALB/RDS/ECR/WAF/CloudFront/bastion) are unaffected. The cron has no
-HTTP surface, no DNS record, and no database — it is a scheduled ECS task only.
-
-Reverse the deferral in this order:
-
-1. **Terraform** — in `iac/deployment/environment.tf`, flip `enable_oidc_jwk_cron`'s
-   prod branch to `true`.
-   The backend-tier module then declares the EventBridge-scheduled task and the `oidc-jwk-cron`
-   secret bundle (the same definitions staging runs). The cron reads `ADMIN_SECRET_KEY` +
-   `FPC_PASSWORD` from `/obsidion/prod/common/` — both already seeded in Phase 3.
-2. **CI workflow** — nothing to edit: the deployed service set resolves from the tier's facts,
-   so the flipped flag adds `oidc-jwk-cron` on the next deploy.
-3. **Apply + roll** — `terraform apply` (creates the scheduled task + log group), then the next
-   protected-tag release builds + rolls it (register-only for scheduled tasks). The first apply
-   of a brand-new family MUST pass
-   `-var 'oidc_jwk_cron_track_deployed_image=false'` alongside a real
-   `-var 'oidc_jwk_cron_image_tag=<sha>'`, same as account-service in Phase 2 — the track data
-   source errors before any revision exists. Drop both overrides after that roll; the var defaults
-   to `true`, so every later apply reuses the CI-rolled image.
-
-Sanity check before applying: `TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment
-state list | grep -i jwk` shows what will be created.
+Production runs `oidc-jwk-cron` hourly as an EventBridge-scheduled ECS task. It reads the current production config profile plus `ADMIN_SECRET_KEY` and `FPC_PASSWORD` from its own `/obsidion/prod/oidc-jwk-cron/` namespace; the PasswordFPC must remain funded. The standard protected-tag release discovers the cron through the tier's `backend/services` fact, builds its immutable image, and registers the latest task-definition revision for the scheduler to resolve on its next fire.

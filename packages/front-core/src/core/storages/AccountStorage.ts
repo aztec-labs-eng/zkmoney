@@ -187,7 +187,7 @@ export class AccountStorage {
     globalEventEmitter.emitAccountUpdated({ accountId: accountState.completeAddress })
   }
 
-  /** Convenience: add a WebAuthn-backed account (also used by the test path — see TestAlphaAuthService). */
+  /** Convenience: add a WebAuthn-backed account. */
   public async addWebauthnAccount(
     name: string,
     completeAddress: string,

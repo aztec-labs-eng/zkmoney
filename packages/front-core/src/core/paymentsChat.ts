@@ -1,12 +1,12 @@
 import { QueueStatus } from "@obsidion/sdk"
 import type { Transaction } from "src/types"
-import { depositAmounts } from "./services/deposits/depositAmounts"
+import { depositAmounts, type DepositAmounts } from "./services/deposits/depositAmounts"
 import type { SIPADepositPhase, SIPADepositRecord } from "./services/deposits/SIPADepositStore"
 import type { WithdrawalRecord } from "./services/bridge/types"
 import { potKindOf, type PotKind } from "./potKind.js"
 import { sanitizePotName } from "./potName.js"
 import type { PaymentRequest } from "./storages/RequestStorage.js"
-import { withoutInFlightRequests } from "../utils/requestRows"
+import { withoutAnsweredRequests } from "../utils/requestRows"
 
 export interface SelectedContact {
   id: string
@@ -40,7 +40,7 @@ export type ChatMessageRole =
   /** A pot or group invite the user joined (member side). */
   | "request-accepted-in"
 
-/** One chat bubble. Structurally identical to mobile's SwiftUI `NativeContactChatMessageDTO`. */
+/** One chat bubble. */
 export interface ChatMessage {
   id: string
   /** Date label used as the section separator, e.g. "03 February". */
@@ -50,6 +50,8 @@ export interface ChatMessage {
   /** Pre-formatted signed amount, e.g. "+$25.23" / "-$23.57". */
   amount: string
   role: ChatMessageRole
+  /** Note attached by whoever started it (transfer memo or request note), shown as the bubble's text. */
+  memo?: string
   /** Block-explorer URL for the message's tx hash. Unset when `id` isn't an
    * on-chain tx hash (requests, paylinks, SIPA deposits keyed by address). */
   explorerUrl?: string
@@ -65,7 +67,7 @@ export interface ChatMessage {
   potName?: string
 }
 
-/** Chat-header identity. Structurally identical to mobile's SwiftUI `NativeContactPayload`. */
+/** Chat-header identity. */
 export interface ContactChatPayload {
   id: string
   name: string
@@ -73,7 +75,7 @@ export interface ContactChatPayload {
   address?: string
   addressKind?: "aztec-l2" | "ethereum-l1"
   provenance?: "deposit-attested" | "saved-recipient"
-  /** Two hex colours for the gradient avatar (top-leading → bottom-trailing). */
+  /** Two hex colors for the gradient avatar (top-leading → bottom-trailing). */
   avatarColorHex: [string, string]
 }
 
@@ -127,7 +129,7 @@ export function buildChatMessages(
 
   const contactAddress = selectedContact.address
   const transactions = sources.transactions ?? []
-  const requests = withoutInFlightRequests(sources.requests ?? [], transactions)
+  const requests = withoutAnsweredRequests(sources.requests ?? [], transactions)
   const bridgeHistory = sources.bridge ?? {}
   const paylinks = sources.paylinks ?? []
   const messages: Array<ChatMessage & { _ts: number }> = []
@@ -147,11 +149,7 @@ export function buildChatMessages(
         id: deposit.sipaAddress,
         dateLabel: formatDateLabel(deposit.startTime),
         timeLabel: sipaTimeLabel(deposit, status),
-        // The "+" marks a credit. A deposit that credits nothing shows the whole sum that sits
-        // at (or left) the deposit address, unsigned.
-        amount: neverCreditsL2(deposit.phase)
-          ? `$${formatAmount(amounts.grossDisplay)}`
-          : `+$${formatAmount(amounts.netDisplay)}`,
+        amount: sipaDepositAmount(deposit, amounts),
         role: transferRole("received", status),
         _ts: deposit.startTime,
       })
@@ -182,11 +180,8 @@ export function buildChatMessages(
   if (contactAddress) {
     const filtered = transactions.filter((tx: Transaction) => {
       if (!("token" in tx) || !tx.token) return false
-      // Off-chain cancel (aborted during prove, never submitted) leaves a row
-      // with detailedStatus=CANCELLED and an empty txHash. The send never
-      // happened on-chain, so there's nothing to show in the chat history.
-      // On-chain cancel (replacement-cancel mined first) keeps the original
-      // txHash and falls through to render as "Cancelled".
+      // A cancel aborted during prove leaves detailedStatus=CANCELLED with an
+      // empty txHash. The send never reached chain, so there's nothing to show.
       if (tx.detailedStatus === QueueStatus.CANCELLED && !tx.txHash) return false
       const isSend = tx.action === "send"
       const toAddr = isSend && "to" in tx ? (tx as any).to : undefined
@@ -211,6 +206,7 @@ export function buildChatMessages(
         timeLabel: transferTimeLabel(status, tx.timestamp),
         amount: `${sign}$${fiat.toFixed(2)}`,
         role,
+        memo: ("memo" in tx && tx.memo) || undefined,
         explorerUrl: tx.txHash && txUrl ? txUrl(tx.txHash) : undefined,
         _ts: tx.timestamp,
       })
@@ -236,7 +232,7 @@ export function buildChatMessages(
 
     // Map the request's lifecycle to a bubble. Outgoing requests (the ones the
     // user creates) render pending + terminal states, driven by RequestStorage
-    // status: a decline arrives over XMTP; a fulfilment is joined from the verified
+    // status: a decline arrives over XMTP; a fulfillment is joined from the verified
     // transfer's on-chain `meta`. Incoming requests render only while
     // pending — once the user pays, the send transaction itself renders the
     // payment (so a fulfilled incoming row would double-show), and a declined
@@ -279,6 +275,7 @@ export function buildChatMessages(
       potMode: r.potMode,
       potKind: r.potKind,
       potName: sanitizePotName(r.potName),
+      memo: r.note || undefined,
       _ts: r.createdAt,
     })
   }
@@ -334,6 +331,23 @@ function neverCreditsL2(phase: SIPADepositPhase): boolean {
   return phase === "recoverable" || phase === "recovered"
 }
 
+/** The amount a deposit shows before any read has settled its figure. */
+export const DETECTING_AMOUNT = "Detecting amount\u2026"
+
+/**
+ * The figure a deposit's bubble carries. The "+" marks a credit, so only a net on its way into the
+ * L2 balance gets one; everything else shows the whole sum that sits at (or left) the deposit
+ * address, unsigned. A gross of zero on a phase that still credits means the L1 amount is not read
+ * yet, never a real zero.
+ */
+function sipaDepositAmount(deposit: SIPADepositRecord, amounts: DepositAmounts): string {
+  const gross = `$${formatAmount(amounts.grossDisplay)}`
+  if (neverCreditsL2(deposit.phase)) return gross
+  if ((amounts.feeKnown || deposit.netAmount != null) && amounts.netAtomic > 0n)
+    return `+$${formatAmount(amounts.netDisplay)}`
+  return amounts.grossAtomic > 0n ? gross : DETECTING_AMOUNT
+}
+
 function sipaDepositStatus(record: SIPADepositRecord): ChatTransferStatus {
   if (record.phase === "failed") return "failed"
   if (record.phase === "claimed") return "confirmed"
@@ -352,10 +366,7 @@ function sipaTimeLabel(record: SIPADepositRecord, status: ChatTransferStatus): s
 }
 
 function transactionStatus(tx: Transaction): ChatTransferStatus {
-  // CANCELLED detailedStatus shadows the legacy "failed" status. Off-chain
-  // cancels are filtered upstream via the empty-txHash guard, so any
-  // CANCELLED row reaching this function is an on-chain cancel (replacement
-  // mined first) and should render as "Cancelled" rather than "Failed".
+  // CANCELLED detailedStatus shadows the "failed" status and renders as "Cancelled".
   if (tx.detailedStatus === QueueStatus.CANCELLED) {
     return "cancelled"
   }

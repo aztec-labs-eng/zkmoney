@@ -1,17 +1,27 @@
-import { useEffect, useState } from "react"
-import { HomeQuickActionsRow, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { useEffect, useRef, useState } from "react"
+import {
+  HomeQuickActionsRow,
+  Icon,
+  LiquidGlassPill,
+  PrimaryGradientButton,
+  ProgressSpinner,
+  Spinner,
+} from "@obsidion/web-ds"
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
-import { PhoneDepositArt } from "../PhoneDepositArt"
+import { DepositArt } from "../DepositArt"
+import { HighGasNotice } from "../HighGasNotice"
 import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
-import daiCoins from "../../assets/home/dai-coins.webp"
 import gift from "../../assets/home/gift.webp"
 import iosApp from "../../assets/home/ios-app.webp"
-import paylinkCoins from "../../assets/home/paylink-coins.webp"
+import quickFresh from "../../assets/home/quick-fresh.webp"
+import quickPaylink from "../../assets/home/quick-paylink.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
+import { useAwaitingDepositRecord } from "../../features/onboarding/RegistrationDepositPrompt"
+import { openActivationPrompt } from "../../features/onboarding/activationPrompt"
 import { ShareTagModal } from "../../features/contacts/ShareTagModal"
 import {
   RegisterNameCard,
@@ -20,16 +30,19 @@ import {
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { peekClaimStash } from "../../features/paylink/claimStash"
+import { takeClaimPromptRequest, useClaimPromptRequest } from "../../features/paylink/claimPrompt"
 import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
+import { useFreshAddressAvailable } from "../../features/withdraw/freshAddressAvailability"
 import { usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
-import { writeClipboard } from "../hooks"
+import { useCopy, useLinkSharing } from "../hooks"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
+import { customEndpointsLabel } from "../EndpointsModal"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
 /**
  * Home. Reached through the identity and unlock gates. Balance comes from
- * the shared front-core asset layer (same as mobile).
+ * the shared front-core asset layer.
  */
 const HOME_TXN_TABS = ["Transactions", "Pending"] as const
 
@@ -78,6 +91,109 @@ function HomeTransactions({
   )
 }
 
+const QUICK_SLIDES = [
+  {
+    id: "fresh",
+    label: "Withdraw to a fresh address",
+    title: "Exit money to a fresh address",
+    body: "Withdraw to a new address and add gas simultaneously. Full onchain privacy.",
+    art: quickFresh,
+    path: "/withdraw/fresh",
+  },
+  {
+    id: "paylink",
+    label: "Create payment link",
+    title: "Send money to anyone via paylink",
+    body: "Generate a shareable paylink. You can pay anyone, no account needed.",
+    art: quickPaylink,
+    path: "/links/new",
+  },
+]
+
+/** The rail's promo slides, one per view. The row scrolls natively; the arrows only move it. */
+function QuickActions() {
+  const navigate = useNavigate()
+  const row = useRef<HTMLDivElement>(null)
+  const fresh = useFreshAddressAvailable() === true
+  const slides = QUICK_SLIDES.filter((slide) => slide.id !== "fresh" || fresh)
+  const paged = slides.length > 1
+  const scrollRow = (views: number) =>
+    row.current?.scrollBy({ left: views * row.current.clientWidth, behavior: "smooth" })
+
+  return (
+    <div className="ww-quick">
+      <div className="ww-quick__head">
+        <span>Quick actions</span>
+        {paged && (
+          <span className="ww-quick__arrows">
+            <button
+              type="button"
+              className="zkm-btn-reset"
+              aria-label="Scroll back"
+              onClick={() => scrollRow(-1)}
+            >
+              <Icon name="chevron-right" size={8.5} color="#fff" />
+            </button>
+            <button
+              type="button"
+              className="zkm-btn-reset"
+              aria-label="Scroll forward"
+              onClick={() => scrollRow(1)}
+            >
+              <Icon name="chevron-right" size={8.5} color="#fff" />
+            </button>
+          </span>
+        )}
+      </div>
+      <div className="ww-quick__slides" ref={row}>
+        {slides.map((slide, i) => (
+          <button
+            key={slide.id}
+            type="button"
+            className={`zkm-btn-reset ww-banner ww-quick__slide ww-quick__slide--${slide.id}`}
+            aria-label={slide.label}
+            onClick={() => navigate(slide.path)}
+          >
+            <span className="ww-banner__text">
+              <span className="ww-banner__title">{slide.title}</span>
+              <span className="ww-banner__body">{slide.body}</span>
+            </span>
+            {paged && (
+              <span className="ww-quick__stepper">
+                <span className="ww-quick__track">
+                  <span style={{ width: `${(100 * (i + 1)) / slides.length}%` }} />
+                </span>
+                {i + 1}/{slides.length}
+              </span>
+            )}
+            <img src={slide.art} alt="" />
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Stays up while any endpoint is not the default; leads to where the endpoints are set. */
+function CustomEndpointsPill({
+  label,
+  onOpenSettings,
+}: {
+  label: string
+  onOpenSettings: () => void
+}) {
+  return (
+    <button
+      type="button"
+      className="zkm-btn-reset"
+      style={{ textDecoration: "none" }}
+      onClick={onOpenSettings}
+    >
+      <LiquidGlassPill label={label} icon="settings" iconLeading labelFontSize={12} />
+    </button>
+  )
+}
+
 export function HomeScreen() {
   // Track registration deposits once their claim inputs are available.
   useEffect(() => {
@@ -93,25 +209,50 @@ export function HomeScreen() {
   const identity = loadWalletIdentity()
   // Until the boot detection settles a pending registration, the tag renders as
   // claiming-in-progress — never as settled ownership of a name that may be lost.
-  const { walletBalance, balanceKnown } = useBalance()
+  const { walletBalance, balanceKnown, balanceSyncing, balanceSyncProgress } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const balanceText = hideBal ? "$••••••" : usdBalance(walletBalance)
   const [inviteOpen, setInviteOpen] = useState(true)
+  // While the name waits for its deposit, every Deposit control raises the activation sheet the
+  // shell hosts, since that deposit is the one the account needs first.
+  const nameAwaitingDeposit = useAwaitingDepositRecord() !== null
+  const openDeposit = () => (nameAwaitingDeposit ? openActivationPrompt() : navigate("/deposit"))
   const [shareTagOpen, setShareTagOpen] = useState(false)
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)
-  const claim = useClaimLinkFlow(claimFragment, () => setClaimFragment(null))
+  // An activation surface asked for the claim of a link that funds the pending name: its review
+  // opens whatever the claim's state, as the place that reports it.
+  const requestedClaim = useClaimPromptRequest()
+  const [claimAsked, setClaimAsked] = useState(false)
+  useEffect(() => {
+    if (!requestedClaim) return
+    setClaimFragment(takeClaimPromptRequest())
+    setClaimAsked(true)
+  }, [requestedClaim])
+  const claim = useClaimLinkFlow(
+    claimFragment,
+    () => {
+      setClaimFragment(null)
+      setClaimAsked(false)
+    },
+    claimAsked,
+  )
   const { entries, hydrated, detailModals } = useActivityEntries()
+  const customEndpoints = customEndpointsLabel(getConfig().endpoints)
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
   const feedEntries = entries.filter((entry) => !entry.incomingRequest)
 
-  // ponytail: placeholder until the referral programme ships its real link format
-  const inviteLink = `invite.zk.money/?${identity?.handle ?? ""}`
+  const inviteLink = `invite.zk.money/@${identity?.handle ?? ""}`
+  const inviteUrl = `https://${inviteLink}`
+  const { copied: inviteCopied, copy: copyInvite } = useCopy()
+  // Share falls back to the clipboard where the Web Share API is absent, and says so.
+  const { copied: inviteShared, share: shareInvite } = useLinkSharing(inviteUrl, "Invite friends")
 
   return (
     <>
+      <HighGasNotice />
       <LostRegistrationNoticeCard />
-      <SecureNameNoticeCard />
+      <SecureNameNoticeCard onActivate={openActivationPrompt} />
       <RegisterNameCard />
       <div className="ww-home">
         <section className="ww-home__wallet">
@@ -131,6 +272,36 @@ export function HomeScreen() {
                   <Icon name={hideBal ? "eye-off" : "eye"} size={18} />
                 )}
               </button>
+              <span style={{ marginLeft: "auto", display: "inline-flex", gap: 8 }}>
+                {balanceKnown && balanceSyncing && (
+                  <LiquidGlassPill
+                    label={
+                      balanceSyncProgress === null
+                        ? "Syncing deposits"
+                        : `Syncing deposits - ${Math.round(balanceSyncProgress * 100)}%`
+                    }
+                    customIcon={
+                      balanceSyncProgress === null ? (
+                        <Spinner size={12} color="currentColor" />
+                      ) : (
+                        <ProgressSpinner
+                          progress={balanceSyncProgress}
+                          size={12}
+                          color="currentColor"
+                        />
+                      )
+                    }
+                    iconLeading
+                    labelFontSize={12}
+                  />
+                )}
+                {customEndpoints && (
+                  <CustomEndpointsPill
+                    label={customEndpoints}
+                    onOpenSettings={() => navigate("/settings")}
+                  />
+                )}
+              </span>
             </div>
             {!hideBal && !balanceKnown ? (
               <BalanceSkeleton />
@@ -138,8 +309,9 @@ export function HomeScreen() {
               <span
                 className={`ww-home__balance-value${
                   phone && balanceText.length > 12 ? " ww-home__balance-value--long" : ""
-                }`}
+                }${balanceKnown && balanceSyncing ? " ww-home__balance-value--syncing" : ""}`}
                 data-testid="wallet-balance"
+                aria-busy={balanceKnown && balanceSyncing}
               >
                 {balanceText}
               </span>
@@ -159,7 +331,7 @@ export function HomeScreen() {
                   key={title}
                   type="button"
                   className="zkm-btn-reset zkm-quick-action zkm-pressable"
-                  onClick={() => navigate(path)}
+                  onClick={() => (path === "/deposit" ? openDeposit() : navigate(path))}
                 >
                   <span className="zkm-quick-action__tile">
                     <PhoneIcon name={icon} size={32} />
@@ -171,7 +343,7 @@ export function HomeScreen() {
           ) : (
             <HomeQuickActionsRow
               actions={[
-                { title: "Deposit", icon: "coins", onClick: () => navigate("/deposit") },
+                { title: "Deposit", icon: "coins", onClick: openDeposit },
                 { title: "Send", icon: "send", onClick: () => navigate("/send") },
                 { title: "Receive", icon: "arrow-down", onClick: () => navigate("/receive") },
                 { title: "Withdraw", icon: "tray-withdraw", onClick: () => navigate("/withdraw") },
@@ -186,8 +358,8 @@ export function HomeScreen() {
             ))}
           {hydrated && feedEntries.length === 0 ? (
             <div className="ww-home__cta">
-              {phone ? <PhoneDepositArt /> : <img src={daiCoins} alt="" />}
-              <PrimaryGradientButton title="Deposit funds" onClick={() => navigate("/deposit")} />
+              <DepositArt />
+              <PrimaryGradientButton title="Deposit funds" onClick={openDeposit} />
             </div>
           ) : (
             <HomeTransactions
@@ -200,20 +372,7 @@ export function HomeScreen() {
 
         {!phone && (
           <aside className="ww-home__rail">
-            <button
-              type="button"
-              className="zkm-btn-reset ww-banner ww-banner--paylink"
-              aria-label="Create payment link"
-              onClick={() => navigate("/pots/new-link")}
-            >
-              <span className="ww-banner__text">
-                <span className="ww-banner__title">Send money via paylink</span>
-                <span className="ww-banner__body">
-                  Generate a shareable paylink. You can pay anyone, no account needed.
-                </span>
-              </span>
-              <img src={paylinkCoins} alt="" />
-            </button>
+            <QuickActions />
 
             <button
               type="button"
@@ -226,7 +385,7 @@ export function HomeScreen() {
                 <span className="ww-banner__body">Let your friend find you directly.</span>
               </span>
               <span className="ww-banner__chevron">
-                <Icon name="chevron-right" size={12} color="#fff" />
+                <Icon name="chevron-right" size={8.5} color="#fff" />
               </span>
             </button>
 
@@ -245,22 +404,29 @@ export function HomeScreen() {
                 <div className="ww-invite-card__field">
                   <span>Referral link</span>
                   <code>{inviteLink}</code>
-                  <Icon name="copy" size={16} />
+                  <button
+                    type="button"
+                    className="zkm-btn-reset"
+                    aria-label={inviteCopied ? "Copied" : "Copy referral link"}
+                    onClick={() => void copyInvite(inviteUrl)}
+                  >
+                    <Icon name={inviteCopied ? "check" : "copy"} size={16} />
+                  </button>
                 </div>
                 <div className="ww-invite-card__buttons">
                   <button
                     type="button"
                     className="zkm-btn-reset"
-                    onClick={() => void writeClipboard(`https://${inviteLink}`)}
+                    onClick={() => void copyInvite(inviteUrl)}
                   >
-                    Copy link
+                    {inviteCopied ? "Copied!" : "Copy link"}
                   </button>
                   <button
                     type="button"
                     className="zkm-btn-reset"
-                    onClick={() => void navigator.share?.({ url: `https://${inviteLink}` })}
+                    onClick={() => void shareInvite()}
                   >
-                    Share
+                    {inviteShared ? "Link copied!" : "Share"}
                     <Icon name="share-box" size={20} color="#fff" />
                   </button>
                 </div>

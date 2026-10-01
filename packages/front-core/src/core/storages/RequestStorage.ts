@@ -74,9 +74,10 @@ interface StoredShape {
 /** Row fields a status flip may set alongside the status. */
 export type RequestStatusPatch = Pick<PaymentRequest, "signingPubkey" | "joinerL2Address">
 
-// Status transition ranks used by the monotonic guard. `fulfilled` is terminal
-// and always wins (a real on-chain payment is authoritative); `declined` /
-// `cancelled` are only reachable from `pending`.
+// Status transition ranks used by the monotonic guard. `fulfilled` always wins
+// (a real on-chain payment is authoritative) and only `reopen` undoes it, when
+// the network reverts that payment; `declined` / `cancelled` are only reachable
+// from `pending`.
 function canApply(current: RequestStatus, next: RequestStatus): boolean {
   if (current === next) return false
   if (next === "fulfilled") return current !== "fulfilled"
@@ -84,9 +85,8 @@ function canApply(current: RequestStatus, next: RequestStatus): boolean {
 }
 
 /**
- * `IStorageAdapter`-backed store for P2P payment requests. Same row shape,
- * storage-key shape, and monotonic status guard as mobile's AsyncStorage
- * request store; used by web. Change listeners fire after every successful
+ * `IStorageAdapter`-backed store for P2P payment requests, with a monotonic
+ * status guard. Change listeners fire after every successful
  * write so request lists react without polling.
  */
 export class RequestStorage {
@@ -112,7 +112,7 @@ export class RequestStorage {
 
   constructor(
     private storage: IStorageAdapter,
-    /** Cross-context write mutex (web: navigator.locks). Absent = writes run directly (mobile). */
+    /** Cross-context write mutex (web: navigator.locks). Absent = writes run directly. */
     private lock?: StorageLock,
   ) {}
 
@@ -212,6 +212,25 @@ export class RequestStorage {
         ...(patch?.signingPubkey ? { signingPubkey: patch.signingPubkey } : {}),
         ...(patch?.joinerL2Address ? { joinerL2Address: patch.joinerL2Address } : {}),
       }
+      await this.write(all)
+      return { applied: true }
+    })
+  }
+
+  /**
+   * Back to pending: the network reverted the payment that fulfilled this request. Only that
+   * payment's hash reopens it, so an unrelated reverted receive never touches a paid request.
+   */
+  async reopen(id: string, txHash: string): Promise<{ applied: boolean }> {
+    return this.mutate(async () => {
+      const all = await this.read()
+      const idx = all.findIndex((r) => r.id === id)
+      if (idx < 0) return { applied: false }
+      const { fulfillmentTxHash, ...row } = all[idx]
+      if (row.status !== "fulfilled" || fulfillmentTxHash?.toLowerCase() !== txHash.toLowerCase()) {
+        return { applied: false }
+      }
+      all[idx] = { ...row, status: "pending" }
       await this.write(all)
       return { applied: true }
     })

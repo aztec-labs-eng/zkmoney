@@ -11,7 +11,7 @@ const VALID_TX_MIXED = "0xAAbbCCdd" + "11".repeat(28)
 const VALID_TX = VALID_TX_MIXED.toLowerCase() as Hash
 const OTHER_TX = ("0x" + "ee".repeat(32)) as Hash
 const FINALIZE_TX = ("0x" + "f1".repeat(32)) as Hash
-/** 0.1 token at 18 decimals — the flat processor tip, in the raw units the record holds. */
+/** 0.1 token at 18 decimals — the flat relayer tip, in the raw units the record holds. */
 const TIP = "100000000000000000"
 
 type OverrideableFields = Partial<Omit<WithdrawalRecord, "phase">> & {
@@ -170,7 +170,7 @@ describe("WithdrawalStorage", () => {
       const mined = await store.markMined("local-1", VALID_TX, 100, "1000000", TIP)
 
       expect(mined.rawAmount).toBe("1000000")
-      expect(mined.processorTip).toBe(TIP)
+      expect(mined.relayerTip).toBe(TIP)
     })
 
     it("leaves the tip unset for a caller that does not know it", async () => {
@@ -179,7 +179,7 @@ describe("WithdrawalStorage", () => {
 
       const mined = await store.markMined("local-1", VALID_TX, 100, "1000000")
 
-      expect(mined.processorTip).toBeUndefined()
+      expect(mined.relayerTip).toBeUndefined()
     })
 
     it("throws when called with an unknown localId, does not mutate storage", async () => {
@@ -248,14 +248,14 @@ describe("WithdrawalStorage", () => {
       await adapter.setItem(
         "@obsidion/withdrawals/records",
         JSON.stringify({
-          "LOCAL-1": makeRecord({ phase: "l2_mined", l2TxHash: VALID_TX, processorTip: TIP }),
+          "LOCAL-1": makeRecord({ phase: "l2_mined", l2TxHash: VALID_TX, relayerTip: TIP }),
           "local-1": makeRecord({ phase: "finalizing_l1", l2TxHash: VALID_TX }),
         }),
       )
       const store = WithdrawalStorage.get(adapter)
       await store.load()
 
-      expect(store.get("local-1")?.processorTip).toBe(TIP)
+      expect(store.get("local-1")?.relayerTip).toBe(TIP)
     })
   })
 
@@ -284,51 +284,6 @@ describe("WithdrawalStorage", () => {
     })
   })
 
-  describe("cancelByLocalId", () => {
-    it("patches phase=failed with cancelReason and a descriptive error message", async () => {
-      const store = await newStore()
-      await store.create(makeRecord({ phase: "submitting" }))
-
-      const patched = await store.cancelByLocalId("local-1", "before-signing")
-
-      expect(patched.phase).toBe("failed")
-      expect(patched.cancelReason).toBe("before-signing")
-      expect(patched.error).toBe("Cancelled before signing")
-      // Stamps endTime since the row reaches a terminal phase.
-      expect(patched.endTime).toBeGreaterThan(0)
-    })
-
-    it("uses 'via-on-chain-race' message for race-cancelled withdrawals", async () => {
-      const store = await newStore()
-      await store.create(makeRecord({ phase: "l2_mined", l2TxHash: VALID_TX, blockNumber: 100 }))
-
-      const patched = await store.cancelByLocalId("local-1", "via-on-chain-race")
-
-      expect(patched.cancelReason).toBe("via-on-chain-race")
-      expect(patched.error).toBe("Cancelled via on-chain race")
-    })
-
-    it("late-event guard silently keeps a 'done' row when a late race-terminal cancel fires", async () => {
-      const store = await newStore()
-      // Row already released on L1 — a late race-terminal subscriber must not
-      // retroactively flip a completed withdrawal.
-      await store.create(
-        makeRecord({ phase: "done", endTime: 999, l2TxHash: VALID_TX, l1TxHash: "0xabc" }),
-      )
-
-      const patched = await store.cancelByLocalId("local-1", "via-on-chain-race")
-
-      expect(patched.phase).toBe("done")
-      expect(patched.cancelReason).toBeUndefined()
-      expect(patched.l1TxHash).toBe("0xabc")
-    })
-
-    it("throws when called with an unknown localId", async () => {
-      const store = await newStore()
-
-      await expect(store.cancelByLocalId("nope", "before-signing")).rejects.toThrow(/no record/)
-    })
-  })
 
   describe("delegation smoke", () => {
     it("remove deletes an existing record", async () => {
@@ -434,16 +389,118 @@ describe("WithdrawalStorage", () => {
       expect(advanced.reorgEpoch).toBe(1)
     })
 
-    it("cancelByLocalId still cancels after a demote (threads the current epoch)", async () => {
+  })
+
+  describe("reviveDroppedBurn", () => {
+    it("returns a dropped-burn failure to l2_mined with the failure cleared", async () => {
       const store = await newStore()
-      await store.create(makeRecord({ phase: "awaiting_proven", l2TxHash: VALID_TX }))
-      await store.demote("local-1") // → l2_mined, epoch 1
+      await store.create(
+        makeRecord({ phase: "awaiting_proven", l2TxHash: VALID_TX, phaseEnteredAt: 5 }),
+      )
+      await store.demote("local-1", { droppedBurn: true })
+      const before = Date.now()
 
-      const cancelled = await store.cancelByLocalId("local-1", "via-on-chain-race")
+      const revived = await store.reviveDroppedBurn("local-1")
 
-      expect(cancelled.phase).toBe("failed")
-      expect(cancelled.cancelReason).toBe("via-on-chain-race")
-      expect(cancelled.reorgEpoch).toBe(1)
+      expect(revived).toBe(store.get("local-1"))
+      expect(revived?.phase).toBe("l2_mined")
+      expect(revived?.reorgEpoch).toBe(2)
+      expect(revived?.phaseEnteredAt).toBeGreaterThanOrEqual(before)
+      expect(revived?.endTime).toBeUndefined()
+      expect(revived?.error).toBeUndefined()
+      expect(revived?.droppedBurn).toBeUndefined()
+      expect(revived?.l2TxHash).toBe(VALID_TX)
+    })
+
+    it("refuses any record that is not a dropped-burn failure", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ localId: "fail", phase: "failed", error: "nope" }))
+      await store.create(
+        makeRecord({ localId: "live", phase: "l2_mined", l2TxHash: VALID_TX, droppedBurn: true }),
+      )
+      const failed = store.get("fail")
+      const live = store.get("live")
+
+      expect(await store.reviveDroppedBurn("fail")).toBeNull()
+      expect(await store.reviveDroppedBurn("live")).toBeNull()
+      expect(store.get("fail")).toBe(failed)
+      expect(store.get("live")).toBe(live)
+    })
+
+    it("fences a write that carries the failure's epoch", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "l2_mined", l2TxHash: VALID_TX }))
+      await store.demote("local-1", { droppedBurn: true }) // epoch 1
+      await store.reviveDroppedBurn("local-1") // epoch 2
+
+      const blocked = await store.patch("local-1", { phase: "finalizing_l1", reorgEpoch: 1 })
+      expect(blocked.phase).toBe("l2_mined")
+
+      const advanced = await store.patch("local-1", { phase: "awaiting_proven", reorgEpoch: 2 })
+      expect(advanced.phase).toBe("awaiting_proven")
+    })
+  })
+
+  describe("setBurnDroppedAt", () => {
+    it("records the time and nothing else, on a record behind the epoch fence", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "finalizing_l1", l2TxHash: VALID_TX }))
+      const demoted = await store.demote("local-1") // epoch 1
+
+      const recorded = await store.setBurnDroppedAt("local-1", 1234)
+
+      expect(recorded).toBe(store.get("local-1"))
+      expect(recorded).toEqual({ ...demoted, burnDroppedAt: 1234 })
+    })
+
+    it("keeps the first time recorded", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "l2_mined", l2TxHash: VALID_TX }))
+      await store.setBurnDroppedAt("local-1", 100)
+
+      expect((await store.setBurnDroppedAt("local-1", 200)).burnDroppedAt).toBe(100)
+    })
+
+    it("clears with undefined, in any phase", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "swapping", l2TxHash: VALID_TX, burnDroppedAt: 100 }))
+
+      const cleared = await store.setBurnDroppedAt("local-1", undefined)
+
+      expect(cleared.burnDroppedAt).toBeUndefined()
+      expect(cleared.phase).toBe("swapping")
+    })
+
+    it.each(["submitting", "swapping", "recoverable", "recovered", "done", "failed"] as const)(
+      "records nothing on a %s record",
+      async (phase) => {
+        const store = await newStore()
+        await store.create(makeRecord({ phase, l2TxHash: VALID_TX }))
+        const before = store.get("local-1")
+
+        expect(await store.setBurnDroppedAt("local-1", 1234)).toBe(before)
+      },
+    )
+
+    type Write = (store: WithdrawalStorage) => Promise<WithdrawalRecord | null>
+    const demote: Write = (store) => store.demote("local-1")
+    const fail: Write = (store) => store.demote("local-1", { droppedBurn: true })
+    const revive: Write = (store) => store.reviveDroppedBurn("local-1")
+
+    it.each([
+      ["a demote", "awaiting_proven", demote],
+      ["a failure", "awaiting_proven", fail],
+      ["a revival", "failed", revive],
+    ] as const)("%s clears it", async (_, phase, write) => {
+      const store = await newStore()
+      await store.create(
+        makeRecord({ phase, l2TxHash: VALID_TX, droppedBurn: true, burnDroppedAt: 100 }),
+      )
+
+      const written = await write(store)
+
+      expect(written?.phase).not.toBe(phase)
+      expect(written?.burnDroppedAt).toBeUndefined()
     })
   })
 })

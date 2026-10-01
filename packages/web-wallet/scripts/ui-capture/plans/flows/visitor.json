@@ -42,7 +42,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Confirm Withdrawal",
+      "name": "Confirm withdrawal",
       "exact": true
     },
     {
@@ -103,7 +103,7 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-invite"
+      "selector": ".ww-onboard-card"
     },
     {
       "action": "wait",
@@ -112,7 +112,7 @@
     {
       "action": "screenshot",
       "file": "email-visitor.png",
-      "state": "email visitor"
+      "state": "email link (unsupported)"
     }
   ],
   "finalScreenshot": false,

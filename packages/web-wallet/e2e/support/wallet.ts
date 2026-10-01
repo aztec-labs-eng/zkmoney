@@ -2,9 +2,9 @@
  * Reads and walks over an onboarded wallet: what the home screen says the balance is, and the
  * deposit rail that puts a real one there.
  */
-import { expect, type Page } from "@playwright/test"
+import { expect, type Locator, type Page } from "@playwright/test"
 import { CHAIN_MINE_INTERVAL_MS, CHAIN_POLL, mineBlocks } from "./chain"
-import { readAccountStorage } from "./browser"
+import { readAccountStorage, walletEntries } from "./browser"
 import { fundSipaAddress } from "./l1"
 
 // SIPADepositStore key, under the account-scoped namespace.
@@ -45,6 +45,28 @@ export async function waitForDepositAddress(page: Page) {
   return address
 }
 
+/** Take the existing-address branch of the withdraw flow and return its address sheet. */
+export async function startExistingWithdrawal(page: Page): Promise<Locator> {
+  await expect(page.getByText("Select withdrawal method")).toBeVisible({ timeout: 60_000 })
+  await page.getByRole("button", { name: /Withdraw to an existing address/ }).click()
+  const sheet = page.getByRole("dialog", { name: "Withdraw", exact: true })
+  await expect(sheet).toBeVisible({ timeout: 60_000 })
+  return sheet
+}
+
+/**
+ * Leave the address sheet for the amount by the typed address's row, which leaves once the address
+ * clears screening and has its history read; an address with history passes the privacy step first.
+ */
+export async function continueToAmount(page: Page, sheet: Locator): Promise<void> {
+  await sheet.getByRole("button", { name: "Use this address" }).click({ timeout: 60_000 })
+  const amount = page.getByRole("textbox", { name: "Amount" })
+  const anyway = page.getByRole("button", { name: "Continue without privacy" })
+  await expect(amount.or(anyway).first()).toBeVisible({ timeout: 60_000 })
+  if (await anyway.isVisible()) await anyway.click()
+  await expect(amount).toBeVisible({ timeout: 60_000 })
+}
+
 /** The home screen's balance, in whole dollars. Home is where it renders, so go there first. */
 export async function walletBalance(page: Page): Promise<number> {
   const text = await page.getByTestId("wallet-balance").innerText()
@@ -68,6 +90,10 @@ export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
         lastMined = Date.now()
         await mineBlocks(1)
       }
+      // A fresh-device catch-up deliberately leaves the balance as a skeleton. Do not let the
+      // locator's action timeout escape the poll on its first sample; NaN fails the numeric matcher
+      // and lets expect.poll keep sampling within the chain-specific timeout.
+      if ((await page.getByTestId("wallet-balance").count()) === 0) return Number.NaN
       return walletBalance(page)
     },
     { timeout, intervals: [1_000] },
@@ -79,7 +105,7 @@ export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
  * `SIPA_POOL_TARGET` in src/features/deposit/sipaGateway.ts, which the e2e cannot import (it would
  * pull the browser module graph into Node).
  */
-export const SIPA_POOL_TARGET = 5
+export const SIPA_POOL_TARGET = 1
 
 /**
  * Wait until the wallet's pool of pre-broadcast deposit addresses is `depth` deep.
@@ -107,14 +133,9 @@ export async function waitForDepositPool(page: Page, depth = 1) {
           lastMined = Date.now()
           await mineBlocks(1)
         }
-        return page.evaluate(
-          (want) =>
-            Object.keys(localStorage)
-              .filter((k) => k.startsWith("webwallet.sipa.address.") && k.endsWith(".pool"))
-              .some(
-                (k) => (JSON.parse(localStorage.getItem(k) ?? "[]") as unknown[]).length >= want,
-              ),
-          depth,
+        const entries = await walletEntries(page, "webwallet.sipa.address.")
+        return Object.entries(entries).some(
+          ([k, v]) => k.endsWith(".pool") && (JSON.parse(v) as unknown[]).length >= depth,
         )
       },
       { timeout: 300_000, intervals: [1_000] },

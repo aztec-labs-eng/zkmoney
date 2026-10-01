@@ -8,22 +8,29 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { BlockNumber } from "@aztec/foundation/branded-types"
 import { predictSwapEscrowAddressLocally } from "@oxide/l1-contracts"
-import { getAddress, type Address } from "viem"
+import type { Address } from "viem"
 import { OxideTokenContract, type Withdraw as WithdrawEvent } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { swapRouteForOutput } from "../oxide/swapOnWithdraw.js"
-import { decodeWithdrawMeta, type SwapWithdrawMeta } from "./withdrawMeta.js"
+import {
+  decodeWithdrawMeta,
+  type SwapWithdrawMeta,
+  type WithdrawGroupMeta,
+} from "./withdrawMeta.js"
 
 /** One decoded `Withdraw` event of the scanned account. */
 export interface ScannedWithdrawEvent {
   txHash: string
   blockNumber: number
-  /** The L1 address the burn pays: the recipient, or the escrow on a swap. */
-  l1Recipient: Address
+  /** The L1 address the burn pays: the recipient, or the escrow on a swap. Absent when the meta
+   *  does not name it. */
+  l1Recipient?: Address
   /** Raw base-unit amount the burn removed. */
   amount: bigint
   /** The swap the burn funds. Present only when the meta's escrow args reproduce `l1Recipient`. */
   swap?: SwapWithdrawMeta
+  /** The fresh-address withdrawal the burn belongs to, as its meta labels it. */
+  group?: WithdrawGroupMeta
 }
 
 export interface WithdrawEventSource {
@@ -46,7 +53,7 @@ export function swapMetaForEscrow(
   const predicted = predictSwapEscrowAddressLocally(swap.factory, {
     route: swapRouteForOutput(swap.output),
     recipient: swap.recipient,
-    recoveryAddress: swap.recoveryAddress,
+    recoveryCommitment: swap.recoveryCommitment,
     relayerTip: swap.relayerTip,
     nonce: swap.nonce,
   })
@@ -73,13 +80,14 @@ export function createWithdrawEventSource(deps: {
         },
       )
       return events.map(({ event, metadata }): ScannedWithdrawEvent => {
-        const l1Recipient = getAddress(String(event.l1_recipient))
+        const meta = decodeWithdrawMeta(event.meta)
         return {
           txHash: metadata.txHash.toString(),
           blockNumber: Number(metadata.l2BlockNumber),
-          l1Recipient,
+          l1Recipient: meta.recipient,
           amount: BigInt(event.amount),
-          swap: swapMetaForEscrow(decodeWithdrawMeta(event.meta).swap, l1Recipient),
+          swap: meta.recipient ? swapMetaForEscrow(meta.swap, meta.recipient) : undefined,
+          group: meta.group,
         }
       })
     },

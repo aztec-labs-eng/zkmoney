@@ -2,8 +2,8 @@
 # Seed a tier's secrets/variables straight into SSM — the single store. The surface is
 # iac/secrets/manifest.json filtered by `tiers`: every entry is prompted, generated, or mirrored
 # from a sibling path in the same tier — never copied from another tier. A parameter that already
-# holds a real value is SKIPPED — overwriting a live value is a rotation and needs an explicit
-# `--rotate <path>`, one key per run.
+# holds a real value is SKIPPED — except mirrors, whose source is checked first. Overwriting a live
+# value is a rotation and needs an explicit `--rotate <path>`, one key per run.
 # Everything is written SecureString (uniform; the legacy shells were SecureString, so no type
 # ever flips). Generated values are backed up to a 0600 file — vault them, then delete the file.
 #
@@ -14,10 +14,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${HERE}/../.." && pwd)"
 
-ENV_NAME="${1:?env required (staging|prod)}"
+ENV_NAME="${1:?env required (dev|staging|prod)}"
 ROTATE_PATH=""
 if [ "${2:-}" = "--rotate" ]; then
-  ROTATE_PATH="${3:?--rotate needs a manifest path (e.g. common/FPC_PASSWORD)}"
+  ROTATE_PATH="${3:?--rotate needs a manifest path (e.g. deploy/FPC_PASSWORD)}"
 elif [ -n "${2:-}" ]; then
   echo "unknown argument '${2}' (only --rotate <path>)" >&2; exit 1
 fi
@@ -54,6 +54,10 @@ gen_value() {
   esac
 }
 
+is_live_value() {
+  [ -n "$1" ] && [ "$1" != REPLACE ]
+}
+
 BACKUP_FILE="$(mktemp "${TMPDIR:-/tmp}/seed-${ENV_NAME}-XXXXXX")"
 chmod 600 "${BACKUP_FILE}"
 
@@ -68,7 +72,32 @@ while IFS=$'\x1f' read -r -u 3 path _class source required default desc; do
 
   current="$(aws ssm get-parameter --name "${name}" --with-decryption \
     --query Parameter.Value --output text 2>/dev/null || true)"
-  if [ -n "${current}" ] && [ "${current}" != REPLACE ] && [ "${path}" != "${ROTATE_PATH}" ]; then
+
+  # Mirrors are reconciled before the generic live-value skip. A stale or divergent consumer copy
+  # must never be silently accepted, and removing an optional source never deletes its mirror.
+  if [[ "${source}" == mirror:* ]]; then
+    src="${SSM_PREFIX}/${source#mirror:}"
+    value="$(aws ssm get-parameter --name "${src}" --with-decryption \
+      --query Parameter.Value --output text 2>/dev/null || true)"
+    if ! is_live_value "${value}"; then
+      if is_live_value "${current}"; then
+        echo "stale mirror ${name}: source ${src} is absent; restore the source or remove the mirror explicitly" >&2
+        exit 1
+      fi
+      if [ "${required}" = true ]; then
+        echo "mirror source ${src} has no live value — seed it first: ${path}" >&2
+        exit 1
+      fi
+      echo "  skip  ${name} (optional mirror source absent)"; skipped=$((skipped + 1)); continue
+    fi
+    if is_live_value "${current}" && [ "${path}" != "${ROTATE_PATH}" ]; then
+      if [ "${current}" != "${value}" ]; then
+        echo "mirror mismatch ${name}: rotate it explicitly with --rotate ${path}" >&2
+        exit 1
+      fi
+      echo "  skip  ${name} (matches source)"; skipped=$((skipped + 1)); continue
+    fi
+  elif is_live_value "${current}" && [ "${path}" != "${ROTATE_PATH}" ]; then
     echo "  skip  ${name} (live value present)"; skipped=$((skipped + 1)); continue
   fi
 
@@ -94,14 +123,7 @@ while IFS=$'\x1f' read -r -u 3 path _class source required default desc; do
       printf '%s=%s\n' "${path}" "${value}" >> "${BACKUP_FILE}"
       ;;
     mirror:*)
-      # Same-tier duplicate for per-service IAM namespaces. Reads the source's live value, so the
-      # source entry must precede this one in the manifest; on rotation, rotate the source first.
-      src="${SSM_PREFIX}/${source#mirror:}"
-      value="$(aws ssm get-parameter --name "${src}" --with-decryption \
-        --query Parameter.Value --output text 2>/dev/null || true)"
-      if [ -z "${value}" ] || [ "${value}" = REPLACE ]; then
-        echo "mirror source ${src} has no live value — seed it first: ${path}" >&2; exit 1
-      fi
+      # Loaded and reconciled above so an existing destination cannot bypass the source check.
       ;;
     *) echo "unknown source '${source}' for ${path}" >&2; exit 1 ;;
   esac

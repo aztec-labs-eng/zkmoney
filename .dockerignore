@@ -5,12 +5,8 @@
 **/node_modules
 **/.tsbuildinfo
 **/.next
-**/.expo
 **/build
 **/.turbo
-
-# Mobile is its own deploy target — never ship it inside backend images.
-packages/mobile
 
 # Web is archived.
 packages/wallet-web
@@ -41,8 +37,3 @@ packages/example-app
 .github
 .vscode
 .idea
-
-# CRS / large binaries — these only matter for mobile
-**/bn254.local
-**/grumpkin.local
-**/grumpkin-v1.local

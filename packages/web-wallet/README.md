@@ -25,9 +25,7 @@ is idempotent — it completes a partially-up stack, detects a wiped chain under
 
 ### What the suite covers
 
-Specs live under `e2e/` in one folder per rail, and the folders are what CI shards on
-(`e2e/support/shards.json`). Everything shared — chain control, L1 funding, the onboarding walk,
-balance reads — lives in `e2e/support/` and holds no specs of its own.
+Specs live under `e2e/` in one folder per rail. CI schedules them through [`packages/e2e-harness/suites.json`](../e2e-harness/suites.json): a provider-neutral runner sends ordinary suites through a configurable local lane pool against one shared sandbox, expiry suites run sequentially afterward, and migration has its own stack. See the [shared E2E runbook](../../docs/ci-shared-e2e.md). Shared helpers for chain control, L1 funding, onboarding and balance reads live in `e2e/support/` and hold no specs of their own.
 
 | Folder        | Rail                                                                                                   |
 | ------------- | ------------------------------------------------------------------------------------------------------ |
@@ -60,19 +58,12 @@ pnpm test:e2e:debug                     # Playwright Inspector, step through
 pnpm test:e2e:report                    # open the HTML report from the last run
 ```
 
-Every run leaves an HTML report in `playwright-report/`; a failing test additionally keeps a
-trace, a video and a screenshot under `test-results/` (open one with
-`pnpm exec playwright show-trace <trace.zip>`). CI uploads both as the `web-wallet-e2e-report`
-artifact. Retries are deliberately off — a red is a bug to fix, so the first failure has to carry
-enough evidence to diagnose it.
+Local runs leave an HTML report in `playwright-report/`; a failing test additionally keeps a trace, a video and a screenshot under `test-results/` (open one with `pnpm exec playwright show-trace <trace.zip>`). Shared CI runs keep separate report directories for each suite in the `shared-e2e-<run>-<attempt>` artifact; migration uploads `web-wallet-e2e-report-migration`. Retries are deliberately off — a red is a bug to fix, so the first failure has to carry enough evidence to diagnose it.
 
 `PW_REUSE_SERVER=1` reuses whatever already serves the port instead of rebuilding — worth it while
 iterating on a spec, wrong the moment you touch app source or a contract artifact.
 
-A sandbox that has been up a while has a chain clock behind wall time (it only advances when a
-block is mined), which makes every registration open already expired. The suite's global setup
-warps the chain up to now before the first spec, so a long-lived local stack behaves like a fresh
-CI one.
+A sandbox that has been up a while has a chain clock behind wall time (it only advances when a block is mined), which makes every registration open already expired. Local global setup warps the chain up to now before the first spec. Shared CI initializes the clock once on the host and coordinates subsequent mining and expiry warps across suites.
 
 ## Pointing it at another network
 
@@ -130,7 +121,7 @@ That redirect URI must be this app's `/auth/x/callback`, registered byte-identic
 or the code exchange is refused. The service sends its own configured value, so it is single-valued
 in both directions: exactly one origin can complete sign-in, and registering more callbacks on the X
 app does not change which. `GET /xauth/info` reports the one in force. On the staging tier it is the
-`account_service_x_redirect_uri` tfvar (`iac/deployment/`) rather than an SSM secret — it is public
+`account_service_x_redirect_uri` tfvar (`iac/zkmoney-app/`) rather than an SSM secret — it is public
 by nature, and holding the setting that must match byte-for-byte where nobody could read it was its
 own bug. Task-definition env beats the SSM bundle (`loadSecretsIntoEnv` does not override), so the
 tfvar is authoritative.
@@ -184,7 +175,7 @@ To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtur
 ## Deploy
 
 `.github/workflows/deploy-web-wallet.yml` builds this package and publishes `dist/` to the tier's
-S3 + CloudFront host (`iac/modules/backend-tier/modules/web-wallet`, stood up behind the
+S3 + CloudFront host (`iac/modules/app-tier/modules/web-wallet`, stood up behind the
 `enable_web_wallet` tier flag). A merge to `next` publishes staging; production ships only from a
 release tag through `Deploy zkMoney` with `web_wallet: true`, or `scripts/deployctl all deploy --web`
 / `scripts/deployctl web deploy` from a workstation; labelled PRs get previews (below). The build always runs on GitHub runners or a
@@ -196,7 +187,7 @@ The CDN implements the serving contract (spelled out in
 `SharedArrayBuffer` → multithreaded bb.js proving; dev/preview get the same pair from
 `vite.config.ts`), the SPA rewrite in a viewer-request CloudFront Function for extension-less
 non-`/assets/` paths only (a missing asset 404s — `index.html` served where `sqlite3.wasm` was
-expected hangs the PXE boot), no CSP except `frame-ancestors` on `/bridge.html` alone, and per-file-class cache headers set at upload by
+expected hangs the PXE boot), no CSP, and per-file-class cache headers set at upload by
 `.github/scripts/web-wallet-publish.sh`.
 
 Every build writes `dist/build-target.json`: the profile pair it was built against and, under
@@ -220,16 +211,21 @@ no proxy.
 ### Who can see the deployment
 
 The whole site — SPA, assets and the `/svc/*` behaviors — sits behind HTTP basic auth in the same
-viewer-request function, with one exception: `/bridge.html` on any host that serves a wallet —
-the canonical one and the `wallet-pr-<n>` previews — the page the launch campaign frames, which a
-frame could never answer a challenge for. The credential lives in the distribution's CloudFront KeyValueStore (key
-`basic-auth`, value `Basic <base64(user:pass)>`; write it with
+viewer-request function, with one exception on any host that serves a wallet — the canonical one
+and the `wallet-pr-<n>` previews. `GET` and `HEAD` of exactly `/og.png`, `/link` and
+`/request` serve the chat-app crawler behind a shared link's card (the Open Graph tags of
+`link.html` and `request.html`, which the edge serves at those paths, and the image they name),
+and `/favicon.png` serves the WalletConnect icon to wallet apps; the app's scripts, `/claim`,
+everything under those paths and every other method stay gated. The
+credential lives in the distribution's CloudFront KeyValueStore (key `basic-auth`, value
+`Basic <base64(user:pass)>`; write it with
 `aws cloudfront-keyvaluestore update-keys --kvs-arn <web_wallet_auth_kvs_arn output>`). An absent
 key disarms the gate — that is the public-launch state, and it means the KVS entry is the
 load-bearing part, never a build input. Rotation is a KVS write; no deploy.
 
-The vite dev/preview server keeps the same gate through [basicAuth.ts](./basicAuth.ts)
-(`BASIC_AUTH_USER=… BASIC_AUTH_PASS=… pnpm preview`), so a local build can rehearse the challenge.
+Browsers forget basic-auth credentials when they quit. The distribution's viewer-response function answers a header login with a one-year `__Host-basic-auth` cookie (`HttpOnly`, a SHA-256 of the credential). The viewer-request function accepts that cookie in place of the header. The cookie is only compared while a credential exists: the public-launch state ignores it, a missing required key still fails closed, and rotating the key revokes every remembered browser. It is host-only, so each preview host remembers its own login.
+
+The vite dev/preview server keeps the same gate, cookie and exemptions through [basicAuth.ts](./basicAuth.ts) (`BASIC_AUTH_USER=… BASIC_AUTH_PASS=… pnpm preview`), so a local build can rehearse the challenge.
 
 ### Pointing a deployment at its tier
 
@@ -248,10 +244,10 @@ values under the same names; retargeting is a settings change plus a redeploy.
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                         |
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | the Sepolia chain name                                                                                                          |
 | `WEB_WALLET_GOOGLE_CLIENT_ID`            | var    | `VITE_GOOGLE_CLIENT_ID`            | the Google OAuth **Web** client id (public; unset hides the in-browser email claim)                                             |
-| `WEB_WALLET_CAMPAIGN_URL`                | var    | `VITE_CAMPAIGN_URL`                | `https://launch.staging.zk.money` (`https://launch.zk.money` on production) — the launch campaign: its admission verify call, the hand-off anchor tier, and the one origin `bridge.html` accepts hand-off material from. Its origin must equal the tier's `web_wallet_campaign_origin` in `iac/deployment/environment.tf` |
-| `WEB_WALLET_ADMISSION_GATE`              | var    | `VITE_ADMISSION_GATE`              | `true` — required by canonical staging and production deploys; entry fails closed against the tier's campaign admission API                                             |
+| `WEB_WALLET_CAMPAIGN_URL` | var | `VITE_CAMPAIGN_URL` | `https://launch.staging.zk.money` (`https://launch.zk.money` on production) — the one referrer the sealed hand-off accepts material from. Its origin must equal the tier's `web_wallet_campaign_origin` in `iac/zkmoney-app/environment.tf` |
+| `WEB_WALLET_ADMISSION_GATE`              | var    | `VITE_ADMISSION_GATE`              | `true` — still required by canonical staging and production deploys, but the wallet arms no waitlist gate: every passkey enters                                         |
 
-Canonical deployments require `WEB_WALLET_ADMISSION_GATE=true`; the build refuses any other value and refuses to start without an https `VITE_CAMPAIGN_URL`. Local and self-hosted builds may still leave the gate unset. For a local campaign pair run the wallet with `VITE_CAMPAIGN_URL=http://localhost:3000`: `pnpm dev` and `pnpm preview` then serve `/bridge.html` with `frame-ancestors http://localhost:3000`, and `pnpm build` emits it as one self-contained file (`scripts/assert-bridge-standalone.mjs` fails the build otherwise). Rehearse the basic-auth exemption with `pnpm build && pnpm preview`: only the built page is exempt as one file, while `pnpm dev` still serves its module behind the gate. `pnpm test:e2e:handoff-bridge` drives the frame from a stub campaign page in Chromium and WebKit. WebKit (Safari, and every browser on iPhone and iPad) keys a cross-origin frame's storage on the exact top-level origin rather than the site, so there the frame's write never reaches the wallet tab and the hand-off falls back to the passkey ceremony; the fast path serves Chromium and Firefox. Accepted: Safari-on-Mac signups are rare enough, and an iPhone's second read is one native tap.
+Canonical deployments require `WEB_WALLET_ADMISSION_GATE=true` and an https `VITE_CAMPAIGN_URL`, but wallet entry no longer asks the campaign's waitlist: the flag is accepted and arms nothing. For a local campaign pair run the wallet with `VITE_CAMPAIGN_URL=http://localhost:3000`. The campaign seals the hand-off material into the deep link's fragment and puts its key in a cookie on the domain the two hosts share (`src/bridge/fragment.ts`); the wallet strips the fragment before boot, takes the key only when its referrer is the campaign origin, clears only that hand-off’s cookie after validation, and holds the material in memory for the onboarding take. It works on WebKit too; without it the hand-off falls back to the passkey ceremony. `pnpm test:sealed-handoff-browser` runs the real flow across two same-site origins in Chromium and WebKit (`SEALED_HANDOFF_BROWSERS=chromium` for one engine); it needs `pnpm build:passkey-web` and `playwright install chromium webkit`.
 
 There is no Predicate API key setting — the key lives in SSM and the proxy injects it
 (`resolvePredicateConfig` arms key-less on hash+chain). `VITE_ZKMONEY_API_URL` is pinned to
@@ -331,7 +327,7 @@ therefore produce a broken preview by design.
 
 Draft and ready PRs use the same explicit opt-in. `preview-full` builds both wallet and campaign; `preview-wallet` and `preview-campaign` select each app independently. With no preview labels, neither app previews. Selected apps rebuild on pushes regardless of changed paths. Changes to an app’s specific label or `preview-full` rebuild it while selected. Removing labels, closing a PR, or changing its base stops future publishing but leaves its existing preview available until expiry. The `ui` label does not request previews.
 
-Only `preview-full` pairs the two front ends: campaign hands off to `https://wallet-pr-<n>.staging.zk.money`, and the wallet accepts the campaign bridge from `https://pr-<n>.launch.staging.zk.money`. `preview-wallet` and `preview-campaign` stay standalone even when both labels are present: campaign keeps the canonical staging wallet destination, and wallet has no campaign bridge origin. Changing `preview-full` rebuilds both selected apps with the new routing; a publish refuses an artifact built for a different pairing mode. Both previews must finish publishing before the paired handoff can be tested.
+Only `preview-full` pairs the two front ends: campaign hands off to `https://wallet-pr-<n>.staging.zk.money`, and the wallet accepts the hand-off from `https://pr-<n>.launch.staging.zk.money`. `preview-wallet` and `preview-campaign` stay standalone even when both labels are present: campaign keeps the canonical staging wallet destination, and wallet has no campaign origin to take a hand-off from. Changing `preview-full` rebuilds both selected apps with the new routing; a publish refuses an artifact built for a different pairing mode. Both previews must finish publishing before the paired handoff can be tested.
 
 Preview entrypoints and the unhashed SQLite runtime pair publish with `Cache-Control: no-store`;
 content-hashed assets remain immutable. Publishing does not invalidate the shared distribution —
@@ -340,7 +336,7 @@ only when their source hash changes; UI PRs restore them and proceed directly to
 
 One-time setup, two halves:
 
-1. Apply `iac/deployment` as staging with `enable_web_wallet_previews` on (the shared preview
+1. Apply `iac/zkmoney-app` as staging with `enable_web_wallet_previews` on (the shared preview
    distribution, wildcard alias + DNS record, and preview-aware viewer-request function). The
    apply publishes the function itself — no wallet redeploy is involved.
 2. Copy the staging environment's `WEB_WALLET_*` values to Actions **variables** in the `Preview` environment named
@@ -398,8 +394,8 @@ without the flag carries none of it. Caveats and how to read a report:
 - **Claim X tag** → a name on oxide's L1 `Registry`, gasless via account-service; the X OAuth
   session gates the existing domain-owner `NameClaim` signature, and the claimed tag is the
   session's server-verified X handle.
-- **Account** → same `ObsidionAccountAlpha` accounts as mobile; the MSK derives from the passkey's
-  WebAuthn PRF, so browser and iOS produce the same address from the same synced passkey.
+- **Account** → `ObsidionAccountAlpha` accounts; the MSK derives from the passkey's WebAuthn PRF, so
+  every browser produces the same address from the same synced passkey.
 - **Balances / sends / receives** → full PXE in the browser (WASM proving), oxide token + TEE
   co-signing + SIPA deposits.
 - **Gasless txs** → `ClaimFPC`, a separate top-of-callstack FPC whose eligibility witness is the
@@ -427,6 +423,6 @@ withdrawals are live under ClaimFPC sponsorship.) Ops: publish and verify the re
 
 ## Passkey RP policy
 
-`VITE_PASSKEY_ENVIRONMENT` selects the RP for the wallet and its separately built `bridge.html`: `production` → `auth.zk.money`, `staging`/`preview` → `staging.zk.money`, `prod-preview` → `preview.zk.money`, `local` → `localhost`. Runtime network selection and desktop endpoint overrides cannot change it. Builds reject conflicting `VITE_PASSKEY_RP_ID` overrides and handoff origins from another environment. `passkey-target.json` records the selected environment and RP.
+`VITE_PASSKEY_ENVIRONMENT` selects the RP for the wallet: `production` → `auth.zk.money`, `staging`/`preview` → `staging.zk.money`, `prod-preview` → `preview.zk.money`, `local` → `localhost`. Runtime network selection and desktop endpoint overrides cannot change it. Builds reject conflicting `VITE_PASSKEY_RP_ID` overrides and handoff origins from another environment. `passkey-target.json` records the selected environment and RP.
 
 The workflows no longer consume `WEB_WALLET_PASSKEY_RP_ID`. Production uses its configured `WEB_WALLET_CAMPAIGN_URL=https://launch.zk.money`. Staging/Preview GitHub settings can stay in place. Before account restoration, incompatible credential records, active pointers, cached keys and handoff material are removed so disposable accounts can onboard again. See the [browser RP runbook](../../docs/account/web-passkey-rps.md) for deployment order, desktop configuration and browser checks.

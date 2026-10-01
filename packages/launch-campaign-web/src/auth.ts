@@ -24,6 +24,7 @@ export function toWaitlistUser(user: SessionUser | null | undefined): WaitlistUs
     avatarUrl: user.image || mockUser.avatarUrl,
     inviteCountGeneral: user.inviteCountGeneral ?? 0,
     inviteCountShareOnX: user.inviteCountShareOnX ?? 0,
+    tagEarned: user.tagEarned === true,
   }
 }
 
@@ -47,7 +48,7 @@ export async function fetchSessionUser(): Promise<WaitlistUser | null> {
   if (!hasCurrentCampaignSession()) return null
   const res = await fetch("/api/auth/get-session", { headers: { accept: "application/json" } })
   if (!res.ok) throw new Error(`get-session failed: ${res.status}`)
-  // A signed-out answer is not always `null`: an expired or unrecognised cookie comes back as a
+  // A signed-out answer is not always `null`: an expired or unrecognized cookie comes back as a
   // session object carrying no user, and reading a handle off that takes the app down on load.
   const session = (await res.json()) as Partial<SessionResponse> | null
   return session?.user ? toWaitlistUser(session.user) : null

@@ -7,13 +7,15 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { formatUnits, parseUnits } from "viem"
+import { parseUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { SWAP_UNAVAILABLE_COPY } from "../src/features/withdraw/withdrawQuote"
 import type { FakeSwapControl } from "./fixtures/fakeSwapSimulator"
 
 const control = vi.hoisted<FakeSwapControl>(() => ({ relayerTip: 3n * 10n ** 18n, calls: [] }))
+// What the mocked portal reads back as FPC_FUNDING_CUT.
+const CUT = vi.hoisted(() => 250_000_000_000_000_000n)
 const submit = vi.hoisted(() => vi.fn())
 
 vi.mock("@obsidion/sdk", async (importOriginal) => {
@@ -49,7 +51,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
     swapEscrowFactory: `0x${"fa".repeat(20)}`,
     operationExecutor: `0x${"e0".repeat(20)}`,
   }),
-  l1PublicClient: () => ({ readContract: async () => 0n }),
+  l1PublicClient: () => ({ readContract: async () => CUT }),
 }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
@@ -58,7 +60,10 @@ vi.mock("../src/lib/analytics", () => ({
   amountBucket: () => "under_50",
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: vi.fn() }))
+vi.mock("../src/features/allowance/SponsoredActionNotice", () => ({
+  useSponsoredActionBlock: () => undefined,
+  SponsoredActionNotice: () => null,
+}))
 vi.mock("@obsidion/web-ds", () => ({
   GradientSpinner: () => null,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -114,13 +119,21 @@ describe("WithdrawToWalletModal — swap fee note", () => {
     await settle()
   }
 
-  const mount = async () => {
+  const row = (label: string) =>
+    Array.from(container.querySelectorAll(".ww-sheet__fact"))
+      .find((f) => f.querySelector("span")?.textContent === label)
+      ?.querySelector("b")?.textContent
+
+  const mount = async (
+    props: { receiveAsset?: "USDC" | "ETH"; recipientIsContract?: boolean } = {},
+  ) => {
     await act(async () => {
       root.render(
         <ScreeningProvider screener={passThroughScreener}>
           <WithdrawToWalletModal
             recipient={RECIPIENT}
             receiveAsset="USDC"
+            {...props}
             onClose={vi.fn()}
             onDone={vi.fn()}
           />
@@ -152,7 +165,7 @@ describe("WithdrawToWalletModal — swap fee note", () => {
     // 3 DAI tip on a 12 DAI burn: 25%.
     await type("12")
     expect(container.textContent).toMatch(HIGH_TIP_WARNING)
-    expect(button("Withdraw money")?.disabled).toBe(false)
+    expect(button("Review")?.disabled).toBe(false)
 
     await type("50")
     expect(container.textContent).not.toMatch(HIGH_TIP_WARNING)
@@ -164,33 +177,55 @@ describe("WithdrawToWalletModal — swap fee note", () => {
     await type("50")
     expect(container.textContent).toContain(SWAP_UNAVAILABLE_COPY)
     expect(container.textContent).toContain("Estimate unavailable")
-    const fee = Array.from(container.querySelectorAll(".ww-deposit__fact")).find(
-      (f) => f.querySelector("span")?.textContent === "Fee",
-    )
-    expect(fee?.querySelector("b")?.textContent).toBe("$--")
-    expect(button("Withdraw money")?.disabled).toBe(true)
+    expect(row("Withdrawal fee")).toBe("$--")
+    expect(button("Review")?.disabled).toBe(true)
   })
 
   it("commits the simulated tip and estimate the confirm step showed", async () => {
     await mount()
     await type("50")
-    expect(container.textContent).toContain(
-      `Includes ${formatUnits(3n * 10n ** 18n, 18)} DAI relayer tip`,
-    )
-    await act(async () => button("Withdraw money")!.click())
-    await act(async () => button("Confirm Withdrawal")!.click())
+    expect(container.textContent).toContain("Includes $3 for L1 gas at 1 gwei.")
+    await act(async () => button("Review")!.click())
+    // 50 less the 3.35 fee, and what the fake pays for it.
+    expect(row("Send")).toBe("$46.65 ≈ 46.1835 USDC")
+    expect(row("Token")).toBe("USDC")
+    await act(async () => button("Confirm withdrawal")!.click())
 
     expect(submit).toHaveBeenCalledTimes(1)
     const [, recipient, charged, , , receiveAsset, swapCommit] = submit.mock.calls[0]!
     expect(recipient).toBe(RECIPIENT)
-    expect(charged).toBe("50.1")
+    // The burn is what was typed; the tip comes out of it rather than on top.
+    expect(charged).toBe("50")
     expect(receiveAsset).toBe("USDC")
-    // The fake pays (burn - processor tip - tip) * 0.99 in 6-dp USDC.
-    const swapInput = parseUnits("50.1", 18) - WITHDRAW_PROCESSOR_TIP - 3n * 10n ** 18n
+    // The fake pays (burn - withdrawal tip - portal cut - swap tip) * 0.99 in 6-dp USDC.
+    const swapInput = parseUnits("50", 18) - WITHDRAW_RELAYER_TIP - CUT - 3n * 10n ** 18n
     expect(swapCommit).toEqual({
       relayerTip: 3n * 10n ** 18n,
       amountOut: (swapInput * 99n) / 100n / 10n ** 12n,
       decimals: 6,
     })
+  })
+
+  it("burns to the asset picked in the amount box", async () => {
+    await mount()
+    const press = (selector: string) =>
+      act(async () => container.querySelector<HTMLElement>(selector)!.click())
+    await press('button[aria-label="Receive as"]')
+    await press('[role="option"]:last-child')
+    await type("50")
+    await act(async () => button("Review")!.click())
+    await act(async () => button("Confirm withdrawal")!.click())
+    expect(submit.mock.calls[0]![5]).toBe("ETH")
+  })
+
+  it.each([
+    { receiveAsset: "ETH" as const, recipientIsContract: true, warnings: 1 },
+    { receiveAsset: "USDC" as const, recipientIsContract: true, warnings: 0 },
+    { receiveAsset: "ETH" as const, recipientIsContract: false, warnings: 0 },
+  ])("warns of a contract recipient on the ETH route only: %o", async ({ warnings, ...props }) => {
+    await mount(props)
+    await type("50")
+    expect(container.querySelectorAll(".ww-withdraw__warning")).toHaveLength(warnings)
+    expect(button("Review")?.disabled).toBe(false)
   })
 })

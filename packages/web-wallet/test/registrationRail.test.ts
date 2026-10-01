@@ -3,12 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const {
   findRegistrationMessage,
+  readPortalChainIdentity,
   registrationInbox,
   loadClaimFpcPolicy,
   registerSponsorFpc,
   hasClaimFpcSubscription,
 } = vi.hoisted(() => ({
   findRegistrationMessage: vi.fn(),
+  readPortalChainIdentity: vi.fn(),
   registrationInbox: vi.fn(),
   loadClaimFpcPolicy: vi.fn(),
   registerSponsorFpc: vi.fn(),
@@ -17,6 +19,7 @@ const {
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   findRegistrationMessage,
+  readPortalChainIdentity,
   registrationInbox,
   loadClaimFpcPolicy,
   registerSponsorFpc,
@@ -52,7 +55,12 @@ const REGISTRY = "0x1111111111111111111111111111111111111111"
 const INBOX = "0x2222222222222222222222222222222222222222"
 const ACCOUNT_FACTORY = "0x3333333333333333333333333333333333333333"
 const NAME_PORTAL = "0x4444444444444444444444444444444444444444"
+const PORTAL = "0x9999999999999999999999999999999999999999"
+const ROLLUP = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const L1_CHAIN_ID = 11155111
+const ROLLUP_VERSION = 3
 const CURRENT_TUPLE = {
+  l2Token: `0x${"07".repeat(32)}`,
   registry: REGISTRY,
   accountFactory: ACCOUNT_FACTORY,
   namePortal: NAME_PORTAL,
@@ -71,32 +79,46 @@ const L1_CLIENT = { getBlockNumber: async () => 4242n }
 const INBOX_SOURCE = { kind: "inbox-source" }
 const MESSAGE_HASH = new Fr(0x5151n)
 
+/** Answers other values than the pinned identity, so a read off the node would show. */
 const node = {
   getNodeInfo: async () => ({
     l1ChainId: 31337,
-    rollupVersion: 3,
-    l1ContractAddresses: { inboxAddress: { toString: () => INBOX } },
+    rollupVersion: 9,
+    l1ContractAddresses: {
+      inboxAddress: { toString: () => "0x2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b" },
+    },
   }),
 }
+const wallet = {
+  node,
+  getNodeIdentity: async () => ({ l1ChainId: L1_CHAIN_ID, rollupVersion: ROLLUP_VERSION }),
+}
 
-const witnessDeps = (user: AztecAddress, tuple: unknown = CURRENT_TUPLE) =>
+/** What the caller resolved before it chose a generation: the account and the name it holds. */
+const IDENTITY = { account: OXIDE_ACCOUNT, nameHash: NAME_HASH, generations: [] }
+const witnessDeps = (identity: unknown, tuple: { namePortal: string } = CURRENT_TUPLE) =>
   ({
-    wallet: { node },
-    account: { getAddress: () => user },
-    config: { network: "sandbox" },
-    readTuple: async () => tuple,
-    fpcAddress: FPC,
-  }) as never
+    wallet,
+    config: { network: "sandbox", l1ChainId: L1_CHAIN_ID, oxideProfile: { portal: PORTAL } },
+    identity,
+    generation: { fpcAddress: FPC.toString(), namePortal: tuple.namePortal },
+  } as never)
 
 /** The unlocked wallet's key material; `buildOxideAccountBinding` runs for real over it. */
-const keys = (user: AztecAddress) =>
-  ({ account: { getAddress: () => user }, secretKey: new Fr(0xb00751n) }) as never
+const keys = (user: AztecAddress) => ({ account: { getAddress: () => user }, secretKey: new Fr(0xb00751n) } as never)
 
-const witnessFor = (user: AztecAddress) => registrationGateWitness(witnessDeps(user), keys(user))
+const witnessFor = (user: AztecAddress) => registrationGateWitness(witnessDeps(IDENTITY), keys(user))
 
 describe("the registration message a sponsored subscribe rides on", () => {
   beforeEach(() => {
     findRegistrationMessage.mockReset()
+    readPortalChainIdentity.mockReset()
+    readPortalChainIdentity.mockResolvedValue({
+      l1ChainId: L1_CHAIN_ID,
+      rollupVersion: String(ROLLUP_VERSION),
+      rollupAddress: ROLLUP,
+      inboxAddress: INBOX,
+    })
     registrationInbox.mockReset()
     registrationInbox.mockReturnValue(INBOX_SOURCE)
     predictAccountAddress.mockReset()
@@ -106,11 +128,11 @@ describe("the registration message a sponsored subscribe rides on", () => {
     createOxideL1Reader.mockReturnValue({ predictAccountAddress, readNameOf })
   })
 
-  it("waits while this wallet's L1 account holds no name", async () => {
+  it("waits while no published generation holds a name for this wallet's key", async () => {
     // Nothing to attest yet, so there is no message to look for.
-    readNameOf.mockResolvedValue(`0x${"00".repeat(32)}`)
+    const found = await registrationGateWitness(witnessDeps(undefined), keys(AztecAddress.fromNumberUnsafe(10)))
 
-    expect(await witnessFor(AztecAddress.fromNumberUnsafe(10))).toEqual({ pending: "message" })
+    expect(found).toEqual({ pending: "message" })
     expect(findRegistrationMessage).not.toHaveBeenCalled()
   })
 
@@ -167,14 +189,16 @@ describe("the registration message a sponsored subscribe rides on", () => {
     })
 
     const target = findRegistrationMessage.mock.calls[0][2]
-    expect(target.fpc).toBe(FPC)
+    expect(target.fpc.toString()).toBe(FPC.toString())
     expect(target.owner.toString()).toBe(OXIDE_ACCOUNT)
     expect(target.namePortal.toString()).toBe(NAME_PORTAL)
     expect(target.nameHash.toString("hex")).toBe(NAME_HASH.slice(2))
-    expect(target.rollupVersion).toBe(3)
+    // The wallet's pinned identity, not the node's answer.
+    expect(target.rollupVersion).toBe(ROLLUP_VERSION)
+    expect(target.l1ChainId).toBe(L1_CHAIN_ID)
   })
 
-  it("scans the Inbox the node names through the sdk's reader, not a hand-rolled ABI", async () => {
+  it("scans the Inbox the portal names through the sdk's reader, not a hand-rolled ABI", async () => {
     findRegistrationMessage.mockResolvedValue({
       leafIndex: 1n,
       messageHash: MESSAGE_HASH,
@@ -183,6 +207,7 @@ describe("the registration message a sponsored subscribe rides on", () => {
 
     await witnessFor(AztecAddress.fromNumberUnsafe(14))
 
+    expect(readPortalChainIdentity).toHaveBeenCalledWith(L1_CLIENT, PORTAL, L1_CHAIN_ID)
     expect(registrationInbox.mock.calls[0][0]).toBe(L1_CLIENT)
     expect(registrationInbox.mock.calls[0][1].toString()).toBe(INBOX)
     expect(findRegistrationMessage.mock.calls[0][0]).toBe(INBOX_SOURCE)
@@ -196,7 +221,12 @@ describe("the registration message a sponsored subscribe rides on", () => {
       status: "consumable",
     })
     loadClaimFpcPolicy.mockResolvedValue({
-      rail: { railId: 1, name: RAIL_REGISTERED, gate: "registration", policy: { root: "0xroot" } },
+      rail: {
+        railId: 1,
+        name: RAIL_REGISTERED,
+        gate: "registration",
+        policy: { root: "0xroot", witnesses: [{ entry: { kind: 4 } }] },
+      },
       fpcAddress: FPC,
     })
     registerSponsorFpc.mockResolvedValue({ name: "ClaimFPC" })
@@ -223,15 +253,13 @@ describe("the registration message a sponsored subscribe rides on", () => {
     })
 
     const found = await registrationGateWitness(
-      witnessDeps(AztecAddress.fromNumberUnsafe(17), HISTORIC_TUPLE),
+      witnessDeps(IDENTITY, HISTORIC_TUPLE),
       keys(AztecAddress.fromNumberUnsafe(17)),
     )
     if (!("gate" in found)) throw new Error(`expected a witness, got ${JSON.stringify(found)}`)
 
-    expect(predictAccountAddress.mock.calls[0][0]).toBe(HISTORIC_TUPLE.accountFactory)
-    expect(readNameOf.mock.calls[0][0]).toBe(HISTORIC_TUPLE.registry)
-    expect(findRegistrationMessage.mock.calls[0][2].namePortal.toString()).toBe(
-      HISTORIC_TUPLE.namePortal,
-    )
+    expect(findRegistrationMessage.mock.calls[0][2].namePortal.toString()).toBe(HISTORIC_TUPLE.namePortal)
+    expect(findRegistrationMessage.mock.calls[0][2].fpc.toString()).toBe(FPC.toString())
+    expect(findRegistrationMessage.mock.calls[0][2].owner.toString()).toBe(OXIDE_ACCOUNT)
   })
 })

@@ -79,7 +79,7 @@ export const MAX_ROSTER_FRAGMENT_BYTES = 2560
 const FIELD_BYTES = 32
 const POINT_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
 
-/** Standard base64 -> base64url (RN Buffer polyfill lacks "base64url"). */
+/** Standard base64 -> base64url (some Buffer polyfills lack "base64url"). */
 function toBase64Url(b64: string): string {
   return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 }

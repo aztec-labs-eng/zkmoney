@@ -1,4 +1,4 @@
-import { decimalInput, parseAmount } from "../../ui/format"
+import { amountError, decimalInput, parseAmount } from "../../ui/format"
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
@@ -19,8 +19,8 @@ import {
   type SIPADepositRecord,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
-  DestructiveActionButton,
   GlassCircleButton,
   GradientInitialAvatar,
   GradientText,
@@ -62,6 +62,8 @@ import {
   findContactEntry,
   l1AliasDraft,
   l1ContactHeader,
+  l2ContactHeader,
+  l2ContactLabel,
   removeIdentityOf,
 } from "./contactsView"
 import {
@@ -72,10 +74,12 @@ import {
 } from "./requestActions"
 import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
 import { RequestDetailModal } from "./RequestDetailModal"
+import { lookUpUnsavedContact, saveUnsavedContact } from "./unsavedContact"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
  *  kinds (transfers, requests, paylinks, SIPA deposits, withdrawals) between the user and this
- *  contact — plus L2 payment-request actions and Send, or L1 Deposit + Withdraw. */
+ *  contact — plus L2 payment-request actions and Send, or L1 Deposit + Withdraw. A registered tag
+ *  that is not saved opens here too, with Add contact in place of delete. */
 export function ContactDetailScreen() {
   const navigate = useNavigate()
   const phone = usePhoneLayout()
@@ -84,12 +88,18 @@ export function ContactDetailScreen() {
   const { tokenService } = useAssetContext()
   const directory = useContactsDirectory()
   const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
+  const [saved, setSaved] = useState(true)
+  const [lookingUp, setLookingUp] = useState(false)
+  const [lookupFailed, setLookupFailed] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [addError, setAddError] = useState("")
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [alias, setAlias] = useState("")
   const [savingAlias, setSavingAlias] = useState(false)
-  const [requesting, setRequesting] = useState(false)
-  const [requestAmount, setRequestAmount] = useState("")
+  const [renameError, setRenameError] = useState("")
+  /** The open inline request form; undefined when closed, so closing also drops the draft. */
+  const [requestDraft, setRequestDraft] = useState<{ amount: string; note: string }>()
   const [submitting, setSubmitting] = useState(false)
   const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
   const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
@@ -107,6 +117,9 @@ export function ContactDetailScreen() {
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
   const chatBody = useRef<HTMLDivElement>(null)
   const chatFooter = useRef<HTMLDivElement>(null)
+  // Route visit count. Add contact reads it when it starts and checks it before each state write,
+  // so a late result cannot change a later route, including a return to the same person.
+  const routeVisit = useRef(0)
   useEffect(() => {
     const el = chatBody.current
     if (phone) {
@@ -117,16 +130,66 @@ export function ContactDetailScreen() {
     else if (el) el.scrollTop = el.scrollHeight
   }, [messages, phone])
 
+  // Phones scroll the page, so the request form and its error can open below the fold.
+  const requestAmountError = amountError(requestDraft?.amount ?? "")
+  const requestAmountInvalid = Boolean(requestAmountError)
+  const requesting = Boolean(requestDraft)
+  useEffect(() => {
+    if (phone && requesting) chatFooter.current?.scrollIntoView({ block: "end" })
+  }, [phone, requesting, requestAmountInvalid])
+
   useEffect(() => {
     let cancelled = false
-    ContactStorage.get()
-      .getEntries()
-      .then((entries) => {
-        if (!cancelled) setEntry(findContactEntry(entries, idOrTag ?? "") ?? null)
+    routeVisit.current += 1
+    // The previous person's page and its open forms must not survive into this route.
+    setEntry(undefined)
+    setSaved(true)
+    setLookupFailed(false)
+    setAdding(false)
+    setAddError("")
+    setRenaming(false)
+    setConfirmingDelete(false)
+    setRequestDraft(undefined)
+    ;(async () => {
+      const found = findContactEntry(await ContactStorage.get().getEntries(), idOrTag ?? "")
+      if (found) {
+        if (!cancelled) {
+          setSaved(true)
+          setEntry(found)
+        }
+        return
+      }
+      setLookingUp(true)
+      const unsaved = await lookUpUnsavedContact(idOrTag ?? "")
+      if (cancelled) return
+      setSaved(!unsaved)
+      setEntry(unsaved)
+    })()
+      .catch((e) => {
+        console.warn(e)
+        if (cancelled) return
+        setLookupFailed(true)
+        setEntry(null)
       })
-      .catch(console.warn)
+      .finally(() => {
+        if (!cancelled) setLookingUp(false)
+      })
+    // The page stays mounted under its Send flow, which can save this person.
+    const unsubscribe = ContactStorage.get().onChange(() => {
+      void ContactStorage.get()
+        .getEntries()
+        .then((entries) => {
+          const found = findContactEntry(entries, idOrTag ?? "")
+          if (found && !cancelled) {
+            setSaved(true)
+            setEntry(found)
+          }
+        })
+        .catch(console.warn)
+    })
     return () => {
       cancelled = true
+      unsubscribe()
     }
   }, [idOrTag])
 
@@ -168,6 +231,31 @@ export function ContactDetailScreen() {
     }
   }, [entry])
 
+  const addToContacts = async () => {
+    if (!entry || saved || adding) return
+    const visit = routeVisit.current
+    const sameVisit = () => routeVisit.current === visit
+    setAdding(true)
+    setAddError("")
+    try {
+      const result = await saveUnsavedContact(entry)
+      if (!sameVisit()) return
+      if (result === "changed") {
+        setAddError("This tag's details changed. Search for it again to add it.")
+        return
+      }
+      const stored = findContactEntry(await ContactStorage.get().getEntries(), idOrTag ?? "")
+      if (!sameVisit()) return
+      if (stored) setEntry(stored)
+      setSaved(true)
+    } catch (e) {
+      console.warn(e)
+      if (sameVisit()) setAddError("Couldn't add this contact. Try again.")
+    } finally {
+      if (sameVisit()) setAdding(false)
+    }
+  }
+
   const remove = async () => {
     if (!entry) return
     await ContactStorage.get().removeEntry(removeIdentityOf(entry))
@@ -175,48 +263,72 @@ export function ContactDetailScreen() {
   }
 
   const startRename = () => {
-    if (!entry || entry.addressKind !== "ethereum-l1") return
+    if (!entry || !saved) return
+    const isL1 = entry.addressKind === "ethereum-l1"
+    if (!isL1 && !entry.tag) return
     setConfirmingDelete(false)
-    setAlias(l1AliasDraft(entry))
+    setRenameError("")
+    setAlias(isL1 ? l1AliasDraft(entry) : (l2ContactLabel(entry) ?? ""))
     setRenaming(true)
   }
 
   const saveRename = async () => {
     if (!entry || savingAlias) return
     setSavingAlias(true)
+    setRenameError("")
     try {
-      const updated = await updateSavedL1WalletContact({
-        originalAddress: entry.address,
-        provider: entry.l1Wallet?.provider ?? "unknown",
-        address: entry.address,
-        name: alias,
-      })
-      setEntry(updated)
+      if (entry.addressKind === "ethereum-l1") {
+        const updated = await updateSavedL1WalletContact({
+          originalAddress: entry.address,
+          provider: entry.l1Wallet?.provider ?? "unknown",
+          address: entry.address,
+          name: alias,
+        })
+        setEntry(updated)
+      } else {
+        // A 0x… name reads as a messaging address saved before the tag resolved, so it would
+        // never show.
+        if (/^0x[0-9a-f]+$/i.test(alias.trim())) {
+          setRenameError("Use a name, not an address.")
+          return
+        }
+        // Blank goes back to the tag, which is what every zk.money contact saves under.
+        const renamed = { ...entry, name: alias.trim() || entry.tag! }
+        await ContactStorage.get().modifyEntry(renamed, removeIdentityOf(entry))
+        setEntry(renamed)
+      }
       setRenaming(false)
     } catch (e) {
-      showReportableError(e, "contact:rename")
+      if (e instanceof Error && e.message === "Duplicate entry - name") {
+        setRenameError("Another contact already has this name.")
+      } else {
+        showReportableError(e, "contact:rename")
+      }
     } finally {
       setSavingAlias(false)
     }
   }
 
   // Compose: persist the outgoing row (the chat subscription renders the "Owes you" bubble
-  // immediately), then announce over XMTP in the background — delivery is best-effort, mirroring
-  // mobile's addOutgoing pipeline.
+  // immediately), then announce over XMTP in the background — delivery is best-effort.
   const submitRequest = async () => {
-    if (!entry?.tag || submitting) return
+    if (!entry?.tag || !requestDraft || submitting) return
     setSubmitting(true)
     try {
       const config = getConfig()
       const walletAsset = resolveAssetConstants(config.network).DAI
-      const row = newOutgoingRequest(entry.tag, requestAmount, walletAsset.decimals)
+      const row = newOutgoingRequest(
+        entry.tag,
+        requestDraft.amount,
+        walletAsset.decimals,
+        requestDraft.note,
+      )
       if (!row) {
         showReportableError(new Error("Enter a valid amount"), "contact:request-compose")
         return
       }
       await RequestStorage.get().add(row)
-      setRequesting(false)
-      setRequestAmount("")
+      setRequestDraft(undefined)
       const broadcaster = getRequestBroadcaster()
       const requesterTag = loadWalletIdentity()?.handle
       const tokenAddress = tokenService?.tokenAddress?.toString()
@@ -247,6 +359,8 @@ export function ContactDetailScreen() {
       state: {
         request: { id: row.id, tag: entry?.tag, amount: row.amount, note: row.note },
         from: "detail",
+        contact: entry,
+        saved,
       },
     })
   }
@@ -315,8 +429,8 @@ export function ContactDetailScreen() {
     return undefined
   }
 
-  if (entry === undefined) return null
-  if (entry === null) {
+  if (entry === undefined && !lookingUp) return null
+  if (!entry) {
     return (
       <div className="ww-panel">
         <div className="ww-chat__head">
@@ -327,7 +441,15 @@ export function ContactDetailScreen() {
           <span style={{ width: 40 }} />
         </div>
         <div className="ww-empty">
-          <span>Contact not found.</span>
+          {entry === undefined ? (
+            <Spinner size={20} />
+          ) : (
+            <span>
+              {lookupFailed
+                ? "Couldn't look up this contact. Check your connection and try again."
+                : "Contact not found."}
+            </span>
+          )}
         </div>
       </div>
     )
@@ -335,16 +457,18 @@ export function ContactDetailScreen() {
 
   const isL1 = entry.addressKind === "ethereum-l1"
   const handle = entry.tag ?? entry.name
-  const header = isL1 ? l1ContactHeader(entry) : { title: `@${handle}`, subtitle: ".zk.money" }
+  const header = isL1 ? l1ContactHeader(entry) : l2ContactHeader(entry)
   const avatarKey = isL1 ? header.title : handle
+  const avatarName = isL1 ? header.title : (l2ContactLabel(entry) ?? handle)
+  const renamable = saved && (isL1 || Boolean(entry.tag))
   const ownHandle = loadWalletIdentity()?.handle ?? "me"
   // Payment rails need a completed handshake (payable L2 address) and a registered tag to
   // resolve against. L1 contacts are the bridge counterparty — Deposit + Withdraw only.
   const selected = selectedContactOf(entry)
   const payable = selected.addressKind === "aztec-l2" && Boolean(selected.address && entry.tag)
-  const parsedAmount = parseAmount(requestAmount)
+  const parsedAmount = parseAmount(requestDraft?.amount ?? "")
   const validRequestAmount = Number.isFinite(parsedAmount) && parsedAmount > 0
-  const inlineCard = confirmingDelete || renaming || requesting
+  const inlineCard = confirmingDelete || renaming || !!requestDraft
   return (
     <div className="ww-panel">
       <div className="ww-chat__head">
@@ -352,12 +476,12 @@ export function ContactDetailScreen() {
           <Icon name="arrow-left" size={20} color="#fff" />
         </GlassCircleButton>
         <span className="ww-chat__who">
-          {isL1 ? (
+          {renamable ? (
             <button
               type="button"
               className="zkm-btn-reset"
               onClick={startRename}
-              aria-label="Edit name"
+              aria-label="Rename contact"
             >
               <GradientText size={18} weight={600}>
                 {header.title}
@@ -371,12 +495,12 @@ export function ContactDetailScreen() {
           <span>{isL1 ? addressKindLabel(entry) : header.subtitle}</span>
         </span>
         <span className="ww-chat__head-actions">
-          {isL1 && !renaming && (
-            <GlassCircleButton ariaLabel="Edit name" size={32} onClick={startRename}>
+          {renamable && !renaming && (
+            <GlassCircleButton ariaLabel="Rename contact" size={32} onClick={startRename}>
               <Icon name="pencil" size={14} color="#fff" />
             </GlassCircleButton>
           )}
-          {!confirmingDelete && (
+          {saved && !confirmingDelete && (
             <GlassCircleButton
               ariaLabel="Delete contact"
               size={32}
@@ -388,9 +512,28 @@ export function ContactDetailScreen() {
               <Icon name="trash" size={14} color="#fff" />
             </GlassCircleButton>
           )}
-          <GradientInitialAvatar name={avatarKey} colors={avatarColors(avatarKey)} size={40} />
+          <GradientInitialAvatar name={avatarName} colors={avatarColors(avatarKey)} size={40} />
         </span>
       </div>
+
+      {!saved && (
+        <div className="ww-chat__unsaved">
+          <span>Not in your contacts</span>
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-chat__unsaved-add"
+            disabled={adding}
+            onClick={() => void addToContacts()}
+          >
+            {adding ? "Adding…" : "Add contact"}
+          </button>
+        </div>
+      )}
+      {addError && (
+        <p role="alert" className="ww-chat__unsaved-error">
+          {addError}
+        </p>
+      )}
 
       <MessagingBanner />
 
@@ -408,7 +551,7 @@ export function ContactDetailScreen() {
             No transactions yet
           </GradientText>
           <span>
-            {payable ? "Send or request money" : isL1 ? "Deposit or withdraw" : "No activity yet"}
+            {payable ? "Send or request funds" : isL1 ? "Send or receive funds" : "No activity yet"}
           </span>
         </div>
       ) : (
@@ -438,13 +581,15 @@ export function ContactDetailScreen() {
               className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
               onClick={() => navigate("/deposit")}
             >
-              Deposit
+              Receive
             </button>
             <PrimaryGradientButton
-              title="Withdraw"
+              title="Send"
               style={{ flex: 1 }}
               onClick={() =>
-                navigate("/withdraw", { state: { recipient: entry.address, alias: entry.name } })
+                navigate("/withdraw/existing", {
+                  state: { recipient: entry.address, alias: entry.name },
+                })
               }
             />
           </>
@@ -455,53 +600,95 @@ export function ContactDetailScreen() {
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
-              onClick={() => setRequesting(true)}
+              onClick={() => setRequestDraft({ amount: "", note: "" })}
             >
               Request
             </button>
             <PrimaryGradientButton
               title="Send"
               style={{ flex: 1 }}
-              onClick={() => navigate(`/contacts/${idOrTag}/send`, { state: { from: "detail" } })}
+              onClick={() =>
+                navigate(`/contacts/${idOrTag}/send`, {
+                  state: { from: "detail", contact: entry, saved },
+                })
+              }
             />
           </>
         )}
 
-        {requesting && (
+        {requestDraft && (
           <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12 }}>
-            <TwoPartyAmountCard
-              role="youRequest"
-              person={{ name: handle, handle: `@${handle}`, colors: avatarColors(handle) }}
-              amount={
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <TwoPartyAmountCard
+                role="youRequest"
+                cornerStyle="top"
+                className={["ww-request-card", requestAmountError && "ww-chat__request-card--error"]
+                  .filter(Boolean)
+                  .join(" ")}
+                person={{ name: handle, handle: `@${handle}`, colors: avatarColors(handle) }}
+                amount={
+                  <input
+                    autoFocus
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    value={requestDraft.amount}
+                    onChange={(e) =>
+                      setRequestDraft({ ...requestDraft, amount: decimalInput(e.target.value) })
+                    }
+                    aria-label="Request amount"
+                    style={{
+                      width: 96,
+                      background: "transparent",
+                      border: "none",
+                      outline: "none",
+                      color: "inherit",
+                      font: "inherit",
+                      fontSize: 20,
+                      fontWeight: 700,
+                      textAlign: "right",
+                    }}
+                  />
+                }
+              />
+              <div
+                className="zkm-two-party-card ww-request-card"
+                style={{ borderRadius: "4px 4px 12px 12px" }}
+              >
                 <input
-                  autoFocus
-                  inputMode="decimal"
-                  placeholder="0.00"
-                  value={requestAmount}
-                  onChange={(e) => setRequestAmount(decimalInput(e.target.value))}
-                  aria-label="Request amount"
+                  placeholder="Add note (optional)"
+                  value={requestDraft.note}
+                  onChange={(e) =>
+                    setRequestDraft({
+                      ...requestDraft,
+                      note: truncateUtf8(e.target.value, TRANSFER_MEMO_MAX_BYTES),
+                    })
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && validRequestAmount && !submitting) void submitRequest()
+                  }}
+                  aria-label="Request note"
                   style={{
-                    width: 96,
+                    width: "100%",
                     background: "transparent",
                     border: "none",
                     outline: "none",
                     color: "inherit",
                     font: "inherit",
-                    fontSize: 20,
-                    fontWeight: 700,
-                    textAlign: "right",
+                    fontSize: 15,
                   }}
                 />
-              }
-            />
+              </div>
+            </div>
+            {requestAmountError && (
+              <p role="alert" className="zkm-field__error" style={{ margin: 0 }}>
+                {requestAmountError}
+              </p>
+            )}
             <div style={{ display: "flex", gap: 12 }}>
               <button
                 type="button"
                 className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
-                onClick={() => {
-                  setRequesting(false)
-                  setRequestAmount("")
-                }}
+                onClick={() => setRequestDraft(undefined)}
               >
                 Cancel
               </button>
@@ -517,18 +704,23 @@ export function ContactDetailScreen() {
 
         {renaming && (
           <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 700, marginBottom: 12 }}>Name this wallet</div>
+            <div style={{ fontWeight: 700, marginBottom: 12 }}>Rename contact</div>
             <TextField
               label="Name"
-              placeholder="Wallet name"
+              placeholder="Contact name"
               autoFocus
               value={alias}
               onChange={setAlias}
               onSubmit={() => void saveRename()}
             />
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 8 }}>
-              Leave blank to show the address instead.
+              {isL1 ? "Leave blank to show the address instead." : `Leave blank to show @${handle} instead.`}
             </div>
+            {renameError && (
+              <p role="alert" className="ww-chat__unsaved-error">
+                {renameError}
+              </p>
+            )}
             <div style={{ display: "flex", gap: 12, marginTop: 16 }}>
               <button
                 type="button"
@@ -551,7 +743,7 @@ export function ContactDetailScreen() {
         {confirmingDelete && !renaming && (
           <div style={{ flex: 1 }}>
             <div style={{ fontWeight: 700, marginBottom: 6 }}>
-              Delete {isL1 ? header.title : `@${handle}`}?
+              Delete {header.title}?
             </div>
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 16 }}>
               This only removes them from your device.
@@ -564,7 +756,12 @@ export function ContactDetailScreen() {
               >
                 Keep
               </button>
-              <DestructiveActionButton title="Delete" onClick={() => void remove()} />
+              <PrimaryGradientButton
+                title="Delete"
+                buttonStyle="danger"
+                style={{ flex: 1 }}
+                onClick={() => void remove()}
+              />
             </div>
           </div>
         )}

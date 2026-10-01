@@ -13,7 +13,7 @@
  * the creator, so it reads a zero escrow balance and the claim reverts inside the token with
  * "Balance too low". The create therefore returns `escrowTagSecret` — the ECDH point behind that
  * tag — for the link to carry, and every claim path registers it as an `arbitrary-secret` source.
- * `direct/escrow-tag-secret.test.ts` proves that unlocks the note on a real token; this file pins
+ * `direct/escrow-tag-secret.sandbox.test.ts` proves that unlocks the note on a real token; this file pins
  * the wiring that produces and consumes it.
  *
  * Everything before dispatch (key derivation, authwit, the ClaimFPC batch and its TEE signing) is
@@ -24,15 +24,17 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { EthAddress } from "@aztec/aztec.js/addresses"
+import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
 
 const INSTANCE_ADDR = AztecAddress.fromBigIntUnsafe(33n)
 const USER_ADDR = AztecAddress.fromBigIntUnsafe(11n)
 const TOKEN_ADDR = AztecAddress.fromBigIntUnsafe(44n)
 const FPC_ADDR = AztecAddress.fromBigIntUnsafe(55n)
 
-const { depositSpy, claimSpy, claimToL1Spy, syncNoteSpy, TAG_SECRET, FBPK, CLASS_ID } = vi.hoisted(
-  () => ({
+const { depositSpy, claimSpy, claimToL1Spy, releaseSpy, syncNoteSpy, TAG_SECRET, FBPK, CLASS_ID } =
+  vi.hoisted(() => ({
     depositSpy: vi.fn(() => ({ __fake: "depositInteraction" })),
+    releaseSpy: vi.fn(() => ({ __fake: "releaseBroadcast" })),
     claimSpy: vi.fn(() => ({ __fake: "claimInteraction" })),
     claimToL1Spy: vi.fn(() => ({ __fake: "claimToL1Interaction" })),
     // A 3-token escrow note: `data` packs the amount in its top 16 bytes.
@@ -52,8 +54,16 @@ const { depositSpy, claimSpy, claimToL1Spy, syncNoteSpy, TAG_SECRET, FBPK, CLASS
     TAG_SECRET: { __fake: "escrowTagSecret" },
     FBPK: { __fake: "fallbackKeyHash" },
     CLASS_ID: { __fake: "classId", equals: (o: unknown) => o === CLASS_ID },
-  }),
-)
+  }))
+
+// The deployment's broadcaster: registration is a PXE write, and the release rides the smallest tier.
+vi.mock("@obsidion/contracts", async (importActual) => ({
+  ...(await importActual<typeof import("@obsidion/contracts")>()),
+  ensureContractRegisteredInPXE: vi.fn(async () => undefined),
+  BroadcasterContract: {
+    at: vi.fn(() => ({ methods: { broadcast_l1_operation_2k: releaseSpy } })),
+  },
+}))
 
 // The escrow contract handle: `deposit` on create, `claim` on claim.
 vi.mock("@aztec/aztec.js/contracts", async (importActual) => {
@@ -127,7 +137,7 @@ vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
 }))
 
 vi.mock("../../src/feePaymentMethod/sponsoredCall.js", () => ({
-  computeIntentsOnlySignatureHash: vi.fn(async () => Fr.ZERO),
+  computeIntentsOnlyAuthWitHash: vi.fn(async () => Fr.ZERO),
 }))
 
 vi.mock("@aztec/aztec.js/authorization", () => ({
@@ -141,6 +151,8 @@ import {
   registerEscrowTagSecret,
 } from "../../src/services/paylink/paylinkKeys.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
+import { plainUserPayload, type WithdrawalOptions } from "../../src/services/plainWithdrawal.js"
 
 function paylinkKeyMaterial() {
   return {
@@ -183,6 +195,7 @@ function makeService() {
     tokenService,
     {
       getArtifactForContract: vi.fn(async () => ({ __fake: "artifact" })),
+      getArtifactForInstance: vi.fn(async () => ({ __fake: "broadcasterArtifact" })),
       getConfiguredClassId: vi.fn(() => undefined),
     } as any,
     undefined,
@@ -210,6 +223,18 @@ const linkParams = {
   fallbackKeyHash: FBPK as any,
   rollupVersion: 1,
   escrowTagSecret: TAG_SECRET as any,
+}
+
+const EXECUTOR = EthAddress.fromString(`0x${"33".repeat(20)}`)
+const withdrawal: WithdrawalOptions = {
+  tuple: {
+    portal: `0x${"11".repeat(20)}`,
+    token: `0x${"22".repeat(20)}`,
+    l2Token: TOKEN_ADDR.toString(),
+    plainWithdrawalExecutor: EXECUTOR.toString(),
+    l2Broadcaster: AztecAddress.fromBigIntUnsafe(66n).toString(),
+  },
+  portal: { fpcFundingCut: 0n, frozen: false },
 }
 
 describe("sponsored paylink dispatch — tag sender", () => {
@@ -270,7 +295,10 @@ describe("sponsored paylink dispatch — tag sender", () => {
   it("claimSponsoredPaylink refuses a link made against another class or chain", async () => {
     const { service, sendTx } = makeService()
     await expect(
-      service.claimSponsoredPaylink({ ...linkParams, classId: { __fake: "other" } as any }, sponsor),
+      service.claimSponsoredPaylink(
+        { ...linkParams, classId: { __fake: "other" } as any },
+        sponsor,
+      ),
     ).rejects.toThrow(/another version/)
     await expect(
       service.claimSponsoredPaylink({ ...linkParams, chainId: 1 }, sponsor),
@@ -303,14 +331,20 @@ describe("sponsored paylink dispatch — tag sender", () => {
     const result = await service.claimSponsoredPaylinkToL1(
       linkParams,
       l1Recipient,
-      { processorTip: 5n, proverTip: 0n },
+      { proverTip: 5n, withdrawal },
       sponsor,
       { operationId: "op-l1" },
     )
 
     expect(result).toEqual({ txHash: "0xabc", blockNumber: 7 })
-    expect(claimToL1Spy).toHaveBeenCalledWith(l1Recipient, 5n, 0n)
+    expect(claimToL1Spy).toHaveBeenCalledWith(
+      EXECUTOR,
+      getUserPayloadHash(plainUserPayload(l1Recipient)),
+      5n,
+    )
     expect(claimSpy).not.toHaveBeenCalled()
+    const args = vi.mocked(buildSponsoredTeeOperation).mock.calls[0]![1]
+    expect(args.teeUnsignedInteractions).toEqual([{ __fake: "releaseBroadcast" }])
     const opts = sendTx.mock.calls[0]![1] as any
     expect(opts.sendMessagesAs).toBe(USER_ADDR)
     expect(opts.additionalScopes).toEqual([USER_ADDR, INSTANCE_ADDR])
@@ -327,7 +361,7 @@ describe("sponsored paylink dispatch — tag sender", () => {
       service.claimSponsoredPaylinkToL1(
         { ...linkParams, paylinkType: DEFAULT_CONTRACTS.paylinkEmail },
         EthAddress.fromString("0x1111111111111111111111111111111111111111"),
-        { processorTip: 0n, proverTip: 0n },
+        { proverTip: 0n, withdrawal },
         sponsor,
       ),
     ).rejects.toThrow(/zkProof/)

@@ -4,17 +4,16 @@ import { toHex, type Hex } from "viem"
 import { createTestBackend, signInWithSiwe, type TestBackend } from "./helpers"
 import { ELIGIBLE_ADDRESS_CATEGORY_ID, SIGN_MESSAGE } from "../lib/eligibility/constants"
 import { EligibilityChecker } from "../lib/eligibility/local-check"
-import { MerkleTree } from "../lib/eligibility/imt"
 import { buildEligibilityInputs } from "../lib/eligibility/prover/inputs"
 import { eligibilityNullifier } from "../lib/eligibility/prover/nullifier"
 import { proveEligibility } from "../lib/eligibility/prover/prove"
-import type { EligibleAddressTreeJson } from "../lib/eligibility/tree"
-import tree from "../lib/eligibility/data/eligible-addresses-tree.json"
-import { insertClaim } from "../src/api/eligibility"
+import { buildConfiguredTree } from "../scripts/lib/eligibility-artifact"
+import { ELIGIBILITY_ROOT, insertClaim } from "../src/api/eligibility"
 
 // In both sample category lists, so one signature can claim category 1 and category 2.
 const account = privateKeyToAccount(`0x${"11".repeat(32)}`)
-const checker = new EligibilityChecker(tree as EligibleAddressTreeJson)
+const tree = buildConfiguredTree()
+const checker = new EligibilityChecker(tree)
 
 async function proveClaim(signature: Hex, category: 1 | 2) {
   const { inputs, merkleRoot } = await buildEligibilityInputs({ signature, category, checker })
@@ -38,18 +37,18 @@ function postClaim(backend: TestBackend, cookie: string, body: unknown) {
   )
 }
 
-describe("GET /api/eligibility/tree", () => {
-  it("serves the exact tree the claim endpoint trusts, without auth", async () => {
+describe("the eligibility tree", () => {
+  it("is not served by the API: the leaf hashes are a static artifact", async () => {
     const backend = await createTestBackend()
     const res = await backend.handler(new Request(`${backend.baseURL}/api/eligibility/tree`))
-    expect(res.status).toBe(200)
-    const served = (await res.json()) as EligibleAddressTreeJson
+    expect(res.status).toBe(404)
+  })
 
-    // The served leaves must rebuild to the served root, and match the committed tree.
-    const rebuilt = new MerkleTree(served.leaves.map((l) => BigInt(l.leaf)))
-    expect(rebuilt.root.toString()).toBe(served.root)
-    expect(served.root).toBe(tree.root)
-    expect(toHex(BigInt(served.root), { size: 32 })).toBe(checker.root)
+  it("is the tree whose root the claim endpoint accepts", () => {
+    expect(toHex(BigInt(tree.root), { size: 32 })).toBe(ELIGIBILITY_ROOT)
+    expect(checker.root).toBe(ELIGIBILITY_ROOT)
+    // The artifact answers for an address the client never sent.
+    expect(checker.categoriesFor(account.address)).toEqual([1, 2])
   })
 })
 
@@ -152,6 +151,13 @@ describe("POST /api/eligibility/claim", () => {
     // matching reward action.
     expect(userFlags()).toEqual({ past_zkmoney_user: 1, aztec_token_sale_participant: 0 })
     expect(rewardTypes()).toEqual(["past-zkmoney-user"])
+    // The claim earns the tag, and the milestone is stamped with it.
+    const earned = () =>
+      backend.db.database
+        .prepare('SELECT tag_earned_at AS "at", tag_earned_camp AS "camp" FROM "user"')
+        .get() as { at: string | null; camp: string | null }
+    const firstEarned = earned()
+    expect(firstEarned).toEqual({ at: expect.any(String), camp: "zkmoney" })
 
     // Same proof again: still verifies, awards nothing (nullifier burned for category 1).
     const replay = await postClaim(backend, cookie, claim1)
@@ -171,6 +177,7 @@ describe("POST /api/eligibility/claim", () => {
     expect(await second.json()).toEqual({ awarded: true })
     expect(userFlags()).toEqual({ past_zkmoney_user: 1, aztec_token_sale_participant: 1 })
     expect(rewardTypes()).toEqual(["aztec-token-sale-participant", "past-zkmoney-user"])
+    expect(earned()).toEqual(firstEarned)
 
     const claims = await backend.handler(
       new Request(`${backend.baseURL}/api/eligibility/claims`, { headers: { cookie } }),

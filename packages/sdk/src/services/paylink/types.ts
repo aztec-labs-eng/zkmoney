@@ -62,7 +62,7 @@ export interface ClaimSubmitContext {
  *
  * `submitContext` carries the TEE references the leaf threads through
  * `preparePaylinkClaimSubmit`; `options` is the standard `MethodOptions`
- * (caller's `sendOptions`, `operationId`, `kind`, `profile`, `isCancelled`).
+ * (caller's `sendOptions`, `operationId`, `kind`, `profile`).
  */
 export interface ClaimService {
   claimPayment(

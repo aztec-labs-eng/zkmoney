@@ -7,7 +7,7 @@ import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { TOKEN_INFO, field } from "./data"
 import { formatUnits } from "viem"
 import { demoClaimFragments, demoEscrowAmount, demoFundingTxHash } from "../../../src/dev/demoFixtures"
-import { fixtureState, operation, pause } from "./control"
+import { fixtureState, inOperation, operation, pause } from "./control"
 export * from "../../../src/features/paylink/sponsoredPaylink"
 
 let fixtureSequence = 0
@@ -45,8 +45,11 @@ export const voucherAvailable: typeof actual.voucherAvailable = async (deps) => 
   await pause(300)
   return fixtureState() !== "no-voucher"
 }
-export const createSponsoredLink: typeof actual.createSponsoredLink = async (...args) => {
-  if (!fixtureState()) return actual.createSponsoredLink(...args)
+export const createSponsoredLink: typeof actual.createSponsoredLink = (...args) =>
+  fixtureState()
+    ? inOperation("paylink-create", `$${args[1]} paylink`, () => fakeCreate(...args), (link) => link.txHash)
+    : actual.createSponsoredLink(...args)
+const fakeCreate: typeof actual.createSponsoredLink = async (...args) => {
   const [deps, amount, onStage, opts] = args
   onStage?.("building")
   const fragments = demoClaimFragments()
@@ -67,6 +70,7 @@ export const createSponsoredLink: typeof actual.createSponsoredLink = async (...
   try {
     await operation("paylink-create", onStage, true, {
       operationId: id,
+      txHash,
       onPrepared: async () => {
         requireRow(await store.patchPaylinkSynthRow(id, {
           payToEmailSecret: prepared.secret.toString(),
@@ -86,8 +90,11 @@ export const createSponsoredLink: typeof actual.createSponsoredLink = async (...
     throw error
   }
 }
-export const claimSponsoredLink: typeof actual.claimSponsoredLink = async (...args) => {
-  if (!fixtureState()) return actual.claimSponsoredLink(...args)
+export const claimSponsoredLink: typeof actual.claimSponsoredLink = (...args) =>
+  fixtureState()
+    ? inOperation("paylink-claim", "Paylink", () => fakeClaim(...args), (txHash) => txHash)
+    : actual.claimSponsoredLink(...args)
+const fakeClaim: typeof actual.claimSponsoredLink = async (...args) => {
   const [deps, fragment, onStage, zkProof] = args
   onStage?.("building")
   const params = decodePaylinkInline(fragment)
@@ -101,7 +108,7 @@ export const claimSponsoredLink: typeof actual.claimSponsoredLink = async (...ar
     obsidionAccountAddress: deps.account.getAddress().toString(), tokenAddress: TOKEN_INFO.address,
   })
   try {
-    await operation("paylink-claim", onStage, true, { operationId: id })
+    await operation("paylink-claim", onStage, true, { operationId: id, txHash })
     requireRow(await store.patchTxHashForQueue(id, txHash), "claim hash")
     requireRow(await store.patchDetailedStatusForQueue(id, QueueStatus.SUCCESS), "claim completion")
     await actual.markCreateRowClaimed(params.secret.toString(), link.flavor, deps.account.getAddress().toString())
@@ -111,13 +118,18 @@ export const claimSponsoredLink: typeof actual.claimSponsoredLink = async (...ar
     throw error
   }
 }
-export const recoverSponsoredLink: typeof actual.recoverSponsoredLink = async (...args) => {
-  if (!fixtureState()) return actual.recoverSponsoredLink(...args)
+export const recoverSponsoredLink: typeof actual.recoverSponsoredLink = (...args) =>
+  fixtureState()
+    ? inOperation("paylink-reclaim", "Paylink", () => fakeRecover(...args), (txHash) => txHash)
+    : actual.recoverSponsoredLink(...args)
+const fakeRecover: typeof actual.recoverSponsoredLink = async (...args) => {
   const [, , onStage] = args
   onStage?.("building")
-  await operation("paylink-recover", onStage, true)
+  const refundHash = field("5c")
+  await operation("paylink-recover", onStage, true, { txHash: refundHash })
   const params = decodePaylinkInline(args[1])
-  await actual.markCreateRowRefunded(params.secret.toString(), actual.decodeLink(args[1]).flavor, args[0].account.getAddress().toString())
+  await actual.markCreateRowRefunded(params.secret.toString(), actual.decodeLink(args[1]).flavor, args[0].account.getAddress().toString(), refundHash, "cancel")
+  return refundHash
 }
 export const viewLink: typeof actual.viewLink = async (...args) => {
   if (!fixtureState()) return actual.viewLink(...args)

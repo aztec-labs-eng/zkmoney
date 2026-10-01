@@ -2,6 +2,7 @@ import { configProfileSchema } from "@obsidion/config-client"
 import * as oxide from "@obsidion/core/oxide"
 
 export const DEMO_PORTAL = "0xde1100000000000000000000000000000000da01"
+export const ROLLUP_VERSION = "1821665230"
 const timestamp = "2026-08-01T09:00:00.000Z"
 const field = (n) => `0x${n.toString(16).padStart(64, "0")}`
 
@@ -11,7 +12,7 @@ function profileFor(pointer) {
     network: "sandbox",
     publishedAt: "2026-08-12T00:00:00.000Z",
     expiresAt: "2099-01-01T00:00:00.000Z",
-    shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: "1821665230" },
+    shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: ROLLUP_VERSION },
     current: "0.0.1",
     versions: {
       "0.0.1": {
@@ -62,11 +63,11 @@ export function captureFixtures(manifestUrl) {
       enclaveUrl: "https://enclave.invalid", pcr0: "0".repeat(96),
       sipaFactory: "0x5117a0000000000000000000000000000000fac7",
       sipaResolver: "0x8e50100000000000000000000000000000005e12",
-      pool: "0x9001000000000000000000000000000000000001",
       nameRegistry: "0x1e61000000000000000000000000000000015ada",
       depositFeeStore: "0xfee500000000000000000000000000000000f0ee",
-      depositSubsidyManager: "0x5ab500000000000000000000000000000000d1da",
-      withdrawalSubsidyManager: "0x5ab500000000000000000000000000000000d1db",
+      depositSubsidy: "0x5ab500000000000000000000000000000000d1da",
+      withdrawalSubsidy: "0x5ab500000000000000000000000000000000d1db",
+      plainWithdrawalExecutor: "0xe8ec000000000000000000000000000000000e8c",
     }],
   }
   // Use the same public sandbox extraction as the wallet. Production policy stays in its

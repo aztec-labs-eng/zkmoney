@@ -11,6 +11,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaylinkTransaction } from "@obsidion/front-core"
 import type { Hex } from "viem"
+import { DEMO_ROLLUP, setActiveRollup } from "../src/platform/storage/rollupStorage"
+import {
+  closeWalletStore,
+  openWalletStore,
+  walletStorage,
+} from "../src/platform/storage/walletStorage"
+import { sandboxProfile } from "./fixtures/sandboxProfile"
+import { testWalletDbs } from "./support/fakeWalletDb"
 
 // Every test re-imports the aztec + front-core graph; the first one pays the cold transform.
 vi.setConfig({ testTimeout: 30_000 })
@@ -50,6 +58,8 @@ beforeEach(async () => {
   vi.resetModules()
   localStorage.clear()
   sessionStorage.clear()
+  // The partition outlives the module graph; each test starts on the real one, as a fresh page does.
+  setActiveRollup(sandboxProfile().shared.rollupVersion)
   window.history.replaceState({}, "", "/")
   vi.spyOn(console, "info").mockImplementation(() => {})
 })
@@ -224,12 +234,14 @@ describe("seeded session", () => {
 })
 
 describe("existing wallet guard", () => {
-  it("refuses to seed over a foreign identity and boots the real app", async () => {
+  it("refuses to seed over an identity already in the demo partition and boots the real app", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
     window.history.replaceState({}, "", "/?demo=recovery")
     const { isDemoMode, demoScenario } = await import("../src/dev/demoFlag")
     expect(demoScenario()).toBe("recovery")
 
+    setActiveRollup(DEMO_ROLLUP)
+    await openWalletStore(DEMO_ROLLUP, { persistent: false })
     const { saveWalletIdentity, loadWalletIdentity } = await import(
       "../src/features/identity/walletIdentity"
     )
@@ -243,6 +255,24 @@ describe("existing wallet guard", () => {
     expect(localStorage.getItem("obsidion.marker")).toBe("untouched")
     expect(isDemoMode()).toBe(false)
     expect(sessionStorage.getItem("webwallet.demo")).toBe(null)
+  })
+
+  it("seeds beside a real rollup's identity without reading or touching it", async () => {
+    window.history.replaceState({}, "", "/?demo=recovery")
+    const rollup = sandboxProfile().shared.rollupVersion
+    await closeWalletStore()
+    await openWalletStore(rollup, { persistent: true })
+    const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
+    saveWalletIdentity({ handle: "alice", address: `0x${"a1".repeat(32)}`, claimedAt: 1 })
+    await walletStorage.flush()
+    const real = testWalletDbs().db(rollup).state.get("webwallet.identity")
+    expect(real).toBeDefined()
+
+    expect(await seed("recovery")).toBe(true)
+
+    expect(testWalletDbs().db(rollup).state.get("webwallet.identity")).toBe(real)
+    const { loadWalletIdentity } = await import("../src/features/identity/walletIdentity")
+    expect(loadWalletIdentity()?.handle).not.toBe("alice")
   })
 
   it("refuses on a passkey from an onboarding that never claimed a handle", async () => {
@@ -310,18 +340,23 @@ describe("recovery scenario", () => {
     ])
   })
 
-  it("stamps the fee on every funded deposit, as the sync writes it", async () => {
+  it("stamps the fee and the funding cut on every funded deposit, as the sync writes it", async () => {
     await seed("recovery")
-    const { SIPADepositStore } = await import("@obsidion/front-core")
+    const { SIPADepositStore, depositAmounts } = await import("@obsidion/front-core")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
+    const { DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT } = await import("../src/dev/fakeL1Rpc")
     await SIPADepositStore.get(new WebStorageAdapter()).load()
-    // The gross amount and the fee are written together the moment the funding read lands, so a
-    // funded record without a fee is a shape the sync cannot produce.
+    // The gross amount, the whole fee and the portal's share of it are written together the moment
+    // the funding read lands, so a funded record carrying only some of them is a shape the sync
+    // cannot produce.
     const funded = SIPADepositStore.get()
       .list()
       .filter((r) => Number(r.amount) > 0)
     expect(funded.length).toBeGreaterThan(0)
-    expect(funded.every((r) => BigInt(r.fee ?? "0") > 0n)).toBe(true)
+    const floor = DEMO_DEPOSIT_FEE + DEMO_FPC_FUNDING_CUT
+    expect(funded.every((r) => r.fee === floor.toString())).toBe(true)
+    expect(funded.every((r) => r.fpcFundingCut === DEMO_FPC_FUNDING_CUT.toString())).toBe(true)
+    expect(funded.every((r) => depositAmounts(r).feeAtomic === floor)).toBe(true)
   })
 
   it("offers the self-sweep exactly where the sweep can still land", async () => {
@@ -439,12 +474,12 @@ describe("activity scenario", () => {
     expect(rows.length).toBeGreaterThan(0)
     for (const row of rows) {
       // The receiver resolves a display name and persists that; the proven sender rides along
-      // separately. An address in `from` would draw as "Private Money".
+      // separately. An address in `from` would draw as "Unknown sender".
       expect(validateAddress(row.from!)).toBe(false)
       expect(row.senderL2Address).toMatch(/^0x[0-9a-f]{64}$/)
     }
     // Including the one whose sender is a stranger to this device's contacts, whose address would
-    // otherwise parse — the row draws the tag, not the "Private Money" fallback.
+    // otherwise parse — the row draws the tag, not the "Unknown sender" fallback.
     const { STRANGER_ADDRESS, STRANGER_TAG } = await import("../src/dev/demoFixtures")
     const stranger = rows.find((row) => row.senderL2Address === STRANGER_ADDRESS)!
     expect(validateAddress(STRANGER_ADDRESS)).toBe(true)
@@ -506,7 +541,7 @@ describe("activity scenario", () => {
     // The published-but-never-paid address is the one record the feed drops.
     const visible = records.filter((r) => !isUnfundedSipaDeposit(r))
     expect(records.length - visible.length).toBe(1)
-    // `failed` is mobile-only (a reverted funding tx), so the web feed never draws it.
+    // `failed` (a reverted funding tx) is never written on web, so the feed never draws it.
     expect(new Set(visible.map((r) => r.phase))).toEqual(
       new Set(["claimed", "pendingClaim", "sweeping", "recoverable", "recovered"]),
     )
@@ -565,11 +600,11 @@ describe("activity scenario", () => {
     // Two pre-mine rows: one still proving, one a closed tab left behind two hours ago.
     expect(records.filter((r) => r.phase === "submitting")).toHaveLength(2)
     // Every conditional row of the detail modal is on at least one record. `recipientAlias` is
-    // absent by design: only mobile's withdraw flow writes it, and the records are device-local.
+    // absent by design: the web withdraw flow never writes it.
     expect(records.some((r) => r.endTime)).toBe(true)
     expect(records.some((r) => r.l2TxHash)).toBe(true)
     expect(records.some((r) => r.l1TxHash)).toBe(true)
-    // `cancelReason` and `walletProvider` are mobile-only: web has no cancel affordance and no
+    // `cancelReason` and `walletProvider` are never set on web: no cancel affordance and no
     // wallet-provider attribution on the destination.
     expect(records.some((r) => r.cancelReason || r.walletProvider)).toBe(false)
   })
@@ -579,19 +614,25 @@ describe("activity scenario", () => {
     const { WithdrawalStorage } = await import("@obsidion/front-core")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
     const { getAddress, parseUnits } = await import("viem")
-    const { WITHDRAW_PROCESSOR_TIP } = await import("@obsidion/core/constants")
+    const { WITHDRAW_RELAYER_TIP } = await import("@obsidion/core/constants")
+    const { DEMO_FPC_FUNDING_CUT } = await import("../src/dev/fakeL1Rpc")
     await WithdrawalStorage.get(new WebStorageAdapter()).load()
     const records = WithdrawalStorage.get().list()
 
+    // The burn's gross and both deductions are fixed when it is built, so a pre-mine row carries
+    // them too — and the detail sheet's breakdown renders on every phase.
+    for (const record of records) {
+      expect(record.rawAmount).toBe(parseUnits(record.amount, 18).toString())
+      expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
+      expect(record.fpcFundingCut).toBe(DEMO_FPC_FUNDING_CUT.toString())
+    }
     const postMine = records.filter((r) => r.phase !== "submitting" && r.phase !== "failed")
     expect(postMine.length).toBeGreaterThan(0)
     for (const record of postMine) {
-      // markMined stamps the four together; a record missing one is a shape no writer produces.
+      // markMined stamps the hash and the block together; one without the other is a shape no
+      // writer produces.
       expect(record.l2TxHash).toMatch(/^0x[0-9a-f]{64}$/)
       expect(typeof record.blockNumber).toBe("number")
-      expect(record.rawAmount).toBe(parseUnits(record.amount, 18).toString())
-      // Every burn offers the flat tip, so the detail sheet's breakdown renders on all of them.
-      expect(record.processorTip).toBe(WITHDRAW_PROCESSOR_TIP.toString())
       // The tracker cannot advance past `l2_mined` without deriving the finalization key.
       if (record.phase !== "l2_mined") expect(record.withdrawalId).toMatch(/^0x[0-9a-f]{64}$/)
     }
@@ -671,9 +712,9 @@ describe("fake L1", () => {
   })
 
   /**
-   * What makes the exits' "Waiting for L1 confirmation" stage visible. viem re-reads a receipt only
-   * on a block number it has not seen, so the demo head has to advance too — a still head leaves
-   * the flow polling forever.
+   * What makes the exits' "Waiting for Ethereum confirmation" stage visible. viem re-reads a
+   * receipt only on a block number it has not seen, so the demo head has to advance too — a still
+   * head leaves the flow polling forever.
    */
   it("holds a submitted transaction pending until viem polls it up", async () => {
     await seed("recovery")
@@ -707,6 +748,94 @@ describe("fake L1", () => {
     expect(await read("symbol")).toBe("DAI")
     // The bare-uint256 default still answers the balance beside them.
     expect(await read("balanceOf")).toBe(DEMO_SIPA_BALANCE)
+  })
+
+  /** Each picker token reads as itself, so a USDC row cannot show DAI's decimals, symbol or balance. */
+  it("answers each picker token's own ERC-20 metadata and balance", async () => {
+    window.history.replaceState({}, "", "/?demo=fresh")
+    await seed("fresh")
+    const { createPublicClient, custom, erc20Abi } = await import("viem")
+    const { depositTokensFor } = await import("../src/features/deposit/loadDepositFacts")
+    const { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS } = await import("../src/dev/fakeL1Rpc")
+    const { getConfig } = await import("../src/config/env")
+    const client = createPublicClient({ transport: custom(window.ethereum!) })
+
+    const picked = depositTokensFor(getConfig().network).filter((t) => t.address)
+    expect(picked.map((t) => t.symbol)).toEqual(["USDC", "USDT"])
+
+    for (const option of picked) {
+      const address = option.address!
+      const read = (functionName: "decimals" | "symbol" | "balanceOf") =>
+        client.readContract({
+          address,
+          abi: erc20Abi,
+          functionName,
+          args: functionName === "balanceOf" ? [DEMO_L1_ACCOUNT] : [],
+        } as never)
+      const expected = DEMO_L1_TOKENS[address.toLowerCase()]
+
+      expect(await read("decimals")).toBe(option.decimals)
+      expect(await read("decimals")).toBe(expected.decimals)
+      expect(await read("symbol")).toBe(option.symbol)
+      expect(await read("balanceOf")).toBe(expected.balance)
+    }
+  })
+
+  it("answers every read behind the deposit quote, so the screen's affordances light up", async () => {
+    window.history.replaceState({}, "", "/?demo=fresh")
+    await seed("fresh")
+    const { decodeAbiParameters, encodeFunctionData, parseAbi } = await import("viem")
+    const { depositTokensFor } = await import("../src/features/deposit/loadDepositFacts")
+    const { DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT, DEMO_TOKEN_DECIMALS } = await import(
+      "../src/dev/fakeL1Rpc"
+    )
+    const { DEMO_L1_TOKEN, DEMO_OXIDE_TUPLE } = await import("../src/dev/demoFixtures")
+    const { getConfig } = await import("../src/config/env")
+
+    const call = async (to: string, data: string) => {
+      const response = await fetch(getConfig().l1RpcUrl, {
+        method: "POST",
+        body: JSON.stringify({ id: 1, method: "eth_call", params: [{ to, data }, "latest"] }),
+      })
+      return (await response.json()).result as `0x${string}`
+    }
+    // One function per ABI, so viem picks it without being named.
+    const read = async (to: string, signature: string, type: string, args: unknown[] = []) => {
+      const data = encodeFunctionData({ abi: parseAbi([signature]), args } as never)
+      return decodeAbiParameters([{ type }], await call(to, data))[0]
+    }
+
+    // The three the quote reads, in the order it reads them off the manifest.
+    expect(await read(DEMO_L1_TOKEN, "function decimals() view returns (uint8)", "uint8")).toBe(
+      DEMO_TOKEN_DECIMALS,
+    )
+    const implementation = await read(
+      DEMO_OXIDE_TUPLE.sipaFactory!,
+      "function implementationFor(address portal, uint8 intent) view returns (address)",
+      "address",
+      [DEMO_OXIDE_TUPLE.portal, 1],
+    )
+    expect(
+      await read(
+        implementation as string,
+        "function depositFee() view returns (uint256)",
+        "uint256",
+      ),
+    ).toBe(DEMO_DEPOSIT_FEE)
+    expect(
+      await read(
+        DEMO_OXIDE_TUPLE.portal!,
+        "function FPC_FUNDING_CUT() view returns (uint256)",
+        "uint256",
+      ),
+    ).toBe(DEMO_FPC_FUNDING_CUT)
+
+    // The picker shows the mainnet tokens whatever network the demo booted on.
+    expect(depositTokensFor(getConfig().network).map((t) => t.symbol)).toEqual([
+      "DAI",
+      "USDC",
+      "USDT",
+    ])
   })
 
   it("never throws on a method it does not model", async () => {
@@ -755,7 +884,9 @@ describe("fake L1", () => {
     const { SIPADepositStore } = await import("@obsidion/front-core")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
     const { getConfig } = await import("../src/config/env")
-    const { DEMO_DEPOSIT_FEE, DEMO_SIPA_BALANCE } = await import("../src/dev/fakeL1Rpc")
+    const { DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT, DEMO_SIPA_BALANCE } = await import(
+      "../src/dev/fakeL1Rpc"
+    )
     await SIPADepositStore.get(new WebStorageAdapter()).load()
     const stuck = SIPADepositStore.get()
       .list()
@@ -771,19 +902,28 @@ describe("fake L1", () => {
     const uint = (hex: `0x${string}`) => decodeAbiParameters([{ type: "uint256" }], hex)[0]
 
     const feeAbi = parseAbi(["function depositFee() view returns (uint256)"])
+    const cutAbi = parseAbi(["function FPC_FUNDING_CUT() view returns (uint256)"])
     const balanceAbi = parseAbi(["function balanceOf(address owner) view returns (uint256)"])
     const predictAbi = parseAbi([
       "function predictSIPA(address implementation, bytes32 intentHash, address recoveryAddress, uint256 rollupVersion, bool resweepable) view returns (address)",
     ])
 
-    // Balance strictly above the fee — the funding guard reads the deposit as sweepable.
+    // Balance strictly above the sweep fee and the portal's cut together — the funding guard reads
+    // the deposit as sweepable.
     const fee = uint(await call(encodeFunctionData({ abi: feeAbi })))
+    const cut = uint(await call(encodeFunctionData({ abi: cutAbi })))
     const balance = uint(
       await call(encodeFunctionData({ abi: balanceAbi, args: [stuck.sipaAddress] })),
     )
     expect(fee).toBe(DEMO_DEPOSIT_FEE)
+    expect(cut).toBe(DEMO_FPC_FUNDING_CUT)
     expect(balance).toBe(DEMO_SIPA_BALANCE)
-    expect(balance > fee).toBe(true)
+    expect(balance > fee + cut).toBe(true)
+    // What the chain charges is what the seeded records carry, so the Deposit screen's quote and
+    // the rows can never disagree. The record's `fee` is the whole deduction; `fpcFundingCut` names
+    // the portal's share of it rather than adding to it.
+    expect(BigInt(stuck.fee!)).toBe(fee + cut)
+    expect(BigInt(stuck.fpcFundingCut!)).toBe(cut)
 
     // The SIPAFactory reproduces the fixture's own address, so the deploy guard passes.
     const predicted = await call(
@@ -859,12 +999,12 @@ describe("withdrawal self-finalize", () => {
   it("builds a submittable call with no node and no enclave", async () => {
     await seed("activity")
     const { demoFinalizationBuilder } = await import("../src/dev/demoFinalization")
-    const { DEMO_OXIDE_TUPLE } = await import("../src/dev/demoFixtures")
-    const pool = DEMO_OXIDE_TUPLE.pool as `0x${string}`
-    const call = await demoFinalizationBuilder(pool)(BURN_TX)
+    const { DEMO_L1_FUNDER, DEMO_OXIDE_TUPLE } = await import("../src/dev/demoFixtures")
+    const portal = DEMO_OXIDE_TUPLE.portal as `0x${string}`
+    const call = await demoFinalizationBuilder(portal)(BURN_TX, DEMO_L1_FUNDER)
 
-    // The Pool, where a real self-finalize submits its one-entry batch.
-    expect(call.to).toBe(pool)
+    // The portal, where a real self-finalize submits its `withdraw` call.
+    expect(call.to).toBe(portal)
     expect(call.withdrawalId).toMatch(/^0x[0-9a-f]{64}$/)
     const hash = await injected().request({
       method: "eth_sendTransaction",
@@ -907,7 +1047,7 @@ describe("withdrawal self-finalize", () => {
 
     const hash = await selfFinalizeWithdrawal(record, {
       channel,
-      build: demoFinalizationBuilder(DEMO_OXIDE_TUPLE.pool as `0x${string}`),
+      build: demoFinalizationBuilder(DEMO_OXIDE_TUPLE.portal as `0x${string}`),
       portalContext: (await wiring())!.portalContext,
       l1: createPublicClient({ transport: custom(window.ethereum!) }),
       store,
@@ -960,6 +1100,6 @@ describe("demo profile", () => {
       VITE_CONFIG_PROFILE_URL: "http://127.0.0.1:5499/__ui-capture/profile.json",
       VITE_CONFIG_EXPECTED_PROFILE_ID: "ui-capture",
     }
-    expect(demoBootInput(env)).toEqual({ env })
+    expect(demoBootInput(env)).toEqual({ env, demoStorage: true })
   })
 })

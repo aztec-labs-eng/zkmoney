@@ -3,9 +3,6 @@
  * oxide-relayer. No manual release/deploy calls: only the relayer can deliver the L1 payout.
  * Run: pnpm --dir packages/sdk test:paylink-relayer
  */
-import { execFile } from "node:child_process"
-import { promisify } from "node:util"
-import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
@@ -19,15 +16,19 @@ import {
   TokenService,
   PaylinkService,
   loadTeeSigner,
-  SIPABroadcasterContract,
-  getSipaBroadcasterArtifact,
   planSwapOnWithdraw,
   readFpcFundingCut,
+  readPortalWithdrawalState,
   SwapOnWithdrawSimulator,
-  swapBroadcastCall,
-  sendEmptyTxs,
 } from "../../src/index.js"
-import { setupTest, getChainTimestamp, waitForPaylinkDepositMined } from "../utils/index.js"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import {
+  setupTest,
+  getChainTimestamp,
+  waitForPaylinkDepositMined,
+  advanceChain,
+} from "../utils/index.js"
+import { fundOxideDeposit } from "../utils/oxideDeposit.js"
 import {
   setupClaimFPC,
   makeTestClaimFpcConfig,
@@ -38,23 +39,16 @@ import {
   nameClaimGate,
 } from "../utils/claimFpcFixture.js"
 import { liveSwapSandbox } from "../utils/liveSwapSandbox.js"
+import { quoteFundedSandboxSwap } from "../utils/quoteFundedSandboxSwap.js"
 import { fetchPublishedWithdrawals } from "@oxide/oxide-client/published_withdrawal.js"
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 
 it("account holder claims a direct paylink as USDC through the running relayer", async () => {
-  const {
-    tuple,
-    portal,
-    token,
-    broadcaster: broadcasterL2,
-    client,
-    factory,
-    usdc,
-    balance,
-  } = await liveSwapSandbox()
+  const { tuple, portal, token, client, factory, usdc, balance } = await liveSwapSandbox()
   const { wallet, node, accounts, contractService, sponsoredFeePaymentMethod } = await setupTest()
   try {
     const tokenAddress = AztecAddress.fromStringUnsafe(tuple.l2Token)
+    const broadcasterAddress = AztecAddress.fromStringUnsafe(tuple.l2Broadcaster!)
     await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, tokenAddress)
     const signerClient = createPublicClient({
       chain: foundry,
@@ -94,25 +88,23 @@ it("account holder claims a direct paylink as USDC through the running relayer",
     }
     const creator = await createAccount()
     const recipient = await createAccount()
-    const amount = 20n * 10n ** 18n
-    const { stdout } = await promisify(execFile)(
-      "pnpm",
-      [
-        "exec",
-        "tsx",
-        "scripts/fundSandboxOxideDeposit.ts",
-        creator.account.getAddress().toString(),
-        amount.toString(),
-      ],
-      {
-        cwd: fileURLToPath(new URL("../../../backend/", import.meta.url)),
-        timeout: 240_000,
-        maxBuffer: 16 * 1024 * 1024,
-      },
+    const l1Recipient =
+      (process.env.E2E_L1_RECIPIENT as `0x${string}` | undefined) ??
+      privateKeyToAccount(generatePrivateKey()).address
+    const deductions = {
+      withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+      proverTip: 0n,
+      fpcFundingCut: await readFpcFundingCut(client, portal),
+    }
+    const { amount, quote } = await quoteFundedSandboxSwap(
+      new SwapOnWithdrawSimulator(client, {
+        swapEscrowFactory: factory,
+        operationExecutor: tuple.operationExecutor as `0x${string}`,
+        token,
+      }),
+      { output: "USDC", amount: 20n * 10n ** 18n, recipient: l1Recipient, deductions },
     )
-    const match = stdout.match(/DEPOSIT_PARAMS: (\{.*\})/)
-    if (!match) throw new Error(`Funding returned no deposit parameters: ${stdout.slice(-2000)}`)
-    const deposit = JSON.parse(match[1]!)
+    const deposit = await fundOxideDeposit(creator.account.getAddress().toString(), amount)
     await (
       await creator.token.getTokenContract()
     ).methods.store_deposit!(
@@ -135,28 +127,11 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       creator.sponsor,
     )
     await waitForPaylinkDepositMined(node, link)
-    const broadcasterAddress = AztecAddress.fromStringUnsafe(broadcasterL2)
-    const artifact = await getSipaBroadcasterArtifact()
-    const instance = await node.getContract(broadcasterAddress)
-    if (!instance) throw new Error("Sandbox broadcaster is not deployed")
-    await wallet.registerContract(instance, artifact)
-    const broadcaster = SIPABroadcasterContract.at(broadcasterAddress, artifact, wallet)
-    const l1Recipient = privateKeyToAccount(generatePrivateKey()).address
-    const deductions = {
-      processorTip: 10n ** 17n,
-      proverTip: 0n,
-      fpcFundingCut: await readFpcFundingCut(client, portal),
-    }
-    const quote = await new SwapOnWithdrawSimulator(client, {
-      swapEscrowFactory: factory,
-      operationExecutor: tuple.operationExecutor as `0x${string}`,
-      token,
-    }).simulate({ output: "USDC", amount, recipient: l1Recipient, deductions })
     const plan = planSwapOnWithdraw({
       swapEscrowFactory: factory,
       output: "USDC",
       l1Recipient,
-      recoveryAddress: l1Recipient,
+      recovery: { account: l1Recipient, salt: Fr.random() },
       nonce: Fr.random().toString() as `0x${string}`,
       amount,
       ...deductions,
@@ -168,11 +143,12 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       link,
       EthAddress.fromString(plan.escrow),
       {
-        processorTip: deductions.processorTip,
         proverTip: deductions.proverTip,
-        teeUnsignedInteractions: [
-          swapBroadcastCall(broadcaster, plan, { swapEscrowFactory: factory, dai: token }),
-        ],
+        withdrawal: {
+          tuple,
+          portal: await readPortalWithdrawalState(client, portal),
+          swap: plan,
+        },
       },
       recipient.sponsor,
     )
@@ -182,9 +158,9 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       tokenAddress,
     )
     expect(published).toHaveLength(1)
-    expect(published[0]!.l1Recipient.toString().toLowerCase()).toBe(plan.escrow.toLowerCase())
+    expect(published[0]!.recipient.toString().toLowerCase()).toBe(plan.escrow.toLowerCase())
     expect(published[0]!.amount).toBe(amount)
-    expect(published[0]!.processorTip).toBe(deductions.processorTip)
+    expect(published[0]!.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
     expect(published[0]!.proverTip).toBe(0n)
     const effect = await node.getTxEffect(TxHash.fromString(sent.txHash))
     expect(
@@ -193,16 +169,14 @@ it("account holder claims a direct paylink as USDC through the running relayer",
     await expect
       .poll(
         async () => {
-          await sendEmptyTxs(wallet, accounts[0]!, 1, sponsoredFeePaymentMethod)
+          await advanceChain(wallet, accounts[0]!, sponsoredFeePaymentMethod)
           return (await balance(usdc, l1Recipient)) - before
         },
         { timeout: 240_000, interval: 10_000 },
       )
       .toBe(quote.amountOut)
     expect(await balance(token, plan.escrow)).toBe(0n)
-    expect(
-      await recipient.paylink.isPaylinkClaimed(link),
-    ).toBe(true)
+    expect(await recipient.paylink.isPaylinkClaimed(link)).toBe(true)
   } finally {
     await wallet.stop()
   }

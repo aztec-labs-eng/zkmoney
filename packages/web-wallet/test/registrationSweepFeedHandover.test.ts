@@ -11,7 +11,7 @@ vi.mock("../src/config/env", () => ({
 }))
 
 const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
-const { registrationForFeed } = await import(
+const { registrationForFeed, registrationTagForDeposit, registrationTagForSipa } = await import(
   "../src/features/onboarding/useRegistrationDepositEntry"
 )
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
@@ -39,13 +39,13 @@ const record = (over: Partial<PendingRegistrationRecord> = {}): PendingRegistrat
 
 const rail = () => SIPADepositStore.get(webStorage)
 
-const seedDeposit = async (phase: string) => {
+const seedDeposit = async (phase: string, amount = "15") => {
   await rail().load()
   await rail().upsert(
     SIPA as never,
-    { phase } as never,
+    { phase, amount } as never,
     {
-      amount: String(15n * 10n ** 18n),
+      amount,
       startTime: Date.now(),
     } as never,
   )
@@ -64,14 +64,20 @@ beforeEach(async () => {
 })
 
 /**
- * One deposit must produce one row. The registration speaks for it until the rail takes over, and
- * the hand-over is keyed on the rail advancing past `broadcast` — which a manual sweep has to do
- * itself, because the sync loop that would otherwise do it can be behind, or broken.
+ * One deposit must produce one row. The registration speaks for it until the rail holds the funds;
+ * from there the rail's own row and detail show, as for any deposit. The address watch and the
+ * detection tick write the funds and the sweep onto the rail, and a manual sweep stamps its own
+ * receipt, because the rail's scan learns of the deposit only from the Sweep log.
  */
 describe("registration deposit hands over to the rail exactly once", () => {
-  it("the registration speaks while the rail is still at broadcast", async () => {
-    await seedDeposit("broadcast")
+  it("the registration speaks while the rail holds nothing at broadcast", async () => {
+    await seedDeposit("broadcast", "0")
     expect(registrationForFeed()?.tag).toBe("taga")
+  })
+
+  it("falls silent once the rail holds the funds, before any sweep", async () => {
+    await seedDeposit("broadcast")
+    expect(registrationForFeed()).toBeNull()
   })
 
   it("falls silent once the rail is sweeping, so the feed shows one row", async () => {
@@ -84,6 +90,26 @@ describe("registration deposit hands over to the rail exactly once", () => {
       await seedDeposit(phase)
       expect(registrationForFeed(), `phase ${phase}`).toBeNull()
     }
+  })
+
+  it("speaks again once a recovered deposit leaves it waiting for payment", async () => {
+    await getPendingStore().upsert(
+      ACCOUNT,
+      { phase: "awaiting_deposit", fundedAt: undefined } as never,
+      record(),
+    )
+    await seedDeposit("recovered", "0.02")
+    expect(registrationForFeed()?.tag).toBe("taga")
+  })
+
+  it("stays silent while the deposit still needs recovery", async () => {
+    await getPendingStore().upsert(
+      ACCOUNT,
+      { phase: "awaiting_deposit", fundedAt: undefined } as never,
+      record(),
+    )
+    await seedDeposit("recoverable", "0.02")
+    expect(registrationForFeed()).toBeNull()
   })
 
   it("speaks when the rail has no record of the deposit at all", async () => {
@@ -110,5 +136,35 @@ describe("a landed manual sweep advances the rail itself", () => {
     ] as const) {
       expect(sweptPhase(phase), `from ${phase}`).toBe(phase)
     }
+  })
+})
+
+/** Only the returned deposit's own row drops the registration identity. */
+describe("a refunded deposit reads as a plain deposit", () => {
+  const awaiting = () =>
+    getPendingStore().upsert(
+      ACCOUNT,
+      { phase: "awaiting_deposit", fundedAt: undefined } as never,
+      record(),
+    )
+
+  it("drops the tag once recovered and the registration waits for payment", async () => {
+    await awaiting()
+    await seedDeposit("recovered", "0.02")
+    expect(registrationTagForDeposit(SIPA)).toBeUndefined()
+  })
+
+  it("keeps the registration identity for every other reader", async () => {
+    await awaiting()
+    await seedDeposit("recovered", "0.02")
+    expect(registrationTagForSipa(SIPA)).toBe("taga")
+  })
+
+  it("keeps the tag while the deposit still needs recovery or the record is funded", async () => {
+    await seedDeposit("recovered", "0.02")
+    expect(registrationTagForDeposit(SIPA), "funded").toBe("taga")
+    await awaiting()
+    await seedDeposit("recoverable", "0.02")
+    expect(registrationTagForDeposit(SIPA), "recoverable").toBe("taga")
   })
 })

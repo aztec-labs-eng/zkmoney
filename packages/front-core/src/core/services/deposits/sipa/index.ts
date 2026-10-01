@@ -6,10 +6,13 @@ export {
   deriveRecoveryAddress,
   deriveRecoveryPrivateKey,
 } from "./stealth"
-export { type SipaAddressInputs, computeSIPAAddress } from "./sipaAddress"
+export {
+  type SipaAddressInputs,
+  computeSIPAAddress,
+  computeAccountSIPAAddress,
+} from "./sipaAddress"
 export {
   buildRecoverErc20Digest,
   buildRecoverEthDigest,
-  buildSwapEscrowRecoverErc20Digest,
   signSipaRecovery,
 } from "./recoverySignature"

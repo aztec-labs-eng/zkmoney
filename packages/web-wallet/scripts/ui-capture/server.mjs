@@ -27,10 +27,10 @@ export async function startCaptureServer(port) {
     mode: "ui-capture",
     cacheDir: path.join(walletDir, "node_modules/.vite-ui-capture"),
     logLevel: "warn",
-    optimizeDeps: { entries: ["src/main.tsx", "src/dev/seedDemo.ts"] },
+    optimizeDeps: { entries: ["src/main.tsx", "src/walletBoot.tsx", "src/dev/seedDemo.ts"] },
     server: {
       host: "127.0.0.1", port, strictPort: true, open: false,
-      warmup: { clientFiles: ["./src/main.tsx", "./src/dev/seedDemo.ts"] },
+      warmup: { clientFiles: ["./src/main.tsx", "./src/walletBoot.tsx", "./src/dev/seedDemo.ts"] },
     },
     plugins: [flowFixturePlugin(walletDir), {
       name: "wallet-ui-capture",

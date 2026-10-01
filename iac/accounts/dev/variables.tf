@@ -8,3 +8,9 @@ variable "service_domain_zone" {
   type        = string
   default     = "dev.zk.money"
 }
+
+variable "github_repo" {
+  description = "GitHub repository allowed to assume the dev deploy role."
+  type        = string
+  default     = "aztec-labs-eng/obsidion-wallet"
+}

@@ -1,7 +1,7 @@
 /**
  * Orchestrator for the payment-request lifecycle over XMTP: announce a request or a pot invite to a
  * contact, signal a decline or an accept back to the requester, and gossip a pot payout signature
- * to the roster. (Fulfilment rides the on-chain `Transfer.meta`, not XMTP.)
+ * to the roster. (Fulfillment rides the on-chain `Transfer.meta`, not XMTP.)
  *
  * Every entry point follows one pipeline: resolve `canMessage`, build the codec content, ship it
  * through the injected `IXmtpSender`, and return a discriminated `BroadcastStatus`. **Never
@@ -9,8 +9,8 @@
  * persistence.
  *
  * Depends only on `@obsidion/sdk`'s pure builders + the injected `IXmtpSender`
- * adapter — no React Native, no XMTP SDK, no PXE imports. The mobile workspace
- * supplies the real adapter; tests use a hand-rolled fake.
+ * adapter — no XMTP SDK, no PXE imports. The platform supplies the real
+ * adapter; tests use a hand-rolled fake.
  */
 
 import {
@@ -31,7 +31,7 @@ type WithPotName<T> = T & { potName?: string }
 export interface AnnounceRequestInput {
   /** Requester's resolved XMTP address (from the ens-gateway tag lookup). */
   recipientXmtpAddress: string | null | undefined
-  /** Join key minted by the requester (`0x`-hex field); echoed back on decline, rides `Transfer.meta` on fulfilment. */
+  /** Join key minted by the requester (`0x`-hex field); echoed back on decline, rides `Transfer.meta` on fulfillment. */
   requestId: string
   /** Requester's normalized Aztec tag — the payee. */
   requesterTag: string

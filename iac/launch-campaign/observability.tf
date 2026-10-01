@@ -171,9 +171,71 @@ locals {
     }
   }
 
-  # 80 percent of the default max_connections for the class the campaign runs today. Another class fails here
-  # until its threshold is re-derived.
-  rds_connections_warning = local.rds_enabled ? { "db.t4g.micro" = 70 }[var.rds_instance_class] : null
+  campaign_facts_alarms = { for name, alarm in {
+    facts-worker-errors = {
+      description         = "The campaign facts worker failed an invocation."
+      namespace           = "AWS/Lambda"
+      metric_name         = "Errors"
+      dimensions          = { FunctionName = one(aws_lambda_function.facts[*].function_name) }
+      statistic           = "Sum"
+      comparison_operator = "GreaterThanThreshold"
+      threshold           = 0
+      period              = 300
+      evaluation_periods  = 1
+      datapoints_to_alarm = 1
+      treat_missing_data  = "notBreaching"
+      severity            = "critical"
+      service             = "launch-campaign-facts"
+    }
+    facts-failure-queue = {
+      description         = "A campaign facts event reached the failure queue."
+      comparison_operator = "GreaterThanThreshold"
+      threshold           = 0
+      period              = 60
+      evaluation_periods  = 1
+      datapoints_to_alarm = 1
+      treat_missing_data  = "notBreaching"
+      severity            = "critical"
+      service             = "launch-campaign-facts"
+      metric_queries = [
+        {
+          id          = "backlog"
+          return_data = false
+          metric = {
+            namespace   = "AWS/SQS"
+            metric_name = "ApproximateNumberOfMessagesVisible"
+            dimensions  = { QueueName = one(aws_sqs_queue.facts_failure[*].name) }
+            period      = 60
+            stat        = "Maximum"
+          }
+        },
+        {
+          id          = "arrivals"
+          expression  = "DIFF(backlog)"
+          label       = "New facts failures"
+          return_data = true
+        },
+      ]
+    }
+    facts-worker-absent = {
+      description         = "No campaign facts worker invocation arrived for two hours."
+      namespace           = "AWS/Lambda"
+      metric_name         = "Invocations"
+      dimensions          = { FunctionName = one(aws_lambda_function.facts[*].function_name) }
+      statistic           = "Sum"
+      comparison_operator = "LessThanThreshold"
+      threshold           = 1
+      period              = 3600
+      evaluation_periods  = 2
+      datapoints_to_alarm = 2
+      treat_missing_data  = "breaching"
+      severity            = "critical"
+      service             = "launch-campaign-facts"
+    }
+  } : name => alarm if local.facts_enabled && (name != "facts-worker-absent" || local.facts_schedule_enabled) }
+
+  # 80 percent of each class's default max_connections. Another class fails here until its threshold is derived.
+  rds_connections_warning = local.rds_enabled ? { "db.t3.micro" = 70, "db.t4g.micro" = 70, "db.m7g.large" = 665, "db.m7g.xlarge" = 1340 }[local.rds_instance_class] : null
 
   campaign_database_alarms = local.rds_enabled ? {
     database-storage-low = {
@@ -222,7 +284,7 @@ locals {
       service             = "launch-campaign-database"
     }
     database-connections-high = {
-      description         = "The campaign database held over 80 percent of its ${var.rds_instance_class} connection limit for fifteen minutes."
+      description         = "The campaign database held over 80 percent of its ${local.rds_instance_class} connection limit for fifteen minutes."
       namespace           = "AWS/RDS"
       metric_name         = "DatabaseConnections"
       dimensions          = { DBInstanceIdentifier = aws_db_instance.campaign[0].identifier }
@@ -304,7 +366,7 @@ locals {
   )
 
   # CloudFront metrics exist only in us-east-1. Staging and prod run there, so the alarm joins the regional
-  # set; any other region gets its own us-east-1 alarm set below, as backend-tier does for the web wallet.
+  # set; any other region gets its own us-east-1 alarm set below, as app-tier does for the web wallet.
   campaign_edge_alarms = {
     cloudfront-5xx-rate = {
       description         = "Campaign CloudFront 5xx rate exceeded two percent with at least twenty requests."
@@ -352,12 +414,11 @@ locals {
 
   campaign_alarms = merge(
     local.campaign_core_alarms,
+    local.campaign_facts_alarms,
     local.campaign_database_alarms,
     local.campaign_proxy_alarms,
     local.campaign_edge_in_region ? local.campaign_edge_alarms : {},
   )
-
-  campaign_waf_metric_name = "launch-campaign-${var.environment}-cloudfront-overall"
 
   campaign_dashboard_widgets = concat([
     {
@@ -376,9 +437,9 @@ locals {
       properties = {
         title = "Campaign WAF", region = "us-east-1", period = 300, view = "timeSeries", stacked = false,
         metrics = [
-          ["AWS/WAFV2", "AllowedRequests", "WebACL", local.campaign_waf_metric_name, "Rule", "ALL", { label = "Allowed", stat = "Sum" }],
-          ["AWS/WAFV2", "BlockedRequests", "WebACL", local.campaign_waf_metric_name, "Rule", "ALL", { label = "Blocked", stat = "Sum" }],
-          ["AWS/WAFV2", "CountedRequests", "WebACL", local.campaign_waf_metric_name, "Rule", "ALL", { label = "Counted", stat = "Sum" }],
+          ["AWS/WAFV2", "AllowedRequests", "WebACL", module.waf.web_acl_name, "Rule", "ALL", { label = "Allowed", stat = "Sum" }],
+          ["AWS/WAFV2", "BlockedRequests", "WebACL", module.waf.web_acl_name, "Rule", "ALL", { label = "Blocked", stat = "Sum" }],
+          ["AWS/WAFV2", "CountedRequests", "WebACL", module.waf.web_acl_name, "Rule", "ALL", { label = "Counted", stat = "Sum" }],
         ]
       }
     },
@@ -415,6 +476,9 @@ locals {
           ["AWS/Lambda", "Errors", "FunctionName", aws_lambda_function.authorizer.function_name, { label = "Authorizer errors", stat = "Sum" }],
           ["AWS/Lambda", "Invocations", "FunctionName", aws_lambda_function.push_worker.function_name, { label = "Push invocations", stat = "Sum" }],
           ["AWS/Lambda", "Errors", "FunctionName", aws_lambda_function.push_worker.function_name, { label = "Push errors", stat = "Sum" }],
+          ["AWS/Lambda", "Invocations", "FunctionName", one(aws_lambda_function.facts[*].function_name), { label = "Facts invocations", stat = "Sum" }],
+          ["AWS/Lambda", "Errors", "FunctionName", one(aws_lambda_function.facts[*].function_name), { label = "Facts errors", stat = "Sum" }],
+          ["AWS/Lambda", "Duration", "FunctionName", one(aws_lambda_function.facts[*].function_name), { label = "Facts duration p95", stat = "p95", yAxis = "right" }],
         ]
       }
     },
@@ -468,16 +532,28 @@ locals {
   ] : widget if local.rds_proxy_enabled])
 }
 
+data "aws_sns_topic" "prod_alerts_regional" {
+  count = var.environment == "prod" ? 1 : 0
+  name  = "obsidion-prod-alerts-${local.region}"
+}
+
+data "aws_sns_topic" "prod_alerts_edge" {
+  count    = var.environment == "prod" && !local.campaign_edge_in_region ? 1 : 0
+  provider = aws.us_east_1
+  name     = "obsidion-prod-alerts-us-east-1"
+}
+
 module "campaign_observability" {
   count  = local.observability_enabled ? 1 : 0
   source = "../modules/lib/observability"
 
-  name_prefix          = "launch-campaign-${var.environment}"
-  dashboard_name       = "launch-campaign-${var.environment}-operations"
-  dashboard_widgets    = local.campaign_dashboard_widgets
-  actions_enabled      = false
-  alarms               = local.campaign_alarms
-  dashboard_alarm_arns = try(values(module.campaign_edge_observability[0].alarm_arns), [])
+  name_prefix            = "launch-campaign-${var.environment}"
+  dashboard_name         = "launch-campaign-${var.environment}-operations"
+  dashboard_widgets      = local.campaign_dashboard_widgets
+  actions_enabled        = var.environment == "prod"
+  notification_topic_arn = one(data.aws_sns_topic.prod_alerts_regional[*].arn)
+  alarms                 = local.campaign_alarms
+  dashboard_alarm_arns   = try(values(module.campaign_edge_observability[0].alarm_arns), [])
   rds_event_subscriptions = local.rds_enabled ? {
     database-low-storage = {
       source_ids       = [aws_db_instance.campaign[0].identifier]
@@ -494,9 +570,10 @@ module "campaign_edge_observability" {
     aws = aws.us_east_1
   }
 
-  name_prefix      = "launch-campaign-${var.environment}-edge"
-  create_dashboard = false
-  actions_enabled  = false
-  alarms           = local.campaign_edge_alarms
-  tags             = local.observability_tags
+  name_prefix            = "launch-campaign-${var.environment}-edge"
+  create_dashboard       = false
+  actions_enabled        = var.environment == "prod"
+  notification_topic_arn = one(data.aws_sns_topic.prod_alerts_edge[*].arn)
+  alarms                 = local.campaign_edge_alarms
+  tags                   = local.observability_tags
 }

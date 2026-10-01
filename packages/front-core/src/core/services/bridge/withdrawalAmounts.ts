@@ -3,50 +3,73 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { WithdrawalRecord } from "./types"
 
 /**
- * Gross / tip / net for an L2→L1 withdrawal, in exact base units plus display strings.
+ * Gross / fee / net for an L2→L1 withdrawal, in exact base units plus display strings.
  *
- * Gross is what the burn removed from the L2 balance and what the row shows; net is what the L1
- * portal releases to the recipient, gross minus the processor tip it pays the finalizer.
+ * Gross is what the burn removed from the L2 balance and what the row shows; net is what reaches
+ * the recipient on L1. The fee is everything the recipient does not receive: the prover tip where
+ * the burn offered one, the portal's funding cut, which it caps at what the prover tip leaves, and
+ * the relayer tip the plain withdrawal executor pays out of the rest.
  *
- * Encoding is per-field: `amount` is a human-decimal string, `rawAmount` and `processorTip` are
- * raw base-unit strings.
+ * Encoding is per-field: `amount` is a human-decimal string, `rawAmount`, `relayerTip`,
+ * `proverTip` and `fpcFundingCut` are raw base-unit strings.
  */
 export interface WithdrawalAmounts {
   grossAtomic: bigint
+  /** Relayer tip, 0 where the record does not carry one. */
   tipAtomic: bigint
+  /** Prover tip, 0 where the burn offered none. */
+  proverTipAtomic: bigint
+  /** The portal's funding cut as recorded, before the cap the portal applies. */
+  cutAtomic: bigint
+  /** Both tips plus the capped cut — the whole deduction. */
+  feeAtomic: bigint
   netAtomic: bigint
-  /** False before the burn is mined and on records written without a tip — hide the breakdown. */
-  tipKnown: boolean
+  /** False on records written without a tip or a cut — hide the breakdown. */
+  feeKnown: boolean
   grossDisplay: string
-  tipDisplay: string
+  feeDisplay: string
   netDisplay: string
 }
 
-type WithdrawalAmountFields = Pick<WithdrawalRecord, "amount" | "rawAmount" | "processorTip">
+type WithdrawalAmountFields = Pick<
+  WithdrawalRecord,
+  "amount" | "rawAmount" | "relayerTip" | "proverTip" | "fpcFundingCut"
+>
 
 export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmounts {
-  const tipKnown = record.processorTip != null
-  const tipAtomic = tipKnown ? BigInt(record.processorTip as string) : 0n
+  const feeKnown = record.relayerTip != null && record.fpcFundingCut != null
+  const tipAtomic = feeKnown ? BigInt(record.relayerTip as string) : 0n
+  const proverTipAtomic = feeKnown && record.proverTip != null ? BigInt(record.proverTip) : 0n
+  const cutAtomic = feeKnown ? BigInt(record.fpcFundingCut as string) : 0n
 
   const grossAtomic =
     record.rawAmount != null ? BigInt(record.rawAmount) : parseAmount(record.amount)
 
-  const diff = grossAtomic - tipAtomic
+  // The portal takes the prover tip, then its cut from what is left; the executor pays the relayer
+  // tip out of the rest.
+  const afterProverTip = grossAtomic - proverTipAtomic
+  const room = afterProverTip > 0n ? afterProverTip : 0n
+  const feeAtomic = proverTipAtomic + (cutAtomic < room ? cutAtomic : room) + tipAtomic
+  const diff = grossAtomic - feeAtomic
   const netAtomic = diff > 0n ? diff : 0n
 
   return {
     grossAtomic,
     tipAtomic,
+    proverTipAtomic,
+    cutAtomic,
+    feeAtomic,
     netAtomic,
-    tipKnown,
+    feeKnown,
     grossDisplay: formatUnits(grossAtomic, DEFAULT_DECIMALS),
-    tipDisplay: formatUnits(tipAtomic, DEFAULT_DECIMALS),
+    feeDisplay: formatUnits(feeAtomic, DEFAULT_DECIMALS),
     netDisplay: formatUnits(netAtomic, DEFAULT_DECIMALS),
   }
 }
 
 /** Swap-on-withdraw view of a record: the DAI deductions ahead of the swap, the escrow's swap
- *  input, and the submit-time output estimate where recorded. */
+ *  input, and the submit-time output estimate where recorded. The direct deductions come through
+ *  {@link withdrawalAmounts}, so the portal's cut stays capped at what the prover tip leaves. */
 export interface SwapWithdrawalAmounts {
   grossAtomic: bigint
   /** All DAI deductions ahead of the swap. */
@@ -70,11 +93,7 @@ export interface SwapWithdrawalAmounts {
 type SwapWithdrawalAmountFields = WithdrawalAmountFields &
   Pick<
     WithdrawalRecord,
-    | "swapOutput"
-    | "swapRelayerTip"
-    | "swapFpcFundingCut"
-    | "swapEstimatedOut"
-    | "swapOutputDecimals"
+    "swapOutput" | "swapRelayerTip" | "swapEstimatedOut" | "swapOutputDecimals"
   >
 
 /** Undefined for a direct withdrawal — `withdrawalAmounts` is the whole story there. */
@@ -82,14 +101,11 @@ export function swapWithdrawalAmounts(
   record: SwapWithdrawalAmountFields,
 ): SwapWithdrawalAmounts | undefined {
   if (record.swapOutput == null) return undefined
-  const { grossAtomic, tipAtomic, tipKnown } = withdrawalAmounts(record)
+  const { grossAtomic, feeAtomic: directFeeAtomic } = withdrawalAmounts(record)
 
-  const cutKnown = record.swapFpcFundingCut != null
   const feeAtomic =
-    tipAtomic +
-    (cutKnown ? BigInt(record.swapFpcFundingCut as string) : 0n) +
-    (record.swapRelayerTip != null ? BigInt(record.swapRelayerTip) : 0n)
-  const feeKnown = tipKnown && cutKnown
+    directFeeAtomic + (record.swapRelayerTip != null ? BigInt(record.swapRelayerTip) : 0n)
+  const feeKnown = record.relayerTip != null && record.fpcFundingCut != null
   const diff = grossAtomic - feeAtomic
   const swapInputAtomic = diff > 0n ? diff : 0n
 

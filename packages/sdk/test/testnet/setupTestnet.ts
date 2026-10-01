@@ -33,12 +33,7 @@ import { resolve as resolvePath } from "path"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
-import {
-  deriveMasterIncomingViewingSecretKey,
-  deriveMasterOutgoingViewingSecretKey,
-} from "@aztec/stdlib/keys"
-import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
-import { DomainSeparator } from "@aztec/constants"
+import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { TESTNET_NODE_URL, AZTEC_NODE_API_KEY, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 
 import {
@@ -53,7 +48,6 @@ import {
   createNode,
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import type { MasterKeyProvider } from "../../src/obsidion/cancel/buildCancelTxRequest.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import { NO_FROM, type Account, type Salt } from "@aztec/aztec.js/account"
@@ -79,6 +73,8 @@ export interface SetupTestnetOptions {
   dataDirectory?: string
   /** Build the real testnet oxide TEE signer + spend-metadata resolver. */
   attachTeeSigner?: boolean
+  /** Front-end composition supplies the front-core TEE source without reversing the package graph. */
+  loadTeeSigner?(l1RpcUrl: string): Promise<TeeSigner | undefined>
   /**
    * Deploy the account on-chain. A fresh Schnorr account needs this (it does
    * not auto-deploy); alpha accounts auto-deploy on their first tx, so this is
@@ -103,7 +99,6 @@ export interface TestnetSetupResult {
   passwordFpcAddress?: AztecAddress
   /** PasswordFPC payment method — built only when FPC_PASSWORD is set. */
   passwordFeePaymentMethod?: PasswordFPCPaymentMethod
-  masterKeyProvider: MasterKeyProvider
   teardown: () => Promise<void>
   /** Present only when `attachTeeSigner` was set: the real testnet oxide TEE signer. */
   teeSigner?: TeeSigner
@@ -111,23 +106,6 @@ export interface TestnetSetupResult {
   resolveSpendMetadata?: SpendMetadataResolver
 }
 
-/**
- * Build a `MasterKeyProvider` from the alpha account's secret key:
- *   ovsk = deriveMasterOutgoingViewingSecretKey(secretKey)
- *   tsk  = sha512ToGrumpkinScalar([secretKey, DomainSeparator.TSK_M])
- */
-function makeMasterKeyProviderFromSecret(secretKey: Fr): MasterKeyProvider {
-  const ovsk = deriveMasterOutgoingViewingSecretKey(secretKey)
-  const tsk = sha512ToGrumpkinScalar([secretKey, DomainSeparator.TSK_M])
-  return {
-    async getOvsk() {
-      return { hi: ovsk.hi, lo: ovsk.lo }
-    },
-    async getTsk() {
-      return { hi: tsk.hi, lo: tsk.lo }
-    },
-  }
-}
 
 const TESTNET_FEE_MULTIPLIER = 2n
 
@@ -152,9 +130,9 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   // PXE MUST run with `proverEnabled: true` for testnet — the node's
   // `TxProofValidator` uses a real BB circuit verifier that rejects the
   // test prover's fake proofs with `Invalid proof`. Mirrors
-  // `packages/backend/scripts/bridgeFeeJuice.ts` which sets
+  // `packages/tooling/l2-contracts-deployer/scripts/bridgeFeeJuice.ts` which sets
   // `proverEnabled = !isSandbox`. (Server-side PXE proving for testnet
-  // is several seconds per circuit — no native JSI, just WASM via bb.js.)
+  // is several seconds per circuit — WASM via bb.js.)
   const wallet = await ObsidionWalletTest.create(node, {
     proverEnabled: true,
     dataDirectory: options?.dataDirectory,
@@ -382,8 +360,6 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
       `(keys: ${options?.secretKey ? "fixed" : "fresh"})`,
   )
 
-  const masterKeyProvider = makeMasterKeyProviderFromSecret(secretKey)
-
   // Optional: wire the real testnet oxide TEE signer (mirrors the app's
   // createOxideTeeSignerSource path). oxide-token / paylink ops won't
   // validate without it. The oxide env-registry client must fetch its
@@ -402,18 +378,18 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
         "[setupTestnet] attachTeeSigner: oxide manifest tuple unavailable after initialize()",
       )
     }
-    const l1RpcUrl = process.env.TESTNET_L1_RPC_URL ?? process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET
+    const l1RpcUrl = process.env.TESTNET_L1_RPC_URL
     if (!l1RpcUrl) {
       throw new Error(
         "[setupTestnet] attachTeeSigner needs TESTNET_L1_RPC_URL (L1 JSON-RPC for the testnet binding)",
       )
     }
-    // Lazy imports so non-TEE callers never pull front-core / viem chains.
-    const { createOxideTeeSignerSource } = await import(
-      "../../../front-core/src/tee/teeSignerSource.js"
-    )
-    const { sepolia } = await import("viem/chains")
-    teeSigner = await createOxideTeeSignerSource({ l1RpcUrl, l1Chain: sepolia }).load()
+    if (!options.loadTeeSigner) {
+      throw new Error(
+        "[setupTestnet] attachTeeSigner needs a front-end supplied loadTeeSigner callback",
+      )
+    }
+    teeSigner = await options.loadTeeSigner(l1RpcUrl)
     if (!teeSigner) {
       throw new Error("[setupTestnet] attachTeeSigner: TEE signer failed to load from oxide tuple")
     }
@@ -451,7 +427,6 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
     sponsorFpcAddress,
     passwordFpcAddress,
     passwordFeePaymentMethod,
-    masterKeyProvider,
     teeSigner,
     resolveSpendMetadata,
     // Opt-in teardown: only a caller that passed `options` (benchmark /

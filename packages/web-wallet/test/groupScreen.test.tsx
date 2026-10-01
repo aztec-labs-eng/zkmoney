@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { accountLocalStorage } from "../src/platform/storage/accountLocalStorage"
+import { walletStorage } from "../src/platform/storage/walletStorage"
 
 const DECIMALS = 6
 const usd = (n: number) => BigInt(Math.round(n * 10 ** DECIMALS))
@@ -195,7 +196,7 @@ describe("GroupScreen", () => {
 
   /** A group where only the viewer has delivered a signing key. */
   const waitingOn = async (tags: string[]) => {
-    localStorage.clear()
+    for (const key of walletStorage.keys()) walletStorage.removeItem(key)
     rememberGroup(accountLocalStorage, {
       groupId: GROUP_ID,
       name: "Ski trip",
@@ -209,7 +210,7 @@ describe("GroupScreen", () => {
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
-    localStorage.clear()
+    for (const key of walletStorage.keys()) walletStorage.removeItem(key)
     navigate.mockClear()
     reportError.mockClear()
     addExpense.mockClear()
@@ -238,7 +239,7 @@ describe("GroupScreen", () => {
   })
 
   it("turns away a group this device does not hold", async () => {
-    localStorage.clear()
+    for (const key of walletStorage.keys()) walletStorage.removeItem(key)
     await render("1700000000-ffffff")
     expect(container.textContent).toContain("This group isn't on this device")
   })

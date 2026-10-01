@@ -7,17 +7,18 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import "../../design-system/src/styles/styles.css"
 import "./app.css"
 import { App } from "./App"
-import { prefetchEligibilityTree } from "./eligibility"
 import { captureInviteParam } from "./invites"
 import { captureTrafficSource } from "./lib/trafficSource"
+import { mountApp } from "./mountApp"
 import { preloadImages } from "./preloadImages"
+import { captureRemindersIntent } from "./reminders"
 import { wagmiAdapter } from "./wallet/config"
 
 // Source first: it reads ?invite before captureInviteParam strips it.
 captureTrafficSource()
 captureInviteParam()
+captureRemindersIntent()
 preloadImages()
-prefetchEligibilityTree()
 
 if (discardIncompatibleCampaignSession()) {
   setJoined(false)
@@ -26,7 +27,8 @@ if (discardIncompatibleCampaignSession()) {
 
 const queryClient = new QueryClient()
 
-createRoot(document.getElementById("root")!).render(
+void mountApp(
+  createRoot(document.getElementById("root")!),
   <StrictMode>
     <WagmiProvider config={wagmiAdapter.wagmiConfig}>
       <QueryClientProvider client={queryClient}>

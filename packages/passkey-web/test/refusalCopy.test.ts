@@ -1,19 +1,27 @@
 /** One refusal row per policy error, the two that offer no retry, and a consumer's own rows. */
 import { describe, expect, it } from "vitest"
 import * as errors from "../src/policy/passkeyErrors.js"
+import { MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "../src/policy/passkeyCapabilities.js"
 import {
+  IN_APP_BROWSER_REFUSAL,
+  IN_APP_BROWSER_ROWS,
   IOS_FLOOR_COPY,
+  MAC_BROWSER_FLOOR_COPY,
+  MISMATCH_COPY,
   PHONE_STEPS_COPY,
   REFUSAL_FALLBACK,
   REFUSAL_ROWS,
+  SIGN_IN_SHEET_COPY,
   refusalFor,
   stepsCopyFor,
 } from "../src/policy/refusalCopy.js"
+import { IOS_PASSKEY_FLOOR } from "../src/policy/userAgentInfo.js"
 
 const POLICY_ERRORS = [
   errors.PhoneRequiredError,
   errors.LocalPasskeyRequiredError,
   errors.DeviceBoundPasskeyError,
+  errors.IncompleteCreationError,
   errors.NoPrfError,
   errors.SingleSaltProviderError,
   errors.NoWalletForPasskeyError,
@@ -43,7 +51,7 @@ describe("refusalFor", () => {
       new errors.UnsupportedProviderError("manager").name,
       new errors.SecurityKeyNoPrfError().name,
       new errors.SecurityKeyRequiredError().name,
-      new errors.RelatedOriginPasskeyError("auth.zk.money").name,
+      new errors.RelatedOriginPasskeyError().name,
     ]
     expect(Object.keys(REFUSAL_ROWS).sort()).toEqual(names.sort())
   })
@@ -51,6 +59,8 @@ describe("refusalFor", () => {
   it("offers no retry where another attempt cannot help", () => {
     expect(refusalFor(new errors.RotatedCredentialError()).retry).toBe(false)
     expect(refusalFor(new errors.AmbiguousPasskeyError()).retry).toBe(false)
+    // The browser's version cannot change between attempts.
+    expect(refusalFor(new errors.PhoneUnreachableError()).retry).toBe(false)
     expect(refusalFor(new errors.PhoneRequiredError()).retry).toBe(true)
     expect(refusalFor({ name: "error" })).toBe(REFUSAL_FALLBACK)
   })
@@ -68,19 +78,27 @@ describe("refusalFor", () => {
     expect(refusalFor(new errors.PhoneRequiredError(), extra)).toBe(REFUSAL_ROWS.PhoneRequiredError)
     expect(refusalFor({ name: "PasskeyMismatchError" })).toBe(REFUSAL_FALLBACK)
   })
+
+  it("sends a browser that can't run passkeys to the phone's browser, retrying only where it can help", () => {
+    const unsupported = refusalFor({ name: "NotSupportedError" }, IN_APP_BROWSER_ROWS)
+    const inApp = refusalFor({ name: IN_APP_BROWSER_REFUSAL }, IN_APP_BROWSER_ROWS)
+    expect(unsupported).toMatchObject({ retry: true, openInBrowser: true })
+    expect(unsupported.message).toContain("open it in your phone's browser")
+    expect(inApp).toEqual({ ...unsupported, retry: false })
+    // Neither is a policy error, so the shared rows never answer for them.
+    expect(refusalFor({ name: "NotSupportedError" })).toBe(REFUSAL_FALLBACK)
+  })
 })
 
 describe("copy", () => {
-  it("carries the two steps, a caption and a cancel, naming both routes", () => {
+  it("carries the two creation steps, a caption and a cancel, naming both routes", () => {
     expect(PHONE_STEPS_COPY.caption).toContain("passkey")
     expect(PHONE_STEPS_COPY.cancelLabel).toBe("Cancel")
-    for (const steps of [PHONE_STEPS_COPY.signInSteps, PHONE_STEPS_COPY.createSteps]) {
-      expect(steps).toHaveLength(2)
-      // A laptop cannot tell where the passkey lives, so neither route may be the only one offered.
-      const shown = [...steps, PHONE_STEPS_COPY.caption].join(" ")
-      expect(shown).toMatch(/phone/i)
-      expect(shown).toMatch(/security key/i)
-    }
+    expect(PHONE_STEPS_COPY.createSteps).toHaveLength(2)
+    // A laptop cannot tell where the passkey will live, so neither route may be the only one offered.
+    const shown = [...PHONE_STEPS_COPY.createSteps, PHONE_STEPS_COPY.caption].join(" ")
+    expect(shown).toMatch(/phone/i)
+    expect(shown).toMatch(/security key/i)
   })
 
   it("never asks a user who is signing up for the passkey they signed up with", () => {
@@ -90,27 +108,80 @@ describe("copy", () => {
     )
   })
 
-  it("offers one button per route a laptop may take, each with the hint that opens it", () => {
-    expect(PHONE_STEPS_COPY.routes.map((route) => route.hint)).toEqual(["hybrid", "security-key"])
-    expect(PHONE_STEPS_COPY.routes[0]!.label).toMatch(/QR/i)
-    expect(PHONE_STEPS_COPY.routes[1]!.label).toMatch(/security key/i)
-    // The browser this cannot reach a phone has one route, so it gets one button.
-    expect(PHONE_STEPS_COPY.noPhone.routes.map((route) => route.hint)).toEqual(["security-key"])
+  it("offers one control per route a laptop may take, each with the hint that opens it", () => {
+    expect(PHONE_STEPS_COPY.routes).toEqual([
+      { hint: "hybrid", label: "Create account using my phone" },
+      { hint: "security-key", label: "Have a security key? Use it instead" },
+    ])
+    // The browser that cannot reach a phone has one route, so it gets one button.
+    expect(PHONE_STEPS_COPY.noPhone.routes).toEqual([
+      { hint: "security-key", label: "Create account with my security key" },
+    ])
   })
 
-  it("names the iOS floor", () => {
-    expect(IOS_FLOOR_COPY).toContain("18.4")
+  it("says what the browser shows next, and why the phone, before the prompt opens", () => {
+    expect(PHONE_STEPS_COPY.title).toBe("Create account by saving a passkey on your phone")
+    expect(PHONE_STEPS_COPY.subtitle).toBe("One-time setup. About 20 seconds.")
+    expect(PHONE_STEPS_COPY.previewLabel).toBe("What you should see next")
+    expect(PHONE_STEPS_COPY.why).toEqual({
+      title: "Why use the phone?",
+      body: "A passkey saved on your phone can sync across your devices.",
+    })
+    const { noPhone } = PHONE_STEPS_COPY
+    expect(noPhone.title).toBe("Create account with your security key")
+    expect(noPhone.subtitle).toBe(PHONE_STEPS_COPY.subtitle)
+    expect(noPhone.note).toBe(
+      "The passkey is saved on your security key, which keeps the only copy. Keep it safe.",
+    )
+    // Nothing on the key-only sheet names a route this browser lacks.
+    const shown = [noPhone.title, noPhone.subtitle, noPhone.note, noPhone.routes[0]!.label]
+    expect(shown.join(" ")).not.toMatch(/scan|QR|phone/i)
+  })
+
+  it("the sign-in sheet names one action and promises no device", () => {
+    expect(SIGN_IN_SHEET_COPY.title).toBe("Sign in")
+    expect(SIGN_IN_SHEET_COPY.continueLabel).toBe("Continue")
+    expect(SIGN_IN_SHEET_COPY.cancelLabel).toBe("Cancel")
+    // The browser's chooser lists whatever holds the passkey, so the sheet must not steer to one.
+    expect(SIGN_IN_SHEET_COPY.subtitle).toMatch(/passkey/i)
+    expect(SIGN_IN_SHEET_COPY.subtitle).not.toMatch(/phone|security key|this computer|QR/i)
+  })
+
+  it("the mismatch verdicts: the certain wrong key has no retry and points at Show passkeys; the weaker one keeps retry", () => {
+    // The same copy would answer a retry; another device is picked in the browser's full chooser.
+    expect(MISMATCH_COPY["wrong-key"].retry).toBe(false)
+    expect(MISMATCH_COPY["wrong-key"].message).toMatch(/wrong key/i)
+    expect(MISMATCH_COPY["wrong-key"].message).toMatch(/Show passkeys/)
+    // The phone route is the QR code; the card says so, since the prompt's own labels do not.
+    expect(MISMATCH_COPY["wrong-key"].message).toMatch(/phone \(scan the QR code with it\)/i)
+    expect(MISMATCH_COPY["wrong-key"].message).toMatch(/security key/i)
+    expect(MISMATCH_COPY["not-reproduced"].retry).toBe(true)
+  })
+
+  it("names the iOS floor and the two ways past it, and blames nothing else", () => {
+    expect(IOS_FLOOR_COPY).toContain(`iOS ${IOS_PASSKEY_FLOOR} or later`)
+    expect(IOS_FLOOR_COPY).toContain("Update iOS")
+    expect(IOS_FLOOR_COPY).toContain("another device")
+    expect(IOS_FLOOR_COPY).not.toMatch(/bug|extension|another browser/i)
+  })
+
+  it("names the Mac browser floors and the ways past them", () => {
+    const message = new errors.PhoneUnreachableError().message
+    expect(message).toBe(MAC_BROWSER_FLOOR_COPY)
+    expect(message).toContain(`Safari ${MAC_SAFARI_FLOOR} or later`)
+    expect(message).toContain(`Firefox ${MAC_FIREFOX_FLOOR} or later`)
+    expect(message).toContain("Chrome")
+    expect(message).toContain("Software Update")
+    expect(REFUSAL_ROWS.PhoneUnreachableError!.title).toContain("Chrome")
   })
 
   it("offers security-key steps where no phone can be reached", () => {
     const { noPhone } = PHONE_STEPS_COPY
-    expect(noPhone.signInSteps).toHaveLength(2)
     expect(noPhone.createSteps).toHaveLength(2)
     // What the user is told to do may not name a route this browser lacks; the caption may still
     // explain why the phone is out.
     const todo = [
       noPhone.hero.title,
-      ...noPhone.signInSteps,
       ...noPhone.createSteps,
       ...noPhone.routes.map((route) => route.label),
     ].join(" ")
@@ -139,7 +210,65 @@ describe("copy", () => {
 
   it("names both routes when the wrong device answered", () => {
     expect(REFUSAL_ROWS.PhoneRequiredError!.title).toContain("security key")
-    expect(new errors.PhoneRequiredError().message).toMatch(/security key/)
+    const unnamed = new errors.PhoneRequiredError()
+    expect(unnamed.message).toBe(
+      "Scan the QR code with the phone that holds your passkey, or plug in your security key.",
+    )
+    expect(unnamed.providerName).toBeUndefined()
+  })
+
+  it("tells an unnamed laptop sign-up where to create its passkey, since it has none yet", () => {
+    const signUp = new errors.PhoneRequiredError({ ceremony: "create" })
+    expect(signUp.name).toBe("PhoneRequiredError")
+    expect(refusalFor(signUp)).toBe(REFUSAL_ROWS.PhoneRequiredError)
+    expect(signUp.message).toBe(
+      "To sign up on this computer, create your passkey on your phone or a security key. When you " +
+        "try again, skip any offer from a password manager on this computer. If a QR code appears, " +
+        "scan it with your phone. Or use your security key.",
+    )
+    // A password manager on the phone is accepted, so every one named is this computer's.
+    for (const sentence of signUp.message.split(/(?<=\.) /)) {
+      if (/password manager/.test(sentence)) expect(sentence).toMatch(/this computer/)
+    }
+    // A named provider keeps its own advice on a sign-up.
+    expect(
+      new errors.PhoneRequiredError({ ceremony: "create", providerName: "Bitwarden" }).message,
+    ).toBe(new errors.PhoneRequiredError({ providerName: "Bitwarden" }).message)
+  })
+
+  it("tells a laptop sign-up which provider answered and how to get past it next time", () => {
+    // 1Password is accepted on a phone, so the skip must be tied to this device and this attempt.
+    const named = new errors.PhoneRequiredError({ providerName: "1Password" })
+    expect(named.name).toBe("PhoneRequiredError")
+    expect(named.providerName).toBe("1Password")
+    expect(named.message).toMatch(/^1Password saved this passkey on this device/)
+    expect(named.message).toContain(
+      "a sign-up here needs a phone over a QR code, or a security key",
+    )
+    expect(named.message).toContain("When you try again, skip 1Password's offer on this device.")
+    expect(named.message).toContain("If a QR code appears, scan it with your phone.")
+    expect(named.message).not.toMatch(
+      /must be on your phone|holds your passkey|Select|this computer/,
+    )
+    expect(refusalFor(named)).toBe(REFUSAL_ROWS.PhoneRequiredError)
+  })
+
+  it("points a Windows Hello answer at Windows' own prompt", () => {
+    const windows = new errors.PhoneRequiredError({ providerName: "Windows Hello" })
+    expect(windows.message).toMatch(/^Windows Hello saved this passkey on this computer/)
+    expect(windows.message).toContain("choose another way to save it")
+    expect(windows.message).toMatch(/phone/)
+    expect(windows.message).toMatch(/security key/)
+    expect(windows.message).not.toMatch(/holds your passkey|Select|skip/)
+  })
+
+  it("ties every skip or refusal in the named copy to this device", () => {
+    for (const providerName of ["Bitwarden", "Windows Hello", "Google Password Manager"]) {
+      const sentences = new errors.PhoneRequiredError({ providerName }).message.split(/(?<=\.) /)
+      for (const sentence of sentences.filter((s) => /\bskip\b|\bnot\b/.test(s))) {
+        expect(sentence).toMatch(/this device|this computer/)
+      }
+    }
   })
 
   it("tells an unsupported key from an unsupported manager", () => {

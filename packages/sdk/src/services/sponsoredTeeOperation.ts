@@ -14,7 +14,7 @@
  *     they are keyed by (contract, slot), so per-call attachment was never
  *     load-bearing.
  *
- * Batch layout (MAX_SPONSORED_CALLS = 4): [account auth?, ...ops,
+ * Batch layout (MAX_SPONSORED_CALLS = 5): [account auth?, ...ops,
  * ...teeUnsignedInteractions, publish_da].
  */
 import { Contract, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
@@ -26,6 +26,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { createLogger } from "@aztec/foundation/log"
 import {
   buildNoteSignatureCapsule,
+  buildPlainExecutorUserPayloadCapsules,
   buildSeedCapsule,
   buildStrictModeCapsule,
   buildTeeMetadataCapsule,
@@ -34,6 +35,8 @@ import {
   buildTeeWithdrawalMessageHashesCapsule,
   buildWithdrawalSignatureCapsule,
 } from "@oxide/oxide-client/capsules.js"
+import { assertPlainWithdrawals } from "@oxide/oxide-client/l2_operations.js"
+import { declaredWithdrawals, type PlainWithdrawalContext } from "../oxide/plainWithdrawal.js"
 import { TEEMetadata, type SpentDeposit, type TeeSigner } from "@oxide/oxide-lib/types.js"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import {
@@ -59,6 +62,7 @@ import {
 } from "../feePaymentMethod/index.js"
 import { computePublishDaLogEmittedLengths } from "../oxide/publishDaLogs.js"
 import { dedupeByAddressString } from "./teeOperation.js"
+import { assertSigningKeyApproved } from "./teeSignerApproval.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type { BenchmarkFlow } from "@obsidion/core/types"
 import { benchmarkRegistry } from "../obsidion/benchmark/benchmarkRegistry.js"
@@ -82,6 +86,8 @@ export interface SponsoredTeeOperationArgs {
   railId: number
   policy: ClaimFpcPolicy
   user: AztecAddress
+  /** Owner of the intent capsule when the account authorizing the ops is not the paying `user`. */
+  intentsAccount?: AztecAddress
   tokenContract: Contract
   signer: TeeSigner
   operations: Operation[]
@@ -92,7 +98,8 @@ export interface SponsoredTeeOperationArgs {
   additionalScopes?: AztecAddress[]
   /** Class witnesses aligned with `operations` (undefined for ByAddress targets). */
   operationClassWitnesses: (ClassWitnessInput | undefined)[]
-  /** Account authorization riding the batch (authorize_intents), when the ops consume intents. */
+  /** Account authorization riding the batch (authorize_intents); absent when the ops consume
+   * intents an earlier batch authorized. */
   accountCall?: { call: FunctionCall; classWitness: ClassWitnessInput }
   /**
    * Non-token calls riding the batch that the TEE does not sign — oxide `submit`'s seam of the
@@ -107,6 +114,8 @@ export interface SponsoredTeeOperationArgs {
    * that holds less than the link claims.
    */
   expectedWithdrawalAmount?: bigint
+  /** The deployment's plain withdrawal executor and portal state. Required when the batch withdraws. */
+  plainWithdrawal?: PlainWithdrawalContext
   intentHashes?: Fr[]
   combinedAuthWitness?: AuthWitness
   /** First-tx subscribe on this rail: ride `subscribe` instead of `sponsor`, with the witnesses
@@ -155,6 +164,17 @@ export async function buildSponsoredTeeOperation(
   if (operations.length === 0) {
     throw new Error("buildSponsoredTeeOperation called with no operations")
   }
+  const declared = declaredWithdrawals(operations)
+  if (declared.length > 0 && !args.plainWithdrawal) {
+    throw new Error(
+      "buildSponsoredTeeOperation: a withdrawal needs the deployment's plain withdrawal executor",
+    )
+  }
+  assertPlainWithdrawals(declared, {
+    plainWithdrawalExecutor: args.plainWithdrawal?.executor,
+    fpcFundingCut: args.plainWithdrawal?.fpcFundingCut,
+    portalFrozen: args.plainWithdrawal?.frozen,
+  })
   const teeUnsigned = await Promise.all((args.teeUnsignedInteractions ?? []).map(toCallAndCapsules))
   const fixedCalls = (args.accountCall ? 1 : 0) + teeUnsigned.length + 1 // auth? + unsigned + publish_da
   if (operations.length + fixedCalls > MAX_SPONSORED_CALLS) {
@@ -216,6 +236,7 @@ export async function buildSponsoredTeeOperation(
       railId: args.railId,
       policy: args.policy,
       user,
+      intentsAccount: args.intentsAccount,
       innerCalls,
       classWitnesses,
       intentHashes: args.intentHashes,
@@ -319,6 +340,15 @@ export async function buildSponsoredTeeOperation(
     } = signOutput
     const { createdNotes, withdrawals } = tokenOperation
 
+    // The key that signed, checked before any capsule or payload exists; the recipient's PXE would
+    // drop every note signed by an unapproved key. The TEE metadata capsule carries this same key.
+    const signerPublicKey = await assertSigningKeyApproved({
+      signer,
+      node,
+      tokenAddress: tokenContract.address,
+      blockHash: anchorBlockHash,
+    })
+
     const sigCapsules = await Promise.all(
       createdNotes.map((note, j) =>
         buildNoteSignatureCapsule(tokenContract.address, note.randomness, signatures[j]!),
@@ -343,15 +373,29 @@ export async function buildSponsoredTeeOperation(
         ),
       ),
     )
+    // The relayer rebuilds each withdrawal's user payload from the recipient and relayer tip these
+    // capsules publish (TEMPORARY upstream, OX-1700).
+    if (declared.length === 0 && withdrawals.length > 0) {
+      throw new Error(
+        "buildSponsoredTeeOperation: the batch withdraws without declaring its user payloads",
+      )
+    }
+    const userPayloadCapsules = await buildPlainExecutorUserPayloadCapsules(
+      tokenContract.address,
+      withdrawals,
+      declared.map((withdrawal) => withdrawal.userPayload),
+      args.plainWithdrawal?.executor,
+    )
     const realCallCapsules = [
       seedCapsule,
       buildStrictModeCapsule(tokenContract.address),
       ...sigCapsules,
       ...dummyCapsules,
       ...withdrawalSigCapsules,
+      ...userPayloadCapsules,
     ]
 
-    const teeMetadata = TEEMetadata.fromPublicKey(signer.publicKey, await anchorBlockHeader.hash())
+    const teeMetadata = TEEMetadata.fromPublicKey(signerPublicKey, anchorBlockHash)
     const publishDa = await toCallAndCapsules(
       tokenContract.methods.publish_da!().with({
         capsules: [
@@ -402,10 +446,8 @@ export async function buildSponsoredTeeOperation(
     return { payload: finalizedPayload, gasDelta }
   }
 
-  // The finalized batch appends `publish_da`, which the flat caps cover and whose inventory
-  // marginal is zero (the operation entries budget their own DA leg), so the simulated calls
-  // price the whole tx under either policy shape.
-  const fee = claimFpcSponsoredFee(args.policy, innerCalls)
+  // Priced as sent: the finalized batch appends `publish_da`.
+  const fee = claimFpcSponsoredFee(args.policy, [...innerCalls, { name: "publish_da" }])
 
   return { payload, sendOpts: { additionalScopes, finalize, fee } }
 }

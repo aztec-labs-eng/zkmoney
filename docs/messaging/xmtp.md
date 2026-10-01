@@ -11,7 +11,7 @@ The wallet uses [XMTP](https://xmtp.org) to deliver peer-to-peer messages outsid
 
 Transfers themselves never ride XMTP — see "Incoming transfers are chain-native" below. XMTP only transports these messages. It does not prove payments or identity. The wallet checks tag claims against the Registry.
 
-> Source of truth: `packages/sdk/src/xmtp/*` (identity, codecs, and builders), `packages/front-core/src/core/services/RegistryTagResolver.ts` (tag reads), `packages/front-core/src/core/handshake/*` (serverless link codec and flow), `packages/front-core/src/xmtp/*` (transport ports, broadcasters, receivers, and inbox driver), and `packages/mobile/wallet-mobile/src/backend/xmtp/*` (React Native client and adapters).
+> Source of truth: `packages/sdk/src/xmtp/*` (identity, codecs, and builders), `packages/front-core/src/core/services/RegistryTagResolver.ts` (tag reads), `packages/front-core/src/core/handshake/*` (serverless link codec and flow), `packages/front-core/src/xmtp/*` (transport ports, broadcasters, receivers, and inbox driver), and `packages/web-wallet/src/platform/xmtp/*` (browser client and lifecycle).
 
 ## Identity derivation
 
@@ -21,11 +21,11 @@ The xmtp-bot derives its own key with `deriveXmtpSigner` in `packages/sdk/src/xm
 
 ## Client ownership and lifecycle
 
-The mobile `XmtpClientManager` implementation is in `packages/mobile/wallet-mobile/src/backend/xmtp/XmtpClientManager.ts`. It is a singleton with one initialization promise shared by concurrent callers. A cold start uses `Client.create`; a warm start uses `Client.build` with the cached `xmtp.v2.inboxId`.
+The web client is `WebXmtpClient` in `packages/web-wallet/src/platform/xmtp/WebXmtpClient.ts`, over the XMTP browser SDK. A cold start uses `Client.create`; a warm start uses `Client.build` with the per-account cached `xmtp.v2.inboxId.<xmtpAddress>`. The browser SDK's OPFS database allows a single connection, so `packages/web-wallet/src/platform/xmtp/xmtpLifecycle.ts` lets one visible tab own the client.
 
-Front-core does not implement the client. It owns the platform-neutral `XmtpClientManagerLike` interface in `packages/front-core/src/xmtp/types.ts` and `XmtpInboxReceiverDriver` in `packages/front-core/src/xmtp/inboxDriver.ts`. The mobile manager implements this interface structurally. Its sender and receiver adapters connect the React Native XMTP SDK to the front-core code.
+Front-core does not implement the client. It owns the platform-neutral `XmtpClientManagerLike` interface in `packages/front-core/src/xmtp/types.ts` and `XmtpInboxReceiverDriver` in `packages/front-core/src/xmtp/inboxDriver.ts`. `WebXmtpClient` implements this interface.
 
-The SDK encrypts its local message database with a 32-byte `dbEncryptionKey` derived from the master secret under the `xmtp-store` domain. It does not persist this key. It caches the inbox id in AsyncStorage. The master secret can recreate the identity, but it does not restore local message history or installation state.
+The SDK encrypts its local message database with a 32-byte `dbEncryptionKey` derived from the master secret under the `xmtp-store` domain. It does not persist this key. It caches the inbox id in local storage. The master secret can recreate the identity, but it does not restore local message history or installation state.
 
 ## The bootstrap EOA is the messaging address
 
@@ -79,7 +79,7 @@ Fallback text is generic: `Payment request` or `Request declined`. This keeps re
 
 ### Delivery and verification
 
-Front-core's `RequestBroadcaster` sends announcements and lifecycle signals. On mobile, `packages/mobile/wallet-mobile/src/backend/xmtp/RequestDeliveryAdapter.ts` implements `RequestDelivery.announce`. It resolves the contact's current `xmtpAddress` through `RegistryTagResolver`, builds the announcement, and sends it through `RequestBroadcaster`. Delivery is best-effort, so a local outgoing row remains stored when resolution or delivery fails. Shareable link requests have no fixed contact, so the adapter skips them. Their request data is included in the `/request#<fragment>` link instead.
+Front-core's `RequestBroadcaster` sends announcements and lifecycle signals. In the web wallet, `announceOutgoingRequest` in `packages/web-wallet/src/features/contacts/requestFlow.ts` resolves the contact's current `xmtpAddress`, builds the announcement, and sends it through `RequestBroadcaster`. Delivery is best-effort, so a local outgoing row remains stored when resolution or delivery fails. Shareable link requests have no fixed contact, so they are not announced. Their request data is included in the `/request#<fragment>` link instead.
 
 `XmtpInboxReceiverDriver` sends inbound lifecycle messages to front-core's `RequestReceiver`. The receiver accepts a request announcement only when the claimed requester's Registry bootstrap address is on the authenticated XMTP peer's inbox. It accepts a declined signal only when the stored contact's bootstrap address is.
 

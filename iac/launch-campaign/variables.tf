@@ -85,21 +85,21 @@ variable "preview_domain" {
 }
 
 variable "invite_domain" {
-  description = "Hostname of the bare-domain invite host (invite.tf), the target of INVITE_LINK_BASE_URL. Null uses the per-env default (staging: invite.staging.zk.money; dev: invite-aws.dev.zk.money, still parallel to Vercel; none for prod, whose host has no basic-auth curtain and is enabled deliberately at launch). An empty string skips it. Needs site_domain: the certificate is shared."
+  description = "Hostname of the bare-domain invite host (invite.tf), the target of INVITE_LINK_BASE_URL. Null uses the per-env default (staging: invite.staging.zk.money; prod: invite.zk.money; dev: invite-aws.dev.zk.money, still parallel to Vercel). An empty string skips it. Needs site_domain: the certificate is shared."
   type        = string
   default     = null
 }
 
 variable "basic_auth_required" {
-  description = "The parallel front end answers 503 until its KeyValueStore basic-auth key exists (README). Set false only when intentional public access begins."
+  description = "Whether the front end answers 503 without its KeyValueStore basic-auth key. Null requires the key on dev and staging, but permits its removal on prod. A present key still gates every environment."
   type        = bool
-  default     = true
+  default     = null
 }
 
 variable "waf_count_mode" {
-  description = "Count the managed rule groups and rate rule instead of blocking. Geo enforcement is controlled separately by the environment. Keep true by default; set false explicitly per environment after its traffic review."
+  description = "Count the managed rule groups and rate rule instead of blocking. Set true for an emergency rollout override. Geo enforcement is the only per-environment WAF difference and is controlled separately."
   type        = bool
-  default     = true
+  default     = false
   nullable    = false
 }
 
@@ -108,12 +108,6 @@ variable "waf_rate_limit_per_5min" {
   type        = number
   default     = 2000
   nullable    = false
-}
-
-variable "rds_instance_class" {
-  description = "Instance class for the staging/prod campaign database (rds.tf; dev has no RDS). One value for both so staging mirrors prod."
-  type        = string
-  default     = "db.t4g.micro"
 }
 
 variable "rds_deletion_protection" {

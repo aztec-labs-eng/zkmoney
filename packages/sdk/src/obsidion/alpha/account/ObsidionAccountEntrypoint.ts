@@ -14,35 +14,18 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { encodeArguments, FunctionAbi, FunctionCall, FunctionSelector } from "@aztec/stdlib/abi"
 import { AlphaAuthProvider } from "../auth/AlphaAuthProvider.js"
-import { assertNotCancelled } from "../../cancel/abort.js"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { DomainSeparator } from "@aztec/constants"
-import { L1_CHAIN_ID } from "@obsidion/core/constants"
-
-export const DEFAULT_CHAIN_ID = L1_CHAIN_ID.LOCAL
-export const DEFAULT_VERSION = 1
+import { computeOuterAuthWitHash } from "@aztec/stdlib/auth-witness"
 
 const INTENT_HASHES_LEN = 4
 
 type EntrypointType = "entrypoint" | "entrypoint_with_intent"
 
-export interface AlphaEntrypointOptions extends DefaultAccountEntrypointOptions {
-  /**
-   * Cancel predicate, threaded from `ObsidionWallet.sendTx` via `executionOptions`.
-   * Checked immediately before the passkey sign so an off-chain cancel in the
-   * confirm→sign window aborts before the OS sheet. Undefined for callers that
-   * don't wire cancellation (cancel) — the guard is then a no-op.
-   */
-  isCancelled?: () => boolean
-}
+export type AlphaEntrypointOptions = DefaultAccountEntrypointOptions
 
 export class ObsidionAccountEntrypoint implements EntrypointInterface {
-  constructor(
-    private address: AztecAddress,
-    private authProvider: AlphaAuthProvider,
-    private chainId: number = DEFAULT_CHAIN_ID,
-    private version: number = DEFAULT_VERSION,
-  ) {}
+  constructor(private address: AztecAddress, private authProvider: AlphaAuthProvider) {}
 
   setAuthProvider(authProvider: AlphaAuthProvider) {
     this.authProvider = authProvider
@@ -55,7 +38,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     options: AlphaEntrypointOptions,
   ): Promise<TxExecutionRequest> {
     const { calls, authWitnesses, capsules, extraHashedArgs } = exec
-    const { cancellable, txNonce, feePaymentMethodOptions } = options
+    const { txNonce, feePaymentMethodOptions } = options
 
     // Build a fresh capsules list for THIS request instead of mutating the
     // caller's `exec.capsules`. `sendTx` reuses the same `ExecutionPayload`
@@ -66,8 +49,6 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     // `verify_private_authwit` then queries the wrong slot and the note
     // lookup fails.
     let requestCapsules: Capsule[] = [...capsules]
-
-    const effectiveCancellable = !!cancellable
 
     const appEncodedCalls = await EncodedAppEntrypointCalls.create(calls, txNonce)
     const appEncodedCallsHash = await appEncodedCalls.hash()
@@ -91,7 +72,6 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         appEncodedCalls,
         feePaymentMethodOptions,
         intentHashes,
-        effectiveCancellable,
       )
 
       const encodedArgs = encodeArguments(abi, abiArgs)
@@ -108,23 +88,17 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       )
     } else {
       abi = this.getEntrypointAbi(entrypointType)
-      const abiArgs = this.buildArgs(appEncodedCalls, feePaymentMethodOptions, effectiveCancellable)
+      const abiArgs = this.buildArgs(appEncodedCalls, feePaymentMethodOptions)
       const encodedArgs = encodeArguments(abi, abiArgs)
       entrypointHashedArgs = await HashedValues.fromArgs(encodedArgs)
       payloadHash = appEncodedCallsHash
     }
 
-    // Last cancel checkpoint before the passkey sign. Every awaited pre-sign step
-    // (node round-trips, account checks, and the native hashing above — which can
-    // init Barretenberg on mobile) sits behind this line; the sign itself is the OS
-    // sheet inside `createAuthWit`, un-abortable once up. A cancel landing in the
-    // confirm→sign window throws the marked pre-dispatch AbortError here, so no
-    // sheet appears for an already-cancelled tx.
-    assertNotCancelled({ isCancelled: options.isCancelled })
+    const signedMessage = await this.signedMessageHash(chainInfo, payloadHash)
 
-    const combinedPayloadAuthWitness = await this.authProvider.createAuthWit(payloadHash)
+    const combinedPayloadAuthWitness = await this.authProvider.createAuthWit(signedMessage)
 
-    const txContext = new TxContext(this.chainId, this.version, gasSettings)
+    const txContext = new TxContext(chainInfo.chainId, chainInfo.version, gasSettings)
 
     return TxExecutionRequest.from({
       firstCallArgsHash: entrypointHashedArgs.hash,
@@ -141,27 +115,30 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
   private buildArgs(
     appEncodedCalls: EncodedAppEntrypointCalls,
     feePaymentMethodOptions: any,
-    cancellable: boolean,
   ): any[] {
-    return [appEncodedCalls, feePaymentMethodOptions, cancellable]
+    return [appEncodedCalls, feePaymentMethodOptions]
   }
 
   private buildArgsWithIntent(
     appEncodedCalls: EncodedAppEntrypointCalls,
     feePaymentMethodOptions: any,
     intentHashes: Fr[],
-    cancellable: boolean,
   ): any[] {
-    return [appEncodedCalls, feePaymentMethodOptions, intentHashes, cancellable]
+    return [appEncodedCalls, feePaymentMethodOptions, intentHashes]
+  }
+
+  /** What the contract verifies: the payload hash bound to this account, chain and version. */
+  private signedMessageHash(chainInfo: ChainInfo, payloadHash: Fr): Promise<Fr> {
+    return computeOuterAuthWitHash(this.address, chainInfo.chainId, chainInfo.version, payloadHash)
   }
 
   async wrapExecutionPayload(
     exec: ExecutionPayload,
-    _chainInfo: ChainInfo,
+    chainInfo: ChainInfo,
     options: DefaultAccountEntrypointOptions,
   ): Promise<ExecutionPayload> {
     const { authWitnesses, capsules, extraHashedArgs, feePayer } = exec
-    const callData = await this.buildEntrypointCallData(exec, options)
+    const callData = await this.buildEntrypointCallData(exec, chainInfo, options)
     const wrappedCapsules = this.withEntrypointIntentCapsule(capsules, callData.intentCapsule)
 
     const entrypointCall = FunctionCall.from({
@@ -186,10 +163,11 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
 
   private async buildEntrypointCallData(
     exec: ExecutionPayload,
+    chainInfo: ChainInfo,
     options: DefaultAccountEntrypointOptions,
   ) {
     const { calls, authWitnesses } = exec
-    const { cancellable, txNonce, feePaymentMethodOptions } = options
+    const { txNonce, feePaymentMethodOptions } = options
 
     const encodedCalls = await EncodedAppEntrypointCalls.create(calls, txNonce)
     const appEncodedCallsHash = await encodedCalls.hash()
@@ -210,12 +188,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       ]
 
       abi = this.getEntrypointWithIntentAbi(entrypointType)
-      args = this.buildArgsWithIntent(
-        encodedCalls,
-        feePaymentMethodOptions,
-        intentHashes,
-        !!cancellable,
-      )
+      args = this.buildArgsWithIntent(encodedCalls, feePaymentMethodOptions, intentHashes)
 
       payloadHash = await poseidon2HashWithSeparator(
         [appEncodedCallsHash, ...intentHashes],
@@ -228,13 +201,15 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       )
     } else {
       abi = this.getEntrypointAbi(entrypointType)
-      args = this.buildArgs(encodedCalls, feePaymentMethodOptions, !!cancellable)
+      args = this.buildArgs(encodedCalls, feePaymentMethodOptions)
       payloadHash = appEncodedCallsHash
     }
 
     const encodedArgs = encodeArguments(abi, args)
     const functionSelector = await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
-    const payloadAuthWitness = await this.authProvider.createAuthWit(payloadHash)
+    const payloadAuthWitness = await this.authProvider.createAuthWit(
+      await this.signedMessageHash(chainInfo, payloadHash),
+    )
 
     return { encodedCalls, abi, encodedArgs, functionSelector, payloadAuthWitness, intentCapsule }
   }
@@ -280,17 +255,12 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
   }
 
   private getEntrypointAbi(entrypointType: EntrypointType): FunctionAbi {
-    const parameters = [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, CANCELLABLE_PARAM]
+    const parameters = [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM]
     return { name: entrypointType, ...BASE_ABI_PROPS, parameters } as unknown as FunctionAbi
   }
 
   private getEntrypointWithIntentAbi(entrypointType: EntrypointType): FunctionAbi {
-    const parameters = [
-      APP_PAYLOAD_PARAM,
-      FEE_PAYMENT_METHOD_PARAM,
-      INTENT_HASHES_PARAM,
-      CANCELLABLE_PARAM,
-    ]
+    const parameters = [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, INTENT_HASHES_PARAM]
     return { name: entrypointType, ...BASE_ABI_PROPS, parameters } as unknown as FunctionAbi
   }
 }
@@ -343,11 +313,6 @@ const FEE_PAYMENT_METHOD_PARAM = {
 const INTENT_HASHES_PARAM = {
   name: "intent_hashes",
   type: { kind: "array", length: 4, type: { kind: "field" } },
-} as const
-
-const CANCELLABLE_PARAM = {
-  name: "cancellable",
-  type: { kind: "boolean" },
 } as const
 
 const BASE_ABI_PROPS = {

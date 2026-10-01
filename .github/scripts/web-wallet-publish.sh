@@ -3,9 +3,10 @@
 # Lambda's code (Terraform ships the stub zip; this script owns the real code — the same contract
 # as the paylink Lambdas). Dispatch via `scripts/deployctl web deploy --target <t>`.
 #
-# Upload order is load-bearing: hashed assets first (immutable), the unhashed sqlite pair next,
-# index.html last, so a live index never
-# references a missing asset. A missing asset must 404, never SPA-fallback: index.html served
+# Upload order: hashed assets first (immutable), the unhashed sqlite pair next, the HTML pages last
+# and index.html last of all, so a live page never references a missing asset. The
+# viewer-request function serves /link and /request from link.html and request.html, so a bundle
+# without them is refused. A missing asset must 404, never SPA-fallback: index.html served
 # where sqlite3.wasm was expected hangs the PXE boot (docs/deploy-runbook.md Part 3).
 #
 # With a preview handle the bundle lands under previews/<handle>/ instead of the bucket root and
@@ -20,7 +21,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "${REPO_ROOT}"
 
-TARGET="${1:?target required (staging|prod)}"
+TARGET="${1:?target required (dev|staging|prod)}"
 PREVIEW="${2:-}"
 PROD_BACKED=false
 case "${3:-}" in
@@ -29,15 +30,17 @@ case "${3:-}" in
   *) echo "unknown argument '${3}' (only --prod-backed is accepted after the handle)" >&2; exit 1 ;;
 esac
 DIST="packages/web-wallet/dist"
-LAMBDA_SRC="iac/modules/backend-tier/modules/web-wallet/lambda"
+# index.html's copies with a link card (packages/web-wallet/socialPreview.ts).
+ROUTE_PAGES=(link.html request.html)
+LAMBDA_SRC="iac/modules/app-tier/modules/web-wallet/lambda"
 
 if [ -n "${PREVIEW}" ]; then
   [[ "${PREVIEW}" =~ ^wallet-pr-[0-9]+$ ]] || {
     echo "preview handle '${PREVIEW}' must match wallet-pr-<n>" >&2
     exit 1
   }
-  [ "${TARGET}" != prod ] || {
-    echo "previews are staging-hosted only — refusing a prod preview publish" >&2
+  [ "${TARGET}" = staging ] || {
+    echo "previews are staging-hosted only" >&2
     exit 1
   }
 elif [ "${PROD_BACKED}" = true ]; then
@@ -49,22 +52,22 @@ fi
   echo "no ${DIST}/index.html — build the web wallet first (pnpm --filter web-wallet build)" >&2
   exit 1
 }
+for page in "${ROUTE_PAGES[@]}"; do
+  [ -f "${DIST}/${page}" ] || {
+    echo "no ${DIST}/${page}, which the edge serves at /${page%.html}: a desktop build, or a tree" \
+      "without packages/web-wallet/socialPreview.ts (merge next)" >&2
+    exit 1
+  }
+done
 [ -f "${DIST}/assets/sqlite3.wasm" ] && [ -f "${DIST}/assets/sqlite3-opfs-async-proxy.js" ] || {
   echo "unhashed sqlite runtime assets missing from ${DIST}/assets — broken build" >&2
   exit 1
 }
-# The campaign's frame loads this path on the canonical host; a stale dist without it would
-# publish a 404 the CDN then caches.
-[ -f "${DIST}/bridge.html" ] || {
-  echo "no ${DIST}/bridge.html — the build did not emit the hand-off bridge page" >&2
-  exit 1
-}
-node packages/web-wallet/scripts/assert-bridge-standalone.mjs standalone
 
 # Every preview is a staging-metrics bundle, whichever backend it was built against.
 METRICS_SLOT="${TARGET}"
 [ -z "${PREVIEW}" ] || METRICS_SLOT=preview
-node scripts/metrics/build.mjs "${DIST}/metrics-target.json" "${METRICS_SLOT}"
+node packages/metrics-policy/build.mjs "${DIST}/metrics-target.json" "${METRICS_SLOT}"
 
 REGION="$(jq -r .awsRegion "targets/${TARGET}.json")"
 
@@ -76,7 +79,7 @@ if [ "${PROD_BACKED}" = true ]; then
   )
   for fact in "${BUCKET}" "${DIST_ID}"; do
     [ "${fact}" != NONE ] || {
-      echo "web-wallet/prod-preview facts are NONE — set web_wallet_prod_preview_zone and apply iac/deployment first" >&2
+      echo "web-wallet/prod-preview facts are NONE — set web_wallet_prod_preview_zone and apply iac/zkmoney-app first" >&2
       exit 1
     }
   done
@@ -87,7 +90,7 @@ else
   )
   for fact in "${BUCKET}" "${DIST_ID}" "${PROXY_FN}"; do
     [ "${fact}" != NONE ] || {
-      echo "web-wallet facts are NONE — enable_web_wallet and apply iac/deployment first" >&2
+      echo "web-wallet facts are NONE — enable_web_wallet and apply iac/zkmoney-app first" >&2
       exit 1
     }
   done
@@ -95,7 +98,7 @@ else
   if [ -n "${PREVIEW}" ]; then
     DIST_ID="$(.github/scripts/read-ssm-facts.sh "${TARGET}" web-wallet/preview-distribution-id)"
     [ "${DIST_ID}" != NONE ] || {
-      echo "web-wallet preview distribution fact is NONE — enable_web_wallet_previews and apply iac/deployment first" >&2
+      echo "web-wallet preview distribution fact is NONE — enable_web_wallet_previews and apply iac/zkmoney-app first" >&2
       exit 1
     }
   fi
@@ -133,11 +136,14 @@ aws s3 cp "${DIST}/assets/sqlite3.wasm" "s3://${BUCKET}/${KEY_PREFIX}assets/sqli
 aws s3 cp "${DIST}/assets/sqlite3-opfs-async-proxy.js" "s3://${BUCKET}/${KEY_PREFIX}assets/sqlite3-opfs-async-proxy.js" \
   --content-type application/javascript --cache-control "${RUNTIME_CACHE_CONTROL}"
 
-echo "== root files, index.html LAST"
-aws s3 sync "${DIST}" "s3://${BUCKET}/${KEY_PREFIX%/}" \
-  --exclude "assets/*" --exclude "index.html" --cache-control "${RUNTIME_CACHE_CONTROL}"
-aws s3 cp "${DIST}/index.html" "s3://${BUCKET}/${KEY_PREFIX}index.html" \
-  --content-type "text/html; charset=utf-8" --cache-control "${RUNTIME_CACHE_CONTROL}"
+echo "== root files, the HTML pages LAST, index.html last of all"
+excludes=(--exclude "assets/*" --exclude "index.html")
+for page in "${ROUTE_PAGES[@]}"; do excludes+=(--exclude "${page}"); done
+aws s3 sync "${DIST}" "s3://${BUCKET}/${KEY_PREFIX%/}" "${excludes[@]}" --cache-control "${RUNTIME_CACHE_CONTROL}"
+for page in "${ROUTE_PAGES[@]}" index.html; do
+  aws s3 cp "${DIST}/${page}" "s3://${BUCKET}/${KEY_PREFIX}${page}" \
+    --content-type "text/html; charset=utf-8" --cache-control "${RUNTIME_CACHE_CONTROL}"
+done
 
 echo "== invalidate"
 if [ -n "${PREVIEW}" ]; then
@@ -146,7 +152,8 @@ if [ -n "${PREVIEW}" ]; then
   echo "preview publish needs no invalidation"
 else
   aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
-    --paths "/" "/index.html" "/bridge.html" "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
+    --paths "/" "/index.html" "/link" "/link.html" "/request" "/request.html" \
+    "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
     --no-cli-pager >/dev/null
 fi
 

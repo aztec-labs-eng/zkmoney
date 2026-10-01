@@ -1,122 +1,77 @@
 import {
   PHONE_STEPS_COPY,
+  stepsCopyFor,
   type PasskeyHint,
   type PhoneReach,
-  type StepsHero,
-  stepsCopyFor,
 } from "@obsidion/passkey-web"
+import iconKey from "../assets/icon-key.svg"
+import iconShield from "../assets/icon-shield-check.svg"
+import qrPreview from "../assets/passkey-qr-preview.png"
+import { TERMS_URL } from "../links"
 import { GradientButton } from "./Chrome"
 
-/** The device the steps ask for, drawn so the sheet reads at a glance for people who skip the words. */
-function DeviceGlyph({ glyph }: { glyph: StepsHero["glyph"] }) {
-  return (
-    <svg viewBox="0 0 56 64" role="img" aria-hidden focusable="false">
-      {glyph === "phone" ? (
-        <>
-          <rect
-            x="11"
-            y="3"
-            width="34"
-            height="58"
-            rx="7"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-          />
-          <rect x="22" y="8" width="12" height="2.5" rx="1.25" fill="currentColor" />
-          <rect x="23" y="53" width="10" height="2.5" rx="1.25" fill="currentColor" opacity="0.5" />
-        </>
-      ) : (
-        <>
-          <rect
-            x="3"
-            y="20"
-            width="40"
-            height="24"
-            rx="7"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-          />
-          <path
-            d="M43 27h7a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-7"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-          />
-          <circle cx="17" cy="32" r="5" fill="none" stroke="currentColor" strokeWidth="2.5" />
-        </>
-      )}
-    </svg>
-  )
-}
-
-/** The mark on the line above the steps: the sheet that follows cannot be finished without the device. */
-function WarningMark() {
-  return (
-    <svg viewBox="0 0 24 24" role="img" aria-hidden focusable="false">
-      <circle cx="12" cy="12" r="12" fill="var(--accent-gold)" />
-      <path d="M12 5.5v7.5" stroke="#141414" strokeWidth="2.6" strokeLinecap="round" />
-      <circle cx="12" cy="17.6" r="1.6" fill="#141414" />
-    </svg>
-  )
-}
-
 /**
- * The two things a laptop user does next, shown before every ceremony. Copy and the choice between
- * its variants come from the package, so both web fronts say the same thing; the numbered rows use
- * the design-system classes the campaign already loads.
+ * What a laptop sign-up gets before its ceremony. The words and routes come from the package, so
+ * both web fronts say the same thing: the phone over QR is the button and a security key the link
+ * under it, and each opens the browser's sheet on its own route. A preview of the QR step says what the
+ * next screen is for before it appears. Where the browser reports no phone route, the key is the
+ * only way, so the sheet says so and skips the preview.
  */
 export function PhoneSteps({
-  onChoose,
-  onCancel,
   reach,
+  onChoose,
 }: {
-  onChoose: (hint: PasskeyHint) => void
-  onCancel: () => void
   reach: PhoneReach
+  onChoose: (hints: readonly PasskeyHint[]) => void
 }) {
   const copy = stepsCopyFor(reach)
+  const [route, alt] = copy.routes
+  const phone = route.hint === "hybrid"
   return (
     <div className="lcw-phone-steps" data-testid="phone-steps">
-      <div className="lcw-phone-steps__hero">
-        <DeviceGlyph glyph={copy.hero.glyph} />
-        <p className="lcw-phone-steps__hero-title">
-          <WarningMark />
-          {copy.hero.title}
-        </p>
+      <span className="lcw-sheet-form__badge">
+        <img src={iconKey} alt="" width={32} height={32} />
+      </span>
+      <div className="lcw-phone-steps__heading">
+        <h2 className="lcw-sheet-form__title">{copy.title}</h2>
+        <p className="lcw-phone-steps__sub">{copy.subtitle}</p>
       </div>
-      {/* The campaign only ever creates. */}
-      {copy.createSteps.map((text, i) => (
-        <div className="zkm-step-row" key={i}>
-          <span className="zkm-step-row__bullet">{i + 1}</span>
-          <span className="zkm-step-row__text">{text}</span>
+      {phone ? (
+        <div className="lcw-phone-steps__preview">
+          <figure className="lcw-phone-steps__shot">
+            <span className="lcw-phone-steps__crop">
+              <img src={qrPreview} alt="The QR code your browser shows" width={304} height={333} />
+            </span>
+            <figcaption className="lcw-phone-steps__label">
+              {PHONE_STEPS_COPY.previewLabel}
+            </figcaption>
+          </figure>
+          <div className="lcw-phone-steps__why">
+            <p className="lcw-phone-steps__why-title">
+              <img src={iconShield} alt="" width={16} height={16} />
+              {PHONE_STEPS_COPY.why.title}
+            </p>
+            <p className="lcw-phone-steps__why-body">{PHONE_STEPS_COPY.why.body}</p>
+          </div>
         </div>
-      ))}
-      <p className="lcw-phone-steps__caption">{copy.caption}</p>
-      {copy.routes.map((route, i) =>
-        i === 0 ? (
-          <GradientButton
-            key={route.hint}
-            onClick={() => onChoose(route.hint)}
-            className="lcw-phone-steps__continue"
-          >
-            {route.label}
-          </GradientButton>
-        ) : (
-          <button
-            key={route.hint}
-            className="lcw-phone-steps__alt"
-            data-testid={`phone-steps-${route.hint}`}
-            onClick={() => onChoose(route.hint)}
-          >
-            {route.label}
-          </button>
-        ),
+      ) : (
+        <p className="lcw-phone-steps__hint">{PHONE_STEPS_COPY.noPhone.note}</p>
       )}
-      <button className="lcw-textlink" data-testid="phone-steps-cancel" onClick={onCancel}>
-        {PHONE_STEPS_COPY.cancelLabel}
-      </button>
+      <GradientButton onClick={() => onChoose([route.hint])} className="lcw-phone-steps__continue">
+        {route.label}
+      </GradientButton>
+      {alt && (
+        <button type="button" className="lcw-phone-steps__alt" onClick={() => onChoose([alt.hint])}>
+          {alt.label}
+        </button>
+      )}
+      <p className="lcw-phone-steps__legal">
+        This is experimental software. Use at your own risk. By signing up you agree to the{" "}
+        <a href={TERMS_URL} target="_blank" rel="noreferrer">
+          Terms &amp; Conditions
+        </a>
+        .
+      </p>
     </div>
   )
 }

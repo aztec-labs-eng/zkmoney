@@ -68,6 +68,11 @@ export type GroupActivityNotificationTarget = {
   groupId: string
 }
 
+/** Funds on a retired deployment with nothing to do yet: the Activity screen, where they show. */
+export type MigrationResidualsNotificationTarget = {
+  type: "migration.residuals"
+}
+
 export type AppNotificationTarget =
   | BridgeNotificationTarget
   | TransferNotificationTarget
@@ -78,6 +83,7 @@ export type AppNotificationTarget =
   | PotInviteNotificationTarget
   | PotActivityNotificationTarget
   | GroupActivityNotificationTarget
+  | MigrationResidualsNotificationTarget
   | {
       type: string
       [key: string]: unknown
@@ -110,32 +116,12 @@ export interface CreateAppNotificationResult {
   created: boolean
 }
 
-export interface NativeNotificationProjection {
-  id: string
-  title: string
-  description: string
-  timestampMs: number
-  systemIcon: string
-  isUnread?: boolean
-}
-
 function normalizeEntry(input: CreateAppNotificationInput): AppNotificationEntry {
   const read = input.read ?? false
   return {
     ...input,
     read,
     readAt: read ? input.readAt : undefined,
-  }
-}
-
-export function toNativeNotificationDTO(entry: AppNotificationEntry): NativeNotificationProjection {
-  return {
-    id: entry.id,
-    title: entry.title,
-    description: entry.description,
-    timestampMs: entry.timestampMs,
-    systemIcon: entry.systemIcon,
-    isUnread: !entry.read,
   }
 }
 
@@ -222,9 +208,12 @@ export class AppNotificationStore {
 
   /**
    * Create, or rewrite in place when the id is already known — the write path for a live entry
-   * whose text tracks an in-flight record. Read state carries over. A dismissed entry stays hidden
-   * while its text is unchanged and comes back the moment it changes, so a recurring source (a
-   * re-used SIPA, a second withdrawal) notifies again without minting a second row.
+   * whose text tracks an in-flight record. Read state carries over. A dismissed settled entry stays
+   * hidden while its text is unchanged and comes back the moment it changes, so a recurring source
+   * (a re-used SIPA, a second withdrawal) notifies again without minting a second row. A dismissed
+   * live (pending) entry comes back as soon as its producer asserts it again: the panel never
+   * dismisses a pending row, so only its producer retired it, and a funding burn tried again is in
+   * flight again.
    */
   upsert(input: CreateAppNotificationInput): Promise<AppNotificationEntry> {
     return this.serialized(async () => {
@@ -235,10 +224,23 @@ export class AppNotificationStore {
         read: existing?.read ?? false,
         readAt: existing?.readAt,
       }
-      if (existing && sameDisplay(existing, entry)) return existing
+      const revived = existing?.dismissedAt !== undefined && entry.pending === true
+      if (existing && !revived && sameDisplay(existing, entry)) return existing
       await this.store.setRecord(entry.id, entry)
       await this.enforceLimit()
       return entry
+    })
+  }
+
+  /** Rewrites where an entry opens; what it shows and its read and dismissed state stay put. */
+  setTarget(id: string, target: AppNotificationTarget): Promise<AppNotificationEntry | null> {
+    return this.serialized(async () => {
+      await this.load()
+      const existing = this.store.getByKey(id)
+      if (!existing) return null
+      const next: AppNotificationEntry = { ...existing, target }
+      await this.store.setRecord(id, next)
+      return next
     })
   }
 
@@ -273,14 +275,25 @@ export class AppNotificationStore {
     })
   }
 
-  dismissAll(dismissedAt: number = Date.now()): Promise<void> {
+  /** Deletes the entry, where a dismiss would keep its id from being minted again. */
+  remove(id: string): Promise<void> {
+    return this.serialized(() => this.store.removeByKey(id))
+  }
+
+  /** `keepPending` leaves live rows, which their producer retires when the work settles. */
+  dismissAll(
+    dismissedAt: number = Date.now(),
+    { keepPending = false }: { keepPending?: boolean } = {},
+  ): Promise<void> {
     return this.serialized(async () => {
       await this.load()
       const entries = this.store.list()
-      if (entries.every((entry) => entry.dismissedAt)) return
+      const kept = (entry: AppNotificationEntry) =>
+        !!entry.dismissedAt || (keepPending && !!entry.pending)
+      if (entries.every(kept)) return
       await this.store.replaceAll(
         entries.map((entry) =>
-          entry.dismissedAt
+          kept(entry)
             ? entry
             : { ...entry, read: true, readAt: entry.readAt ?? dismissedAt, dismissedAt },
         ),

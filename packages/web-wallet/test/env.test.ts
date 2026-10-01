@@ -1,8 +1,13 @@
 // @vitest-environment node
 import { Network } from "@obsidion/sdk"
-import { describe, expect, it } from "vitest"
+import { DEFAULT_FPC_REFUEL_THRESHOLD, MAINNET_CLAIM_FPC_FLOAT } from "@obsidion/core/constants"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { assertCampaignEnv, campaignOriginFrom } from "../src/config/campaignOrigin"
 import { getConfig, loadConfig } from "../src/config/env"
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 describe("getConfig", () => {
   it("throws before a profile boot has seeded it", () => {
@@ -41,6 +46,24 @@ describe("loadConfig", () => {
     expect(loadConfig({ VITE_ENABLE_SPLIT_LINKS: "true" }).splitLinksEnabled).toBe(true)
   })
 
+  it("takes no endpoint from the page URL", () => {
+    // Settings storage and the build are the only sources; a link can name none.
+    const evil = "https://evil.example"
+    vi.stubGlobal("location", {
+      search: `?node=${evil}&nodeUrl=${evil}&l1=${evil}&l1RpcUrl=${evil}&enclave=${evil}&enclaveUrl=${evil}`,
+      hash: `#node=${evil}&l1=${evil}&enclave=${evil}`,
+    })
+
+    const config = loadConfig({
+      ...testnetEnv,
+      VITE_NODE_URL: "https://node.example",
+      VITE_L1_RPC_URL: "https://l1.example",
+    })
+    expect(config.nodeUrl).toBe("https://node.example")
+    expect(config.l1RpcUrl).toBe("https://l1.example")
+    expect(config.enclaveUrl).toBe("")
+  })
+
   describe("enclaveUrl", () => {
     it("dials the manifest's enclaveUrl off sandbox, and proxies on sandbox", () => {
       // Empty = "use the manifest's own enclaveUrl" — the URL attestation binds to portal/pcr0.
@@ -55,16 +78,26 @@ describe("loadConfig", () => {
       )
     })
 
-    it("takes an injected endpoint ahead of the baked value", () => {
-      // The desktop launcher retargets a packaged build this way when it proxies no enclave.
-      expect(
-        loadConfig(
-          { ...testnetEnv, VITE_ENCLAVE_URL: "/svc/enclave" },
-          {
-            enclaveUrl: "https://enclave.example/rpc",
-          },
-        ).enclaveUrl,
-      ).toBe("https://enclave.example/rpc")
+    it("takes nothing from the desktop launcher's global", () => {
+      vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
+      vi.stubGlobal("__ZKMONEY_ENDPOINTS__", {
+        nodeUrl: "https://my-node.example",
+        l1RpcUrl: "https://my-l1.example",
+        enclaveUrl: "https://enclave.example/rpc",
+      })
+      const config = loadConfig({ ...testnetEnv, VITE_DESKTOP_BUILD: "true" })
+      expect(config.nodeUrl).toBe("http://localhost:8080")
+      expect(config.l1RpcUrl).toBe("http://localhost:8545")
+      expect(config.enclaveUrl).toBe("")
+    })
+  })
+
+  describe("nodeApiKey", () => {
+    const keyed = { ...testnetEnv, VITE_NODE_API_KEY: "baked-key" }
+
+    it("sends the baked key to the baked node", () => {
+      expect(loadConfig(keyed).nodeApiKey).toBe("baked-key")
+      expect(loadConfig(testnetEnv).nodeApiKey).toBeUndefined()
     })
   })
 
@@ -84,30 +117,21 @@ describe("loadConfig", () => {
       expect(config.admissionGate).toBe(false)
     })
 
-    it("the gate arms on its own flag, with an https campaign or a local one", () => {
+    it("the flag arms nothing: entry asks no waitlist even with a campaign", () => {
       expect(
         loadConfig({
           ...testnetEnv,
           VITE_CAMPAIGN_URL: "https://launch.staging.zk.money",
           VITE_ADMISSION_GATE: "true",
         }).admissionGate,
-      ).toBe(true)
+      ).toBe(false)
       expect(
         loadConfig({ VITE_CAMPAIGN_URL: "http://localhost:3000", VITE_ADMISSION_GATE: "true" })
           .admissionGate,
-      ).toBe(true)
-      expect(
-        loadConfig({
-          VITE_CAMPAIGN_URL: "https://launch.staging.zk.money",
-          VITE_ADMISSION_GATE: "1",
-        }).admissionGate,
       ).toBe(false)
     })
 
-    it("an armed gate with no campaign, or a plain-http campaign, refuses to load", () => {
-      expect(() => loadConfig({ ...testnetEnv, VITE_ADMISSION_GATE: "true" })).toThrow(
-        /needs VITE_CAMPAIGN_URL/,
-      )
+    it("a plain-http campaign refuses to load", () => {
       expect(() =>
         loadConfig({ ...testnetEnv, VITE_CAMPAIGN_URL: "http://launch.staging.zk.money" }),
       ).toThrow(/https/)
@@ -130,6 +154,25 @@ describe("loadConfig", () => {
       }
       expect(() => campaignOriginFrom("launch.staging.zk.money")).toThrow(/not a URL/)
       expect(() => assertCampaignEnv({ VITE_CAMPAIGN_URL: "http://evil.example" })).toThrow(/https/)
+    })
+  })
+
+  describe("fpcRefuelThreshold", () => {
+    const screenedMainnet = {
+      ...mainnetEnv,
+      VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
+      VITE_PREDICATE_CHAIN: "ethereum-mainnet",
+    }
+
+    it("refuels below the mainnet float on mainnet, and the default elsewhere", () => {
+      expect(loadConfig(screenedMainnet).fpcRefuelThreshold).toBe(MAINNET_CLAIM_FPC_FLOAT)
+      expect(loadConfig(testnetEnv).fpcRefuelThreshold).toBe(DEFAULT_FPC_REFUEL_THRESHOLD)
+    })
+
+    it("honors an explicit threshold in whole FJ", () => {
+      expect(
+        loadConfig({ ...screenedMainnet, VITE_FPC_REFUEL_THRESHOLD: "5" }).fpcRefuelThreshold,
+      ).toBe(5n * 10n ** 18n)
     })
   })
 
@@ -165,7 +208,9 @@ describe("loadConfig", () => {
 
     it("selects the RP by deployment even when the chain changes", () => {
       expect(loadConfig({ ...mainnetEnv, ...screened }).rpId).toBe("auth.zk.money")
-      expect(loadConfig({ ...mainnetEnv, ...screened, VITE_NETWORK: "testnet" }).rpId).toBe("auth.zk.money")
+      expect(loadConfig({ ...mainnetEnv, ...screened, VITE_NETWORK: "testnet" }).rpId).toBe(
+        "auth.zk.money",
+      )
       expect(loadConfig({ VITE_NETWORK: "mainnet", ...screened }).rpId).toBe("localhost")
     })
 

@@ -16,24 +16,26 @@ usage() {
   cat <<'EOF'
 Usage: scripts/deployctl <layer> <action> --target <target>
 
-  infra deploy      --target staging|prod [--dry-run]
-                    terraform apply of iac/deployment (--dry-run plans only)
-  infra plan        --target staging|prod [--root deployment|launch-campaign] [--pr <number>]
+  infra deploy      --target dev|staging|prod [--dry-run]
+                    terraform apply of iac/zkmoney-app (--dry-run plans only)
+  infra plan        --target dev|staging|prod [--root zkmoney-app|launch-campaign] [--pr <number>]
                     terraform plan; --pr also upserts the plan comment (one per root)
-  backend deploy    --target staging|prod [--services <csv>] [--build-only|--roll-only]
-  contracts deploy  --target staging|prod [--slot <version>] [--dry-run]
+  backend deploy    --target dev|staging|prod [--services <csv>] [--build-only|--roll-only]
+  contracts deploy  --target dev|staging|prod [--slot <version>] [--dry-run]
                     always the full contract graph; the on-chain inventory decides what deploys
-  web deploy        --target staging|prod
+  web deploy        --target dev|staging|prod
                     publish packages/web-wallet/dist to the tier's CDN + roll the /svc proxy code
                     (build the bundle first; not part of 'all deploy')
-  all deploy        --target staging|prod [--skip-infra] [--skip-contracts] [--skip-backend]
+  all deploy        --target dev|staging|prod [--skip-infra] [--skip-contracts] [--skip-backend]
                     [--web] [--services <csv>] [--slot <version>] [--dry-run] [--promote]
+                    [--bootstrap-generation]
                     gates (publish env, deploy params, secrets) -> infra apply -> contracts deploy
-                    -> backend build + roll under one identity and one source commit; infra and
-                    contracts compose their profile slices locally and ONE store write at the end
-                    publishes them — --promote points `current` at this deployment's entry there.
+                    -> backend build -> profile publish -> pinned backend roll under one identity
+                    and one source commit; infra and contracts compose their profile slices locally,
+                    then --promote points `current` at the version only after the roll succeeds.
                     --web additionally publishes packages/web-wallet/dist (opt-in for now; build
-                    the bundle first)
+                    the bundle first). --bootstrap-generation starts the artifact history of a
+                    generation that has nothing published yet (new tier, MANIFEST_AZTEC_VERSION bump)
 
 Targets are defined in targets/<target>.json.
 EOF
@@ -45,8 +47,8 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 [ $# -ge 2 ] || { usage >&2; exit 1; }
 layer="$1" action="$2"; shift 2
 
-target="" pr="" root=deployment dry_run=false services="" slot="" build_only=false roll_only=false
-skip_infra=false skip_contracts=false skip_backend=false promote=false web=false
+target="" pr="" root=zkmoney-app dry_run=false services="" slot="" build_only=false roll_only=false
+skip_infra=false skip_contracts=false skip_backend=false promote=false web=false bootstrap_generation=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) target="${2:?--target needs a value}"; shift 2 ;;
@@ -62,6 +64,7 @@ while [ $# -gt 0 ]; do
     --skip-backend) skip_backend=true; shift ;;
     --promote) promote=true; shift ;;
     --web) web=true; shift ;;
+    --bootstrap-generation) bootstrap_generation=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -69,8 +72,10 @@ done
 
 [ -n "${target}" ] || die "--target is required"
 # Only 'infra plan' has a root to choose; anywhere else --root would be silently ignored.
-[ "${root}" = deployment ] || [ "${layer} ${action}" = "infra plan" ] ||
+[ "${root}" = zkmoney-app ] || [ "${layer} ${action}" = "infra plan" ] ||
   die "--root applies to 'infra plan', not '${layer} ${action}'"
+[ "${bootstrap_generation}" = false ] || [ "${layer} ${action}" = "all deploy" ] ||
+  die "--bootstrap-generation applies to 'all deploy', not '${layer} ${action}'"
 target_file="targets/${target}.json"
 [ -f "${target_file}" ] || die "unknown target '${target}' (no ${target_file})"
 
@@ -106,11 +111,11 @@ case "${layer} ${action}" in
       [ -z "${pr}" ] || die "--pr applies to 'infra plan', not 'infra deploy'"
     else
       allowed_args="--target, --root and --pr"
-      case "${root}" in deployment | launch-campaign) ;; *) die "unknown root '${root}'" ;; esac
+      case "${root}" in zkmoney-app | launch-campaign) ;; *) die "unknown root '${root}'" ;; esac
       # Without --pr a plan falls through to tf-apply.sh's PLAN_ONLY path, which would run the
       # campaign root's plan without the built ZIPs this CLI never produces. Refuse instead.
-      [ "${root}" = deployment ] || [ -n "${pr}" ] ||
-        die "'infra plan --root ${root}' needs --pr; only iac/deployment plans without one"
+      [ "${root}" = zkmoney-app ] || [ -n "${pr}" ] ||
+        die "'infra plan --root ${root}' needs --pr; only iac/zkmoney-app plans without one"
       [ "${dry_run}" = false ] || die "'infra plan' does not take --dry-run"
       [ -z "${pr}" ] || [[ "${pr}" =~ ^[1-9][0-9]*$ ]] || die "--pr must be a positive integer"
     fi
@@ -173,6 +178,9 @@ case "${layer} ${action}" in
     [ "${skip_contracts}" != true ] || [ -z "${slot}" ] || die "--slot with --skip-contracts"
     [ "${promote}" != true ] || [ "${skip_infra}${skip_contracts}" != truetrue ] ||
       die "--promote with both publishes skipped — no slice would carry the promoted entry"
+    [ "${bootstrap_generation}" != true ] || [ "${skip_infra}${skip_contracts}" = falsefalse ] ||
+      die "--bootstrap-generation needs both profile slices — the first manifest is pinned into the version they compose"
+    export BOOTSTRAP_GENERATION="${bootstrap_generation}"
 
     need jq
     need aws
@@ -217,12 +225,19 @@ case "${layer} ${action}" in
     # deploy's SSM material (and the oxide manifest's factory), and the tier's secret surface —
     # a failure here costs nothing.
     phase "gates — publish env, deploy params, /obsidion/${target}/*"
+    expected_current_etag=""
     if [ "${dry_run}" != true ]; then
       publish_layers=()
       [ "${skip_infra}" = true ] || publish_layers+=(infra)
       [ "${skip_contracts}" = true ] || publish_layers+=(contracts)
       [ ${#publish_layers[@]} -eq 0 ] ||
         .github/scripts/publish-manifest.sh preflight "${target}" "${publish_layers[@]}"
+      if [ "${promote}" = true ]; then
+        phase "snapshot — config-service current (${target})"
+        expected_current_etag="$(.github/scripts/publish-manifest.sh snapshot-current "${target}")"
+      fi
+      [ "${skip_infra}${skip_contracts}" != falsefalse ] ||
+        .github/scripts/publish-artifacts.sh preflight "${target}"
       [ "${skip_contracts}" = true ] ||
         .github/scripts/publish-manifest.sh seed-envelope "${target}"
     fi
@@ -236,9 +251,9 @@ case "${layer} ${action}" in
       TIER="${target}" iac/scripts/validate-secrets.sh
     fi
 
-    # Infra first: iac/deployment publishes the facts bus the other layers resolve names from.
+    # Infra first: iac/zkmoney-app publishes the facts bus the other layers resolve names from.
     if [ "${skip_infra}" != true ]; then
-      phase "1/3 infra — iac/deployment (${target})"
+      phase "1/3 infra — iac/zkmoney-app (${target})"
       i_args=(infra deploy --target "${target}")
       [ "${dry_run}" != true ] || i_args+=(--dry-run)
       "${self}" "${i_args[@]}"
@@ -255,20 +270,46 @@ case "${layer} ${action}" in
       [ -z "${slot}" ] || c_args+=(--slot "${slot}")
       [ "${dry_run}" != true ] || c_args+=(--dry-run)
       "${self}" "${c_args[@]}"
-      [ "${dry_run}" = true ] ||
+      if [ "${dry_run}" != true ]; then
         .github/scripts/publish-manifest.sh contracts "${target}" "${commit}" "${slot}"
+        [ "${skip_infra}" = true ] ||
+          .github/scripts/publish-artifacts.sh prepare "${target}" "${commit}"
+      fi
     else
       phase "2/3 contracts — skipped"
     fi
 
+    profile_published=false
+    profile_version=""
     if [ "${skip_backend}" = true ] || [ "${dry_run}" = true ]; then
       phase "3/3 backend — skipped"
     else
-      phase "3/3 backend — build + roll (${target})"
+      phase "3/3 backend — build (${target})"
       # Direct calls, not 'backend deploy': the whole run holds one validated invocation and one
       # source commit; re-entering the subcommand would re-run its argument checks mid-pipeline.
       .github/scripts/backend-build.sh "${target}" "${commit}" "${services}"
-      .github/scripts/backend-roll.sh "${target}" "${commit}" "${services}"
+
+      # A complete profile must exist before the roll so new tasks can pin the exact bytes this
+      # run composed. Leave current alone until every downstream mutation has succeeded.
+      if [ "${skip_infra}${skip_contracts}" = falsefalse ]; then
+        phase "publish — config-service version (${target})"
+        profile_output="${run_dir}/publish-output"
+        : > "${profile_output}"
+        .github/scripts/publish-artifacts.sh publish "${target}" "${commit}"
+        GITHUB_OUTPUT="${profile_output}" \
+          .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
+        profile_version="$(sed -n 's/^version=//p' "${profile_output}")"
+        [ -n "${profile_version}" ] || die "profile publisher returned no version"
+        profile_published=true
+      fi
+
+      phase "3/3 backend — roll (${target})"
+      if [ "${profile_published}" = true ]; then
+        CONFIG_VERSION="${profile_version}" \
+          .github/scripts/backend-roll.sh "${target}" "${commit}" "${services}"
+      else
+        .github/scripts/backend-roll.sh "${target}" "${commit}" "${services}"
+      fi
     fi
 
     # Opt-in for now — the web wallet ships only when the operator asks (no merge- or
@@ -282,11 +323,22 @@ case "${layer} ${action}" in
       fi
     fi
 
-    # The single store write. A layer failure above means nothing reached the store — a re-run
-    # recomposes every slice from live state, so no torn document is ever published.
+    # A pinned roll already published this exact version above; promotion only copies those stored
+    # bytes to current. Runs without a complete profile/backend handoff retain the one final write.
     if [ "${dry_run}" != true ] && { [ "${skip_infra}" != true ] || [ "${skip_contracts}" != true ]; }; then
-      phase "publish — config-service profile (${target})"
-      PROMOTE="${promote}" .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
+      if [ "${profile_published}" = true ]; then
+        if [ "${promote}" = true ]; then
+          phase "promote — config-service current (${target})"
+          EXPECTED_CURRENT_ETAG="${expected_current_etag}" PROMOTE=true \
+            .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
+        fi
+      else
+        phase "publish — config-service profile (${target})"
+        [ "${skip_infra}${skip_contracts}" != falsefalse ] ||
+          .github/scripts/publish-artifacts.sh publish "${target}" "${commit}"
+        EXPECTED_CURRENT_ETAG="${expected_current_etag}" PROMOTE="${promote}" \
+          .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
+      fi
     fi
 
     phase "done — ${target} at ${commit:0:8}"

@@ -1,6 +1,8 @@
 import type { FieldLike } from "@aztec/aztec.js/abi"
 import type { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
+import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
+import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
 import type { ClaimInput } from "./types.js"
@@ -12,17 +14,32 @@ export interface PaylinkL1Proof {
   public_inputs: string[]
 }
 
+/** What a `claim_to_l1` burns to: the plain withdrawal executor and the user payload it runs. */
+export interface PaylinkL1Payout {
+  executor: EthAddress
+  userPayload: Buffer
+}
+
+/**
+ * The zkJWT `caller` an email link's L1 claim binds: the executor and the payload it runs, so a
+ * proof cannot be replayed through another executor or to another address.
+ */
+export function paylinkL1Caller(payout: PaylinkL1Payout): Promise<Fr> {
+  return poseidon2Hash([payout.executor.toField(), getUserPayloadHash(payout.userPayload)])
+}
+
 /** Shared ABI construction for registered and account-free escrow exits. */
 export async function paylinkL1ClaimArgs(
   paylinkType: string,
-  recipient: EthAddress,
-  tips: { processorTip: bigint; proverTip: bigint },
+  payout: PaylinkL1Payout,
+  proverTip: bigint,
   zkProof?: PaylinkL1Proof,
 ) {
-  if (recipient.isZero()) throw new Error("L1 recipient required")
-  if (tips.processorTip < 0n || tips.proverTip < 0n) throw new Error("Tips cannot be negative")
+  if (payout.executor.isZero()) throw new Error("L1 executor required")
+  if (proverTip < 0n) throw new Error("Tips cannot be negative")
+  const userPayloadHash = getUserPayloadHash(payout.userPayload)
   if (paylinkType === DEFAULT_CONTRACTS.paylinkDirect) {
-    return [recipient, tips.processorTip, tips.proverTip]
+    return [payout.executor, userPayloadHash, proverTip]
   }
   if (paylinkType !== DEFAULT_CONTRACTS.paylinkEmail) {
     throw new Error(`L1 claim supports direct and email paylinks, got ${paylinkType}`)
@@ -31,8 +48,8 @@ export async function paylinkL1ClaimArgs(
     zkProof,
   } as ClaimInput)
   const [caller, ...publicInputs] = validated.public_inputs.map((hex) => Fr.fromHexString(hex))
-  if (!caller!.equals(recipient.toField())) {
-    throw new Error("zkJWT proof is not bound to the withdrawal destination")
+  if (!caller!.equals(await paylinkL1Caller(payout))) {
+    throw new Error("zkJWT proof is not bound to the withdrawal payout")
   }
   const toField = (field: FieldLike | string) =>
     typeof field === "string" ? Fr.fromHexString(field) : field
@@ -40,8 +57,8 @@ export async function paylinkL1ClaimArgs(
     validated.vkey.map(toField),
     validated.proof.map(toField),
     ...publicInputs,
-    recipient,
-    tips.processorTip,
-    tips.proverTip,
+    payout.executor,
+    userPayloadHash,
+    proverTip,
   ]
 }

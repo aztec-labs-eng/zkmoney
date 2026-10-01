@@ -5,14 +5,11 @@
  */
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { Address } from "viem"
-import {
-  fetchSipaNotes,
-  getSipaBroadcasterArtifact,
-  SIPABroadcasterContract,
-  type ObsidionWallet,
-} from "@obsidion/sdk"
+import { fetchSipaEvents, type ObsidionWallet } from "@obsidion/sdk"
 import {
   SIPADepositStore,
+  deriveBootstrapKey,
+  type CampaignClaimSigner,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
@@ -39,10 +36,22 @@ export async function unlockedSessionKeys(
   }
 }
 
+/** The campaign claim notice's signer: the unlocked session's bootstrap key, for its own account. */
+export function campaignClaimSigner(
+  wallet: ObsidionWallet,
+): (l2Address: string) => Promise<CampaignClaimSigner | null> {
+  return async (l2Address) => {
+    const keys = await unlockedSessionKeys(wallet)
+    if (!keys) return null
+    const owned = keys.account.getAddress().toString().toLowerCase() === l2Address.toLowerCase()
+    return owned ? deriveBootstrapKey(keys.secretKey) : null
+  }
+}
+
 /**
- * Whether the record's broadcast mined: the discovery SIPANote it mints to this wallet is in the
- * PXE, matched by the salt the deposit rail seeded. Throws when it cannot tell (unseeded record,
- * broadcaster not in the PXE) so the tick spends nothing.
+ * Whether the record's broadcast mined: the `SIPA` event it sends this wallet is in the PXE,
+ * matched by the salt the deposit rail seeded. Throws when it cannot tell (an unseeded record, a
+ * failed event read) so the tick spends nothing.
  */
 export async function registrationBroadcastSeen(
   record: PendingRegistrationRecord,
@@ -52,14 +61,13 @@ export async function registrationBroadcastSeen(
   const salt = SIPADepositStore.get(webStorage).get(record.sipaAddress as Address)?.messageSecret
   if (!salt) throw new Error(`registration deposit ${record.sipaAddress} is not seeded`)
   const tuple = await getOxideTuple(config)
-  const broadcaster = SIPABroadcasterContract.at(
-    AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster")),
-    await getSipaBroadcasterArtifact(),
-    wallet as never,
+  const events = await fetchSipaEvents(
+    wallet,
+    AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
+    AztecAddress.fromStringUnsafe(record.l2Address),
   )
-  const notes = await fetchSipaNotes(broadcaster, AztecAddress.fromStringUnsafe(record.l2Address))
   const wanted = salt.toLowerCase()
-  return notes.some((note) => note.sharedSecretSalt.toString().toLowerCase() === wanted)
+  return events.some((event) => event.sharedSecretSalt.toString().toLowerCase() === wanted)
 }
 
 /** Resume deps that reach the re-broadcast branch, for a record this session's wallet owns. */

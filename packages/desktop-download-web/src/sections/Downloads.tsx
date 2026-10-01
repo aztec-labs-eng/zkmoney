@@ -9,75 +9,70 @@ import {
   type Asset,
   type PlatformKey,
 } from "../releases"
-import { PLATFORM_LABELS } from "../platform"
+import { DEVICE_LABELS, PLATFORM_LABELS } from "../platform"
 
-function assetMeta(asset: Asset): string {
-  return asset.label ? `${asset.kind} · ${asset.label}` : asset.kind
+type Build = { platform: PlatformKey; asset: Asset }
+
+/** "Apple Silicon Macs (.dmg)" — the one shape every build on the page is named in. */
+function buildLabel({ platform, asset }: Build): string {
+  const device = DEVICE_LABELS[platform]
+  return `${asset.label ? `${asset.label} ${device}` : device} (${asset.kind})`
 }
 
-/** The platform's second build, where one exists — currently the Intel Mac installer. */
-function AltLink({ platform, className }: { platform: PlatformKey; className: string }) {
+function builds(platform: PlatformKey): Build[] {
   const alt = ALT_ASSETS[platform]
-  if (!alt) return null
-  return (
-    <a className={className} href={assetUrl(alt)}>
-      {alt.label} build
-    </a>
-  )
+  return [{ platform, asset: ASSETS[platform] }, ...(alt ? [{ platform, asset: alt }] : [])]
 }
 
-function PrimaryDownload({ platform, version }: { platform: PlatformKey; version: string | null }) {
-  return (
-    <div className="dlw-primary-group">
-      <a className="dlw-primary" href={downloadUrl(platform)}>
-        <span className="dlw-primary__label zkm-type-card-title">
-          Download for {PLATFORM_LABELS[platform]}
-        </span>
-        <span className="dlw-primary__meta zkm-type-caption">
-          {version ? `v${version}` : "latest release"} · {assetMeta(ASSETS[platform])}
-        </span>
-      </a>
-      <AltLink platform={platform} className="dlw-primary-alt zkm-type-caption" />
-    </div>
-  )
+/**
+ * Every build but the one the button already serves. An unrecognized platform gets buttons for all
+ * three, so the list then names all of them rather than guessing which one is the visitor's.
+ */
+function otherBuilds(detected: PlatformKey | null): Build[] {
+  if (!detected) return PLATFORM_KEYS.flatMap(builds)
+  return [
+    ...builds(detected).slice(1),
+    ...PLATFORM_KEYS.filter((k) => k !== detected).flatMap(builds),
+  ]
 }
 
 export function Downloads({ detected }: { detected: PlatformKey | null }) {
-  const others = PLATFORM_KEYS.filter((key) => key !== detected)
   const version = useLatestVersion()
+  const release = version ? `Version ${version}` : "Latest release"
 
   return (
     <section className="dlw-downloads">
-      {detected ? (
-        <PrimaryDownload platform={detected} version={version} />
-      ) : (
-        // OS unknown: every platform is offered with equal weight.
-        <div className="dlw-primary-stack">
-          {PLATFORM_KEYS.map((key) => (
-            <PrimaryDownload key={key} platform={key} version={version} />
-          ))}
-        </div>
-      )}
+      <div className="dlw-primary-stack">
+        {(detected ? [detected] : PLATFORM_KEYS).map((platform) => (
+          <a
+            key={platform}
+            className="dlw-primary zkm-type-card-title"
+            href={downloadUrl(platform)}
+          >
+            Download for {PLATFORM_LABELS[platform]}
+          </a>
+        ))}
+      </div>
 
-      {detected && (
-        <ul className="dlw-others">
-          {others.map((key) => (
-            <li key={key}>
-              <a className="dlw-others__link zkm-type-body-sm" href={downloadUrl(key)}>
-                {PLATFORM_LABELS[key]}
-              </a>
-              <span className="dlw-others__meta zkm-type-caption">{assetMeta(ASSETS[key])}</span>
-              <AltLink platform={key} className="dlw-others__link zkm-type-caption" />
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <p className="dlw-releases-link zkm-type-caption">
-        <a className="dlw-link" href={ALL_RELEASES_URL}>
-          All versions and release notes on GitHub
-        </a>
-      </p>
+      <ul className="dlw-facts zkm-type-body">
+        <li>
+          {detected
+            ? `${release}, for ${buildLabel({ platform: detected, asset: ASSETS[detected] })}`
+            : `${release}, on every build below`}
+        </li>
+        {otherBuilds(detected).map((build) => (
+          <li key={build.asset.name}>
+            <a className="dlw-link" href={assetUrl(build.asset)}>
+              {buildLabel(build)}
+            </a>
+          </li>
+        ))}
+        <li>
+          <a className="dlw-link" href={ALL_RELEASES_URL}>
+            All versions and release notes on GitHub
+          </a>
+        </li>
+      </ul>
     </section>
   )
 }

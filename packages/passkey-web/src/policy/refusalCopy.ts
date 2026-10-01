@@ -1,5 +1,6 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
-import type { PhoneReach } from "./passkeyCapabilities.js"
+import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "./passkeyCapabilities.js"
+import { IOS_PASSKEY_FLOOR } from "./userAgentInfo.js"
 
 export const UNSUPPORTED_BROWSER_MESSAGE =
   "This browser doesn't support passkeys, or the browser features the wallet needs with them. " +
@@ -10,8 +11,11 @@ export const UNSUPPORTED_BROWSER_MESSAGE =
  * each consumer renders it with its own components, so both web fronts say the same thing.
  */
 
-/** A refusal's title and whether another attempt can help; `message` replaces the error's own body. */
-export type RefusalRow = { title: string; retry: boolean; message?: string }
+/**
+ * A refusal's title and whether another attempt can help; `message` replaces the error's own body.
+ * `openInBrowser` marks a row whose way out is the phone's own browser.
+ */
+export type RefusalRow = { title: string; retry: boolean; message?: string; openInBrowser?: true }
 
 /** One row per policy error, keyed by the error's stable name. */
 export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
@@ -22,17 +26,54 @@ export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
   LocalPasskeyRequiredError: { title: "Use this phone or a security key", retry: true },
   SecurityKeyRequiredError: { title: "Keep using the same security key", retry: true },
   DeviceBoundPasskeyError: { title: "This passkey can't be backed up", retry: true },
+  IncompleteCreationError: { title: "This browser couldn't finish", retry: true },
   NoPrfError: { title: "Try a different passkey manager", retry: true },
   SecurityKeyNoPrfError: { title: "This device can't use that security key", retry: true },
   SingleSaltProviderError: { title: "Try a different passkey manager", retry: true },
   UnsupportedProviderError: { title: "That passkey provider isn't supported", retry: true },
-  PhoneUnreachableError: { title: "This browser can't reach your phone", retry: true },
+  PhoneUnreachableError: { title: "Update this browser, or use Chrome", retry: false },
   NoWalletForPasskeyError: { title: "No wallet for this passkey", retry: true },
   RotatedCredentialError: { title: "This passkey's key changed", retry: false },
   AmbiguousPasskeyError: { title: "Contact support", retry: false },
 }
 
 export const REFUSAL_FALLBACK: RefusalRow = { title: "Couldn't use this passkey", retry: true }
+
+/** An iOS app's built-in browser rejected the passkey the way a closed sheet does. */
+export const IN_APP_BROWSER_REFUSAL = "InAppBrowser"
+
+const IN_APP_ROW: RefusalRow = {
+  title: "This browser couldn't use a passkey",
+  retry: true,
+  openInBrowser: true,
+  message: "If you opened this link inside another app, open it in your phone's browser instead.",
+}
+
+/**
+ * A browser that cannot run a passkey, most often an app's built-in one. Apart from
+ * `REFUSAL_ROWS` because neither is a policy error. The iOS in-app row offers no retry: that
+ * browser has never answered a passkey request.
+ */
+export const IN_APP_BROWSER_ROWS: Readonly<Record<string, RefusalRow>> = {
+  NotSupportedError: IN_APP_ROW,
+  [IN_APP_BROWSER_REFUSAL]: { ...IN_APP_ROW, retry: false },
+}
+
+/**
+ * The words around an Open in browser link. `hintAlone` stands where no link is shown. In X's app,
+ * which drops the link, `xMenu` follows Copy link and `xMenuAlone` stands where no link is shown.
+ */
+export const OPEN_IN_BROWSER_COPY = {
+  open: "Open in browser",
+  hint: "Or tap ⋯ in this app and choose Open in browser.",
+  hintAlone: "Tap ⋯ in this app and choose Open in browser.",
+  xMenu: "Or tap ⋮ next to the web address at the bottom, then Open in browser.",
+  xMenuAlone: "Tap ⋮ next to the web address at the bottom, then Open in browser.",
+  copyLink: "Copy link",
+  copied: "Copied",
+  copiedStatus: "Link copied.",
+  copyFailed: "Couldn't copy. Press and hold the address above to select and copy it.",
+} as const
 
 /** What a screen keeps of a refusal: the error's stable name and its own words. */
 export type RefusalState = { name: string; message: string }
@@ -49,13 +90,16 @@ export function refusalFor(
 export type StepsHero = { glyph: "phone" | "security-key"; title: string }
 
 /**
- * One button on the sheet: which authenticator the user says will answer, and the hint that steers
- * the browser towards it. A creation asks for a cross-device authenticator outright, so the sheet
- * opens on the route the hint names. A sign-in cannot: the browser weighs the hint against the
+ * One control on the sheet: which authenticator the user says will answer, and the hint that steers
+ * the browser towards it. The first route is the sheet's button; a second is the link under it. A
+ * creation asks for a cross-device authenticator outright, so the sheet opens on the route the hint
+ * names. A sign-in cannot: the browser weighs the hint against the
  * passkeys it can already reach, and may open its own list instead, which is why the steps ask the
  * user to choose the route there rather than promise it is chosen for them.
  */
 export type StepsRoute = { hint: PasskeyHint; label: string }
+
+const SHEET_SUBTITLE = "One-time setup. About 20 seconds."
 
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
@@ -64,10 +108,6 @@ export type StepsRoute = { hint: PasskeyHint; label: string }
  */
 export const PHONE_STEPS_COPY = {
   hero: { glyph: "phone", title: "Have your phone or security key ready" } as StepsHero,
-  signInSteps: [
-    "Get the passkey you signed up with: your phone, or your security key.",
-    "Choose it in your browser's prompt when it opens.",
-  ],
   /**
    * Shown where the routes are offered, which is only a creation: it asks for a cross-device
    * authenticator outright, so the prompt opens on the route the user picks.
@@ -77,9 +117,17 @@ export const PHONE_STEPS_COPY = {
     "Choose one below, then follow your browser's prompts.",
   ],
   continueLabel: "Continue",
+  /** The laptop sign-up sheet: what the browser shows next, and why the phone. */
+  title: "Create account by saving a passkey on your phone",
+  subtitle: SHEET_SUBTITLE,
+  previewLabel: "What you should see next",
+  why: {
+    title: "Why use the phone?",
+    body: "A passkey saved on your phone can sync across your devices.",
+  },
   routes: [
-    { hint: "hybrid", label: "Scan a QR code with my phone" },
-    { hint: "security-key", label: "Use my security key" },
+    { hint: "hybrid", label: "Create account using my phone" },
+    { hint: "security-key", label: "Have a security key? Use it instead" },
   ] as readonly StepsRoute[],
   caption:
     "Transactions are approved with your passkey: on this computer when it holds a synced copy, " +
@@ -91,16 +139,15 @@ export const PHONE_STEPS_COPY = {
    */
   noPhone: {
     hero: { glyph: "security-key", title: "Have your security key ready" } as StepsHero,
-    signInSteps: [
-      "Plug in the security key that holds your passkey.",
-      "Choose it in your browser's prompt.",
-    ],
     createSteps: [
       "Plug in the security key that will hold your new passkey.",
       "Tap below, then follow your browser's prompts.",
     ],
+    title: "Create account with your security key",
+    subtitle: SHEET_SUBTITLE,
+    note: "The passkey is saved on your security key, which keeps the only copy. Keep it safe.",
     routes: [
-      { hint: "security-key", label: "Continue with my security key" },
+      { hint: "security-key", label: "Create account with my security key" },
     ] as readonly StepsRoute[],
     caption:
       "This computer can't reach a phone, so a security key is the only passkey it can use, and a " +
@@ -108,6 +155,44 @@ export const PHONE_STEPS_COPY = {
       "computer that can reach it.",
   },
 } as const
+
+/**
+ * The laptop sign-in sheet. The browser cannot be steered to one device — its own account chooser
+ * lists every passkey it can reach and honours no routing hint — so the sheet does not promise a
+ * device. It names the one action and lets the browser's prompt offer whatever holds the passkey:
+ * this computer's synced copy, a phone over QR, or a security key.
+ */
+export const SIGN_IN_SHEET_COPY = {
+  title: "Sign in",
+  subtitle: "Continue with the passkey you made when you signed up.",
+  continueLabel: "Continue",
+  cancelLabel: "Cancel",
+} as const
+
+/**
+ * The card for a record mismatch, by verdict. `wrong-key` is certain — this computer's copy is
+ * returning a key that is not the account's, a known Apple bug — so there is no retry: the same
+ * copy would answer again, and the card sends the user to "Show passkeys" to pick another device.
+ * `not-reproduced` is the weaker "this attempt didn't open it", which a re-run or another device
+ * may still resolve.
+ */
+export const MISMATCH_COPY: Readonly<Record<"wrong-key" | "not-reproduced", RefusalRow>> = {
+  "wrong-key": {
+    title: "This computer is returning the wrong key",
+    retry: false,
+    message:
+      "This computer's copy of your passkey is returning the wrong key — a known Apple bug on some " +
+      "macOS versions. Your wallet is fine; choose Show passkeys and, in the browser's prompt, pick " +
+      "your phone (scan the QR code with it) or a security key.",
+  },
+  "not-reproduced": {
+    title: "That didn't open your wallet",
+    retry: true,
+    message:
+      "That passkey didn't open your wallet this time. Try again, or open it with your phone or a " +
+      "security key.",
+  },
+}
 
 /**
  * A phone's one-tap step before a sign-in's second prompt. The first approval could not settle
@@ -128,7 +213,13 @@ export const APPROVE_AGAIN_COPY = {
 export const stepsCopyFor = (reach: PhoneReach) =>
   reach === "no-hybrid" ? PHONE_STEPS_COPY.noPhone : PHONE_STEPS_COPY
 
-/** A warning, never a block, for a phone whose browser claims an iOS below the passkey floor. */
+/** Shown before a ceremony, and as its refusal, where the browser claims an iOS below the floor. */
 export const IOS_FLOOR_COPY =
-  "Passkeys on iOS before 18.4 had a known bug in this step. If it fails, check Settings for an " +
-  "iOS update and try again."
+  `zk.money needs iOS ${IOS_PASSKEY_FLOOR} or later to use passkeys. Update iOS in Settings, or ` +
+  "use another device."
+
+/** The refusal for a Mac browser below the sign-up floor. Safari updates apart from macOS. */
+export const MAC_BROWSER_FLOOR_COPY =
+  `Signing up on a Mac needs Safari ${MAC_SAFARI_FLOOR} or later, or Firefox ${MAC_FIREFOX_FLOOR} ` +
+  "or later. Update this browser, or sign up in Chrome or on your phone. Safari updates are in " +
+  "System Settings > General > Software Update."

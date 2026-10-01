@@ -1,6 +1,7 @@
+import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 /**
- * The `recoverERC20` exit in the browser: pulls a SIPA deposit the sweep path can never move back
- * out to an L1 address the user controls. front-core's `runSipaRecovery` owns the key derivation,
+ * The `recoverERC20` / `recoverETH` exit in the browser: pulls a SIPA deposit the sweep path can
+ * never move back out to an L1 address the user controls. front-core's `runSipaRecovery` owns the key derivation,
  * the signature and the store write; this file supplies the browser collaborators — an L1
  * submission channel and the pre-submit balance read that stops a recovery from settling a record
  * it never moved.
@@ -10,19 +11,36 @@
  * prepared transaction to a helper page in the user's default browser and the funds go to an
  * address the user types (any EOA can submit — only `target` is paid).
  */
-import { erc20Abi, isAddress, type Address, type Hex, type PublicClient } from "viem"
+import { isAddress, type Address, type Hex, type PublicClient, type TransactionReceipt } from "viem"
 import {
   createRegistrationSipaDeriver,
   depositAmounts,
   deriveStealthKey,
+  isStuckSweep,
+  deriveBootstrapKey,
+  createOxideL1Reader,
+  signAccountDigest,
   runSipaRecovery,
+  STUCK_SWEEP_MS,
   sipaDeployArgCandidates,
   SIPADepositStore,
   type SIPADepositRecord,
   type SipaRecoverCandidate,
   type SipaRecoveryDeps,
+  readSipaHolding,
+  isNativeEth,
+  NATIVE_ETH,
+  type SipaFunding,
+  type SipaFundingToken,
 } from "@obsidion/front-core"
-import { predictSIPA, readDepositSIPAImplementation } from "@obsidion/sdk"
+import {
+  predictSIPA,
+  predictLegacySIPA,
+  predictAccountAddress,
+  encodeAccountInitCode,
+  IntraRollupMigrationService,
+  readDepositSIPAImplementation,
+} from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig, l1ChainFor, type WebWalletConfig } from "../../config/env"
 import {
@@ -31,39 +49,23 @@ import {
   oxideEnvFor,
   requireTupleField,
 } from "../../config/oxideTuple"
+import { registrationRefundConfirmed } from "../onboarding/registrationQuoteRecovery"
 import { registrationRecordForSipa } from "../onboarding/webRegistration"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getL1Clients } from "./l1Wallet"
 import { readSipaDeployed } from "./sipaSweep"
+import { sipaFundingTokens } from "./loadDepositFacts"
 
-/** How long a `sweeping` record has to sit before it offers recovery. Anchored on `startTime`. */
-export const STUCK_SWEEP_MS = 4 * 60_000
+/** The stuck-sweep clock the activity feed and both exits share. */
+export { isStuckSweep, STUCK_SWEEP_MS }
 
 /** Why a record offers the exit: `unsweepable` can never be swept, `stuck` still can. */
-export type RecoveryReason = "unsweepable" | "stuck"
+export type RecoveryReason = "unsweepable" | "stuck" | "registration-quote"
 
 /** Progress of one L1 submission — shared by both exits. */
 export type L1ExitStage = "signing" | "awaiting-browser" | "confirming"
-
-/**
- * A `sweeping` or `broadcast` record nothing has moved for `STUCK_SWEEP_MS` — the state both exits
- * are offered from. A `broadcast` record this old means no relayer ever acknowledged the deposit
- * (e.g. it was funded on a since-retired deployment); the funding read in each exit still gates an
- * unfunded one. `sweepTxHash` here is a confirmed self-sweep: the funds are already in the portal
- * and the next sync scan advances the record, so it is waiting, not stuck.
- */
-export function isStuckSweep(
-  record: Pick<SIPADepositRecord, "phase" | "startTime" | "sweepTxHash">,
-  now: number = Date.now(),
-): boolean {
-  return (
-    (record.phase === "sweeping" || record.phase === "broadcast") &&
-    !record.sweepTxHash &&
-    now - record.startTime >= STUCK_SWEEP_MS
-  )
-}
 
 /**
  * Whether `record` offers the recovery exit, and on which grounds. The note's message secret is
@@ -80,7 +82,7 @@ export function recoveryReasonFor(
 
 /** Who the transaction pays and how it reaches L1. Shared by the recovery and self-sweep exits. */
 export interface L1ExitChannel {
-  /** Receives the recovered funds, or the pool tip on a self-sweep. */
+  /** Receives the recovered funds, the deposit fee on a self-sweep, or a finalize's relayer tip. */
   target: Address
   sendTransaction: (to: Address, data: Hex) => Promise<Hex>
   /** False on a reverted transaction. */
@@ -90,14 +92,22 @@ export interface L1ExitChannel {
 export interface RecoveryDeps {
   channel: L1ExitChannel
   chainId: number
-  /** Fallback token for records predating `tokenAddress` tracking. */
-  token: Address
-  /** The SIPA's live token balance. */
-  readBalance: (sipa: Address, token: Address) => Promise<bigint>
+  /** Every token the address accepts, the manifest token first. */
+  tokens: [SipaFundingToken, ...SipaFundingToken[]]
+  /** Which of `tokens` holds the SIPA's funds, and how much. */
+  readHolding: (
+    sipa: Address,
+    tokens: [SipaFundingToken, ...SipaFundingToken[]],
+  ) => Promise<SipaFunding>
+  readEthBalance: (sipa: Address) => Promise<bigint>
+  /** A confirmed recovery's receipt, for what it moved. */
+  readReceipt: (hash: Hex) => Promise<TransactionReceipt>
   /** Deploy capability for an undeployed SIPA (see `SipaRecoveryDeps.deployment`). */
   deployment: SipaRecoveryDeps["deployment"]
-  store: Pick<SIPADepositStore, "upsert">
+  store: Pick<SIPADepositStore, "get" | "upsert">
   stealthKey: () => Promise<SipaRecoveryDeps["stealthKey"]>
+  signAccount?: SipaRecoveryDeps["signAccount"]
+  accountInitCode?: Hex
   /** Injectable for tests. */
   run?: typeof runSipaRecovery
 }
@@ -116,20 +126,64 @@ export async function recoverSipaDeposit(
       "This wallet is still looking up this deposit's details. Recovery becomes available once it has them.",
     )
   }
-  const token = record.tokenAddress ?? deps.token
-  const balance = await deps.readBalance(record.sipaAddress, token)
-  if (balance === 0n) {
+  if (isNativeEth(record.tokenAddress)) {
+    if ((await deps.readEthBalance(record.sipaAddress)) === 0n)
+      throw new Error("This deposit address holds no ETH. It may already have been recovered.")
+    return await runRecovery(record, NATIVE_ETH.address, deps)
+  }
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+  // Every accepted token is read, the manifest token first so the others scale into its units: a
+  // registration address is stamped with the fee token before anything reaches it, and the token
+  // holding the funds is the one moved. A record naming a token off the list (a historic
+  // deployment's) is read too.
+  const named = record.tokenAddress
+  const tokens: [SipaFundingToken, ...SipaFundingToken[]] =
+    named && !deps.tokens.some((t) => same(t.address, named))
+      ? [
+          ...deps.tokens,
+          {
+            address: named,
+            symbol: record.tokenSymbol ?? "",
+            decimals: record.tokenDecimals ?? deps.tokens[0].decimals,
+          },
+        ]
+      : deps.tokens
+  const { token, status } = await deps.readHolding(record.sipaAddress, tokens)
+  if (status.balance === 0n) {
     // A record without its own token read the CURRENT deployment's token — on a historic-generation
     // SIPA that read is against the wrong contract, so zero is inconclusive there.
     throw new Error(
-      record.tokenAddress
+      named
         ? "This deposit has already been swept. It will appear in your balance shortly."
-        : "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, contact support before assuming the funds moved.",
+        : "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, report it from Settings before assuming the funds moved.",
     )
   }
+  const moved =
+    named && same(token.address, named)
+      ? record
+      : {
+          ...record,
+          tokenAddress: token.address,
+          tokenSymbol: token.symbol,
+          tokenDecimals: token.decimals,
+        }
+  const hash = await runRecovery(moved, token.address, deps)
+  await registrationRefundConfirmed(
+    record.sipaAddress,
+    token.address,
+    deps.chainId,
+    hash,
+    deps.readReceipt,
+  ).catch(() => {})
+  return hash
+}
+
+async function runRecovery(record: SIPADepositRecord, token: Address, deps: RecoveryDeps) {
   return await (deps.run ?? runSipaRecovery)({
     record,
     stealthKey: await deps.stealthKey(),
+    signAccount: deps.signAccount,
+    accountInitCode: deps.accountInitCode,
     target: deps.channel.target,
     token,
     chainId: deps.chainId,
@@ -185,8 +239,8 @@ export async function injectedWalletChannel(
 
 export interface DesktopBridgeChannelParams {
   /**
-   * Who the transaction pays. Typed by the user on the deposit exits; on a withdrawal finalize the
-   * burn already names the recipient, so it is passed through rather than asked for.
+   * Who the transaction pays. Typed by the user on the deposit exits; on a withdrawal finalize it
+   * is the withdrawal's own recipient, which takes the relayer tip.
    */
   destination: Address
   chainId: number
@@ -243,6 +297,8 @@ export async function recoverDeposit(
   opts: RecoverDepositOptions = {},
 ): Promise<Hex> {
   const config = getConfig()
+  if (record.l1ChainId !== config.l1ChainId)
+    throw new Error("Switch to the deposit's original chain before recovery")
   const publicClient = l1PublicClient(config)
   const tuple = await getOxideTuple(config)
   const token = requireTupleField(tuple, "token") as Address
@@ -272,14 +328,40 @@ export async function recoverDeposit(
     channel = await injectedWalletChannel(config, { from: opts.from, onStage: opts.onStage })
   }
 
+  const auth = getAuthService()
+  const secret = await auth.getSecretKey()
+  if (!secret) throw new Error("Unlock the wallet before recovery")
+  const bootstrap = deriveBootstrapKey(secret)
+  const provider = await auth.getAuthProvider()
+  const passkey = provider ? await oxideAccountPasskey(provider) : undefined
+  const reader = createOxideL1Reader(publicClient)
+  let accountInitCode: Hex | undefined
+  if (record.origin?.protocol === "account") {
+    const predicted = await predictAccountAddress(
+      publicClient,
+      record.origin.accountFactory,
+      bootstrap.address,
+    )
+    if (predicted.toLowerCase() !== record.origin.recoveryAccount.toLowerCase())
+      throw new Error("Wallet keys do not match this deposit's recovery account")
+    const code = await reader.getCode(predicted)
+    if (!code || code === "0x")
+      accountInitCode = encodeAccountInitCode(record.origin.accountFactory, bootstrap.address)
+  }
+
   return await recoverSipaDeposit(record, {
     channel,
     chainId: config.l1ChainId,
-    token,
-    readBalance: (sipa, tok) => readSipaTokenBalance(publicClient, sipa, tok),
+    tokens: sipaFundingTokens(config.network, token),
+    readHolding: (sipa, tokens) => readSipaHolding(publicClient, sipa, tokens),
+    readEthBalance: (address) => publicClient.getBalance({ address }),
+    readReceipt: (hash) => publicClient.getTransactionReceipt({ hash }),
     deployment: await recoveryDeployment(publicClient, record, tuple),
     store: SIPADepositStore.get(new WebStorageAdapter()),
     stealthKey: webStealthKey,
+    accountInitCode,
+    signAccount: (account, hash) =>
+      signAccountDigest({ account, hash, chainId: config.l1ChainId, bootstrap, reader, passkey }),
   })
 }
 
@@ -293,29 +375,39 @@ async function recoveryDeployment(
   record: SIPADepositRecord,
   tuple: OxideEnvTuple,
 ): Promise<SipaRecoveryDeps["deployment"]> {
-  let deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
-  if (
-    tuple.sipaFactory &&
-    tuple.pool &&
-    /^\d+$/.test(tuple.rollupVersion ?? "")
-  ) {
-    const implementation = await readDepositSIPAImplementation(
-      publicClient,
-      tuple.sipaFactory as Address,
-      tuple.pool as Address,
-    ).catch(() => null)
-    if (implementation) {
-      deployments = [
-        {
-          sipaFactory: tuple.sipaFactory as Address,
-          pool: tuple.pool as Address,
-          rollupVersion: BigInt(tuple.rollupVersion!),
+  const deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
+  if (!record.origin) {
+    const config = getConfig()
+    const { historic } = await IntraRollupMigrationService.detectHistoricDeployments({
+      ...config.oxideProfile,
+      network: config.network,
+    })
+    for (const candidate of [tuple, ...historic]) {
+      if (
+        candidate.sipaRecoveryProtocol === "account" ||
+        !candidate.sipaFactory ||
+        !/^\d+$/.test(candidate.rollupVersion ?? "")
+      )
+        continue
+      const implementation =
+        (candidate.depositSIPAImplementation as Address | undefined) ??
+        (await readDepositSIPAImplementation(
+          publicClient,
+          candidate.sipaFactory as Address,
+          candidate.portal as Address,
+        ).catch(() => undefined))
+      if (implementation)
+        deployments.push({
+          sipaFactory: candidate.sipaFactory as Address,
+          rollupVersion: BigInt(candidate.rollupVersion),
           implementation,
-        },
-      ]
+        })
     }
   }
-  const registration = await registrationCandidate(record)
+  const registration =
+    record.origin || (await readSipaDeployed(publicClient, record.sipaAddress))
+      ? null
+      : await registrationCandidate(record)
   return {
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
     candidates: [
@@ -323,15 +415,17 @@ async function recoveryDeployment(
       ...(registration ? [registration] : []),
     ],
     predict: (candidate) =>
-      predictSIPA(
-        publicClient as never,
-        candidate.sipaFactory,
-        candidate.args.implementation,
-        candidate.args.intentHash,
-        candidate.args.recoveryAddress,
-        candidate.args.rollupVersion,
-        candidate.args.resweepable,
-      ),
+      candidate.protocol === "legacy-eoa"
+        ? predictLegacySIPA(publicClient, candidate.sipaFactory, candidate.args)
+        : predictSIPA(
+            publicClient as never,
+            candidate.sipaFactory,
+            candidate.args.implementation,
+            candidate.args.intentHash,
+            candidate.args.recoveryCommitment,
+            candidate.args.rollupVersion,
+            candidate.args.resweepable,
+          ),
   }
 }
 
@@ -364,22 +458,8 @@ async function registrationCandidate(
     beneficiary: pending.beneficiary,
     masterSecret: msk,
   })
-  return {
-    sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-    args: derivation.sipaArgs,
-  }
-}
-
-/** The SIPA's current token balance. */
-export function readSipaTokenBalance(
-  publicClient: PublicClient,
-  sipa: Address,
-  token: Address,
-): Promise<bigint> {
-  return publicClient.readContract({
-    address: token,
-    abi: erc20Abi,
-    functionName: "balanceOf",
-    args: [sipa],
-  })
+  const sipaFactory = requireTupleField(tuple, "sipaFactory") as Address
+  return "recoveryAddress" in derivation.sipaArgs
+    ? { protocol: "legacy-eoa", sipaFactory, args: derivation.sipaArgs }
+    : { protocol: "account", sipaFactory, args: derivation.sipaArgs }
 }

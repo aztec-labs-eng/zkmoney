@@ -1,9 +1,12 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
-import { Network, quotedDepositFee } from "@obsidion/core/constants"
+import { quotedDepositFee } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegistryTagResolution, RequestInlinePacket } from "@obsidion/front-core"
 import type { PublicClient } from "viem"
-import { resolveAccountlessRequest } from "../src/features/requests/accountlessRequest"
+import {
+  RequestDecimalsMismatchError,
+  resolveAccountlessRequest,
+} from "../src/features/requests/accountlessRequest"
 import {
   buildErc20TransferUri,
   buildErc20TransferUriWithoutAmount,
@@ -14,17 +17,21 @@ const CCIP_SIPA = `0x${"bb".repeat(20)}`
 const L2 = `0x${"cc".repeat(32)}`
 const TOKEN = `0x${"22".repeat(20)}`
 const IMPLEMENTATION = `0x${"77".repeat(20)}`
+const PORTAL = `0x${"88".repeat(20)}`
 const RELAYER_FEE = 250_000n
-// The payer must cover the whole quoted fee, not just the relayer half the store returns.
-const FEE = quotedDepositFee(RELAYER_FEE, Network.TESTNET)
+const FPC_FUNDING_CUT = 250_000_000_000_000_000n
+// The payer must cover the whole quoted fee: the sweep fee AND the portal's funding cut.
+const FEE = quotedDepositFee(RELAYER_FEE, FPC_FUNDING_CUT)
 
 const resolveSipaAddressMock = vi.fn(async (..._args: unknown[]) => CCIP_SIPA)
 const readDepositFeeMock = vi.fn(async (..._args: unknown[]) => RELAYER_FEE)
+const readFpcFundingCutMock = vi.fn(async (..._args: unknown[]) => FPC_FUNDING_CUT)
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   resolveSipaAddress: (...args: unknown[]) => resolveSipaAddressMock(...args),
   readDepositFee: (...args: unknown[]) => readDepositFeeMock(...args),
+  readFpcFundingCut: (...args: unknown[]) => readFpcFundingCutMock(...args),
 }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -39,12 +46,13 @@ const tuple = {
   sipaResolver: `0x${"66".repeat(20)}`,
   ensDomain: "sandbox.oxide",
   sipaFactory: `0x${"55".repeat(20)}`,
-  pool: `0x${"66".repeat(20)}`,
+  portal: PORTAL,
   rollupVersion: "4127419662",
 } as OxideEnvTuple
 
 const resolved: RegistryTagResolution = {
   status: "resolved",
+  account: "0x00000000000000000000000000000000000000aa",
   l2Address: L2,
   rollupId: "1",
   sipaStealthPublicKey: { x: 1n, y: 2n },
@@ -68,10 +76,10 @@ function packet(over: Partial<RequestInlinePacket> = {}): RequestInlinePacket {
 function deps(resolveRequester: () => Promise<RegistryTagResolution> = async () => resolved) {
   return {
     tuple,
-    publicClient: {} as PublicClient,
+    // The token contract reports the decimals the packets below declare.
+    publicClient: { readContract: async () => 6 } as unknown as PublicClient,
     resolveRequester,
     chainId: 11155111,
-    network: Network.TESTNET,
   }
 }
 
@@ -90,6 +98,37 @@ describe("resolveAccountlessRequest", () => {
       `ethereum:${TOKEN}@11155111/transfer?address=${SIPA}&uint256=${1_000_000n + FEE}`,
     )
     expect(result.tagWarning).toBeUndefined()
+  })
+
+  it("returns the token and the decimals its contract reports", async () => {
+    const result = await resolveAccountlessRequest(packet({ sipaAddress: SIPA }), deps())
+    expect(result.token).toBe(TOKEN)
+    expect(result.decimals).toBe(6)
+  })
+
+  it("refuses a link that declares other decimals than the token has", async () => {
+    await expect(
+      resolveAccountlessRequest(packet({ sipaAddress: SIPA, tokenDecimals: 18 }), deps()),
+    ).rejects.toBeInstanceOf(RequestDecimalsMismatchError)
+    expect(resolveSipaAddressMock).not.toHaveBeenCalled()
+  })
+
+  it("reads a link without decimals as 6, as the codec defines", async () => {
+    const result = await resolveAccountlessRequest(
+      packet({ sipaAddress: SIPA, tokenDecimals: undefined }),
+      deps(),
+    )
+    expect(result.decimals).toBe(6)
+  })
+
+  it("refuses a link without decimals when the token does not have 6", async () => {
+    const client = { readContract: async () => 18 } as unknown as PublicClient
+    await expect(
+      resolveAccountlessRequest(packet({ sipaAddress: SIPA, tokenDecimals: undefined }), {
+        ...deps(),
+        publicClient: client,
+      }),
+    ).rejects.toBeInstanceOf(RequestDecimalsMismatchError)
   })
 
   it("omits uint256 for an any-amount request", async () => {

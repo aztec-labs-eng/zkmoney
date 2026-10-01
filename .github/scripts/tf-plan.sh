@@ -3,7 +3,7 @@
 # it as a PR comment — then exit with the plan's own status. The comment has to be posted even
 # when the plan errored, which is why this does not `set -e`.
 #
-# Usage: GH_TOKEN=… GITHUB_REPOSITORY=owner/repo tf-plan.sh <deployment|launch-campaign> <staging|prod> <pr-number>
+# Usage: GH_TOKEN=… GITHUB_REPOSITORY=owner/repo tf-plan.sh <zkmoney-app|launch-campaign> <dev|staging|prod> <pr-number>
 
 set -uo pipefail
 
@@ -17,9 +17,14 @@ PR="${3:?pr number required}"
 # State keys predate the roots being planned together, so each keeps its own (same mapping as
 # iac/scripts/tf.sh, which operators run).
 case "${ROOT}" in
-  deployment) KEY="iac/envs/${ENV}/app/terraform.tfstate" ;;
+  zkmoney-app) KEY="iac/envs/${ENV}/app/terraform.tfstate" ;;
   launch-campaign) KEY="iac/envs/${ENV}/launch-campaign/terraform.tfstate" ;;
-  *) echo "unknown root: ${ROOT} (deployment|launch-campaign)" >&2; exit 1 ;;
+  *) echo "unknown root: ${ROOT} (zkmoney-app|launch-campaign)" >&2; exit 1 ;;
+esac
+case "${ENV}" in
+  dev) BUCKET="zkmoney-tfstate-dev" ;;
+  staging|prod) BUCKET="obsidion-tfstate-${ENV}" ;;
+  *) echo "unknown environment: ${ENV} (dev|staging|prod)" >&2; exit 1 ;;
 esac
 
 # The campaign root hashes the Lambda ZIPs at plan time. Those functions ignore_changes on the zip
@@ -41,12 +46,14 @@ cd "iac/${ROOT}" || exit 1
 # Every root's backend is partial; the bucket is per-account and the key per root.
 terraform init \
   -input=false \
-  -backend-config="bucket=obsidion-tfstate-${ENV}" \
+  -backend-config="bucket=${BUCKET}" \
   -backend-config="key=${KEY}" &&
   terraform validate || exit 1
 
 status=0
-terraform plan -input=false -lock-timeout=120s -no-color -var "environment=${ENV}" -out=tfplan 2>&1 |
+# PR plans are advisory and never applied; the deploy path replans with locking. Avoid taking a
+# remote lock here because superseded CI runs are cancellable and can strand an S3 lock file.
+terraform plan -input=false -lock=false -no-color -var "environment=${ENV}" -out=tfplan 2>&1 |
   tee plan_output.txt || status=$?
 
 outcome=success

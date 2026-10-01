@@ -19,6 +19,11 @@ const depositAddress = vi.fn(async () => ({ address: "0xdeadbeef", name: "alice.
 const pooledDepositAddress = vi.fn(async () => null)
 const gateway = { depositAddress, pooledDepositAddress }
 
+// Plenty of shared capacity, read from a fake bucket instead of the network.
+const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
+vi.mock("../src/features/deposit/capacityStore", async () =>
+  (await import("./fakeCapacity")).fakeCapacityStore(capacity),
+)
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),
@@ -31,7 +36,12 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
-  loadDepositDisplayFacts: async () => ({ fee: "0.25", token: MANIFEST_TOKEN }),
+  loadDepositDisplayFacts: async () => ({
+    fee: "0.25",
+    token: MANIFEST_TOKEN,
+    sweepFeeAtomic: 150_000_000_000_000_000n,
+    fpcFundingCutAtomic: 100_000_000_000_000_000n,
+  }),
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({

@@ -9,10 +9,8 @@
 
 import { useEffect } from "react"
 import {
-  ActivityFeed,
   AppNotificationStore,
   BridgeNotificationProducer,
-  EncryptedStorageAdapter,
   GroupLedgerNotificationProducer,
   GroupLedgerStore,
   NotificationProducerRegistry,
@@ -20,24 +18,27 @@ import {
   PotInviteNotificationProducer,
   PotSignatureNotificationProducer,
   PotSignatureStore,
+  PendingRegistrationStore,
+  RegistrationNotificationProducer,
   ReorgNotificationProducer,
   RequestStorage,
   SIPADepositStore,
   TransactionStorage,
   TransferReceiveNotificationProducer,
-  TxRaceStorage,
   createReorgMonitor,
   normalizeTag,
+  getActiveNetworkId,
+  loadTransferScanJoined,
   useAztecContext,
 } from "@obsidion/front-core"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { listGroups } from "../group/groupStore"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { knownPotContexts } from "../paylink/potRoster"
+import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
+import { bridgeActivityFeed, sipaProcessingObserver } from "../deposit/sipaProcessing"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
@@ -52,14 +53,20 @@ export function NotificationsMount(): null {
         .catch(() => null)
     const producers = NotificationProducerRegistry.get()
     producers.register(
-      BridgeNotificationProducer.get(
-        ActivityFeed.get(SIPADepositStore.get(webStorage), getWithdrawalStore()),
-        notificationStore,
-        { liveRows: true },
-      ),
+      BridgeNotificationProducer.get(bridgeActivityFeed(), notificationStore, { liveRows: true }),
     )
+    const joined = async () => {
+      const identity = loadWalletIdentity()
+      const networkId = getActiveNetworkId()
+      if (!identity || !networkId) return undefined
+      return loadTransferScanJoined(webStorage, { accountAddress: identity.address, networkId })
+    }
     producers.register(
-      TransferReceiveNotificationProducer.getOrCreate({ notificationStore, accountTransactions }),
+      TransferReceiveNotificationProducer.getOrCreate({
+        notificationStore,
+        accountTransactions,
+        joined,
+      }),
     )
     producers.register(
       PaylinkClaimedNotificationProducer.getOrCreate({ notificationStore, accountTransactions }),
@@ -96,41 +103,34 @@ export function NotificationsMount(): null {
         }),
       )
     }
+    producers.register(
+      RegistrationNotificationProducer.getOrCreate({
+        notificationStore,
+        pendingStore: PendingRegistrationStore.get(webStorage),
+        sipaStore: SIPADepositStore.get(webStorage),
+        withdrawalStore: getWithdrawalStore(),
+        currentAccount: () => loadWalletIdentity()?.address ?? null,
+        processing: sipaProcessingObserver(),
+      }),
+    )
     producers.start()
     return () => producers.stop()
   }, [])
 
-  // A pre-submit send left by a closed tab never advances on its own; fail it once per page load.
-  useEffect(() => {
-    TransactionStorage.get(webStorage)
-      .failInterruptedSends()
-      .catch((err) => console.warn("[NotificationsMount] could not fail interrupted sends:", err))
-  }, [])
-
   useEffect(() => {
     if (!obsidionWallet) return
-    // TxRaceStorage encrypts the replacement tx hash. This mount sits inside
-    // UnlockGate (MSK unlocked), so the singleton can be constructed before createReorgMonitor's
-    // no-arg get().
-    TxRaceStorage.get(
-      new EncryptedStorageAdapter(
-        webStorage,
-        new MskWebCryptoProvider(getAuthService(), "pending-store"),
-      ),
-    )
     const monitor = createReorgMonitor({ wallet: obsidionWallet, storage: webStorage })
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
+    // A pass costs a receipt read per watched payment, and nothing reads the result until the tab
+    // is looked at again; returning to it runs a side-effect pass before the loop resumes.
+    const unwatch = whenVisibilityChanges({
+      onShow: () => {
         monitor.start()
         monitor.requestPass({ sideEffects: true })
-      } else {
-        monitor.stop()
-      }
-    }
-    onVisibility()
-    document.addEventListener("visibilitychange", onVisibility)
+      },
+      onHide: () => monitor.stop(),
+    })
     return () => {
-      document.removeEventListener("visibilitychange", onVisibility)
+      unwatch()
       monitor.stop()
     }
   }, [obsidionWallet])

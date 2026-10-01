@@ -1,13 +1,17 @@
 import {
   APPROVE_AGAIN_COPY,
   PHONE_STEPS_COPY,
+  SIGN_IN_SHEET_COPY,
   type PasskeyHint,
   type PhoneReach,
   type StepsHero,
   stepsCopyFor,
 } from "@obsidion/passkey-web"
-import { NumberedStepRow, PrimaryGradientButton } from "@obsidion/web-ds"
-import type { GateState } from "./ceremonyGate"
+import type { ReactNode } from "react"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import qrPreview from "../../assets/onboarding/passkey-qr-preview.png"
+import { TERMS_URL } from "../../lib/links"
+import { routeForHints, type GateState } from "./ceremonyGate"
 
 /** The device the steps ask for, drawn so the sheet reads at a glance for people who skip the words. */
 function DeviceGlyph({ glyph }: { glyph: StepsHero["glyph"] }) {
@@ -65,75 +69,137 @@ function WarningMark() {
 }
 
 /**
- * The two things a laptop user does next, shown before every ceremony. `reach` is required so a new
- * call site cannot silently show a browser the phone steps for a route it just said it lacks.
- *
- * A creation takes `onChoose` and offers the routes: it asks for a cross-device authenticator, so
- * the browser opens on the one the user names. Everything else takes `onContinue` and offers one
- * button, because an assertion cannot be steered — the browser weighs the hint against the passkeys
- * it can already reach and may open its own list instead. The steps are worth showing either way:
- * the phone that answers may be in another room.
+ * The creation sheet, the campaign's sign-up sheet in the wallet's frame so a passkey is offered the
+ * same way on both fronts: what the browser shows next and why the phone, the phone as the button
+ * and a security key as the link under it, each opening the browser's sheet on its own route. Where
+ * the browser reports no phone route the key is the only way, so the sheet says so and skips the
+ * preview. `reach` is required so a new call site cannot silently show a browser the phone route it
+ * just said it lacks.
  */
 export function PhoneSteps({
   onChoose,
-  onContinue,
   onCancel,
   cancelLabel = PHONE_STEPS_COPY.cancelLabel,
   reach,
+  details,
+  disabled,
 }: {
-  onChoose?: (hint: PasskeyHint) => void
-  onContinue?: () => void
+  onChoose: (hints: readonly PasskeyHint[]) => void
   onCancel?: () => void
   cancelLabel?: string
   reach: PhoneReach
+  /** What the signup commits to, above the button: a payment's split. */
+  details?: ReactNode
+  /** Both routes wait: what they would commit to is not priced yet, or cannot be afforded. */
+  disabled?: boolean
 }) {
   const copy = stepsCopyFor(reach)
-  const steps = onChoose ? copy.createSteps : copy.signInSteps
+  const [route, alt] = copy.routes
+  const phone = route.hint === "hybrid"
   return (
-    <div className="ww-invite-spinner ww-phone-steps" data-testid="phone-steps">
-      <div className="ww-phone-steps__hero">
-        <DeviceGlyph glyph={copy.hero.glyph} />
-        <p className="ww-phone-steps__hero-title">
-          <WarningMark />
-          {copy.hero.title}
-        </p>
+    <div
+      className="ww-invite-spinner ww-phone-steps ww-phone-steps--create"
+      data-testid="phone-steps"
+    >
+      <span className="ww-phone-steps__badge">
+        <Icon name="key" size={28} color="#fff" />
+      </span>
+      <div className="ww-phone-steps__heading">
+        <p className="ww-phone-steps__hero-title">{copy.title}</p>
+        <p className="ww-phone-steps__sub">{copy.subtitle}</p>
       </div>
-      <NumberedStepRow index={1}>{steps[0]}</NumberedStepRow>
-      <NumberedStepRow index={2}>{steps[1]}</NumberedStepRow>
-      <p className="ww-phone-steps__caption">{copy.caption}</p>
-      {onChoose &&
-        copy.routes.map((route, i) =>
-          i === 0 ? (
-            <PrimaryGradientButton
-              key={route.hint}
-              title={route.label}
-              testId="phone-steps-continue"
-              onClick={() => onChoose(route.hint)}
-            />
-          ) : (
-            <button
-              key={route.hint}
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-phone-steps__alt"
-              data-testid={`phone-steps-${route.hint}`}
-              onClick={() => onChoose(route.hint)}
-            >
-              {route.label}
-            </button>
-          ),
-        )}
-      {onContinue && (
-        <PrimaryGradientButton
-          title={PHONE_STEPS_COPY.continueLabel}
-          testId="phone-steps-continue"
-          onClick={onContinue}
-        />
+      {phone ? (
+        <div className="ww-phone-steps__preview">
+          <figure className="ww-phone-steps__shot">
+            <span className="ww-phone-steps__crop">
+              <img src={qrPreview} alt="The QR code your browser shows" width={304} height={333} />
+            </span>
+            <figcaption className="ww-phone-steps__label">
+              {PHONE_STEPS_COPY.previewLabel}
+            </figcaption>
+          </figure>
+          <div className="ww-phone-steps__why">
+            <p className="ww-phone-steps__why-title">
+              <Icon name="shield-check" size={16} color="var(--accent-green)" />
+              {PHONE_STEPS_COPY.why.title}
+            </p>
+            <p className="ww-phone-steps__why-body">{PHONE_STEPS_COPY.why.body}</p>
+          </div>
+        </div>
+      ) : (
+        <p className="ww-phone-steps__hint">{PHONE_STEPS_COPY.noPhone.note}</p>
       )}
+      {details}
+      <PrimaryGradientButton
+        title={route.label}
+        testId="phone-steps-continue"
+        isDisabled={disabled}
+        onClick={() => onChoose([route.hint])}
+      />
+      {alt && (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-phone-steps__alt"
+          data-testid="phone-steps-security-key"
+          disabled={disabled}
+          onClick={() => onChoose([alt.hint])}
+        >
+          {alt.label}
+        </button>
+      )}
+      <p className="ww-phone-steps__legal">
+        This is experimental software. Use at your own risk. By signing up you agree to the{" "}
+        <a href={TERMS_URL} target="_blank" rel="noreferrer">
+          Terms &amp; Conditions
+        </a>
+        .
+      </p>
       {onCancel && (
         <button
           type="button"
           className="zkm-btn-reset zkm-pressable ww-invite-pill"
           data-testid="phone-steps-cancel"
+          onClick={onCancel}
+        >
+          {cancelLabel}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The laptop sign-in sheet: one "Continue" that opens the browser's account chooser. The chooser
+ * lists whatever holds the passkey — this computer's synced copy, a phone over QR, a security key —
+ * and honours no routing hint, so the sheet names the action rather than promising a device.
+ */
+export function SignInSheet({
+  onContinue,
+  onCancel,
+  busy = false,
+  cancelLabel = SIGN_IN_SHEET_COPY.cancelLabel,
+}: {
+  onContinue: () => void
+  onCancel?: () => void
+  /** A ceremony is running: no second tap may start a competing prompt. */
+  busy?: boolean
+  cancelLabel?: string
+}) {
+  return (
+    <div className="ww-invite-spinner ww-phone-steps" data-testid="sign-in-sheet">
+      <p className="ww-phone-steps__hero-title">{SIGN_IN_SHEET_COPY.title}</p>
+      <p className="ww-phone-steps__caption">{SIGN_IN_SHEET_COPY.subtitle}</p>
+      <PrimaryGradientButton
+        title={SIGN_IN_SHEET_COPY.continueLabel}
+        testId="sign-in-continue"
+        isLoading={busy}
+        onClick={onContinue}
+      />
+      {onCancel && (
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-invite-pill"
+          data-testid="sign-in-cancel"
           onClick={onCancel}
         >
           {cancelLabel}
@@ -187,20 +253,21 @@ export function ApproveAgainStep({
 }
 
 /**
- * What a screen shows while its gate holds: the phone steps before a ceremony, or the one tap
- * before a sign-in's second prompt. `choose` offers the routes, for a creation the browser can
- * open on the device the user names.
+ * What a screen shows while its gate holds: the "Sign in" sheet, the creation phone steps, or the
+ * one tap before a sign-in's second prompt. The gate's prompt decides, so a sign-in hold hosted by a
+ * creation screen still shows the "Sign in" sheet.
  */
 export function GateStep({
   state,
   onCancel,
   cancelLabel,
-  choose = false,
+  details,
 }: {
   state: Extract<GateState, { kind: "awaiting-action" }>
   onCancel?: () => void
   cancelLabel?: string
-  choose?: boolean
+  /** A creation's payment split, shown on its sheet. */
+  details?: ReactNode
 }) {
   if (state.prompt === "approve-again") {
     return (
@@ -211,19 +278,24 @@ export function GateStep({
       />
     )
   }
-  return choose ? (
+  if (state.prompt === "sign-in") {
+    return (
+      <SignInSheet
+        onContinue={() => state.proceed()}
+        onCancel={onCancel}
+        cancelLabel={cancelLabel}
+      />
+    )
+  }
+  // The phone route also names a security key, which keeps a password manager's extension from
+  // answering here.
+  return (
     <PhoneSteps
-      onChoose={state.proceed}
+      onChoose={(hints) => state.proceed(routeForHints(hints))}
       onCancel={onCancel}
       cancelLabel={cancelLabel}
       reach={state.reach}
-    />
-  ) : (
-    <PhoneSteps
-      onContinue={() => state.proceed()}
-      onCancel={onCancel}
-      cancelLabel={cancelLabel}
-      reach={state.reach}
+      details={details}
     />
   )
 }

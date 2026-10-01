@@ -3,7 +3,9 @@ import type { SIPADepositRecord } from "@obsidion/front-core"
 import { failureCode } from "../src/lib/analytics"
 import {
   createClaimSweepReporter,
+  createSyncFailureReporter,
   newlyClaimedRecords,
+  settlesBootBalance,
 } from "../src/features/deposit/useSipaDeposits"
 
 function record(over: Partial<SIPADepositRecord>): SIPADepositRecord {
@@ -87,5 +89,38 @@ describe("deposit failure codes", () => {
     expect(
       failureCode(new Error("no account for this session — enter with your passkey first")),
     ).toBe("wallet_locked")
+  })
+})
+
+describe("settlesBootBalance", () => {
+  const result = (failed: number) => ({
+    discovered: 2,
+    active: 0,
+    skipped: 0,
+    claimed: 1,
+    pendingSettlement: 0,
+    recoverable: 0,
+    reconciled: 0,
+    failed,
+  })
+
+  it("settles on a clean pass only", () => {
+    expect(settlesBootBalance(result(0))).toBe(true)
+    expect(settlesBootBalance(result(1))).toBe(false)
+    expect(settlesBootBalance(null)).toBe(false)
+  })
+})
+
+describe("createSyncFailureReporter", () => {
+  it("reports a run of failing syncs once", () => {
+    const report = createSyncFailureReporter()
+    expect([report(1), report(1), report(1)]).toEqual([true, false, false])
+  })
+
+  it("reports again once a clean sync comes between", () => {
+    const report = createSyncFailureReporter()
+    expect(report(1)).toBe(true)
+    expect(report(0)).toBe(false)
+    expect(report(2)).toBe(true)
   })
 })

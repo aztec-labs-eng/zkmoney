@@ -28,9 +28,6 @@ const HARDCODED_ARTIFACT_IMPORTS: Partial<
   [DEFAULT_CONTRACTS.claimFpc]: () => import("../artifacts/lazy/claim_fpc.js"),
 }
 
-// ObsidionFPC has no entry: it is excluded from the default contract build, so no artifact
-// exists to load and getHardcodedArtifact throws its named error for it. See docs/fees/fpc.md.
-
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {
   return obj && typeof obj === "object" && "functions" in obj && "name" in obj
 }
@@ -169,20 +166,19 @@ export const getSimulatedAlphaAccountArtifact = (): Promise<ContractArtifact> =>
 }
 
 /**
- * Loads the vendored oxide SIPABroadcaster artifact (the SIPA note Publisher).
- * Cached once per process.
+ * Loads the vendored oxide Broadcaster artifact. Cached once per process.
  *
  * Intentionally NOT routed through `DEFAULT_CONTRACTS` / `ContractService`:
- * the broadcaster is oxide-deployed at the env-tuple's `l2SipaBroadcaster`
+ * the Broadcaster is oxide-deployed at the env-tuple's `l2Broadcaster`
  * address — never obsidion-deployed, never in the profile document. The PXE
- * registers it (instance from the node + this artifact) so it can decode the
- * resolver's broadcast SIPA notes.
+ * registers it (instance from the node + this artifact) so the wallet can
+ * broadcast L1 operations through it.
  */
-let _cachedSipaBroadcasterArtifact: Promise<ContractArtifact> | null = null
+let _cachedBroadcasterArtifact: Promise<ContractArtifact> | null = null
 
-export const getSipaBroadcasterArtifact = (): Promise<ContractArtifact> => {
-  _cachedSipaBroadcasterArtifact ??= import("../artifacts/lazy/sipa_broadcaster_contract.js").then(
-    (m) => loadContractArtifact(m.default as unknown as NoirCompiledContract),
+export const getBroadcasterArtifact = (): Promise<ContractArtifact> => {
+  _cachedBroadcasterArtifact ??= import("../artifacts/lazy/broadcaster_contract.js").then((m) =>
+    loadContractArtifact(m.default as unknown as NoirCompiledContract),
   )
-  return _cachedSipaBroadcasterArtifact
+  return _cachedBroadcasterArtifact
 }

@@ -57,7 +57,8 @@ export {
   type PotMemberSignature,
 } from "./potSigning.js"
 export { buildOperationCall } from "./paylinkClaimSubmit.js"
-export type { PaylinkL1Proof } from "./paylinkL1Claim.js"
+export { paylinkL1Caller } from "./paylinkL1Claim.js"
+export type { PaylinkL1Payout, PaylinkL1Proof } from "./paylinkL1Claim.js"
 export {
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
@@ -104,3 +105,4 @@ export type {
   ClaimService,
   ClaimTransactionResult,
 } from "./types.js"
+export * from "./goldenTicket.js"

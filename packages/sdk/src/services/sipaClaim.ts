@@ -2,7 +2,8 @@
  * SIPA claim-input reads + sweep-call builder — the contract-touching
  * primitives of the deposit claim path. The broadcast note carries the
  * `shared_secret_salt` + `resweepable` flag; the claim inputs (inbox leaf
- * index + net amount) exist solely in the SIPA's L1 `Sweep` event, and the
+ * index + the amount credited on L2) exist solely in the SIPA's L1 `Sweep`
+ * event, and the
  * L1→L2 message key needed for the settlement check lives in the portal's
  * `Deposit` event inside the same sweep transaction. Everything here is a
  * read or a calldata builder; the one L2 write-shaped call
@@ -11,7 +12,7 @@
  */
 
 import type { Address, Hex, PublicClient } from "viem"
-import { decodeEventLog, encodeFunctionData, erc20Abi, multicall3Abi } from "viem"
+import { decodeEventLog, encodeFunctionData, erc20Abi, multicall3Abi, zeroAddress } from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress, type AztecAddress } from "@aztec/aztec.js/addresses"
 import type { AztecNode } from "@aztec/aztec.js/node"
@@ -25,6 +26,7 @@ import {
   OxidePortalEventsAbi,
   encodeDeploySIPA,
   encodeRegistrationProofs,
+  encodeLegacyRegistrationProofs,
   encodeSweep,
   type DomainAuthArg,
   type R1InstallArg,
@@ -32,32 +34,26 @@ import {
   type SipaDeployArgs,
   type SweepArgs,
 } from "@oxide/l1-contracts"
+import {
+  encodeLegacySipaDeploy,
+  encodeLegacySipaRecoverERC20,
+  type LegacySipaDeployArgs,
+} from "@oxide/l1-contracts/legacy_sipa.js"
+import {
+  encodeSipaRecoverERC20,
+  encodeSipaRecoverETH,
+  type SipaRecoveryArgs,
+} from "@oxide/l1-contracts/sipa_recovery.js"
 import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
-import type { SIPABroadcasterContract } from "@obsidion/contracts"
-import { joinIntentHash } from "./sipaIntents.js"
+import { chunkedContractEvents } from "./l1Logs.js"
+import { readSipaEvents, type SipaEvent } from "@oxide/oxide-client/sipa_event_calls.js"
+import type { PrivateEventFilter, Wallet } from "@aztec/aztec.js/wallet"
+import { OxideTokenContract } from "@obsidion/contracts"
 
-/** Matches aztec.nr `view_notes`' per-call cap (mirrors oxide-client). */
-const MAX_NOTES_PER_PAGE = 10
+export type { SipaEvent }
 
 /** The canonical cross-chain Multicall3 deployment. */
 export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" as Address
-
-/** A recipient's decoded `SIPANote`: the discovery inputs the recipient re-derives the SIPA from. */
-export interface SipaNote {
-  sharedSecretSalt: Fr
-  resweepable: boolean
-  /** `keccak256(intentData)`, recombined from the note's two big-endian u128 limbs. */
-  intentHash: Hex
-}
-
-/** Coerce a decoded note field (`Fr`/`U128` wrapper | bigint | number | hex) to a bigint. */
-function toBigInt(value: unknown): bigint {
-  if (typeof value === "bigint") return value
-  if (value && typeof (value as { toBigInt?: unknown }).toBigInt === "function") {
-    return (value as { toBigInt(): bigint }).toBigInt()
-  }
-  return BigInt(value as number | string)
-}
 
 /**
  * Chain-authoritative consumed check for one same-rollup SIPA sweep. The nullifier is derived from
@@ -102,81 +98,33 @@ export async function isSipaDepositClaimed(
   return (await node.getNullifierMembershipWitness("latest", nullifier as never)) !== undefined
 }
 
-/**
- * Page `recipient`'s SIPA notes off the registered Publisher. Requires U2's
- * discovery setup (sender + contract registered) to have run in this PXE. The generic
- * `SIPANote` carries the intentHash as two big-endian u128 limbs (`intent_hash_hi/lo`),
- * recombined here into the committed `bytes32`.
- */
-export async function fetchSipaNotes(
-  broadcaster: SIPABroadcasterContract,
-  recipient: AztecAddress,
-): Promise<SipaNote[]> {
-  const notes: SipaNote[] = []
-  for (let offset = 0; ; offset += MAX_NOTES_PER_PAGE) {
-    const { result } = await broadcaster.methods
-      .get_sipa_notes(recipient, offset)
-      .simulate({ from: recipient })
-    const len = Number(result.len)
-    for (let i = 0; i < len; i++) {
-      const note = result.storage[i]
-      const secret = note.shared_secret_salt
-      const resweepable = note.resweepable
-      notes.push({
-        sharedSecretSalt: secret instanceof Fr ? secret : new Fr(BigInt(secret)),
-        resweepable: resweepable instanceof Fr ? !resweepable.isZero() : Boolean(resweepable),
-        intentHash: joinIntentHash(toBigInt(note.intent_hash_hi), toBigInt(note.intent_hash_lo)),
-      })
-    }
-    if (len < MAX_NOTES_PER_PAGE) {
-      break
-    }
-  }
-  return notes
+/** Cap on the backward sweep scan when no explicit `fromBlock` is given. ~7 days of Sepolia blocks. */
+const SWEEP_MAX_LOOKBACK_BLOCKS = 50_000n
+
+/** The sweep and funding readers' window: the caller's range, else the finite look-back. */
+async function sweepScanWindow(
+  publicClient: PublicClient,
+  fromBlock?: bigint,
+  toBlock?: bigint,
+): Promise<{ from: bigint; to: bigint }> {
+  // `cacheTime: 0` because viem caches `getBlockNumber` for a polling interval by default, which
+  // makes the head lag a block or two. This value is an upper BOUND on the scan, so a lagging one
+  // silently excludes the newest logs — a caller that sweeps and then reads sees nothing at all.
+  const to = toBlock ?? (await publicClient.getBlockNumber({ cacheTime: 0 }))
+  const from = fromBlock ?? (to > SWEEP_MAX_LOOKBACK_BLOCKS ? to - SWEEP_MAX_LOOKBACK_BLOCKS : 0n)
+  return { from, to }
 }
 
 /** A SIPA `Sweep(index, amount)` event plus the tx that emitted it. */
 export interface SipaSweepEvent {
   /** L1→L2 inbox leaf index — the claim's `inbox_index`. */
   index: bigint
-  /** Net amount forwarded to the portal (gross − fee) — the claim's `amount`. */
+  /** The amount credited on L2: gross minus the sweep fee and the portal's cut — the claim's
+   *  `amount`. */
   amount: bigint
   blockNumber: bigint
   /** The deploy-and-sweep tx; its receipt carries the portal `Deposit` event. */
   txHash: Hex
-}
-
-/** Cap on the backward scan when no explicit `fromBlock` is given. ~7 days of Sepolia blocks. */
-const SWEEP_MAX_LOOKBACK_BLOCKS = 50_000n
-/** Per-`getLogs` chunk. 10k is the ceiling public RPCs converge on; over it they reject outright. */
-const SWEEP_LOG_RANGE_BLOCKS = 10_000n
-
-/** Bounded, chunked `getContractEvents` — the shared scan shape of the sweep and funding reads. */
-async function chunkedContractEvents(
-  publicClient: PublicClient,
-  request: { address: Address; abi: unknown; eventName: string; args?: unknown },
-  fromBlock?: bigint,
-  toBlock?: bigint,
-): Promise<unknown[]> {
-  // `cacheTime: 0` because viem caches `getBlockNumber` for a polling interval by default, which
-  // makes the head lag a block or two. This value is an upper BOUND on the scan, so a lagging one
-  // silently excludes the newest logs — a caller that sweeps and then reads sees nothing at all.
-  const head = toBlock ?? (await publicClient.getBlockNumber({ cacheTime: 0 }))
-  const start =
-    fromBlock ?? (head > SWEEP_MAX_LOOKBACK_BLOCKS ? head - SWEEP_MAX_LOOKBACK_BLOCKS : 0n)
-
-  const logs: unknown[] = []
-  for (let from = start; from <= head; from += SWEEP_LOG_RANGE_BLOCKS) {
-    const chunkEnd = from + SWEEP_LOG_RANGE_BLOCKS - 1n
-    logs.push(
-      ...((await publicClient.getContractEvents({
-        ...request,
-        fromBlock: from,
-        toBlock: chunkEnd < head ? chunkEnd : head,
-      } as never)) as unknown[]),
-    )
-  }
-  return logs
 }
 
 /**
@@ -197,11 +145,12 @@ export async function readSweepEvents(
   fromBlock?: bigint,
   toBlock?: bigint,
 ): Promise<SipaSweepEvent[]> {
+  const window = await sweepScanWindow(publicClient, fromBlock, toBlock)
   const logs = await chunkedContractEvents(
     publicClient,
     { address: sipa, abi: SIPAAbi, eventName: "Sweep" },
-    fromBlock,
-    toBlock,
+    window.from,
+    window.to,
   )
 
   return logs.map((log) => {
@@ -211,6 +160,46 @@ export async function readSweepEvents(
       transactionHash: Hex
     }
     return { index: args.index, amount: args.amount, blockNumber, txHash: transactionHash }
+  })
+}
+
+export interface SipaRecoveredEvent {
+  /** The recovered token; `0x0` for the ETH path. */
+  token: Address
+  /** Where the funds went — the address the signature named, not the submitter. */
+  target: Address
+  amount: bigint
+  blockNumber: bigint
+  txHash: Hex
+}
+
+export async function readRecoveredEvents(
+  publicClient: PublicClient,
+  sipa: Address,
+  fromBlock?: bigint,
+  toBlock?: bigint,
+): Promise<SipaRecoveredEvent[]> {
+  const window = await sweepScanWindow(publicClient, fromBlock, toBlock)
+  const logs = await chunkedContractEvents(
+    publicClient,
+    { address: sipa, abi: SIPAAbi, eventName: "Recovered" },
+    window.from,
+    window.to,
+  )
+
+  return logs.map((log) => {
+    const { args, blockNumber, transactionHash } = log as {
+      args: { token: Address; target: Address; amount: bigint }
+      blockNumber: bigint
+      transactionHash: Hex
+    }
+    return {
+      token: args.token,
+      target: args.target,
+      amount: args.amount,
+      blockNumber,
+      txHash: transactionHash,
+    }
   })
 }
 
@@ -247,11 +236,12 @@ export async function readFundingTransfers(
   fromBlock?: bigint,
   toBlock?: bigint,
 ): Promise<SipaFundingTransfer[]> {
+  const window = await sweepScanWindow(publicClient, fromBlock, toBlock)
   const logs = await chunkedContractEvents(
     publicClient,
     { address: token, abi: erc20Abi, eventName: "Transfer", args: { to: sipa } },
-    fromBlock,
-    toBlock,
+    window.from,
+    window.to,
   )
 
   return logs.map((log) => {
@@ -300,29 +290,44 @@ export async function readDepositMessageKey(
   return null
 }
 
-/** Where a SIPA's current funding sits between the deposit-fee floor and the per-transaction cap. */
+/** Where a SIPA's current funding sits between the deposit floor and the per-transaction cap. */
 export interface SipaFundingStatus {
-  /** The SIPA's current `token` balance. */
+  /** The SIPA's current `token` balance, in the sent token's own units. */
   balance: bigint
-  /** The implementation's `depositFee()` — a sweep hard-reverts unless balance > fee. */
+  /** `balance` in the fee's denomination: the figure to compare with `fee` and the cap. */
+  scaledBalance: bigint
+  /** The implementation's `depositFee()` — the relayer's half of the floor. */
   fee: bigint
+  /** The portal's `FPC_FUNDING_CUT` — the other half, skimmed off what the sweep forwards. */
+  fpcFundingCut: bigint
   sweepable: boolean
 }
 
 /**
  * Classify a funded-but-unswept SIPA against the two-sided sweep window:
- * `fee < balance ≤ TX_AMOUNT_CAP + fee`. A sweep moves the WHOLE balance into
- * `Pool.relayedDeposit`, which hard-reverts at or below the fee and forwards `balance − fee` to the
- * portal — and it is that FORWARDED amount the per-transaction cap measures. `recoverERC20` is the
- * only exit outside the window. `balance = 0` after a sweep is normal.
+ * `fee + cut < balance ≤ TX_AMOUNT_CAP + fee + cut`. A sweep pays the deposit fee out of the WHOLE
+ * balance and deposits the rest into the portal, which requires the deposited amount to exceed its
+ * funding cut and credits `balance − fee − cut`. The
+ * per-transaction cap measures that credited amount. `recoverERC20` is the only exit outside the
+ * window. `balance = 0` after a sweep is normal.
  *
  * `implementation` is the SIPA's intent implementation — the one the address commits to, whose
- * `depositFee()` the sweep charges. `params.fee` supplies the floor when the caller already holds
- * it, so one read serves every SIPA of that implementation.
+ * `depositFee()` the sweep charges. It is read only without `params.fee`, which supplies the floor
+ * when the caller already holds it, so one read serves every SIPA of that implementation; the cut is
+ * a per-deployment immutable the caller reads once with `readFpcFundingCut`.
+ *
+ * `params.balanceScale` normalizes the balance into the fee's denomination when the sent token's
+ * decimals differ (mainnet: the sweep swaps USDC/USDT ~1:1 into 18-dec DAI, which the fee and the
+ * cap are measured in — pass `10^(18 - sentDecimals)`). The returned `balance` stays raw.
  */
 export async function readSipaFundingStatus(
   publicClient: PublicClient,
-  params: { sipa: Address; token: Address; implementation: Address; fee?: bigint },
+  params: {
+    sipa: Address
+    token: Address
+    fpcFundingCut: bigint
+    balanceScale?: bigint
+  } & ({ fee: bigint; implementation?: Address } | { fee?: undefined; implementation: Address }),
 ): Promise<SipaFundingStatus> {
   const [balance, fee] = await Promise.all([
     publicClient.readContract({
@@ -331,17 +336,25 @@ export async function readSipaFundingStatus(
       functionName: "balanceOf",
       args: [params.sipa],
     } as never) as Promise<bigint>,
-    params.fee ?? readDepositFee(publicClient, params.implementation),
+    params.fee !== undefined ? params.fee : readDepositFee(publicClient, params.implementation),
   ])
-  return { balance, fee, sweepable: balance > fee && balance - fee <= TX_AMOUNT_CAP }
+  const scaledBalance = balance * (params.balanceScale ?? 1n)
+  const floor = fee + params.fpcFundingCut
+  return {
+    balance,
+    scaledBalance,
+    fee,
+    fpcFundingCut: params.fpcFundingCut,
+    sweepable: scaledBalance > floor && scaledBalance - floor <= TX_AMOUNT_CAP,
+  }
 }
 
 /**
  * The deposit fee an intent implementation charges — a `SIPABase` immutable, so each intent family
  * prices its own sweep and a registration (which registers a name on the way through) costs more
- * than a plain deposit. The receive UX pre-checks `amount > fee` before any send: a sweep at or
- * below it hard-reverts, and a third-party sender has no client guard, which is why the recovery
- * affordance exists.
+ * than a plain deposit. It is one half of the deposit floor; the portal's `FPC_FUNDING_CUT` is the
+ * other. The receive UX pre-checks the send against their sum: a sweep at or below it hard-reverts,
+ * and a third-party sender has no client guard, which is why the recovery affordance exists.
  *
  * Read off the IMPLEMENTATION, never a clone: the quote a payer is shown exists before any SIPA is
  * deployed, and a clone only delegatecalls back to this same immutable.
@@ -363,58 +376,73 @@ export interface SipaSweepCall {
   data: Hex
 }
 
-/**
- * `SIPA.recoverERC20(signature, target, token, nonce)` calldata — the
- * escape hatch for funds that cannot be swept (sub-fee funding, over-cap).
- * The signature comes from the derived recovery key (front-core
- * `signSipaRecovery`); any EOA can submit the transaction.
- */
-export function encodeRecoverErc20Call(params: {
-  sipa: Address
-  signature: Hex
-  target: Address
-  token: Address
-  nonce: Hex
-}): SipaSweepCall {
+/** `token` is the ERC-20 to recover, or `zeroAddress` for the SIPA's ETH balance. */
+type RecoveryCall = { sipa: Address; token: Address } & (
+  | { protocol: "legacy-eoa"; signature: Hex; target: Address; nonce: Hex }
+  | ({ protocol: "account" } & SipaRecoveryArgs)
+)
+
+export function encodeRecoverCall(params: RecoveryCall): SipaSweepCall {
+  if (params.token === zeroAddress) {
+    // oxide ships no legacy recoverETH encoder; legacy SIPAs exist only on retired deployments.
+    if (params.protocol === "legacy-eoa")
+      throw new Error("ETH recovery needs an account-protocol SIPA")
+    return { to: params.sipa, data: encodeSipaRecoverETH(params) }
+  }
   return {
     to: params.sipa,
-    data: encodeFunctionData({
-      abi: SIPAAbi,
-      functionName: "recoverERC20",
-      args: [params.signature, params.target, params.token, params.nonce],
-    } as never),
+    data:
+      params.protocol === "legacy-eoa"
+        ? encodeLegacySipaRecoverERC20(params)
+        : encodeSipaRecoverERC20(params),
   }
 }
 
-/**
- * Build the recovery transaction. A relayer only ever deploys a SIPA as part of a sweep, so the
- * `recoverable` population (sub-fee/over-cap) is typically undeployed — and `recoverERC20` sent to
- * a codeless address confirms while moving nothing. Mirrors `buildSipaSweepCall`: an undeployed
- * SIPA is deployed and recovered atomically through Multicall3 `aggregate3`; a deployed one is
- * recovered directly.
- */
+/** @deprecated Use `encodeRecoverCall`, which also encodes `recoverETH`. */
+export const encodeRecoverErc20Call = encodeRecoverCall
+
+type RecoveryDeployment =
+  | { protocol: "legacy-eoa"; sipaFactory: Address; args: LegacySipaDeployArgs }
+  | { protocol: "account"; sipaFactory: Address; args: SipaDeployArgs }
+
 export function buildSipaRecoverCall(params: {
-  /** Whether the SIPA already has code (`getCode` non-empty). */
   deployed: boolean
-  /** The CREATE2 deployer the deploy leg targets; required on the deploy path. */
-  sipaFactory?: Address
-  deployArgs?: SipaDeployArgs
-  recover: Parameters<typeof encodeRecoverErc20Call>[0]
+  deployment?: RecoveryDeployment
+  recover: RecoveryCall
+  accountInitCode?: Hex
   multicall3?: Address
 }): SipaSweepCall {
-  const recoverCall = encodeRecoverErc20Call(params.recover)
-  if (params.deployed) return recoverCall
-  if (!params.sipaFactory || !params.deployArgs) {
-    throw new Error("sipaFactory + deployArgs required to recover an undeployed SIPA")
-  }
-  const calls = [
-    {
-      target: params.sipaFactory,
+  const recoverCall = encodeRecoverCall(params.recover)
+  const calls: { target: Address; allowFailure: boolean; callData: Hex }[] = []
+  if (params.accountInitCode) {
+    if (
+      params.recover.protocol !== "account" ||
+      !/^0x[0-9a-fA-F]{48,}$/.test(params.accountInitCode)
+    ) {
+      throw new Error("Account initialization is only valid for account recovery")
+    }
+    calls.push({
+      target: params.accountInitCode.slice(0, 42) as Address,
       allowFailure: false,
-      callData: encodeDeploySIPA(params.deployArgs),
-    },
-    { target: recoverCall.to, allowFailure: false, callData: recoverCall.data },
-  ]
+      callData: `0x${params.accountInitCode.slice(42)}`,
+    })
+  }
+  if (!params.deployed) {
+    const deployment = params.deployment
+    if (!deployment || deployment.protocol !== params.recover.protocol) {
+      throw new Error("Matching SIPA recovery and deployment protocols are required")
+    }
+    calls.push({
+      target: deployment.sipaFactory,
+      allowFailure: false,
+      callData:
+        deployment.protocol === "legacy-eoa"
+          ? encodeLegacySipaDeploy(deployment.args)
+          : encodeDeploySIPA(deployment.args),
+    })
+  }
+  if (!calls.length) return recoverCall
+  calls.push({ target: recoverCall.to, allowFailure: false, callData: recoverCall.data })
   return {
     to: params.multicall3 ?? MULTICALL3_ADDRESS,
     data: encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] }),
@@ -428,16 +456,18 @@ export function buildSipaRecoverCall(params: {
  * atomically through Multicall3 `aggregate3` (both sub-calls all-or-nothing);
  * a deployed SIPA is swept directly — a second `deploySIPA` would
  * revert on the CREATE2 collision. Pass the recipient's own L1 address as
- * `sweepArgs.relayer` so the pool tip returns to them. Submission is the
+ * `sweepArgs.relayer` so the deposit fee returns to them. Submission is the
  * caller's channel (external wallet pays gas).
  */
+export type SipaSweepDeployArgs = SipaDeployArgs | LegacySipaDeployArgs
+
 export function buildSipaSweepCall(params: {
   /** Whether the SIPA already has code (`getCode` non-empty). */
   deployed: boolean
   /** The CREATE2 deployer the deploy leg targets. */
   sipaFactory: Address
   sipa: Address
-  deployArgs: SipaDeployArgs
+  deployArgs: SipaSweepDeployArgs
   sweepArgs: SweepArgs
   multicall3?: Address
 }): SipaSweepCall {
@@ -449,7 +479,10 @@ export function buildSipaSweepCall(params: {
     {
       target: params.sipaFactory,
       allowFailure: false,
-      callData: encodeDeploySIPA(params.deployArgs),
+      callData:
+        "recoveryAddress" in params.deployArgs
+          ? encodeLegacySipaDeploy(params.deployArgs)
+          : encodeDeploySIPA(params.deployArgs),
     },
     { target: params.sipa, allowFailure: false, callData: sweepData },
   ]
@@ -464,7 +497,7 @@ export function buildSipaSweepCall(params: {
  * (the register-deploy-and-sweep inside `RegistrationSIPA._execute`), submitted by the user as their
  * own relayer. Mirrors {@link buildSipaSweepCall} for a plain deposit, but reveals the registration
  * record as `intentData` and packs the consent/domain/terms as `proofs`. Naming the user's own L1
- * address as `relayer` returns the pool tip to them; the on-chain registration fee still comes out
+ * address as `relayer` returns the deposit fee to them; the on-chain registration fee still comes out
  * of the deposit — bypassing the relayer changes who submits, not what is charged.
  */
 export function buildRegistrationSweepCall(params: {
@@ -474,17 +507,18 @@ export function buildRegistrationSweepCall(params: {
   sipaFactory: Address
   sipa: Address
   /** The registration SIPA's create2 deploy args; its `intentHash` is `keccak256(registrationData)`. */
-  deployArgs: SipaDeployArgs
+  deployArgs: SipaSweepDeployArgs
   /** ABI-encoded registration intent — the sweep's revealed `intentData`. */
   registrationData: Hex
   consentSig: Hex
+  bootstrap: Address
   domainAuth: DomainAuthArg
   /** {@link EMPTY_SIGNED_TERMS} to register on the contract's immutable schedule. */
   signedTerms: SignedTermsArg
   /** The passkey install the sweep bundles through the EntryPoint. */
   r1Install: R1InstallArg
   token: Address
-  /** Credited the pool tip — the user's own L1 address for a self-sweep. */
+  /** Credited the deposit fee — the user's own L1 address for a self-sweep. */
   relayer: Address
   multicall3?: Address
 }): SipaSweepCall {
@@ -497,8 +531,11 @@ export function buildRegistrationSweepCall(params: {
       token: params.token,
       relayer: params.relayer,
       intentData: params.registrationData,
-      proofs: encodeRegistrationProofs({
+      proofs: ("recoveryAddress" in params.deployArgs
+        ? encodeLegacyRegistrationProofs
+        : encodeRegistrationProofs)({
         consentSig: params.consentSig,
+        bootstrap: params.bootstrap,
         domainAuth: params.domainAuth,
         signedTerms: params.signedTerms,
         r1Install: params.r1Install,
@@ -525,3 +562,13 @@ export type { SignedTermsArg } from "@oxide/l1-contracts"
 
 /** The per-transaction deposit ceiling `sweepable` measures against, for callers that name it in UI. */
 export { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
+
+/** Read the `SIPA` events sent to `recipient` on `token`. Register the sender with the wallet first. */
+export function fetchSipaEvents(
+  wallet: Pick<Wallet, "getPrivateEvents">,
+  token: AztecAddress,
+  recipient: AztecAddress,
+  filter?: Pick<PrivateEventFilter, "fromBlock" | "toBlock" | "txHash">,
+): Promise<SipaEvent[]> {
+  return readSipaEvents(wallet, OxideTokenContract.events.SIPA, token, recipient, filter)
+}

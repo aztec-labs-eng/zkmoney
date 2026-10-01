@@ -161,14 +161,17 @@ export async function fundSplitLinkWeb(
   // direct-link create.
   await redeemPendingDeposits(deps)
 
-  const queueId = await startPaylinkRow(deps, svc, "paylink-create", PaylinkActionEnum.PAY, human, {
-    flavor: "split",
-  })
+  const { queueId, operationId } = await startPaylinkRow(
+    deps,
+    svc,
+    "paylink-create",
+    PaylinkActionEnum.PAY,
+    human,
+    { flavor: "split" },
+  )
   try {
     const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-    const txHash = await svc.fundSponsoredSplitLink(params, atomic, sponsor, {
-      operationId: nextOperationId("paylink-create"),
-    })
+    const txHash = await svc.fundSponsoredSplitLink(params, atomic, sponsor, { operationId })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc(deps)
     await finishPaylinkRow(queueId, txHash, { payToEmailSecret: params.secret.toString() })
@@ -289,7 +292,7 @@ export async function claimSplitPayoutWeb(
 ): Promise<string> {
   const params = decodeSplitFragment(fragment)
   const svc = service(deps)
-  const queueId = await startPaylinkRow(
+  const { queueId, operationId } = await startPaylinkRow(
     deps,
     svc,
     "paylink-claim",
@@ -299,9 +302,7 @@ export async function claimSplitPayoutWeb(
   )
   try {
     const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-    const txHash = await svc.claimSponsoredSplitPayout(params, sponsor, {
-      operationId: nextOperationId("paylink-claim"),
-    })
+    const txHash = await svc.claimSponsoredSplitPayout(params, sponsor, { operationId })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     await finishPaylinkRow(queueId, txHash)
     return txHash
@@ -319,7 +320,7 @@ export async function reclaimSplitWeb(
 ): Promise<string> {
   const params = decodeSplitFragment(fragment)
   const svc = service(deps)
-  const queueId = await startPaylinkRow(
+  const { queueId, operationId } = await startPaylinkRow(
     deps,
     svc,
     "paylink-refund",
@@ -329,9 +330,7 @@ export async function reclaimSplitWeb(
   )
   try {
     const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-    const txHash = await svc.refundSponsoredSplitLink(params, sponsor, {
-      operationId: nextOperationId("paylink-refund"),
-    })
+    const txHash = await svc.refundSponsoredSplitLink(params, sponsor, { operationId })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     await finishPaylinkRow(queueId, txHash)
     return txHash

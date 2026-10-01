@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { Fr } from "@aztec/aztec.js/fields"
+import { TRANSFER_MEMO_MAX_BYTES } from "../services/transferMeta.js"
 
 /**
  * Maximum accepted length of a connect-back `uuid` string, in characters.
@@ -85,7 +86,7 @@ export const PAYMENT_REQUEST_ID_MAX_LEN = 128
 const BoundedRequestIdSchema = z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN)
 
 /** Max accepted length of a request `note`, mirroring the send-transfer memo cap. */
-export const PAYMENT_REQUEST_NOTE_MAX_LEN = 500
+export const PAYMENT_REQUEST_NOTE_MAX_LEN = TRANSFER_MEMO_MAX_BYTES
 
 /** Max accepted length of a request `link` — a paylink URL whose fragment alone can reach ~1600
  * chars (a 10-member split roster with signer pubkeys, under the 2048-byte codec cap), plus origin
@@ -217,7 +218,7 @@ function splitInconsistency(v: {
  *                           every device can recompute it and refuse a plan that disagrees.
  *   - `group-settled`     — announces one of that round's transfers as paid, with its tx hash.
  *
- * Fulfilment has no signal: the fulfilling send carries `requestId` in the on-chain
+ * Fulfillment has no signal: the fulfilling send carries `requestId` in the on-chain
  * `Transfer.meta`, and the requester joins it there. `requestId` is a `0x`-hex BN254 field (it
  * must fit one Field). Payloads carry no `Fr`/`Point` — only
  * strings/numbers — so the wire form is plain JSON (mirrors
@@ -227,7 +228,7 @@ const AztecPaymentRequestContentUnion = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("request"),
     /** Join key minted by the requester; echoed back on decline. A bill's is `Fr.random()` hex and
-     * rides `Transfer.meta` on fulfilment (refined below); an invite's or a pot message's is the
+     * rides `Transfer.meta` on fulfillment (refined below); an invite's or a pot message's is the
      * draft-derived row id. */
     requestId: BoundedRequestIdSchema,
     /** Requester's Aztec tag (normalized, e.g. `"alice"`) — the payee. */

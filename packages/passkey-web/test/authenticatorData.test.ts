@@ -1,5 +1,10 @@
+import { ZERO_AAGUID } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
-import { parseAaguid, parseAuthenticatorDataFlags } from "../src/ceremony/authenticatorData.js"
+import {
+  parseAaguid,
+  parseAttestedAaguid,
+  parseAuthenticatorDataFlags,
+} from "../src/ceremony/authenticatorData.js"
 
 function authData(flags: number, length = 37): Uint8Array {
   const buf = new Uint8Array(length)
@@ -25,6 +30,19 @@ describe("parseAaguid", () => {
     expect(parseAaguid(registration("0".repeat(32)))).toBeUndefined()
     expect(parseAaguid(authData(0x5d, 37))).toBeUndefined()
     expect(parseAaguid(new Uint8Array(20))).toBeUndefined()
+  })
+})
+
+describe("parseAttestedAaguid", () => {
+  it("keeps an all-zero id, which a response with no attested data never has", () => {
+    expect(parseAttestedAaguid(registration("0".repeat(32)))).toBe(ZERO_AAGUID)
+    expect(parseAttestedAaguid(registration(ICLOUD.replace(/-/g, "")))).toBe(ICLOUD)
+  })
+
+  it("is undefined without attested data or on a short buffer", () => {
+    expect(parseAttestedAaguid(registration("0".repeat(32), 0x1d))).toBeUndefined()
+    expect(parseAttestedAaguid(authData(0x5d, 37))).toBeUndefined()
+    expect(parseAttestedAaguid(new Uint8Array(20))).toBeUndefined()
   })
 })
 

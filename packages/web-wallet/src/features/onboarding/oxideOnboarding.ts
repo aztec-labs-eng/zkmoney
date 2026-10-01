@@ -1,21 +1,29 @@
+import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 /**
  * Web glue for the onboarding rails, over shared front-core primitives
  * (`startOxideRegistrationSession`, `resolveTagViaRegistry`): the gasless L1 NameClaim
  * (account-service), the ClaimFPC eligibility witness every sponsored rail batches its
  * subscription with, and the returning-user recovery flows (reuse a passkey for a new
  * tag; fresh-device enter via on-chain lookup). Fresh passkey-account creation runs
- * through front-core's `useAccount().createAccount`, same as mobile.
+ * through front-core's `useAccount().createAccount`.
  *
  * Onboarding's account-service gate accepts a synthetic keyId against an `IS_TEST_MODE`
  * deployment (sandbox, the e2e); a real deployment still needs a credential provider wired
  * into `claimTag`'s `AccountServiceClient` before its gated routes will pass (tracked
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
+import { forgetDepositAdmission, refundedEntry } from "../identity/admission"
+import { currentFpcFundingCut } from "../fees/fpcFundingCut"
+import { assertEarnedQuote } from "./earnedQuote"
+import {
+  assertRegistrationRefunded,
+  assertRegistrationUnfunded,
+  reopenRefundedDeposit,
+} from "./registrationQuoteRecovery"
 import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
-import { isAllZeroHex } from "@obsidion/core/oxide"
 import {
   AccountServiceClient,
   AccountStorage,
@@ -26,24 +34,46 @@ import {
   createRegistrationSipaDeriver,
   deriveBootstrapKey,
   pubkeyToR1KeyArg,
-  resolveOxideAccountFactory,
+  readInstalledPasskeyKey,
+  requireVerifiedIdentity,
+  resolveOxideIdentity,
   resolveRecoveredMsk,
   startOxideRegistrationSession,
+  StoredAddressMismatchError,
   type AnchorTier,
   type BootstrapKeyProvider,
+  NameClaimStore,
+  type PendingRegistrationRecord,
   type NameClaimResponse,
   type NameTakenReason,
+  type OxideL1Reader,
   type OxideRegistrationSessionDeps,
+  type PasskeyCredentialCandidate,
   type RecoveredCandidates,
   type ResolvedMsk,
   type OxideRegistrationStage,
   type OxideSignDeps,
   type RegistrationBroadcaster,
+  goldenTicketCoverage,
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
+import type { RegistrationSchedule } from "@obsidion/core/types"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
-import { readRegistrationAmounts, resolveBeneficiary } from "./registrationTerms"
-import { getPendingStore } from "./webRegistration"
+import {
+  readRegistrationSchedule,
+  resolveBeneficiary,
+  saveRegistrationTerms,
+  wireTermsFundTicket,
+  type RegistrationTerms,
+} from "./registrationTerms"
+import { linkIdentity } from "../paylink/linkIdentity"
+import {
+  archiveReplacedRegistration,
+  forgetReplacedRegistration,
+  getPendingStore,
+} from "./webRegistration"
+import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
+import { redeemGoldenTicketForLink } from "./goldenTicket"
 import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
 import {
   ContractService,
@@ -55,49 +85,33 @@ import {
   type PrfSlot,
   type RecoverPasskeyResult,
 } from "@obsidion/sdk"
-import {
-  getOxideTuple,
-  l1PublicClient,
-  oxideEnvFor,
-  requireTupleField,
-} from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
-import { NoPrfError, PasskeyPolicyError, currentDevicePosture } from "@obsidion/passkey-web"
+import {
+  NoPrfError,
+  PasskeyPolicyError,
+  type PasskeyRequestScope,
+  currentDevicePosture,
+} from "@obsidion/passkey-web"
 import { GateCancelledError, type CeremonyGate } from "../identity/ceremonyGate"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { type BeginRecoveryResult, isUnsettled } from "../../platform/auth/WebAlphaAuthService"
+import {
+  type BeginRecoveryResult,
+  HintedKeyMismatchError,
+  type MismatchVerdict,
+  type Observation,
+  type UnsettledRecovery,
+  type WebRecoverResult,
+  isUnsettled,
+} from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import { awaitHandoffMaterial } from "../../platform/storage/handoffMaterial"
-import { anchorTiers, requireResolved } from "./recoveryProbes"
+import { takeHandoffMaterial } from "../../platform/storage/handoffMaterial"
+import { anchorTiers, bootstrapKeyProvider, enterTiers, requireResolved } from "./recoveryProbes"
+import { generationFactories, loadOxideGenerations } from "./oxideGenerations"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
-const NAME_GRANT_KEY = "obsidion.name-grant"
-let nameGrant: string | undefined
-
-export function stashInboundNameGrant(): void {
-  const url = new URL(window.location.href)
-  if (!url.searchParams.has("grant")) return
-
-  nameGrant = url.searchParams.get("grant") || undefined
-  try {
-    if (nameGrant) window.sessionStorage.setItem(NAME_GRANT_KEY, nameGrant)
-    else window.sessionStorage.removeItem(NAME_GRANT_KEY)
-  } catch {
-    // The in-memory copy still keeps this page's claim usable when storage is unavailable.
-  }
-
-  url.searchParams.delete("grant")
-  window.history.replaceState(window.history.state, "", url)
-}
-
-export function nameGrantToken(): string | undefined {
-  if (nameGrant) return nameGrant
-  try {
-    return window.sessionStorage.getItem(NAME_GRANT_KEY) ?? undefined
-  } catch {
-    return undefined
-  }
-}
+import { nameGrantToken } from "./nameGrant"
+export { nameGrantToken, stashInboundNameGrant } from "./nameGrant"
 
 export type ClaimStatus = "reserved" | "claimed"
 
@@ -111,11 +125,32 @@ export type EnterResult =
       reason: "unclaimed"
       account: ObsidionAccount
       bootstrap: PrivateKeyAccount
+      /** The wire domain a claimed tag hashes under, to name a reservation the caller finds. */
+      ensDomain: string
+      /** The name the passkey carries, to name that reservation without asking. */
+      userHandle?: string
     }
   /** Claim found; the plaintext tag is needed to name it (hash-only on-chain). */
   | { entered: false; reason: "confirm"; claim: EnteredClaim; account: ObsidionAccount }
-  /** No anchor named either candidate key. Nothing was committed or written. */
-  | { entered: false; reason: "unknown" }
+  /** A `cacheOnly` entry that no ceremony-free source answered: nothing was asked or written. */
+  | { entered: false; reason: "ceremony-required" }
+  /** No anchor named either candidate key. Nothing was committed or written. Under a credential
+   *  hint the result also says which credential answered and what each candidate derived, or that
+   *  this browser's own record for the credential no longer reproduces from the passkey, so the
+   *  caller can name the failure. */
+  | {
+      entered: false
+      reason: "unknown"
+      credentialId?: string
+      /** The settled signing key, so a tag diagnosis can match this attempt against the account. */
+      pubkey?: string
+      addresses?: string[]
+      /** Which device answered and its class, for the screen's diagnosis. */
+      observed?: Observation
+      storedAddressMismatch?: boolean
+      /** Present only when a record was mismatched: a certain wrong key here, or the weaker miss. */
+      verdict?: MismatchVerdict
+    }
 
 /** The recovered on-chain claim, pending a plaintext tag to name it. */
 export interface EnteredClaim {
@@ -146,11 +181,11 @@ function pubkeyHexFrom(x: Buffer, y: Buffer): string {
 
 /** Persist the account so a reload's `useAccount` mount can recover it. */
 async function persistAccount(account: ObsidionAccount, credentialId: string, pubkey: string) {
-  await AccountStorage.get().addWebauthnAccount(
-    "Account 1",
-    account.getCompleteAddress().toString(),
-    { credentialId, pubkey, authenticatorType: "platform" },
-  )
+  await AccountStorage.get().addWebauthnAccount("Account 1", account.getCompleteAddress().toString(), {
+    credentialId,
+    pubkey,
+    authenticatorType: "platform",
+  })
 }
 
 /**
@@ -160,7 +195,9 @@ async function persistAccount(account: ObsidionAccount, credentialId: string, pu
  * switches, and the identity-map record precedes the commit so a failure after it still leaves a
  * record the next unlock verifies against. `beforeCommit` runs once the account and its record
  * exist and before storage moves to the new account: the last moment the previous account's
- * records can be closed where they live.
+ * records can be closed where they live. The attempt's cancel and the caller's `stillOwns` make one
+ * ownership predicate, asked before every write and by each store under its own lock: a cancel
+ * that landed on the way ends in the cancel, and nothing is written after it.
  */
 async function adoptRecoveredAccount(
   wallet: ObsidionWallet,
@@ -169,24 +206,69 @@ async function adoptRecoveredAccount(
   slot: PrfSlot,
   attempt: AbortSignal,
   beforeCommit?: () => Promise<void>,
+  stillOwns?: () => boolean,
 ): Promise<ObsidionAccount> {
   const auth = getAuthService()
-  throwIfCancelled(attempt)
+  const owns = () => !attempt.aborted && (stillOwns === undefined || stillOwns())
+  const ended = () => !owns()
+  if (ended()) throw new GateCancelledError()
   const account = await wallet.createObsidionAccount(msk, recovered.authProvider)
-  await auth.recordRecoveryMetadata({
-    credentialId: recovered.credentialId,
-    l2Address: account.getAddress().toString(),
-    pubkey: recovered.pubkey,
-    prfSlot: slot,
-    isMskRoot: true,
-    authenticatorType: "platform",
-  })
+  if (ended()) throw new GateCancelledError()
+  await auth.recordRecoveryMetadata(
+    {
+      credentialId: recovered.credentialId,
+      l2Address: account.getAddress().toString(),
+      pubkey: recovered.pubkey,
+      prfSlot: slot,
+      isMskRoot: true,
+      authenticatorType: "platform",
+      transports: recovered.transports,
+    },
+    owns,
+  )
+  if (ended()) throw new GateCancelledError()
   await beforeCommit?.()
   // The session switches here; a cancel that landed during the awaits above must not switch it.
-  throwIfCancelled(attempt)
-  await auth.commitSecret({ secretKey: msk, authProvider: recovered.authProvider })
-  await persistAccount(account, recovered.credentialId, recovered.pubkey)
+  if (ended()) throw new GateCancelledError()
+  const input = { secretKey: msk, authProvider: recovered.authProvider }
+  if ((await auth.commitSecret(input, owns)) === false) throw new GateCancelledError()
+  try {
+    await persistAccount(account, recovered.credentialId, recovered.pubkey)
+  } catch (err) {
+    throw markCommitted(err)
+  }
   return account
+}
+
+/**
+ * The session had already switched when this error was thrown: a screen must not read it as an
+ * arrival failure, and a switch to the same account moves no storage id that could tell it so.
+ */
+export const isCommittedFailure = (err: unknown): boolean =>
+  typeof err === "object" && err !== null && (err as { committed?: boolean }).committed === true
+
+const markCommitted = (err: unknown): unknown =>
+  typeof err === "object" && err !== null ? Object.assign(err, { committed: true }) : err
+
+/** `derive` computed once per key, and every address it produced, in derivation order. */
+function collectingDeriver(derive: (msk: Fr) => Promise<string>) {
+  const derived = new Map<string, Promise<string>>()
+  const addresses: string[] = []
+  return {
+    addresses,
+    derive: (msk: Fr) => {
+      const key = msk.toString()
+      let pending = derived.get(key)
+      if (!pending) {
+        pending = derive(msk).then((address) => {
+          addresses.push(address)
+          return address
+        })
+        derived.set(key, pending)
+      }
+      return pending
+    },
+  }
 }
 
 /** `deriveAccountAddress` bound to the wallet and a settled signing key, in the string form every anchor compares. */
@@ -259,7 +341,7 @@ export const HANDOFF_POLICY_VERSION = "phone-v1"
 
 /**
  * Which passkey a ceremony asks for: a hinted hand-off, a known credential, or the open chooser.
- * `handoff` marks the hand-off navigation itself, the one place bridge material may be taken.
+ * `handoff` marks the hand-off navigation itself, the one place hand-off material may be taken.
  * `discover` runs a discoverable ceremony (no credential pinned); `chooser` bypasses the
  * ceremony-free sources (cache and hand-off) so no saved key answers.
  */
@@ -272,31 +354,43 @@ export type CeremonyRequest = {
 }
 
 /**
- * Where the key comes from, decided without a ceremony: material the campaign bridge left for
- * this hand-off, the key this session already holds, or a ceremony described by `request`.
+ * Where the key comes from, decided without a ceremony: material the campaign handed off on this
+ * page load, the key this session already holds, or a ceremony described by `request`.
  */
+/** The hand-off needs a passkey prompt, which only a user's tap may open. */
+export class CeremonyRequiredError extends Error {
+  constructor() {
+    super("a passkey prompt needs a tap")
+    this.name = "CeremonyRequiredError"
+  }
+}
+
 export type KeySource =
-  | { kind: "handoff"; result: RecoverPasskeyResult }
+  | { kind: "handoff"; result: RecoverPasskeyResult; slot?: PrfSlot }
   | { kind: "cache"; result: RecoverPasskeyResult }
   | { kind: "ceremony-required"; request: CeremonyRequest }
 
-/** How long a hand-off waits for the bridge's write when the material is not there yet. */
-const HANDOFF_MATERIAL_WAIT_MS = 2_000
-
-export async function resolveKeySource(hints?: CeremonyRequest): Promise<KeySource> {
+/**
+ * `restore: false` consults only a key already in memory: a call answering a tap must not start
+ * the cache proof on the way to the prompt.
+ */
+export async function resolveKeySource(
+  hints?: CeremonyRequest,
+  options?: { restore?: boolean },
+): Promise<KeySource> {
   const request: CeremonyRequest = { ...hints }
   // The chooser is the user asking for a different passkey: no cached source may answer for them.
   if (request.chooser) return { kind: "ceremony-required", request }
   const service = getAuthService()
   if (request.handoff && request.credentialId) {
-    const material = await awaitHandoffMaterial(
-      request.credentialId,
-      service.rpId,
-      HANDOFF_MATERIAL_WAIT_MS,
-    )
+    const material = takeHandoffMaterial(request.credentialId, service.rpId)
     if (material) {
       try {
-        return { kind: "handoff", result: await service.recoverFromHandoffMaterial(material) }
+        return {
+          kind: "handoff",
+          result: await service.recoverFromHandoffMaterial(material),
+          ...(material.slot ? { slot: material.slot } : {}),
+        }
       } catch (err) {
         // Material with no usable candidate is spent, and what follows decides. A rotated
         // credential is refused here as it would be after a ceremony.
@@ -304,7 +398,9 @@ export async function resolveKeySource(hints?: CeremonyRequest): Promise<KeySour
       }
     }
   }
-  const cached = await service.recoverFromCache()
+  const cached = await service.recoverFromCache(
+    options?.restore === false ? { restore: false } : undefined,
+  )
   if (cached && (!request.credentialId || cached.credentialId === request.credentialId)) {
     return { kind: "cache", result: cached }
   }
@@ -318,8 +414,9 @@ export async function resolveKeySource(hints?: CeremonyRequest): Promise<KeySour
 async function ceremonyFor(
   request: CeremonyRequest,
   signal: AbortSignal | undefined,
+  own?: PasskeyRequestScope,
 ): Promise<BeginRecoveryResult> {
-  const cancel = signal ? { signal } : {}
+  const cancel = { ...(signal ? { signal } : {}), ...(own ? { own } : {}) }
   if (request.discover) return getAuthService().beginRecovery({ discover: true, ...cancel })
   return request.credentialId && request.pubkeyHex
     ? await getAuthService().adoptKnownPasskey({
@@ -331,15 +428,29 @@ async function ceremonyFor(
 }
 
 /** A gate that hands out no attempt signal (the tests' stand-ins) gets one that never cancels. */
-const attemptFrom = (signal: AbortSignal | undefined): AbortSignal =>
-  signal ?? new AbortController().signal
+const attemptFrom = (signal: AbortSignal | undefined): AbortSignal => signal ?? new AbortController().signal
 
-/** The ceremony `request` describes, after the screen's gate, with the attempt the gate started. */
-async function ceremonyPath(request: CeremonyRequest, gate: CeremonyGate) {
-  const signal = await gate()
+/**
+ * The ceremony `request` describes, after the screen's gate, with the attempt the gate started.
+ * `cancel` is the caller's: checked before the gate opens an attempt and again before the prompt,
+ * so a cancel during the reads that precede it starts nothing. A cancel past that point is the
+ * screen's to hand to the gate, whose attempt the ceremony runs under; every write behind the
+ * prompt asks the caller's cancel as well, through the ownership predicate each flow builds.
+ */
+async function ceremonyPath(
+  request: CeremonyRequest,
+  gate: CeremonyGate,
+  cancel?: AbortSignal,
+  own?: PasskeyRequestScope,
+) {
+  if (cancel?.aborted) throw new GateCancelledError()
+  // A hand-off's prompt runs off no button of its own, so the gate holds a sheet even on a phone:
+  // the tap it waits for is the activation the assertion needs.
+  const { signal } = await gate(request.handoff ? { anchor: true } : undefined)
+  if (cancel?.aborted) throw new GateCancelledError()
   const attempt = attemptFrom(signal)
   try {
-    return { recovered: await ceremonyFor(request, signal), attempt }
+    return { recovered: await ceremonyFor(request, signal, own), attempt }
   } catch (err) {
     // A cancel mid-prompt comes back as the browser's abort; it is reported as the cancel.
     throwIfCancelled(attempt)
@@ -347,24 +458,125 @@ async function ceremonyPath(request: CeremonyRequest, gate: CeremonyGate) {
   }
 }
 
-/** Key material for `hints`: a ceremony-free source when one answers, else the gate and a ceremony. */
+/**
+ * Key material for `hints`: a ceremony-free source when one answers, else the gate and a ceremony. A
+ * ceremony-free source runs under the caller's `cancel` as its attempt, so closing the screen ends
+ * its adoption the way it ends a prompt's.
+ */
 async function keyMaterial(
   hints: CeremonyRequest | undefined,
   gate: CeremonyGate,
-): Promise<{ recovered: BeginRecoveryResult; source: KeySource["kind"]; attempt?: AbortSignal }> {
+  cancel?: AbortSignal,
+  silentOnly = false,
+  own?: PasskeyRequestScope,
+): Promise<{
+  recovered: BeginRecoveryResult
+  source: KeySource["kind"]
+  /** The slot the campaign's material names as its account, when it names one. */
+  slot?: PrfSlot
+  attempt?: AbortSignal
+}> {
   const source = await resolveKeySource(hints)
-  if (source.kind !== "ceremony-required") return { recovered: source.result, source: source.kind }
-  return { ...(await ceremonyPath(source.request, gate)), source: "ceremony-required" }
+  if (source.kind !== "ceremony-required") {
+    return {
+      recovered: source.result,
+      source: source.kind,
+      attempt: cancel,
+      ...(source.kind === "handoff" && source.slot ? { slot: source.slot } : {}),
+    }
+  }
+  if (silentOnly) throw new CeremonyRequiredError()
+  return {
+    ...(await ceremonyPath(source.request, gate, cancel, own)),
+    source: "ceremony-required",
+  }
 }
 
 const throwIfCancelled = (attempt: AbortSignal) => {
   if (attempt.aborted) throw new GateCancelledError()
 }
 
+/** How long a sign-in waits for the L1 accounts to name the passkey's key before asking the passkey again. */
+const INSTALLED_KEY_BUDGET_MS = 5_000
+
+type BudgetOutcome<T> =
+  | { kind: "value"; value: T }
+  | { kind: "timeout" }
+  | { kind: "read-failed"; error: unknown }
+  | { kind: "cancelled" }
+
+/**
+ * `read` bounded by `ms` and by every signal in `cancels`. Whatever ends the wait also aborts the
+ * signal `read` was given, so it starts no further step, and releases the timer and listeners.
+ */
+async function withinBudget<T>(
+  read: (stop: AbortSignal) => Promise<T>,
+  ms: number,
+  cancels: readonly AbortSignal[],
+): Promise<BudgetOutcome<T>> {
+  if (cancels.some((signal) => signal.aborted)) return { kind: "cancelled" }
+  const stop = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const onAbort = () => stop.abort()
+  try {
+    const ended = new Promise<BudgetOutcome<T>>((resolve) => {
+      timer = setTimeout(() => resolve({ kind: "timeout" }), ms)
+      stop.signal.addEventListener("abort", () => resolve({ kind: "cancelled" }), { once: true })
+      for (const signal of cancels) signal.addEventListener("abort", onAbort, { once: true })
+    })
+    const answered = read(stop.signal).then(
+      (value): BudgetOutcome<T> => ({ kind: "value", value }),
+      (error): BudgetOutcome<T> => ({ kind: "read-failed", error }),
+    )
+    return await Promise.race([answered, ended])
+  } finally {
+    clearTimeout(timer)
+    for (const signal of cancels) signal.removeEventListener("abort", onAbort)
+    stop.abort()
+  }
+}
+
+/**
+ * The key the L1 accounts of `recovered`'s master keys installed, when they name exactly one of its
+ * two possible keys within the budget; otherwise undefined, and the passkey is asked again. A cancel
+ * is reported by the caller's own check.
+ */
+async function installedKeyFor(
+  recovered: UnsettledRecovery,
+  l1: OxideL1Reader,
+  registry: Hex,
+  accountFactories: readonly Hex[],
+  cancels: readonly AbortSignal[],
+): Promise<string | undefined> {
+  const masterKeys = [recovered.candidates.first, recovered.candidates.second].filter(
+    (msk): msk is Fr => msk !== undefined,
+  )
+  const outcome = await withinBudget(
+    (stop) =>
+      readInstalledPasskeyKey(masterKeys, recovered.pubkeyCandidates, {
+        reader: l1,
+        registry,
+        accountFactories,
+        stop,
+      }),
+    INSTALLED_KEY_BUDGET_MS,
+    cancels,
+  )
+  if (outcome.kind === "value") return outcome.value
+  // The error's text can carry the RPC URL, so only its class is logged.
+  if (outcome.kind === "timeout") {
+    console.warn("[oxideOnboarding] installed passkey key: timeout; asking the passkey again")
+  } else if (outcome.kind === "read-failed") {
+    const name = outcome.error instanceof Error ? outcome.error.name : "unknown"
+    console.warn(`[oxideOnboarding] installed passkey key: read-failed (${name}); asking the passkey again`)
+  }
+  return undefined
+}
+
 /**
  * Settle a recovery's public key before the master key is resolved: the address depends on both,
- * so the key comes first. A key the caller can name (the one the L1 account installed at
- * registration) settles without a prompt; otherwise the passkey is asked a second time, behind
+ * so the key comes first. `key`, the one the sign-in's L1 accounts installed at registration,
+ * settles without a prompt; otherwise the passkey is asked a second time, behind
  * the gate so the user taps before a prompt that would otherwise open seconds after the last one.
  * The attempt's cancel is checked before every step this adds; nothing here writes.
  */
@@ -373,13 +585,13 @@ async function settleRecovery(
   gate: CeremonyGate,
   attempt: AbortSignal = attemptFrom(undefined),
   key?: string,
-): Promise<RecoverPasskeyResult> {
+): Promise<WebRecoverResult> {
   if (!isUnsettled(recovered)) return recovered
   throwIfCancelled(attempt)
   if (key) return recovered.settle(key)
   await gate({ again: attempt })
   throwIfCancelled(attempt)
-  let settled: RecoverPasskeyResult
+  let settled: WebRecoverResult
   try {
     settled = await recovered.settle(undefined, attempt)
   } catch (err) {
@@ -395,13 +607,68 @@ async function keysFor(
   account: ObsidionAccount,
   recovered: RecoverPasskeyResult,
   secretKey: Fr,
+  active?: () => boolean,
 ): Promise<OnboardingKeys> {
+  // The commit has landed and the session has switched, but the keys are only now handed to the
+  // caller. A scope cancelled in that window (a modal closed, the gate cancelled), before or during
+  // the key read, stops here, so no sweep or pending step runs against a session the user walked
+  // away from.
+  if (active && !active()) throw new GateCancelledError()
   const [x, y] = await recovered.authProvider.getPubkeys()
+  if (active && !active()) throw new GateCancelledError()
   return {
     account,
     secretKey,
     authProvider: recovered.authProvider,
     pubkeyHex: pubkeyHexFrom(x, y),
+  }
+}
+
+/**
+ * The request a sign-in makes: pinned to the hinted credential on any posture, else discoverable
+ * on a laptop (its own account chooser lists whatever holds the passkey — this computer, a phone,
+ * a key) or for the chooser, else the phone's own pin straight to the biometric.
+ */
+function signInRequest(options: {
+  chooser?: boolean
+  hints?: PasskeyCredentialCandidate
+}): CeremonyRequest | undefined {
+  if (options.hints) {
+    return { credentialId: options.hints.credentialId, pubkeyHex: options.hints.pubkeyHex }
+  }
+  if (options.chooser || currentDevicePosture() === "laptop") {
+    return { discover: true, ...(options.chooser ? { chooser: true } : {}) }
+  }
+  return undefined
+}
+
+/**
+ * A sign-in's key material, or undefined for a `cacheOnly` call that no ceremony-free source
+ * answered. The key source is resolved once, and `cacheOnly` is judged on that one resolution,
+ * where a ceremony would otherwise start — so a source that changes under the call can never reach
+ * the gate. A hinted key the signature does not carry is the mismatch refusal; every other failure
+ * keeps its class.
+ */
+async function enterKeyMaterial(options: {
+  gate: CeremonyGate
+  chooser?: boolean
+  hints?: PasskeyCredentialCandidate
+  signal?: AbortSignal
+  cacheOnly?: boolean
+  restoreCache?: boolean
+  own?: PasskeyRequestScope
+}): Promise<{ recovered: BeginRecoveryResult; attempt?: AbortSignal } | undefined> {
+  const request = signInRequest(options)
+  try {
+    const source = await resolveKeySource(request, { restore: options.restoreCache })
+    if (source.kind !== "ceremony-required") {
+      return { recovered: source.result, attempt: options.signal }
+    }
+    if (options.cacheOnly) return undefined
+    return await ceremonyPath(source.request, options.gate, options.signal, options.own)
+  } catch (err) {
+    if (err instanceof HintedKeyMismatchError) throw new PasskeyMismatchError()
+    throw err
   }
 }
 
@@ -423,24 +690,34 @@ async function candidateDeriving(
  * Reuse an EXISTING passkey for an account this browser already knows the address of (a pending
  * registration's `l2Address`, or a nameless identity's) instead of minting a fresh credential.
  * Both candidate keys are derived and the one that reproduces `expectedL2Address` is adopted; when
- * neither does, `PasskeyMismatchError` is thrown having mutated nothing.
+ * neither does, `PasskeyMismatchError` is thrown having mutated nothing. `signal` is the caller's
+ * cancel — a closed sheet — and ends the adoption wherever it lands, prompt or no prompt.
  */
 export async function reusePasskeyAccount(
   wallet: ObsidionWallet,
   expectedL2Address: string,
   hints: PasskeyHints | undefined,
   gate: CeremonyGate,
+  signal?: AbortSignal,
+  own?: PasskeyRequestScope,
 ): Promise<OnboardingKeys> {
-  const { recovered, attempt } = await keyMaterial(hints, gate)
+  const { recovered, attempt } = await keyMaterial(hints, gate, signal, false, own)
+  // The attempt owns the prompt; the caller's cancel owns everything after it.
+  const owns = () => !attempt?.aborted && !signal?.aborted
   const settled = await settleRecovery(recovered, gate, attempt)
-  const picked = await candidateDeriving(
-    settled,
-    expectedL2Address,
-    deriveAddressWith(wallet, settled.pubkey),
-  )
+  if (!owns()) throw new GateCancelledError()
+  const picked = await candidateDeriving(settled, expectedL2Address, deriveAddressWith(wallet, settled.pubkey))
   if (!picked) throw new PasskeyMismatchError()
-  const account = await adoptRecoveredAccount(wallet, settled, picked.msk, picked.slot, attemptFrom(attempt))
-  return keysFor(account, settled, picked.msk)
+  const account = await adoptRecoveredAccount(
+    wallet,
+    settled,
+    picked.msk,
+    picked.slot,
+    attemptFrom(attempt),
+    undefined,
+    owns,
+  )
+  return keysFor(account, settled, picked.msk, owns)
 }
 
 /** A hand-off's key material and the candidate an anchor named. Nothing has been written yet. */
@@ -450,26 +727,56 @@ export interface ResolvedHandoff {
   slot: PrfSlot
   /** The ceremony's attempt, when the gate handed one out; a cancel on it stops the adoption. */
   attempt?: AbortSignal
+  /** The caller's cancel; the adoption asks it beside the attempt before every write. */
+  cancel?: AbortSignal
+  /** Where the key in `recovered` came from, after any fallback from hand-off material. */
+  keySource: "handoff" | "cache" | "ceremony"
 }
 
 /**
  * Resolve a passkey this browser has no address for: a campaign hand-off, or a returning user
- * with no local record. The candidates go through the hand-off's anchor tiers (the Registry, then
- * the campaign's signup record); a hand-off address, when it names one candidate, orders the
- * candidates and narrows the probes to that one. No anchor → `NoWalletForPasskeyError`. Writes
+ * with no local record. The candidates go through the hand-off's anchor tiers (the Registry, the
+ * slot the campaign's material names, then account-service's claim ledger); a hand-off address,
+ * when it names one candidate, orders the candidates and narrows the probes to that one. No anchor → `NoWalletForPasskeyError`. Writes
  * nothing, so the caller can settle what else this origin holds before `adoptHandoff` switches
- * the session.
+ * the session. `signal` is the caller's cancel; the attempt handed back carries it.
  */
 export async function resolveHandoff(
   wallet: ObsidionWallet,
+  contractService: ContractService,
   config: WebWalletConfig,
   hints: PasskeyHints | undefined,
   gate: CeremonyGate,
+  signal?: AbortSignal,
+  /** Take the hand-off material or refuse: no prompt, so this can run with no tap behind it. */
+  silentOnly = false,
+  own?: PasskeyRequestScope,
 ): Promise<ResolvedHandoff> {
-  const tiers = await anchorTiers(config)
-  // The deriver is bound per recovery result: a fallback ceremony may recover a different key.
+  // Started, not awaited: these are chain and network reads, and awaiting them here would spend
+  // the tap's activation before the passkey is ever asked for. Nothing below needs them until the
+  // key is in hand.
+  const generationsPending = loadOxideGenerations(wallet, contractService, config)
+  generationsPending.catch(() => {})
+  let {
+    recovered: begun,
+    source,
+    attempt,
+    slot: campaignSlot,
+  } = await keyMaterial({ ...hints, handoff: true }, gate, signal, silentOnly, own)
+  let recovered = await settleRecovery(begun, gate, attempt)
+  const generations = await generationsPending
+  // The campaign's word holds for the keys its material carried; a ceremony's keys are the same
+  // passkey's, so the slot it named is still the one it signed up under.
+  const tiers = anchorTiers(
+    config,
+    generations,
+    campaignSlot ? { candidates: recovered.candidates, slot: campaignSlot } : undefined,
+  )
+  // The deriver is bound per recovery result: a fallback ceremony may recover a different key. It
+  // memoizes, so the identity read below reuses the address the probes already derived.
+  let deriveAddress!: (msk: Fr) => Promise<string>
   const decide = async (recovered: RecoverPasskeyResult) => {
-    const deriveAddress = deriveAddressWith(wallet, recovered.pubkey)
+    deriveAddress = collectingDeriver(deriveAddressWith(wallet, recovered.pubkey)).derive
     const narrowed = await narrowToHint(recovered, hints, deriveAddress)
     let result = await resolveRecoveredMsk(narrowed, deriveAddress, tiers)
     // A hint naming the wrong sibling costs one more pass over both candidates, not the account.
@@ -478,51 +785,81 @@ export async function resolveHandoff(
     }
     return result
   }
-  let { recovered: begun, source, attempt } = await keyMaterial({ ...hints, handoff: true }, gate)
-  let recovered = await settleRecovery(begun, gate, attempt)
-  // Bridge material that does not derive this browser's own record for its passkey (the campaign
+  /** Whether any candidate in hand still derives the address this browser recorded for the passkey. */
+  const derivesRecorded = async (r: RecoverPasskeyResult) =>
+    !r.expectedAddress ||
+    (await candidateDeriving(r, r.expectedAddress, deriveAddressWith(wallet, r.pubkey))) !== undefined
+  /**
+   * A record naming an address no key in hand derives is either the campaign having evaluated the
+   * slot this browser did not record, or a record kept from a retired deployment whose addresses
+   * this key no longer makes. Only the first is worth a ceremony, and only when a ceremony could
+   * turn up a key this does not already hold: a passkey has two PRF slots, so material carrying
+   * both is every key there is, and a record neither derives is stale. Stale, not wrong — the
+   * address steps aside and the anchors decide, as they do for a browser holding no record at all.
+   * The rotated-credential refusal is unaffected: that is a key check, made before any of this.
+   */
+  const everySlot = recovered.candidates.first !== undefined && recovered.candidates.second !== undefined
+  if (source === "handoff" && everySlot && !(await derivesRecorded(recovered))) {
+    recovered = { ...recovered, expectedAddress: undefined }
+  }
+  // Hand-off material that does not derive this browser's own record for its passkey (the campaign
   // evaluates one slot) is no candidate for that record: it is spent, and the ceremony decides.
-  const usable =
-    source !== "handoff" ||
-    !recovered.expectedAddress ||
-    (await candidateDeriving(
-      recovered,
-      recovered.expectedAddress,
-      deriveAddressWith(wallet, recovered.pubkey),
-    )) !== undefined
+  const usable = source !== "handoff" || (await derivesRecorded(recovered))
   let result: ResolvedMsk = usable ? await decide(recovered) : { kind: "unknown" }
-  // Bridge material no anchor names was taken once and is gone; the ceremony decides as before.
+  // Hand-off material no anchor names was taken once and is gone; the ceremony decides as before.
   if (result.kind === "unknown" && source === "handoff") {
+    if (silentOnly) throw new CeremonyRequiredError()
     ;({ recovered: begun, attempt } = await ceremonyPath(
-      { credentialId: hints?.credentialId, pubkeyHex: hints?.pubkeyHex, discover: hints?.discover },
+      { credentialId: hints?.credentialId, pubkeyHex: hints?.pubkeyHex, discover: hints?.discover, handoff: true },
       gate,
+      signal,
+      own,
     ))
     recovered = await settleRecovery(begun, gate, attempt)
+    source = "ceremony-required"
+    // The ceremony holds every slot this passkey has. A record none of them derives is stale by
+    // the same reasoning as above, and must not fail the sign-in closed.
+    if (!(await derivesRecorded(recovered))) {
+      recovered = { ...recovered, expectedAddress: undefined }
+    }
     result = await decide(recovered)
   }
   const resolved = requireResolved(result)
+  // A stored address and the campaign's own record both name a key, not an account. The account
+  // this key owns is read the same way the ordinary sign-in reads it, so a name this device cannot
+  // attribute refuses here too. A key that owns no account is the campaign's nameless user.
+  requireVerifiedIdentity(
+    await resolveOxideIdentity(
+      generations,
+      deriveBootstrapKey(resolved.msk).address,
+      await deriveAddress(resolved.msk),
+    ),
+  )
   throwIfCancelled(attemptFrom(attempt))
-  return { recovered, msk: resolved.msk, slot: resolved.slot, attempt }
+  if (signal?.aborted) throw new GateCancelledError()
+  return {
+    recovered,
+    msk: resolved.msk,
+    slot: resolved.slot,
+    attempt,
+    cancel: signal,
+    keySource: source === "ceremony-required" ? "ceremony" : source,
+  }
 }
 
 /**
  * Adopt what `resolveHandoff` named: this is the step that switches the session. `beforeCommit`
- * runs after the account and its record exist, before storage moves to the new account.
+ * runs after the account and its record exist, before storage moves to the new account. The
+ * attempt owns the prompt that produced the material; the caller's cancel owns the adoption.
  */
 export async function adoptHandoff(
   wallet: ObsidionWallet,
-  { recovered, msk, slot, attempt }: ResolvedHandoff,
+  { recovered, msk, slot, attempt, cancel }: ResolvedHandoff,
   beforeCommit?: () => Promise<void>,
 ): Promise<OnboardingKeys> {
-  const account = await adoptRecoveredAccount(
-    wallet,
-    recovered,
-    msk,
-    slot,
-    attemptFrom(attempt),
-    beforeCommit,
-  )
-  return keysFor(account, recovered, msk)
+  const owns = () => !attempt?.aborted && !cancel?.aborted
+  const account = await adoptRecoveredAccount(wallet, recovered, msk, slot, attemptFrom(attempt), beforeCommit, owns)
+  return keysFor(account, recovered, msk, owns)
 }
 
 /** A hand-off's `l2` in the one form the contract allows: a `0x`-prefixed 32-byte hex address. */
@@ -561,12 +898,17 @@ export type ClaimTagOutcome =
   | { kind: "custody"; confirmed: boolean; oxideAccount: string }
   /** `claim` is the fresh NameClaim (+ optional fee waiver) the deposit screen renders — in memory
    *  only, same as the session result it comes from; a resumed record has no claim to show.
-   *  `broadcastDone` resolves when the deferred broadcast lands (true) or fails (false). */
+   *  `broadcastDone` resolves when the deferred broadcast lands (true) or fails (false), and only
+   *  once `startBroadcast` has run it: the screen picks when the proof costs the page. */
   | {
       kind: "pending"
       oxideAccount: string
       claim: NameClaimResponse
       broadcastDone?: Promise<boolean>
+      startBroadcast?: () => Promise<boolean>
+      /** The network paused paylink tickets before this signup's was redeemed; `claim.terms` say
+       *  whether one redeemed earlier still priced it. */
+      ticketUnavailable?: true
     }
 
 /**
@@ -574,23 +916,22 @@ export type ClaimTagOutcome =
  * PR #1174): the wallet's own bootstrap key signs the request's `clientDataHash` directly.
  */
 function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): BootstrapKeyProvider {
-  const bootstrap = deriveBootstrapKey(masterSecret)
-  return {
-    subject: bootstrap.address.toLowerCase(),
-    signClientDataHash: (hash) =>
-      bootstrap.sign({ hash: `0x${Buffer.from(hash).toString("hex")}` as Hex }),
-  }
+  return bootstrapKeyProvider(deriveBootstrapKey(masterSecret))
 }
 
 export function accountServiceFor(
   config: WebWalletConfig,
   keys: Pick<OnboardingKeys, "secretKey">,
+  handle?: string,
 ): AccountServiceClient {
+  // The bootstrap key names the subject in test mode too, so the sandbox binds claims (and earned
+  // entitlements) to the same subject production does.
   return new AccountServiceClient(config.accountServiceUrl, {
-    ...(config.accountServiceTestMode
-      ? { testMode: true }
-      : { bootstrapProvider: bootstrapProviderFor(keys.secretKey) }),
-    grantToken: nameGrantToken(),
+    testMode: config.accountServiceTestMode,
+    // Sandbox testMode skips the HTTP gate; the bootstrap subject still names the ticket owner
+    // and the NameClaim's keyId, so the ticket's entitlement prices the claim.
+    bootstrapProvider: bootstrapProviderFor(keys.secretKey),
+    grantToken: handle ? nameGrantToken(handle) : undefined,
   })
 }
 
@@ -631,9 +972,7 @@ function broadcasterFor(
 async function requireCredentialId(): Promise<string> {
   const credentialId = await resolveStoredCredentialId()
   if (!credentialId) {
-    throw new Error(
-      "no passkey credential id for the current account — cannot install the r1 key on registration",
-    )
+    throw new Error("no passkey credential id for the current account — cannot install the r1 key on registration")
   }
   return credentialId
 }
@@ -652,12 +991,13 @@ async function registrationSessionDeps(
     env,
     masterSecret: keys.secretKey,
     l2Address: keys.account.getAddress().toString() as Hex,
-    accountService: accountServiceFor(config, keys),
+    accountService: accountServiceFor(config, keys, handle),
     beneficiary: await resolveBeneficiary(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
     // Read live at derivation: the committed fee must be exactly what the controller checks at
     // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
-    scheduleFee: () => readRegistrationAmounts(config).then((amounts) => amounts.fee),
+    scheduleFee: () => readRegistrationSchedule(config).then((schedule) => schedule.fee),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
+    passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
@@ -679,14 +1019,204 @@ async function registrationSessionDeps(
   }
 }
 
+/**
+ * The link's note covers the ticket burn on the advertised ticket schedule at the portal's live
+ * cut, with no prover tip: registration does not need one, so gas never fails a link here. An
+ * unread cut or an unadvertised schedule prices nothing, and nothing is spent on a guess.
+ */
+export async function linkCoversTicketBurn(
+  amount: bigint,
+  advertised: RegistrationSchedule | undefined,
+): Promise<boolean> {
+  if (!advertised) return false
+  const cut = await currentFpcFundingCut()
+  return goldenTicketCoverage(amount, advertised, { withdrawalCut: cut, depositCut: cut }, 0n)
+    .covers
+}
+
+/** How a ticket-funded signup's redemption went before its claim was signed. */
+export type TicketRedemption = "none" | "redeemed" | "unavailable"
+
+/**
+ * A ticket-funded signup (the visitor chose to receive the link into a new account on a network
+ * that issues tickets) redeems its golden ticket first, so the claim below quotes the ticket
+ * schedule. Every refusal fails closed before the ticket is spent: a missing PXE, a note below the
+ * threshold or one that cannot cover the registration burn all surface here, never as a paid quote
+ * the link was meant to cover. A network that paused tickets is reported instead: the claim is
+ * signed anyway, and the wizard keeps the ticket path only if a ticket redeemed earlier still
+ * priced it. The ticket is the one the hosting wizard hands in: a marker another page left in the
+ * tab never reaches this signup.
+ */
+export async function redeemLinkedGoldenTicket(
+  keys: OnboardingKeys,
+  config: WebWalletConfig,
+  wallet: ObsidionWallet | undefined,
+  ticket: TicketSignupStash | null,
+): Promise<TicketRedemption> {
+  if (!ticket) return "none"
+  if (!wallet) throw new Error("wallet is still starting, try again in a moment")
+  const outcome = await redeemGoldenTicketForLink({
+    wallet,
+    accountService: accountServiceFor(config, keys),
+    secretKey: keys.secretKey,
+    fragment: ticket.fragment,
+    covers: linkCoversTicketBurn,
+  })
+  if (outcome.amount !== undefined) updateTicketSignup({ amount: outcome.amount.toString() })
+  switch (outcome.status) {
+    case "unavailable":
+      return "unavailable"
+    case "below_threshold":
+      throw new Error("this payment is below the amount that waives the tag price")
+    case "cannot_cover":
+      throw new Error("this payment cannot cover the account deposit")
+  }
+  return "redeemed"
+}
+
+/**
+ * What a registration checkpoint makes durable beside its record: the quote, and the link whose
+ * ticket the quote honours. A reopen finds the registration this link funds by that identity, and
+ * never proves or claims again for it.
+ */
+export function checkpointRegistrationTerms(
+  account: string,
+  tag: string,
+  claim: NameClaimResponse,
+  opts: { earnedExpected: boolean; ticket: TicketSignupStash | null },
+): RegistrationTerms {
+  const link =
+    opts.ticket && wireTermsFundTicket(claim.terms) ? linkIdentity(opts.ticket.fragment) : undefined
+  return {
+    account,
+    tag,
+    deadline: Number(claim.deadline),
+    ...(claim.terms
+      ? {
+          fee: claim.terms.fee,
+          minDeposit: claim.terms.minDeposit,
+          feeWaived: claim.terms.reduced === true,
+        }
+      : {}),
+    ...(opts.earnedExpected ? { earnedExpected: true } : {}),
+    ...(link ? { paylinkFunded: true, paylinkId: link } : {}),
+  }
+}
+
 export async function claimTag(
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
   wallet?: ObsidionWallet,
   onStage?: (stage: OxideRegistrationStage) => void,
+  requireEarnedQuote = false,
+  refundedRecord?: PendingRegistrationRecord,
+  replacedRecord?: PendingRegistrationRecord,
+  ticket: TicketSignupStash | null = null,
 ): Promise<ClaimTagOutcome> {
+  let ticketUnavailable = false
+  let entry: PendingRegistrationRecord["refundedEntry"]
+  if (refundedRecord) {
+    if (
+      handle !== refundedRecord.tag ||
+      keys.account.getAddress().toString() !== refundedRecord.l2Address
+    ) {
+      throw new Error("Use the original wallet to restart this registration.")
+    }
+    const refund = await assertRegistrationRefunded(refundedRecord, config)
+    // The entry the refund earned is priced against the cut, and it rides on the replacement from
+    // its checkpoint. Creating that replacement without one would drop the entry for good, so an
+    // unread cut stops the restart where the user can retry it.
+    const fpcCut = await currentFpcFundingCut().catch(() => undefined)
+    if (fpcCut === undefined) {
+      throw new Error("This registration's minimum is not available yet. Try again in a moment.")
+    }
+    entry = refundedEntry(refundedRecord, refund, fpcCut)
+  }
   const deps = await registrationSessionDeps(handle, keys, config, wallet, onStage)
+  // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
+  // be rebuilt from an address that holds nothing, and a session that dies after the checkpoint
+  // must not lose it.
+  if (entry) deps.refundedEntry = entry
+  const prior = refundedRecord ?? replacedRecord
+  if (prior) {
+    // The checkpoint overwrites the old record; a deposit reaching its address later is recovered
+    // off this copy, kept even when the name is refused before anything derives. The old address
+    // spent the account's one-shot broadcast only if it recorded one, or inherited that: a refund
+    // moves L1 funds and says nothing about it.
+    await archiveReplacedRegistration(prior)
+    deps.replaced = {
+      sipaAddress: prior.sipaAddress,
+      refunded: refundedRecord !== undefined,
+      broadcastSpent: prior.broadcast || prior.replaced?.broadcastSpent === true,
+    }
+  }
+  // The address commits the fee, so a quote that only lowered the minimum re-derives the old
+  // address: the session re-enters that record under the corrected quote instead of replacing it.
+  const sameAddress = (sipaAddress: string) =>
+    prior !== undefined && sipaAddress.toLowerCase() === prior.sipaAddress.toLowerCase()
+  if (refundedRecord) {
+    const derive = deps.deriveRegistrationSipa
+    deps.deriveRegistrationSipa = async (args) => {
+      const result = await derive(args)
+      await assertRegistrationRefunded(refundedRecord, config)
+      const reentry = sameAddress(result.sipaAddress)
+      if (
+        args.owner.toLowerCase() !== refundedRecord.account.toLowerCase() ||
+        (reentry && (refundedRecord.fee === undefined || args.fee !== BigInt(refundedRecord.fee)))
+      ) {
+        throw new Error("The earned quote did not produce a new address for this wallet.")
+      }
+      if (reentry) {
+        // The refund emptied the address the deposit receipt vouches for; entry stays on the record.
+        if (entry && !refundedRecord.refundedEntry) {
+          await getPendingStore().upsert(refundedRecord.account, { refundedEntry: entry })
+        }
+        forgetDepositAdmission(refundedRecord)
+        forgetReplacedRegistration(refundedRecord.sipaAddress)
+        await reopenRefundedDeposit(refundedRecord)
+      }
+      return result
+    }
+  }
+  if (replacedRecord && !refundedRecord) {
+    const derive = deps.deriveRegistrationSipa
+    deps.deriveRegistrationSipa = async (args) => {
+      const result = await derive(args)
+      // A deposit landing at the old address during the quote fetch would be stranded once the
+      // checkpoint overwrites its record. Re-check emptiness here, right before that write: a
+      // funded old address aborts the replace and keeps its recoverable record instead.
+      await assertRegistrationUnfunded(replacedRecord, config)
+      if (sameAddress(result.sipaAddress)) forgetReplacedRegistration(replacedRecord.sipaAddress)
+      return result
+    }
+  }
+  let quoted: NameClaimResponse | undefined
+  const accountService = deps.accountService
+  deps.accountService = {
+    signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
+      // The session checks the name and account on L1 before requesting terms. Redeeming here
+      // avoids spending a ticket on an account that already owns a name or on a taken name.
+      ticketUnavailable =
+        (await redeemLinkedGoldenTicket(keys, config, wallet, ticket)) === "unavailable"
+      const claim = await accountService.signDomain(...args)
+      if (requireEarnedQuote || refundedRecord)
+        assertEarnedQuote(claim.terms, await currentFpcFundingCut().catch(() => undefined))
+      quoted = claim
+      return claim
+    },
+  }
+  // The quote goes durable with the record: a session that dies past its checkpoint leaves a
+  // record whose stored terms would otherwise still price the address it replaced.
+  deps.onCheckpoint = async (record) => {
+    if (!quoted) return
+    await saveRegistrationTerms(
+      checkpointRegistrationTerms(record.account, handle, quoted, {
+        earnedExpected: requireEarnedQuote,
+        ticket,
+      }),
+    )
+  }
   const result = await startOxideRegistrationSession(deps)
   switch (result.status) {
     case "taken":
@@ -702,13 +1232,28 @@ export async function claimTag(
     // awaiting_deposit: the deposit address is derived + the claim is in hand; the sender must fund
     // it before the name registers. Presented as pending — the onboarding screen's deposit panel
     // shows the address + claim, and the detection loop confirms once the relayer sweeps.
-    case "awaiting_deposit":
+    case "awaiting_deposit": {
+      // A manual sweep needs the claim cached, and this session's own broadcast may never cache it.
+      if (prior) {
+        await NameClaimStore.get().put({
+          address: prior.l2Address,
+          handle,
+          nameHash: prior.nameHash,
+          signature: result.claim.signature,
+          nonce: result.claim.nonce,
+          deadline: result.claim.deadline,
+          terms: result.claim.terms,
+        })
+      }
       return {
         kind: "pending",
         oxideAccount: result.oxideAccount,
         claim: result.claim,
         broadcastDone: result.broadcastDone,
+        startBroadcast: result.startBroadcast,
+        ...(ticketUnavailable ? { ticketUnavailable: true as const } : {}),
       }
+    }
   }
 }
 
@@ -728,8 +1273,9 @@ export async function buildRetrySignDeps(
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
     masterSecret: keys.secretKey,
-    accountService: accountServiceFor(config, keys),
+    accountService: accountServiceFor(config, keys, handle),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
+    passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
@@ -800,75 +1346,156 @@ export async function buildClaimSubscribeWitness(
 }
 
 /**
- * Returning user, passkey-first: assert the passkey, settle its signing key (`settleKey` names it
- * without a prompt; otherwise a second assertion), derive both candidate master keys, and let the
- * anchors say which one is the account — this browser's record if it has one, else the L1
- * Registry record for the OxideAccount each candidate's bootstrap key predicts. A resolved claim
+ * Returning user, passkey-first: assert the passkey, settle its signing key (the key the L1 account
+ * installed at registration, when it names one; otherwise a second assertion), derive both
+ * candidate master keys, and let the anchors say which one is the account — this browser's record
+ * if it has one, else the outside records in `enterTiers`. A resolved claim
  * re-registers the account and rebuilds the local records a browser-data wipe destroyed. Only the
  * tag's HASH lives on-chain, so the plaintext still needs a source: a `handle` from the claim
  * link enters directly when its hash matches; otherwise the caller confirms. No anchor →
  * `unknown`, with nothing committed or written.
+ *
+ * `hints` pins the ceremony to one credential (the tag's, read from L1) on any posture, in place
+ * of the open request; the hinted key is checked against the signature, never trusted, and the
+ * anchors decide as always. `strictTag` (implied by `hints`) lets only `handle` name the claim.
+ * `cacheOnly` enters from a ceremony-free source or reports `ceremony-required` before any gate or
+ * prompt; `restoreCache: false` keeps a tap-driven entry from starting the cache proof on its way to
+ * the prompt. `signal` is the caller's cancel: with the gate's attempt it is checked before the
+ * prompt, after the anchors, after the name read, and before every write, so nothing is committed
+ * after a cancel.
  */
 export async function enterWithPasskey(
   wallet: ObsidionWallet,
   config: WebWalletConfig,
   handle: string | undefined,
-  options: { tiers?: AnchorTier[]; gate: CeremonyGate; chooser?: boolean; settleKey?: string },
+  options: {
+    contractService: ContractService
+    tiers?: AnchorTier[]
+    grantToken?: string
+    gate: CeremonyGate
+    chooser?: boolean
+    hints?: PasskeyCredentialCandidate
+    strictTag?: boolean
+    signal?: AbortSignal
+    cacheOnly?: boolean
+    restoreCache?: boolean
+    /** The attempt this sign-in runs as, so its requests are reported as that attempt's. */
+    own?: PasskeyRequestScope
+  },
 ): Promise<EnterResult> {
   const tuple = await getOxideTuple(config)
-  const accountFactory = resolveOxideAccountFactory({ tuple })
-  const registry = requireTupleField(tuple, "registry") as Hex
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const l1 = createOxideL1Reader(l1PublicClient(config))
+  const strict = options.strictTag || options.hints !== undefined
+  // Started before the prompt, so the assertion still opens inside the click's activation window,
+  // and awaited before the first account prediction.
+  const generationsRead = loadOxideGenerations(wallet, options.contractService, config)
+  void generationsRead.catch(() => undefined)
 
-  // A laptop must answer over the cross-device route, so it never names a credential it may not be
-  // able to reach; a phone answers with its own authenticator, so it keeps the pin and goes straight
-  // to the biometric. The chooser is discoverable on either device.
-  const discover = options.chooser || currentDevicePosture() === "laptop"
-  const { recovered: begun, attempt } = await keyMaterial(
-    discover ? { discover: true, ...(options.chooser ? { chooser: true } : {}) } : undefined,
-    options.gate,
-  )
-  const recovered = await settleRecovery(begun, options.gate, attempt, options.settleKey)
-  const resolved = await resolveRecoveredMsk(
-    recovered,
-    deriveAddressWith(wallet, recovered.pubkey),
-    options.tiers ?? (await anchorTiers(config)),
-  )
-  if (resolved.kind === "unknown") return { entered: false, reason: "unknown" }
+  const material = await enterKeyMaterial(options)
+  if (!material) return { entered: false, reason: "ceremony-required" }
+  const { recovered: begun, attempt } = material
+  const active = () => !options.signal?.aborted && !attempt?.aborted
+  const throwIfEnded = () => {
+    if (!active()) throw new GateCancelledError()
+  }
+
+  // A hinted sign-in arrives with its key settled; otherwise the key is settled before any
+  // candidate is derived, because the address depends on it.
+  const generations = await generationsRead
+  let installedKey: string | undefined
+  if (isUnsettled(begun)) {
+    throwIfEnded()
+    const cancels = [options.signal, attempt].filter((s): s is AbortSignal => s !== undefined)
+    installedKey = await installedKeyFor(
+      begun,
+      l1,
+      generations.registry,
+      generationFactories(generations),
+      cancels,
+    )
+    throwIfEnded()
+  }
+  const recovered = await settleRecovery(begun, options.gate, attemptFrom(attempt), installedKey)
+  throwIfEnded()
+  const deriver = collectingDeriver(deriveAddressWith(wallet, recovered.pubkey))
+  const { observed } = recovered
+  const auth = getAuthService()
+  let resolved: ResolvedMsk
+  let storedAddressMismatch = false
+  let verdict: MismatchVerdict | undefined
+  try {
+    const grantToken = handle ? options.grantToken : undefined
+    const grant = grantToken && handle
+      ? { nameHash: composeWireNameHash(handle, ensDomain), token: grantToken }
+      : undefined
+    resolved = await resolveRecoveredMsk(
+      recovered,
+      deriver.derive,
+      options.tiers ?? enterTiers(config, generations, grant),
+    )
+  } catch (err) {
+    // This browser's own record for the credential no longer reproduces from the passkey.
+    if (!(err instanceof StoredAddressMismatchError)) throw err
+    verdict = auth.mismatchVerdict(recovered)
+    // The plain path shows the card from the thrown error; the hinted path from the result.
+    if (!options.hints) throw Object.assign(err, { verdict })
+    resolved = { kind: "unknown" }
+    storedAddressMismatch = true
+  }
+  throwIfEnded()
+  if (resolved.kind === "unknown") {
+    const evidence = {
+      credentialId: recovered.credentialId,
+      pubkey: recovered.pubkey,
+      addresses: deriver.addresses,
+      observed,
+    }
+    if (!options.hints) return { entered: false, reason: "unknown", ...evidence }
+    return { entered: false, reason: "unknown", ...evidence, storedAddressMismatch, verdict }
+  }
   const { msk, slot } = requireResolved(resolved)
   const cancel = attemptFrom(attempt)
-  throwIfCancelled(cancel)
   // Read before `adoptRecoveredAccount` rewrites the credential's breadcrumb.
-  const remembered = usertagFor(config.rpId, recovered.credentialId)
+  const remembered = strict ? undefined : usertagFor(config.rpId, recovered.credentialId)
 
-  // The Registry record names the claim: the MSK's bootstrap key CREATE2-predicts the
-  // OxideAccount, and `nameOf[account]` carries the tag's hash. A resolved candidate with a zero
-  // record is a nameless account this browser already knew.
-  const predicted = await l1.predictAccountAddress(accountFactory, deriveBootstrapKey(msk).address)
-  const nameHash = await l1.readNameOf(registry, predicted)
-  throwIfCancelled(cancel)
-  if (isAllZeroHex(nameHash)) {
-    const unclaimed = await adoptRecoveredAccount(wallet, recovered, msk, slot, cancel)
+  const identity = requireVerifiedIdentity(
+    await resolveOxideIdentity(generations, deriveBootstrapKey(msk).address, await deriver.derive(msk)),
+  )
+  throwIfEnded()
+  const adopt = async () => {
+    const adopted = await adoptRecoveredAccount(wallet, recovered, msk, slot, cancel, undefined, active)
+    // The commit stands, but a scope that ended while the account was persisted hands nothing back:
+    // no result reaches a screen the user left.
+    throwIfEnded()
+    return adopted
+  }
+  if (!identity) {
     return {
       entered: false,
       reason: "unclaimed",
-      account: unclaimed,
+      account: await adopt(),
       bootstrap: deriveBootstrapKey(msk),
+      ensDomain,
+      ...(recovered.userHandle ? { userHandle: recovered.userHandle } : {}),
     }
   }
 
-  const account = await adoptRecoveredAccount(wallet, recovered, msk, slot, cancel)
+  const account = await adopt()
   const claim: EnteredClaim = {
-    nameHash: nameHash.toLowerCase(),
+    nameHash: identity.nameHash.toLowerCase(),
     address: account.getAddress().toString(),
     ensDomain,
   }
-  // Naming the claim: the caller-supplied handle (from the claim link) or the tag this
-  // credential claimed on this browser, each verified against the on-chain nameHash — a wrong
-  // or missing one confirms manually.
+  // Naming the claim: the caller-supplied handle (from the claim link), the tag this credential
+  // claimed on this browser, or the name the passkey itself carries, each verified against the
+  // on-chain nameHash — none that matches confirms manually.
+  const carried = strict ? undefined : recovered.userHandle
   const matched =
-    (handle && tagMatches(claim, handle)) || (remembered && tagMatches(claim, remembered)) || null
+    (handle && tagMatches(claim, handle)) ||
+    (remembered && tagMatches(claim, remembered)) ||
+    (carried && tagMatches(claim, carried)) ||
+    null
   if (matched) {
     return { entered: true, handle: matched, address: claim.address, account }
   }
@@ -880,10 +1507,16 @@ export function tagMatches(entered: EnteredClaim, handle: string): string | null
   return matchWireNameHash(handle, entered.ensDomain, entered.nameHash as Hex)
 }
 
-export function confirmTag(
-  entered: EnteredClaim,
-  handle: string,
-): { handle: string; address: string } {
+/** The bare form of `handle` that hashes to any of `nameHashes`; null when none does. */
+export function reservedTagMatch(nameHashes: readonly Hex[], ensDomain: string, handle: string): string | null {
+  for (const nameHash of nameHashes) {
+    const matched = matchWireNameHash(handle, ensDomain, nameHash)
+    if (matched) return matched
+  }
+  return null
+}
+
+export function confirmTag(entered: EnteredClaim, handle: string): { handle: string; address: string } {
   const matched = tagMatches(entered, handle)
   if (!matched) throw new Error(`@${handle} is not the tag this passkey claimed`)
   // The matched form is what re-hashes to the claim on every later detection tick.

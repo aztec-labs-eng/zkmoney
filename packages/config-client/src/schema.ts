@@ -1,8 +1,10 @@
 import { z } from "zod"
 
 /**
- * One document per profile at `profiles/<profileId>.json`; the id names the tier + rollup
- * generation, `network` the chain; a new rollup is a NEW document, never a new version.
+ * The store serves one document per published version at `profiles/<generation>/<x.y.z>.json` — this
+ * shape, carrying that entry alone — and `current.json` beside them, a copy of the live one. The id
+ * names the tier + rollup generation, `network` the chain; a new rollup is a NEW generation prefix,
+ * never a new version.
  */
 
 /**
@@ -24,6 +26,7 @@ export const NETWORK_L1_CHAIN_IDS: Record<ProfileNetwork, number> = {
 const nonEmpty = z.string().min(1)
 const l1Address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "expected 20-byte 0x-hex L1 address")
 const field32 = z.string().regex(/^0x[0-9a-fA-F]{64}$/, "expected 32-byte 0x-hex value")
+const sha256 = z.string().regex(/^[0-9a-f]{64}$/, "expected lowercase SHA-256 value")
 const fullGitSha = z.string().regex(/^[0-9a-f]{40}$/, "expected full 40-char lowercase git sha")
 const isoInstant = z.iso.datetime({ offset: true })
 const httpUrl = z.url({ protocol: /^https?$/ })
@@ -38,6 +41,11 @@ const profileId = z
 const versionId = z
   .string()
   .regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, "version id: x.y.z (no leading zeros)")
+
+export function isConfigVersionId(value: unknown): value is string {
+  return versionId.safeParse(value).success
+}
+
 const contractName = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9]{0,63}$/, "contract name: camelCase identifier")
@@ -110,6 +118,12 @@ const versionSchema = z.strictObject({
     portal: l1Address,
     expectedGitSha: fullGitSha.optional(),
   }),
+  /**
+   * Exact bytes at `artifacts/<generation>/<version>.json`; absent on profiles predating catalogs.
+   * Pre-field clients prune this as an additive version key in their served-profile wire parser;
+   * they keep booting with their old artifact behavior but do not gain manifest resolution.
+   */
+  artifactManifestSha256: sha256.optional(),
   /**
    * Both layers, one map. Key sets differ per version by design — a version predating a
    * contract omits it. The OxideAccountFactory is oxide's and lives in their manifest, not here.

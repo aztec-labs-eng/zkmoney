@@ -199,7 +199,8 @@ describe("PaylinkSplit: two creators, one day", () => {
     // and the slot-0 rotation (the SDK seats the creator first) differ.
     const config = { threshold: 1, expiresAt, token }
 
-    const alicePot = await alice.service.mintSplitLink({ ...config, members, signerPubkeys, masterSecret: alice.linkMaster },
+    const alicePot = await alice.service.mintSplitLink(
+      { ...config, members, signerPubkeys, masterSecret: alice.linkMaster },
       await sponsorFor(alice),
     )
     expect(await nullifierMined(await claimSubscriptionNullifier(alice.bootstrapPk))).toBe(true)
@@ -251,19 +252,17 @@ describe("PaylinkSplit: two creators, one day", () => {
 
     // A second pot each, same day, same member set.
     const potA = await alice.service.mintSplitLink({
-        ...config,
-        members: [aliceAddr, bobAddr],
-        signerPubkeys: [alicePk, bobPk],
-        masterSecret: alice.linkMaster,
-      }),
-    )
+      ...config,
+      members: [aliceAddr, bobAddr],
+      signerPubkeys: [alicePk, bobPk],
+      masterSecret: alice.linkMaster,
+    })
     const potB = await bob.service.mintSplitLink({
-        ...config,
-        members: [bobAddr, aliceAddr],
-        signerPubkeys: [bobPk, alicePk],
-        masterSecret: bob.linkMaster,
-      }),
-    )
+      ...config,
+      members: [bobAddr, aliceAddr],
+      signerPubkeys: [bobPk, alicePk],
+      masterSecret: bob.linkMaster,
+    })
 
     // Cross-member funding: each member puts the SAME amount into BOTH pots.
     await alice.service.fundSponsoredSplitLink(potA, FUND_AMOUNT, await sponsorFor(alice))

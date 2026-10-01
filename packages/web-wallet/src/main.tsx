@@ -1,15 +1,16 @@
 import React from "react"
-import ReactDOM from "react-dom/client"
-import { BootGate } from "./BootGate"
-import bakedProfile from "virtual:baked-config-profile"
-import { resolveBootConfig, type WebBootConfig } from "./config/env"
-import { demoScenario } from "./dev/demoFlag"
-import { discardIncompatiblePasskeyState } from "./platform/auth/discardIncompatiblePasskeyState"
+import { createRoot } from "react-dom/client"
+import { DESKTOP_SETTINGS_PATH } from "./platform/desktopBridge"
+import { RESET_PATH, ResetScreen } from "./ui/ResetScreen"
 
-// Design-system styles + the Sen brand font (source CSS; the vite alias maps the
-// component imports to source too).
-import "../../design-system/src/styles/styles.css"
-import "../../design-system/src/styles/cards-modals.css"
+// A separate chunk, so `/reset` still loads when the wallet's own modules fail.
+const WalletBoot = React.lazy(() => import("./walletBoot"))
+// The launcher's settings page, in its own chunk too. Spelled inline so every other build folds the
+// check to false and drops the chunk.
+const DesktopSettings =
+  import.meta.env.VITE_DESKTOP_BUILD === "true"
+    ? React.lazy(() => import("./desktopSettings"))
+    : null
 
 /**
  * Renders render-time failures (a config error in `createAppServices`, a
@@ -36,30 +37,20 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
   }
 }
 
-/**
- * Profile first, fixtures last: `seedDemo` reads `getConfig()`, which exists only once
- * `resolveBootConfig` has seeded it, and writes account-scoped keys under the session pointers.
- * Dev-only `?demo=<scenario>` boots from the in-process demo profile, so it needs no config
- * service, then seeds before the first render so every hook's first read sees a populated wallet.
- * `import.meta.env.DEV` is a build-time literal — production drops the branch and the chunks
- * behind it.
- */
-async function resolveAndSeed(): Promise<WebBootConfig> {
-  const scenario = import.meta.env.DEV ? demoScenario() : null
-  const resolved = scenario
-    ? await resolveBootConfig((await import("./dev/demoProfile")).demoBootInput())
-    : await resolveBootConfig({ bakedProfile })
-  await discardIncompatiblePasskeyState(resolved.config.rpId)
-  if (!scenario) return resolved
-  const { seedDemo } = await import("./dev/seedDemo")
-  // A refusal (this origin holds a real wallet) boots the real app from the real profile.
-  return (await seedDemo(scenario)) ? resolved : resolveBootConfig({ bakedProfile })
-}
-
-ReactDOM.createRoot(document.getElementById("root")!).render(
+createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <RootErrorBoundary>
-      <BootGate resolveBoot={resolveAndSeed} />
+      {location.pathname === RESET_PATH ? (
+        <ResetScreen />
+      ) : DesktopSettings && location.pathname === DESKTOP_SETTINGS_PATH ? (
+        <React.Suspense fallback={null}>
+          <DesktopSettings />
+        </React.Suspense>
+      ) : (
+        <React.Suspense fallback={null}>
+          <WalletBoot />
+        </React.Suspense>
+      )}
     </RootErrorBoundary>
   </React.StrictMode>,
 )

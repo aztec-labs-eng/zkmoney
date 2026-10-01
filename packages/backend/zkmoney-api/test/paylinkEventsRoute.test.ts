@@ -77,6 +77,16 @@ describe("POST /paylink-events", () => {
     expect(params[1]).toBe("link_opened")
   })
 
+  it("accepts an unknown amount — every open, and a claim or refund whose amount was unreadable", async () => {
+    for (const stage of ["link_opened", "claimed", "refunded"]) {
+      query.mockClear()
+      const res = await post({ ...valid, stage, amount_bucket: "unknown", app_version: "dev" })
+      expect(res.status, stage).toBe(204)
+      const [, params] = query.mock.calls[0] as unknown as [string, unknown[]]
+      expect(params.slice(1, 4)).toEqual([stage, "direct", "unknown"])
+    }
+  })
+
   it("gives the same pid for the same ph, append-only (no ON CONFLICT)", async () => {
     await post(valid)
     await post(valid)
@@ -110,6 +120,8 @@ describe("POST /paylink-events", () => {
       { ...valid, stage: "opened" },
       { ...valid, flavor: "carrier-pigeon" },
       { ...valid, amount_bucket: "<1000" },
+      { ...valid, amount_bucket: "any" }, // a request link's bucket, never a paylink's
+      { ...valid, amount_bucket: "Unknown" },
       { stage: "created", flavor: "direct", amount_bucket: "<50" }, // missing ph
       { ...valid, paylink_ph: "zz".repeat(32) }, // non-hex
       { ...valid, paylink_ph: "a".repeat(63) }, // wrong length
@@ -148,7 +160,7 @@ describe("POST /paylink-events", () => {
   // Last: the limiter counts every request this file has sent from 127.0.0.1.
   it("rate limits past the per-IP threshold", async () => {
     let last = 0
-    for (let i = 0; i < 125; i++) {
+    for (let i = 0; i < 305; i++) {
       last = (await post(valid)).status
     }
     expect(last).toBe(429)

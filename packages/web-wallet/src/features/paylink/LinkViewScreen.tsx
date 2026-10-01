@@ -9,14 +9,24 @@ import { stashClaimLink } from "./claimStash"
 import { rememberLink } from "./linkRecords"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
 import { SplitLinkScreen } from "./SplitLinkScreen"
-import { decodeLink, emitLinkOpened, type ViewLinkDeps } from "./sponsoredPaylink"
+import {
+  decodeLink,
+  EmailPaylinkUnsupportedError,
+  emitLinkOpened,
+  type ViewLinkDeps,
+} from "./sponsoredPaylink"
 import { watchLink } from "./linkStatus"
+import { usePolledChainSeconds } from "./chainTime"
+import { withExpiry } from "./claimWindow"
 import type { PaymentLink } from "./types"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
 /**
- * `/link#fragment`. A pot is a shared balance plus signing rather than a claim, so it has its own
- * screen; everything else falls through to the visitor view below.
+ * `/link#fragment`. A signed-in browser claims on Home (ClaimLinkModal), the link's creator
+ * included — a creator's recoveries live on the row's detail sheet. No account: the signup page
+ * with the amount above it. A fragment that does not decode, or an email link while email-locked
+ * links are off, stays here on its error card: nothing is stashed and no signup is offered.
+ * A pot is a shared balance plus signing rather than a claim, so it has its own screen.
  */
 export function LinkViewScreen() {
   const location = useLocation()
@@ -46,11 +56,11 @@ function DirectOrEmailLinkView() {
   const { contractService } = useContractServiceContext()
   const fragment = location.hash.replace(/^#/, "")
 
-  const decoded = useMemo(() => {
+  const [decoded, unsupported] = useMemo((): [PaymentLink | null, boolean] => {
     try {
-      return fragment ? decodeLink(fragment) : null
-    } catch {
-      return null
+      return [fragment ? decodeLink(fragment) : null, false]
+    } catch (e) {
+      return [null, e instanceof EmailPaylinkUnsupportedError]
     }
   }, [fragment])
   // Pinned to this mount: the signup wizard writing an identity must not unmount itself.
@@ -90,9 +100,11 @@ function DirectOrEmailLinkView() {
     [obsidionWallet, contractService],
   )
   const [status, setStatus] = useState<PaymentLink | null>(null)
+  const chainNow = usePolledChainSeconds(obsidionWallet?.node)
   // Settled either way: the visitor page's voucher read waits on it, and a failed check must not
   // hold that read forever.
   const [statusSettled, setStatusSettled] = useState(false)
+  const [statusAttempt, setStatusAttempt] = useState(0)
   useEffect(() => {
     if (handoff || !decoded || !statusDeps) return
     setStatusSettled(false)
@@ -110,7 +122,7 @@ function DirectOrEmailLinkView() {
       },
       () => setStatusSettled(true),
     )
-  }, [handoff, decoded, statusDeps, fragment])
+  }, [handoff, decoded, statusDeps, fragment, statusAttempt])
 
   if (handoff) {
     return (
@@ -121,7 +133,14 @@ function DirectOrEmailLinkView() {
   }
 
   const link = status?.fragment === fragment ? status : decoded
-  if (link) return <PaylinkVisitorScreen link={link} statusSettled={statusSettled} />
+  if (link)
+    return (
+      <PaylinkVisitorScreen
+        link={withExpiry(link, chainNow)}
+        statusSettled={statusSettled}
+        onRetryStatus={() => setStatusAttempt((n) => n + 1)}
+      />
+    )
 
   return (
     <OnboardingLayout>
@@ -129,7 +148,9 @@ function DirectOrEmailLinkView() {
         <ScreenNavBar title="Payment link" onLeading={() => navigate("/")} />
         <Card style={{ marginTop: 24 }}>
           <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
-            This link is malformed or incomplete — check that the full URL was copied.
+            {unsupported
+              ? "Email-locked payment links aren't supported in this wallet. Ask the sender for a new link."
+              : "This link is malformed or incomplete. Check that the full URL was copied."}
           </div>
         </Card>
       </div>
