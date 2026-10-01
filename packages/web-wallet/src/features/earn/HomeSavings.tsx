@@ -1,12 +1,19 @@
 import { useState, type ReactNode } from "react"
-import { useBalance, useEarn, useEarnService } from "@obsidion/front-core"
+import {
+  useBalance,
+  useEarn,
+  useEarnService,
+  EARN_TERMINAL_PHASES,
+  earnMoveView,
+} from "@obsidion/front-core"
 import { Icon } from "@obsidion/web-ds"
 import { PhoneIcon } from "../../ui/PhoneIcon"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
-import { Link } from "react-router-dom"
+import { Link, useNavigate } from "react-router-dom"
 import { useHideBalances } from "../../ui/prefs"
 import { BalanceSkeleton } from "../../ui/Skeletons"
-import { EarnHistoryCard } from "./EarnHistoryCard"
+import { HomeTransactions } from "../../ui/screens/HomeTransactions"
+import { EarnMoveRow } from "./EarnMoveRow"
 import { isMockEarnService } from "./EarnMockPanel"
 import { MoveFundsSheet } from "./EarnSheets"
 import { splitTicking, usdAtomic } from "./earnFormat"
@@ -21,6 +28,7 @@ export function HomeSavings({ children }: { children: ReactNode }) {
 function HomeSavingsContent({ children }: { children: ReactNode }) {
   const service = useEarnService()!
   const phone = usePhoneLayout()
+  const navigate = useNavigate()
   const options = isMockEarnService(service) ? service.viewOptions() : undefined
   const { summary, snapshot, moves, hydrated, now } = useEarn(options)
   const { walletBalance, balanceKnown } = useBalance()
@@ -104,15 +112,25 @@ function HomeSavingsContent({ children }: { children: ReactNode }) {
           {summary.attention.length > 0 && (
             <p role="status">A transfer needs attention. Check its status below.</p>
           )}
-          <EarnHistoryCard
-            moves={moves
+          <HomeTransactions
+            entries={moves
               .slice()
               .sort((a, b) => b.startTime - a.startTime)
-              .slice(0, 3)}
-            health={snapshot.health}
-            now={now}
-            onCheckAgain={onCheckAgain}
-            viewOptions={options}
+              .map((move) => ({
+                id: move.id,
+                ts: move.startTime,
+                direction: move.kind === "stake" ? "in" : "out",
+                pending: !EARN_TERMINAL_PHASES.has(move.phase),
+                node: (
+                  <EarnMoveRow
+                    key={move.id}
+                    view={earnMoveView(move, now, snapshot.health, options)}
+                    onCheckAgain={onCheckAgain}
+                  />
+                ),
+              }))}
+            hydrated={hydrated}
+            onViewAll={() => navigate("/earn")}
           />
         </div>
       )}

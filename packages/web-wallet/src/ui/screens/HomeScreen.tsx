@@ -27,60 +27,10 @@ import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
 import { usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
 import { useCopy, useLinkSharing } from "../hooks"
-import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
+import { BalanceSkeleton } from "../Skeletons"
 import { customEndpointsLabel } from "../EndpointsModal"
-import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
-
-/**
- * Home. Reached through the identity and unlock gates. Balance comes from
- * the shared front-core asset layer.
- */
-const HOME_TXN_TABS = ["Transactions", "Pending"] as const
-
-/** The wallet card's recent-activity widget: two tabs over the shared feed, three newest rows. */
-function HomeTransactions({
-  entries,
-  hydrated,
-  onViewAll,
-}: {
-  entries: ActivityEntry[]
-  hydrated: boolean
-  onViewAll: () => void
-}) {
-  const [tab, setTab] = useState<(typeof HOME_TXN_TABS)[number]>("Transactions")
-  const visible = (tab === "Pending" ? entries.filter((e) => e.pending) : entries).slice(0, 3)
-
-  return (
-    <div className="ww-home-txns">
-      <div className="ww-home-txns__bar">
-        <div className="ww-home-txns__tabs">
-          {HOME_TXN_TABS.map((t) => (
-            <button
-              aria-pressed={tab === t}
-              key={t}
-              type="button"
-              className="zkm-btn-reset"
-              data-active={tab === t || undefined}
-              onClick={() => setTab(t)}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-        <button type="button" className="zkm-btn-reset ww-home-txns__viewall" onClick={onViewAll}>
-          View all
-        </button>
-      </div>
-      <div className="ww-home-txns__rows">
-        {!hydrated && <ActivityListSkeleton rows={3} />}
-        {hydrated && visible.map((entry) => entry.node)}
-        {hydrated && visible.length === 0 && (
-          <span className="ww-home-txns__empty">Nothing pending.</span>
-        )}
-      </div>
-    </div>
-  )
-}
+import { HomeTransactions } from "./HomeTransactions"
+import { useActivityEntries } from "./useActivityEntries"
 
 /** Stays up while any endpoint is not the default; leads to where the endpoints are set. */
 function CustomEndpointsPill({
@@ -102,6 +52,10 @@ function CustomEndpointsPill({
   )
 }
 
+/**
+ * Home. Reached through the identity and unlock gates. Balance comes from
+ * the shared front-core asset layer.
+ */
 export function HomeScreen() {
   // Track registration deposits once their claim inputs are available.
   useEffect(() => {

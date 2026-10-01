@@ -1091,13 +1091,6 @@
   display: inline-flex;
   color: inherit;
 }
-.ww-home-savings .ww-earn-history {
-  background: none;
-  border: 0;
-  padding: 24px 0 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 0;
-}
 .zkm-btn-reset.ww-savings-swap {
   display: inline-flex;
   align-items: center;
@@ -1137,11 +1130,11 @@
 .ww-home-savings .ww-home__balance-label {
   flex-wrap: wrap;
 }
-.ww-home-savings .ww-earn-history {
-  box-shadow: none;
-  margin-top: 24px;
-}
 .ww-home-savings .ww-savings-live {
   font-size: clamp(28px, 4vw, 50px);
   overflow-wrap: normal;
+}
+
+.ww-home-savings .ww-home-txns {
+  margin-top: 24px;
 }
