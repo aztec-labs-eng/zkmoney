@@ -293,9 +293,7 @@ describe("aboutLimitsView sponsorship allowance", () => {
     expect(available.status?.text).toBe("3 sponsored transactions left")
     expect(row(available, "Allowance")).toBe("100")
     expect(row(available, "Renews")).toBe("When used up, 24 hours after the last renewal")
-    expect(available.notes).toContain(
-      "Once used up, it renews on your first eligible action at least 24 hours after its last renewal. It does not reset at midnight.",
-    )
+    expect(available.notes).toContain("It does not reset at midnight.")
     expect(sponsorship({ state: "available", uses: 1 }).status?.text).toBe(
       "1 sponsored transaction left",
     )
@@ -321,7 +319,7 @@ describe("aboutLimitsView sponsorship allowance", () => {
       sponsorship({ state: "available", uses: 3, renews: true, refillPeriodSeconds: 86_400 }),
     )
     expect(text).not.toMatch(/renews? on your next eligible action/i)
-    expect(text).toContain("Once used up")
+    expect(text).toContain("When used up")
   })
 
   it("says the first sponsored transaction opens the allowance", () => {
@@ -337,9 +335,7 @@ describe("aboutLimitsView sponsorship allowance", () => {
     expect(opening.notes).toContain(
       "Your first sponsored transaction opens an allowance of 100 and uses one of them.",
     )
-    expect(opening.notes).toContain(
-      "Once used up, it renews on your first eligible action at least 24 hours after it opened. It does not reset at midnight.",
-    )
+    expect(opening.notes).toContain("It does not reset at midnight.")
     expect(sectionText(opening)).not.toMatch(/no sponsored|used up until|wait until/i)
 
     const single = sponsorship({ state: "not-subscribed", maxTx: 1, renews: false })

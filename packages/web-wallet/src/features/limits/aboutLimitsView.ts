@@ -256,15 +256,10 @@ function capacityView(
   }
 }
 
+const RENEWAL_NOTE = "It does not reset at midnight."
+
 // The contract renews only a used-up allowance, on the first eligible action once the period has
 // passed; while uses remain, each action spends one.
-function renewalNote(refillPeriodSeconds?: number, since = "its last renewal"): string {
-  const wait = refillPeriodSeconds
-    ? `at least ${formatPeriod(refillPeriodSeconds)} after ${since}`
-    : `a set time after ${since}`
-  return `Once used up, it renews on your first eligible action ${wait}. It does not reset at midnight.`
-}
-
 function renewsRow(
   renews: boolean | undefined,
   refillPeriodSeconds: number | undefined,
@@ -334,11 +329,7 @@ function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponso
           maxTx === 1
             ? "Your first sponsored transaction opens a one-use allowance and uses it."
             : `Your first sponsored transaction opens an allowance of ${maxTx} and uses one of them.`,
-          ...(renews
-            ? [renewalNote(refillPeriodSeconds, "it opened")]
-            : renews === false
-            ? [NO_RENEWAL_NOTE]
-            : []),
+          ...(renews ? [RENEWAL_NOTE] : renews === false ? [NO_RENEWAL_NOTE] : []),
         ],
       )
     }
@@ -352,7 +343,7 @@ function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponso
           ...usageRows(sponsorship.usage),
           renewsRow(renews, refillPeriodSeconds, "the last renewal"),
         ],
-        renews ? [renewalNote(refillPeriodSeconds)] : renews === false ? [NO_RENEWAL_NOTE] : [],
+        renews ? [RENEWAL_NOTE] : renews === false ? [NO_RENEWAL_NOTE] : [],
       )
     }
     case "renewal-unknown": {
@@ -368,7 +359,7 @@ function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponso
         ],
         [
           "We can't confirm renewal yet. Your next eligible transaction may start a new allowance.",
-          renewalNote(refillPeriodSeconds),
+          RENEWAL_NOTE,
         ],
       )
     }

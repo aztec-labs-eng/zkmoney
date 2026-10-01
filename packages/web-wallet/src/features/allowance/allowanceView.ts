@@ -5,10 +5,8 @@ import {
 } from "@obsidion/front-core"
 
 export const ALLOWANCE_SCOPE =
-  "zk.money pays the network fee for sends, payment links, withdrawals and deposit addresses. They " +
-  "share this allowance. Each deposit address uses one, and the wallet sets one up in the background " +
-  "so it is ready when you need it. It counts transactions, not their value. Deposit and withdrawal " +
-  "limits are separate."
+  "zk.money pays the network fee for sends, payment links, withdrawals and deposit addresses. It " +
+  "counts transactions, not their value."
 
 export type AllowanceViewState =
   | SponsoredAllowanceState["kind"]
