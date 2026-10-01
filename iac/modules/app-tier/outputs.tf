@@ -161,6 +161,16 @@ output "web_wallet_preview_distribution_id" {
   value       = one(module.web_wallet[*].preview_distribution_id)
 }
 
+output "tag_redirect_distribution_id" {
+  description = "Wildcard tag-redirect CloudFront distribution ID — null when disabled."
+  value       = one(aws_cloudfront_distribution.tag_redirect[*].id)
+}
+
+output "tag_redirect_distribution_domain" {
+  description = "Wildcard tag-redirect CloudFront domain — null when disabled."
+  value       = one(aws_cloudfront_distribution.tag_redirect[*].domain_name)
+}
+
 output "web_wallet_prod_preview_bucket" {
   description = "Bucket of the prod-backed preview host — null when the tier hosts none."
   value       = one(module.web_wallet_prod_previews[*].bucket_id)

@@ -127,6 +127,16 @@ output "web_wallet_prod_preview_auth_kvs_arn" {
   value       = module.app_tier.web_wallet_prod_preview_auth_kvs_arn
 }
 
+output "tag_redirect_distribution_id" {
+  description = "Wildcard tag-redirect CloudFront distribution ID — null outside prod."
+  value       = module.app_tier.tag_redirect_distribution_id
+}
+
+output "tag_redirect_distribution_domain" {
+  description = "Wildcard tag-redirect CloudFront domain — null outside prod."
+  value       = module.app_tier.tag_redirect_distribution_domain
+}
+
 output "cloud_console_reader" {
   description = "cloud-console reader role, parameter, key and console registry fields. Null while this tier has no reader."
   value       = module.app_tier.cloud_console_reader
