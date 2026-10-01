@@ -44,6 +44,8 @@ import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./email
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { Warning } from "../../ui/Warning"
+import { LimitReason } from "../limits/publicLimit"
+import { withdrawalLimitProblem, withdrawalLimitRefusal } from "../limits/withdrawalLimit"
 
 /** What the caller needs to run `claimLinkToL1` once the user confirms. */
 export interface ClaimToL1Choice {
@@ -64,10 +66,10 @@ export interface ClaimToL1Choice {
 /**
  * Claim a paylink straight to an external Ethereum wallet: the address form (connected wallet,
  * saved, or pasted) with the output asset and the fee breakdown, a review sheet, then the burn. The
- * amount is the whole escrow, so there is no amount step; the fee comes out of it. The passkey
- * ceremony is the last beat needing the user: past it `OperationHandOff` hands the burn to the
- * bell, as in `WithdrawToWalletModal`. A visitor signs no passkey, so theirs hands off once the
- * proof starts.
+ * amount is the whole escrow, so there is no amount step; the fee comes out of it, and a link over
+ * the per-withdrawal limit is refused rather than split. The passkey ceremony is the last beat
+ * needing the user: past it `OperationHandOff` hands the burn to the bell, as in
+ * `WithdrawToWalletModal`. A visitor signs no passkey, so theirs hands off once the proof starts.
  *
  * An email link's zkJWT proof binds the executor and the payload paying the burn destination, and on
  * a swap route that is the escrow, whose address the plan fixes. So the swap leg is planned here,
@@ -173,6 +175,7 @@ export function ClaimToL1Modal({
       !cleared ||
       link.status !== "unclaimed" ||
       !amountAtomic ||
+      overLimit ||
       directFeeUnknown ||
       belowDirectFloor ||
       verifying.current ||
@@ -215,6 +218,9 @@ export function ClaimToL1Modal({
 
   // No amount until the escrow note is read; the burn cannot be priced before then.
   const amountAtomic = link.amount ? parseUnits(link.amount, DEFAULT_DECIMALS) : undefined
+  // The burn spends the whole escrow, so that is the withdrawal the limit counts.
+  const limitProblem = amountAtomic !== undefined ? withdrawalLimitProblem(amountAtomic) : undefined
+  const overLimit = limitProblem !== undefined
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
   const readSource = useCallback(async () => {
     if (!link.tokenAddress) throw new Error("The link token is not available yet")
@@ -314,7 +320,7 @@ export function ClaimToL1Modal({
   // refresh would loop on a persistent error.
   useEffect(() => {
     if (!isEmail || receiveOption.direct || !ready || !valid || !cleared || planned.current) return
-    if (!swapCommit || belowSwapFloor || amountAtomic === undefined) return
+    if (!swapCommit || belowSwapFloor || amountAtomic === undefined || overLimit) return
     if (quote.fee?.proverTip !== proverTip) return
     planned.current = true
     const owned = planningAttempt.current
@@ -340,6 +346,7 @@ export function ClaimToL1Modal({
     quote,
     belowSwapFloor,
     amountAtomic,
+    overLimit,
     recipient,
     receiveAsset,
     planSwap,
@@ -362,6 +369,7 @@ export function ClaimToL1Modal({
       !cleared ||
       link.status !== "unclaimed" ||
       !amountAtomic ||
+      overLimit ||
       directFeeUnknown ||
       belowDirectFloor ||
       submitting.current ||
@@ -474,6 +482,9 @@ export function ClaimToL1Modal({
   else if (emailStage) confirmTitle = "Verifying email…"
   else if (needsEmailProof) confirmTitle = "Verify email with Google"
   if (busy) confirmTitle = busyLabel
+  const limitNotice = limitProblem && (
+    <LimitReason reason={withdrawalLimitRefusal(limitProblem, "link")} />
+  )
 
   const facts = (
     <div className="ww-deposit__facts">
@@ -605,6 +616,7 @@ export function ClaimToL1Modal({
               </div>
             )}
             {facts}
+            {limitNotice}
             {belowSwapFloor && (
               <span className="ww-pay__error">
                 This link holds too little to cover the swap fees
@@ -653,7 +665,7 @@ export function ClaimToL1Modal({
           </div>
           <PrimaryGradientButton
             title="Claim"
-            isDisabled={!valid || !cleared}
+            isDisabled={!valid || !cleared || overLimit}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}
           />
@@ -673,6 +685,7 @@ export function ClaimToL1Modal({
         <>
           <div className="ww-fund__fields">
             {facts}
+            {limitNotice}
             {belowSwapFloor ? (
               <span className="ww-pay__error">
                 This link holds too little to cover the swap fees
@@ -708,6 +721,7 @@ export function ClaimToL1Modal({
               !!emailStage ||
               (needsEmailProof && !caller) ||
               !amountAtomic ||
+              overLimit ||
               directFeeUnknown ||
               belowDirectFloor
             }

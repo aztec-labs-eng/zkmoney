@@ -260,6 +260,36 @@ describe("cashOutLink", () => {
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })
 
+  // The burn spends the whole escrow, so a link over the limit has no smaller amount to send.
+  it("cashes out a link of exactly $2,500 and refuses one atomic unit more before burning or writing", async () => {
+    const LIMIT = parseUnits("2500", 18)
+    const note = (amount: bigint) => ({ amount, tokenAddress: { toString: () => SOURCE.l2Token } })
+    try {
+      readPaylinkEscrowNote.mockResolvedValue(note(LIMIT))
+      await cashOutLink(deps(), "fragment-at-limit", RECIPIENT)
+      expect(exitPaylinkWithVoucher).toHaveBeenCalledTimes(1)
+      await vi.waitFor(() => expect(claimedEvents()).toHaveLength(1))
+      await getWithdrawalStore().clearAll()
+
+      readPaylinkEscrowNote.mockResolvedValue(note(LIMIT + 1n))
+      await expect(cashOutLink(deps(), "fragment-over-limit", RECIPIENT)).rejects.toThrow(
+        "This link holds more than the $2,500 withdrawal limit, so it can't be claimed to an Ethereum wallet. Claim it to zk.money instead.",
+      )
+      expect(exitPaylinkWithVoucher).toHaveBeenCalledTimes(1)
+      expect(getWithdrawalStore().list()).toHaveLength(0)
+      expect(
+        getOperationStore()
+          .list()
+          .filter((op) => op.state === "local"),
+      ).toHaveLength(0)
+      // Nothing was owed for the refused link.
+      await reportPaylinkClaims(getWithdrawalStore().list(), webStorage)
+      expect(claimedEvents()).toHaveLength(1)
+    } finally {
+      readPaylinkEscrowNote.mockResolvedValue(note(ESCROW))
+    }
+  })
+
   it("forwards a destination-bound email proof without requiring an account", async () => {
     const zkProof = { vkey: ["key"], proof: ["proof"], public_inputs: ["caller"] }
     await cashOutLink(deps(), "email-fragment", RECIPIENT, undefined, "DAI", undefined, zkProof)

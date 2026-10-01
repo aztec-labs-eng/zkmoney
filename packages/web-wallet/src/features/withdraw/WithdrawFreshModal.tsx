@@ -3,12 +3,14 @@ import { useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
+  NOMINAL_USD_VALUATION,
   upsertSavedL1WalletContact,
   useAccountContext,
   useAssetContext,
   useAztecContext,
   useBalance,
   useContractServiceContext,
+  withdrawalMaxNet,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -21,14 +23,7 @@ import {
 import { chargedAmount } from "../deposit/DepositFromWalletModal"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import {
-  amountError,
-  decimalInput,
-  floorToCents,
-  parseAmount,
-  shortAddr,
-  usdFigure,
-} from "../../ui/format"
+import { amountError, decimalInput, parseAmount, shortAddr, usdFigure } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { useUserFlowActive } from "../provingGate"
@@ -62,6 +57,9 @@ import {
   withdrawalReceiveAsset,
   type WithdrawalReceiveAsset,
 } from "./withdrawAssets"
+import { formatPublicLimit, LimitLine, LimitNotice, usdFigureGrouped } from "../limits/publicLimit"
+import { LimitsInfoButton } from "../limits/AboutLimitsSheet"
+import { withdrawalLimitProblem } from "../limits/withdrawalLimit"
 
 /** Dollars of the wallet asset that land as ETH, on top of the funds. */
 const GAS_CHIPS = [1, 5, 10, 15]
@@ -71,6 +69,7 @@ const DEFAULT_GAS = 5
 const NO_GAS_QUOTE: FreshLegQuote = { relayerTip: 0n, amountOut: 0n, decimals: 18, floorAtomic: 0n }
 
 export const BALANCE_TIP_BLOCKED_COPY = "Your balance can't cover the tip"
+export const LIMIT_TIP_BLOCKED_COPY = `The tip would put this over the ${formatPublicLimit()} limit`
 
 /** A network without a swap stack cannot price the gas leg, so the sheet stops at the amount step. */
 export const NO_SWAP_STACK_COPY =
@@ -101,6 +100,7 @@ const legQuote = ({ status, fee, estimate }: WithdrawalQuoteState): FreshLegQuot
  * only while the first leg is still building. A failure or a closed passkey prompt while the sheet
  * is up returns to confirm, unless the gas leg has mined: the sheet then closes and the bell
  * reports the funds leg. `onDone` fires once: at the hand-off, or when the flow ends first.
+ * Each burn, its floor included, is its own withdrawal under the per-withdrawal limit.
  * `resume` sends the funds leg alone. Faster tips the funds leg only: it lands last, and every proof
  * that releases it releases the gas leg too.
  */
@@ -192,13 +192,19 @@ export function WithdrawFreshModal({
       : undefined
   const unavailable =
     fundsQuote.status === "unavailable" || (!resuming && ethQuote.status === "unavailable")
-  const valid =
+  const complete =
     charged !== undefined && parsed >= 1 && quotes.funds !== undefined && quotes.gas !== undefined
+  // A floor not yet priced counts nothing, so only a known excess shows.
+  const problem =
+    (fundsAtomic !== undefined ? withdrawalLimitProblem(fundsAtomic + learned.funds) : undefined) ??
+    (resuming ? undefined : withdrawalLimitProblem(gasAtomic + learned.gas))
+  const valid = complete && !problem
   const balance = walletAsset?.balanceAtomic ?? 0n
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
-  const overspent = assetsLoaded && valid && totalAtomic !== undefined && totalAtomic > balance
-  // The gas and the fees ride on top, so MAX leaves room for them; a fee not yet priced takes
-  // nothing until it lands. Under the $1 minimum there is nothing to send, and the sheet says why.
+  const overspent = assetsLoaded && complete && totalAtomic !== undefined && totalAtomic > balance
+  // The gas and the fees ride on top, so MAX leaves room for them and keeps the funds burn within
+  // the limit; a fee not yet priced takes nothing until it lands. Under the $1 minimum there is
+  // nothing to send, and the sheet says why.
   const room = balance - gasAtomic - (feeAtomic ?? 0n)
   const minimum = parseUnits("1", DEFAULT_DECIMALS)
   const short =
@@ -207,19 +213,34 @@ export function WithdrawFreshModal({
           gasAtomic + feeAtomic,
         )}) plus the $1 minimum.`
       : undefined
+  const max = walletAsset
+    ? withdrawalMaxNet({
+        spendableAtomic: balance - gasAtomic - learned.gas,
+        feeAtomic: learned.funds,
+        decimals: DEFAULT_DECIMALS,
+        valuation: NOMINAL_USD_VALUATION,
+      })
+    : undefined
   const maxAmount =
-    walletAsset && room >= minimum ? floorToCents(room, DEFAULT_DECIMALS) : undefined
+    max?.status === "available" && max.atomic >= minimum
+      ? formatUnits(max.atomic, DEFAULT_DECIMALS)
+      : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
-  // Each burn carries its tip on top, so what can fall short is the balance. Judged on the
-  // untipped fees, so the answer holds while a tipped quote loads.
+  // Each burn carries its tip on top, so what can fall short is the balance or the limit. Judged
+  // on the untipped fees, so the answer holds while a tipped quote loads.
   const tipInFee = fundsQuote.fee?.proverTip ?? 0n
+  let tipBlocked: string | undefined
+  if (speed.offer && feeAtomic !== undefined && fundsAtomic !== undefined) {
+    const extra = speed.offer.proverTip - tipInFee
+    const send = maxed ? minimum : fundsAtomic
+    if (balance - gasAtomic - (feeAtomic + extra) < send) tipBlocked = BALANCE_TIP_BLOCKED_COPY
+    else if (withdrawalLimitProblem(send + learned.funds + extra))
+      tipBlocked = LIMIT_TIP_BLOCKED_COPY
+  }
   const speedOutcome = useSpeedOutcome(
     speed,
-    speed.offer && feeAtomic !== undefined && fundsAtomic !== undefined
-      ? balance - gasAtomic - (feeAtomic - tipInFee + speed.offer.proverTip) >=
-          (maxed ? minimum : fundsAtomic)
-      : undefined,
-    BALANCE_TIP_BLOCKED_COPY,
+    speed.offer && feeAtomic !== undefined && fundsAtomic !== undefined ? !tipBlocked : undefined,
+    tipBlocked,
   )
   const { proverTip } = speedOutcome
   // The fee on screen was priced with the tip the funds burn will carry.
@@ -363,7 +384,7 @@ export function WithdrawFreshModal({
                     setAmount(decimalInput(e.target.value))
                   }}
                 />
-                <small>${valid ? parsed : 0}</small>
+                <small>${complete ? parsed : 0}</small>
               </span>
               <span className="ww-withdraw__amount-side">
                 <button
@@ -375,8 +396,31 @@ export function WithdrawFreshModal({
                 </button>
               </span>
             </label>
+            <LimitLine
+              kind="eachWithdrawal"
+              minimum="$1"
+              testId="operation-limits"
+              info={
+                <LimitsInfoButton
+                  topic="limit"
+                  label="About the withdrawal limit"
+                  capacity={{ kind: "active" }}
+                />
+              }
+            />
             {short ? (
               <span className="ww-pay__error">{short}</span>
+            ) : problem && !overspent ? (
+              <LimitNotice
+                operation="withdrawal"
+                problem={problem}
+                maximum={
+                  maxAmount && max?.status === "available" && max.bound !== "protocol-ceiling"
+                    ? usdFigureGrouped(maxAmount)
+                    : undefined
+                }
+                onUseMaximum={maxAmount ? () => setMaxed(true) : undefined}
+              />
             ) : (
               overspent && <span className="ww-pay__error">Balance not enough</span>
             )}
@@ -458,8 +502,13 @@ export function WithdrawFreshModal({
               total={dollars(totalAtomic)}
               speed={<SpeedRow choice={speed} outcome={speedOutcome} />}
             />
-            {/* Reachable when the balance lands after review — the CTA is dead without this. */}
-            {overspent && <span className="ww-pay__error">Balance not enough</span>}
+            {/* Reachable when the balance lands or a fee moves after review — the CTA is dead
+                without these. */}
+            {overspent ? (
+              <span className="ww-pay__error">Balance not enough</span>
+            ) : (
+              problem && <LimitNotice operation="withdrawal" problem={problem} />
+            )}
           </div>
           <PrimaryGradientButton
             title={busy ? busyLabel : ready ? confirmTitle : "Connecting…"}
