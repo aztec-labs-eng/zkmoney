@@ -16,6 +16,7 @@ import {
   sipaSweepAllowed,
   useAztecContext,
   type SIPADepositRecord,
+  type SipaFundingToken,
 } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -93,6 +94,9 @@ const REGISTRATION_SWEEP_DETAIL = `"Sweep now" sends it on from your Ethereum wa
 
 const RECOVER_SECONDARY_COPY = "Or send the funds back out to an Ethereum address instead."
 
+const STRANDED_COPY =
+  "Recovery sends this token, and any deposit token still at the address, out to an Ethereum address. It requires ETH for gas."
+
 const UNSWEEPABLE_RECOVER_COPY =
   "Recovery sends the funds back out to an Ethereum address. It requires ETH for gas."
 
@@ -110,6 +114,7 @@ export function DepositExitModal({
   reason,
   canSweep: offered,
   sweepable = false,
+  stranded,
   onClose,
 }: {
   record: SIPADepositRecord
@@ -119,6 +124,8 @@ export function DepositExitModal({
   canSweep: boolean
   /** A sweep could land but for capacity: a recovery sheet offers it once a read clears that. */
   sweepable?: boolean
+  /** A token named in Settings, with its balance at the address; the sheet recovers it. */
+  stranded?: { token: SipaFundingToken; balance: string }
   onClose: () => void
 }) {
   const config = getConfig()
@@ -174,7 +181,9 @@ export function DepositExitModal({
   // deposit source and withdrawal recipient are.
   const { verdict, cleared, rescreen } = useScreenedAddress(target, "deposit-exit")
   const gross = depositAmounts(record).grossDisplay
-  const amount = `${gross} ${record.tokenSymbol}`
+  const amount = stranded
+    ? `${stranded.balance} ${stranded.token.symbol}`
+    : `${gross} ${record.tokenSymbol}`
   const ready = !!target && (bridgeMode || !l1.wrongChain) && cleared
   // Held only for the wallet: the exits look disabled but a click says what to do first.
   const needsWallet = !bridgeMode && (!l1.account || l1.wrongChain)
@@ -212,6 +221,7 @@ export function DepositExitModal({
       from: l1.account ?? undefined,
       onHelperOpened: setSubmitUrl,
       onStage: setStage,
+      stranded: stranded?.token,
     }
     // One passkey assertion recovers the keys the registration sweep re-derives and signs with.
     // The registration is re-read at submit: the detection tick can settle it (swept, failed_taken)
@@ -284,6 +294,8 @@ export function DepositExitModal({
         : "Deposit recovered"
       : canSweep
       ? "Deposit taking too long"
+      : stranded
+      ? `Recover ${stranded.token.symbol}`
       : "Recover deposit"
 
   return (
@@ -342,6 +354,8 @@ export function DepositExitModal({
               ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
               : reason === "unsweepable"
               ? unsweepableCopy(record)
+              : stranded
+              ? STRANDED_COPY
               : permanent
               ? UNSWEEPABLE_RECOVER_COPY
               : STUCK_COPY}

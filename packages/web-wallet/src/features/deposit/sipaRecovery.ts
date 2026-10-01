@@ -13,6 +13,7 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
  */
 import {
   erc20Abi,
+  formatUnits,
   isAddress,
   type Address,
   type Hex,
@@ -35,6 +36,7 @@ import {
   type SipaRecoverCandidate,
   type SipaRecoveryDeps,
   isNativeEth,
+  isSettledSipaPhase,
   NATIVE_ETH,
   type SipaFundingToken,
 } from "@obsidion/front-core"
@@ -67,7 +69,7 @@ import { sipaFundingTokens } from "./loadDepositFacts"
 export { isStuckSweep, STUCK_SWEEP_MS }
 
 /** Why a record offers the exit: `unsweepable` can never be swept, `stuck` still can. */
-export type RecoveryReason = "unsweepable" | "stuck" | "registration-quote"
+export type RecoveryReason = "unsweepable" | "stuck" | "registration-quote" | "stranded"
 
 /** Progress of one L1 submission — shared by both exits. */
 export type L1ExitStage = "signing" | "awaiting-browser" | "confirming"
@@ -105,10 +107,15 @@ export interface RecoveryDeps {
   readReceipt: (hash: Hex) => Promise<TransactionReceipt>
   /** Deploy capability for an undeployed SIPA (see `SipaRecoveryDeps.deployment`). */
   deployment: SipaRecoveryDeps["deployment"]
-  store: Pick<SIPADepositStore, "get" | "upsert">
+  store: Pick<SIPADepositStore, "get" | "upsert" | "update">
   stealthKey: () => Promise<SipaRecoveryDeps["stealthKey"]>
   signAccount?: SipaRecoveryDeps["signAccount"]
   accountInitCode?: Hex
+  /**
+   * A token the person names in Settings, recovered with the others. A settled record keeps its
+   * history: the recovery writes nothing to it or to its registration.
+   */
+  stranded?: SipaFundingToken
   /** Injectable for tests. */
   run?: typeof runSipaRecovery
 }
@@ -130,17 +137,18 @@ export async function recoverSipaDeposit(
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   // A record naming a token off the list (a historic deployment's) is read too.
   const named = record.tokenAddress
-  const erc20s =
-    named && !isNativeEth(named) && !deps.tokens.some((t) => same(t.address, named))
-      ? [
-          ...deps.tokens,
-          {
-            address: named,
-            symbol: record.tokenSymbol ?? "",
-            decimals: record.tokenDecimals ?? deps.tokens[0].decimals,
-          },
-        ]
-      : deps.tokens
+  const erc20s: SipaFundingToken[] = [...deps.tokens]
+  const addToken = (t: SipaFundingToken) => {
+    if (!isNativeEth(t.address) && !erc20s.some((e) => same(e.address, t.address))) erc20s.push(t)
+  }
+  if (named)
+    addToken({
+      address: named,
+      symbol: record.tokenSymbol ?? "",
+      decimals: record.tokenDecimals ?? deps.tokens[0].decimals,
+    })
+  const stranded = deps.stranded
+  if (stranded) addToken(stranded)
   const account = record.origin?.protocol === "account"
   const listed = account ? [...erc20s, NATIVE_ETH] : erc20s
   const balances = await Promise.all(
@@ -151,6 +159,9 @@ export async function recoverSipaDeposit(
     ),
   )
   const held = listed.filter((_, i) => balances[i]! > 0n)
+  if (stranded && !held.some((t) => same(t.address, stranded.address))) {
+    throw new Error(`This deposit address no longer holds any ${stranded.symbol}.`)
+  }
   const token = held.find((t) => named && same(t.address, named)) ?? held[0]
   if (!token) {
     // A record without its own token read the CURRENT deployment's token — on a historic-generation
@@ -175,7 +186,22 @@ export async function recoverSipaDeposit(
           tokenDecimals: token.decimals,
         }
   const others = held.filter((t) => t !== token).map((t) => t.address)
-  const hash = await runRecovery(moved, [token.address, ...others], deps)
+  // Checked at each write: a sync can settle the record while the recovery is signed.
+  let kept = false
+  const store: RecoveryDeps["store"] = stranded
+    ? {
+        get: (sipa) => deps.store.get(sipa),
+        update: (sipa, patch) => deps.store.update(sipa, patch),
+        upsert: async (sipa, patch) =>
+          (await deps.store.update(sipa, (current) => {
+            if (!isSettledSipaPhase(current.phase)) return patch
+            kept = true
+            return null
+          })) ?? record,
+      }
+    : deps.store
+  const hash = await runRecovery(moved, [token.address, ...others], { ...deps, store })
+  if (kept) return hash
   await registrationRefundConfirmed(
     record.sipaAddress,
     (held.find((t) => !isNativeEth(t.address)) ?? token).address,
@@ -301,6 +327,7 @@ export interface RecoverDepositOptions {
   from?: Hex
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
+  stranded?: RecoveryDeps["stranded"]
 }
 
 /** Recover `record` over whichever channel this build has. Resolves to the L1 recovery tx hash. */
@@ -330,9 +357,11 @@ export async function recoverDeposit(
         lines: [
           [
             "Amount",
-            `${depositAmounts(record).grossDisplay} ${
-              record.tokenSymbol
-            }, and any other tokens at the address`,
+            opts.stranded
+              ? `All ${opts.stranded.symbol}, and any deposit tokens at the address`
+              : `${depositAmounts(record).grossDisplay} ${
+                  record.tokenSymbol
+                }, and any other tokens at the address`,
           ],
           ["Deposit address", record.sipaAddress],
           ["Recovered to", destination],
@@ -383,6 +412,7 @@ export async function recoverDeposit(
     store: SIPADepositStore.get(new WebStorageAdapter()),
     stealthKey: webStealthKey,
     accountInitCode,
+    stranded: opts.stranded,
     signAccount: (account, hash) =>
       signAccountDigest({ account, hash, chainId: config.l1ChainId, bootstrap, reader, passkey }),
   })
@@ -486,4 +516,44 @@ async function registrationCandidate(
   return "recoveryAddress" in derivation.sipaArgs
     ? { protocol: "legacy-eoa", sipaFactory, args: derivation.sipaArgs }
     : { protocol: "account", sipaFactory, args: derivation.sipaArgs }
+}
+
+/** What the Settings recovery needs for a token stranded at one of this wallet's deposit addresses. */
+export async function readStrandedToken(
+  sipa: Address,
+  token: Address,
+): Promise<{ record: SIPADepositRecord; token: SipaFundingToken; balance: string }> {
+  const config = getConfig()
+  const record = SIPADepositStore.get(new WebStorageAdapter()).get(sipa)
+  if (!record) {
+    throw new Error(
+      "This wallet has no deposit at that address. Open the wallet that made the address and try there.",
+    )
+  }
+  if (record.l1ChainId !== config.l1ChainId) {
+    throw new Error("This deposit address is on another network. Switch networks and try again.")
+  }
+  if (!record.messageSecret) {
+    throw new Error(
+      "This wallet is still looking up this deposit's details. Try again once it has them.",
+    )
+  }
+  const client = l1PublicClient(config)
+  const erc20 = { address: token, abi: erc20Abi } as const
+  const balance = await client
+    .readContract({ ...erc20, functionName: "balanceOf", args: [sipa] })
+    .catch(() => {
+      throw new Error("That address is not an ERC-20 token on this network.")
+    })
+  if (balance === 0n) throw new Error("This deposit address holds none of that token.")
+  const [symbol, decimals] = await Promise.all([
+    client.readContract({ ...erc20, functionName: "symbol" }).catch(() => "tokens"),
+    client.readContract({ ...erc20, functionName: "decimals" }).catch(() => undefined),
+  ])
+  // Recovery needs only the address; without decimals the amount cannot be shown, so it reads "All".
+  return {
+    record,
+    token: { address: token, symbol, decimals: decimals ?? 18 },
+    balance: decimals === undefined ? "All" : formatUnits(balance, decimals),
+  }
 }
