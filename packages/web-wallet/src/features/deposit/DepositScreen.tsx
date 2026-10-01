@@ -141,6 +141,8 @@ export function DepositScreen() {
   // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
   // until event discovery creates the store record, then that record as it advances.
   const [sent, setSent] = useState<SentDeposit>()
+  // A send from this visit: no address appears on its own until the next visit.
+  const [spent, setSpent] = useState(false)
   const depositStore = useMemo(() => SIPADepositStore.get(webStorage), [])
   const { records } = useCachedRecords(depositStore)
   const stored = sent
@@ -217,7 +219,7 @@ export function DepositScreen() {
   // Dev demo: the fixture address stands in for a derived one. `import.meta.env.DEV` is a
   // build-time literal, so a production build drops this body and the dynamic import with it.
   useEffect(() => {
-    if (!import.meta.env.DEV || !isDemoMode() || claiming || deposit || !handle) return
+    if (!import.meta.env.DEV || !isDemoMode() || claiming || deposit || spent || !handle) return
     let stale = false
     void import("../../dev/demoDeposit")
       .then(({ demoDepositAddress }) => {
@@ -227,13 +229,13 @@ export function DepositScreen() {
     return () => {
       stale = true
     }
-  }, [claiming, deposit, handle])
+  }, [claiming, deposit, spent, handle])
 
   // A pooled pre-broadcast address costs nothing to show — no proof, no passkey, the sponsored
   // slot was spent at fill time — so it appears on open. Popping consumes the entry, so the next
   // open shows a different address, same as clicking Generate.
   useEffect(() => {
-    if (claiming || deposit || generating || hold.status !== "none" || !handle) return
+    if (claiming || deposit || spent || generating || hold.status !== "none" || !handle) return
     if (!obsidionWallet || !contractService) return
     let stale = false
     gateway
@@ -248,7 +250,17 @@ export function DepositScreen() {
     return () => {
       stale = true
     }
-  }, [claiming, deposit, generating, hold.status, handle, obsidionWallet, contractService, gateway])
+  }, [
+    claiming,
+    deposit,
+    spent,
+    generating,
+    hold.status,
+    handle,
+    obsidionWallet,
+    contractService,
+    gateway,
+  ])
 
   // The fallback stays behind a click: an empty-pool derivation costs an in-browser proof and one
   // sponsored-broadcast slot, and a first-ever publish batches the account-setup passkey
@@ -742,6 +754,7 @@ export function DepositScreen() {
           onClose={() => setFundOpen(false)}
           onSent={(next) => {
             setFundOpen(false)
+            setSpent(true)
             setSent(next)
             // The address was spent; the next visit derives a fresh one.
             setDeposit(undefined)

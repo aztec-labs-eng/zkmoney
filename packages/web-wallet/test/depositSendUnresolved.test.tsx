@@ -123,8 +123,19 @@ vi.mock("../src/features/deposit/sentDepositRecord", () => ({
   sentDepositRecord: (sent: { address: string }) => ({ sipaAddress: sent.address }),
 }))
 vi.mock("../src/ui/screens/DepositDetailModal", () => ({
-  DepositDetailModal: ({ record }: { record: { sipaAddress: string } }) => (
-    <div data-testid="deposit-detail">{record.sipaAddress}</div>
+  DepositDetailModal: ({
+    record,
+    onClose,
+  }: {
+    record: { sipaAddress: string }
+    onClose: () => void
+  }) => (
+    <>
+      <div data-testid="deposit-detail">{record.sipaAddress}</div>
+      <button type="button" onClick={onClose}>
+        close-detail
+      </button>
+    </>
   ),
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
@@ -397,9 +408,15 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await click("approve")
     await click("sent")
     expect(byTestId("deposit-detail")!.textContent).toBe(FIRST)
+    // No new address on this visit, behind the sheet or after it closes.
+    await click("close-detail")
+    for (let i = 0; i < 3; i++) await act(async () => {})
+    expect(byTestId("deposit-address")).toBeNull()
+    expect(gateway.pooledDepositAddress).toHaveBeenCalledTimes(1)
     await reload()
     expect(byTestId("deposit-send-unresolved")).toBeNull()
     expect(dbs.db(ROLLUP).state.has(await markerKey())).toBe(false)
+    expect(byTestId("deposit-address")!.title).toBe(SECOND)
   })
 
   it("pauses new deposits when the saved state cannot be read, and Check again reads it again", async () => {
