@@ -31,7 +31,7 @@ import { TokenService } from "../../../src/services/TokenService.js"
 import { ContractService } from "../../../src"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { TIMEOUT, getChainTimestamp } from "../../utils"
-import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import { derivePotSigningPubkey, signPotProposal } from "../../../src/services/paylink/potSigning"
 import {
   type ClaimFPCFixture,
@@ -67,7 +67,7 @@ interface Creator {
 }
 
 describe("PaylinkSplit: two creators, one day", () => {
-  let sandbox: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>
+  let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let fpc: ClaimFPCFixture
   let node: AztecNode
   let token: AztecAddress
@@ -161,7 +161,7 @@ describe("PaylinkSplit: two creators, one day", () => {
     creator.service.getContractAddress(params)
 
   beforeAll(async () => {
-    sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "1000" })
+    sandbox = await setupOxideTokenSandbox({ initialFundHuman: "1000" })
     node = sandbox.node
     token = sandbox.tokenContract.address
     contractService = sandbox.contractService

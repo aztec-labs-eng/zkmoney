@@ -23,7 +23,7 @@ import {
   waitForPaylinkDepositMined,
   getChainTimestamp,
 } from "../../utils"
-import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
@@ -122,7 +122,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
   }
 
   beforeAll(async () => {
-    const sandbox = await setupAssertedTokenSandbox({
+    const sandbox = await setupOxideTokenSandbox({
       relayerAccountIndex: SENDER_ACCOUNT_INDEX,
       holderAccountIndex: SENDER_ACCOUNT_INDEX,
       initialFundHuman: "1000",
@@ -134,7 +134,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata
     node = sandbox.node
     token = sandbox.tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
     senderAccount = sandbox.accounts[SENDER_ACCOUNT_INDEX]!

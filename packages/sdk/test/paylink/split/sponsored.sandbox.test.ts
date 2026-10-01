@@ -48,7 +48,7 @@ import { TokenService } from "../../../src/services/TokenService.js"
 import { ContractService } from "../../../src"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { RECEIVER_ACCOUNT_INDEX, TIMEOUT, getChainTimestamp, setupAdditionalPXE } from "../../utils"
-import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import { derivePotSigningPubkey, signPotProposal } from "../../../src/services/paylink/potSigning"
 import {
   type ClaimFPCFixture,
@@ -62,7 +62,7 @@ const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b
 const NAME_HASH = toBytes(keccak256(toBytes("split-sponsored")))
 
 describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
-  let sandbox: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>
+  let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let fpc: ClaimFPCFixture
   let node: AztecNode
   let token: AztecAddress
@@ -82,7 +82,7 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
   const bMaster = Fr.random()
 
   beforeAll(async () => {
-    sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "1000" })
+    sandbox = await setupOxideTokenSandbox({ initialFundHuman: "1000" })
     const { wallet } = sandbox
     node = sandbox.node
     token = sandbox.tokenContract.address
@@ -137,9 +137,7 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
     const bSetup = await setupAdditionalPXE(node)
     bAccount = bSetup.accounts[RECEIVER_ACCOUNT_INDEX]!
     bWallet = bSetup.wallet
-    const tokenArtifact = await contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.assertedToken,
-    )
+    const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
     const tokenInstance = (await node.getContract(token))!
     await bWallet.pxe.registerContractClass(tokenArtifact)
     await bWallet.pxe.registerContract(tokenInstance)
