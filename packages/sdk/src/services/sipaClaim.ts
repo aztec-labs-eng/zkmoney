@@ -298,11 +298,6 @@ export interface SipaFundingTransfer {
   txHash: Hex
 }
 
-/**
- * Read the token `Transfer(to = sipa)` logs — who funded a SIPA, and with which
- * tx. Client-side replacement for the data the retired ens-gateway's on-chain
- * Transfer scan used to report. Same window semantics as `readSweepEvents`.
- */
 /** L1 block time in ms; undefined when the read fails so a wall-clock stamp can stand in. */
 export async function readBlockTimeMs(
   publicClient: PublicClient,
@@ -315,6 +310,11 @@ export async function readBlockTimeMs(
   }
 }
 
+/**
+ * Read the token `Transfer(to = sipa)` logs — who funded a SIPA, and with which
+ * tx. Client-side replacement for the data the retired ens-gateway's on-chain
+ * Transfer scan used to report. Same window semantics as `readSweepEvents`.
+ */
 export async function readFundingTransfers(
   publicClient: PublicClient,
   token: Address,
