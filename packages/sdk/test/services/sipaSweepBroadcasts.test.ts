@@ -31,6 +31,7 @@ const params = {
   operationExecutor: address("66"),
   depositSubsidy: address("77"),
   chainId: 1n,
+  deployed: false,
 }
 
 /** Token and Broadcaster stubs that record every call and return a tagged interaction. */
@@ -115,6 +116,27 @@ describe("SIPA sweep broadcasts", () => {
         params.intentData,
         params.proofs,
       ])
+    }
+  })
+
+  it("sweeps a SIPA that has code without the factory call", () => {
+    const { token, broadcaster, broadcasts } = stubs()
+    const tokens = [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT].map(
+      (token) => token.toString() as Address,
+    )
+
+    buildSipaSweepBroadcasts(token, broadcaster, { ...params, deployed: true, tokens })
+
+    expect(broadcasts).toHaveLength(3)
+    for (const [index, { args }] of broadcasts.entries()) {
+      const [target, , bytesLen, fields] = args
+      expect(target.toString().toLowerCase()).toBe(params.depositSubsidy)
+      const data = `0x${decodeL1OperationCalldata(bytesLen, fields).toString("hex")}` as Hex
+      expect(data).not.toContain(params.sipaFactory.slice(2))
+      const decoded = decodeFunctionData({ abi: DepositSubsidyAbi, data })
+      expect(decoded.functionName).toBe("sweepForSubsidy")
+      expect(decoded.args?.[0]).toBe(params.sipa)
+      expect(String(decoded.args?.[1]).toLowerCase()).toBe(tokens[index]!.toLowerCase())
     }
   })
 

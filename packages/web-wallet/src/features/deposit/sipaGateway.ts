@@ -97,6 +97,7 @@ import { trackBackgroundProve, userFlowActive } from "../provingGate"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
 import { sipaFundingTokens } from "./loadDepositFacts"
+import { readSipaDeployed } from "./sipaSweep"
 
 /** TestERC20 mint is minter-gated (sandbox faucet convenience; a real sender already holds funds). */
 const TEST_ERC20_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -1187,6 +1188,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       resweepable: sipaArgs.resweepable,
       intentHash: intent.intentHash,
       sipa: address,
+      deployed: await readSipaDeployed(this.publicClient, address),
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
       deployArgs: sipaArgs,
       intentData: intent.intentData,
