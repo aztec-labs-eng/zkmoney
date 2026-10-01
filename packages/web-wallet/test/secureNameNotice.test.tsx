@@ -416,6 +416,24 @@ describe("SecureNameNoticeCard", () => {
     expect(container.textContent).toContain("Claiming @taga")
   })
 
+  it("keeps the claiming hero for a funded claim not yet published, past another wallet's newer record", async () => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    await act(async () => {
+      await getPendingStore().upsert(
+        ACCOUNT,
+        {},
+        record({ phase: "funded", fundedAt: Date.now(), broadcast: false, startTime: 1 }),
+      )
+      await getPendingStore().upsert(
+        "0x00000000000000000000000000000000000000f2",
+        {},
+        record({ tag: "other", l2Address: `0x${"33".repeat(32)}` as Hex, startTime: 2 }),
+      )
+    })
+    await render()
+    expect(notice("claiming-notice")).toContain("Claiming @taga")
+  })
+
   it("reads no schedule for a registration no claim was signed for", async () => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })

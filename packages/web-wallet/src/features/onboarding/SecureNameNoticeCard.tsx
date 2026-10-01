@@ -44,13 +44,17 @@ import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrat
 
 const CLOCK_MS = 60_000
 
-/** The active wallet's registration whose deposit landed and whose claim is on the wire: the
- *  only state that is genuinely "claiming". An unfunded or unbroadcast record is still waiting. */
+/** The active wallet's open registration. Another wallet's record on this device never shows here. */
+function activeRecord(): PendingRegistrationRecord | null {
+  const address = loadWalletIdentity()?.address
+  return address ? getPendingStore().current(address) : null
+}
+
+/** The active wallet's registration whose deposit landed: claiming until the record closes. An
+ *  unbroadcast one is still claiming, since the tick re-publishes it. */
 function claimingRecord(): PendingRegistrationRecord | null {
-  const identity = loadWalletIdentity()
-  const record = getPendingStore().current()
-  if (!identity?.pending || !record || record.phase !== "funded" || !record.broadcast) return null
-  return record.l2Address.toLowerCase() === identity.address.toLowerCase() ? record : null
+  const record = activeRecord()
+  return loadWalletIdentity()?.pending && record?.phase === "funded" ? record : null
 }
 
 /**
@@ -82,7 +86,7 @@ function railStuckAt(): number | null {
 }
 
 function railReason() {
-  const open = getPendingStore().current()
+  const open = activeRecord()
   const deposit = open ? SIPADepositStore.get(webStorage).get(open.sipaAddress as never) : null
   if (!deposit) return { deposit: null, shown: undefined }
   const processing = sipaProcessingObserver()?.stateFor(deposit.sipaAddress)
@@ -100,10 +104,8 @@ function subscribeRailStage(onChange: () => void): () => void {
 
 /** The active wallet's registration still waiting for its deposit, if any. */
 export function awaitingDepositRecord(): PendingRegistrationRecord | null {
-  const identity = loadWalletIdentity()
-  const record = getPendingStore().current()
-  if (!identity?.pending || !record || record.phase !== "awaiting_deposit") return null
-  return record.l2Address.toLowerCase() === identity.address.toLowerCase() ? record : null
+  const record = activeRecord()
+  return loadWalletIdentity()?.pending && record?.phase === "awaiting_deposit" ? record : null
 }
 
 /**
@@ -112,7 +114,7 @@ export function awaitingDepositRecord(): PendingRegistrationRecord | null {
  * observed between polls changes them and nothing else.
  */
 export function awaitingDepositKey(): string | null {
-  const open = getPendingStore().current()
+  const open = activeRecord()
   if (!open) return null
   return [open.account, open.phase, open.broadcast, open.fundedAt, open.sweptAt, open.sweepTxHash]
     .map((v) => v ?? "")
