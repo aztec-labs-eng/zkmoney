@@ -20,16 +20,8 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { useSavedL1Wallets, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
-import {
-  fasterIsWorthIt,
-  useFasterWithdrawal,
-  type FasterWithdrawal,
-} from "../withdraw/useFasterWithdrawal"
-import {
-  WithdrawalSpeedChecking,
-  WithdrawalSpeedPicker,
-  type WithdrawalSpeed,
-} from "../withdraw/WithdrawalSpeedPicker"
+import type { FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
+import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "../withdraw/speedChoice"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import type { SwapCommit, SwapLeg, WithdrawStage } from "../withdraw/withdrawGateway"
 import {
@@ -126,7 +118,6 @@ export function ClaimToL1Modal({
   const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>("DAI")
   const [phase, setPhase] = useState<"recipient" | "confirm" | "working">("recipient")
   const [stage, setStage] = useState<WithdrawStage>("building")
-  const [speed, setSpeed] = useState<WithdrawalSpeed>("standard")
   const cancelled = useRef(false)
   const left = useRef(false)
   const submitting = useRef(false)
@@ -237,10 +228,14 @@ export function ClaimToL1Modal({
     const tuple = await readSource()
     return fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
   }, [readSource])
-  const { offer: faster, loading: fasterLoading } = useFasterWithdrawal({
+  // The proof binds a tipped leg's escrow, so the leg keeps its tip and offer until the user
+  // picks Standard, whatever later quotes say.
+  const speedChoice = useSpeedChoice({
     active: phase !== "recipient",
     node,
+    held: swapLeg && swapLeg.proverTip > 0n ? swapLeg.offer : undefined,
   })
+  const { speed } = speedChoice
   const quote = useSwapSimulation({
     receiveAsset,
     amountAtomic,
@@ -249,32 +244,21 @@ export function ClaimToL1Modal({
     sourceKey: link.tokenAddress ?? "unresolved-paylink",
     simulate: simulateSourceSwap,
     readCut: readSourceCut,
-    proverTip: speed === "faster" && faster && fasterIsWorthIt(faster) ? faster.proverTip : 0n,
+    proverTip: speedChoice.pricedTip,
   })
   // A planned leg fixes the escrow the proof binds to, so the sheet keeps showing the quote that
   // leg was planned on; a fresher simulation would show figures the burn does not commit to.
   const displayQuote = swapLeg?.display ?? quote
-  // The proof binds a tipped leg's escrow, so the leg keeps its tip and offer until the user
-  // picks Standard, whatever later quotes say.
-  const heldOffer = swapLeg && swapLeg.proverTip > 0n ? swapLeg.offer : undefined
-  const offer = heldOffer ?? faster
-  const fasterSettled = !heldOffer && !!faster && !fasterIsWorthIt(faster)
   // Judged only on a priced fee: an unread one blocks Confirm on its own.
-  const fasterBlocked =
-    !heldOffer &&
-    faster &&
-    !fasterSettled &&
-    displayQuote.fee &&
-    (amountAtomic === undefined ||
-      amountAtomic <= displayQuote.fee.floorAtomic - displayQuote.fee.proverTip + faster.proverTip)
-      ? "The amount can't cover the tip"
-      : undefined
-  const liveTip =
-    speed === "faster" && faster && !fasterSettled && !fasterBlocked ? faster.proverTip : 0n
-  const proverTip = heldOffer ? swapLeg!.proverTip : liveTip
-  useEffect(() => {
-    if ((!faster || fasterBlocked) && !heldOffer) setSpeed("standard")
-  }, [faster, fasterBlocked, heldOffer])
+  const speedOutcome = useSpeedOutcome(
+    speedChoice,
+    speedChoice.offer && displayQuote.fee
+      ? amountAtomic !== undefined &&
+          amountAtomic >
+            displayQuote.fee.floorAtomic - displayQuote.fee.proverTip + speedChoice.offer.proverTip
+      : undefined,
+  )
+  const { proverTip } = speedOutcome
   const swapMinimumAtomic = swapFloorAtomic(displayQuote)
   const belowSwapFloor =
     !receiveOption.direct && amountAtomic !== undefined && amountAtomic <= swapMinimumAtomic
@@ -313,7 +297,7 @@ export function ClaimToL1Modal({
   }, [emailPayee, readSource])
 
   // A speed choice that changes the tip moves the escrow, so its plan and the proof bound to it go.
-  const replan = !!swapLeg && (heldOffer ? speed === "standard" : liveTip > 0n)
+  const replan = !!swapLeg && (speedChoice.held ? speed === "standard" : proverTip > 0n)
   useEffect(() => {
     if (!replan) return
     emailAbort.current?.abort()
@@ -336,7 +320,7 @@ export function ClaimToL1Modal({
     const owned = planningAttempt.current
     const commit = swapCommit
     const tip = proverTip
-    const plannedOffer = tip > 0n ? faster : undefined
+    const plannedOffer = tip > 0n ? speedChoice.offer : undefined
     planSwap(getAddress(recipient), receiveAsset, commit, amountAtomic, tip)
       .then((leg) => {
         if (planningAttempt.current === owned && leg)
@@ -360,7 +344,7 @@ export function ClaimToL1Modal({
     receiveAsset,
     planSwap,
     proverTip,
-    faster,
+    speedChoice.offer,
   ])
 
   const leave = () => {
@@ -536,18 +520,7 @@ export function ClaimToL1Modal({
         </b>
       </div>
       <hr className="ww-divider" />
-      {phase === "confirm" &&
-        (offer ? (
-          <WithdrawalSpeedPicker
-            value={speed}
-            onChange={setSpeed}
-            faster={offer}
-            settled={fasterSettled}
-            fasterBlocked={fasterBlocked}
-          />
-        ) : (
-          fasterLoading && <WithdrawalSpeedChecking />
-        ))}
+      {phase === "confirm" && <SpeedRow choice={speedChoice} outcome={speedOutcome} />}
       <div className="ww-deposit__fact">
         <span>Network fee</span>
         <b>{fee ? usdFigure(fee) : "$--"}</b>
