@@ -237,6 +237,25 @@ describe("WithdrawalSpeedupEstimator", () => {
     })
   })
 
+  it("skips a partial proof whose preceding proof it could not read", async () => {
+    const node = mockNode(7 * EPOCH_SLOTS + 10, lastOf(6))
+    const proofs = [
+      // First in the window: the proof it waited on is outside it, so its latency is unknown.
+      { checkpoint: 6 * EPOCH_SLOTS + 3, at: start(6) + 5_000 },
+      { checkpoint: lastOf(6), at: start(7) + 1000 },
+      { checkpoint: 7 * EPOCH_SLOTS, at: start(7) + 1000 + 330 },
+    ]
+    const estimator = new WithdrawalSpeedupEstimator(
+      { node, publicClient: mockClient(proofs) },
+      { minSamples: 1 },
+    )
+    expect(await estimator.calibrate()).toEqual({
+      fullProofSeconds: 1000,
+      partialProofBaseSeconds: 330 - 1000 / 32,
+      confidence: "measured",
+    })
+  })
+
   it("caches calibration and never caches a failed read", async () => {
     let now = start(7)
     const node = mockNode(7 * EPOCH_SLOTS + 10, lastOf(6))

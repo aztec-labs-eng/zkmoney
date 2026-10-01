@@ -323,15 +323,19 @@ export class WithdrawalSpeedupEstimator {
     for (const proof of proofs) {
       const checkpoint = byNumber.get(proof.checkpoint)
       const at = provenAt.get(proof.block)
-      if (!checkpoint || at === undefined) continue
+      if (!checkpoint || at === undefined) {
+        predecessor = undefined
+        continue
+      }
       const epoch = getEpochAtSlot(checkpoint.header.slotNumber, constants)
       const end = epochEnd(epoch, constants)
       const next = byNumber.get(proof.checkpoint + 1)
       const isFull = next ? getEpochAtSlot(next.header.slotNumber, constants) > epoch : at >= end
       if (isFull) {
         if (at > end) full.push(at - end)
-      } else {
-        const gate = predecessor && predecessor.epoch < epoch ? predecessor.provenAt : 0
+      } else if (predecessor) {
+        // A partial proof waits on the proof before it, so it is only measured when that one was read.
+        const gate = predecessor.epoch < epoch ? predecessor.provenAt : 0
         const latency = at - Math.max(Number(checkpoint.l1.timestamp), gate)
         const [firstSlot] = getSlotRangeForEpoch(epoch, constants)
         const index = checkpoint.header.slotNumber - firstSlot + 1
