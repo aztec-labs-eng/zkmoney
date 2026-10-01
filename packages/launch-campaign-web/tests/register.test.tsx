@@ -344,9 +344,7 @@ describe("phone posture", () => {
 describe("refusals and cancels", () => {
   it("a dismissed sheet returns to the name entry and fires passkey_cancelled", async () => {
     posture.device = "phone"
-    account.select.mockRejectedValue(
-      Object.assign(new Error("dismissed"), { name: "NotAllowedError" }),
-    )
+    account.select.mockImplementation(closedAfter(1_500))
     await render()
     await signUp()
     expect(container.querySelector('[data-testid="passkey-refused"]')).toBeNull()
@@ -355,6 +353,27 @@ describe("refusals and cancels", () => {
       code: "passkey_cancelled",
       attempt: "1",
     })
+  })
+
+  it("a phone sheet refused at once says why, and Try again re-runs the entry", async () => {
+    posture.device = "phone"
+    account.select.mockRejectedValueOnce(dismissed())
+    await render()
+    await signUp()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    expect(pane?.getAttribute("data-reason")).toBe("InstantClose")
+    expect(pane?.querySelector("h2")?.textContent).toBe("This browser couldn't open a passkey")
+    expect(pane?.textContent).toContain("open it in Safari or Chrome")
+    expect(metrics.ping).toHaveBeenCalledWith("campaign_reserve_failed", {
+      code: "passkey_cancelled",
+      attempt: "1",
+    })
+
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    expect(account.select).toHaveBeenCalledTimes(2)
+    expect(join).toHaveBeenCalled()
   })
 
   it("a policy refusal shows the wallet's words and Try again re-runs the entry", async () => {
@@ -796,6 +815,17 @@ const notSupported = () =>
 const dismissed = () =>
   new DOMException("The operation either timed out or was not allowed.", "NotAllowedError")
 
+/** A sheet a person closed: the clock moves `ms` on before the rejection. */
+function closedAfter(ms: number) {
+  const realNow = Date.now.bind(Date)
+  let offset = 0
+  vi.spyOn(Date, "now").mockImplementation(() => realNow() + offset)
+  return async () => {
+    offset += ms
+    throw dismissed()
+  }
+}
+
 const notice = () => container.querySelector<HTMLElement>('[data-testid="in-app-notice"]')
 
 /** Past the up-front card, where an Android app's browser offers a way through. */
@@ -1205,10 +1235,26 @@ describe("an app's built-in browser, before any request", () => {
     ["iPhone Safari", UA.iosSafari],
     ["Android Chrome", UA.androidChrome],
     ["an in-app browser claiming Safari", UA.iosInAppClaimingSafari],
-  ])("%s still returns quietly on a dismissed sheet", async (_name, userAgent) => {
-    await failOnPhone(userAgent, dismissed())
+  ])("%s still returns quietly on a sheet closed by hand", async (_name, userAgent) => {
+    posture.device = "phone"
+    useUserAgent(userAgent)
+    account.select.mockImplementationOnce(closedAfter(1_500))
+    await render()
+    await signUp()
     expect(refused()).toBeNull()
     expect(container.textContent).toContain("Choose your zk.money")
+  })
+
+  it.each([
+    ["iPhone Safari", UA.iosSafari],
+    ["Android Chrome", UA.androidChrome],
+    ["an in-app browser claiming Safari", UA.iosInAppClaimingSafari],
+  ])("%s gets the card on a sheet refused at once", async (_name, userAgent) => {
+    await failOnPhone(userAgent, dismissed())
+    expect(refused()?.getAttribute("data-reason")).toBe("InstantClose")
+    expect(escapeBlock()).toBeNull()
+    expect(buttonNamed("Try again")).toBeDefined()
+    expect(buttonNamed("Back")).toBeDefined()
   })
 
   it("a laptop still returns quietly on a dismissed sheet", async () => {
