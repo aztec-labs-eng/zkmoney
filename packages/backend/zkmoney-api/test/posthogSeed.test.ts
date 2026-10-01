@@ -1011,6 +1011,17 @@ describe("passkeys dashboard", () => {
     expect(query).toContain("group by week, front, provider")
     expect(query).toContain("where week_front_creations >= 5")
   })
+
+  it("splits laptop sign-ups by the phone check, and first-request closes from follow-up closes", () => {
+    const query = queryOf("Laptop sign-ups by phone check")
+    expect(query).toContain("properties.ceremony = 'create'")
+    expect(query).toContain("group by os, phone_reach")
+    const first = "properties.credential_created = 'no' and properties.prompts = '1'"
+    expect(query.split(first)).toHaveLength(3)
+    expect(query).toContain(
+      "countIf(properties.credential_created = 'yes' and properties.reason = 'prompt_closed') as follow_up_closed",
+    )
+  })
 })
 
 // ---------- campaign dashboards ----------
@@ -1123,6 +1134,10 @@ const LEGACY_CAMPAIGN_SEEDS = [
       "In-app browser card shown",
       "In-app browser card taps",
       "In-app browser escapes",
+      "Laptop help cards shown",
+      "Laptop help card taps",
+      "Why laptop sheets close",
+      "Phone link arrivals",
       "Campaign signups, running total",
       "Tags earned by route",
       "Entry routes per day",
@@ -1167,6 +1182,10 @@ const LEGACY_CAMPAIGN_SEEDS = [
       "In-app browser card shown",
       "In-app browser card taps",
       "In-app browser escapes",
+      "Laptop help cards shown",
+      "Laptop help card taps",
+      "Why laptop sheets close",
+      "Phone link arrivals",
       "Campaign signups, running total",
     ],
   },
@@ -1464,6 +1483,32 @@ describe("campaign dashboards", () => {
         "total",
         [expect.objectContaining({ key: "via", value: ["try_anyway"] })],
       ],
+    ])
+  })
+
+  it("counts the laptop help card's shows, taps, answers and phone arrivals", () => {
+    const insights = CAMPAIGN_DASHBOARDS.flatMap((d) => d.insights)
+    const source = (name: string) => insights.find((i) => i.name === name)!.query.source as Json
+    const breakdowns = (name: string) =>
+      ((source(name).breakdownFilter as Json).breakdowns as Json[]).map((b) => b.property)
+    const events = (name: string) =>
+      (source(name).series as Json[]).map((s) => [
+        s.event,
+        s.math,
+        ((s.properties as { key: string; value: unknown[] }[] | undefined) ?? []).map((p) => [
+          p.key,
+          p.value,
+        ]),
+      ])
+    expect(events("Laptop help cards shown")).toEqual([["campaign_phone_help_shown", "total", []]])
+    expect(breakdowns("Laptop help cards shown")).toEqual(["sheet_open"])
+    expect(events("Laptop help card taps")).toEqual([["campaign_phone_help_exit", "total", []]])
+    expect(breakdowns("Laptop help card taps")).toEqual(["control"])
+    expect(events("Why laptop sheets close")).toEqual([["campaign_phone_help_answer", "total", []]])
+    expect(breakdowns("Why laptop sheets close")).toEqual(["close_answer"])
+    expect(events("Phone link arrivals")).toEqual([
+      ["campaign_landing_view", "total", [["via", ["phone_link"]]]],
+      ["campaign_reserved", "total", [["via", ["phone_link"]]]],
     ])
   })
 

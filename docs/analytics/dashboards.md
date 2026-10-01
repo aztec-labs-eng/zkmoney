@@ -158,8 +158,9 @@ streams out of the denominator. A new wallet is first seen at `wallet_entered`: 
 
 Every passkey action in the launch campaign and the web wallet ends in at most one
 `passkey_ceremony` event: ceremony, outcome and reason, provider, whether a credential was created,
-route, request count (`prompts`), attempt number, last request duration (`elapsed`), device class,
-and OS and browser families with majors. The values are the closed list in
+route, request count (`prompts`), attempt number, last request duration (`elapsed`), on laptop
+creations the phone-route check (`phone_reach`), device class, and OS and browser families with
+majors. The values are the closed list in
 `packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
 
 This data comes from two collection methods, and `platform` tells them apart. A passkey step that the
@@ -188,6 +189,7 @@ complete results are in a table.
 | Creation share by provider, complete | Table, provider policy: every provider, including `not_reported` and `unknown`, with count and share per week **and front**, so one front's volume never sets the other's denominator | `passkey_ceremony` (both fronts) |
 | Refusals by reason and provider | Table, provider policy: `refused` counts, reason rows × provider columns | `passkey_ceremony` |
 | Phone-reach refusals by browser version | Table sorted by rate, browser floors: `reason = phone_unreachable` / laptop `create` and `sign_in` actions per OS × browser × browser major | `passkey_ceremony` |
+| Laptop sign-ups by phone check | Table, laptop routes: laptop `create` attempts per OS × `phone_reach`, with successes, first-request closes (nothing created, one prompt) split under 10 s / 10 s or more, and follow-up closes (after a passkey was made) | `passkey_ceremony` |
 | Laptop route share by browser | 100% stacked bar per browser, segmented by route, laptop routes: laptop actions with `prompts` ≥ 1 per route / per browser | `passkey_ceremony` |
 | Laptop outcome by browser and route | Table, laptop routes: success, cancel, refusal and failure rates with counts per browser × route / laptop actions with `prompts` ≥ 1 | `passkey_ceremony` |
 | Success rate by OS and browser, weekly | Line per OS × browser pair for the seven pairs with the most actions, breakage detection: `succeeded` / actions with `prompts` ≥ 1, excluding `abandoned` | `passkey_ceremony` |
@@ -219,6 +221,13 @@ Caveats:
   `web` rows arrive in real time.
 - **Only `in_app_cancel` is certainly the user's choice.** `prompt_closed` is the browser's
   `NotAllowedError`, which covers a user dismissal, a timeout and "no eligible passkey" alike.
+- **`phone_reach` sizes laptops that cannot reach a phone; it does not explain closed QR sheets.**
+  It is what the browser answered (`ok`, `no_hybrid`, `unknown`) on a laptop creation the check
+  let start. A `no_hybrid` laptop is offered only a security key, so every closed QR sheet reads
+  `ok` or `unknown`; whether a switched-off radio reads `no_hybrid` is not known. It is empty on
+  phones, on rows from builds before it, and on the wallet's steps-sheet cancels. A cancel before
+  any request is sent once per page load, so its `phone_reach` is that first cancel's. The
+  campaign's "What happened?" answers (campaign dashboards) are the direct read on why sheets close.
 - **Provider is reported only on creation.** Assertions carry no AAGUID, so sign-in, unlock and
   approval events report `unknown`.
 - **`not_reported` readings are hypotheses.** An all-zero AAGUID names no provider (security keys
