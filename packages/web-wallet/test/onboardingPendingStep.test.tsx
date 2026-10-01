@@ -5663,7 +5663,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await click("Claim your payment")
       await settleReads()
       expect(h.claimSponsoredLink).toHaveBeenCalledOnce()
-      expect(container.textContent).toContain("Don't close this screen")
+      expect(container.textContent).toContain("Keep this tab open")
       expect(loadWalletIdentity()).toBeNull()
 
       // The proof runs in this page: the beat holds until it is sent.
@@ -5679,7 +5679,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         await new Promise((r) => setTimeout(r, 0))
       })
       expect(loadWalletIdentity()).toMatchObject({ handle: "taga" })
-      expect(container.textContent).not.toContain("Don't close this screen")
+      expect(container.textContent).not.toContain("Keep this tab open")
       expect(isClaimRunning("paylink-frag")).toBe(true)
 
       await act(async () => settle.resolve("0xclaim"))
@@ -5711,7 +5711,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await settleReads()
       await click("Check again")
       expect(button("Claim your payment")?.disabled).toBe(true)
-      expect(container.textContent).not.toContain("Don't close this screen")
+      expect(container.textContent).not.toContain("Keep this tab open")
       await act(async () => tick())
       await settleReads()
       expect(button("Claim your payment")?.disabled).toBe(false)
@@ -6066,7 +6066,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         )
         await settleReads()
         expect(container.textContent).toContain("all-set")
-        expect(container.textContent).not.toContain("Don't close this screen")
+        expect(container.textContent).not.toContain("Keep this tab open")
         expect(h.claimSponsoredLink).not.toHaveBeenCalled()
         expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
         // No burn of the wizard's own: the batch is Home's to send.

@@ -1120,9 +1120,6 @@ const LEGACY_CAMPAIGN_SEEDS = [
       "Hand-off receipt rejections",
       "Tag switches by screen",
       "Reminder email clicks",
-      "In-app browser card shown",
-      "In-app browser card taps",
-      "In-app browser escapes",
       "Campaign signups, running total",
       "Tags earned by route",
       "Entry routes per day",
@@ -1162,13 +1159,7 @@ const LEGACY_CAMPAIGN_SEEDS = [
     },
     renamed: RENAMED_AT_2012,
     replaced: [],
-    created: [
-      "Reminder email clicks",
-      "In-app browser card shown",
-      "In-app browser card taps",
-      "In-app browser escapes",
-      "Campaign signups, running total",
-    ],
+    created: ["Reminder email clicks", "Campaign signups, running total"],
   },
 ]
 
@@ -1435,37 +1426,6 @@ describe("campaign dashboards", () => {
       expect(again.actions.filter((a) => a.kind !== "unchanged" && a.kind !== "orphan")).toEqual([])
     },
   )
-
-  it("counts in-app escapes from the card, the marked landing views and both marked reservations", () => {
-    const escapes = CAMPAIGN_DASHBOARDS.flatMap((d) => d.insights).find(
-      (i) => i.name === "In-app browser escapes",
-    )!
-    const series = (escapes.query.source as Json).series as Json[]
-    expect(
-      series.map((s) => [s.event, s.math, s.properties as { key: string; value: unknown[] }[]]),
-    ).toEqual([
-      [
-        "campaign_in_app_shown",
-        "total",
-        [expect.objectContaining({ key: "when", value: ["up_front"] })],
-      ],
-      [
-        "campaign_landing_view",
-        "total",
-        [expect.objectContaining({ key: "via", value: ["in_app_card"] })],
-      ],
-      [
-        "campaign_reserved",
-        "total",
-        [expect.objectContaining({ key: "via", value: ["in_app_card"] })],
-      ],
-      [
-        "campaign_reserved",
-        "total",
-        [expect.objectContaining({ key: "via", value: ["try_anyway"] })],
-      ],
-    ])
-  })
 
   it("never describes an aggregate count as a per-person conversion window", () => {
     for (const dashboard of CAMPAIGN_DASHBOARDS) {
