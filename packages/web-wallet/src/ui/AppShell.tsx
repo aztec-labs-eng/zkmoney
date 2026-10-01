@@ -55,7 +55,7 @@ const NAV_MAIN: NavItem[] = [
   { label: "Send", icon: "send", path: "/send" },
   { label: "Receive", icon: "arrow-down", path: "/receive" },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
-  { label: "Earn", icon: "earn", path: "/earn" },
+  { label: "Savings", icon: "earn", path: "/earn" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
 const NAV_PHONE: NavItem[] = [
@@ -65,7 +65,7 @@ const NAV_PHONE: NavItem[] = [
   { label: "Receive", icon: "arrow-down", path: "/receive" },
   { label: "Send", icon: "send", path: "/send" },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
-  { label: "Earn", icon: "earn", path: "/earn" },
+  { label: "Savings", icon: "earn", path: "/earn" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
 const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }

@@ -1,10 +1,4 @@
-/**
- * The Earn page over the port. `useEarnService()` decides what renders: null means no rail is
- * wired for this network and the page is one sentence; otherwise every figure and row comes
- * through `useEarn()` and Home is `useBalance().walletBalance` verbatim. Card order follows the
- * Figma: balance, history once anything has moved, the calculator, and the preview until the
- * first move. The mock rail's controls sit last, only where the flag ships them.
- */
+/** Savings detail page over the shared position and transfer port. */
 import { useEffect, useState } from "react"
 import { useBalance, useEarn, useEarnService, type EarnService } from "@obsidion/front-core"
 import { earnMockRailEnabled } from "../../config/features"
@@ -14,7 +8,7 @@ import { EarnHistoryCard } from "./EarnHistoryCard"
 import { EarnMockPanel, isMockEarnService } from "./EarnMockPanel"
 import { EarnPreviewCard } from "./EarnPreviewCard"
 import { EarnStreak } from "./EarnStreak"
-import { AddFundsSheet, WithdrawSheet } from "./EarnSheets"
+import { MoveFundsSheet } from "./EarnSheets"
 import { EarnUnavailableCard } from "./EarnUnavailableCard"
 import { EarningsCalculator } from "./EarningsCalculator"
 import "./earn.css"
@@ -43,7 +37,7 @@ function EarnPage({ service }: { service: EarnService }) {
   const viewOptions = viewOptionsFor(service)
   const { snapshot, moves, hydrated, summary, now } = useEarn(viewOptions)
   const { walletBalance, balanceKnown } = useBalance()
-  const [sheet, setSheet] = useState<null | "add" | "withdraw">(null)
+  const [sheet, setSheet] = useState(false)
   const [calculatorStart, setCalculatorStart] = useState(1000)
   const { capabilities } = service
   const funded = summary.funded
@@ -64,8 +58,7 @@ function EarnPage({ service }: { service: EarnService }) {
         hydrated={hydrated}
         walletBalance={walletBalance}
         balanceKnown={balanceKnown}
-        onAdd={() => setSheet("add")}
-        onWithdraw={() => setSheet("withdraw")}
+        onMove={() => setSheet(true)}
         onCheckAgain={onCheckAgain}
       />
       {!untouched && streak}
@@ -88,21 +81,14 @@ function EarnPage({ service }: { service: EarnService }) {
           {streak}
         </EarnPreviewCard>
       )}
-      {sheet === "add" && (
-        <AddFundsSheet
+      {sheet && (
+        <MoveFundsSheet
           service={service}
           summary={summary}
           walletBalance={walletBalance}
           balanceKnown={balanceKnown}
-          onClose={() => setSheet(null)}
-        />
-      )}
-      {sheet === "withdraw" && (
-        <WithdrawSheet
-          service={service}
-          summary={summary}
-          walletBalance={walletBalance}
-          onClose={() => setSheet(null)}
+          initialSource={funded ? "savings" : "account"}
+          onClose={() => setSheet(false)}
         />
       )}
       {mock && <EarnMockPanel service={mock} />}

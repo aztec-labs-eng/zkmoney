@@ -77,7 +77,7 @@ export function runStake(
   const operationId = `earn-stake_${crypto.randomUUID()}`
   return reported(
     runOperation(
-      { operationId, flow: "earn-stake", summary: `${usdCompactAtomic(inputAtomic)} to Earn` },
+      { operationId, flow: "earn-stake", summary: `${usdCompactAtomic(inputAtomic)} to Savings` },
       () => service.stake(inputAtomic, { onStage, operationId }),
       (move) => move.hashes.l2Tx,
     ),
@@ -85,7 +85,7 @@ export function runStake(
   )
 }
 
-/** The exit back to Home, run as {@link runStake} is; `sharesAtomic` is what the port burns. */
+/** The exit back to Account, run as {@link runStake} is; `sharesAtomic` is what the port burns. */
 export function runExitToL2(
   service: EarnService,
   sharesAtomic: bigint,
@@ -102,11 +102,11 @@ export function runExitToL2(
   )
 }
 
-/** "$500 to Home": the shares at the last read's price; the quote's own figure is on the sheet. */
+/** "$500 to Account": the shares at the last read's price; the quote's own figure is on the sheet. */
 function exitSummary(service: EarnService, sharesAtomic: bigint): string {
   const price = service.getSnapshot().position?.sharePriceAtomic
-  if (price === undefined) return "Withdrawal to Home"
-  return `${usdCompactAtomic(sharesToDai(sharesAtomic, price))} to Home`
+  if (price === undefined) return "Withdrawal to Account"
+  return `${usdCompactAtomic(sharesToDai(sharesAtomic, price))} to Account`
 }
 
 async function reported<T>(run: Promise<T>, context: string): Promise<T> {

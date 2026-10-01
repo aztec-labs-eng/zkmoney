@@ -243,7 +243,7 @@ describe("runStake and runExitToL2", () => {
     const record = ops.getOperationStore().get(opts!.operationId!)
     expect(record).toMatchObject({
       flow: "earn-stake",
-      summary: "$1,000 to Earn",
+      summary: "$1,000 to Savings",
       state: "settled",
       txHash: move.hashes.l2Tx,
     })
@@ -296,7 +296,7 @@ describe("runStake and runExitToL2", () => {
     expect(opts?.operationId).toMatch(/^earn-exit_/)
     expect(ops.getOperationStore().get(opts!.operationId!)).toMatchObject({
       flow: "earn-exit",
-      summary: "$525 to Home",
+      summary: "$525 to Account",
       state: "settled",
     })
   })

@@ -109,7 +109,7 @@ describe("EarnHistoryCard", () => {
 
   it("says there is nothing yet before the first move, with the picker still offered", async () => {
     await render([])
-    expect(container.querySelector("section")?.getAttribute("aria-label")).toBe("Earn history")
+    expect(container.querySelector("section")?.getAttribute("aria-label")).toBe("Savings history")
     expect(rows()).toEqual([])
     expect(empty()).toBe("No transactions yet")
     expect(Array.from(select().options).map((o) => o.textContent)).toEqual([
@@ -147,7 +147,12 @@ describe("EarnHistoryCard", () => {
       "claimed",
       "claimed",
     ])
-    expect(rowSubtitles()).toEqual(["Home → Earn", "Earn → Home", "Home → Earn", "Home → Earn"])
+    expect(rowSubtitles()).toEqual([
+      "Account → Savings",
+      "Savings → Account",
+      "Account → Savings",
+      "Account → Savings",
+    ])
     expect(rows().map((row) => row.dataset.pending !== undefined)).toEqual([
       true,
       true,

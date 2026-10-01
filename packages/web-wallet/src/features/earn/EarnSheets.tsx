@@ -1,5 +1,5 @@
 /**
- * The two Earn sheets over the port: Add funds (a stake) and Withdraw to Home (an exit back to
+ * The two Earn sheets over the port: Add funds (a stake) and Withdraw to Account (an exit back to
  * L2). Every figure on them is the adapter's quote (the fees, what lands, how long it takes, which
  * check fails) and the CTA enables on `quote.ok` alone; the sheets add no arithmetic of their own
  * beyond naming a Home shortfall. A confirmed move runs as one user operation through the gateway
@@ -47,7 +47,7 @@ import { useEarnQuote } from "./useEarnQuote"
 
 const DAI_DECIMALS = 18
 const DAI = 10n ** 18n
-const HORIZONS = [1, 10, 30]
+const HORIZONS = [1, 5, 10]
 /** How long the progress toast floats after the sheet has gone. */
 export const EARN_SENT_TOAST_MS = 4000
 
@@ -56,8 +56,8 @@ type MoveFlow = Extract<OperationFlow, "earn-stake" | "earn-exit">
 /** The CTA's line while the port walks the pre-mine stages; the words are `WithdrawStage`'s. */
 const STAGE_LINE: Readonly<Record<EarnStage, string>> = {
   building: "Preparing",
-  proving: "Proving privately",
-  submitting: "Sending on Aztec",
+  proving: "Preparing your transfer",
+  submitting: "Moving funds",
 }
 
 const FUNNEL: Readonly<Record<MoveFlow, { confirmed: AnalyticsEvent; submitted: AnalyticsEvent }>> =
@@ -114,19 +114,54 @@ function Sheet({
   )
 }
 
-function Route({ from, to }: { from: string; to: string }) {
+function Route({
+  from,
+  to,
+  onSwap,
+  disabled,
+}: {
+  from: string
+  to: string
+  onSwap?: () => void
+  disabled?: boolean
+}) {
   return (
     <div className="ww-earn-sheet__route">
       <span>
-        From
-        <b>{from}</b>
+        From<b>{from}</b>
       </span>
-      <i aria-hidden>→</i>
+      {onSwap ? (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-savings-swap"
+          aria-label="Swap accounts"
+          disabled={disabled}
+          onClick={onSwap}
+        >
+          ⇅
+        </button>
+      ) : (
+        <i aria-hidden>→</i>
+      )}
       <span>
-        To
-        <b>{to}</b>
+        To<b>{to}</b>
       </span>
     </div>
+  )
+}
+
+export function MoveFundsSheet({
+  initialSource,
+  ...props
+}: AddFundsSheetProps & {
+  initialSource: "account" | "savings"
+}) {
+  const [source, setSource] = useState(initialSource)
+  const onSwap = () => setSource(source === "account" ? "savings" : "account")
+  return source === "account" ? (
+    <AddFundsSheet {...props} onSwap={onSwap} />
+  ) : (
+    <WithdrawSheet {...props} onSwap={onSwap} />
   )
 }
 
@@ -183,7 +218,7 @@ function Amount({
         <div className="ww-earn-sheet__range">
           <input
             type="range"
-            aria-label="Deposit amount"
+            aria-label="Transfer amount"
             aria-valuetext={usdBalance(String(sliderValue))}
             min={0}
             max={sliderMax || 1}
@@ -395,6 +430,7 @@ export interface AddFundsSheetProps {
   /** `useBalance().balanceKnown`: a balance still loading flags nothing. Known unless said. */
   balanceKnown?: boolean
   onClose: () => void
+  onSwap?: () => void
 }
 
 export function AddFundsSheet({
@@ -403,6 +439,7 @@ export function AddFundsSheet({
   walletBalance,
   balanceKnown = true,
   onClose,
+  onSwap,
 }: AddFundsSheetProps) {
   const [amount, setAmount] = useState("1000")
   const [maxPressed, setMaxPressed] = useState(false)
@@ -417,7 +454,7 @@ export function AddFundsSheet({
   const overspent =
     inputAtomic !== null && homeAtomic !== null && inputAtomic + (fees?.total ?? 0n) > homeAtomic
   const problem = overspent
-    ? "Home balance not enough"
+    ? "Account balance not enough"
     : quote
     ? limitProblem(quote, "Add")
     : quoteError
@@ -433,7 +470,7 @@ export function AddFundsSheet({
     if (inputAtomic === null || !quote?.ok || overspent) return
     void flow.run({
       amountAtomic: inputAtomic,
-      toast: `Adding ${usdCompactAtomic(inputAtomic)} to Earn. Usually ${landsIn(quote)}.`,
+      toast: `Adding ${usdCompactAtomic(inputAtomic)} to Savings. Usually ${landsIn(quote)}.`,
       submit: (onStage) => runStake(service, inputAtomic, onStage),
     })
   }
@@ -441,12 +478,14 @@ export function AddFundsSheet({
   if (flow.phase === "sent") return <SentToast message={flow.toast} onDismiss={onClose} />
 
   const title =
-    inputAtomic === null ? "Add funds to Earn" : `Add ${usdCompactAtomic(inputAtomic)} to Earn`
+    inputAtomic === null ? "Move to Savings" : `Move ${usdCompactAtomic(inputAtomic)} to Savings`
   return (
-    <Sheet title="Add funds to Earn" onClose={working ? undefined : onClose}>
+    <Sheet title="Move funds" onClose={working ? undefined : onClose}>
       <Route
-        from={`Home · ${usdBalance(walletBalance)}`}
-        to={`Earn · ${summary.apyLabel ?? "Rate unavailable"}`}
+        onSwap={onSwap}
+        disabled={working}
+        from={`Account · ${usdBalance(walletBalance)}`}
+        to={`Savings · ${usdAtomic(summary.valueAtomic)}`}
       />
       <Amount
         value={amount}
@@ -478,13 +517,13 @@ export function AddFundsSheet({
       </div>
       <div className="ww-earn-sheet__facts">
         <Fact
-          label="Leaving Home fee"
+          label="Leaving Account fee"
           value={fees && `−${usdFigureAtomic(fees.exitTip + fees.exitCut)}`}
           pending={pending}
         />
         {(pending || fees?.arrivalFee !== undefined) && (
           <Fact
-            label="Entering Earn fee"
+            label="Entering Savings fee"
             value={
               fees?.arrivalFee === undefined ? undefined : `−${usdFigureAtomic(fees.arrivalFee)}`
             }
@@ -517,7 +556,8 @@ export function AddFundsSheet({
         <p className="ww-earn-sheet__note">Simulated move. Fees are placeholders.</p>
       )}
       <p className="ww-earn-sheet__note">
-        Leaves Home now and lands in Earn in {landsIn(quote)}. Withdraw back to Home any time.
+        Leaves Account now and lands in Savings in {landsIn(quote)}. Withdraw back to Account any
+        time.
       </p>
       {working && (
         <OperationHandOff
@@ -543,9 +583,16 @@ export interface WithdrawSheetProps {
   /** `useBalance().walletBalance`, verbatim, for the Route's Home figure. */
   walletBalance: string
   onClose: () => void
+  onSwap?: () => void
 }
 
-export function WithdrawSheet({ service, summary, walletBalance, onClose }: WithdrawSheetProps) {
+export function WithdrawSheet({
+  service,
+  summary,
+  walletBalance,
+  onClose,
+  onSwap,
+}: WithdrawSheetProps) {
   // The position is read here rather than passed: the token, the shares and today's price are the
   // sheet's inputs, and a re-read while it is open must reach the shares figure.
   const subscribe = useCallback((listener: () => void) => service.subscribe(listener), [service])
@@ -579,7 +626,7 @@ export function WithdrawSheet({ service, summary, walletBalance, onClose }: With
   const maxText = floorToCents(sharesToDai(maxShares, price), DAI_DECIMALS)
   const overspent = sharesAtomic !== null && sharesAtomic > heldShares
   const problem = overspent
-    ? "Earn balance not enough"
+    ? "Savings balance not enough"
     : quote
     ? limitProblem(quote, "Withdraw")
     : quoteError
@@ -593,7 +640,7 @@ export function WithdrawSheet({ service, summary, walletBalance, onClose }: With
     if (sharesAtomic === null || daiAtomic === null || !quote?.ok || overspent) return
     void flow.run({
       amountAtomic: daiAtomic,
-      toast: `Withdrawing ${usdCompactAtomic(daiAtomic)} from Earn. Usually ${landsIn(quote)}.`,
+      toast: `Withdrawing ${usdCompactAtomic(daiAtomic)} from Savings. Usually ${landsIn(quote)}.`,
       submit: (onStage) => runExitToL2(service, sharesAtomic, onStage),
     })
   }
@@ -601,12 +648,14 @@ export function WithdrawSheet({ service, summary, walletBalance, onClose }: With
   if (flow.phase === "sent") return <SentToast message={flow.toast} onDismiss={onClose} />
 
   const title =
-    daiAtomic === null ? "Withdraw to Home" : `Withdraw ${usdCompactAtomic(daiAtomic)} to Home`
+    daiAtomic === null ? "Move to Account" : `Move ${usdCompactAtomic(daiAtomic)} to Account`
   return (
-    <Sheet title="Withdraw to Home" onClose={working ? undefined : onClose}>
+    <Sheet title="Move funds" onClose={working ? undefined : onClose}>
       <Route
-        from={`Earn · ${usdAtomic(summary.valueAtomic)}`}
-        to={`Home · ${usdBalance(walletBalance)}`}
+        onSwap={onSwap}
+        disabled={working}
+        from={`Savings · ${usdAtomic(summary.valueAtomic)}`}
+        to={`Account · ${usdBalance(walletBalance)}`}
       />
       <Amount
         value={amount}
@@ -614,7 +663,7 @@ export function WithdrawSheet({ service, summary, walletBalance, onClose }: With
           setAmount(text)
           setUseMax(false)
         }}
-        chips={[100, 500]}
+        slider
         max={position ? maxText : undefined}
         maxPressed={useMax}
         onMax={() => {
@@ -641,13 +690,13 @@ export function WithdrawSheet({ service, summary, walletBalance, onClose }: With
           pending={false}
         />
         <Fact
-          label="Leaving Earn fee"
+          label="Leaving Savings fee"
           value={fees && `−${usdFigureAtomic(fees.exitTip + fees.exitCut)}`}
           pending={pending}
         />
         {(pending || fees?.arrivalFee !== undefined) && (
           <Fact
-            label="Entering Home fee"
+            label="Entering Account fee"
             value={
               fees?.arrivalFee === undefined ? undefined : `−${usdFigureAtomic(fees.arrivalFee)}`
             }
@@ -679,7 +728,7 @@ export function WithdrawSheet({ service, summary, walletBalance, onClose }: With
       {!service.capabilities.movesFunds && (
         <p className="ww-earn-sheet__note">Simulated move. Fees are placeholders.</p>
       )}
-      <p className="ww-earn-sheet__note">Lands in Home in {landsIn(quote)}.</p>
+      <p className="ww-earn-sheet__note">Lands in Account in {landsIn(quote)}.</p>
       {working && (
         <OperationHandOff
           onLeave={flow.leave}

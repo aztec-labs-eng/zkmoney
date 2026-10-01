@@ -97,6 +97,7 @@ import {
   type MockEarnService,
 } from "@obsidion/front-core"
 import { showReportableError } from "../src/errors/errorModal"
+import { HomeSavings } from "../src/features/earn/HomeSavings"
 import { EarnScreen } from "../src/features/earn/EarnScreen"
 import { fireEvent } from "../src/lib/analytics"
 
@@ -163,7 +164,7 @@ describe("EarnScreen", () => {
   const land = () => advance(moveMs(speed) + 2 * EARN_ESTIMATE_TICK_MS)
 
   /** Mounts the page over a fresh mock whose stake quote reads `home` as the Home figure. */
-  const render = async (home = HOME, profile = INSTANT) => {
+  const render = async (home = HOME, profile = INSTANT, homeScreen = false) => {
     if (root) await act(async () => root!.unmount())
     state.walletBalance = formatUnits(home, 18)
     speed = profile.speed
@@ -176,7 +177,13 @@ describe("EarnScreen", () => {
       root!.render(
         <MemoryRouter>
           <EarnServiceProvider service={service}>
-            <EarnScreen />
+            {homeScreen ? (
+              <HomeSavings>
+                <span data-testid="account-balance">${state.walletBalance}</span>
+              </HomeSavings>
+            ) : (
+              <EarnScreen />
+            )}
           </EarnServiceProvider>
         </MemoryRouter>,
       ),
@@ -186,7 +193,7 @@ describe("EarnScreen", () => {
 
   /** The sheet's default $1,000, confirmed and landed: the page's funded state. */
   const addThousand = async () => {
-    await click("earn-add-funds")
+    await click("savings-move-funds")
     await settle()
     await click("earn-stake-confirm")
     await sent()
@@ -216,19 +223,21 @@ describe("EarnScreen", () => {
     expect(balance()).toBe("$0.00")
     expect(text()).toContain("What $1,000 earns at 5.5% APY")
     expect(text()).toContain("No transactions yet")
-    expect(text()).toContain("Home balance · $1,250.02")
+    expect(text()).toContain("Account balance · $1,250.02")
     expect(text()).toContain("doesn't change on the mock rail")
     expect(text()).toContain("Mock rail")
     expect(rows()).toEqual([])
-    expect(byTestId<HTMLButtonElement>("earn-add-funds")?.disabled).toBe(false)
-    expect(byTestId<HTMLButtonElement>("earn-withdraw")?.disabled).toBe(true)
+    expect(text()).not.toContain("30Y")
+    expect(text()).toContain("automatic compounding")
+    expect(byTestId<HTMLButtonElement>("savings-move-funds")?.disabled).toBe(false)
+    expect(byTestId<HTMLButtonElement>("savings-move-funds")?.disabled).toBe(false)
     expect(vi.mocked(fireEvent).mock.calls.map(([event]) => event)).toContain("earn_opened")
   })
 
   it("adds a precise slider amount through the sheet and credits the quoted net", async () => {
     await render(HOME, FAST)
-    await click("earn-add-funds")
-    expect(dialog()?.getAttribute("aria-label")).toBe("Add funds to Earn")
+    await click("savings-move-funds")
+    expect(dialog()?.getAttribute("aria-label")).toBe("Move funds")
     await settle()
     const slider = dialog()?.querySelector<HTMLInputElement>('input[type="range"]')
     expect(slider?.max).toBe("1249.47")
@@ -239,12 +248,12 @@ describe("EarnScreen", () => {
       "643.27",
     )
     const sheet = dialog()?.textContent ?? ""
-    expect(sheet).toContain("Leaving Home fee")
-    expect(sheet).toContain("Entering Earn fee")
+    expect(sheet).toContain("Leaving Account fee")
+    expect(sheet).toContain("Entering Savings fee")
     expect(sheet).toMatch(/You'll add\s*≈?\s*\$642\.72/)
     expect(sheet).toContain("Takes")
     const confirm = byTestId<HTMLButtonElement>("earn-stake-confirm")
-    expect(confirm?.textContent).toBe("Add $643.27 to Earn")
+    expect(confirm?.textContent).toBe("Move $643.27 to Savings")
     expect(confirm?.disabled).toBe(false)
 
     await click("earn-stake-confirm")
@@ -253,25 +262,26 @@ describe("EarnScreen", () => {
     expect(dialog()).not.toBeNull()
     expect(byTestId("earn-stage")?.textContent).toBe("Preparing")
     expect(pendingRows()).toHaveLength(1)
-    expect(text()).not.toContain("On the way to Earn")
+    expect(text()).not.toContain("On the way to Savings")
     await advance(100)
-    expect(byTestId("earn-stage")?.textContent).toBe("Proving privately")
+    expect(byTestId("earn-stage")?.textContent).toBe("Preparing your transfer")
 
     await sent()
     // The sheet left through the hand-off and its toast stands in. The amount has left Home and
     // is not yet in Earn, so neither headline moves: the move is its own line.
     expect(dialog()).toBeNull()
-    expect(byTestId("toast")?.textContent).toContain("Adding $643.27 to Earn")
+    expect(byTestId("toast")?.textContent).toContain("Adding $643.27 to Savings")
     expect(showReportableError).not.toHaveBeenCalled()
     expect(pendingRows()).toHaveLength(1)
     const row = pendingRows()[0]
     expect(row.textContent).toContain("Balance transfer")
-    expect(row.textContent).toContain("Home → Earn")
+    expect(row.textContent).toContain("Account → Savings")
     expect(row.textContent).toContain("≈ +$642.72")
-    expect(rungs(row).at(-1)).toBe("Added to Earn")
-    expect(text()).toContain("On the way to Earn · $643.27")
+    expect(rungs(row)).toEqual([])
+    expect(row.textContent).toContain("Moving funds")
+    expect(text()).toContain("On the way to Savings · $643.27")
     expect(balance()).toBe("$0.00")
-    expect(text()).toContain("Home balance · $1,250.02")
+    expect(text()).toContain("Account balance · $1,250.02")
     expect(text()).not.toContain("No transactions yet")
 
     await land()
@@ -280,37 +290,37 @@ describe("EarnScreen", () => {
     expect(rows()[0].textContent).toContain("+$642.72")
     expect(rows()[0].dataset.pending).toBeUndefined()
     expect(rungs(rows()[0])).toEqual([])
-    expect(text()).not.toContain("On the way to Earn")
+    expect(text()).not.toContain("On the way to Savings")
     expect(balance()).toMatch(/^\$642\.72/)
-    expect(text()).toContain("Home balance · $1,250.02")
-    expect(byTestId<HTMLButtonElement>("earn-withdraw")?.disabled).toBe(false)
+    expect(text()).toContain("Account balance · $1,250.02")
+    expect(byTestId<HTMLButtonElement>("savings-move-funds")?.disabled).toBe(false)
   })
 
   it("refuses a stake Home cannot cover, and one over the per-move limit", async () => {
     await render()
-    await click("earn-add-funds")
+    await click("savings-move-funds")
     await type("5000")
     await settle()
-    expect(dialog()?.textContent).toContain("Home balance not enough")
-    expect(byTestId("earn-stake-confirm")?.textContent).toBe("Add $5,000 to Earn")
+    expect(dialog()?.textContent).toContain("Account balance not enough")
+    expect(byTestId("earn-stake-confirm")?.textContent).toBe("Move $5,000 to Savings")
     expect(byTestId<HTMLButtonElement>("earn-stake-confirm")?.disabled).toBe(true)
 
     // Home covers it; the $2,500 public limit does not.
     await render(10_000n * WAD)
-    expect(text()).toContain("Home balance · $10,000.00")
-    await click("earn-add-funds")
+    expect(text()).toContain("Account balance · $10,000.00")
+    await click("savings-move-funds")
     await type("2600")
     await settle()
     expect(dialog()?.textContent).toContain("Over the $2,500 limit")
-    expect(dialog()?.textContent).not.toContain("Home balance not enough")
+    expect(dialog()?.textContent).not.toContain("Account balance not enough")
     expect(byTestId<HTMLButtonElement>("earn-stake-confirm")?.disabled).toBe(true)
   })
 
-  it("withdraws to Home through the sheet, with the growth line and the shares named", async () => {
+  it("withdraws to Account through the sheet, with the growth line and the shares named", async () => {
     await render(HOME, FAST)
     await addThousand()
-    await click("earn-withdraw")
-    expect(dialog()?.getAttribute("aria-label")).toBe("Withdraw to Home")
+    await click("savings-move-funds")
+    expect(dialog()?.getAttribute("aria-label")).toBe("Move funds")
     await settle()
     const sheet = dialog()?.textContent ?? ""
     expect(sheet).toContain("Growth since you added funds")
@@ -322,21 +332,21 @@ describe("EarnScreen", () => {
     expect(dialog()).toBeNull()
     expect(showReportableError).not.toHaveBeenCalled()
     expect(pendingRows()).toHaveLength(1)
-    expect(pendingRows()[0].textContent).toContain("Earn → Home")
-    expect(rungs(pendingRows()[0]).at(-1)).toBe("Back in Home")
+    expect(pendingRows()[0].textContent).toContain("Savings → Account")
+    expect(rungs(pendingRows()[0])).toEqual([])
     // Earn's side of the exit is what lands in Home: the quote's net, after the $0.55 of fees.
     expect(pendingRows()[0].textContent).toContain("≈ −$998.90")
-    expect(text()).toContain("Leaving Earn · $998.90")
+    expect(text()).toContain("Leaving Savings · $998.90")
     // The exit above the landed stake.
     expect(rows().map((row) => row.dataset.phase === "claimed")).toEqual([false, true])
 
     await land()
     expect(rows().map((row) => row.dataset.phase)).toEqual(["claimed", "claimed"])
     expect(pendingRows()).toEqual([])
-    expect(text()).not.toContain("Leaving Earn")
+    expect(text()).not.toContain("Leaving Savings")
     expect(balance()).toBe("$0.00")
-    expect(byTestId<HTMLButtonElement>("earn-withdraw")?.disabled).toBe(true)
-    expect(text()).toContain("Home balance · $1,250.02")
+    expect(byTestId<HTMLButtonElement>("savings-move-funds")?.disabled).toBe(false)
+    expect(text()).toContain("Account balance · $1,250.02")
   })
 
   it("keeps Home off the port: the snapshot carries no Home debit", async () => {
@@ -346,6 +356,46 @@ describe("EarnScreen", () => {
     await addThousand()
     expect(service.getSnapshot()).not.toHaveProperty("homeDebitAtomic")
     expect(service.getSnapshot().position?.sharesAtomic).toBeGreaterThan(0n)
-    expect(text()).toContain("Home balance · $1,250.02")
+    expect(text()).toContain("Account balance · $1,250.02")
+  })
+  it("shares the live Savings position with Home and swaps transfer direction", async () => {
+    await render(HOME, INSTANT, true)
+    const press = async (label: string) => {
+      const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+        (b) => b.textContent === label,
+      )
+      if (!button) throw new Error(`No ${label} button`)
+      await act(async () => button.click())
+    }
+    expect(byTestId("account-balance")?.textContent).toBe("$1250.02")
+    await press("Move funds")
+    await settle()
+    expect(dialog()?.textContent).toContain("FromAccount")
+    const swap = () =>
+      act(async () =>
+        dialog()!.querySelector<HTMLButtonElement>('[aria-label="Swap accounts"]')!.click(),
+      )
+    await swap()
+    await settle()
+    expect(dialog()?.textContent).toContain("FromSavings")
+    expect(byTestId<HTMLButtonElement>("earn-exit-confirm")!.disabled).toBe(true)
+    await swap()
+    await settle()
+    await type("100")
+    await settle()
+    await click("earn-stake-confirm")
+    await land()
+    await advance(4500)
+    expect(byTestId("account-balance")?.textContent).toBe("$1250.02")
+    await press("Savings")
+    const first = byTestId("home-savings-balance")!.textContent!
+    expect(first).toMatch(/^\$99\.45\d{4}$/)
+    await advance(2000)
+    expect(byTestId("home-savings-balance")!.textContent).not.toBe(first)
+    expect(host.querySelector("a")?.getAttribute("href")).toBe("/earn")
+    await press("Move funds")
+    await settle()
+    expect(dialog()?.textContent).toContain("FromSavings")
+    expect(byTestId<HTMLButtonElement>("earn-exit-confirm")!.disabled).toBe(false)
   })
 })

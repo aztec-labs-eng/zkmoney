@@ -2,8 +2,8 @@
 // `apy` the caller reads off the port; the bigint functions carry base-unit amounts (18 decimals)
 // without leaving integers. Nothing here reads a rate on its own.
 
-const MS_PER_YEAR = 365.25 * 24 * 60 * 60 * 1000
-const DAYS_PER_YEAR = 365.25
+const MS_PER_YEAR = 365 * 24 * 60 * 60 * 1000
+const DAYS_PER_YEAR = 365
 /** Sky quotes its per-second rate against a 365-day year; matching it keeps the shown APY Sky's. */
 const SECONDS_PER_YEAR = 365 * 24 * 60 * 60
 const RAY = 10n ** 27n
@@ -28,9 +28,9 @@ export function grow(balance: number, ms: number, apy: number): number {
   return balance * Math.pow(1 + apy, ms / MS_PER_YEAR)
 }
 
-/** A lump sum after `years`, compounding monthly. */
+/** A lump sum after `years` at the effective annual yield. */
 export function projectLumpSum(amount: number, years: number, apy: number): number {
-  return amount * Math.pow(1 + apy / 12, 12 * years)
+  return amount * Math.pow(1 + apy, years)
 }
 
 export type ProjectionPoint = { months: number; contributions: number; total: number }
@@ -45,7 +45,7 @@ export function projectSeries(
   years: number,
   apy: number,
 ): ProjectionPoint[] {
-  const rate = apy / 12
+  const rate = Math.expm1(Math.log1p(apy) / 12)
   const points: ProjectionPoint[] = []
   let total = start
   let contributions = start

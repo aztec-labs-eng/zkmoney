@@ -13,7 +13,7 @@ import {
 } from "../../../src/core/services/earn/earnMath"
 
 const APY = 0.055
-const YEAR = 365.25 * 24 * 3600 * 1000
+const YEAR = 365 * 24 * 3600 * 1000
 const WAD = 10n ** 18n
 
 describe("earnMath", () => {
@@ -23,9 +23,14 @@ describe("earnMath", () => {
     expect(grow(1000, -5, APY)).toBe(1000)
   })
 
-  it("projects a lump sum with monthly compounding", () => {
-    expect(projectLumpSum(1000, 1, APY)).toBeCloseTo(1000 * Math.pow(1 + APY / 12, 12), 6)
+  it("projects a lump sum using effective annual yield", () => {
+    expect(projectLumpSum(1000, 1, APY)).toBeCloseTo(1055, 6)
     expect(projectLumpSum(1000, 0, APY)).toBe(1000)
+    expect(projectLumpSum(1000, 10, APY)).toBeCloseTo(1000 * 1.055 ** 10, 6)
+    expect(projectSeries(1000, 0, 1, APY).at(-1)!.total).toBeCloseTo(1055, 6)
+    expect(projectSeries(1000, 100, 1, APY).at(-1)!.total).toBeCloseTo(2284.96, 2)
+    const day = projectLumpSum(1000, 1 / 365, APY)
+    expect(day).toBeCloseTo(grow(1000, YEAR / 365, APY), 10)
   })
 
   it("projects a series one point per month with contributions tracked separately", () => {
@@ -43,7 +48,7 @@ describe("earnMath", () => {
     const per = simpleEarnings(1000, APY)
     expect(per.year).toBeCloseTo(55, 6)
     expect(per.month).toBeCloseTo(55 / 12, 6)
-    expect(per.day).toBeCloseTo(55 / 365.25, 6)
+    expect(per.day).toBeCloseTo(55 / 365, 6)
     expect(daysToEarn(1000, APY)).toBe(7)
     expect(daysToEarn(1000, APY, 10)).toBe(67)
     expect(daysToEarn(0, APY)).toBe(Infinity)

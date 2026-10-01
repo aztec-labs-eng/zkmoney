@@ -18,7 +18,7 @@ import { EARN_MOCK_SCRIPTS, EARN_MOCK_SPEEDS, writeEarnMockProfile } from "./ear
 
 /** What the balance card's pill says on hover, with the fee caveat the sheets' rows need. */
 export const EARN_MOCK_STATEMENT =
-  "Moves are simulated. Your Home balance doesn't change. Fees are placeholders."
+  "Moves are simulated. Your Account balance doesn't change. Fees are placeholders."
 
 export const EARN_MOCK_SPEED_LABELS: Readonly<Record<EarnMockSpeed, string>> = {
   realistic: "Realistic",

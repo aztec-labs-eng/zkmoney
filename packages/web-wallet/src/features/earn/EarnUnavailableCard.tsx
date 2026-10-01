@@ -5,12 +5,12 @@
  */
 export function EarnUnavailableCard() {
   return (
-    <section className="ww-earn-card ww-earn-hero" aria-label="Earn balance">
+    <section className="ww-earn-card ww-earn-hero" aria-label="Savings balance">
       <div className="ww-earn-hero__head">
-        <span>Earn balance</span>
+        <span>Savings balance</span>
       </div>
       <span className="ww-earn-hero__note" data-testid="earn-unavailable">
-        Earn isn't available on this network yet.
+        Savings isn't available on this network yet.
       </span>
     </section>
   )

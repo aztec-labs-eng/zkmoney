@@ -1,11 +1,5 @@
-/**
- * The Earn page's hero over `EarnSummary`: the headline value, the growth figure, the amounts
- * still on the rail, the Home figure verbatim, the moves that need a look and the two actions.
- * Every figure arrives through the summary and the card sums nothing: in-flight amounts are their
- * own lines, never folded into a headline, and Home is `useBalance().walletBalance` untouched.
- * What renders, disables or hides follows `capabilities`, never the adapter's identity.
- */
-import { Icon, PrimaryGradientButton, StatusBadge } from "@obsidion/web-ds"
+/** Savings balance, earnings and transfer notices from the shared summary. */
+import { Icon, StatusBadge } from "@obsidion/web-ds"
 import type { EarnCapabilities, EarnHealth, EarnMoveView, EarnSummary } from "@obsidion/front-core"
 import { usdBalance } from "../../ui/format"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
@@ -21,16 +15,16 @@ export interface EarnBalanceCardProps {
   /** `useBalance().walletBalance`, shown verbatim. Nothing is subtracted from it here. */
   walletBalance: string
   balanceKnown: boolean
-  onAdd: () => void
-  onWithdraw: () => void
+  onMove: () => void
   /** "Check again" on the delayed notice: a re-poll of that move. */
   onCheckAgain: (moveId: string) => void
 }
 
 const RATE_TITLE = "Sky Savings Rate today. It can change."
 const ESTIMATE_TITLE = "Estimated at today's rate, refreshes with the network"
-const GROWTH_TITLE = "What your Earn balance is worth above what you added, at today's share price."
-const MOCK_TITLE = "Moves are simulated. Your Home balance doesn't change."
+const GROWTH_TITLE =
+  "What your Savings balance is worth above what you added, at today's share price."
+const MOCK_TITLE = "Moves are simulated. Your Account balance doesn't change."
 /** The neutral capsule the history rows use for "Check again". */
 const TEXT_BUTTON = "zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--neutral"
 
@@ -56,10 +50,10 @@ function notices(attention: EarnMoveView[], health: EarnHealth): Notice[] {
   }
   const failed = attention.filter((view) => view.move.phase === "failed")
   if (failed.some((view) => view.move.kind === "stake")) {
-    out.push({ text: "A move failed. The amount is still in your Home balance." })
+    out.push({ text: "A move failed. The amount is still in your Account balance." })
   }
   if (failed.some((view) => view.move.kind !== "stake")) {
-    out.push({ text: "A move failed. The amount is still in your Earn balance." })
+    out.push({ text: "A move failed. The amount is still in your Savings balance." })
   }
   if (health.sky === "paused") {
     out.push({ text: "Sky is paused. Withdrawals complete when it resumes." })
@@ -85,8 +79,7 @@ export function EarnBalanceCard({
   hydrated,
   walletBalance,
   balanceKnown,
-  onAdd,
-  onWithdraw,
+  onMove,
   onCheckAgain,
 }: EarnBalanceCardProps) {
   // The micro digits are a projection between reads: shown only where the adapter says the
@@ -99,9 +92,9 @@ export function EarnBalanceCard({
   // unknown only over shares whose cost basis the adapter cannot book.
   const growth = summary.growthAtomic ?? (summary.funded ? null : 0n)
   return (
-    <section className="ww-earn-card ww-earn-hero" aria-label="Earn balance">
+    <section className="ww-earn-card ww-earn-hero" aria-label="Savings balance">
       <div className="ww-earn-hero__head">
-        <span>Earn balance</span>
+        <span>Savings balance</span>
         <span
           className="ww-earn-apy"
           data-muted={summary.apyLabel === null || undefined}
@@ -152,13 +145,13 @@ export function EarnBalanceCard({
         <div className="ww-earn-hero__transit">
           {summary.inTransitToEarnAtomic > 0n && (
             <span>
-              On the way to Earn · {usdAtomic(summary.inTransitToEarnAtomic)}
+              On the way to Savings · {usdAtomic(summary.inTransitToEarnAtomic)}
               <StatusBadge label="Moving" badgeStyle="pending" />
             </span>
           )}
           {summary.inTransitToHomeAtomic > 0n && (
             <span>
-              Leaving Earn · {usdAtomic(summary.inTransitToHomeAtomic)}
+              Leaving Savings · {usdAtomic(summary.inTransitToHomeAtomic)}
               <StatusBadge label="Moving" badgeStyle="pending" />
             </span>
           )}
@@ -188,25 +181,18 @@ export function EarnBalanceCard({
       <div className="ww-earn-hero__actions">
         <div className="ww-earn-home-row">
           <span>
-            Home balance · <b>{balanceKnown ? usdBalance(walletBalance) : "—"}</b>
+            Account balance · <b>{balanceKnown ? usdBalance(walletBalance) : "—"}</b>
             {!capabilities.movesFunds && " · doesn't change on the mock rail"}
           </span>
         </div>
         <div className="ww-earn-hero__buttons">
-          <PrimaryGradientButton
-            title="Add funds"
-            testId="earn-add-funds"
-            isDisabled={!summary.canStake}
-            onClick={onAdd}
-          />
           <button
             type="button"
-            className="zkm-btn-reset ww-earn-btn-secondary"
-            disabled={!summary.canExit}
-            data-testid="earn-withdraw"
-            onClick={onWithdraw}
+            className="zkm-btn-reset ww-savings-move"
+            data-testid="savings-move-funds"
+            onClick={onMove}
           >
-            Withdraw
+            Move funds
           </button>
         </div>
       </div>

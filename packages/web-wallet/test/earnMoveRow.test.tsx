@@ -102,7 +102,7 @@ describe("EarnMoveRow", () => {
     )
     expect(row().dataset.pending).toBeDefined()
     expect(text(".ww-earn-row__text b")).toBe("Balance transfer")
-    expect(text(".ww-earn-row__text span")).toBe("Home → Earn")
+    expect(text(".ww-earn-row__text span")).toBe("Account → Savings")
     expect(amount().textContent).toBe("+$1,000.00")
     expect(amount().dataset.positive).toBeDefined()
     expect(badge()).toBe("Moving")
@@ -122,24 +122,20 @@ describe("EarnMoveRow", () => {
     expect(amount().textContent).toBe("+$999.45")
   })
 
-  it("climbs the ladder from the view's step index", async () => {
-    await render(viewOf(move({ phase: "sweeping", phaseEnteredAt: NOW - 10_000 })))
-    expect(subline()).toBe("Converting to savings")
-    expect(rungs().map((li) => li.textContent)).toEqual([
-      "Sent on Aztec",
-      "Releasing to Ethereum",
-      "Converting to savings",
-      "Added to Earn",
-    ])
-    expect(rungs().map((li) => li.dataset.state)).toEqual(["done", "done", "current", "todo"])
-    expect(rungs()[2].getAttribute("aria-current")).toBe("step")
-    expect(buttons()).toEqual([])
-  })
-
-  it("reads the proving stage on the subline before the burn is mined", async () => {
-    await render(viewOf(move({ stage: "proving" })))
-    expect(badge()).toBe("Pending")
-    expect(subline()).toBe("Proving privately")
+  it.each([
+    "submitting",
+    "l2_mined",
+    "awaiting_proven",
+    "finalizing_l1",
+    "released",
+    "sweeping",
+    "pendingClaim",
+  ] as const)("uses simple copy during %s", async (phase) => {
+    await render(viewOf(move({ phase, phaseEnteredAt: NOW - 1000 })))
+    expect(subline()).toBe("Moving funds")
+    expect(badge()).toBe("Moving")
+    expect(rungs()).toEqual([])
+    expect(row().textContent).not.toMatch(/Aztec|Ethereum|Converting/)
   })
 
   it("dates a claimed move at once, with nothing in flight", async () => {
@@ -179,10 +175,10 @@ describe("EarnMoveRow", () => {
       "Receive sUSDS instead",
     ])
     expect(button("Receive sUSDS instead")!.disabled).toBe(true)
-    expect(rungs()).toHaveLength(3)
+    expect(rungs()).toHaveLength(0)
   })
 
-  it("debits Earn for an exit to Home, approximately until its figures settle", async () => {
+  it("debits Earn for an exit to Account, approximately until its figures settle", async () => {
     const exit = move({
       kind: "exit-l2",
       phase: "l2_mined",
@@ -191,7 +187,7 @@ describe("EarnMoveRow", () => {
       arrival: { daiNetAtomic: 1000_020000000000000000n, settled: false },
     })
     await render(viewOf(exit))
-    expect(text(".ww-earn-row__text span")).toBe("Earn → Home")
+    expect(text(".ww-earn-row__text span")).toBe("Savings → Account")
     expect(amount().textContent).toBe("≈ −$1,000.02")
     expect(amount().dataset.positive).toBeUndefined()
 
@@ -214,11 +210,11 @@ describe("EarnMoveRow", () => {
   it("offers Recover alone on a recoverable move, disabled with the recovery note", async () => {
     await render(viewOf(move({ phase: "recoverable", phaseEnteredAt: NOW - 10 * MIN })))
     expect(badge()).toBe("Needs recovery")
-    expect(subline()).toBe("Needs recovery")
+    expect(subline()).toBe("Your transfer needs attention")
     expect(buttons().map((b) => b.textContent)).toEqual(["Recover"])
     expect(button("Recover")!.disabled).toBe(true)
     expect(button("Recover")!.title).toBe(EARN_RECOVER_NOTE)
-    expect(rungs().map((li) => li.dataset.state)).toEqual(["done", "done", "current", "todo"])
+    expect(rungs()).toEqual([])
   })
 
   it("orders a stuck sweep's exits check, sweep, recover", async () => {

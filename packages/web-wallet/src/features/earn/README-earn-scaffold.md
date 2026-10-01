@@ -1,6 +1,6 @@
-# Earn UI scaffold
+# Savings UI scaffold
 
-The Earn screens use `EarnService` from front-core. The browser-local mock moves no funds and is enabled only by `VITE_EARN_MOCK_RAIL=true`. The wallet refuses that flag on mainnet. This scaffold follows Maria's **Earn** frames, with explicit bridge timing, fees and pending transfers for Leila's option 3.
+The Savings screens use `EarnService` from front-core. The browser-local mock moves no funds and is enabled only by `VITE_EARN_MOCK_RAIL=true`. The wallet refuses that flag on mainnet. This scaffold follows Maria's **Earn** frames, with quoted timing, fees and simple pending transfer messages for Leila's option 3.
 
 ## Local preview
 
@@ -10,11 +10,11 @@ With the workspace dependencies built, run from the repository root:
 VITE_EARN_MOCK_RAIL=true corepack pnpm --filter @obsidion/web-wallet dev --host 127.0.0.1 --port 5178 --strictPort
 ```
 
-Open [the local Earn preview](http://127.0.0.1:5178/earn?demo=recovery&earnMock=fast). The existing development-only demo supplies a wallet without chain access or a passkey. Vite hot reload shows source edits immediately. The deployed PR preview uses ordinary wallet sign-in; demo fixtures are development-only.
+Open [the local Savings preview](http://127.0.0.1:5178/earn?demo=recovery&earnMock=fast). The existing development-only demo supplies a wallet without chain access or a passkey. Vite hot reload shows source edits immediately. The deployed PR preview uses ordinary wallet sign-in; demo fixtures are development-only.
 
 ## Try the states
 
-The controls at the bottom of Earn change the speed and scripts. Reset mock clears the simulated positions; Seed a $1,000 stake creates a funded state. Home's displayed balance stays unchanged. Streak preview buttons replace the simulated history with a funded 7, 30 or 100-day example.
+The controls at the bottom of Savings change the speed and scripts. Reset mock clears the simulated positions; Seed a $1,000 stake creates a funded state. Account's displayed balance stays unchanged. Streak preview buttons replace the simulated history with a funded 7, 30 or 100-day example.
 
 | Query word    | State                                                                                 |
 | ------------- | ------------------------------------------------------------------------------------- |
@@ -34,13 +34,13 @@ Combine words, for example `?earnMock=fast,stalled,seeded`. The selection is lat
 
 ## Review checklist
 
-- Add funds: drag the dollar slider, type an exact amount or choose Max. The slider stops at the quoted maximum. Check both placeholder fee rows, net credited amount, duration, and an operation stage before the sheet closes.
-- Pending stake: Earn's headline remains unchanged; a separate transit line and history ladder show its progress.
-- Completed stake: the headline and history show the credited amount after fees.
-- Withdraw to Home: typed dollars convert to shares; Max respects the $2,500 limit; the quote shows the net arrival.
-- Home: its real balance stays unchanged on the mock; the banner uses the same rate as Earn.
-- Add funds is always a one-time transfer. Manual recovery actions stay disabled.
-- Earning streaks count completed days with a funded balance. Top-ups and partial withdrawals keep the start date; a full withdrawal ends the current streak. Milestones at 7, 30 and 100 days award no extra yield.
+- Home: switch between Account and Savings. Account uses the existing wallet balance and actions. Savings shares its position with the detail page, shows six decimal places while earning, and links to the calculator and streak via View earnings.
+- Move funds: swap Account → Savings and Savings → Account. Drag the dollar slider, type an exact amount or choose Max. Check placeholder fees, net arrival and duration. The swap is disabled while submitting.
+- Pending transfers: settled balances exclude amounts in transit. Activity says Moving funds, with no technical phase ladder. Delay and recovery notices remain visible.
+- Completed transfers: Savings and its activity use the credited amount after fees. The mock leaves Account unchanged.
+- Calculator: 1Y, 5Y and 10Y. Effective APY includes compounding; hypothetical monthly contributions arrive at month end. Earnings estimates after a day, month or year use the same compounded rate. Rates may change; these are projections.
+- Transfers are always one-time. Manual recovery actions stay disabled.
+- Streaks count completed funded days. Top-ups and partial withdrawals keep the start date; a full withdrawal ends the streak. Milestones at 7, 30 and 100 days award no extra yield.
 
 ## Connect the real adapter
 

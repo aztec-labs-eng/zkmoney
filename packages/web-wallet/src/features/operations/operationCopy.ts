@@ -136,22 +136,22 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
   // Both Earn flows end on their move record's own rows, so the panel writes no settled row; the
   // settled titles are for those rows.
   "earn-stake": {
-    live: "Adding to Earn",
-    settled: "Added to Earn",
-    failed: "Adding to Earn failed",
-    busy: "Waiting for your funds to move to Earn",
+    live: "Adding to Savings",
+    settled: "Added to Savings",
+    failed: "Adding to Savings failed",
+    busy: "Waiting for your funds to move to Savings",
     icon: "earn",
     outcome: "record",
     ...failures(true),
   },
   "earn-exit": {
-    live: "Withdrawing from Earn",
+    live: "Withdrawing from Savings",
     settled: "Back in Home",
-    failed: "Withdrawing from Earn failed",
-    busy: "Waiting for your funds to leave Earn",
+    failed: "Withdrawing from Savings failed",
+    busy: "Waiting for your funds to leave Savings",
     icon: "earn",
     outcome: "record",
-    ...failures(true, undefined, "Earn"),
+    ...failures(true, undefined, "Savings"),
   },
 }
 

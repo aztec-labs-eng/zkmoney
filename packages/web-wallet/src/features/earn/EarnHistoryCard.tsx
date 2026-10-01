@@ -57,7 +57,7 @@ export function EarnHistoryCard({
     )
     .sort(rowOrder)
   return (
-    <section className="ww-earn-card ww-earn-history" aria-label="Earn history">
+    <section className="ww-earn-card ww-earn-history" aria-label="Savings history">
       <div className="ww-earn-history__controls">
         {/* Holds the left of the row where the Figma's metric segment sat; styled as the hero's
             heading until earn.css grows a history one. */}

@@ -1027,3 +1027,115 @@
     padding: 24px 20px;
   }
 }
+
+/* Account and Savings share the Home wallet card. */
+.ww-savings-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+.ww-savings-tabs {
+  display: flex;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  padding: 4px;
+}
+.ww-savings-tabs button {
+  padding: 9px 18px;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.ww-savings-tabs button[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
+}
+.zkm-btn-reset.ww-savings-move {
+  padding: 10px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  color: var(--text-primary);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.ww-savings-move:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.ww-savings-live {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ww-savings-live small {
+  font-size: 0.55em;
+  color: var(--text-secondary);
+}
+.ww-savings-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.ww-savings-link {
+  display: inline-flex;
+  gap: 10px;
+  margin-top: 20px;
+  color: var(--text-primary);
+  font-size: 14px;
+}
+.ww-savings-visibility {
+  margin-left: auto;
+  font-size: 12px;
+}
+.ww-home-savings .ww-earn-history {
+  background: none;
+  border: 0;
+  padding: 24px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 0;
+}
+.zkm-btn-reset.ww-savings-swap {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 50%;
+  font-size: 24px;
+}
+.ww-savings-swap:disabled {
+  opacity: 0.4;
+}
+@media (max-width: 640px) {
+  .ww-savings-tabs button {
+    padding: 9px 12px;
+  }
+  .zkm-btn-reset.ww-savings-move {
+    padding: 10px 12px;
+  }
+  .ww-savings-toolbar {
+    gap: 8px;
+  }
+  .ww-savings-live {
+    font-size: clamp(28px, 8vw, 42px);
+  }
+}
+
+.ww-home-savings {
+  width: 100%;
+  min-width: 0;
+}
+.ww-home-savings .ww-home__balance-label {
+  flex-wrap: wrap;
+}
+.ww-home-savings .ww-earn-history {
+  box-shadow: none;
+  margin-top: 24px;
+}
+.ww-home-savings .ww-savings-live {
+  font-size: clamp(28px, 4vw, 50px);
+  overflow-wrap: normal;
+}

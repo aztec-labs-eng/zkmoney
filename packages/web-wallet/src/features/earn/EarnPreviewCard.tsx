@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { apyLabel, simpleEarnings } from "@obsidion/front-core"
+import { apyLabel, projectLumpSum } from "@obsidion/front-core"
 import { usdBalance } from "../../ui/format"
 import { usdCompactAtomic } from "./earnFormat"
 
@@ -21,11 +21,18 @@ export function EarnPreviewCard({
   apy: number | null
   children: ReactNode
 }) {
-  const per = apy === null ? null : simpleEarnings(amount, apy)
+  const per =
+    apy === null
+      ? null
+      : {
+          day: projectLumpSum(amount, 1 / 365, apy) - amount,
+          month: projectLumpSum(amount, 1 / 12, apy) - amount,
+          year: projectLumpSum(amount, 1, apy) - amount,
+        }
   const tiles = per && [
-    { label: "Every day", value: per.day, note: "pays out while you sleep" },
-    { label: "Every month", value: per.month, note: "about a coffee" },
-    { label: "Every year", value: per.year, note: "before compounding" },
+    { label: "After a day", value: per.day, note: "automatically compounded" },
+    { label: "After a month", value: per.month, note: "automatically compounded" },
+    { label: "After a year", value: per.year, note: "automatically compounded" },
   ]
   return (
     <section className="ww-earn-card ww-earn-preview" aria-label="Earnings preview">

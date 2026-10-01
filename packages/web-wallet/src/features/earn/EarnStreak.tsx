@@ -26,8 +26,8 @@ export function EarnStreak({ summary, hydrated }: { summary: EarnSummary; hydrat
       </div>
       <p>
         {summary.funded
-          ? "Your streak grows while you have funds in Earn. No daily check-ins needed."
-          : "Add funds to Earn to start counting the days."}
+          ? "Your streak grows while you have funds in Savings. No daily check-ins needed."
+          : "Add funds to Savings to start counting the days."}
       </p>
       {(!summary.funded || active) && (
         <>

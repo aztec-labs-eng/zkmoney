@@ -194,7 +194,7 @@ describe("phone shell", () => {
     if (phone) click("Open menu")
     expect([...host.querySelectorAll(".ww-sidebar__menu .ww-nav-item")].map((b) => b.textContent)).toEqual([
       "Home", "Contacts", "Deposit", ...(phone ? ["Receive", "Send"] : ["Send", "Receive"]),
-      "Withdraw", "Earn", "Activity", "Settings",
+      "Withdraw", "Savings", "Activity", "Settings",
     ])
   })
   it.each([true, false])("ships no Earn entry without its flag when phone=%s", (phone) => {

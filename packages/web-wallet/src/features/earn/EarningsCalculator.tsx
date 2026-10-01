@@ -4,7 +4,7 @@ import { usdBalance } from "../../ui/format"
 import { usdKilo } from "./earnFormat"
 
 /** Horizons the chart offers, each drawn as ten bars, or one per month for the year. */
-const HORIZONS = [1, 5, 10, 30] as const
+const HORIZONS = [1, 5, 10] as const
 type Horizon = (typeof HORIZONS)[number]
 const GRID_LINES = 5
 
@@ -85,7 +85,7 @@ export function EarningsCalculator({
 }) {
   // Uncontrolled defaults keep the screen's state to what other cards read (the start amount).
   const [monthly, setMonthly] = useLocal(100, monthlyProp, onMonthlyChange)
-  const [horizon, setHorizon] = useLocal<Horizon>(10, horizonProp, onHorizonChange)
+  const [horizon, setHorizon] = useLocal<Horizon>(1, horizonProp, onHorizonChange)
   const points = bars(start, monthly, horizon, apy ?? 0)
   const last = points[points.length - 1]
   const max = Math.max(last.total, 1)
@@ -101,7 +101,9 @@ export function EarningsCalculator({
             In {horizon} {horizon === 1 ? "year" : "years"}
             {apy === null
               ? ", based on contributions only. Rate unavailable."
-              : `, including ${usdBalance(String(earnings))} in earnings at today's rate.`}
+              : `, including ${usdBalance(
+                  String(earnings),
+                )} in earnings with automatic compounding at today's rate.`}
           </small>
         </div>
         <div className="ww-earn-calc__inputs">

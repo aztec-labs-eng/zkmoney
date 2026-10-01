@@ -1,17 +1,10 @@
-/**
- * One history row per Earn move: which transfer it is, the amount from Earn's side and, while the
- * move is still on its way, the phase pill, a subline that says what is being waited on, the
- * ladder of rungs it climbs and the exits it may offer. Everything derived arrives through the
- * `EarnMoveView`; the row keeps no clock of its own. A finished move reads as the Figma's rows do:
- * title, route, amount, timestamp.
- */
+/** Transfer activity with simple progress copy and explicit attention states. */
 import { StatusBadge, type StatusBadgeStyle } from "@obsidion/web-ds"
 import {
   EARN_DELAYED_SUBLINE,
   EARN_RECOVER_NOTE,
   EARN_TERMINAL_PHASES,
   earnPhaseCopy,
-  earnSteps,
   sharesToDai,
   type EarnMove,
   type EarnMoveExit,
@@ -54,9 +47,9 @@ export interface EarnMoveRowProps {
 function headingFor(move: EarnMove): { title: string; subtitle: string } {
   switch (move.kind) {
     case "stake":
-      return { title: "Balance transfer", subtitle: "Home → Earn" }
+      return { title: "Balance transfer", subtitle: "Account → Savings" }
     case "exit-l2":
-      return { title: "Balance transfer", subtitle: "Earn → Home" }
+      return { title: "Balance transfer", subtitle: "Savings → Account" }
     case "exit-l1":
       return {
         title: "Withdrawal",
@@ -105,19 +98,20 @@ export function EarnMoveRow({ view, onCheckAgain, onExit }: EarnMoveRowProps) {
   const pending = !EARN_TERMINAL_PHASES.has(move.phase)
   const { title, subtitle } = headingFor(move)
   const amount = amountFor(move)
-  const badge = badgeFor(move.phase, copy.pill)
+  const badge = badgeFor(move.phase, pending && move.phase !== "recoverable" ? "Moving" : copy.pill)
   const subline = !pending
     ? rowTimestamp(move.endTime ?? move.startTime)
     : view.delayed
     ? EARN_DELAYED_SUBLINE
-    : (move.stage === "proving" && copy.proving) || copy.status
-  const steps = earnSteps(move.kind)
+    : move.phase === "recoverable"
+    ? "Your transfer needs attention"
+    : "Moving funds"
   const exits = EXIT_ORDER.flatMap((kind) => view.exits.filter((exit) => exit.kind === kind))
   return (
     <div className="ww-earn-row" data-pending={pending || undefined} data-phase={move.phase}>
       <span className="ww-earn-row__who">
         <span className="ww-earn-row__avatar" aria-hidden>
-          E
+          S
         </span>
         <span className="ww-earn-row__text">
           <b>{title}</b>
@@ -129,19 +123,6 @@ export function EarnMoveRow({ view, onCheckAgain, onExit }: EarnMoveRowProps) {
         {badge && <StatusBadge label={badge.label} badgeStyle={badge.style} />}
         <span className="ww-earn-row__subline">{subline}</span>
       </span>
-      {pending && (
-        <ol className="ww-earn-row__ladder" aria-label="Progress">
-          {steps.map((step, i) => (
-            <li
-              key={step.phase}
-              data-state={i < view.stepIndex ? "done" : i === view.stepIndex ? "current" : "todo"}
-              aria-current={i === view.stepIndex ? "step" : undefined}
-            >
-              {step.label}
-            </li>
-          ))}
-        </ol>
-      )}
       {exits.length > 0 && (
         <div className="ww-earn-row__exits zkm-activity-row__actions">
           {exits.map((exit) => {
