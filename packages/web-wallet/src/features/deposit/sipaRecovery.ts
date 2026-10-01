@@ -57,6 +57,7 @@ import {
   requireTupleField,
 } from "../../config/oxideTuple"
 import { registrationRefundConfirmed } from "../onboarding/registrationQuoteRecovery"
+import { healRegistrationDeposits } from "../onboarding/registrationDepositSeed"
 import { registrationRecordForSipa } from "../onboarding/webRegistration"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
@@ -523,7 +524,11 @@ export async function readStrandedToken(
   token: Address,
 ): Promise<{ record: SIPADepositRecord; token: SipaFundingToken; balance: string }> {
   const config = getConfig()
-  const record = SIPADepositStore.get(new WebStorageAdapter()).get(sipa)
+  // A registration address has a deposit record only once the registration seeds one.
+  await healRegistrationDeposits(config).catch(() => 0)
+  const store = SIPADepositStore.get(new WebStorageAdapter())
+  await store.load()
+  const record = store.get(sipa)
   if (!record) {
     throw new Error(
       "This wallet has no deposit at that address. Open the wallet that made the address and try there.",
