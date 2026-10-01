@@ -394,7 +394,7 @@ describe("WithdrawFreshModal", () => {
       await toReview()
       const [, fasterOption] = await openSpeeds()
       expect(fasterOption!.disabled).toBe(true)
-      expect(fasterOption!.textContent).toBe(`Faster${sheet.FASTER_BLOCKED_COPY}`)
+      expect(fasterOption!.textContent).toBe(`Faster${sheet.BALANCE_TIP_BLOCKED_COPY}`)
       await act(async () => picker().click())
       await click("Withdraw privately")
       expect(sentTips()).toEqual([0n, 0n])
