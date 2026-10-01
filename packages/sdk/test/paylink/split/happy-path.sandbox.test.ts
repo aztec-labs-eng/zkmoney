@@ -509,17 +509,17 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     expect((await receiverService.getSplitLinkStatus(receiverPot)).potTotal).toBe(100000n)
   }, 1_800_000)
 
-  it("distribute reverts when the amounts don't sum to the pot", async () => {
+  it("distribute reverts when the amounts don't cover the pot", async () => {
     const params = await twoMemberPot(1)
     await fundBy(params, 100000n)
 
-    // Signs 90000 while the pot holds 100000 — the sum-equality assert must reject the payout.
+    // Signs 90000 while the slots hold 100000: slot money can never be left behind by a payout.
     const short = [90000n, 0n]
     await expect(async () => {
       const d = await senderService.distributeSplit(params, short, [
         await signFor(senderMaster, 0, params, short),
       ])
       await d.txPromise
-    }).rejects.toThrow(/amounts must sum to the pot/)
+    }).rejects.toThrow(/amounts must cover the pot/)
   }, 1_200_000)
 })
