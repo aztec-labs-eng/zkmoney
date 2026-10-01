@@ -225,7 +225,7 @@ describe("recoverSipaDeposit", () => {
       expect.objectContaining({
         record: rec,
         target: WALLET,
-        token: RECORD_TOKEN,
+        tokens: [RECORD_TOKEN],
         chainId: 11155111,
         stealthKey,
         store,
@@ -241,7 +241,9 @@ describe("recoverSipaDeposit", () => {
     const rec = record({ tokenAddress: zeroAddress, tokenSymbol: "ETH", tokenDecimals: 18 })
     await expect(recoverSipaDeposit(rec, deps(readHolding, [DAI], 10n ** 16n))).resolves.toBe(HASH)
     expect(readHolding).not.toHaveBeenCalled()
-    expect(run).toHaveBeenCalledWith(expect.objectContaining({ record: rec, token: zeroAddress }))
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({ record: rec, tokens: [zeroAddress] }),
+    )
   })
 
   it("refuses an ETH deposit whose address holds no ETH", async () => {
@@ -254,7 +256,7 @@ describe("recoverSipaDeposit", () => {
     const readHolding = holding(5n)
     await expect(recoverSipaDeposit(record(), deps(readHolding))).resolves.toBe(HASH)
     expect(readHolding).toHaveBeenCalledWith(SIPA, [DAI])
-    expect(run).toHaveBeenCalledWith(expect.objectContaining({ token: TUPLE_TOKEN }))
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ tokens: [TUPLE_TOKEN] }))
   })
 
   it("moves the accepted token that holds the funds, not the one the record names", async () => {
@@ -266,7 +268,7 @@ describe("recoverSipaDeposit", () => {
     expect(readHolding).toHaveBeenCalledWith(SIPA, [DAI, USDC])
     expect(run).toHaveBeenCalledWith(
       expect.objectContaining({
-        token: TYPED,
+        tokens: [TYPED],
         record: expect.objectContaining({
           tokenAddress: TYPED,
           tokenSymbol: "USDC",
