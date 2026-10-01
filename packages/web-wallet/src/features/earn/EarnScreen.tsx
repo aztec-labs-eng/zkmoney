@@ -56,8 +56,6 @@ function EarnPage({ service }: { service: EarnService }) {
         capabilities={capabilities}
         health={snapshot.health}
         hydrated={hydrated}
-        walletBalance={walletBalance}
-        balanceKnown={balanceKnown}
         onMove={() => setSheet(true)}
         onCheckAgain={onCheckAgain}
       />

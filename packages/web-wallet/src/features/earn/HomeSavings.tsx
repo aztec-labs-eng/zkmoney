@@ -61,7 +61,6 @@ function HomeSavingsContent({ children }: { children: ReactNode }) {
           <div className="ww-home__balance">
             <div className="ww-home__balance-label">
               <span>Balance</span>
-              <span className="ww-earn-apy">{summary.apyLabel ?? "Rate unavailable"}</span>
               <button
                 type="button"
                 className="zkm-btn-reset ww-savings-visibility"
@@ -74,6 +73,7 @@ function HomeSavingsContent({ children }: { children: ReactNode }) {
                   <Icon name={hideBalances ? "eye-off" : "eye"} size={18} />
                 )}
               </button>
+              <span className="ww-earn-apy">{summary.apyLabel ?? "Rate unavailable"}</span>
             </div>
             {!hideBalances && !hydrated ? (
               <BalanceSkeleton />

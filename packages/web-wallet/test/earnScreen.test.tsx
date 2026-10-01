@@ -238,8 +238,8 @@ describe("EarnScreen", () => {
     expect(balance()).toBe("$0.00")
     expect(text()).toContain("What $1,000 earns at 5.5% APY")
     expect(text()).toContain("No transactions yet")
-    expect(text()).toContain("Account balance · $1,250.02")
-    expect(text()).toContain("doesn't change on the mock rail")
+    expect(host.querySelector(".ww-earn-home-row")).toBeNull()
+    expect(text()).not.toContain("doesn't change on the mock rail")
     expect(host.querySelector(".ww-earn-pill--mock")).toBeNull()
     expect(rows()).toEqual([])
     expect(text()).not.toContain("30Y")
@@ -297,7 +297,7 @@ describe("EarnScreen", () => {
     expect(row.textContent).toContain("Moving funds")
     expect(text()).toContain("On the way to Savings · $643.27")
     expect(balance()).toBe("$0.00")
-    expect(text()).toContain("Account balance · $1,250.02")
+    expect(host.querySelector(".ww-earn-home-row")).toBeNull()
     expect(text()).not.toContain("No transactions yet")
 
     await land()
@@ -308,7 +308,7 @@ describe("EarnScreen", () => {
     expect(rungs(rows()[0])).toEqual([])
     expect(text()).not.toContain("On the way to Savings")
     expect(balance()).toMatch(/^\$642\.72/)
-    expect(text()).toContain("Account balance · $1,250.02")
+    expect(host.querySelector(".ww-earn-home-row")).toBeNull()
     expect(byTestId<HTMLButtonElement>("savings-move-funds")?.disabled).toBe(false)
   })
 
@@ -323,7 +323,7 @@ describe("EarnScreen", () => {
 
     // Home covers it; the $2,500 public limit does not.
     await render(10_000n * WAD)
-    expect(text()).toContain("Account balance · $10,000.00")
+    expect(host.querySelector(".ww-earn-home-row")).toBeNull()
     await click("savings-move-funds")
     await type("2600")
     await settle()
@@ -362,7 +362,7 @@ describe("EarnScreen", () => {
     expect(text()).not.toContain("Leaving Savings")
     expect(balance()).toBe("$0.00")
     expect(byTestId<HTMLButtonElement>("savings-move-funds")?.disabled).toBe(false)
-    expect(text()).toContain("Account balance · $1,250.02")
+    expect(host.querySelector(".ww-earn-home-row")).toBeNull()
   })
 
   it("keeps Home off the port: the snapshot carries no Home debit", async () => {
@@ -372,7 +372,7 @@ describe("EarnScreen", () => {
     await addThousand()
     expect(service.getSnapshot()).not.toHaveProperty("homeDebitAtomic")
     expect(service.getSnapshot().position?.sharesAtomic).toBeGreaterThan(0n)
-    expect(text()).toContain("Account balance · $1,250.02")
+    expect(host.querySelector(".ww-earn-home-row")).toBeNull()
   })
   it("shares the live Savings position with Home and swaps transfer direction", async () => {
     await render(HOME, INSTANT, true)

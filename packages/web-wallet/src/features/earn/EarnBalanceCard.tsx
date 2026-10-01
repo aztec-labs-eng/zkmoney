@@ -1,7 +1,6 @@
 /** Savings balance, earnings and transfer notices from the shared summary. */
 import { Icon, StatusBadge } from "@obsidion/web-ds"
 import type { EarnCapabilities, EarnHealth, EarnMoveView, EarnSummary } from "@obsidion/front-core"
-import { usdBalance } from "../../ui/format"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
 import { splitTicking, usdAtomic } from "./earnFormat"
 
@@ -12,9 +11,6 @@ export interface EarnBalanceCardProps {
   health: EarnHealth
   /** Moves read from storage and the position read once; the headline shimmers until then. */
   hydrated: boolean
-  /** `useBalance().walletBalance`, shown verbatim. Nothing is subtracted from it here. */
-  walletBalance: string
-  balanceKnown: boolean
   onMove: () => void
   /** "Check again" on the delayed notice: a re-poll of that move. */
   onCheckAgain: (moveId: string) => void
@@ -76,8 +72,6 @@ export function EarnBalanceCard({
   capabilities,
   health,
   hydrated,
-  walletBalance,
-  balanceKnown,
   onMove,
   onCheckAgain,
 }: EarnBalanceCardProps) {
@@ -173,12 +167,6 @@ export function EarnBalanceCard({
         </div>
       )}
       <div className="ww-earn-hero__actions">
-        <div className="ww-earn-home-row">
-          <span>
-            Account balance · <b>{balanceKnown ? usdBalance(walletBalance) : "—"}</b>
-            {!capabilities.movesFunds && " · doesn't change on the mock rail"}
-          </span>
-        </div>
         <div className="ww-earn-hero__buttons">
           <button
             type="button"

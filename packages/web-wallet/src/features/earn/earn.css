@@ -145,7 +145,7 @@
 .ww-earn-hero__actions {
   display: flex;
   align-items: stretch;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 16px;
   flex-wrap: wrap;
 }
