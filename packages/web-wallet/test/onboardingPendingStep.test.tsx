@@ -2003,8 +2003,8 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     // The source stage answers first (no held key here), then the gate opens.
     await settleReads()
     expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
-    // The campaign's sign-up sheet, mirrored: what the browser shows next, not the sign-in copy.
-    expect(container.textContent).toContain("Create account by saving a passkey on your phone")
+    // The campaign's sign-up sheet, mirrored: what to do with the QR code, not the sign-in copy.
+    expect(container.textContent).toContain("Scan QR code to save the key on your phone")
     expect(container.textContent).not.toContain("signed up with")
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(container.querySelector('button[aria-label="Close"]')).toBeNull()
@@ -4810,8 +4810,8 @@ describe("deposit terms step — before any passkey prompt", () => {
       await click(
         button("Continue with your passkey")
           ? "Continue with your passkey"
-          : button("Create account using my phone")
-          ? "Create account using my phone"
+          : button("Show QR Code")
+          ? "Show QR Code"
           : "Create account with passkey",
       )
     }
@@ -4877,7 +4877,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     describe("the threshold, before any passkey", () => {
       /** The CTA on either posture: a laptop's creation sheet, a phone's card. */
       const passkeyCta = () =>
-        button("Create account using my phone") ??
+        button("Show QR Code") ??
         button("Create account with passkey") ??
         button("Create another passkey")
       const walkToWelcome = async () => {
@@ -5440,7 +5440,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       }))
 
     it.each([
-      ["Create account using my phone", "phone"],
+      ["Show QR Code", "phone"],
       ["Have a security key? Use it instead", "security-key"],
     ] as const)("the ticket sheet's %s creates the account on its route", async (label, route) => {
       ticketStash({ amount: 20n * ONE })
@@ -5547,7 +5547,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(pickOf(gate.mock.calls[1]?.[0])).toBeUndefined()
       expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
       expect(h.createAccount).toHaveBeenCalledTimes(1)
-      await click("Create account using my phone")
+      await click("Show QR Code")
       await settleReads()
       expect(h.createAccount.mock.calls[1]?.[5]).toMatchObject({ route: "phone" })
     })
@@ -6281,11 +6281,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(container.textContent).toContain("Choose your")
         await typeTag("taga")
         await click("Claim tag")
-        await click(
-          button("Create account using my phone")
-            ? "Create account using my phone"
-            : "Create account with passkey",
-        )
+        await click(button("Show QR Code") ? "Show QR Code" : "Create account with passkey")
         await settleReads()
         expect(container.textContent).toContain("all-set")
         expect(container.textContent).not.toContain("Keep this tab open")
