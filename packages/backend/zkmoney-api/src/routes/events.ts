@@ -589,6 +589,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
     prompts: ["0", "1", "2+"],
     attempt: ["1", "2", "3+"],
     elapsed: ["under_1s", "1_10s", "10_60s", "over_60s"],
+    phone_reach: ["ok", "no_hybrid", "unknown"],
     device_class: ["phone", "laptop"],
     os: ["ios", "macos", "android", "windows", "linux", "chromeos", "unknown"],
     browser: ["safari", "chrome", "edge", "firefox", "samsung", "brave", "unknown"],
