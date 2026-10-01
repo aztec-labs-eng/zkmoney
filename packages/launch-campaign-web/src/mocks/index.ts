@@ -37,7 +37,7 @@ export const SHARE_POST_DRAFT =
 // dev panel (gear button) and by URL params, e.g.
 //   ?screen=queue  ?lookup=one-role  ?sign=already-claimed  ?waiver=expired  ?reset=1
 //   ?refusal=InAppBrowser (or NotSupportedError, ...): the sign-up sheet opens on that refusal
-//   ?as=x-iphone|x-android|iphone-app|android-app: the page reads that device's user agent
+//   ?as=x-iphone|x-android|iphone-app|android-app|telegram-iphone: the page reads as that app's browser
 // Active in dev builds; production builds must opt in with VITE_ENABLE_DEV_TOOLS=true
 // (set on Vercel previews while the front end runs on mocks).
 // ---------------------------------------------------------------------------
@@ -123,9 +123,14 @@ const DEV_USER_AGENTS: Record<string, string> = {
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0",
   "android-app":
     "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36",
+  // Safari's user agent; the bridge set below is what names it.
+  "telegram-iphone":
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/22F76 Safari/604.1",
 }
-const devUserAgent = DEV_TOOLS_ENABLED ? DEV_USER_AGENTS[params.get("as") ?? ""] : undefined
+const devAs = DEV_TOOLS_ENABLED ? params.get("as") ?? "" : ""
+const devUserAgent = DEV_USER_AGENTS[devAs]
 if (devUserAgent) Object.defineProperty(navigator, "userAgent", { get: () => devUserAgent })
+if (devAs === "telegram-iphone") Object.assign(window, { TelegramWebviewProxy: {} })
 
 function readJson<T>(key: string, fallback: T): T {
   try {

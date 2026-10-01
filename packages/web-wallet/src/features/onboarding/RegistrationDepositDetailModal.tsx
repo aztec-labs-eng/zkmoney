@@ -44,6 +44,7 @@ import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrat
 import type { RegistrationTerms, SweepDeductions } from "./registrationTerms"
 import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
+import { SELF_SWEEP_PRIVACY } from "../deposit/DepositExitModal"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
 import {
@@ -527,6 +528,15 @@ export function ManualSweepAction({
               : SWEEP_STAGE_LABELS[stage as L1ExitStage]
             : "Sweep manually"}
         </button>
+      )}
+      {!refusal && !busy && (
+        <p
+          className="zkm-type-body-sm"
+          data-testid="manual-sweep-privacy"
+          style={{ color: "var(--text-secondary)", marginTop: 6 }}
+        >
+          {SELF_SWEEP_PRIVACY}
+        </p>
       )}
       {refusal && (
         <PasskeyRefusal

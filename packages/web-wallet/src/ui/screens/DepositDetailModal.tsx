@@ -71,8 +71,8 @@ export function DepositDetailModal({
   record: SIPADepositRecord
   /** Set when this SIPA registered a name: the detail names the registration identity. */
   registrationTag?: string
-  /** The exit the row offers, if any. */
-  exit?: { title: string; onStart: () => void }
+  /** The exit the row offers, if any. A sweep is an escape hatch, so it is not the gradient button. */
+  exit?: { title: string; onStart: () => void; sweep?: boolean }
   onClose: () => void
 }) {
   const config = getConfig()
@@ -217,7 +217,13 @@ export function DepositDetailModal({
       {record.phase === "recoverable" && (
         <p className="ww-sheet__note">{unsweepableCopy(record)}</p>
       )}
-      {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
+      {exit && (
+        <PrimaryGradientButton
+          title={exit.title}
+          buttonStyle={exit.sweep ? "dark" : undefined}
+          onClick={exit.onStart}
+        />
+      )}
     </Modal>
   )
 }

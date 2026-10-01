@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 import { OPEN_IN_BROWSER_COPY as COPY, currentAppDropsOpenLink } from "@obsidion/passkey-web"
 import { carryEscapeParams } from "../lib/browserEscapeUrl"
+import { inAppCardShown, inAppCardTapped } from "../lib/inAppPings"
+import type { InAppCardWhen } from "../lib/metrics"
 import { GlassPill, GradientButton } from "./Chrome"
 
 type CopyState = "idle" | "copied" | "failed"
@@ -8,14 +10,24 @@ type CopyState = "idle" | "copied" | "failed"
 /**
  * The way out of an app's built-in browser: a link to the phone's browser, and beside it the
  * manual route and a copyable link, shown from the start because the link may do nothing or
- * replace this page with the app's own error.
+ * replace this page with the app's own error. Every in-app card renders this block, so it is
+ * where the card is counted: shown once per page load per `when`, and each tap on its controls.
  */
-export function OpenInBrowser({ href, url }: { href: string; url: string }) {
+export function OpenInBrowser({
+  href,
+  url,
+  when,
+}: {
+  href: string
+  url: string
+  when: InAppCardWhen
+}) {
   const [copy, setCopy] = useState<CopyState>("idle")
   const revertTimer = useRef<number>(undefined)
   /** Bumped per copy and on unmount, so only the latest copy on a mounted pane reports. */
   const latestCopy = useRef(0)
   useEffect(() => carryEscapeParams(url), [url])
+  useEffect(() => inAppCardShown(when), [when])
   useEffect(
     () => () => {
       latestCopy.current++
@@ -25,6 +37,7 @@ export function OpenInBrowser({ href, url }: { href: string; url: string }) {
   )
 
   const copyLink = async () => {
+    inAppCardTapped(when, "copy_link")
     const mine = ++latestCopy.current
     clearTimeout(revertTimer.current)
     let result: CopyState = "copied"
@@ -59,7 +72,11 @@ export function OpenInBrowser({ href, url }: { href: string; url: string }) {
   }
   return (
     <div className="lcw-escape" data-testid="open-in-browser">
-      <a className="lcw-btn-gradient lcw-escape__primary" href={href}>
+      <a
+        className="lcw-btn-gradient lcw-escape__primary"
+        href={href}
+        onClick={() => inAppCardTapped(when, "open_link")}
+      >
         {COPY.open}
       </a>
       <p className="lcw-escape__hint">{COPY.hint}</p>

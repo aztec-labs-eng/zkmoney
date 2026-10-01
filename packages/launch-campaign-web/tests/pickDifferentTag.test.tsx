@@ -57,6 +57,7 @@ const { resetPingDedupe } = await import("../src/lib/metrics")
 const { beginReserveAttempt, resetReserveAttemptsForTests } = await import(
   "../src/lib/reserveAttempts"
 )
+const { captureEscapeArrival, resetEscapeArrivalForTests } = await import("../src/lib/escapeMark")
 
 const user: WaitlistUser = {
   handle: "alice",
@@ -84,6 +85,8 @@ beforeEach(() => {
   setJoined(true)
   resetPingDedupe()
   resetReserveAttemptsForTests()
+  resetEscapeArrivalForTests()
+  window.history.replaceState(null, "", "/")
   signOutRequests.length = 0
   requests.length = 0
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -186,6 +189,31 @@ describe("Pick a different tag", () => {
       ["ping", "campaign_queue_viewed", {}],
       ["ping", "campaign_tag_switch_clicked", { screen: "tag_reserved" }],
       ["ping", "campaign_reserve_attempted", { attempt: "2+" }],
+    ])
+  })
+
+  it("keeps a load from the in-app card's link marked: the next tag's reservation is too", async () => {
+    window.history.replaceState(null, "", "/?via=in_app_card&in_app=ios_x")
+    captureEscapeArrival()
+    beginReserveAttempt().reserved(true)
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <AppProvider>
+            <Waitlist />
+          </AppProvider>
+        </QueryClientProvider>,
+      ),
+    )
+    await flush()
+    await act(async () => container.querySelector<HTMLButtonElement>(".lcw-switch-tag")!.click())
+    await flush()
+    beginReserveAttempt().reserved(false)
+
+    const mark = { via: "in_app_card", in_app: "ios_x" }
+    expect(requests.filter(([, event]) => event === "campaign_reserved")).toEqual([
+      ["ping", "campaign_reserved", { fee_waived: true, attempt: "1", ...mark }],
+      ["ping", "campaign_reserved", { fee_waived: false, attempt: "2+", ...mark }],
     ])
   })
 })

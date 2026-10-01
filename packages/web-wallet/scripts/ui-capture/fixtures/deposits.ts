@@ -55,7 +55,7 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
     sync: (...args) => real.sync(...args),
     nextSelfNonce: () => { throw new Error("Unmocked SIPA nonce allocation in a UI capture") },
     broadcastResolvedSipa: () => { throw new Error("Unmocked SIPA broadcast in a UI capture") },
-
+    broadcastTxHashes: async () => new Set<string>(),
     potDepositAddress: () => { throw new Error("Unmocked pot deposit address in a UI capture") },
   }
   return gateway
