@@ -1446,7 +1446,7 @@ describe("the laptop help card after a closed sheet", () => {
       .map(([, props]) => props as Record<string, unknown>)
 
   /** A laptop sign-up through the steps sheet's `route`, its sheet scripted by `s`. */
-  async function closeOnLaptop(s: Sheet, route = "Create account using my phone") {
+  async function closeOnLaptop(s: Sheet, route = "Show QR Code") {
     account.select.mockImplementationOnce(sheet(s))
     await render()
     await signUp()
@@ -1695,7 +1695,7 @@ describe("the laptop help card after a closed sheet", () => {
     account.select.mockImplementationOnce(sheet({ openFor: 25_000, hold }))
     await render()
     await signUp()
-    await act(async () => clickText("Create account using my phone"))
+    await act(async () => clickText("Show QR Code"))
     act(() => root.unmount())
     root = createRoot(container)
     await act(async () => release())
@@ -1709,7 +1709,7 @@ describe("the laptop help card after a closed sheet", () => {
     account.select.mockImplementationOnce(sheet({ openFor: 2_000, created: true, hold: holdA }))
     await render()
     await signUp()
-    await act(async () => clickText("Create account using my phone"))
+    await act(async () => clickText("Show QR Code"))
     act(() => root.unmount())
     root = createRoot(container)
 
@@ -1718,7 +1718,7 @@ describe("the laptop help card after a closed sheet", () => {
     account.select.mockImplementationOnce(sheet({ openFor: 25_000, hold: holdB }))
     await render()
     await signUp()
-    await act(async () => clickText("Create account using my phone"))
+    await act(async () => clickText("Show QR Code"))
     await act(async () => releaseA())
     await flush()
     await act(async () => releaseB())
