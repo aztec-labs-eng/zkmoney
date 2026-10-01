@@ -1,0 +1,26 @@
+{
+  "scenario": "activity",
+  "path": "/links/new?flowFixture=success&ticketFixture=on",
+  "ready": { "label": "Amount" },
+  "steps": [
+    { "action": "fill", "label": "Amount", "value": "12" },
+    {
+      "action": "screenshot",
+      "file": "amount-ticket-hint.png",
+      "state": "Create paylink: the ticket threshold named on the amount step"
+    },
+    { "action": "fill", "label": "Amount", "value": "25" },
+    { "action": "click", "role": "button", "name": "Next", "exact": true },
+    { "action": "click", "role": "button", "name": "Confirm", "exact": true },
+    {
+      "action": "waitFor",
+      "text": "This link can be used by a new user to get their zk.money tag for free."
+    },
+    {
+      "action": "screenshot",
+      "file": "review-ticket-grant.png",
+      "state": "Create paylink: the review says a new user can use the link for their tag"
+    }
+  ],
+  "finalScreenshot": false
+}

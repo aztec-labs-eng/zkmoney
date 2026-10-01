@@ -23,6 +23,7 @@ export function flowFixturePlugin(walletDir) {
     ["features/onboarding/webRegistration.ts", "registration.ts"],
     ["features/onboarding/useDepositWatch.ts", "registration-deposit.ts"],
     ["features/onboarding/oxideOnboarding.ts", "registration-account.ts"],
+    ["features/paylink/goldenTicketOffer.ts", "golden-ticket-offer.ts"],
   ].map(([source, fixture]) => [path.join(walletDir, "src", source), path.join(fixtures, fixture)]))
   const contextConsumers = new Set([
     "features/allowance/useSponsoredAllowance.ts",
