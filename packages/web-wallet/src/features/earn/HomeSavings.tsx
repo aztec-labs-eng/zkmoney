@@ -97,16 +97,11 @@ function HomeSavingsContent({ children }: { children: ReactNode }) {
                 )}
               </span>
             )}
-            <div className="ww-savings-caption">
-              <span>
-                {ticking
-                  ? "Live estimate. Earnings compound automatically."
-                  : "Earnings compound automatically."}
-              </span>
-              {!service.capabilities.movesFunds && (
+            {!service.capabilities.movesFunds && (
+              <div className="ww-savings-caption">
                 <span className="ww-earn-apy ww-earn-pill--mock">Mock rail</span>
-              )}
-            </div>
+              </div>
+            )}
             <Link className="ww-savings-link" to="/earn">
               View earnings <span aria-hidden>→</span>
             </Link>
