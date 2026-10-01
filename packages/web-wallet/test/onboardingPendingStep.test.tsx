@@ -1047,6 +1047,28 @@ describe("pending step — escape, custody, and background closes", () => {
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
+  it("a confirmed record never gives way to another open record's address", async () => {
+    vi.useFakeTimers()
+    const OTHER_SIPA = "0x00000000000000000000000000000000000000c9"
+    await getPendingStore().upsert(
+      "0x00000000000000000000000000000000000000ab",
+      {},
+      baseRecord({ tag: "otherta", sipaAddress: OTHER_SIPA, startTime: Date.now() - 60_000 }),
+    )
+    await seedRecord()
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1 })
+    await render()
+    await act(async () => {
+      await getPendingStore().close(ACCOUNT, "confirmed")
+    })
+    expect(container.textContent).not.toContain("otherta")
+    expect(container.innerHTML.toLowerCase()).not.toContain(OTHER_SIPA.slice(2))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_600)
+    })
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
   it("a held tick that loses to a needs_recovery close never fabricates the identity", async () => {
     await seedRecord({ broadcast: false })
     await render()
@@ -1443,6 +1465,13 @@ describe("pending step — the check control is the only affordance", () => {
     await seedRecord({ fundedAt: Date.now() })
     await render()
     expect(container.textContent).toContain("Your deposit is in")
+  })
+
+  it("a swept record still awaiting its deposit never asks for one again", async () => {
+    await seedRecord({ sweptAt: Date.now(), sweepTxHash: `0x${"11".repeat(32)}` })
+    await render()
+    expect(container.textContent).toContain("Confirming your name")
+    expect(container.textContent).not.toContain("Send at least")
   })
 })
 

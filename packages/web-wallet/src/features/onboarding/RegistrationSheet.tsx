@@ -200,10 +200,13 @@ function RegistrationSheetPayment({
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   if (funded || covered) {
     return (
-      <div className="ww-deposit-panel ww-deposit-panel--funded">
-        <Icon name="check-circle" size={20} color="var(--accent-green)" />
-        <span>Deposit received{seen ? `: ${got(seen)}` : ""}. Confirming your name.</span>
-      </div>
+      <>
+        <div className="ww-deposit-panel ww-deposit-panel--funded">
+          <Icon name="check-circle" size={20} color="var(--accent-green)" />
+          <span>Deposit received{seen ? `: ${got(seen)}` : ""}. Confirming your name.</span>
+        </div>
+        {checkNote && <p className="ww-deposit-feedback">{checkNote}</p>}
+      </>
     )
   }
 

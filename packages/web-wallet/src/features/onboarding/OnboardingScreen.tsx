@@ -636,9 +636,10 @@ export function OnboardingScreen({
           : null)
       )
     }
+    // This session's record outlives its close: a confirmed one never yields to another open record.
     return (
-      ownRecord(store.current()) ??
-      (oxideAccountRef.current ? store.get(oxideAccountRef.current) : null)
+      (oxideAccountRef.current ? store.get(oxideAccountRef.current) : null) ??
+      ownRecord(store.current(addressRef.current))
     )
   }
   const liveRecord = useSyncExternalStore(subscribePendingStore, currentRegistration)
@@ -2799,7 +2800,7 @@ export function OnboardingScreen({
                     ? depositTokensFor(config.network).find((t) => t.symbol === mock.tokenSymbol)
                         ?.address ?? (record.depositToken as Address)
                     : watchedDeposit.token,
-                  funded: record.phase === "funded",
+                  funded: hasCustody(record),
                   checkNote,
                 }
               : undefined
