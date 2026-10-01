@@ -1,17 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { NameClaimResponse } from "@obsidion/core/types"
 import { walletStorage } from "../src/platform/storage/walletStorage"
 import { keccak256, toBytes } from "viem"
 import {
   askedTotal,
+  claimTerms,
   clearRegistrationTerms,
   floorExceedsAsk,
   loadRegistrationTerms,
   registrationDepositCredit,
   registrationDepositGross,
+  quoteExpired,
   quotedRegistrationKind,
   registrationKind,
   registrationQuote,
   rememberReissuedClaim,
+  reservedUntil,
   saveRegistrationTerms,
   scheduleForRecord,
   signedSchedule,
@@ -197,7 +201,7 @@ describe("a re-issued claim against the stored quote", () => {
   it("replaces the schedule when the claim prices the committed fee", () => {
     priced()
     rememberReissuedClaim(RECORD, {
-      deadline: "500",
+      hold: { deadline: "500" },
       terms: {
         fee: RECORD.fee,
         minDeposit: "9",
@@ -205,6 +209,7 @@ describe("a re-issued claim against the stored quote", () => {
         deadline: "500",
         signature: "0x",
         reduced: false,
+        ticket: false,
       },
     })
     expect(loadRegistrationTerms(ACCOUNT_A, "oldtag")).toMatchObject({
@@ -217,7 +222,7 @@ describe("a re-issued claim against the stored quote", () => {
 
   it("refreshes only the deadline when the claim carries no schedule", () => {
     priced()
-    rememberReissuedClaim(RECORD, { deadline: "500" })
+    rememberReissuedClaim(RECORD, { hold: { deadline: "500" } })
     // Silence is not evidence the signed schedule was wrong.
     expect(loadRegistrationTerms(ACCOUNT_A, "oldtag")).toMatchObject({
       deadline: 500,
@@ -231,7 +236,7 @@ describe("a re-issued claim against the stored quote", () => {
   it("leaves everything alone when the claim prices another fee", () => {
     priced()
     rememberReissuedClaim(RECORD, {
-      deadline: "500",
+      hold: { deadline: "500" },
       terms: {
         fee: "1",
         minDeposit: "9",
@@ -239,6 +244,7 @@ describe("a re-issued claim against the stored quote", () => {
         deadline: "500",
         signature: "0x",
         reduced: false,
+        ticket: false,
       },
     })
     expect(loadRegistrationTerms(ACCOUNT_A, "oldtag")?.deadline).toBe(100)
@@ -246,8 +252,54 @@ describe("a re-issued claim against the stored quote", () => {
 
   it("names no waiver for a record that never stored one", () => {
     saveRegistrationTerms({ account: ACCOUNT_A, tag: "oldtag", deadline: 100 })
-    rememberReissuedClaim({ account: ACCOUNT_A, tag: "oldtag" }, { deadline: "500" })
+    rememberReissuedClaim({ account: ACCOUNT_A, tag: "oldtag" }, { hold: { deadline: "500" } })
     expect(loadRegistrationTerms(ACCOUNT_A, "oldtag")?.feeWaived).toBeUndefined()
+  })
+})
+
+describe("the reservation's deadline", () => {
+  const NOW = 1_000_000_000_000
+
+  it("keeps the claim server's hold as the reservation's one deadline", () => {
+    const hold = NOW / 1000 + 7 * 86_400
+    const claim: NameClaimResponse = {
+      signature: "0x",
+      nonce: "1",
+      deadline: String(NOW / 1000 + 14 * 86_400),
+      hold: { deadline: String(hold) },
+      terms: {
+        fee: "1",
+        minDeposit: "9",
+        nonce: "1",
+        deadline: String(NOW / 1000 + 86_400),
+        signature: "0x",
+        reduced: false,
+        ticket: false,
+      },
+    }
+    expect(claimTerms(claim).deadline).toBe(hold)
+    expect(reservedUntil(claimTerms(claim), NOW)).toBe(hold * 1000)
+  })
+
+  it("a re-issued claim keeps the hold's end", () => {
+    saveRegistrationTerms({ account: ACCOUNT_A, tag: "oldtag", deadline: 100 })
+    rememberReissuedClaim({ account: ACCOUNT_A, tag: "oldtag" }, { hold: { deadline: "400" } })
+    expect(loadRegistrationTerms(ACCOUNT_A, "oldtag")).toMatchObject({ deadline: 400 })
+  })
+
+  it("names the reservation's end only while it holds", () => {
+    const live = NOW / 1000 + 60
+    expect(reservedUntil({ deadline: live }, NOW)).toBe(live * 1000)
+    expect(reservedUntil({ deadline: NOW / 1000 - 60 }, NOW)).toBeUndefined()
+    expect(reservedUntil({ deadline: 0 }, NOW)).toBeUndefined()
+    expect(reservedUntil(null, NOW)).toBeUndefined()
+  })
+
+  it("an unknown claim deadline never reads as expired", () => {
+    expect(quoteExpired({ deadline: NOW / 1000 - 60 }, NOW)).toBe(true)
+    expect(quoteExpired({ deadline: NOW / 1000 + 60 }, NOW)).toBe(false)
+    expect(quoteExpired({ deadline: 0 }, NOW)).toBe(false)
+    expect(quoteExpired(null, NOW)).toBe(false)
   })
 })
 
@@ -504,7 +556,7 @@ describe("a paylink-funded registration names its link without its secret", () =
     funded()
     const record = { account: ACCOUNT_A, tag: "taga", fee: "1" }
     const refused = rememberReissuedClaim(record, {
-      deadline: "1300",
+      hold: { deadline: "1300" },
       terms: {
         fee: "1",
         minDeposit: "0",
@@ -527,7 +579,7 @@ describe("a paylink-funded registration names its link without its secret", () =
       blocked: true,
     })
     // Renewed terms carrying no schedule leave the block, and the signed amounts, standing.
-    expect(rememberReissuedClaim(record, { deadline: "1400" }).ticketRefused).toBe(false)
+    expect(rememberReissuedClaim(record, { hold: { deadline: "1400" } }).ticketRefused).toBe(false)
     expect(loadRegistrationTerms(ACCOUNT_A, "taga")).toMatchObject({
       deadline: 1400,
       fee: "1",
@@ -535,7 +587,7 @@ describe("a paylink-funded registration names its link without its secret", () =
       paylinkBlocked: true,
     })
     const renewed = rememberReissuedClaim(record, {
-      deadline: "1500",
+      hold: { deadline: "1500" },
       terms: {
         fee: "1",
         minDeposit: "0",
@@ -560,7 +612,7 @@ describe("a paylink-funded registration names its link without its secret", () =
     const refused = rememberReissuedClaim(
       { account: ACCOUNT_A, tag: "taga", fee: "1" },
       {
-        deadline: "1300",
+        hold: { deadline: "1300" },
         terms: {
           fee: "2",
           minDeposit: "0",
@@ -587,7 +639,7 @@ describe("a paylink-funded registration names its link without its secret", () =
       rememberReissuedClaim(
         { account: ACCOUNT_A, tag: "tagb", fee: "1" },
         {
-          deadline: "1300",
+          hold: { deadline: "1300" },
           terms: {
             fee: "2",
             minDeposit: "0",

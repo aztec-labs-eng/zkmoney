@@ -57,7 +57,12 @@ function stubFetch(available = { value: "available" }): Ping[] {
         case "/api/registration/account":
           return json({ account: "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921" })
         case "/api/registration/reserve":
-          return json({ signature: `0x${"ab".repeat(65)}`, nonce: "1", deadline: "1790000000" })
+          return json({
+            signature: `0x${"ab".repeat(65)}`,
+            nonce: "1",
+            deadline: "1790000000",
+            hold: { deadline: "1790000000" },
+          })
         case "/api/auth/update-user":
           return json({
             user: {

@@ -303,13 +303,11 @@ export function Register({ onClose }: { onClose: () => void }) {
       setStep({ id: "retry", handle: a.handle })
       return
     }
-    const terms = outcome.claim.terms
-    const free = terms ? terms.reduced === true : Boolean(outcome.claim.waiver)
-    const holdEndsAt = Number(outcome.claim.hold?.deadline) * 1000
+    const free = outcome.claim.terms?.reduced === true
+    const holdEndsAt = Number(outcome.claim.hold.deadline) * 1000
     rememberReservation({
       handle: a.handle,
       free,
-      deadline: outcome.claim.deadline,
       reservedAt: Date.now(),
       holdEndsAt: Number.isFinite(holdEndsAt) && holdEndsAt > 0 ? holdEndsAt : undefined,
     })

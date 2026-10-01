@@ -63,6 +63,7 @@ describe("requireNameClaim", () => {
       signature: "0xbeef",
       nonce: "2",
       deadline,
+      hold: { deadline },
       terms: { fee: "1", minDeposit: "4", nonce: "2", deadline, signature: "0xcd", reduced: true },
     })
     await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)
@@ -80,6 +81,7 @@ describe("requireNameClaim", () => {
       signature: "0xbeef",
       nonce: "2",
       deadline: "9999999999",
+      hold: { deadline: "9999999999" },
       terms: { fee: "2", minDeposit: "4", nonce: "2", deadline: "9999999999", signature: "0xcd" },
     })
     await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)
@@ -97,7 +99,12 @@ describe("requireNameClaim", () => {
       depositAmount: "5",
     })
     const deadline = String(Math.floor(Date.now() / 1000) + 3600)
-    mocks.signDomain.mockResolvedValue({ signature: "0xbeef", nonce: "2", deadline })
+    mocks.signDomain.mockResolvedValue({
+      signature: "0xbeef",
+      nonce: "2",
+      deadline,
+      hold: { deadline },
+    })
     await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)
     // A claim with no terms is not evidence the earlier ones were wrong; only the deadline moves.
     expect(loadRegistrationTerms(RECORD.account, "alice")).toMatchObject({
@@ -122,6 +129,7 @@ describe("requireNameClaim", () => {
       signature: "0xbeef",
       nonce: "2",
       deadline: "9999999999",
+      hold: { deadline: "9999999999" },
       terms: { fee: "1", minDeposit: "4", nonce: "2", deadline: "9999999999", signature: "0xcd" },
     })
     // The cached claim prices nothing, and the controller prices another fee, so it cannot
@@ -147,6 +155,7 @@ describe("requireNameClaim", () => {
       signature: "0xbeef",
       nonce: "2",
       deadline: "9999999999",
+      hold: { deadline: "9999999999" },
       terms: { fee: "1", minDeposit: "4", nonce: "2", deadline: "9999999999", signature: "0xcd" },
     })
     expect((await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)).terms?.fee).toBe("1")
@@ -158,6 +167,7 @@ describe("requireNameClaim", () => {
       signature: "0xbeef",
       nonce: "2",
       deadline: String(Math.floor(Date.now() / 1000) + 3600),
+      hold: { deadline: String(Math.floor(Date.now() / 1000) + 3600) },
       terms: { fee: "5", minDeposit: "10", nonce: "3", deadline: "9", signature: "0xdd" },
     })
     const claim = await requireNameClaim(RECORD, KEYS)
@@ -171,7 +181,12 @@ describe("requireNameClaim", () => {
   })
 
   it("re-requests past an expired or mismatched cached claim", async () => {
-    mocks.signDomain.mockResolvedValue({ signature: "0xbeef", nonce: "2", deadline: "9999999999" })
+    mocks.signDomain.mockResolvedValue({
+      signature: "0xbeef",
+      nonce: "2",
+      deadline: "9999999999",
+      hold: { deadline: "9999999999" },
+    })
     await NameClaimStore.get().put(cachedClaim({ deadline: "1" }))
     expect((await requireNameClaim(RECORD, KEYS)).signature).toBe("0xbeef")
     await NameClaimStore.get().put(cachedClaim({ nameHash: `0x${"88".repeat(32)}` }))
@@ -196,6 +211,7 @@ describe("requireNameClaim against a terms-less cache", () => {
     signature: "0xbeef",
     nonce: "2",
     deadline: "9999999999",
+    hold: { deadline: "9999999999" },
     ...withTerms(fee),
   })
 
@@ -270,6 +286,7 @@ describe("requireNameClaim refusal handling", () => {
     signature: "0xbeef",
     nonce: "2",
     deadline: String(Math.floor(Date.now() / 1000) + 3600),
+    hold: { deadline: String(Math.floor(Date.now() / 1000) + 3600) },
   }
 
   beforeEach(() => vi.useFakeTimers())

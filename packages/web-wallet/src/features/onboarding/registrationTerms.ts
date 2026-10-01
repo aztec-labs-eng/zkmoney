@@ -4,10 +4,10 @@ import { Network } from "@obsidion/core/constants"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import type { WebWalletConfig } from "../../config/env"
 import { readDepositFee } from "@obsidion/sdk"
-import { registrationSipaImplementation, type NameClaimResponse } from "@obsidion/front-core"
+import { registrationSipaImplementation } from "@obsidion/front-core"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
-import type { RegistrationSchedule } from "@obsidion/core/types"
+import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 
 export {
   askedTotal,
@@ -45,7 +45,8 @@ export interface RegistrationTerms {
   /** The registration's L1 account (the pending-record key). */
   account: string
   tag: string
-  /** NameClaim deadline, unix seconds. */
+  /** End of the reservation, unix seconds: the claim server's hold. Past it, the deposit needs a
+   *  fresh quote. The NameClaim itself stays valid longer; the wallet holds the user to the hold. */
   deadline: number
   /** Signed-terms amounts (decimal wei); absent when the claim carried none and the contract's
    *  immutable schedule prices the floor. */
@@ -73,6 +74,39 @@ export interface RegistrationTerms {
   /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
    *  so the feed keeps the number from here. */
   depositAmount?: string
+}
+
+/** What a NameClaim states about its registration: the reservation's end and, when signed, its schedule. */
+export function claimTerms(
+  claim: Pick<NameClaimResponse, "hold" | "terms">,
+): Pick<RegistrationTerms, "deadline" | "fee" | "minDeposit" | "feeWaived"> {
+  return {
+    deadline: Number(claim.hold.deadline),
+    ...(claim.terms
+      ? {
+          fee: claim.terms.fee,
+          minDeposit: claim.terms.minDeposit,
+          feeWaived: claim.terms.reduced,
+        }
+      : {}),
+  }
+}
+
+/** The reservation ended, so the deposit needs a re-signed quote. A 0 deadline is unknown, never lapsed. */
+export function quoteExpired(
+  terms: Pick<RegistrationTerms, "deadline"> | null | undefined,
+  nowMs: number,
+): boolean {
+  return !!terms && terms.deadline > 0 && nowMs > terms.deadline * 1000
+}
+
+/** When the reservation ends, unix ms; undefined when unknown or already over. */
+export function reservedUntil(
+  terms: Pick<RegistrationTerms, "deadline"> | null | undefined,
+  nowMs: number,
+): number | undefined {
+  const endsMs = (terms?.deadline ?? 0) * 1000
+  return endsMs > nowMs ? endsMs : undefined
 }
 
 /** Prefix of every per-registration terms key; the account and tag follow. */
@@ -192,7 +226,7 @@ export function loadRegistrationTerms(
  */
 export function rememberReissuedClaim(
   record: { account: string; tag: string; fee?: string },
-  claim: Pick<NameClaimResponse, "deadline" | "terms">,
+  claim: Pick<NameClaimResponse, "hold" | "terms">,
 ): { ticketRefused: boolean } {
   const stored = loadRegistrationTerms(record.account, record.tag)
   const funded = registrationOffer(stored).funding === "paylink"
@@ -205,18 +239,13 @@ export function rememberReissuedClaim(
     }
     return { ticketRefused: funded }
   }
-  const schedule = claim.terms
-    ? {
-        fee: claim.terms.fee,
-        minDeposit: claim.terms.minDeposit,
-        feeWaived: claim.terms.reduced === true,
-      }
-    : { fee: stored?.fee, minDeposit: stored?.minDeposit, feeWaived: stored?.feeWaived }
   saveRegistrationTerms({
     account: record.account,
     tag: record.tag,
-    deadline: Number(claim.deadline),
-    ...schedule,
+    ...(claim.terms
+      ? {}
+      : { fee: stored?.fee, minDeposit: stored?.minDeposit, feeWaived: stored?.feeWaived }),
+    ...claimTerms(claim),
     depositAmount: stored?.depositAmount,
     ...(funded && claim.terms ? { paylinkBlocked: !fundable } : {}),
   })

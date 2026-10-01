@@ -44,11 +44,8 @@ import type {
   PendingRegistrationPhase,
   PendingRegistrationRecord,
 } from "../core/services/registration"
-import type {
-  AccountServiceClient,
-  NameClaimResponse,
-  SignedTermsResponse,
-} from "./accountServiceClient"
+import type { NameClaimResponse, SignedTermsResponse } from "@obsidion/core/types"
+import type { AccountServiceClient } from "./accountServiceClient"
 import {
   AccountServiceError,
   isClaimAttemptsExhausted,

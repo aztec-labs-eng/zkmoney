@@ -7,6 +7,7 @@ import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
   loadRegistrationTerms,
   PAYLINK_TICKET_REFUSED_MESSAGE,
+  quoteExpired,
   registrationOffer,
   signedSchedule,
   type RegistrationTerms,
@@ -145,7 +146,7 @@ function ticketState(
   }
   if (offer.blocked) return { state: "blocked", stash }
   const schedule = signedSchedule(terms)
-  const lapsed = terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
+  const lapsed = quoteExpired(terms, nowMs)
   if (lapsed || !schedule) return { state: "renew", stash }
   if (!record.broadcast) return { state: "unpublished", stash }
   if (!stash) return { state: "missing_link" }

@@ -98,7 +98,7 @@ const BOB_HINT = { credentialId: "Ym9iLWNyZWRlbnRpYWw", pubkeyHex: "11".repeat(6
 function bobReservedHere() {
   rememberCampaignSession()
   localStorage.setItem("lcw.passkey-hint", JSON.stringify({ rpId: rpId(), hint: BOB_HINT }))
-  rememberReservation({ handle: "bob", free: false, deadline: "4102444800" })
+  rememberReservation({ handle: "bob", free: false, holdEndsAt: 4102444800_000 })
 }
 
 let container: HTMLDivElement
@@ -315,9 +315,9 @@ describe("a reminder email's claim link", () => {
     }
   })
 
-  it("a reservation of the link's tag made here quotes its deadline and still names no passkey", async () => {
+  it("a reservation of the link's tag made here quotes its hold end and still names no passkey", async () => {
     bobReservedHere()
-    rememberReservation({ handle: "alice", free: true, deadline: "4102444800" })
+    rememberReservation({ handle: "alice", free: true, holdEndsAt: 4102444800_000 })
     h.fetchSession.mockResolvedValue(null)
     await arrive(claimCtaUrl("https://launch.zk.money", "alice"))
     expect(assign.mock.calls).toEqual([

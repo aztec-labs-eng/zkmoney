@@ -31,6 +31,8 @@ import {
   useTagPresentationPending,
 } from "./webRegistration"
 import {
+  quoteExpired,
+  reservedUntil,
   signedWithoutSchedule,
   termsUnpriced,
   useChainReadRetry,
@@ -213,10 +215,8 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   // way back to the link or the renewal.
   const ticket = ticketActivation(record, terms, getWithdrawalStore().list(), nowMs)
   if (ticket) {
-    const reservedUntil =
-      terms?.deadline && terms.deadline > 0
-        ? ` until ${formatDateLabel(terms.deadline * 1000)}`
-        : ""
+    const holdEnds = reservedUntil(terms, nowMs)
+    const heldFor = holdEnds === undefined ? "" : ` until ${formatDateLabel(holdEnds)}`
     // The burn's record is written before its batch signs, so `submitted` alone would read as sent
     // too early: the page's own claim covers proving, the passkey and the send.
     const claimingLink = claimRunning && (ticket.state === "ready" || ticket.state === "submitted")
@@ -246,14 +246,14 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
       : publishing
       ? "Publishing your deposit address. The payment you were sent funds it next."
       : ticket.state === "ready"
-      ? `@${record.tag} is reserved${reservedUntil}. The payment you were sent funds it. Claim it to finish.`
+      ? `@${record.tag} is reserved${heldFor}. The payment you were sent funds it. Claim it to finish.`
       : ticket.state === "blocked"
       ? "The renewed price is not one the payment covers. Check on the registration."
       : ticket.state === "renew"
       ? `The reservation for @${record.tag} needs a fresh quote. Open it to renew.`
       : ticket.state === "unpublished"
       ? "Your deposit address was not published. Check on it to try again."
-      : `@${record.tag} is reserved${reservedUntil}. Open the payment link you were sent again to claim it and fund the tag.`
+      : `@${record.tag} is reserved${heldFor}. Open the payment link you were sent again to claim it and fund the tag.`
     return (
       <button
         type="button"
@@ -329,7 +329,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   // A swept deposit is past its deadline and its publication: the sweep is what registers the name.
   const swept = registrationSwept(record)
   // Past the stored deadline the resume path signs a fresh quote, so the banner leads back there.
-  const quoteStale = !swept && terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
+  const quoteStale = !swept && quoteExpired(terms, nowMs)
   const paused = unsignedFallback && chainAmounts === null
   // An unpublished address is not asked for: the pending step's retry publishes it first.
   const stalled = !quoteStale && !paused && !swept && publishStalled
@@ -344,9 +344,8 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   // shows money in, rather than asking for a deposit the bell already reports moving.
   const detected =
     !quoteStale && !paused && !stalled && (record.fundedAt !== undefined || swept || stage !== null)
-  // A live quote's deadline is the headline. The amount it holds is the sheet's to name.
-  const held =
-    !quoteStale && terms !== null && terms.deadline > 0 ? terms.deadline * 1000 : undefined
+  // The hold is the headline. The amount it holds is the sheet's to name.
+  const held = quoteStale ? undefined : reservedUntil(terms, nowMs)
   const heldLine =
     held === undefined
       ? undefined

@@ -159,6 +159,7 @@ describe("paylink registration funding", () => {
     commitRegistrationProverTip(account, "alice", dai(0.4), "faster")
     rememberReissuedClaim({ account, tag: "alice", fee: String(dai(0.5)) }, {
       deadline: "4102444900",
+      hold: { deadline: "4102444900" },
       terms: { fee: String(dai(0.5)), minDeposit: "0", reduced: true, ticket: true },
     } as never)
     expect((await registrationSlice(deps, noteAmount, true))?.proverTip).toBe(dai(0.4))
