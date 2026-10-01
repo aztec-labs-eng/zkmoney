@@ -1,0 +1,22 @@
+const ZONE = "${zone}"
+const TAG = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/
+
+function handler(event) {
+  const request = event.request
+  const host = request.headers.host && request.headers.host.value.toLowerCase()
+  const suffix = "." + ZONE
+  const tag = host && host.endsWith(suffix) ? host.slice(0, -suffix.length) : ""
+
+  if (request.uri !== "/" || (request.method !== "GET" && request.method !== "HEAD") || !TAG.test(tag)) {
+    return { statusCode: 404, statusDescription: "Not Found" }
+  }
+
+  return {
+    statusCode: 302,
+    statusDescription: "Found",
+    headers: {
+      location: { value: "https://invite." + ZONE + "/@" + tag },
+      "cache-control": { value: "no-store" },
+    },
+  }
+}
