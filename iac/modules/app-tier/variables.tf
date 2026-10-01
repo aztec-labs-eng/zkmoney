@@ -273,7 +273,7 @@ variable "enable_tag_redirect_distribution" {
 }
 
 variable "web_wallet_basic_auth_required" {
-  description = "Fail closed until the web-wallet KeyValueStore basic-auth key exists. Set false only for a reviewed public launch. Preview hosts stay gated on the preview-basic-auth key regardless."
+  description = "Fail closed until the web-wallet KeyValueStore basic-auth key exists. Set false only for a reviewed public launch. The tier's preview hosts follow the same gate."
   type        = bool
   default     = true
   nullable    = false
