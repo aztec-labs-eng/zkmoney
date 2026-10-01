@@ -49,6 +49,7 @@ import {
   type ClaimSponsorContext,
   ContractService,
   fetchSipaEvents,
+  readSipaBroadcastTxHashes,
   fetchSipaResolverOperators,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -508,6 +509,12 @@ export interface SipaDepositGateway {
     sipa: SelfResolvedSipa,
     operationId?: string,
   ): Promise<void>
+  /** Txs from `fromBlock` on that broadcast one of `user`'s deposit addresses. */
+  broadcastTxHashes(
+    wallet: ObsidionWallet,
+    user: AztecAddress,
+    fromBlock: number,
+  ): Promise<Set<string>>
 }
 
 let singleton: RealSipaDepositGateway | undefined
@@ -1223,6 +1230,17 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     })
     if (subscribe) noteSubscribed(keys.account, fpcAddress, railId)
     maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
+  }
+
+  async broadcastTxHashes(
+    wallet: ObsidionWallet,
+    user: AztecAddress,
+    fromBlock: number,
+  ): Promise<Set<string>> {
+    const tuple = await getOxideTuple(this.config)
+    await this.ensureDiscovery(wallet, tuple)
+    const token = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token"))
+    return readSipaBroadcastTxHashes(wallet, token, user, fromBlock)
   }
 
   async broadcastResolvedSipa(

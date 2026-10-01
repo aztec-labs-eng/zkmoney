@@ -4,7 +4,11 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
-import { SponsoredAllowanceStore, type AllowanceRead } from "../../src/core/sponsorship"
+import {
+  SponsoredAllowanceStore,
+  type AllowanceRead,
+  type AllowanceUsage,
+} from "../../src/core/sponsorship"
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -209,5 +213,69 @@ describe("SponsoredAllowanceStore", () => {
     pending.resolve(read({ uses: 6 }))
     await flush()
     expect(store.getSnapshot()).toMatchObject({ status: "ready", state: { available: 6 } })
+  })
+
+  describe("usage split", () => {
+    const usageOf = (store: SponsoredAllowanceStore) => {
+      const snapshot = store.getSnapshot()
+      return snapshot.status === "ready" ? snapshot.read.usage : "not ready"
+    }
+
+    it("shows the count before the split lands, then adds it", async () => {
+      const store = new SponsoredAllowanceStore()
+      const split = deferred<AllowanceUsage | undefined>()
+      store.setScope({
+        key: "alice|v1",
+        read: async () => read({ uses: 5 }),
+        readUsage: () => split.promise,
+      })
+      await flush()
+      expect(store.getSnapshot()).toMatchObject({ status: "ready", state: { available: 5 } })
+      expect(usageOf(store)).toBeUndefined()
+
+      split.resolve({ yours: 3, depositAddresses: 2 })
+      await flush()
+      expect(usageOf(store)).toEqual({ yours: 3, depositAddresses: 2 })
+    })
+
+    it("keeps the last split through a refresh and drops a split for a replaced read", async () => {
+      const store = new SponsoredAllowanceStore()
+      const splits = [
+        deferred<AllowanceUsage | undefined>(),
+        deferred<AllowanceUsage | undefined>(),
+      ]
+      let call = 0
+      store.setScope({
+        key: "alice|v1",
+        read: async () => read({ uses: 5 - call }),
+        readUsage: () => splits[call++]!.promise,
+      })
+      await flush()
+      splits[0]!.resolve({ yours: 3, depositAddresses: 2 })
+      await flush()
+
+      await store.refresh()
+      expect(store.getSnapshot()).toMatchObject({ state: { available: 4 } })
+      expect(usageOf(store)).toEqual({ yours: 3, depositAddresses: 2 })
+
+      splits[1]!.resolve({ yours: 3, depositAddresses: 3 })
+      await flush()
+      expect(usageOf(store)).toEqual({ yours: 3, depositAddresses: 3 })
+    })
+
+    it("keeps the count when the split fails", async () => {
+      const store = new SponsoredAllowanceStore()
+      store.setScope({
+        key: "alice|v1",
+        read: async () => read({ uses: 5 }),
+        readUsage: async () => {
+          throw new Error("PXE sync failed")
+        },
+      })
+      await flush()
+      await flush()
+      expect(store.getSnapshot()).toMatchObject({ status: "ready", state: { available: 5 } })
+      expect(usageOf(store)).toBeUndefined()
+    })
   })
 })
