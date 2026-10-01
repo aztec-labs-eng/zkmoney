@@ -292,7 +292,7 @@ export function DepositExitModal({
       : canSweep
       ? "Deposit taking too long"
       : stranded
-      ? "Recover token"
+      ? `Recover ${stranded.token.symbol}`
       : "Recover deposit"
 
   return (
