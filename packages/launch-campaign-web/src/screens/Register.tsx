@@ -22,10 +22,14 @@ import {
   type RefusalState,
   UNSUPPORTED_ALGORITHM_REFUSAL,
 } from "../components/PasskeyRefusal"
+import { PhoneHelp } from "../components/PhoneHelp"
+import { PhoneLink } from "../components/PhoneLink"
 import { PhoneSteps } from "../components/PhoneSteps"
 import { ReportErrorLink } from "../components/ReportError"
-import { pingOncePerVisit } from "../lib/metrics"
+import { currentPhoneLinkUrl } from "../lib/browserEscapeUrl"
+import { pingOncePerVisit, type PhoneHelpControl } from "../lib/metrics"
 import { passkeyTelemetry } from "../lib/passkeyTelemetry"
+import { type PhoneHelpCard, phoneHelpShown, phoneHelpTapped } from "../lib/phoneHelpPings"
 import { beginReserveAttempt, type ReserveAttempt } from "../lib/reserveAttempts"
 import { checkNameAvailability, type NameAvailability } from "../registration/accountServiceClient"
 import {
@@ -44,11 +48,32 @@ import { bareTagError, isBareTag } from "../tagShape"
 
 type PhoneReach = Awaited<ReturnType<typeof currentPhoneReach>>
 
-type Entry = { entry: IdentityEntry; handle: string; passkey: PasskeyAttemptHandle }
+type Entry = {
+  entry: IdentityEntry
+  handle: string
+  passkey: PasskeyAttemptHandle
+  /** A laptop sign-up's phone check, once it let the ceremony start. */
+  reach?: PhoneReach
+}
+
+/** What one ceremony run's own requests showed, for the card after a closed sheet. */
+type RunFacts = {
+  token: number
+  hints?: readonly WebAuthnHint[]
+  /** When the browser was first asked to create a passkey; a re-issue keeps it. */
+  createIssuedAt?: number
+  /** A passkey came back, so a later close is the follow-up prompt's. */
+  created: boolean
+}
+
+/** A request open this long before it closed reads as a try that did not finish. */
+const TRIED_MS = 10_000
 
 type Step =
   | { id: "pick" }
   | { id: "phoneSteps"; reach: PhoneReach; handle: string }
+  | { id: "phoneHelp"; card: PhoneHelpCard }
+  | { id: "phoneLink"; card: PhoneHelpCard; url: string }
   | { id: "busy"; label: string; cancellable?: boolean }
   | { id: "taken"; handle: string }
   | { id: "blocked"; handle: string }
@@ -130,6 +155,8 @@ export function Register({ onClose }: { onClose: () => void }) {
   const report = useRef<ReserveAttempt | null>(null)
   /** Bumped to drop a probe whose result arrives after a cancel. */
   const probeToken = useRef(0)
+  /** Bumped per ceremony run, so a run that settles after another started shows no card. */
+  const runToken = useRef(0)
   const mounted = useRef(true)
   /** What "Try again" re-runs, set by whichever stage failed. */
   const resume = useRef<() => void>(() => {})
@@ -164,10 +191,29 @@ export function Register({ onClose }: { onClose: () => void }) {
   })
 
   /**
+   * The card after a laptop sign-up's sheet closed with nothing saved: on the phone route, or on
+   * the key route where the check found no route to a phone. Nothing for a close before any
+   * request, after a passkey was made, or from a run that no longer owns the screen.
+   */
+  const helpCardFor = (run: RunFacts): PhoneHelpCard | undefined => {
+    const a = attempt.current
+    if (!mounted.current || run.token !== runToken.current) return undefined
+    if (!a || a.entry !== "create" || currentDevicePosture() !== "laptop") return undefined
+    if (run.createIssuedAt === undefined || run.created) return undefined
+    const phone = run.hints?.includes("hybrid") === true
+    if (!phone && a.reach !== "no-hybrid") return undefined
+    return {
+      sheet_open: performance.now() - run.createIssuedAt < TRIED_MS ? "under_10s" : "10s_plus",
+      sheet_route: phone ? "phone_qr" : "security_key",
+    }
+  }
+
+  /**
    * A dismissed sheet surfaces as NotAllowedError: return to the name entry, quietly. On a phone,
    * one that came back too fast to be a person's dismissal gets a card, since no sheet was shown.
+   * A laptop sign-up may get the help card.
    */
-  const onCeremonyError = (err: unknown, r: ReserveAttempt | null) => {
+  const onCeremonyError = (err: unknown, r: ReserveAttempt | null, run?: RunFacts) => {
     const { name, message } = (err ?? {}) as { name?: string; message?: string }
     resume.current = () => void beginEntry(attempt.current!.entry)
     if (name === "NotAllowedError") {
@@ -179,6 +225,12 @@ export function Register({ onClose }: { onClose: () => void }) {
           reason: { name: INSTANT_CLOSE_REFUSAL, message: message ?? "" },
           cause: err,
         })
+        return
+      }
+      const card = run && helpCardFor(run)
+      if (card) {
+        phoneHelpShown(card)
+        setStep({ id: "phoneHelp", card })
         return
       }
       setStep({ id: "pick" })
@@ -279,13 +331,33 @@ export function Register({ onClose }: { onClose: () => void }) {
       label: a.entry === "create" ? "Creating account..." : "Signing in with your passkey…",
     })
     r?.started()
+    const run: RunFacts = { token: ++runToken.current, hints: laptopHints, created: false }
     try {
-      await a.passkey.run((own) => selectCampaignIdentity(a.entry, a.handle, laptopHints, own))
+      await a.passkey.run(
+        (own) => selectCampaignIdentity(a.entry, a.handle, laptopHints, own),
+        undefined,
+        (signal) => {
+          if (signal.kind !== "create") return
+          if (signal.phase === "issued") run.createIssuedAt ??= performance.now()
+          else run.created = true
+        },
+      )
     } catch (err) {
-      onCeremonyError(err, r)
+      onCeremonyError(err, r, run)
       return
     }
     await runReserve()
+  }
+
+  /** A help card's retry: a new reservation attempt that opens the browser's sheet on `hints`. */
+  const retryFromCard = (
+    card: PhoneHelpCard,
+    control: PhoneHelpControl,
+    hints: readonly WebAuthnHint[],
+  ) => {
+    phoneHelpTapped(card, control)
+    report.current = beginReserveAttempt()
+    void runSelectAndReserve(hints)
   }
 
   /**
@@ -322,6 +394,8 @@ export function Register({ onClose }: { onClose: () => void }) {
       setStep({ id: "refused", reason: { name: err.name, message: err.message } })
       return
     }
+    passkey.notePhoneReach(reach)
+    if (attempt.current) attempt.current.reach = reach
     setStep({ id: "phoneSteps", reach, handle: normalizeHandle(handle) })
   }
 
@@ -363,6 +437,37 @@ export function Register({ onClose }: { onClose: () => void }) {
         <div className="lcw-sheet-form">
           <PhoneSteps reach={step.reach} onChoose={(hints) => void runSelectAndReserve(hints)} />
         </div>
+      </Modal>
+    )
+  }
+
+  if (step.id === "phoneHelp") {
+    const { card } = step
+    return (
+      <Modal className="lcw-sheet--result" onClose={() => setStep({ id: "pick" })}>
+        <PhoneHelp
+          card={card}
+          onTryAgain={() => retryFromCard(card, "try_again", ["hybrid"])}
+          onSecurityKey={() => retryFromCard(card, "security_key", ["security-key"])}
+          onPhoneLink={() => {
+            phoneHelpTapped(card, "phone_link")
+            setStep({ id: "phoneLink", card, url: currentPhoneLinkUrl() })
+          }}
+          onBack={() => setStep({ id: "pick" })}
+        />
+      </Modal>
+    )
+  }
+
+  if (step.id === "phoneLink") {
+    const { card } = step
+    return (
+      <Modal className="lcw-sheet--result" onClose={() => setStep({ id: "pick" })}>
+        <PhoneLink
+          url={step.url}
+          onCopy={() => phoneHelpTapped(card, "copy_link")}
+          onBack={() => setStep({ id: "phoneHelp", card })}
+        />
       </Modal>
     )
   }

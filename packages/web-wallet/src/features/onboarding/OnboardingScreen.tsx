@@ -593,7 +593,7 @@ export function OnboardingScreen({
   const passkeyAttempt = <T,>(
     context: PasskeyAttemptContext,
     gen: number,
-    fn: (own: PasskeyRequestScope) => Promise<T>,
+    fn: (own: PasskeyRequestScope, attempt: PasskeyAttemptHandle) => Promise<T>,
   ): Promise<T> => {
     // The gate this attempt takes cancels whatever was waiting on it, so the older ones are
     // replaced, not cancelled by the user.
@@ -601,7 +601,9 @@ export function OnboardingScreen({
     lastAttempt.current = context
     const attempt = passkeyTelemetry.begin(context)
     passkeyAttempts.current.set(attempt, gen)
-    return attempt.run(fn).finally(() => passkeyAttempts.current.delete(attempt))
+    return attempt
+      .run((own) => fn(own, attempt))
+      .finally(() => passkeyAttempts.current.delete(attempt))
   }
   // The manual sweep on the deposit sheet runs its own attempt; the sheet's exits speak for it too.
   const sweepAttempt = useRef<PasskeyAttemptHandle | undefined>(undefined)
@@ -1000,8 +1002,10 @@ export function OnboardingScreen({
       if (fromPaylink && !obsidionWallet) {
         throw new Error("wallet is still starting, try again in a moment")
       }
-      const account = await passkeyAttempt(CREATE_PASSKEY, gen, async (own) => {
-        const { route } = await gate({ purpose: "create", unheld: unheldGate.current })
+      const account = await passkeyAttempt(CREATE_PASSKEY, gen, async (own, attempt) => {
+        const { route, reach } = await gate({ purpose: "create", unheld: unheldGate.current })
+        // A route means a laptop creation, the only gate that checks for a phone.
+        if (route) attempt.notePhoneReach(reach)
         const ticket = ticketId
           ? await beginTicketSignupAccount(config.rpId, ticketId, handle)
           : null

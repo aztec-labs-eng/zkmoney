@@ -462,6 +462,27 @@ describe("signup create step — passkey telemetry", () => {
         prompts: "0",
       }),
     ])
+    // The gate hands the phone check back only once a route is picked.
+    expect(events()[0]).not.toHaveProperty("phone_reach")
+  })
+
+  it("a laptop create past the phone steps carries the phone check", async () => {
+    h.probePhoneReach.mockResolvedValue("ok")
+    const held = await toCreateRequest()
+    await act(async () => held.answer())
+    await flush()
+    expect(events()).toEqual([
+      expect.objectContaining({ ceremony: "create", outcome: "succeeded", phone_reach: "ok" }),
+    ])
+  })
+
+  it("a laptop create the browser closed carries what the check could not tell", async () => {
+    const held = await toCreateRequest()
+    await act(async () => held.reject(new DOMException("closed", "NotAllowedError")))
+    await flush()
+    expect(events()).toEqual([
+      expect.objectContaining({ reason: "prompt_closed", phone_reach: "unknown" }),
+    ])
   })
 })
 
