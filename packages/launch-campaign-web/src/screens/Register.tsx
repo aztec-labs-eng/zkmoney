@@ -9,6 +9,7 @@ import {
   isPasskeyPolicyError,
   isUnsupportedAlgorithmError,
   mayStartLaptopCeremony,
+  requestHeldMs,
 } from "@obsidion/passkey-web"
 import iconUserSearch from "../assets/icon-user-search.svg"
 import { GlassPill, GradientButton } from "../components/Chrome"
@@ -166,12 +167,13 @@ export function Register({ onClose }: { onClose: () => void }) {
    * A dismissed sheet surfaces as NotAllowedError: return to the name entry, quietly. On a phone,
    * one that came back too fast to be a person's dismissal gets a card, since no sheet was shown.
    */
-  const onCeremonyError = (err: unknown, r: ReserveAttempt | null, elapsedMs: number) => {
+  const onCeremonyError = (err: unknown, r: ReserveAttempt | null) => {
     const { name, message } = (err ?? {}) as { name?: string; message?: string }
     resume.current = () => void beginEntry(attempt.current!.entry)
     if (name === "NotAllowedError") {
       r?.failed("passkey_cancelled")
-      if (currentDevicePosture() === "phone" && elapsedMs < INSTANT_CLOSE_MS) {
+      const heldMs = requestHeldMs(err)
+      if (currentDevicePosture() === "phone" && heldMs !== undefined && heldMs < INSTANT_CLOSE_MS) {
         setStep({
           id: "refused",
           reason: { name: INSTANT_CLOSE_REFUSAL, message: message ?? "" },
@@ -277,11 +279,10 @@ export function Register({ onClose }: { onClose: () => void }) {
       label: a.entry === "create" ? "Creating account..." : "Signing in with your passkey…",
     })
     r?.started()
-    const startedAt = Date.now()
     try {
       await a.passkey.run((own) => selectCampaignIdentity(a.entry, a.handle, laptopHints, own))
     } catch (err) {
-      onCeremonyError(err, r, Date.now() - startedAt)
+      onCeremonyError(err, r)
       return
     }
     await runReserve()

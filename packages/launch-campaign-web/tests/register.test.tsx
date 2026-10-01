@@ -31,6 +31,9 @@ const posture = vi.hoisted(() => ({
   deferred: undefined as { promise: Promise<string> } | undefined,
 }))
 
+/** How long the browser held the request each test error stands for. */
+const held = vi.hoisted(() => new WeakMap<object, number>())
+
 vi.mock("@obsidion/passkey-web", async (orig) => {
   const actual = (await orig()) as Record<string, unknown>
   return {
@@ -39,6 +42,7 @@ vi.mock("@obsidion/passkey-web", async (orig) => {
     currentPhoneReach: () => posture.deferred?.promise ?? Promise.resolve(posture.reach),
     currentUserAgentInfo: async () => ({ osFamily: "ios", osVersionReported: "18.3" }),
     iosBelowFloor: () => posture.iosBelow,
+    requestHeldMs: (err: object) => held.get(err),
   }
 })
 
@@ -344,7 +348,7 @@ describe("phone posture", () => {
 describe("refusals and cancels", () => {
   it("a dismissed sheet returns to the name entry and fires passkey_cancelled", async () => {
     posture.device = "phone"
-    account.select.mockImplementation(closedAfter(1_500))
+    account.select.mockRejectedValue(dismissedAfter(1_500))
     await render()
     await signUp()
     expect(container.querySelector('[data-testid="passkey-refused"]')).toBeNull()
@@ -357,7 +361,7 @@ describe("refusals and cancels", () => {
 
   it("a phone sheet refused at once says why, and Try again re-runs the entry", async () => {
     posture.device = "phone"
-    account.select.mockRejectedValueOnce(dismissed())
+    account.select.mockRejectedValueOnce(dismissedAfter(40))
     await render()
     await signUp()
     const pane = container.querySelector('[data-testid="passkey-refused"]')
@@ -815,15 +819,11 @@ const notSupported = () =>
 const dismissed = () =>
   new DOMException("The operation either timed out or was not allowed.", "NotAllowedError")
 
-/** A sheet a person closed: the clock moves `ms` on before the rejection. */
-function closedAfter(ms: number) {
-  const realNow = Date.now.bind(Date)
-  let offset = 0
-  vi.spyOn(Date, "now").mockImplementation(() => realNow() + offset)
-  return async () => {
-    offset += ms
-    throw dismissed()
-  }
+/** A closed sheet whose request the browser held for `ms`. */
+function dismissedAfter(ms: number) {
+  const err = dismissed()
+  held.set(err, ms)
+  return err
 }
 
 const notice = () => container.querySelector<HTMLElement>('[data-testid="in-app-notice"]')
@@ -1236,11 +1236,7 @@ describe("an app's built-in browser, before any request", () => {
     ["Android Chrome", UA.androidChrome],
     ["an in-app browser claiming Safari", UA.iosInAppClaimingSafari],
   ])("%s still returns quietly on a sheet closed by hand", async (_name, userAgent) => {
-    posture.device = "phone"
-    useUserAgent(userAgent)
-    account.select.mockImplementationOnce(closedAfter(1_500))
-    await render()
-    await signUp()
+    await failOnPhone(userAgent, dismissedAfter(1_500))
     expect(refused()).toBeNull()
     expect(container.textContent).toContain("Choose your zk.money")
   })
@@ -1250,15 +1246,15 @@ describe("an app's built-in browser, before any request", () => {
     ["Android Chrome", UA.androidChrome],
     ["an in-app browser claiming Safari", UA.iosInAppClaimingSafari],
   ])("%s gets the card on a sheet refused at once", async (_name, userAgent) => {
-    await failOnPhone(userAgent, dismissed())
+    await failOnPhone(userAgent, dismissedAfter(40))
     expect(refused()?.getAttribute("data-reason")).toBe("InstantClose")
     expect(escapeBlock()).toBeNull()
     expect(buttonNamed("Try again")).toBeDefined()
     expect(buttonNamed("Back")).toBeDefined()
   })
 
-  it("a laptop still returns quietly on a dismissed sheet", async () => {
-    await failOnLaptop(UA.macSafari, dismissed())
+  it("a laptop still returns quietly on a dismissed sheet, however fast", async () => {
+    await failOnLaptop(UA.macSafari, dismissedAfter(40))
     expect(refused()).toBeNull()
     expect(container.textContent).toContain("Choose your zk.money")
   })
