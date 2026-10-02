@@ -611,6 +611,21 @@ describe("resumeOxideRegistration", () => {
     expect(rec.fundingTxHash).toBe(`0x${"ee".repeat(32)}`)
   })
 
+  it("marks a record swept before any tick saw its funds as funded, keeping an earlier stamp", async () => {
+    const SWEEP = `0x${"5e".repeat(32)}` as const
+    for (const fundedAt of [undefined, 1_000]) {
+      const { deps, store, deposits } = resumeDeps({ fundedAt })
+      ;(deposits.readSweeps as ReturnType<typeof vi.fn>).mockResolvedValue([{ txHash: SWEEP }])
+      expect(await resumeOxideRegistration(deps)).toBe("pending")
+      expect(store.get(OWNER)).toMatchObject({
+        phase: "funded",
+        sweptAt: 5_000,
+        sweepTxHash: SWEEP,
+        fundedAt: fundedAt ?? 5_000,
+      })
+    }
+  })
+
   it("reads funding off the balance, not the sum of transfers a refund left behind", async () => {
     const { deps, store, deposits } = resumeDeps({})
     // 13 in, refunded, 2 in: the transfers still sum past the floor of 10.

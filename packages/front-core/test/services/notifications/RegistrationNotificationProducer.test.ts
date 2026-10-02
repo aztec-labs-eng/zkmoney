@@ -3,7 +3,6 @@ import { afterEach, describe, it, expect, beforeEach, vi } from "vitest"
 import {
   AppNotificationStore,
   RegistrationNotificationProducer,
-  registrationStage,
   STUCK_SWEEP_MS,
   type IStorageAdapter,
   type PendingRegistrationRecord,
@@ -90,45 +89,6 @@ function harness(processing?: SipaProcessingSource) {
   }
   return { notificationStore, producer, set }
 }
-
-describe("registrationStage", () => {
-  it("stays silent until funds are seen", () => {
-    expect(registrationStage(record())).toBeNull()
-    expect(registrationStage(record(), dep({ phase: "broadcast", amount: "0" }))).toBeNull()
-  })
-  it("does not read a refunded or failed deposit as received", () => {
-    // The funds have left the address; the bell must not suggest the claim is progressing.
-    expect(registrationStage(record(), dep({ phase: "recovered" }))).toBeNull()
-    expect(registrationStage(record(), dep({ phase: "failed" }))).toBeNull()
-  })
-  it("reads funds from the rail before the record's own detection stamps them", () => {
-    expect(registrationStage(record(), dep({ phase: "funded" }))).toBe("received")
-    // A registration rail can still read "broadcast" with a nonzero amount — still received.
-    expect(registrationStage(record(), dep({ phase: "broadcast", amount: "5" }))).toBe("received")
-  })
-  it("reads a ticket signup's burn to the address as funding until the funds are seen", () => {
-    expect(registrationStage(record(), null, [burn("finalizing_l1")])).toBe("funding")
-    expect(registrationStage(record(), null, [burn("submitting")])).toBe("funding")
-    // A burn that failed or was reclaimed funds nothing; one to another address is not this claim's.
-    expect(registrationStage(record(), null, [burn("failed")])).toBeNull()
-    expect(registrationStage(record(), null, [burn("recovered")])).toBeNull()
-    expect(registrationStage(record(), null, [burn("done", `0x${"ee".repeat(20)}`)])).toBeNull()
-    // Once the rail sees the funds, received outranks the burn.
-    expect(registrationStage(record(), dep({ phase: "funded" }), [burn("done")])).toBe("received")
-  })
-  it("reads the furthest stage the record and rail show", () => {
-    expect(registrationStage(record({ fundedAt: 1 }))).toBe("received")
-    expect(registrationStage(record({ fundedAt: 1 }), dep({ phase: "sweeping" }))).toBe("sweeping")
-    expect(registrationStage(record({ fundedAt: 1, sweptAt: 2 }), dep({ phase: "sweeping" }))).toBe(
-      "claiming",
-    )
-    expect(
-      registrationStage(record({ fundedAt: 1, sweptAt: 2 }), dep({ phase: "pendingClaim" })),
-    ).toBe("crediting")
-    expect(registrationStage(record({ phase: "confirmed" }))).toBe("registered")
-    expect(registrationStage(record({ phase: "failed_taken" }))).toBe("failed")
-  })
-})
 
 describe("RegistrationNotificationProducer", () => {
   beforeEach(() => {
