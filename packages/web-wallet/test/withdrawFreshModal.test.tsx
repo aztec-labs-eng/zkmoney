@@ -112,6 +112,7 @@ vi.mock("../src/features/withdraw/burnTiming", async (importOriginal) => ({
 const { recordBurnDuration } = await import("../src/features/withdraw/burnTiming")
 const { FEE_UNAVAILABLE_COPY } = await import("../src/features/withdraw/withdrawQuote")
 const sheet = await import("../src/features/withdraw/WithdrawFreshModal")
+const speedCopy = await import("../src/features/withdraw/speedChoice")
 
 const RECIPIENT = "0x1111111111111111111111111111111111111111" as const
 const GROUP = "0x0102030405060708090a0b0c0d0e0f10" as const
@@ -203,6 +204,34 @@ describe("WithdrawFreshModal", () => {
     await click("$1")
     expect(button("$1").getAttribute("aria-pressed")).toBe("true")
     expect(button("Review").disabled).toBe(false)
+  })
+
+  it("sends the funds alone at a $0 gas share: one withdrawal, the funds floor as the fee, no ETH", async () => {
+    await click("$0")
+    expect(button("$0").getAttribute("aria-pressed")).toBe("true")
+    expect(container.textContent).toContain("No ETH is sent.")
+    const ethCalls = routes.ETH.amounts.length
+    await type("20")
+    // The funds route alone prices a burn; the ETH route is not asked for one.
+    expect(routes.DAI.amounts).toContain(parseUnits("20.1", 18))
+    expect(routes.ETH.amounts).toHaveLength(ethCalls)
+    expect(row("Withdrawal fee")).toBe("$0.10")
+    await click("Review")
+    expect(row("Arrives as gas")).toBeUndefined()
+    expect(row("Send")).toBe("$20")
+    expect(row("Sending total")).toBe("$20.10")
+    expect(row("Network")).toBe("Ethereum · 1 withdrawal")
+    expect(faster.legs.at(-1)).toBe(1)
+    await click("Withdraw privately")
+    expect(submit).toHaveBeenCalledTimes(1)
+    const [, input] = submit.mock.calls[0]!
+    expect(input).toMatchObject({ gasDisplay: "0", fundsDisplay: "20", fundsAsset: "DAI" })
+    expect(input.quotes.gas).toEqual({
+      relayerTip: 0n,
+      amountOut: 0n,
+      decimals: 18,
+      floorAtomic: 0n,
+    })
   })
 
   it("prices each burn with its own floor on top", async () => {
@@ -397,7 +426,7 @@ describe("WithdrawFreshModal", () => {
       await toReview()
       const [, fasterOption] = await openSpeeds()
       expect(fasterOption!.disabled).toBe(true)
-      expect(fasterOption!.textContent).toBe(`Faster${sheet.BALANCE_TIP_BLOCKED_COPY}`)
+      expect(fasterOption!.textContent).toBe(`Faster${speedCopy.BALANCE_TIP_BLOCKED_COPY}`)
       await act(async () => picker().click())
       await click("Withdraw privately")
       expect(sentTips()).toEqual([0n, 0n])
@@ -671,7 +700,7 @@ describe("WithdrawFreshModal", () => {
         await click("Review")
         const [, fasterOption] = await openSpeeds()
         expect(fasterOption!.disabled).toBe(true)
-        expect(fasterOption!.textContent).toBe(`Faster${sheet.LIMIT_TIP_BLOCKED_COPY}`)
+        expect(fasterOption!.textContent).toBe(`Faster${speedCopy.LIMIT_TIP_BLOCKED_COPY}`)
         await act(async () => picker().click())
         await click("Withdraw privately")
         expect(submit.mock.calls[0][1].quotes.funds.proverTip).toBe(0n)

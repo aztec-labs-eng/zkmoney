@@ -184,21 +184,24 @@ describe("WithdrawToWalletModal — swap fee note", () => {
   it("commits the simulated tip and estimate the confirm step showed", async () => {
     await mount()
     await type("50")
+    // The floor is learned from the first pass; the second prices the burn that carries it.
+    await settle()
     expect(container.textContent).toContain("Includes $3 for L1 gas at 1 gwei.")
     await act(async () => button("Review")!.click())
-    // 50 less the 3.35 fee, and what the fake pays for it.
-    expect(row("Send")).toBe("$46.65 ≈ 46.1835 USDC")
+    // The typed 50 reaches the escrow whole, and the fake pays 99% of it.
+    expect(row("Send")).toBe("$50 ≈ 49.5 USDC")
     expect(row("Token")).toBe("USDC")
+    expect(row("Sending total")).toBe("$53.35")
     await act(async () => button("Confirm withdrawal")!.click())
 
     expect(submit).toHaveBeenCalledTimes(1)
     const [, recipient, charged, , , receiveAsset, swapCommit] = submit.mock.calls[0]!
     expect(recipient).toBe(RECIPIENT)
-    // The burn is what was typed; the tip comes out of it rather than on top.
-    expect(charged).toBe("50")
+    // The burn is what was typed plus the 3.35 floor on top.
+    expect(charged).toBe("53.35")
     expect(receiveAsset).toBe("USDC")
     // The fake pays (burn - withdrawal tip - portal cut - swap tip) * 0.99 in 6-dp USDC.
-    const swapInput = parseUnits("50", 18) - WITHDRAW_RELAYER_TIP - CUT - 3n * 10n ** 18n
+    const swapInput = parseUnits("53.35", 18) - WITHDRAW_RELAYER_TIP - CUT - 3n * 10n ** 18n
     expect(swapCommit).toEqual({
       relayerTip: 3n * 10n ** 18n,
       amountOut: (swapInput * 99n) / 100n / 10n ** 12n,
@@ -213,6 +216,7 @@ describe("WithdrawToWalletModal — swap fee note", () => {
     await press('button[aria-label="Receive as"]')
     await press('[role="option"]:last-child')
     await type("50")
+    await settle()
     await act(async () => button("Review")!.click())
     await act(async () => button("Confirm withdrawal")!.click())
     expect(submit.mock.calls[0]![5]).toBe("ETH")

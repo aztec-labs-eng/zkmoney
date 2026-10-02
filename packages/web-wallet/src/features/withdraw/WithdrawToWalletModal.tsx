@@ -1,7 +1,7 @@
 import { Modal } from "../../ui/Modal"
 import { useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   NOMINAL_USD_VALUATION,
   upsertSavedL1WalletContact,
@@ -10,7 +10,7 @@ import {
   useAztecContext,
   useBalance,
   useContractServiceContext,
-  withdrawalMax,
+  withdrawalMaxNet,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -30,18 +30,22 @@ import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway
 import { getConfig } from "../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
-  swapFloorAtomic,
   SwapFeeNote,
   SwapGasWarning,
   useSwapSimulation,
   WithdrawalEstimate,
-  withdrawalFeeDisplay,
 } from "./withdrawQuote"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
 import { estimateText, WithdrawReview } from "./WithdrawReview"
 import { recordBurnDuration } from "./burnTiming"
-import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "./speedChoice"
+import {
+  BALANCE_TIP_BLOCKED_COPY,
+  LIMIT_TIP_BLOCKED_COPY,
+  SpeedRow,
+  useSpeedChoice,
+  useSpeedOutcome,
+} from "./speedChoice"
 import {
   LimitNotice,
   OperationLimits,
@@ -51,10 +55,9 @@ import {
 import { LimitsInfoButton } from "../limits/AboutLimitsSheet"
 import { withdrawalLimitProblem } from "../limits/withdrawalLimit"
 
-const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
-
 /**
- * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient.
+ * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient. The typed amount is
+ * what the recipient should receive; the route's floor is burned on top of it.
  *
  * The passkey ceremony is the last beat needing the user: the modal holds them through the prepare
  * and sign beats, then `OperationHandOff` closes it while the burn carries on under the bell, with
@@ -91,6 +94,8 @@ export function WithdrawToWalletModal({
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
   const [stage, setStage] = useState<WithdrawStage>("building")
   const [amount, setAmount] = useState("")
+  // MAX sticks: the amount follows the asset and the priced fee until it is edited.
+  const [maxed, setMaxed] = useState(false)
   const [receiveAsset, setReceiveAsset] = useState(initialAsset)
   const [failedOnce, setFailedOnce] = useState(false)
   const cancelled = useRef(false)
@@ -106,101 +111,104 @@ export function WithdrawToWalletModal({
 
   const parsed = parseAmount(amount)
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
-  const tipDisplay = formatUnits(WITHDRAW_RELAYER_TIP, DEFAULT_DECIMALS)
-  // The typed amount is what leaves the balance, so it is the burn. `charged` is its decimal-safe
-  // parse: undefined for anything the burn would reject, which gates the exact-units comparisons
-  // below that would otherwise throw on bad input.
+  // The typed amount is what the recipient should receive and the route's floor rides on top, so
+  // the burn is the two together. `charged` is the decimal-safe parse: undefined for anything the
+  // burn would reject, which gates the exact-units comparisons below that would otherwise throw.
   const charged = chargedAmount(amount, "0", DEFAULT_DECIMALS)
-  const chargedAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
+  const sendAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
+  // The floor the route charges, as last learned from its own quote. The floor comes from pricing
+  // the very burn that carries it, so a change prices the route twice: once to learn the floor,
+  // once with it included.
+  const [floor, setFloor] = useState(0n)
+  const burnAtomic = sendAtomic !== undefined ? sendAtomic + floor : undefined
   // Kept through the working phase, so a failed or cancelled burn comes back to the same choice.
   const speed = useSpeedChoice({ active: phase !== "amount", node: obsidionWallet?.node })
   // A swap simulation nets its own fees off its input, so it is priced on the burn.
   const quote = useSwapSimulation({
     receiveAsset,
-    amountAtomic: chargedAtomic,
+    amountAtomic: burnAtomic,
     recipient,
     network: getConfig().network,
     proverTip: speed.pricedTip,
   })
-  // Judged only on a priced fee: an unread one blocks Confirm on its own.
-  const speedOutcome = useSpeedOutcome(
-    speed,
-    speed.offer && quote.fee
-      ? chargedAtomic !== undefined &&
-          chargedAtomic > quote.fee.floorAtomic - quote.fee.proverTip + speed.offer.proverTip
-      : undefined,
-  )
-  const { proverTip } = speedOutcome
-  const feeDisplay = withdrawalFeeDisplay(quote)
-  // What the recipient loses to the fee on a direct route. A swap escrow takes its remaining fees
-  // out of the burn itself, so only the withdrawal relayer tip comes off here.
-  const chargeDisplay = receiveOption.direct ? feeDisplay : tipDisplay
-  // A swap route must leave the escrow something to swap once the tips and the portal's FPC cut come
-  // out, or the plan throws at submit. That floor is priced live, off the relayer's simulated gas.
-  // A route that cannot be priced has no fee to charge and no tip to commit to, so it never
-  // validates.
-  const swapMinimumAtomic = receiveOption.direct ? 0n : swapFloorAtomic(quote)
-  // The fee comes out of the burn, so a withdrawal at or below it would pay the recipient nothing.
-  const chargeAtomic =
-    chargeDisplay !== undefined ? parseUnits(chargeDisplay, DEFAULT_DECIMALS) : undefined
-  const floorAtomic = bigIntMax(swapMinimumAtomic, chargeAtomic ?? 0n)
-  const minimum = Math.max(1, Number(formatUnits(floorAtomic, DEFAULT_DECIMALS)))
+  // A floor learned this render re-prices the burn at once, before anything is committed. A route
+  // that stops pricing keeps the last floor: dropping it would re-key the burn and restart the
+  // read, so the unavailable state would never settle.
+  const learned = quote.fee?.floorAtomic ?? floor
+  if (learned !== floor) setFloor(learned)
+  const feeAtomic = quote.fee?.floorAtomic
+  const minimum = parseUnits("1", DEFAULT_DECIMALS)
   // The balance is the deployment's settlement token, which policy values at a stated $1.
   const valuation = NOMINAL_USD_VALUATION
+  // A floor not yet priced counts nothing, so only a known excess shows.
   const problem: LimitProblem | undefined =
-    chargedAtomic !== undefined ? withdrawalLimitProblem(chargedAtomic) : undefined
-  const valid =
-    charged !== undefined &&
-    chargeAtomic !== undefined &&
-    parsed >= 1 &&
-    parseUnits(amount, DEFAULT_DECIMALS) > floorAtomic &&
-    quote.fee !== undefined &&
-    !problem
+    burnAtomic !== undefined ? withdrawalLimitProblem(burnAtomic) : undefined
+  // A route that cannot be priced has no fee to charge and no tip to commit to, so it never
+  // validates.
+  const valid = charged !== undefined && parsed >= 1 && quote.fee !== undefined && !problem
   // The tip the burn commits to is the one on screen: a swap confirms only off a settled simulation.
   const swapCommit =
     !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
       ? { relayerTip: quote.fee.swapRelayerTip, ...quote.estimate }
       : undefined
-  // Likewise the prover tip: the fee on screen was priced with the one the burn will carry.
-  const confirmable =
-    (receiveOption.direct || swapCommit !== undefined) && quote.fee?.proverTip === proverTip
+  const balance = walletAsset?.balanceAtomic ?? 0n
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   // Checked apart from `valid`: an amount over both the balance and the limit names the balance.
-  const overspent =
-    assetsLoaded &&
-    chargedAtomic !== undefined &&
-    chargedAtomic > (walletAsset?.balanceAtomic ?? 0n)
-  // The fee comes out of what is typed, so MAX needs no room for it.
+  const overspent = assetsLoaded && burnAtomic !== undefined && burnAtomic > balance
+  // The fee rides on top, so MAX leaves room for it and keeps the burn within the limit; a fee not
+  // yet priced takes nothing until it lands.
   const max = walletAsset
-    ? withdrawalMax({
-        spendableAtomic: walletAsset.balanceAtomic,
+    ? withdrawalMaxNet({
+        spendableAtomic: balance,
+        feeAtomic: learned,
         decimals: DEFAULT_DECIMALS,
         valuation,
       })
     : undefined
   const maxAmount =
-    max?.status === "available" ? formatUnits(max.atomic, DEFAULT_DECIMALS) : undefined
-  const floorFigure = usdFigure(formatUnits(floorAtomic, DEFAULT_DECIMALS))
-  const short =
-    assetsLoaded &&
-    walletAsset &&
-    quote.fee !== undefined &&
-    walletAsset.balanceAtomic <= floorAtomic
-      ? `Your balance can't cover the withdrawal fee (${floorFigure}).`
+    max?.status === "available" && max.atomic >= minimum
+      ? formatUnits(max.atomic, DEFAULT_DECIMALS)
       : undefined
+  if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
+  const feeFigure =
+    feeAtomic === undefined ? "$--" : usdFigure(formatUnits(feeAtomic, DEFAULT_DECIMALS))
+  // Under the $1 minimum there is nothing to send, and the sheet says why.
+  const short =
+    assetsLoaded && walletAsset && feeAtomic !== undefined && balance - feeAtomic < minimum
+      ? `Your balance can't cover the withdrawal fee (${feeFigure}) plus the $1 minimum.`
+      : undefined
+  // The tip rides on top too, so what can fall short is the balance or the limit. Judged on the
+  // untipped fee, so the answer holds while a tipped quote loads.
+  const tipInFee = quote.fee?.proverTip ?? 0n
+  let tipBlocked: string | undefined
+  if (speed.offer && feeAtomic !== undefined && sendAtomic !== undefined) {
+    const extra = speed.offer.proverTip - tipInFee
+    const send = maxed ? minimum : sendAtomic
+    if (balance - (feeAtomic + extra) < send) tipBlocked = BALANCE_TIP_BLOCKED_COPY
+    else if (withdrawalLimitProblem(send + learned + extra)) tipBlocked = LIMIT_TIP_BLOCKED_COPY
+  }
+  const speedOutcome = useSpeedOutcome(
+    speed,
+    speed.offer && feeAtomic !== undefined && sendAtomic !== undefined ? !tipBlocked : undefined,
+    tipBlocked,
+  )
+  const { proverTip } = speedOutcome
+  // The fee on screen was priced with the tip the burn will carry.
+  const confirmable =
+    (receiveOption.direct || swapCommit !== undefined) && quote.fee?.proverTip === proverTip
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
-  const feeFigure = feeDisplay === undefined ? "$--" : usdFigure(feeDisplay)
-  // What is left of the burn once the whole fee is out, in the burned asset.
-  const sent =
-    valid && chargedAtomic !== undefined
-      ? usdFigure(formatUnits(chargedAtomic - floorAtomic, DEFAULT_DECIMALS))
+  // What the recipient should receive, in the burned asset; a swap route swaps it.
+  const sent = charged !== undefined ? usdFigure(charged) : "$--"
+  const total =
+    burnAtomic !== undefined && feeAtomic !== undefined
+      ? usdFigure(formatUnits(burnAtomic, DEFAULT_DECIMALS))
       : "$--"
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
 
   const run = async () => {
-    if (!valid) return
+    if (!valid || burnAtomic === undefined) return
     if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
     outcome.start("building")
     setPhase("working")
@@ -220,7 +228,7 @@ export function WithdrawToWalletModal({
           screener,
         },
         recipient,
-        charged,
+        formatUnits(burnAtomic, DEFAULT_DECIMALS),
         (s) => {
           // Only here. `submitting` lands after the burn has mined, and the gateway answers a
           // cancel by dropping the record — past this point that would erase a real withdrawal.
@@ -292,7 +300,7 @@ export function WithdrawToWalletModal({
         <>
           <div className="ww-fund__fields">
             <span className="ww-fund__label ww-withdraw__amount-label">
-              <span>Amount from your balance</span>
+              <span>Amount to send</span>
               <span>
                 Available: <b>{usdFigureGrouped(String(walletBalance))}</b>
               </span>
@@ -300,13 +308,16 @@ export function WithdrawToWalletModal({
             <label className="ww-deposit__input ww-fund__amount">
               <span>
                 <input
-                  aria-label="Amount from your balance"
+                  aria-label="Amount to send"
                   inputMode="decimal"
                   autoFocus
                   data-autofocus
-                  placeholder={`Minimum ${usdFigureGrouped(String(minimum))}`}
+                  placeholder="Minimum $1"
                   value={amount}
-                  onChange={(e) => setAmount(decimalInput(e.target.value))}
+                  onChange={(e) => {
+                    setMaxed(false)
+                    setAmount(decimalInput(e.target.value))
+                  }}
                 />
                 <small>{usdFigureGrouped(String(Number.isFinite(parsed) ? parsed : 0))}</small>
               </span>
@@ -315,7 +326,7 @@ export function WithdrawToWalletModal({
                   type="button"
                   className="zkm-btn-reset ww-withdraw__paste"
                   disabled={!maxAmount}
-                  onClick={() => maxAmount && setAmount(maxAmount)}
+                  onClick={() => setMaxed(true)}
                 >
                   MAX
                 </button>
@@ -324,7 +335,7 @@ export function WithdrawToWalletModal({
             </label>
             <OperationLimits
               operation="withdrawal"
-              minimum={usdFigureGrouped(String(minimum))}
+              minimum="$1"
               info={
                 <LimitsInfoButton
                   topic="limit"
@@ -344,7 +355,7 @@ export function WithdrawToWalletModal({
                     ? usdFigureGrouped(maxAmount)
                     : undefined
                 }
-                onUseMaximum={maxAmount ? () => setAmount(maxAmount) : undefined}
+                onUseMaximum={maxAmount ? () => setMaxed(true) : undefined}
               />
             ) : (
               overspent && <span className="ww-pay__error">Balance not enough</span>
@@ -362,7 +373,7 @@ export function WithdrawToWalletModal({
                 <div className="ww-fund__label">
                   <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
                 </div>
-                <SwapGasWarning state={quote} amountAtomic={chargedAtomic} />
+                <SwapGasWarning state={quote} amountAtomic={sendAtomic} />
               </>
             )}
             {recipientIsContract && receiveAsset === "ETH" && (
@@ -402,7 +413,7 @@ export function WithdrawToWalletModal({
                 receiveOption.direct ? sent : `${sent} ≈ ${estimateText(swapCommit, receiveAsset)}`
               }
               fee={feeFigure}
-              total={charged ? usdFigure(charged) : "$--"}
+              total={total}
               speed={<SpeedRow choice={speed} outcome={speedOutcome} />}
             />
             {/* Reachable when the balance lands after review — the CTA is dead without this. */}

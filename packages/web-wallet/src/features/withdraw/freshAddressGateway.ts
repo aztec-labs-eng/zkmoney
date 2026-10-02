@@ -4,7 +4,8 @@
  * (the picked asset) starts only once the gas burn is mined, or PXE could select the same
  * notes twice. Each leg is its own operation and proof through `runSponsoredBurn`, and one
  * signature covers both; the group id sits on both records and in both burns' meta, so a rescan
- * pairs the legs again. Each burn is its own withdrawal under the per-withdrawal limit.
+ * pairs the legs again. Each burn is its own withdrawal under the per-withdrawal limit. A $0 gas
+ * share sends the funds leg alone, under its own signature and no group: an ordinary withdrawal.
  */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { WithdrawalGroupLeg } from "@obsidion/core/types"
@@ -64,7 +65,8 @@ export interface FreshWithdrawStage {
 }
 
 export interface FreshWithdrawalResult {
-  groupId: Hex
+  /** Absent when the funds went alone, with no gas share: the record belongs to no group. */
+  groupId?: Hex
   gas?: WithdrawalRecord
   /** Absent when the funds leg was not sent: the gas leg was left to chain without a receipt. */
   funds?: WithdrawalRecord
@@ -129,13 +131,16 @@ function legBurnAmount(input: FreshWithdrawalInput, leg: FreshLeg): bigint {
  * against the limit before either is screened or signed. A gas leg that throws never starts the
  * funds leg. A gas leg left to chain ends the flow with `funds` absent, and a funds leg that throws
  * propagates with the gas leg already recorded: both leave the bell's entry for the remaining
- * funds.
+ * funds. A $0 gas share is the funds leg alone, see {@link submitFundsAlone}.
  */
 export async function submitFreshAddressWithdrawal(
   deps: WithdrawDeps,
   input: FreshWithdrawalInput,
   onStage: (stage: FreshWithdrawStage) => void,
 ): Promise<FreshWithdrawalResult> {
+  if (parseUnits(input.gasDisplay, DEFAULT_DECIMALS) === 0n) {
+    return submitFundsAlone(deps, input, onStage)
+  }
   const groupId = newWithdrawalGroupId()
   const gas = await runLeg(input, groupId, "gas", onStage, async (op, stage) => {
     for (const leg of ["gas", "funds"] as const)
@@ -178,6 +183,25 @@ export async function submitFreshAddressWithdrawal(
     await notifyFundsRemaining(groupId, gas.record, FUNDS_LEG_FAILED_COPY)
     throw err
   }
+}
+
+/**
+ * The funds leg with no gas share: one burn under its own signature and no group, so the record is
+ * an ordinary withdrawal. The address gets no ETH; its gas has to come from elsewhere.
+ */
+async function submitFundsAlone(
+  deps: WithdrawDeps,
+  input: FreshWithdrawalInput,
+  onStage: (stage: FreshWithdrawStage) => void,
+): Promise<FreshWithdrawalResult> {
+  const funds = await runLeg(input, undefined, "funds", onStage, async (op, stage) => {
+    assertWithinWithdrawalLimit(legBurnAmount(input, "funds"))
+    const ctx = await burnContext(deps, input.recipient)
+    const recoverer = await ownSwapRecoverer(ctx.tuple)
+    const burn = await planLeg(deps, ctx, input, undefined, "funds", recoverer)
+    return runSponsoredBurn(op, deps, ctx, burn, stage)
+  })
+  return { funds: funds.record }
 }
 
 /**
@@ -233,32 +257,33 @@ async function notifyFundsRemaining(groupId: Hex, gas: WithdrawalRecord, descrip
     .catch(console.warn)
 }
 
-/** One leg as its own operation, its stages reported under the leg. */
+/** One leg as its own operation, its stages reported under the leg. No group: a lone burn. */
 function runLeg<T>(
   input: FreshWithdrawalInput,
-  groupId: Hex,
+  groupId: Hex | undefined,
   leg: FreshLeg,
   onStage: (stage: FreshWithdrawStage) => void,
   run: (op: OperationHandle, stage: (stage: WithdrawStage) => void) => Promise<T>,
 ): Promise<T> {
-  const index = LEG_INDEX[leg]
+  const index = groupId ? LEG_INDEX[leg] : 1
   const display = leg === "gas" ? input.gasDisplay : input.fundsDisplay
-  const summary = `$${display} to ${input.recipientAlias?.trim() || "Ethereum"} (${index} of 2)`
+  const to = `$${display} to ${input.recipientAlias?.trim() || "Ethereum"}`
+  const summary = groupId ? `${to} (${index} of 2)` : to
   const stage = (s: WithdrawStage) => onStage({ leg, index, stage: s })
   const operation = { operationId: nextOperationId("withdraw"), flow: "withdraw" as const, summary }
-  runningLegs.set(operation.operationId, groupId)
+  if (groupId) runningLegs.set(operation.operationId, groupId)
   return runOperation(operation, (op) => {
     stage("building")
     return run(op, stage)
   }).finally(() => runningLegs.delete(operation.operationId))
 }
 
-/** One leg's burn, the group on its record and in its meta: to its escrow, or direct for DAI. */
+/** One leg's burn, any group on its record and in its meta: to its escrow, or direct for DAI. */
 async function planLeg(
   deps: WithdrawDeps,
   ctx: BurnContext,
   input: FreshWithdrawalInput,
-  groupId: Hex,
+  groupId: Hex | undefined,
   leg: FreshLeg,
   recoverer: SwapRecoverer,
 ): Promise<SponsoredBurnInput> {
@@ -277,6 +302,8 @@ async function planLeg(
     ctx.tuple,
     proverTip,
   )
-  const group = { record: { groupId, groupLeg: leg }, options: { group: { id: groupId, leg } } }
+  const group = groupId
+    ? { record: { groupId, groupLeg: leg }, options: { group: { id: groupId, leg } } }
+    : {}
   return { recipient, recipientAlias, amount, swap, swapCommit: swap && quote, proverTip, ...group }
 }
