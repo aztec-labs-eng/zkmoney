@@ -14,6 +14,7 @@ import {
   useRegistrationFunding,
 } from "./steps/DepositAddress"
 import { ADDRESS_RECHECK_NOTE, AddressCapacityPanel } from "../deposit/AddressCapacity"
+import { CheckAgainPill, WaitingBlock } from "../deposit/WaitingBlock"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../limits/capacitySources"
 import { InfoButton } from "../limits/InfoButton"
@@ -30,6 +31,16 @@ import { depositTokensFor } from "../deposit/loadDepositFacts"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 
 const PUBLISHING_NOTE = "Getting your fresh deposit address ready."
+
+/** The caller's check of the registration, run from the pill under the address. */
+export interface RegistrationCheck {
+  /** When the registration was last checked, unix ms. */
+  lastCheckedAt?: number
+  busy: boolean
+  onCheck: () => void
+  /** Sits beside the pill: the claim's retry, when the caller offers one. */
+  action?: ReactNode
+}
 
 export interface RegistrationSheetProps {
   /** Bare tag, rendered as the @tag pill. */
@@ -72,8 +83,8 @@ export interface RegistrationSheetProps {
     receivedToken?: Address
     /** The machine has the deposit: report rather than ask. */
     funded?: boolean
-    /** "Checked just now · Check again · Retry", under the address. */
-    checkNote?: ReactNode
+    /** The waiting block under the address: the balance there, the last check, the pill. */
+    check?: RegistrationCheck
   }
   /** Paylink-funded signup: split the note instead of asking for an L1 deposit. The quote is
    *  absent while the cut that prices it is unread. */
@@ -161,7 +172,7 @@ function RegistrationSheetPayment({
   received,
   receivedToken,
   funded,
-  checkNote,
+  check,
   floor,
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
@@ -206,7 +217,16 @@ function RegistrationSheetPayment({
           <Icon name="check-circle" size={20} color="var(--accent-green)" />
           <span>Deposit received{seen ? `: ${got(seen)}` : ""}. Confirming your name.</span>
         </div>
-        {checkNote && <div className="ww-send-to__note">{checkNote}</div>}
+        {check && (
+          <div className="ww-send-to__note">
+            <CheckAgainPill
+              checking={check.busy}
+              onClick={check.onCheck}
+              testId="deposit-check-again"
+            />
+            {check.action}
+          </div>
+        )}
       </>
     )
   }
@@ -278,7 +298,23 @@ function RegistrationSheetPayment({
             <DepositAddressRow
               address={address}
               kind={kind}
-              note={checkNote}
+              note={
+                check && (
+                  <WaitingBlock
+                    line={
+                      remaining
+                        ? `${got(seen!)} of ${due(total!)} received · Send at least ${due(
+                            remaining,
+                          )} more`
+                        : `Balance at this address: ${got(seen ?? 0n)}`
+                    }
+                    lastReadAt={check.lastCheckedAt}
+                    checking={check.busy}
+                    onCheck={check.onCheck}
+                    action={check.action}
+                  />
+                )
+              }
               overLimit={overLimit}
               capacityHold={registration.hold}
               capacityWarning={registration.capacityWarning}

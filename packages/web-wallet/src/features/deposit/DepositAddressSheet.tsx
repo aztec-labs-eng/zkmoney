@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import {
   GradientText,
   Icon,
@@ -13,8 +13,8 @@ import { useTabBoundOperation } from "../operations/operations"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
 import { tokenAmountLabel } from "./AddressLimits"
 import type { DepositTokenOption } from "./loadDepositFacts"
+import { WaitingBlock } from "./WaitingBlock"
 import ethBadge from "../../assets/deposit/eth-fill.svg"
-import loopRightIcon from "../../assets/deposit/loop-right-line.svg"
 
 /** Creating: no address to show yet. Waiting: copied, watching the address. Spotted: funds seen. */
 export type DepositSheetPhase = "creating" | "ready" | "waiting" | "spotted"
@@ -31,62 +31,6 @@ export function CoinIcon({ token, size = 44 }: { token: DepositTokenOption; size
         <img src={ethBadge} alt="" width={10} height={10} />
       </span>
     </span>
-  )
-}
-
-/** The least a press spins for, so a read that answers at once still shows it ran. */
-const CHECK_SPIN_MS = 700
-const CHECKED_MS = 1500
-
-/** Reads a figure again: spins while the read is out, then says it checked. */
-export function CheckAgainPill({
-  checking,
-  onClick,
-  testId,
-}: {
-  checking: boolean
-  onClick: () => void
-  testId?: string
-}) {
-  const [pressedAt, setPressedAt] = useState<number>()
-  const [spun, setSpun] = useState(false)
-  const [checked, setChecked] = useState(false)
-  useEffect(() => {
-    if (pressedAt === undefined) return
-    setSpun(false)
-    const timer = setTimeout(() => setSpun(true), CHECK_SPIN_MS)
-    return () => clearTimeout(timer)
-  }, [pressedAt])
-  const busy = checking || (pressedAt !== undefined && !spun)
-  useEffect(() => {
-    if (pressedAt === undefined || busy) return
-    setChecked(true)
-    setPressedAt(undefined)
-    const timer = setTimeout(() => setChecked(false), CHECKED_MS)
-    return () => clearTimeout(timer)
-  }, [pressedAt, busy])
-  return (
-    <button
-      type="button"
-      className="zkm-btn-reset ww-deposit-sheet__check"
-      disabled={busy}
-      aria-busy={busy || undefined}
-      onClick={() => {
-        setChecked(false)
-        setPressedAt(Date.now())
-        onClick()
-      }}
-      data-testid={testId}
-    >
-      {checked ? "Checked" : "Check again"}
-      {busy ? (
-        <Spinner size={11} color="var(--text-primary)" />
-      ) : checked ? (
-        <Icon name="check" size={11} />
-      ) : (
-        <img src={loopRightIcon} alt="" width={11} height={11} />
-      )}
-    </button>
   )
 }
 
@@ -212,20 +156,9 @@ export function DepositAddressSheet({
   // The bell's colors: gold while this page runs work that closing would lose, green when closing is safe.
   const tabBound = !!useTabBoundOperation()
   const [limitsOpen, setLimitsOpen] = useState(false)
-  const [now, setNow] = useState(() => Date.now())
   const { symbol, decimals } = token
   const copiedNow = copied && phase === "ready"
   const arrivalPhrase = arrivalMinutes === undefined ? "a few minutes" : `${arrivalMinutes} minutes`
-
-  // "Last checked 8s ago" ticks once a second while the address is watched.
-  useEffect(() => {
-    if (phase !== "waiting" || lastReadAt === undefined) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [phase, lastReadAt])
-  const sinceRead =
-    lastReadAt === undefined ? undefined : Math.max(0, Math.floor((now - lastReadAt) / 1000))
 
   const title =
     phase === "creating"
@@ -388,28 +321,13 @@ export function DepositAddressSheet({
         <>
           {phase === "waiting"
             ? card(
-                <div className="ww-deposit-sheet__live">
-                  <span className="ww-deposit-sheet__status-text">
-                    <b>
-                      <span className="ww-deposit-sheet__dot" />
-                      Waiting for deposit
-                    </b>
-                    <span data-testid="deposit-balance">
-                      {readError
-                        ? "Couldn't check this address. Check your connection and try again."
-                        : `Balance at this address: $${tokenAmountLabel(
-                            balance,
-                            decimals,
-                            symbol,
-                          )}${sinceRead !== undefined ? ` · Last checked ${sinceRead}s ago` : ""}`}
-                    </span>
-                    <CheckAgainPill
-                      checking={checking}
-                      onClick={onCheck}
-                      testId="deposit-check-again"
-                    />
-                  </span>
-                </div>,
+                <WaitingBlock
+                  line={`Balance at this address: $${tokenAmountLabel(balance, decimals, symbol)}`}
+                  lastReadAt={lastReadAt}
+                  readError={readError}
+                  checking={checking}
+                  onCheck={onCheck}
+                />,
               )
             : card()}
           {capacityNote && phase !== "creating" && (

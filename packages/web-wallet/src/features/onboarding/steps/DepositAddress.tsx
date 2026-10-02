@@ -176,7 +176,7 @@ export function DepositAddressRow({
   address: Address
   /** The schedule the deposit this row asks for was quoted on; rides the funnel event. */
   kind?: RegistrationKind
-  /** Small line under the row, right-aligned: when it was last checked, and the retry. */
+  /** Under the row: the live check of the address. */
   note?: ReactNode
   /** The ask is over a per-deposit limit: the address stays visible but is not offered to copy. */
   overLimit?: OverLimit

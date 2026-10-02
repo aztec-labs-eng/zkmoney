@@ -656,6 +656,30 @@ describe("RegistrationDepositPrompt — swept deposit", () => {
   })
 })
 
+describe("RegistrationDepositPrompt: the waiting block", () => {
+  it("waits under the address with the balance there, and the pill reads the address again", async () => {
+    await pendingName()
+    paidTerms()
+    await render()
+    await settleReads()
+    await settleReads()
+    expect(container.querySelector(".ww-deposit-sheet__live")!.textContent).toContain(
+      "Waiting for deposit",
+    )
+    const line = () => container.querySelector('[data-testid="deposit-balance"]')!.textContent
+    expect(line()).toBe("Balance at this address: $0.00")
+    h.balance = 5n * 10n ** 18n
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="deposit-check-again"]')!.click(),
+    )
+    await settleReads()
+    await settleReads()
+    expect(line()).toBe(
+      "$5.00 of $15.00 received · Send at least $10.00 more · Last checked 0s ago",
+    )
+  })
+})
+
 describe("RegistrationDepositPrompt — required amounts", () => {
   it("a sub-cent shortfall is asked for as a cent, never as nothing", async () => {
     await pendingName()

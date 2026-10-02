@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import type { Address } from "viem"
 import { readSipaHolding } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
@@ -11,9 +11,11 @@ const POLL_MS = 5_000
 export interface DepositWatch {
   balance: bigint
   token?: Address
+  /** Reads the address now, ahead of the poll. Settles once the read lands or fails. */
+  read: () => Promise<void>
 }
 
-const NOTHING: DepositWatch = { balance: 0n }
+const NOTHING: { balance: bigint; token?: Address } = { balance: 0n }
 
 /**
  * The deposit address's largest token balance, polled while the step waits on it, so the screen
@@ -24,41 +26,49 @@ export function useDepositWatch(
   config: WebWalletConfig,
   watch: { token: Address; address: Address } | null,
 ): DepositWatch {
-  const [observed, setObserved] = useState<{ at: string } & DepositWatch>()
+  const [observed, setObserved] = useState<{ at: string; balance: bigint; token?: Address }>()
+  const readRef = useRef<() => Promise<void>>(undefined)
+  // The boot config, read at each poll: its identity never restarts the watch.
+  const configRef = useRef(config)
+  configRef.current = config
   const token = watch?.token
   const address = watch?.address
   const at = `${token}:${address}`
   useEffect(() => {
     if (!token || !address) return
     let live = true
-    const client = l1PublicClient(config)
     const read = async () => {
       try {
+        const config = configRef.current
         const holding = await readSipaHolding(
-          client,
+          l1PublicClient(config),
           address,
           sipaFundingTokens(config.network, token),
         )
         const seen = holding.status.scaledBalance
         const held = seen > 0n ? holding.token.address : undefined
-        // Same balance at the same address is the same state: re-storing it would re-run this effect.
-        if (live)
-          setObserved((prev) =>
-            prev?.at === at && prev.balance === seen && prev.token === held
-              ? prev
-              : { at, balance: seen, token: held },
-          )
+        if (!live) return
+        // Same balance at the same address is the same state: nothing re-renders for it.
+        setObserved((prev) =>
+          prev?.at === at && prev.balance === seen && prev.token === held
+            ? prev
+            : { at, balance: seen, token: held },
+        )
       } catch (err) {
         console.warn("deposit balance read failed", err)
       }
     }
+    readRef.current = read
     void read()
     const timer = setInterval(() => void read(), POLL_MS)
     return () => {
       live = false
+      readRef.current = undefined
       clearInterval(timer)
     }
-  }, [config, token, address, at])
+  }, [token, address, at])
+  const read = useCallback(() => readRef.current?.() ?? Promise.resolve(), [])
   // Never carry the previous address's balance into a newly selected registration.
-  return observed?.at === at ? observed : NOTHING
+  const held = observed?.at === at ? observed : NOTHING
+  return { balance: held.balance, token: held.token, read }
 }

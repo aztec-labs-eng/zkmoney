@@ -1289,11 +1289,11 @@ describe("pending step — the status check runs itself", () => {
       await vi.advanceTimersByTimeAsync(48_050)
     })
     expect(h.showReportableError).not.toHaveBeenCalled()
-    expect(container.textContent).not.toContain("Checked just now")
+    expect(container.textContent).not.toContain("Last checked")
     await act(async () => {
       await vi.advanceTimersByTimeAsync(24_000)
     })
-    expect(container.textContent).toContain("Checked just now")
+    expect(container.textContent).toContain("Last checked 0s ago")
     h.runDetectionTick.mockRejectedValueOnce(failed)
     await clickCheck()
     expect(h.showReportableError).toHaveBeenCalledWith(failed, "registration:deposit")
@@ -1315,7 +1315,7 @@ describe("pending step — the status check runs itself", () => {
     warn.mockRestore()
   })
 
-  it("the note under the address carries the manual check as text, with no spinner", async () => {
+  it("the paused notice carries the manual check as text, with no spinner", async () => {
     await walkToPendingWithKeys({ broadcast: false })
     let release!: (outcome: "pending") => void
     h.runDetectionTick.mockImplementation(() => new Promise((resolve) => (release = resolve)))
@@ -1325,6 +1325,66 @@ describe("pending step — the status check runs itself", () => {
     expect(container.textContent).toContain("Checked just now · Check again")
     expect(checkControl()!.disabled).toBe(false)
     expect(container.querySelector('.ww-deposit-address-block [aria-label="Loading"]')).toBeNull()
+  })
+})
+
+describe("pending step: the waiting block under the address", () => {
+  const block = () => container.querySelector(".ww-deposit-sheet__live")
+  const pill = () =>
+    container.querySelector<HTMLButtonElement>('[data-testid="deposit-check-again"]')
+  const line = () => container.querySelector('[data-testid="deposit-balance"]')?.textContent
+  const blockButton = (label: string) =>
+    Array.from(block()?.querySelectorAll("button") ?? []).find((b) => b.textContent === label)
+
+  it("waits with the balance at the address, and the pill runs the step's check", async () => {
+    vi.useFakeTimers()
+    await seedRecord()
+    await render()
+    expect(block()!.textContent).toContain("Waiting for deposit")
+    expect(line()).toBe(`Balance at this address: ${seen(0n)}`)
+    expect(blockButton("Retry")).toBeUndefined()
+    const calls = h.runDetectionTick.mock.calls.length
+    await act(async () => pill()!.click())
+    expect(pill()!.disabled).toBe(true)
+    expect(h.runDetectionTick.mock.calls.length).toBe(calls + 1)
+    expect(h.runDetectionTick.mock.calls[calls][1]).toMatchObject({ force: true })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(700)
+    })
+    expect(pill()!.textContent).toBe("Checked")
+    expect(line()).toBe(`Balance at this address: ${seen(0n)} · Last checked 0s ago`)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000)
+    })
+    expect(line()).toContain("Last checked 3s ago")
+    expect(pill()!.textContent).toBe("Check again")
+    expect(pill()!.disabled).toBe(false)
+  })
+
+  it("a partial deposit puts the shortfall on the line", async () => {
+    h.balance = 5n * 10n ** 18n
+    await seedRecord()
+    await render()
+    await settleReads()
+    // The landed deposit nudges a check, so the line also says when.
+    expect(line()).toBe(
+      `${seen(5n * 10n ** 18n)} of ${ask("standard")} received · Send at least ${due(
+        askedTotal("standard") - 5n * 10n ** 18n,
+      )} more · Last checked 0s ago`,
+    )
+  })
+
+  it("a claim that needs a hand puts Retry beside the pill, and the click retries it", async () => {
+    await seedRecord({ broadcast: false })
+    await render("/claim/taga")
+    expect(blockButton("Retry")).toBeDefined()
+    expect(pill()).not.toBeNull()
+    h.runDetectionTick.mockImplementation(async () => {
+      await getPendingStore().close(ACCOUNT, "confirmed")
+      return "confirmed"
+    })
+    await act(async () => blockButton("Retry")!.click())
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 })
 

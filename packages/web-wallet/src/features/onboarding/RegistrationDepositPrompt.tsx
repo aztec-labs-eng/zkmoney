@@ -80,12 +80,24 @@ export function RegistrationDepositPrompt() {
     record !== null && open,
     readAttempt,
   )
-  const { balance: received, token: receivedToken } = useDepositWatch(
+  const watch = useDepositWatch(
     config,
     record && open
       ? { token: record.depositToken as Address, address: record.sipaAddress as Address }
       : null,
   )
+  const { balance: received, token: receivedToken } = watch
+  // The pill's check: the chain reads again, and the address ahead of its poll.
+  const [checking, setChecking] = useState(false)
+  const [checkedAt, setCheckedAt] = useState<number>()
+  const check = useCallback(() => {
+    retryReads()
+    setChecking(true)
+    void watch.read().then(() => {
+      setChecking(false)
+      setCheckedAt(Date.now())
+    })
+  }, [retryReads, watch.read])
   // Seen here first: the rail carries it from now on.
   useEffect(() => {
     if (record && received > 0n) void noteRegistrationDepositSeen(record.sipaAddress, received)
@@ -290,6 +302,7 @@ export function RegistrationDepositPrompt() {
                 // The machine holds the deposit, at the address or already swept: the address it
                 // was sent to is not offered again, whatever its balance reads now.
                 funded: held,
+                check: { lastCheckedAt: checkedAt, busy: checking, onCheck: check },
               }
         }
         actions={
