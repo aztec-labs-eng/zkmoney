@@ -152,8 +152,10 @@ export function DepositAddressSheet({
   onCheck,
   funded,
   arriving,
+  swapInto,
   limitNow,
   limits,
+  capacityNote,
   arrivalMinutes,
   onPayWithWallet,
   walletLabel = "Pay with wallet",
@@ -183,12 +185,16 @@ export function DepositAddressSheet({
   checking: boolean
   onCheck: () => void
   funded?: bigint
-  /** What the spotted amount credits after the fee, as a `$` figure. */
+  /** What the spotted amount credits after the fee, as a `$` figure; absent for a swapped coin. */
   arriving?: string
+  /** The settlement token a spotted amount is swapped into, when the coin is not it. */
+  swapInto?: string
   /** The `$` figure that fits right now, on the limits row. */
   limitNow: string
   /** The limits drawer's rows. */
   limits: ReactNode
+  /** Why capacity holds a deposit sent now: zero, short, or unreadable. */
+  capacityNote?: string
   /** Minutes from spotted to credited; unknown until the chain's timing is read. */
   arrivalMinutes?: number
   /** The connected-wallet path: the sheet closes and the funding flow takes over. */
@@ -357,6 +363,11 @@ export function DepositAddressSheet({
                         : `~${arrivalMinutes} min`
                     }`}
               </span>
+              {swapInto && problem !== "limit" && (
+                <span data-testid="deposit-swap-line">
+                  Swapped to {swapInto} at the market rate, less the fee.
+                </span>
+              )}
             </span>
             {problem !== "limit" && <Spinner size={26} />}
           </div>
@@ -401,6 +412,11 @@ export function DepositAddressSheet({
                 </div>,
               )
             : card()}
+          {capacityNote && phase !== "creating" && (
+            <p className="ww-deposit-sheet__fine" role="alert" data-testid="deposit-capacity-note">
+              {capacityNote}
+            </p>
+          )}
           {phase === "creating" ? (
             <PrimaryGradientButton
               title="Waiting..."

@@ -515,11 +515,6 @@ export function DepositScreen() {
         label="Deposit arrival time"
         value={arrivalMinutes === undefined ? "A few minutes" : `~${arrivalMinutes} minutes`}
       />
-      {capacityNote && (
-        <p className="ww-deposit-sheet__fine" role="status" data-testid="funding-capacity-status">
-          {capacityNote}
-        </p>
-      )}
       {quoteFailed && (
         <p className="ww-deposit-sheet__fine" data-testid="deposit-fee-unavailable">
           {FEE_UNAVAILABLE_NOTE}
@@ -643,13 +638,18 @@ export function DepositScreen() {
       waitTimer.current = setTimeout(() => setStep("awaiting"), COPIED_MS)
     })
   }
+  /** Back to the address: a copy's pending hand-off goes with it. */
+  const showAddress = () => {
+    clearTimeout(waitTimer.current)
+    setStep("address")
+  }
   /** A coin row: the sheet for that coin, deriving an address when none is held yet. */
   const openSheet = (next: DepositTokenOption) => {
     setSheetOpen(true)
     // Spotted funds belong to the coin they were read in.
     if (funded != null) return
+    showAddress()
     if (next !== token) {
-      setStep("address")
       setBalance(0n)
       setLastReadAt(undefined)
     }
@@ -660,7 +660,7 @@ export function DepositScreen() {
   const dropAddress = () => {
     setDeposit(undefined)
     setSheetOpen(false)
-    setStep("address")
+    showAddress()
     setBalance(0n)
     setLastReadAt(undefined)
   }
@@ -674,17 +674,19 @@ export function DepositScreen() {
           to: shown.address,
         })
       : undefined
-  // The sweep cannot credit an amount over the per-transaction limit; over current capacity it waits.
+  // The sweep cannot credit an amount over the per-transaction limit; over current capacity, or with
+  // none, it waits. Unknown capacity promises nothing either way.
   const spottedProblem: DepositSpottedProblem | undefined =
     funded == null
       ? undefined
       : maxSend !== undefined && funded > maxSend
       ? "limit"
-      : fitsNow !== undefined && funded > fitsNow
+      : (capacityKnown && capacityEligibility.zero) || (fitsNow !== undefined && funded > fitsNow)
       ? "capacity"
       : undefined
+  // A swapped coin's credit is set by the swap rate, so no figure is promised for it.
   const arriving =
-    funded != null && fee != null
+    !swap && funded != null && fee != null
       ? usdFigureGrouped(
           String(Math.max(0, Number(formatUnits(funded, token.decimals)) - Number(fee))),
         )
@@ -859,8 +861,10 @@ export function DepositScreen() {
           onCheck={refresh}
           funded={funded}
           arriving={arriving}
+          swapInto={swap ? settlement.symbol : undefined}
           limitNow={limitNow}
           limits={limitsDrawer}
+          capacityNote={capacityNote}
           arrivalMinutes={arrivalMinutes}
           onPayWithWallet={() => {
             setSheetOpen(false)
@@ -878,7 +882,8 @@ export function DepositScreen() {
           onClose={() => {
             setSheetOpen(false)
             // Funds spotted: the deposit carries on in Activity, so the screen is done.
-            if (phase === "spotted") navigate("/")
+            if (phase === "spotted") return navigate("/")
+            showAddress()
           }}
         />
       )}

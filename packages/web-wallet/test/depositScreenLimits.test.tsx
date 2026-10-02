@@ -1,7 +1,7 @@
 /**
  * The address sheet's "Limits and fees" row names the limit that fits right now, and its drawer
  * holds the fee, the capacity reading and the route's details. Copy and the code are held while the
- * fee is unread. Capacity is said in the drawer alone; copying never asks.
+ * fee is unread. Capacity that holds a deposit is said above Copy; copying never asks.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -152,7 +152,7 @@ describe("DepositScreen limits in the address sheet", () => {
   const maxCredit = (scope: ParentNode) =>
     scope.querySelector("[data-testid='address-limits-max-credit']")?.textContent
   const limitNow = () => byTestId("deposit-limit-now")?.textContent
-  const capacityStatus = () => byTestId("funding-capacity-status")
+  const capacityNote = () => byTestId("deposit-capacity-note")
 
   const render = () =>
     act(async () => {
@@ -267,12 +267,12 @@ describe("DepositScreen limits in the address sheet", () => {
   })
 
   describe("shared capacity", () => {
-    it("keeps healthy capacity quiet in the drawer, with its details one tap away", async () => {
+    it("keeps healthy capacity quiet, with its details one tap away in the drawer", async () => {
       loadDepositFacts()
       await render()
       await openSheet()
       await openDrawer()
-      expect(capacityStatus()).toBeNull()
+      expect(capacityNote()).toBeNull()
       expect(limitNow()).toBe("$2,500 incl. fees")
       await act(async () => byTestId("about-capacity-link")!.click())
       for (let i = 0; i < 3; i++) await act(async () => {})
@@ -283,14 +283,15 @@ describe("DepositScreen limits in the address sheet", () => {
       expect(capacitySection.textContent).toContain("A saved address or QR code doesn't keep this")
     })
 
-    it("says zero capacity in the drawer, with Check again and its details", async () => {
+    it("says zero capacity above Copy, with Check again and its details in the drawer", async () => {
       capacity.availableAtomic = 0n
       loadDepositFacts()
       await render()
       await openSheet()
+      expect(capacityNote()?.textContent).toContain("No network capacity is available right now.")
+      expect(capacityNote()?.getAttribute("role")).toBe("alert")
       await openDrawer()
       expect(limitNow()).toBe("$0 incl. fees")
-      expect(capacityStatus()?.textContent).toContain("No network capacity is available right now.")
       expect(byTestId("funding-capacity-retry")).not.toBeNull()
       const info = byTestId("about-capacity-link")!
       expect(info.getAttribute("aria-label")).toBe("About network capacity")
@@ -310,13 +311,12 @@ describe("DepositScreen limits in the address sheet", () => {
       expect(limitNow()).toBe("$500.35 incl. fees")
     })
 
-    it("copies at once while capacity is zero; the drawer alone states the reason", async () => {
+    it("copies at once while capacity is zero; the note states the reason", async () => {
       capacity.availableAtomic = 0n
       loadDepositFacts()
       await render()
       await openSheet()
-      await openDrawer()
-      expect(capacityStatus()?.textContent).toContain("No network capacity is available right now")
+      expect(capacityNote()?.textContent).toContain("No network capacity is available right now")
       await act(async () => copyButton()!.click())
       expect(warningDialog()).toBeNull()
       expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1)
@@ -330,23 +330,23 @@ describe("DepositScreen limits in the address sheet", () => {
       await openSheet()
       await openDrawer()
       expect(limitNow()).toBe("Could not check")
-      expect(capacityStatus()?.textContent).toContain("Capacity could not be checked.")
+      expect(capacityNote()?.textContent).toContain("Capacity could not be checked.")
       await act(async () => copyButton()!.click())
       expect(warningDialog()).toBeNull()
       expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1)
     })
 
-    it("keeps the drawer current when capacity drops while the code is shown", async () => {
+    it("keeps the note and the drawer current when capacity drops while the code is shown", async () => {
       loadDepositFacts()
       await render()
       await openSheet()
       await openDrawer()
-      expect(capacityStatus()).toBeNull()
+      expect(capacityNote()).toBeNull()
       capacity.availableAtomic = 0n
       await act(async () => {
         await depositCapacityStore(FAKE_ACTIVE_KEY).retry()
       })
-      expect(capacityStatus()?.textContent).toContain("No network capacity is available right now")
+      expect(capacityNote()?.textContent).toContain("No network capacity is available right now")
       expect(limitNow()).toBe("$0 incl. fees")
       await act(async () => copyButton()!.click())
       expect(warningDialog()).toBeNull()
