@@ -87,6 +87,7 @@ vi.mock("../src/config/oxideTuple", () => ({
 import { DepositPayBlock } from "../src/features/onboarding/steps/DepositAddress"
 
 const OPEN = "Your wallet still has the previous request open. Approve or reject it there first."
+const HOLDING = "Your wallet still holds this payment. Approve or reject it there."
 const HASH = `0x${"11".repeat(32)}`
 const DAI = 10n ** 18n
 const BUCKET = {
@@ -119,7 +120,13 @@ let props: Parameters<typeof DepositPayBlock>[0]
 
 const row = () => el.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
 const note = () => el.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')
+const reason = () => el.querySelector<HTMLElement>('[data-testid="registration-pay-reason"]')
 const render = () => act(() => root.render(<DepositPayBlock {...props} />))
+/** A sheet opened later for the same target. */
+const reopen = () => {
+  act(() => root.render(null))
+  return render()
+}
 /** The wallet holds the transfer until the test answers for it. */
 const atPrompt = () => {
   const held = {} as { resolve: (hash: string) => void; reject: (e: unknown) => void }
@@ -182,7 +189,7 @@ it("says it is connecting while the picker is up and nothing is connected", asyn
   expect(row().querySelector('[data-testid="spinner"]')).not.toBeNull()
 })
 
-it("offers a way back after 30 seconds; Cancel clears the payment and closes the sheet", async () => {
+it("offers a way back after 30 seconds; Cancel closes the sheet and holds the row until the wallet answers", async () => {
   const held = atPrompt()
   await confirm()
   await act(async () => vi.advanceTimersByTime(29_999))
@@ -194,28 +201,48 @@ it("offers a way back after 30 seconds; Cancel clears the payment and closes the
   expect(el.querySelector("dialog")).toBeNull()
   expect(note()).toBeNull()
   expect(row().textContent).toContain("from Rainbow")
-  expect(row().disabled).toBe(false)
-  // The wallet's late rejection reports nothing.
+  expect(row().disabled).toBe(true)
+  expect(reason()?.textContent).toBe(HOLDING)
+  // A sheet opened later for the same target sees the same hold.
+  await reopen()
+  expect(row().disabled).toBe(true)
+  expect(reason()?.textContent).toBe(HOLDING)
+  await act(async () => row().click())
+  expect(el.querySelector("dialog")).toBeNull()
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+  // The wallet's late rejection reports nothing and frees the row.
   await act(async () => held.reject(new Error("wallet closed")))
   expect(h.report).not.toHaveBeenCalled()
   expect(row().disabled).toBe(false)
+  expect(reason()).toBeNull()
+  await confirm()
+  expect(h.writeContract).toHaveBeenCalledTimes(2)
 })
 
 it("still tracks a transfer the wallet signs after Cancel", async () => {
   const held = atPrompt()
+  let settle!: (receipt: unknown) => void
+  h.receipt.mockImplementationOnce(() => new Promise((resolve) => (settle = resolve)))
   await confirm()
   await stall()
   await cancel()
+  expect(reason()?.textContent).toBe(HOLDING)
   await act(async () => held.resolve(HASH))
   expect(h.receipt).toHaveBeenCalledWith(expect.objectContaining({ hash: HASH }))
+  expect(row().textContent).toContain("Confirming payment")
+  expect(reason()).toBeNull()
+  await act(async () => settle({ status: "success" }))
   expect(el.textContent).toContain("Payment sent")
 })
 
-it("refuses a new payment while the wallet still holds the previous transfer", async () => {
+it("refuses a payment to another target while the wallet still holds the previous transfer", async () => {
   atPrompt()
   await confirm()
   await stall()
   await cancel()
+  props = { ...props, address: `0x${"ab".repeat(20)}` }
+  await render()
+  expect(row().disabled).toBe(false)
   await confirm()
   expect(h.writeContract).toHaveBeenCalledTimes(1)
   expect(el.querySelector('[data-testid="registration-pay-confirm-reason"]')?.textContent).toBe(

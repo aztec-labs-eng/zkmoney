@@ -79,6 +79,7 @@ const OVER_LIMIT_COPY: Record<OverLimit | CapacityHold, string> = {
 }
 
 const CAPACITY_UNCONFIRMED = "Paying from your wallet waits until network capacity is confirmed."
+const WALLET_HOLDING = "Your wallet still holds this payment. Approve or reject it there."
 
 /** What a connected payment to a registration address needs from shared capacity. */
 export interface RegistrationFunding {
@@ -284,7 +285,11 @@ export function pickedAmount(
 
 // Session-scoped: closing a sheet or disconnecting must not forget an in-flight payment.
 // The target, not the payer or quoted amount, owns the lock across both registration surfaces.
-type Payment = { state: "checking" | "sending" | "confirming" | "check" | "sent"; hash?: Hex }
+// `holding`: the sheet stopped waiting on the wallet, which still has the transfer to answer.
+type Payment = {
+  state: "checking" | "sending" | "holding" | "confirming" | "check" | "sent"
+  hash?: Hex
+}
 const payments = new Map<string, Payment>()
 const paymentListeners = new Set<() => void>()
 function subscribePayments(listener: () => void) {
@@ -327,10 +332,10 @@ function ConnectedWalletPay({
   const [confirming, setConfirming] = useState(false)
   const prompt = useWalletPrompt()
   const stalled = useWalletPromptStall(state === "sending")
-  // Back to the ask; the transfer the wallet still holds is tracked when it answers.
+  // Back to the ask; the target stays locked until the wallet answers the transfer it still holds.
   const cancelPrompt = () => {
     prompt.cancel()
-    setPayment(key, undefined)
+    setPayment(key, { state: "holding" })
     setConfirming(false)
   }
   const held = heldToken
@@ -453,7 +458,9 @@ function ConnectedWalletPay({
       !!overLimit ||
       (!!l1.account && (!cleared || total === 0n || !funding.canFund)))
   const reason =
-    state === "idle" && l1.account && total > 0n && !overLimit
+    state === "holding"
+      ? WALLET_HOLDING
+      : state === "idle" && l1.account && total > 0n && !overLimit
       ? refusal ?? funding.reason
       : undefined
   const rowBusy = state === "checking" || state === "sending" || (l1.connecting && !l1.account)

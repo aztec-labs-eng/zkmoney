@@ -73,6 +73,7 @@ vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
 }))
 import { DepositAddressRow, DepositPayBlock } from "../src/features/onboarding/steps/DepositAddress"
+import { clearWalletPrompt } from "../src/features/deposit/walletPrompt"
 import { createPortalCapacityStore, type RequiredCredit } from "@obsidion/front-core"
 
 const DAI = 10n ** 18n
@@ -134,6 +135,9 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   el.remove()
+  vi.useRealTimers()
+  // The wallet-request slot is page-wide; forget what a case left open.
+  clearWalletPrompt()
 })
 /** The row opens the confirmation for a new payment; a recheck runs from the row itself. */
 const pay = async () => {
@@ -150,10 +154,54 @@ const pay = async () => {
   }
 }
 const button = () => el.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
+const reason = () => el.querySelector("[data-testid='registration-pay-reason']")?.textContent
 const reopen = () => {
   act(() => root.render(null))
   act(() => root.render(<DepositPayBlock {...target} />))
 }
+const HOLDING = "Your wallet still holds this payment. Approve or reject it there."
+/** Pays, waits out the stall window, and takes the note's Cancel while the wallet holds the transfer. */
+const payThenCancel = async () => {
+  const held = {} as { resolve: (hash: string) => void; reject: (e: unknown) => void }
+  h.writeContract.mockImplementationOnce(
+    () => new Promise((resolve, reject) => Object.assign(held, { resolve, reject })),
+  )
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+  await pay()
+  await act(async () => vi.advanceTimersByTime(30_000))
+  await act(async () => {
+    el.querySelector<HTMLButtonElement>("[data-testid='wallet-prompt-stall'] button")!.click()
+  })
+  return held
+}
+it("holds the target after Cancel until the wallet rejects, then allows a new payment", async () => {
+  const held = await payThenCancel()
+  expect(button().disabled).toBe(true)
+  expect(reason()).toBe(HOLDING)
+  reopen()
+  expect(button().disabled).toBe(true)
+  expect(reason()).toBe(HOLDING)
+  await pay()
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+  await act(async () => held.reject(Object.assign(new Error("Rejected"), { code: 4001 })))
+  expect(h.report).not.toHaveBeenCalled()
+  expect(button().disabled).toBe(false)
+  expect(reason()).toBeUndefined()
+  await pay()
+  expect(h.writeContract).toHaveBeenCalledTimes(2)
+  expect(el.textContent).toContain("Payment sent")
+})
+it("moves a held target to confirming when the wallet signs after Cancel", async () => {
+  let confirm!: (receipt: unknown) => void
+  h.receipt.mockImplementationOnce(() => new Promise((resolve) => (confirm = resolve)))
+  const held = await payThenCancel()
+  await act(async () => held.resolve(`0x${"11".repeat(32)}`))
+  expect(el.textContent).toContain("Confirming payment")
+  expect(button().disabled).toBe(true)
+  expect(reason()).toBeUndefined()
+  await act(async () => confirm({ status: "success" }))
+  expect(el.textContent).toContain("Payment sent")
+})
 it("keeps the signing lock when the sheet is reopened", async () => {
   let broadcast!: (hash: string) => void
   h.writeContract.mockImplementationOnce(
