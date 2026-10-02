@@ -53,14 +53,13 @@ import {
   DepositPrivacyDisclaimer,
   isDepositPrivacyDisclaimerHidden,
 } from "./DepositPrivacyDisclaimer"
+import { DepositAddressSheet, type DepositSheetPhase } from "./DepositAddressSheet"
 import {
   CheckAgainPill,
   CoinIcon,
-  DepositAddressSheet,
   LimitsRow,
-  type DepositSheetPhase,
   type DepositSpottedProblem,
-} from "./DepositAddressSheet"
+} from "./addressSheetParts"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import { getBroadcastLedger } from "../broadcasts/broadcasts"
