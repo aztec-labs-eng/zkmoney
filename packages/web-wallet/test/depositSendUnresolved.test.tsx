@@ -39,10 +39,12 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 const pool = vi.hoisted(() => ({ next: [] as string[] }))
 const gateway = {
-  depositAddress: vi.fn(),
-  pooledDepositAddress: vi.fn(async () => {
+  // An open with nothing queued stays resolving.
+  depositAddress: vi.fn(() => {
     const address = pool.next.shift()
-    return address ? { address, name: "alice.oxide.eth" } : null
+    return address
+      ? Promise.resolve({ address, name: "alice.oxide.eth" })
+      : new Promise<never>(() => {})
   }),
 }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
@@ -123,8 +125,17 @@ vi.mock("../src/features/deposit/sentDepositRecord", () => ({
   sentDepositRecord: (sent: { address: string }) => ({ sipaAddress: sent.address }),
 }))
 vi.mock("../src/ui/screens/DepositDetailModal", () => ({
-  DepositDetailModal: ({ record }: { record: { sipaAddress: string } }) => (
-    <div data-testid="deposit-detail">{record.sipaAddress}</div>
+  DepositDetailModal: ({
+    record,
+    onClose,
+  }: {
+    record: { sipaAddress: string }
+    onClose: () => void
+  }) => (
+    <div data-testid="deposit-detail">
+      {record.sipaAddress}
+      <button type="button" aria-label="close detail" onClick={onClose} />
+    </div>
   ),
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
@@ -250,12 +261,12 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(buttonContaining("Deposit from your browser")).toBeUndefined()
     // The old address is never shown again, and no new one is taken from the pool.
     expect(byTestId("deposit-address")).toBeNull()
-    expect(gateway.pooledDepositAddress).toHaveBeenCalledTimes(1)
+    expect(gateway.depositAddress).toHaveBeenCalledTimes(1)
 
     await reload()
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
     expect(buttonContaining("Deposit from your browser")).toBeUndefined()
-    expect(gateway.pooledDepositAddress).toHaveBeenCalledTimes(1)
+    expect(gateway.depositAddress).toHaveBeenCalledTimes(1)
   })
 
   it("resumes with a fresh address only when the user starts a new deposit", async () => {
@@ -391,6 +402,20 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
   })
 
+  it("resolves the next address only once the sent deposit's detail is closed", async () => {
+    await render()
+    await openSheet()
+    await click("approve")
+    await click("sent")
+    expect(byTestId("deposit-detail")).not.toBeNull()
+    expect(gateway.depositAddress).toHaveBeenCalledTimes(1)
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("[aria-label='close detail']")!.click(),
+    )
+    expect(gateway.depositAddress).toHaveBeenCalledTimes(2)
+    expect(byTestId("deposit-address")?.title).toBe(SECOND)
+  })
+
   it("drops the hold once the send's hash is known", async () => {
     await render()
     await openSheet()
@@ -408,7 +433,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     const notice = byTestId("deposit-send-unresolved")!
     expect(notice.textContent).toContain("Deposit state unavailable")
     expect(buttonContaining("Deposit from your browser")).toBeUndefined()
-    expect(gateway.pooledDepositAddress).not.toHaveBeenCalled()
+    expect(gateway.depositAddress).not.toHaveBeenCalled()
 
     await walletStorage.commitRemove(await markerKey())
     await click("Check again")

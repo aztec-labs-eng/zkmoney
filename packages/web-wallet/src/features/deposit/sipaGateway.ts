@@ -104,6 +104,7 @@ import {
   getBroadcastLedger,
 } from "../broadcasts/broadcasts"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
+import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
 import { sipaFundingTokens } from "./loadDepositFacts"
@@ -316,21 +317,6 @@ export function selfSipaScope(network: string, account: string): string {
   return `webwallet.sipa.${network}.${account}`
 }
 
-export type SipaCacheDecision = "republish" | "derive"
-
-/**
- * Each address is handed out once: a published entry has been shown to someone, so the next view
- * derives a new one rather than linking a second sender to the first.
- *
- * `republish` is the one case worth keeping an entry for — an address whose broadcast never
- * landed. Abandoning it would strand anything already sent to it, so the next view finishes
- * publishing it instead; `(day, nonce)` regenerate the derivation exactly, whatever day it is now.
- */
-export function decideSipaCache(cached: CachedSipa | null, fresh: boolean): SipaCacheDecision {
-  if (fresh || !cached || cached.published) return "derive"
-  return "republish"
-}
-
 /**
  * Why a send cannot be swept, or undefined when it can. Below the quoted fee nothing is left to
  * credit and the sweep itself hard-reverts, stranding the funds; above the cap the portal refuses
@@ -354,31 +340,21 @@ export function depositWindowError(
 
 export interface SipaDepositGateway {
   /**
-   * A single-use deposit address for THIS wallet. Pops a pooled pre-broadcast entry when one is
-   * ready (no proof). An empty pool derives and publishes — that path needs an unlocked session
-   * and costs a proof plus one sponsored-broadcast slot. `fresh` skips finishing an unpublished
-   * slot and still prefers the pool. Callers resolve once per view rather than per render. A
-   * proof runs only when the caller calls `publish`, inside its own operation.
+   * A single-use deposit address for THIS wallet, never one shown before: a pooled entry whose
+   * broadcast landed, else a pool fill still proving, else a fresh derivation, which needs an
+   * unlocked session and owes the ledger a proof once published. Callers resolve once per view.
+   * `publishingLimit` refuses a fresh derivation with `AddressesPublishingError`.
    */
   depositAddress(
     wallet: ObsidionWallet,
     contractService: ContractService,
     tag: string,
-    opts?: { fresh?: boolean; onStage?: (stage: DepositStage) => void },
+    opts?: { onStage?: (stage: DepositStage) => void; publishingLimit?: number },
   ): Promise<DepositAddress>
   /**
-   * A pooled, already-broadcast address, or null when the pool holds none. Never proves, never
-   * prompts a passkey, so screens may call it on open without a click. Popping consumes the entry.
-   */
-  pooledDepositAddress(
-    wallet: ObsidionWallet,
-    contractService: ContractService,
-    tag: string,
-  ): Promise<DepositAddress | null>
-  /**
    * Full self-initiated deposit: transfer `amountDisplay` of the token from the connected L1 wallet
-   * to `target` (optionally minting first on the sandbox faucet token), waiting for that address's
-   * broadcast to land first so the relayer will sweep it. `from` pins the sending account to the
+   * to `target` (optionally minting first on the sandbox faucet token), once that address's
+   * broadcast is owed to the ledger, so the relayer sweeps it when it lands. `from` pins the sending account to the
    * app's selection. The deposit lands in the L2 balance automatically via the sync loop.
    */
   deposit(params: {
@@ -676,25 +652,24 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     wallet: ObsidionWallet,
     contractService: ContractService,
     tag: string,
-    opts?: { fresh?: boolean; onStage?: (stage: DepositStage) => void },
+    opts?: {
+      onStage?: (stage: DepositStage) => void
+      /** Shown, unfunded addresses still publishing above which no fresh one is derived. */
+      publishingLimit?: number
+    },
   ): Promise<DepositAddress> {
-    void contractService
     this.bind(wallet)
     const tuple = await getOxideTuple(this.config)
     const name = tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag
 
-    // A view gets its own address, so senders paying this wallet cannot be linked to each other by
-    // a shared deposit address. The cache exists only to finish an unpublished derivation, never to
-    // hand the same address out twice.
+    // Each view gets an address nobody was shown, so senders paying this wallet cannot be linked to
+    // each other by a shared deposit address. The ledger finishes publishing the ones already shown.
     const cacheKey = this.addressCacheKey(tuple, tag)
-    const cached = readCachedSipa(cacheKey)
     const publish = (entry: CachedSipa) => () => this.publish(cacheKey, entry, opts?.onStage)
     const owe = (entry: CachedSipa) => () => this.owe(cacheKey, entry)
-
-    // An address shown before its broadcast landed: its broadcast is still owed, and finishing it
-    // is what keeps whatever was sent to it from stranding.
-    if (cached && decideSipaCache(cached, opts?.fresh ?? false) === "republish") {
-      return { address: cached.address, name, publish: publish(cached), owe: owe(cached) }
+    const handedOut = <T>(address: T): T => {
+      void this.refillPool(wallet, contractService, tuple, cacheKey)
+      return address
     }
 
     // Pool entries were broadcast in the background and never shown to anyone, so popping one is
@@ -704,7 +679,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     if (pooled) {
       await this.rearmDepositRecord(pooled.address)
       await getBroadcastLedger().markShown(pooled.address)
-      return { address: pooled.address, name }
+      return handedOut({ address: pooled.address, name })
     }
 
     // A pool fill still being proven is as unshown as a landed one: it becomes this view's address,
@@ -720,8 +695,24 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         throw err
       }
       await this.rearmDepositRecord(filling.address)
-      return { address: filling.address, name, publish: publish(filling), owe: owe(filling) }
+      return handedOut({
+        address: filling.address,
+        name,
+        publish: publish(filling),
+        owe: owe(filling),
+      })
     }
+
+    if (
+      opts?.publishingLimit !== undefined &&
+      addressesPublishing(getBroadcastLedger().list(), getActiveStorageId()) >= opts.publishingLimit
+    )
+      throw new AddressesPublishingError()
+
+    // The slot is about to hold the new address; the one it held stays owed to the ledger.
+    const previous = readCachedSipa(cacheKey)
+    if (previous && !previous.published && !getBroadcastLedger().get(previous.address))
+      await this.oweSlot(cacheKey, previous, "deposit", Date.now())
 
     const keys = await this.unlockedKeys(wallet)
     if (!keys) throw new Error("no account for this session — enter with your passkey first")
@@ -742,22 +733,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // lands sit at the counterfactual address (not lost) but are not swept until the relayer is
     // told. Callers that show or fund the address publish it first.
     return { address, name, publish: publish(entry), owe: owe(entry) }
-  }
-
-  async pooledDepositAddress(
-    wallet: ObsidionWallet,
-    contractService: ContractService,
-    tag: string,
-  ): Promise<DepositAddress | null> {
-    this.bind(wallet)
-    const tuple = await getOxideTuple(this.config)
-    const cacheKey = this.addressCacheKey(tuple, tag)
-    const entry = await takeFromSipaPool(cacheKey)
-    if (!entry) return null
-    await this.rearmDepositRecord(entry.address)
-    await getBroadcastLedger().markShown(entry.address)
-    void this.refillPool(wallet, contractService, tuple, cacheKey)
-    return { address: entry.address, name: tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag }
   }
 
   /**

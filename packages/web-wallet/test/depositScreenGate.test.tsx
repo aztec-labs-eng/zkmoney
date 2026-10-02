@@ -58,11 +58,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useContractServiceContext: () => contracts,
 }))
 // One instance, like the real singleton — the screen keys effects off the gateway identity.
-// Auto-show only fires on a pool hit; null keeps these tests on the click path.
-const pooledDepositAddress = vi.fn<() => Promise<{ address: string; name: string } | null>>(
-  async () => null,
-)
-const gateway = { depositAddress, pooledDepositAddress }
+const gateway = { depositAddress }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
@@ -114,15 +110,16 @@ const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import
 )
 const { RegistrationPendingError } = await import("../src/features/onboarding/registrationRail")
 const { showReportableError } = await import("../src/errors/errorModal")
+const { AddressesPublishingError } = await import("../src/features/deposit/addressesPublishing")
+const { getBroadcastLedger, resetBroadcastsForTests } = await import(
+  "../src/features/broadcasts/broadcasts"
+)
 const { getConfig } = await import("../src/config/env")
 import { seedBootConfig } from "./seedBootConfig"
 
 /**
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
- * tag is unconfirmed, and even a settled one derives nothing until the user hits the primary CTA —
- * every derivation costs a proof and a sponsored-broadcast slot. A confirmed tag whose broadcast no
- * rail can pay for yet waits: the sync loop sends the broadcast, and the address appears once it
- * lands.
+ * tag is unconfirmed. A settled tag's address appears on open, one per open.
  */
 describe("DepositScreen — claiming gate", () => {
   beforeAll(seedBootConfig)
@@ -176,8 +173,7 @@ describe("DepositScreen — claiming gate", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    // clearAllMocks keeps implementations; pin the default so a per-test pool hit cannot leak.
-    pooledDepositAddress.mockImplementation(async () => null)
+    resetBroadcastsForTests()
     l1.account = null
     l1.pickerOpen = false
     container = document.createElement("div")
@@ -190,7 +186,7 @@ describe("DepositScreen — claiming gate", () => {
     container.remove()
   })
 
-  it("derives nothing while the tag is unconfirmed, then only on the explicit generate click", async () => {
+  it("derives nothing while the tag is unconfirmed, then shows an address on its own once it settles", async () => {
     const store = await seedPendingClaim()
     await render()
 
@@ -204,42 +200,78 @@ describe("DepositScreen — claiming gate", () => {
       await store.close(ACCOUNT, "confirmed")
     })
 
-    // Settling opens the form but derives nothing — generation waits for the primary CTA click.
     expect(container.textContent).not.toContain("still being claimed")
-    expect(depositAddress).not.toHaveBeenCalled()
-
-    const generate = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Generate",
-    )
-    expect(generate).toBeDefined()
-    await act(async () => generate!.click())
     expect(depositAddress).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain("0xdeadbeef")
-    expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { pooled: false })
+    expect([...container.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(
+      "Generate",
+    )
   })
 
-  it("auto-shows a pooled address on open — no click — but never while the tag is unconfirmed", async () => {
-    const store = await seedPendingClaim()
-    pooledDepositAddress.mockImplementation(async () => ({
-      address: "0xp001ed",
-      name: "alice.oxide.eth",
-    }))
-    await render()
-
-    // The claiming gate holds for the free path too: an unconfirmed name gets no address at all.
-    expect(container.textContent).toContain("still being claimed")
-    expect(pooledDepositAddress).not.toHaveBeenCalled()
-
+  it("resolves one address per open, even when its effects run twice", async () => {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     await act(async () => {
-      applyIdentityOutcome("confirmed")
-      await store.close(ACCOUNT, "confirmed")
+      root.render(
+        <React.StrictMode>
+          <MemoryRouter>
+            <ScreeningProvider screener={passThroughScreener}>
+              <DepositScreen />
+            </ScreeningProvider>
+          </MemoryRouter>
+        </React.StrictMode>,
+      )
     })
+    expect(container.textContent).toContain("0xdeadbeef")
+    expect(depositAddress).toHaveBeenCalledTimes(1)
+  })
 
-    // A pool hit costs nothing, so the address appears without the Generate click — and the
-    // expensive path was never touched.
-    expect(container.textContent).toContain("0xp001ed")
-    expect(depositAddress).not.toHaveBeenCalled()
-    expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { pooled: true })
+  it("offers Retry when the address cannot be resolved, and resolves again on it", async () => {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    depositAddress.mockRejectedValueOnce(new Error("node unreachable"))
+    await render()
+    expect(showReportableError).toHaveBeenCalledOnce()
+    expect(depositAddress).toHaveBeenCalledTimes(1)
+    const retry = [...container.querySelectorAll("button")].find((b) => b.textContent === "Retry")
+    expect(retry).toBeDefined()
+    await act(async () => retry!.click())
+    expect(depositAddress).toHaveBeenCalledTimes(2)
+    expect(container.textContent).toContain("0xdeadbeef")
+  })
+
+  it("waits while too many shown addresses are still publishing, and resolves once one lands", async () => {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    const ledger = getBroadcastLedger()
+    const owed = (n: number, kind: "deposit" | "pool") =>
+      ledger.enqueue({
+        address: `0x${n.toString(16).padStart(40, "0")}`,
+        kind,
+        scope: null,
+        source: { type: "slot", cacheKey: "k", day: 1, nonce: n },
+      })
+    await owed(1, "deposit")
+    await owed(2, "deposit")
+    depositAddress.mockRejectedValueOnce(new AddressesPublishingError())
+    await render()
+    expect(depositAddress).toHaveBeenCalledWith(expect.anything(), expect.anything(), "alice", {
+      onStage: expect.any(Function),
+      publishingLimit: 2,
+    })
+    expect(container.textContent).toContain(new AddressesPublishingError().message)
+    expect(showReportableError).not.toHaveBeenCalled()
+
+    // Ledger activity that frees nothing does not try again.
+    await act(async () => void (await owed(3, "pool")))
+    expect(depositAddress).toHaveBeenCalledTimes(1)
+
+    await act(async () => void (await ledger.markLanded(`0x${"1".padStart(40, "0")}`)))
+    expect(depositAddress).toHaveBeenCalledTimes(2)
+    expect(container.textContent).toContain("0xdeadbeef")
   })
 
   it("holds the connect-wallet rail while the tag is unconfirmed", async () => {
@@ -287,10 +319,6 @@ describe("DepositScreen — claiming gate", () => {
     l1.account = ACCOUNT
     await render()
 
-    const generate = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Generate",
-    )
-    await act(async () => generate!.click())
     expect(publish).toHaveBeenCalledOnce()
     // The ledger publishes it; funds sent meanwhile wait at the address.
     expect(container.innerHTML).toContain("0xdeadbeef")
@@ -321,10 +349,6 @@ describe("DepositScreen — claiming gate", () => {
     })
     await render()
 
-    const generate = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Generate",
-    )
-    await act(async () => generate!.click())
     expect(container.textContent).toContain("0xdeadbeef")
     expect(showReportableError).not.toHaveBeenCalled()
     expect(fireEvent).toHaveBeenCalledWith(
@@ -339,11 +363,6 @@ describe("DepositScreen — claiming gate", () => {
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     await render()
     await dismissDisclaimer()
-
-    const generate = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Generate",
-    )
-    await act(async () => generate!.click())
 
     const show = [...container.querySelectorAll("button")].find((b) =>
       b.textContent?.includes("Show"),
@@ -365,10 +384,6 @@ describe("DepositScreen — claiming gate", () => {
     vi.useFakeTimers()
     try {
       await render()
-      const generate = [...container.querySelectorAll("button")].find(
-        (b) => b.textContent === "Generate",
-      )
-      await act(async () => generate!.click())
 
       // An unfunded address is the steady state — the screen stays put.
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
@@ -395,10 +410,6 @@ describe("DepositScreen — claiming gate", () => {
     vi.useFakeTimers()
     try {
       await render()
-      const generate = [...container.querySelectorAll("button")].find(
-        (b) => b.textContent === "Generate",
-      )
-      await act(async () => generate!.click())
 
       // Two ticks elapse while both reads hang, then both settle funded at once.
       const settlers: Array<(b: bigint) => void> = []
@@ -437,11 +448,6 @@ describe("DepositScreen — claiming gate", () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    // A pool hit gives the sheet an address to fund without the Generate click.
-    pooledDepositAddress.mockImplementation(async () => ({
-      address: "0xp001ed",
-      name: "alice.oxide.eth",
-    }))
     await render()
 
     const connect = [...container.querySelectorAll("button")].find((b) =>

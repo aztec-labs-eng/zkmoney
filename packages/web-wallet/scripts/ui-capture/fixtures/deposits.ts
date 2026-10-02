@@ -18,13 +18,13 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
   if (!fixtureState()) return real
   gateway ??= {
     depositAddress: async (_wallet, _contracts, _tag, opts) => {
+      if (desktopState()) {
+        await pause(300)
+        return { ...address, address: nextPooledAddress() }
+      }
       opts?.onStage?.("resolving")
       await operation("deposit-address")
       return address
-    },
-    pooledDepositAddress: async () => {
-      await pause(300)
-      return desktopState() ? { ...address, address: nextPooledAddress() } : address
     },
     deposit: async (params) => {
       if (desktopState()) {

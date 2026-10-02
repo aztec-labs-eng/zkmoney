@@ -15,9 +15,7 @@ const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
 const aztec = { obsidionWallet: {} }
 const contracts = { contractService: {} }
 const depositAddress = vi.fn(async () => ({ address: "0xdeadbeef", name: "alice.oxide.eth" }))
-// Auto-show only fires on a pool hit; null keeps these tests on the click path.
-const pooledDepositAddress = vi.fn(async () => null)
-const gateway = { depositAddress, pooledDepositAddress }
+const gateway = { depositAddress }
 
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
@@ -116,12 +114,11 @@ describe("DepositScreen — one-time address warning", () => {
       )
     })
 
-  async function generate() {
+  async function open() {
     await render()
     // Privacy disclaimer fronts first visit.
     const disclaimer = button(container, "Got it!")
     if (disclaimer) await act(async () => disclaimer.click())
-    await act(async () => button(container, "Generate")!.click())
   }
 
   beforeEach(() => {
@@ -140,7 +137,7 @@ describe("DepositScreen — one-time address warning", () => {
   })
 
   it("shows the warning on copy, and persists hide only after checkbox + Got it", async () => {
-    await generate()
+    await open()
 
     await act(async () => copyButton(container)!.click())
     expect(container.textContent).toContain("This is a unique")
@@ -157,7 +154,7 @@ describe("DepositScreen — one-time address warning", () => {
   })
 
   it("does not persist hide when the checkbox is checked but the modal is closed", async () => {
-    await generate()
+    await open()
     await act(async () => copyButton(container)!.click())
     await act(async () => checkbox(container).click())
     await act(async () =>
@@ -173,7 +170,7 @@ describe("DepositScreen — one-time address warning", () => {
 
   it("skips the warning on Show QR once hide is persisted", async () => {
     hideOneTimeAddressWarning()
-    await generate()
+    await open()
 
     await act(async () => button(container, "Show")!.click())
     expect(container.textContent).not.toContain("This is a unique")
