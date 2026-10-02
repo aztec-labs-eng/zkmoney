@@ -6,10 +6,14 @@
  */
 
 import {
+  contactRowFromEntry,
+  contactTagSet,
   incomingRequestToRow,
+  isPaymentContactEntry,
   type Contact,
   type ContactsByL2,
   type IncomingRequestInput,
+  type RequestSenderPolicy,
   type RequestStorage,
   type RequestStoreWrites,
   type RequestTagBindingResolver,
@@ -77,6 +81,22 @@ export function createRequestBindingResolver(
     async resolveXmtpBinding(tag: string): Promise<string | null> {
       const record = await verify(tag)
       return record?.xmtpAddress ?? null
+    },
+  }
+}
+
+/** With the Settings toggle off, only saved contacts may send requests. */
+export function createRequestSenderPolicy(
+  contacts: { getEntries(): Promise<Contact[]> },
+  allowNonContacts: () => boolean,
+): RequestSenderPolicy {
+  return {
+    async admitsRequester(tag: string): Promise<boolean> {
+      if (allowNonContacts()) return true
+      const rows = (await contacts.getEntries())
+        .filter(isPaymentContactEntry)
+        .map(contactRowFromEntry)
+      return contactTagSet(rows).has(tag.toLowerCase())
     },
   }
 }

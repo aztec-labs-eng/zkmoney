@@ -178,6 +178,32 @@ export function withoutAnsweredRequests<
   )
 }
 
+/** Lowercased tags of the saved L2 contacts. */
+export function contactTagSet(contacts: readonly ContactRow[]): Set<string> {
+  return new Set(
+    contacts.flatMap((c) => (c.addressKind === "aztec-l2" ? [c.tag.toLowerCase()] : [])),
+  )
+}
+
+/** An incoming request from someone outside the contact book: kept out of Activity and Home. */
+export function isFromNonContact(
+  request: Pick<PaymentRequest, "direction" | "contactTag">,
+  contactTags: ReadonlySet<string>,
+): boolean {
+  return request.direction === "incoming" && !contactTags.has(request.contactTag.toLowerCase())
+}
+
+/** The separate inbox for requests from non-contacts: pending, unexpired, newest first. */
+export function nonContactInbox(
+  requests: readonly PaymentRequest[],
+  contactTags: ReadonlySet<string>,
+  now: number,
+): PaymentRequest[] {
+  return requests
+    .filter((r) => r.status === "pending" && !isExpired(r, now) && isFromNonContact(r, contactTags))
+    .sort((a, b) => b.createdAt - a.createdAt)
+}
+
 /** Drop verified receives that fulfilled a paid request link — the paid-link row is the canonical entry. */
 export function withoutPaidLinkReceives<T extends { action?: string; txHash?: string }>(
   transactions: readonly T[],

@@ -56,11 +56,14 @@ export function contactRowFromEntry(entry: Contact): ContactRow {
  */
 export function useContactsDirectory() {
   const [contacts, setContacts] = useState<ContactRow[]>([])
+  /** Before the first read completes, an empty `contacts` does not mean there are no contacts. */
+  const [hydrated, setHydrated] = useState(false)
 
   const refresh = useCallback(async () => {
     const entries = await ContactStorage.get().getEntries()
     const rows: ContactRow[] = entries.filter(isPaymentContactEntry).map(contactRowFromEntry)
     setContacts(rows)
+    setHydrated(true)
   }, [])
 
   useEffect(() => {
@@ -96,5 +99,5 @@ export function useContactsDirectory() {
     [contacts],
   )
 
-  return { contacts, refresh, lookup, lookupByAddress }
+  return { contacts, hydrated, refresh, lookup, lookupByAddress }
 }

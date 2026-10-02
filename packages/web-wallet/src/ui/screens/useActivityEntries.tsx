@@ -25,7 +25,9 @@ import {
   buildPaidLinkRows,
   buildRequestRows,
   canSelfFinalizeWithdrawal,
+  contactTagSet,
   globalEventEmitter,
+  isFromNonContact,
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
   sipaSweepAllowed,
@@ -669,20 +671,22 @@ export function useActivityEntries(): ActivityEntriesState {
     () => items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
     [items],
   )
-  const requestRows = useMemo(
-    () =>
-      buildRequestRows(
-        withoutAnsweredRequests(requests, transactions),
-        Date.now(),
-        sipaRecords,
-      ).map((row) => {
-        const contact = row.contactTag ? directory.lookup(row.contactTag) : undefined
-        return contact ? { ...row, counterparty: contactDisplayName(contact) } : row
-      }),
+  const requestRows = useMemo(() => {
+    // Requests from non-contacts are listed on their own page (NonContactRequestsScreen).
+    const contactTags = contactTagSet(directory.contacts)
+    return buildRequestRows(
+      withoutAnsweredRequests(requests, transactions).filter(
+        (r) => !isFromNonContact(r, contactTags),
+      ),
+      Date.now(),
+      sipaRecords,
+    ).map((row) => {
+      const contact = row.contactTag ? directory.lookup(row.contactTag) : undefined
+      return contact ? { ...row, counterparty: contactDisplayName(contact) } : row
+    })
     // directory is a fresh object each render; contacts is the state that actually feeds lookup.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [requests, transactions, sipaRecords, directory.contacts],
-  )
+  }, [requests, transactions, sipaRecords, directory.contacts])
   const paidLinkRows = useMemo(
     () => buildPaidLinkRows(requests, sipaRecords, transactions),
     [requests, sipaRecords, transactions],

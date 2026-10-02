@@ -20,7 +20,11 @@ import {
   type XmtpClientManagerLike,
   createTagForwardResolver,
 } from "@obsidion/front-core"
-import { createContactsByL2, createRequestStoreWrites } from "../src/platform/xmtp/adapters"
+import {
+  createContactsByL2,
+  createRequestSenderPolicy,
+  createRequestStoreWrites,
+} from "../src/platform/xmtp/adapters"
 
 const TX_HASH = `0x${"ab".repeat(32)}`
 const SENDER_L2 = `0x${"11".repeat(32)}`
@@ -281,6 +285,29 @@ describe("createRequestStoreWrites", () => {
     })
     await driver.pollOnce()
     expect(await requests.findById("req-2")).toMatchObject({ id: "req-2", contactTag: "alice" })
+  })
+})
+
+describe("createRequestSenderPolicy", () => {
+  const contacts = (entries: Contact[]) => ({ getEntries: async () => entries })
+  const ada: Contact = { name: "Ada", address: SENDER_L2, tag: "ada" }
+
+  it("admits anyone while requests from non-contacts are allowed", async () => {
+    const policy = createRequestSenderPolicy(contacts([]), () => true)
+    expect(await policy.admitsRequester("mina")).toBe(true)
+  })
+
+  it("admits only tagged L2 contacts once they are blocked", async () => {
+    const pending: Contact = {
+      name: "kai",
+      address: "xmtp-handle",
+      addressKind: "pending-handshake",
+      tag: "kai",
+    }
+    const policy = createRequestSenderPolicy(contacts([ada, pending]), () => false)
+    expect(await policy.admitsRequester("ADA")).toBe(true)
+    expect(await policy.admitsRequester("kai")).toBe(false)
+    expect(await policy.admitsRequester("mina")).toBe(false)
   })
 })
 

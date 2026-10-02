@@ -129,6 +129,12 @@ describe("useContactsDirectory", () => {
     mockListeners.clear()
   })
 
+  it("reports hydrated only once the first read lands", async () => {
+    const { result } = renderHook(() => useContactsDirectory())
+    expect(result.current.hydrated).toBe(false)
+    await waitFor(() => expect(result.current.hydrated).toBe(true))
+  })
+
   it("picks up a contact written by a background writer", async () => {
     const { result } = renderHook(() => useContactsDirectory())
     await waitFor(() => expect(result.current.contacts).toHaveLength(0))

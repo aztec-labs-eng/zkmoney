@@ -5,6 +5,9 @@ import type { Transaction } from "../../src/types/transactions"
 import {
   buildPaidLinkRows,
   buildRequestRows,
+  contactTagSet,
+  isFromNonContact,
+  nonContactInbox,
   payerForPaidLink,
   withoutAnsweredRequests,
   withoutPaidLinkReceives,
@@ -319,6 +322,42 @@ describe("withoutPaidLinkReceives", () => {
   it("is a no-op when no request fulfills anything", () => {
     const txs = [receive("alice")]
     expect(withoutPaidLinkReceives(txs, [])).toEqual(txs)
+  })
+})
+
+describe("requests from non-contacts", () => {
+  const row = (tag: string, addressKind: ContactRow["addressKind"] = "aztec-l2"): ContactRow => ({
+    id: tag,
+    name: tag,
+    tag,
+    address: "0x01",
+    addressKind,
+  })
+
+  it("counts only L2 contacts, by lowercased tag", () => {
+    expect(contactTagSet([row("Ada"), row("0x5a7e…71a1", "ethereum-l1")])).toEqual(new Set(["ada"]))
+  })
+
+  it("flags incoming requests from outside the contact book only", () => {
+    const tags = new Set(["ada"])
+    expect(isFromNonContact(req({ contactTag: "Ada" }), tags)).toBe(false)
+    expect(isFromNonContact(req({ contactTag: "mina" }), tags)).toBe(true)
+    expect(isFromNonContact(req({ contactTag: "mina", direction: "outgoing" }), tags)).toBe(false)
+  })
+
+  it("lists pending, unexpired non-contact requests, newest first", () => {
+    const rows = nonContactInbox(
+      [
+        req({ id: "old", contactTag: "mina", createdAt: NOW - 3_000 }),
+        req({ id: "new", contactTag: "paul", createdAt: NOW - 1_000 }),
+        req({ id: "contact", contactTag: "ada" }),
+        req({ id: "declined", contactTag: "mina", status: "declined" }),
+        req({ id: "expired", contactTag: "mina", expiresAt: NOW - 1 }),
+      ],
+      new Set(["ada"]),
+      NOW,
+    )
+    expect(rows.map((r) => r.id)).toEqual(["new", "old"])
   })
 })
 

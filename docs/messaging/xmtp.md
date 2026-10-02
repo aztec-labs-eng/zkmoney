@@ -81,3 +81,16 @@ Front-core's `RequestBroadcaster` sends announcements and lifecycle signals. In 
 `XmtpInboxReceiverDriver` sends inbound lifecycle messages to front-core's `RequestReceiver`. The receiver accepts a request announcement only when the claimed requester's Registry bootstrap address is on the authenticated XMTP peer's inbox. It accepts a declined signal only when the stored contact's bootstrap address is.
 
 Fulfilment is joined on-chain. When a verified incoming transfer lands, `requestFulfillmentReconciler` reads the request id from its `Transfer.meta`, finds the pending outgoing row with that id, and marks it fulfilled when the token and amount satisfy the request — and, for a contact request, when the verified sender is that contact. Link requests accept any verified payer. The transfer itself is discovered by the chain scan.
+
+### Requests from non-contacts
+
+Anyone who knows a tag can send that wallet a request. A requester whose tag is not a saved L2 contact is a non-contact. The web wallet keeps their requests out of Activity, Home and the Send screen's recent people, and lists them on a separate page, `/requests/non-contacts`, linked from Contacts and Settings. The wallet decides who is a contact each time it draws a list, so saving the requester moves their requests to Activity. Paying a request from a non-contact saves the requester as a contact.
+
+The Settings toggle "Allow requests from people not in your contacts" is the `allowNonContactRequests` local config key. It is on by default and applies to the device, not the account. When it is off:
+
+- `RequestReceiver` drops a new request from a non-contact with `sender-not-admitted`, before the Registry binding check. The inbox driver advances past the message, so turning the toggle back on does not bring the request back.
+- The separate page and its links show no requests. Requests stored before the toggle was turned off appear again when it is turned back on.
+
+If the contact book cannot be read, the receiver stores the request. The page still hides it while the toggle is off.
+
+Declining a request from a non-contact sends the same `request-declined` signal as any other decline.
