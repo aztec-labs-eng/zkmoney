@@ -13,6 +13,8 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import type { Address, Hex } from "viem"
 import {
   deriveBootstrapKey,
+  depositOwed,
+  fundsIn,
   isRegistrationEscalated,
   normalizeTag,
   TxInFlightError,
@@ -147,6 +149,7 @@ import {
 import { registrationBroadcastSeen } from "./registrationResume"
 import { activationPromptDismissed, openActivationPrompt } from "./activationPrompt"
 import { noteRegistrationDepositSeen } from "./registrationRailSync"
+import { useRegistrationStage } from "./openRegistration"
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
@@ -1988,13 +1991,16 @@ export function OnboardingScreen({
    */
   const alreadyEntered = loadOnboardedIdentity() !== null
   const wrongChain = record !== null && record.l1ChainId !== config.l1ChainId
+  const stage = useRegistrationStage(record)
   const openPending =
-    record !== null && (record.phase === "awaiting_deposit" || record.phase === "funded")
-  const custodyHeld = openPending && hasCustody(record)
+    record !== null &&
+    stage !== null &&
+    (depositOwed(stage) || stage === "funding" || fundsIn(stage))
+  const custodyHeld = openPending && fundsIn(stage)
   // A capacity blocker on the address outranks "being processed", in the words its stated reason uses.
   const { shown: sweepHold } = useSipaProcessing(record?.sipaAddress)
   const sweepBlocker = sweepHold?.blocker
-  const awaitingDeposit = openPending && record.phase === "awaiting_deposit"
+  const awaitingDeposit = openPending && !fundsIn(stage)
   const pendingUrgent =
     openPending &&
     (custodyHeld || !record.broadcast) &&
@@ -2833,7 +2839,7 @@ export function OnboardingScreen({
                     ? depositTokensFor(config.network).find((t) => t.symbol === mock.tokenSymbol)
                         ?.address ?? (record.depositToken as Address)
                     : watchedDeposit.token,
-                  funded: record.phase === "funded",
+                  funded: custodyHeld,
                   checkNote,
                 }
               : undefined

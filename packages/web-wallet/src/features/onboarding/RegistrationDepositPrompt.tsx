@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useReducer, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useReducer, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import type { Address } from "viem"
-import type { PendingRegistrationRecord } from "@obsidion/front-core"
+import { fundsIn } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { useDepositAdmission } from "../identity/admission"
 import { RegistrationSheet } from "./RegistrationSheet"
 import { swapAssetsLabel } from "./steps/DepositTermsRows"
-import { awaitingDepositKey, awaitingDepositRecord } from "./SecureNameNoticeCard"
+import { useOpenRegistration } from "./openRegistration"
 import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import {
   committedProverTip,
@@ -35,12 +35,7 @@ import { openClaimPrompt } from "../paylink/claimPrompt"
 import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
 import { ticketActivation } from "../paylink/ticketContinuation"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
-import {
-  getPendingStore,
-  registrationAddressPublished,
-  registrationSwept,
-  useRegistrationPublishStalled,
-} from "./webRegistration"
+import { registrationAddressPublished, useRegistrationPublishStalled } from "./webRegistration"
 import {
   activationPromptDismissed,
   closeActivationPrompt,
@@ -50,20 +45,15 @@ import {
 
 const CLOCK_MS = 60_000
 
-/** The active wallet's registration still waiting for its deposit, live from the record store. */
-export function useAwaitingDepositRecord(): PendingRegistrationRecord | null {
-  const key = useSyncExternalStore(
-    (onChange) => getPendingStore().onListChanged(onChange),
-    awaitingDepositKey,
-  )
-  return key === null ? null : awaitingDepositRecord()
-}
-
 export function RegistrationDepositPrompt() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const config = getConfig()
-  const record = useAwaitingDepositRecord()
+  // Only a registration still awaiting its deposit: once the record is promoted, the Home hero
+  // carries the claim.
+  const current = useOpenRegistration()
+  const registration = current?.record.phase === "awaiting_deposit" ? current : null
+  const record = registration?.record ?? null
   const open = useActivationPromptOpen()
   // Asked once per tab and record: the moment the name is waiting, unless this tab already closed
   // it. A ticket-funded name on Home is left to Home, which claims its link itself and reports
@@ -127,8 +117,9 @@ export function RegistrationDepositPrompt() {
     const timer = setInterval(tick, CLOCK_MS)
     return () => clearInterval(timer)
   }, [record, open])
-  if (!record || !open) return null
+  if (!registration || !record || !open) return null
   const nowMs = Date.now()
+  const { stage } = registration
 
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
   const schedule = scheduleForRecord(
@@ -144,9 +135,9 @@ export function RegistrationDepositPrompt() {
   const scheduleUnavailable =
     schedule === undefined && !(unsignedFallback && chainAmounts === undefined)
   const paused = unsignedFallback && chainAmounts === null
-  // A swept deposit is past its deadline and its publication: the sweep is what registers the name.
-  const swept = registrationSwept(record)
-  const expired = !swept && quoteExpired(terms, nowMs)
+  // Funds in are past the quote's deadline and the address's publication.
+  const held = fundsIn(stage)
+  const expired = !held && quoteExpired(terms, nowMs)
   const holdEnds = reservedUntil(terms, nowMs)
   const wrongChain = record.l1ChainId !== config.l1ChainId
   const recovery = registrationRecoveryNeeded(
@@ -157,7 +148,7 @@ export function RegistrationDepositPrompt() {
     fpcCut,
   )
   // An unpublished address is not asked for: the pending step's retry publishes it first.
-  const stalled = publishStalled && !swept && !wrongChain && !recovery && !expired
+  const stalled = publishStalled && !held && !wrongChain && !recovery && !expired
   const claimPage = () => navigate(`/claim/${record.tag}`)
   const recoveryPage = () => navigate(`/claim/${record.tag}?recovery=1`)
 
@@ -291,7 +282,7 @@ export function RegistrationDepositPrompt() {
               receivedToken,
               // The machine holds the deposit, at the address or already swept: the address it
               // was sent to is not offered again, whatever its balance reads now.
-              funded: record.fundedAt !== undefined || swept,
+              funded: held,
             }
       }
       actions={

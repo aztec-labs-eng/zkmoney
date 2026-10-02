@@ -34,7 +34,7 @@ import {
 } from "../deposit/sipaGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
-import { useAwaitingDepositRecord } from "../onboarding/RegistrationDepositPrompt"
+import { useRegistrationDepositOwed } from "../onboarding/openRegistration"
 import { openActivationPrompt } from "../onboarding/activationPrompt"
 import { createAndStoreRequestLink } from "./requestLinkCreation"
 import { runUserFlow, useUserFlowActive } from "../provingGate"
@@ -54,7 +54,7 @@ export function NewRequestLinkScreen() {
   const identity = loadWalletIdentity()
   const claiming = useTagPresentationPending()
   // The link names the tag as payee: a name still waiting for its deposit cannot be paid yet.
-  const awaitingActivation = useAwaitingDepositRecord() !== null
+  const awaitingActivation = useRegistrationDepositOwed()
   const { rollupAddress, obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
   const { tokenService } = useAssetContext()

@@ -21,7 +21,9 @@ vi.mock("../src/features/operations/operations", async () =>
 )
 vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
   RegistrationDepositPrompt: () => null,
-  useAwaitingDepositRecord: () => null,
+}))
+vi.mock("../src/features/onboarding/openRegistration", () => ({
+  useRegistrationDepositOwed: () => false,
 }))
 vi.mock("@obsidion/front-core", () => ({
   INTERRUPTED_ERRORS: {},

@@ -504,6 +504,30 @@ describe("SecureNameNoticeCard — deposit admission", () => {
     expect(body).not.toContain("Do not send another deposit")
   })
 
+  it("routes a funded deposit under a quote the earned price cannot use to recovery", async () => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    h.amounts = { min: 5n * 10n ** 18n, fee: 0n }
+    await getPendingStore().upsert(
+      ACCOUNT,
+      {},
+      record({ fee: "10000000000000000000", phase: "funded", fundedAt: 1 }),
+    )
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 4102444800,
+      fee: "0",
+      minDeposit: "5000000000000000000",
+      feeWaived: true,
+      earnedExpected: true,
+    })
+    recordDepositAdmission(getPendingStore().current()!, 10n * 10n ** 18n)
+    await render()
+    await settleReads()
+    expect(notice("registration-pending-notice")).toContain("Registration needs recovery")
+    expect(notice("claiming-notice")).toBeUndefined()
+  })
+
   it("does not use another deposit address's receipt", async () => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
@@ -928,6 +952,22 @@ describe("SecureNameNoticeCard — swept deposit", () => {
       expectReported()
     },
   )
+
+  it("a funded claim whose address never published keeps the hero, claiming, and opens its step", async () => {
+    paidName()
+    await getPendingStore().upsert(
+      ACCOUNT,
+      {},
+      record({ phase: "funded", fundedAt: Date.now(), broadcast: false }),
+    )
+    const onActivate = vi.fn()
+    await renderHome(onActivate)
+    await settleReads()
+    expectReported()
+    await act(async () => container.querySelector("button")!.click())
+    expect(onActivate).not.toHaveBeenCalled()
+    expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
+  })
 
   it("a swept deposit is neither stale nor unpublished, and still opens the sheet", async () => {
     paidName(Math.floor(Date.now() / 1000) - 60)
