@@ -438,7 +438,7 @@ export function WithdrawFreshModal({
                   <span className="ww-withdraw__tag ww-withdraw__tag--private">Fresh mode</span>
                 </div>
                 <p className="ww-sheet__note">
-                  A share arrives as ETH in a second withdrawal, so the address can spend without
+                  A share can arrive as ETH in a second withdrawal, so the address can spend without
                   anyone funding it with gas.
                 </p>
                 <AmountChipRow
@@ -450,7 +450,9 @@ export function WithdrawFreshModal({
                 <small>
                   {gasLeg
                     ? `About ${usdFigure(String(gas))} of ETH lands with the funds.`
-                    : "No ETH is sent. The address needs gas from elsewhere before it can spend."}
+                    : fundsAsset === "ETH"
+                    ? "No separate gas withdrawal. The funds arrive as ETH, so the address can spend them."
+                    : "No separate gas withdrawal. The address needs ETH from elsewhere before it can spend."}
                 </small>
               </div>
             )}

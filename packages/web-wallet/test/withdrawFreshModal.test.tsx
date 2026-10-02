@@ -209,7 +209,15 @@ describe("WithdrawFreshModal", () => {
   it("sends the funds alone at a $0 gas share: one withdrawal, the funds floor as the fee, no ETH", async () => {
     await click("$0")
     expect(button("$0").getAttribute("aria-pressed")).toBe("true")
-    expect(container.textContent).toContain("No ETH is sent.")
+    expect(container.textContent).toContain(
+      "No separate gas withdrawal. The address needs ETH from elsewhere before it can spend.",
+    )
+    // Funds landing as ETH are the address's gas: the note says so instead.
+    await pick("ETH")
+    expect(container.textContent).toContain(
+      "No separate gas withdrawal. The funds arrive as ETH, so the address can spend them.",
+    )
+    await pick("DAI")
     const ethCalls = routes.ETH.amounts.length
     await type("20")
     // The funds route alone prices a burn; the ETH route is not asked for one.
