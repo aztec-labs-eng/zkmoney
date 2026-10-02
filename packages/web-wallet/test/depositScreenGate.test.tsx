@@ -13,12 +13,16 @@ import type { DepositAddress } from "../src/features/deposit/sipaGateway"
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 
-const depositAddress = vi.fn<(...args: unknown[]) => Promise<DepositAddress>>(async () => ({
-  address: "0xdeadbeef",
-  name: "alice.oxide.eth",
-}))
+/** The pool reads empty (the open's limit-0 read refuses), and the coin row derives. */
+const resolveDefault = async (...args: unknown[]): Promise<DepositAddress> => {
+  if ((args[3] as { publishingLimit?: number } | undefined)?.publishingLimit === 0) {
+    throw new AddressesPublishingError()
+  }
+  return { address: "0xdeadbeef", name: "alice.oxide.eth" }
+}
+const depositAddress = vi.fn<(...args: unknown[]) => Promise<DepositAddress>>(resolveDefault)
 const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
-const PREPARING = "Getting your fresh deposit address ready."
+const CREATING = "Creating your address..."
 
 // Stable identities so `resolveAddress` keeps one identity across renders.
 const aztec = { obsidionWallet: {} }
@@ -58,7 +62,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useContractServiceContext: () => contracts,
 }))
 // One instance, like the real singleton — the screen keys effects off the gateway identity.
-const gateway = { depositAddress }
+const gateway = { depositAddress, wakeDeposit: vi.fn(async () => {}) }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
@@ -89,13 +93,22 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({
 }))
 vi.mock("uqr", () => ({
   renderSVG: (value: string) => `<svg data-uri="${value}"></svg>`,
+  encode: () => ({ size: 21, data: Array.from({ length: 21 }, () => Array(21).fill(false)) }),
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about which surface shows.
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
-  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
-    <button type="button" onClick={onClick}>
+  PrimaryGradientButton: ({
+    title,
+    onClick,
+    isDisabled,
+  }: {
+    title: string
+    onClick?: () => void
+    isDisabled?: boolean
+  }) => (
+    <button type="button" disabled={isDisabled} onClick={onClick}>
       {title}
     </button>
   ),
@@ -119,7 +132,8 @@ import { seedBootConfig } from "./seedBootConfig"
 
 /**
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
- * tag is unconfirmed. A settled tag's address appears on open, one per open.
+ * tag is unconfirmed. A settled tag reads the pool on open and derives one on the coin row, which
+ * opens the address sheet.
  */
 describe("DepositScreen — claiming gate", () => {
   beforeAll(seedBootConfig)
@@ -162,7 +176,11 @@ describe("DepositScreen — claiming gate", () => {
       )
     })
 
-  /** First visit opens the privacy disclaimer in front of generate / copy / QR. */
+  const coinRow = () =>
+    container.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-TEST']")
+  const fundSheet = () => document.querySelector("dialog[aria-label='Deposit from wallet']")
+
+  /** First visit opens the privacy disclaimer in front of the coin list. */
   const dismissDisclaimer = () =>
     act(async () => {
       const gotIt = [...container.querySelectorAll("button")].find(
@@ -201,7 +219,22 @@ describe("DepositScreen — claiming gate", () => {
     })
 
     expect(container.textContent).not.toContain("still being claimed")
+    // Settling reads the pool, which is empty, and derives nothing: generation waits for the coin row.
     expect(depositAddress).toHaveBeenCalledTimes(1)
+    expect(depositAddress).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "alice", {
+      onStage: expect.any(Function),
+      publishingLimit: 0,
+    })
+    expect(container.innerHTML).not.toContain("0xdeadbeef")
+
+    const generate = coinRow()
+    expect(generate).not.toBeNull()
+    await act(async () => generate!.click())
+    expect(depositAddress).toHaveBeenCalledTimes(2)
+    expect(depositAddress).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "alice", {
+      onStage: expect.any(Function),
+      publishingLimit: 2,
+    })
     expect(container.textContent).toContain("0xdeadbeef")
     expect([...container.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(
       "Generate",
@@ -223,22 +256,44 @@ describe("DepositScreen — claiming gate", () => {
         </React.StrictMode>,
       )
     })
-    expect(container.textContent).toContain("0xdeadbeef")
+    // One pool read on open, and one derive on the coin row.
     expect(depositAddress).toHaveBeenCalledTimes(1)
+    await act(async () => coinRow()!.click())
+    expect(container.textContent).toContain("0xdeadbeef")
+    expect(depositAddress).toHaveBeenCalledTimes(2)
   })
 
-  it("offers Retry when the address cannot be resolved, and resolves again on it", async () => {
+  it("takes a pooled address on open, and the coin row shows it with no derivation", async () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    depositAddress.mockRejectedValueOnce(new Error("node unreachable"))
+    depositAddress.mockResolvedValueOnce({ address: "0xp001ed", name: "alice.oxide.eth" })
     await render()
-    expect(showReportableError).toHaveBeenCalledOnce()
+    expect(depositAddress).toHaveBeenCalledWith(expect.anything(), expect.anything(), "alice", {
+      onStage: expect.any(Function),
+      publishingLimit: 0,
+    })
+    expect(fireEvent).toHaveBeenCalledWith("deposit_address_shown", { pooled: true })
+    await act(async () => coinRow()!.click())
+    expect(container.textContent).toContain("0xp001ed")
     expect(depositAddress).toHaveBeenCalledTimes(1)
-    const retry = [...container.querySelectorAll("button")].find((b) => b.textContent === "Retry")
-    expect(retry).toBeDefined()
-    await act(async () => retry!.click())
-    expect(depositAddress).toHaveBeenCalledTimes(2)
+  })
+
+  it("reports a resolve that fails on the coin row, and resolves again on the next press", async () => {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    depositAddress.mockImplementation(async () => {
+      throw new Error("node unreachable")
+    })
+    await render()
+    // The pool read on open fails quietly; the coin row surfaces it, and the sheet closes.
+    expect(showReportableError).not.toHaveBeenCalled()
+    await act(async () => coinRow()!.click())
+    expect(showReportableError).toHaveBeenCalledOnce()
+    expect(container.textContent).not.toContain(CREATING)
+    depositAddress.mockImplementation(resolveDefault)
+    await act(async () => coinRow()!.click())
     expect(container.textContent).toContain("0xdeadbeef")
   })
 
@@ -256,21 +311,26 @@ describe("DepositScreen — claiming gate", () => {
       })
     await owed(1, "deposit")
     await owed(2, "deposit")
-    depositAddress.mockRejectedValueOnce(new AddressesPublishingError())
     await render()
-    expect(depositAddress).toHaveBeenCalledWith(expect.anything(), expect.anything(), "alice", {
+    depositAddress.mockImplementationOnce(async () => {
+      throw new AddressesPublishingError()
+    })
+    await act(async () => coinRow()!.click())
+    expect(depositAddress).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "alice", {
       onStage: expect.any(Function),
       publishingLimit: 2,
     })
+    expect(container.textContent).toContain(CREATING)
     expect(container.textContent).toContain(new AddressesPublishingError().message)
     expect(showReportableError).not.toHaveBeenCalled()
+    const calls = depositAddress.mock.calls.length
 
     // Ledger activity that frees nothing does not try again.
     await act(async () => void (await owed(3, "pool")))
-    expect(depositAddress).toHaveBeenCalledTimes(1)
+    expect(depositAddress).toHaveBeenCalledTimes(calls)
 
     await act(async () => void (await ledger.markLanded(`0x${"1".padStart(40, "0")}`)))
-    expect(depositAddress).toHaveBeenCalledTimes(2)
+    expect(depositAddress).toHaveBeenCalledTimes(calls + 1)
     expect(container.textContent).toContain("0xdeadbeef")
   })
 
@@ -281,10 +341,10 @@ describe("DepositScreen — claiming gate", () => {
     // The claim hold covers the connected-wallet rail too: the button opens no picker and resolves
     // no address while the name is still landing.
     expect(container.textContent).toContain("still being claimed")
-    const connect = [...container.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Connect your wallet"),
-    ) as HTMLButtonElement | undefined
-    expect(connect).toBeDefined()
+    const connect = container.querySelector<HTMLButtonElement>(
+      "[data-testid='deposit-connect-link']",
+    )
+    expect(connect).not.toBeNull()
     expect(connect!.disabled).toBe(true)
 
     await act(async () => connect!.click())
@@ -319,10 +379,13 @@ describe("DepositScreen — claiming gate", () => {
     l1.account = ACCOUNT
     await render()
 
+    const generate = coinRow()
+    await act(async () => generate!.click())
     expect(publish).toHaveBeenCalledOnce()
-    // The ledger publishes it; funds sent meanwhile wait at the address.
+    // The ledger publishes it; the sheet shows the address at once, with where the broadcast stands.
     expect(container.innerHTML).toContain("0xdeadbeef")
-    expect(container.textContent).not.toContain(PREPARING)
+    expect(container.textContent).not.toContain(CREATING)
+    expect(container.querySelector("[data-testid='broadcast-status']")).not.toBeNull()
     expect(showReportableError).not.toHaveBeenCalled()
     expect(fireEvent).toHaveBeenCalledWith("address_publish_deferred", { reason: "import" })
     expect(fireEvent).not.toHaveBeenCalledWith("address_publish_failed", expect.anything())
@@ -331,7 +394,7 @@ describe("DepositScreen — claiming gate", () => {
     ])
 
     const fund = [...container.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Wallet connected"),
+      b.textContent?.includes("Deposit from"),
     )
     expect(fund!.disabled).toBe(false)
   })
@@ -349,6 +412,8 @@ describe("DepositScreen — claiming gate", () => {
     })
     await render()
 
+    const generate = coinRow()
+    await act(async () => generate!.click())
     expect(container.textContent).toContain("0xdeadbeef")
     expect(showReportableError).not.toHaveBeenCalled()
     expect(fireEvent).toHaveBeenCalledWith(
@@ -364,26 +429,25 @@ describe("DepositScreen — claiming gate", () => {
     await render()
     await dismissDisclaimer()
 
-    const show = [...container.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Show"),
-    )
-    await act(async () => show!.click())
-    const gotIt = [...container.querySelectorAll("button")].find((b) => b.textContent === "Got it!")
-    await act(async () => gotIt!.click())
+    const generate = coinRow()
+    await act(async () => generate!.click())
 
+    // Desktop layout: the code sits in the sheet.
     const qr = container.querySelector("[aria-label='Deposit address QR code']")
     expect(qr?.innerHTML).toContain(
       `ethereum:${MANIFEST_TOKEN}@${getConfig().l1ChainId}/transfer?address=0xdeadbeef`,
     )
   })
 
-  it("leaves the deposit screen once the address it handed out is funded", async () => {
+  it("reports the funds once the address it handed out is funded, and Close goes Home", async () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     vi.useFakeTimers()
     try {
       await render()
+      const generate = coinRow()
+      await act(async () => generate!.click())
 
       // An unfunded address is the steady state — the screen stays put.
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
@@ -392,12 +456,17 @@ describe("DepositScreen — claiming gate", () => {
 
       readL1TokenBalance.mockResolvedValue(5n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
-      expect(navigate).toHaveBeenCalledWith("/")
+      expect(container.textContent).toContain("spotted")
+      expect(navigate).not.toHaveBeenCalled()
       // The external transfer is the funnel's funded step — bucketed, never the exact amount.
       expect(fireEvent).toHaveBeenCalledWith("deposit_funded", {
         funding: "external",
         amount_bucket: "<5",
       })
+      const close = [...container.querySelectorAll("button")].find((b) => b.textContent === "Close")
+      await act(async () => close!.click())
+      expect(navigate).toHaveBeenCalledWith("/")
+      expect(container.textContent).not.toContain("spotted")
     } finally {
       vi.useRealTimers()
     }
@@ -410,6 +479,8 @@ describe("DepositScreen — claiming gate", () => {
     vi.useFakeTimers()
     try {
       await render()
+      const generate = coinRow()
+      await act(async () => generate!.click())
 
       // Two ticks elapse while both reads hang, then both settle funded at once.
       const settlers: Array<(b: bigint) => void> = []
@@ -421,7 +492,7 @@ describe("DepositScreen — claiming gate", () => {
       await act(async () => settlers.forEach((s) => s(5n)))
 
       expect(fireEvent.mock.calls.filter(([e]) => e === "deposit_funded")).toHaveLength(1)
-      expect(navigate).toHaveBeenCalledTimes(1)
+      expect(container.textContent).toContain("spotted")
     } finally {
       vi.useRealTimers()
     }
@@ -448,21 +519,23 @@ describe("DepositScreen — claiming gate", () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    // A pool hit gives the sheet an address to fund without a derivation.
+    depositAddress.mockResolvedValueOnce({ address: "0xp001ed", name: "alice.oxide.eth" })
     await render()
 
-    const connect = [...container.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Connect your wallet"),
+    const connect = container.querySelector<HTMLButtonElement>(
+      "[data-testid='deposit-connect-link']",
     )
-    expect(connect).toBeDefined()
+    expect(connect?.textContent).toBe("Or connect a wallet to fund")
     await act(async () => connect!.click())
 
     // The wallet picker is open and there is still nothing to fund from.
     expect(l1.connect).toHaveBeenCalledOnce()
-    expect(container.textContent).not.toContain("Deposit funds")
+    expect(fundSheet()).toBeNull()
 
     // The account arrives a render later; the held intent opens the sheet with no second click.
     l1.account = ACCOUNT
     await render()
-    expect(container.textContent).toContain("Deposit funds")
+    expect(fundSheet()).not.toBeNull()
   })
 })

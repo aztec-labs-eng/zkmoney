@@ -39,6 +39,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 const pool = vi.hoisted(() => ({ next: [] as string[] }))
 const gateway = {
+  wakeDeposit: vi.fn(async () => {}),
   // An open with nothing queued stays resolving.
   depositAddress: vi.fn(() => {
     const address = pool.next.shift()
@@ -150,17 +151,30 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({
     disconnect: vi.fn(),
   }),
 }))
-vi.mock("uqr", () => ({ renderSVG: (value: string) => `<svg data-uri="${value}"></svg>` }))
+vi.mock("uqr", () => ({
+  renderSVG: (value: string) => `<svg data-uri="${value}"></svg>`,
+  encode: () => ({ size: 21, data: Array.from({ length: 21 }, () => Array(21).fill(false)) }),
+}))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
-  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
-    <button type="button" onClick={onClick}>
+  PrimaryGradientButton: ({
+    title,
+    onClick,
+    testId,
+  }: {
+    title: string
+    onClick?: () => void
+    testId?: string
+  }) => (
+    <button type="button" data-testid={testId} onClick={onClick}>
       {title}
     </button>
   ),
   Spinner: () => null,
-  TopNavIconButton: () => null,
+  TopNavIconButton: ({ onClick, ariaLabel }: { onClick?: () => void; ariaLabel?: string }) => (
+    <button type="button" aria-label={ariaLabel} onClick={onClick} />
+  ),
 }))
 
 const { DepositScreen } = await import("../src/features/deposit/DepositScreen")
@@ -208,12 +222,31 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await render()
   }
   const openSheet = async () => {
-    await act(async () => buttonContaining("Deposit from your browser")!.click())
+    await act(async () => buttonContaining("deposit from your browser")!.click())
     expect(byTestId("fund-sheet")!.dataset.address).toBe(FIRST)
   }
+  const addressSheet = () => document.querySelector("dialog[aria-label='Deposit address']")
+  /** Opens the address sheet for the one coin the sandbox lists. */
+  const openAddress = () => act(async () => byTestId("deposit-coin-TEST")!.click())
+  const closeAddress = () =>
+    act(async () =>
+      addressSheet()!.querySelector<HTMLButtonElement>("[aria-label='Close']")!.click(),
+    )
+  /** Copies in the address sheet and waits out the copied feedback, so the sheet waits for funds. */
+  const copyAndWait = async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      await act(async () => byTestId("deposit-copy")!.click())
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2000)))
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(addressSheet()!.textContent).toContain("Waiting for your TEST")
+  }
+  /** Presses one of the funding sheet's buttons by its exact label. */
   const click = (label: string) =>
     act(async () => {
-      buttonContaining(label)!.click()
+      ;[...container.querySelectorAll("button")].find((b) => b.textContent === label)!.click()
       await approvals.pending
     })
   /** Opens the funding sheet on the pooled address, approves a send, and ends it without a hash. */
@@ -229,6 +262,8 @@ describe("DepositScreen after an unresolved desktop send", () => {
   }
 
   beforeEach(async () => {
+    // Copy hands the sheet to the waiting state only when the clipboard took the address.
+    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
     vi.clearAllMocks()
     vi.restoreAllMocks()
     approvals.errors = []
@@ -258,14 +293,14 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(notice.textContent).toContain("Waiting for your browser wallet")
     expect(notice.textContent).toContain("may still be sent")
     expect(byTestId("fund-sheet")).toBeNull()
-    expect(buttonContaining("Deposit from your browser")).toBeUndefined()
+    expect(buttonContaining("deposit from your browser")).toBeUndefined()
     // The old address is never shown again, and no new one is taken from the pool.
     expect(byTestId("deposit-address")).toBeNull()
     expect(gateway.depositAddress).toHaveBeenCalledTimes(1)
 
     await reload()
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
-    expect(buttonContaining("Deposit from your browser")).toBeUndefined()
+    expect(buttonContaining("deposit from your browser")).toBeUndefined()
     expect(gateway.depositAddress).toHaveBeenCalledTimes(1)
   })
 
@@ -276,10 +311,46 @@ describe("DepositScreen after an unresolved desktop send", () => {
     for (let i = 0; i < 3; i++) await act(async () => {})
 
     expect(byTestId("deposit-send-unresolved")).toBeNull()
+    expect(buttonContaining("deposit from your browser")).toBeDefined()
+    await openAddress()
     expect(byTestId("deposit-address")!.title).toBe(SECOND)
-    expect(buttonContaining("Deposit from your browser")).toBeDefined()
     await reload()
     expect(byTestId("deposit-send-unresolved")).toBeNull()
+  })
+
+  it("holds from the waiting sheet, and a new deposit's sheet opens ready", async () => {
+    await render()
+    await openAddress()
+    await copyAndWait()
+    await closeAddress()
+    await sendUnresolved()
+
+    expect(byTestId("deposit-send-unresolved")).not.toBeNull()
+    expect(container.querySelector(".ww-deposit__stealth > span")!.textContent).toBe(
+      "Deposit funds",
+    )
+    expect(addressSheet()).toBeNull()
+
+    await act(async () => byTestId("deposit-send-unresolved-restart")!.click())
+    for (let i = 0; i < 3; i++) await act(async () => {})
+    await openAddress()
+    expect(addressSheet()!.textContent).toContain("Send TEST to this address")
+    expect(byTestId("deposit-address")!.title).toBe(SECOND)
+  })
+
+  it("opens the next sheet ready once a send made while waiting is reported", async () => {
+    await render()
+    await openAddress()
+    await copyAndWait()
+    await closeAddress()
+    await openSheet()
+    await click("sent")
+    for (let i = 0; i < 3; i++) await act(async () => {})
+
+    expect(byTestId("deposit-detail")!.textContent).toBe(FIRST)
+    await openAddress()
+    expect(addressSheet()!.textContent).toContain("Send TEST to this address")
+    expect(byTestId("deposit-address")!.title).toBe(SECOND)
   })
 
   it("keeps waiting on the address's unfunded record, and ends once funds reach it", async () => {
@@ -329,7 +400,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(byTestId("deposit-send-unresolved")!.textContent).toContain(
       "Waiting for your browser wallet",
     )
-    expect(buttonContaining("Deposit from your browser")).toBeUndefined()
+    expect(buttonContaining("deposit from your browser")).toBeUndefined()
   })
 
   it("refuses the approval when the database cannot save the hold", async () => {
@@ -413,6 +484,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
       container.querySelector<HTMLButtonElement>("[aria-label='close detail']")!.click(),
     )
     expect(gateway.depositAddress).toHaveBeenCalledTimes(2)
+    await openAddress()
     expect(byTestId("deposit-address")?.title).toBe(SECOND)
   })
 
@@ -432,13 +504,14 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await render()
     const notice = byTestId("deposit-send-unresolved")!
     expect(notice.textContent).toContain("Deposit state unavailable")
-    expect(buttonContaining("Deposit from your browser")).toBeUndefined()
+    expect(buttonContaining("deposit from your browser")).toBeUndefined()
     expect(gateway.depositAddress).not.toHaveBeenCalled()
 
     await walletStorage.commitRemove(await markerKey())
     await click("Check again")
     for (let i = 0; i < 3; i++) await act(async () => {})
     expect(byTestId("deposit-send-unresolved")).toBeNull()
+    await openAddress()
     expect(byTestId("deposit-address")!.title).toBe(FIRST)
   })
 
@@ -466,7 +539,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
   it("reloads the fee when a send stops on a changed fee", async () => {
     await render()
     expect(loadDepositDisplayFacts).toHaveBeenCalledTimes(1)
-    await act(async () => buttonContaining("Deposit from your browser")!.click())
+    await act(async () => buttonContaining("deposit from your browser")!.click())
     await act(async () => buttonContaining("fee-changed")!.click())
     for (let i = 0; i < 3; i++) await act(async () => {})
     expect(loadDepositDisplayFacts).toHaveBeenCalledTimes(2)
