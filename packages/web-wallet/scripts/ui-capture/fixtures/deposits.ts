@@ -26,6 +26,7 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
       await operation("deposit-address")
       return address
     },
+    wakeDeposit: async () => {},
     deposit: async (params) => {
       if (desktopState()) {
         // The helper approved the send, then no hash arrived: the browser wallet may still send it.
@@ -49,11 +50,17 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
       return { ...address, txHash: TX_HASH as `0x${string}` }
     },
     tokenMeta: async () => ({ address: DEMO_L1_TOKEN, symbol: "DAI", decimals: 18 }),
-    depositFee: async () => formatUnits(quotedDepositFee(DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT), 18),
-    records: () => real.records(), subscribe: (listener) => real.subscribe(listener),
+    depositFee: async () =>
+      formatUnits(quotedDepositFee(DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT), 18),
+    records: () => real.records(),
+    subscribe: (listener) => real.subscribe(listener),
     sync: (...args) => real.sync(...args),
-    nextSelfNonce: () => { throw new Error("Unmocked SIPA nonce allocation in a UI capture") },
-    broadcastResolvedSipa: () => { throw new Error("Unmocked SIPA broadcast in a UI capture") },
+    nextSelfNonce: () => {
+      throw new Error("Unmocked SIPA nonce allocation in a UI capture")
+    },
+    broadcastResolvedSipa: () => {
+      throw new Error("Unmocked SIPA broadcast in a UI capture")
+    },
     broadcastTxHashes: async () => new Set<string>(),
     // Captures publish nothing: every address reads as landed.
     slotExecutor: () => ({ landed: async () => true, send: async () => "0x" }),

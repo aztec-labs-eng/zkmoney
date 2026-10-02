@@ -28,21 +28,38 @@ export async function navigateTo(page: Page, label: string) {
   await page.getByRole("navigation").getByRole("button", { name: label, exact: true }).click()
 }
 
-/** Wait through the registration gate, then dismiss the optional first-deposit introduction. */
-export async function waitForDepositAddress(page: Page) {
-  const address = page.getByTestId("deposit-address")
-  await expect(address).toBeVisible({ timeout: 60_000 })
-  // The address and disclaimer mount together. Include the closed dialog while its passive
+/**
+ * Wait through the registration gate, dismiss the optional first-deposit introduction, then open
+ * the address sheet for the one coin the sandbox lists. Returns the address element with the
+ * sheet still open; the sheet is modal, so nothing behind it is clickable until it closes.
+ */
+export async function openDepositSheet(page: Page, addressTimeout = 60_000): Promise<Locator> {
+  const coin = page.locator(".ww-deposit__coin").first()
+  await expect(coin).toBeVisible({ timeout: 60_000 })
+  // The coin list and disclaimer mount together. Include the closed dialog while its passive
   // effect is still pending; click waits for showModal instead of skipping it as invisible.
   const disclaimer = page.getByRole("dialog", {
-    name: "Deposits are private by default",
+    name: "How do private deposits work?",
     includeHidden: true,
   })
   if (await disclaimer.count()) {
     await disclaimer.getByRole("button", { name: "Got it!" }).click({ timeout: 15_000 })
     await expect(disclaimer).toHaveCount(0)
   }
+  await coin.click()
+  const address = page.getByTestId("deposit-address")
+  await expect(address).toBeVisible({ timeout: addressTimeout })
   return address
+}
+
+/** The deposit address, read off the sheet and the sheet closed again so navigation stays live. */
+export async function waitForDepositAddress(page: Page): Promise<string> {
+  const address = await openDepositSheet(page)
+  const sipa = (await address.getAttribute("title"))!
+  const sheet = page.getByRole("dialog", { name: "Deposit address" })
+  await sheet.getByRole("button", { name: "Close" }).click()
+  await expect(sheet).toHaveCount(0)
+  return sipa
 }
 
 /** Take the existing-address branch of the withdraw flow and return its address sheet. */
@@ -165,14 +182,12 @@ export async function depositIntoWallet(page: Page, tokens: bigint): Promise<str
   const before = await walletBalance(page)
   await waitForDepositPool(page)
   await navigateTo(page, "Deposit")
-  const address = await waitForDepositAddress(page)
-  const sipa = (await address.getAttribute("title"))!
+  const sipa = await waitForDepositAddress(page)
   expect(sipa).toMatch(/^0x[0-9a-fA-F]{40}$/)
 
   await fundSipaAddress(sipa, tokens * 10n ** 18n)
-  // The screen watches L1 and leaves for home when it sees the transfer, but the relayer sweeps
-  // the address on a shorter cycle than that poll — so the balance, not the navigation, is the
-  // signal to wait on.
+  // The screen watches L1 and says when it sees the transfer, but the relayer sweeps the address
+  // on a shorter cycle than that poll, so the balance, not the sheet, is the signal to wait on.
   await navigateTo(page, "Home")
   await pollBalance(page).toBeGreaterThan(before)
   return sipa
