@@ -648,8 +648,9 @@ export function DepositScreen() {
     setSheetOpen(true)
     // Spotted funds belong to the coin they were read in.
     if (funded != null) return
-    showAddress()
-    if (next !== token) {
+    // The same coin reopens where it was, waiting included; another coin starts at its address.
+    if (next.symbol !== token.symbol) {
+      showAddress()
       setBalance(0n)
       setLastReadAt(undefined)
     }
@@ -883,7 +884,8 @@ export function DepositScreen() {
             setSheetOpen(false)
             // Funds spotted: the deposit carries on in Activity, so the screen is done.
             if (phase === "spotted") return navigate("/")
-            showAddress()
+            // A copy's pending hand-off is dropped; a sheet already waiting keeps waiting.
+            clearTimeout(waitTimer.current)
           }}
         />
       )}

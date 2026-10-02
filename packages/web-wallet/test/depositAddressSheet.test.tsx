@@ -582,6 +582,23 @@ describe("DepositScreen with the address sheet", () => {
     expect(byTestId("deposit-copy")).not.toBeNull()
   })
 
+  it("keeps waiting when the same coin is opened again, and starts another coin at its address", async () => {
+    vi.useFakeTimers()
+    await render()
+    await openCoin("USDC")
+    await act(async () => byTestId("deposit-copy")!.click())
+    await tick(2000)
+    expect(sheet()!.textContent).toContain("Waiting for your USDC")
+    await closeSheet()
+    await openCoin("USDC")
+    expect(sheet()!.textContent).toContain("Waiting for your USDC")
+    expect(byTestId("deposit-check-again")).not.toBeNull()
+    await closeSheet()
+    await openCoin("USDT")
+    expect(sheet()!.textContent).toContain("Send USDT to this address")
+    expect(sheet()!.textContent).not.toContain("Waiting for your")
+  })
+
   it("shows the same address when the sheet is closed and opened again", async () => {
     await render()
     await openCoin("USDC")
