@@ -55,9 +55,9 @@ describe("inline resolution gating", () => {
   it("the user's own tag never resolves or surfaces", () => {
     expect(shouldResolveInline([], "me", "me")).toBe(false)
     expect(shouldResolveInline([], "@me.zk.money", "me")).toBe(false)
-    expect(inlinePanelState([], "me", { tag: "me", status: "found", address: ADDR_B }, "me")).toEqual(
-      { kind: "none" },
-    )
+    expect(
+      inlinePanelState([], "me", { tag: "me", status: "found", address: ADDR_B }, "me"),
+    ).toEqual({ kind: "none" })
   })
 })
 
@@ -83,6 +83,21 @@ describe("inlinePanelState", () => {
   it("walks looking-up → no-user-found for a miss", () => {
     expect(inlinePanelState([], "bob", resolved("not_found"))).toEqual({
       kind: "no-user-found",
+      tag: "bob",
+    })
+  })
+
+  it.each([
+    [null, "looking-up"],
+    [true, "reserved"],
+    [false, "no-user-found"],
+  ] as const)("reads a miss by the claim server's answer (%s) as %s", (held, kind) => {
+    expect(inlinePanelState([], "bob", resolved("not_found"), undefined, held)).toEqual({
+      kind,
+      tag: "bob",
+    })
+    expect(inlinePanelState([], "bob", resolved("found"), undefined, held)).toEqual({
+      kind: "add-offer",
       tag: "bob",
     })
   })
@@ -163,11 +178,19 @@ describe("findContactEntry / addressKindLabel", () => {
 })
 
 describe("renamed zk.money contacts", () => {
-  const l2 = (name: string): Contact => ({ name, address: ADDR_A, addressKind: "aztec-l2", tag: "harry" })
+  const l2 = (name: string): Contact => ({
+    name,
+    address: ADDR_A,
+    addressKind: "aztec-l2",
+    tag: "harry",
+  })
 
   it("treats a name other than the tag as the user's own label", () => {
     expect(l2ContactLabel(l2("Harry B"))).toBe("Harry B")
-    expect(l2ContactHeader(l2("Harry B"))).toEqual({ title: "Harry B", subtitle: "@harry.zk.money" })
+    expect(l2ContactHeader(l2("Harry B"))).toEqual({
+      title: "Harry B",
+      subtitle: "@harry.zk.money",
+    })
   })
 
   it("counts a case-only change as a rename", () => {
