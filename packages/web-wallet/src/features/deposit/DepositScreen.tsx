@@ -582,9 +582,11 @@ export function DepositScreen() {
       ? [{ address: qrToken, symbol: token.symbol, decimals: token.decimals }]
       : undefined,
     intervalMs: FUNDING_POLL_MS,
-    // The connected-wallet path is tracked by its own detail sheet. The demo's fake L1 reports a
-    // balance for every address, which would read as an instant external send.
-    enabled: !fundOpen && !sent && funded == null && !(import.meta.env.DEV && isDemoMode()),
+    // Watched while the sheet shows the address. The connected-wallet path is tracked by its own
+    // detail sheet. The demo's fake L1 reports a balance for every address, which would read as an
+    // instant external send.
+    enabled:
+      sheetOpen && !fundOpen && !sent && funded == null && !(import.meta.env.DEV && isDemoMode()),
   })
   useEffect(() => {
     if (funding.balance !== 0n) markFunded(funding.balance)

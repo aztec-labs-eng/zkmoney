@@ -153,6 +153,7 @@ export function AddressCard({
 
 /** The least a press spins for, so a read that answers at once still shows it ran. */
 const CHECK_SPIN_MS = 700
+/** How long the pill says Checked after a press. */
 const CHECKED_MS = 1500
 
 /** Reads a figure again: spins while the read is out, then says it checked. */
@@ -179,9 +180,13 @@ export function CheckAgainPill({
     if (pressedAt === undefined || busy) return
     setChecked(true)
     setPressedAt(undefined)
+  }, [pressedAt, busy])
+  // Its own effect: the reset of pressedAt above would cancel a timer armed there.
+  useEffect(() => {
+    if (!checked) return
     const timer = setTimeout(() => setChecked(false), CHECKED_MS)
     return () => clearTimeout(timer)
-  }, [pressedAt, busy])
+  }, [checked])
   return (
     <button
       type="button"

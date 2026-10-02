@@ -129,7 +129,13 @@ type Over = Partial<typeof payment> & {
   publishing?: boolean
   broadcasting?: boolean
   arrivalMinutes?: number
-  check?: { lastCheckedAt?: number; busy: boolean; onCheck: () => void; action?: React.ReactNode }
+  check?: {
+    lastCheckedAt?: number
+    readError?: boolean
+    busy: boolean
+    onCheck: () => void
+    action?: React.ReactNode
+  }
 }
 const render = (over: Over, sheet: { reservedUntil?: number; note?: string } = {}) =>
   act(() => {
@@ -154,6 +160,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  vi.useRealTimers()
 })
 
 describe("the sheet asks the quoted deposit and settles on the floor", () => {
@@ -420,6 +427,7 @@ describe("the address on its card", () => {
 
 describe("the waiting block under the address", () => {
   it("names the balance and the last check, and reads again on the pill", async () => {
+    vi.useFakeTimers()
     const onCheck = vi.fn()
     await render({ check: { lastCheckedAt: Date.now() - 3_000, busy: false, onCheck } })
     expect(container.textContent).toContain("Waiting for deposit")
@@ -429,6 +437,20 @@ describe("the waiting block under the address", () => {
     await act(async () => pill.click())
     expect(onCheck).toHaveBeenCalledTimes(1)
     expect(pill.disabled).toBe(true)
+    // Spins for a beat, says Checked for another, then offers the next press.
+    await act(async () => void (await vi.advanceTimersByTimeAsync(800)))
+    expect(pill.disabled).toBe(false)
+    expect(pill.textContent).toBe("Checked")
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1_600)))
+    expect(pill.textContent).toBe("Check again")
+  })
+
+  it("says the address couldn't be checked after a failed read, with the pill still on", async () => {
+    const onCheck = vi.fn()
+    await render({ check: { readError: true, busy: false, onCheck } })
+    expect(container.textContent).toContain("Waiting for deposit")
+    expect(balanceLine()).toBe("Couldn't check this address. Check your connection and try again.")
+    expect((byTestId("deposit-check-again") as HTMLButtonElement).disabled).toBe(false)
   })
 
   it("holds the pill while the check runs and seats the caller's action beside it", async () => {
