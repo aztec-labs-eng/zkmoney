@@ -12,6 +12,8 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 vi.mock("@obsidion/front-core", () => ({ useContactsDirectory: () => ({ contacts: [] }) }))
 vi.mock("../src/features/contacts/useContactActivity", () => ({ useContactActivity: () => ({}) }))
 vi.mock("../src/features/contacts/recentPeople", () => ({ recentPeople: () => [] }))
+vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => undefined }))
+vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ voucherAvailable: vi.fn() }))
 
 const { SendScreen } = await import("../src/features/contacts/SendScreen")
 

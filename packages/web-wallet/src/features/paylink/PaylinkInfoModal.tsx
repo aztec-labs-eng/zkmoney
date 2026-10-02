@@ -6,14 +6,16 @@ import envelope from "../../assets/paylink/paylink-envelope.webp"
 
 const HIDE_KEY = "webwallet.hide-paylink-info"
 
-const STEPS = [
+const steps = (voucher: boolean) => [
   [
     "Set an amount, share the link",
     "Message, email or QR code. The funds wait in the link, privately.",
   ],
   [
     "They choose how to receive",
-    "Free and instant to zk.money, or to any Ethereum address for a fee.",
+    voucher
+      ? "Free and instant to zk.money, or to any Ethereum address for a fee."
+      : "With a zk.money account, receive free and instantly in zk.money, or to any Ethereum address for a fee.",
   ],
   ["Not claimed? Take it back", "Only you can reclaim the funds while the link is unclaimed."],
 ]
@@ -22,13 +24,18 @@ export function isPaylinkInfoHidden(): boolean {
   return deviceStorage.getItem(HIDE_KEY) === "true"
 }
 
-/** Explains paylinks. `offerHide` adds "Don't show this again", saved on "Got it!" only. */
+/**
+ * Explains paylinks. `offerHide` adds "Don't show this again", saved on "Got it!" only. Without
+ * `voucher` (a sponsored cash-out to Ethereum), the claimer needs a zk.money account.
+ */
 export function PaylinkInfoModal({
   offerHide,
+  voucher,
   onClose,
   onGotIt,
 }: {
   offerHide: boolean
+  voucher: boolean
   onClose: () => void
   onGotIt: () => void
 }) {
@@ -49,10 +56,12 @@ export function PaylinkInfoModal({
               Send funds via paylink
             </h2>
             <p className="ww-paylink-info__lead">
-              A private link that carries funds. Share it with anyone, no zk.money account needed.
+              {voucher
+                ? "A private link that carries funds. Share it with anyone, no zk.money account needed."
+                : "A private link that carries funds. Share it with anyone. They'll need a zk.money account to claim."}
             </p>
           </div>
-          {STEPS.map(([title, body], i) => (
+          {steps(voucher).map(([title, body], i) => (
             <NumberedStepRow key={title} index={i + 1}>
               <b>{title}</b>
               {body}

@@ -1,8 +1,10 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useContactsDirectory } from "@obsidion/front-core"
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
 import { PaylinkInfoModal, isPaylinkInfoHidden } from "../paylink/PaylinkInfoModal"
+import { voucherAvailable } from "../paylink/sponsoredPaylink"
+import { usePaylinkDeps } from "../paylink/usePaylinkDeps"
 import { recentPeople } from "./recentPeople"
 import { useContactActivity } from "./useContactActivity"
 
@@ -17,6 +19,18 @@ export function SendScreen() {
   // "first-use" fronts "Send via paylink" until the user hides it; "explain" is the "Open" button.
   const [info, setInfo] = useState<"first-use" | "explain">()
   const newLink = () => navigate("/links/new")
+  const deps = usePaylinkDeps()
+  // Undefined while the allowance read is in flight.
+  const [voucher, setVoucher] = useState<boolean>()
+  useEffect(() => {
+    setVoucher(undefined)
+    if (!deps) return
+    let stale = false
+    void voucherAvailable(deps).then((ok) => !stale && setVoucher(ok))
+    return () => {
+      stale = true
+    }
+  }, [deps])
 
   return (
     <div className="ww-panel ww-panel--entry">
@@ -39,7 +53,9 @@ export function SendScreen() {
               <span className="ww-send-option__text">
                 <span>Send via paylink</span>
                 <span>
-                  Pay anyone, no account needed. They claim to zk.money or any ETH address.
+                  {voucher
+                    ? "Pay anyone, no account needed. They claim to zk.money or any ETH address."
+                    : "Pay anyone via paylink. They'll need a zk.money account to claim."}
                 </span>
               </span>
             </span>
@@ -97,6 +113,7 @@ export function SendScreen() {
       {info && (
         <PaylinkInfoModal
           offerHide={info === "first-use"}
+          voucher={voucher === true}
           onClose={() => setInfo(undefined)}
           onGotIt={() => {
             setInfo(undefined)
