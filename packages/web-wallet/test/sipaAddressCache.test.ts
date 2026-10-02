@@ -12,7 +12,6 @@ import {
   appendToSipaPool,
   decideSipaCache,
   nextSelfSipaNonce,
-  publishKey,
   readCachedSipa,
   readSipaPool,
   readUnpublishedSlots,
@@ -22,6 +21,7 @@ import {
 
 const KEY = "webwallet.sipa.address.sandbox.0xpool.0xacct.alice"
 const ADDR = `0x${"ab".repeat(20)}` as Address
+const OTHER = `0x${"cd".repeat(20)}` as Address
 const DAY = 20662
 
 const entry = (over: Partial<Parameters<typeof writeCachedSipa>[1]> = {}) => ({
@@ -104,7 +104,7 @@ describe("sipa pool", () => {
   it("round-trips broadcast entries and reads empty when absent", () => {
     expect(readSipaPool(KEY)).toEqual([])
     appendToSipaPool(KEY, entry({ nonce: 1, published: true }))
-    appendToSipaPool(KEY, entry({ nonce: 2, published: true }))
+    appendToSipaPool(KEY, entry({ nonce: 2, address: OTHER, published: true }))
     expect(readSipaPool(KEY).map((e) => e.nonce)).toEqual([1, 2])
   })
 
@@ -126,7 +126,7 @@ describe("sipa pool", () => {
 
   it("take pops oldest-first into the slot and removes what it hands out", async () => {
     appendToSipaPool(KEY, entry({ nonce: 1, published: true }))
-    appendToSipaPool(KEY, entry({ nonce: 2, published: true }))
+    appendToSipaPool(KEY, entry({ nonce: 2, address: OTHER, published: true }))
     expect((await takeFromSipaPool(KEY))?.nonce).toBe(1)
     expect(readCachedSipa(KEY)?.nonce).toBe(1)
     // The popped one is gone — a second take must never hand the same address out twice.
@@ -146,23 +146,6 @@ describe("sipa pool", () => {
     // Neither side moved: the pool keeps the entry and the slot stays empty.
     expect(readSipaPool(KEY).map((e) => e.nonce)).toEqual([1])
     expect(readCachedSipa(KEY)).toBeNull()
-  })
-})
-
-describe("publishKey", () => {
-  it("is stable for the same derivation", () => {
-    expect(publishKey(KEY, entry())).toBe(publishKey(KEY, entry()))
-  })
-
-  it("separates derivations that differ in nonce or day", () => {
-    // This is what stops a `fresh` address from adopting the in-flight publish of the address it
-    // replaced — the case where the screen shows one address while another is broadcast.
-    expect(publishKey(KEY, entry({ nonce: 1 }))).not.toBe(publishKey(KEY, entry({ nonce: 2 })))
-    expect(publishKey(KEY, entry({ day: DAY }))).not.toBe(publishKey(KEY, entry({ day: DAY + 1 })))
-  })
-
-  it("separates accounts and deployments through the cache key", () => {
-    expect(publishKey(KEY, entry())).not.toBe(publishKey(`${KEY}.other`, entry()))
   })
 })
 
