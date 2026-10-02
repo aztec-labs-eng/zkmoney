@@ -54,3 +54,37 @@ it("reads a USDC-funded address in the manifest token's units", async () => {
     await act(async () => root.unmount())
   }
 })
+
+it("stamps when each read landed, and keeps the last stamp through a failed one", async () => {
+  vi.useFakeTimers()
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  const el = document.createElement("div")
+  const root = createRoot(el)
+  const config = {} as WebWalletConfig
+  const token = "0x0000000000000000000000000000000000000001" as Address
+  const address = "0x0000000000000000000000000000000000000002" as Address
+  function View() {
+    const { readAt } = useDepositWatch(config, { token, address })
+    return <span>{String(readAt)}</span>
+  }
+  try {
+    readContract.mockReset()
+    readContract.mockResolvedValue(0n)
+    await act(async () => root.render(<View />))
+    const first = Number(el.textContent)
+    expect(first).toBe(Date.now())
+    readContract.mockRejectedValueOnce(new Error("HTTP request failed."))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000)
+    })
+    expect(Number(el.textContent)).toBe(first)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000)
+    })
+    expect(Number(el.textContent)).toBe(first + 10_000)
+  } finally {
+    await act(async () => root.unmount())
+    vi.useRealTimers()
+    warn.mockRestore()
+  }
+})

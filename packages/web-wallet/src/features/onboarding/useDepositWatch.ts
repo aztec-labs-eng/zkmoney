@@ -11,11 +11,13 @@ const POLL_MS = 5_000
 export interface DepositWatch {
   balance: bigint
   token?: Address
+  /** When the address was last read, unix ms. */
+  readAt?: number
   /** Reads the address now, ahead of the poll. Settles once the read lands or fails. */
   read: () => Promise<void>
 }
 
-const NOTHING: { balance: bigint; token?: Address } = { balance: 0n }
+const NOTHING: { balance: bigint; token?: Address; readAt?: number } = { balance: 0n }
 
 /**
  * The deposit address's largest token balance, polled while the step waits on it, so the screen
@@ -26,9 +28,14 @@ export function useDepositWatch(
   config: WebWalletConfig,
   watch: { token: Address; address: Address } | null,
 ): DepositWatch {
-  const [observed, setObserved] = useState<{ at: string; balance: bigint; token?: Address }>()
+  const [observed, setObserved] = useState<{
+    at: string
+    balance: bigint
+    token?: Address
+    readAt: number
+  }>()
   const readRef = useRef<() => Promise<void>>(undefined)
-  // The boot config, read at each poll: its identity never restarts the watch.
+  // The boot config, read as the watch starts: its identity never restarts the watch.
   const configRef = useRef(config)
   configRef.current = config
   const token = watch?.token
@@ -37,23 +44,16 @@ export function useDepositWatch(
   useEffect(() => {
     if (!token || !address) return
     let live = true
+    const config = configRef.current
+    const client = l1PublicClient(config)
+    const tokens = sipaFundingTokens(config.network, token)
     const read = async () => {
       try {
-        const config = configRef.current
-        const holding = await readSipaHolding(
-          l1PublicClient(config),
-          address,
-          sipaFundingTokens(config.network, token),
-        )
+        const holding = await readSipaHolding(client, address, tokens)
         const seen = holding.status.scaledBalance
         const held = seen > 0n ? holding.token.address : undefined
-        if (!live) return
-        // Same balance at the same address is the same state: nothing re-renders for it.
-        setObserved((prev) =>
-          prev?.at === at && prev.balance === seen && prev.token === held
-            ? prev
-            : { at, balance: seen, token: held },
-        )
+        // Every landed read is new state: its time feeds the "Last checked" line.
+        if (live) setObserved({ at, balance: seen, token: held, readAt: Date.now() })
       } catch (err) {
         console.warn("deposit balance read failed", err)
       }
@@ -70,5 +70,5 @@ export function useDepositWatch(
   const read = useCallback(() => readRef.current?.() ?? Promise.resolve(), [])
   // Never carry the previous address's balance into a newly selected registration.
   const held = observed?.at === at ? observed : NOTHING
-  return { balance: held.balance, token: held.token, read }
+  return { balance: held.balance, token: held.token, readAt: held.readAt, read }
 }

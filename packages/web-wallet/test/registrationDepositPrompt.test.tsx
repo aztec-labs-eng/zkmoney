@@ -667,7 +667,7 @@ describe("RegistrationDepositPrompt: the waiting block", () => {
       "Waiting for deposit",
     )
     const line = () => container.querySelector('[data-testid="deposit-balance"]')!.textContent
-    expect(line()).toBe("Balance at this address: $0.00")
+    expect(line()).toBe("Balance at this address: $0.00 · Last checked 0s ago")
     h.balance = 5n * 10n ** 18n
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[data-testid="deposit-check-again"]')!.click(),
