@@ -1459,6 +1459,16 @@ describe("the laptop help card after a closed sheet", () => {
     }
 
   const help = () => container.querySelector<HTMLElement>('[data-testid="phone-help"]')
+  const answerSelect = () => help()?.querySelector<HTMLSelectElement>("select") ?? null
+  const answerValues = () =>
+    Array.from(answerSelect()?.options ?? [])
+      .map((option) => option.value)
+      .filter(Boolean)
+  function pickAnswer(value: string) {
+    const select = answerSelect()!
+    select.value = value
+    select.dispatchEvent(new Event("change", { bubbles: true }))
+  }
   const helpPings = () =>
     campaignPings().filter(([event]) => String(event).startsWith("campaign_phone_help_"))
   const passkeyRows = () =>
@@ -1528,14 +1538,20 @@ describe("the laptop help card after a closed sheet", () => {
     useUserAgent(WINDOWS)
     await closeOnLaptop({ openFor: 25_000 })
     expect(help()?.textContent).toContain('choose "iPhone, iPad or Android device" instead')
-    expect(buttonNamed("Windows asked for Windows Hello or a PIN")).toBeDefined()
+    expect(answerValues()).toEqual([
+      "no_phone",
+      "no_bluetooth",
+      "windows_hello",
+      "phone_failed",
+      "other",
+    ])
     expect(helpPings()[0]![1]).toMatchObject({ os: "windows" })
   })
 
   it("leaves both out on a Mac", async () => {
     await closeOnLaptop({ openFor: 25_000 })
     expect(help()?.textContent).not.toContain("Windows Hello")
-    expect(buttonNamed("Windows asked for Windows Hello or a PIN")).toBeUndefined()
+    expect(answerValues()).toEqual(["no_phone", "no_bluetooth", "phone_failed", "other"])
   })
 
   it("keeps today's return to the name field after a close of the follow-up prompt", async () => {
@@ -1666,11 +1682,12 @@ describe("the laptop help card after a closed sheet", () => {
     expect(container.querySelector<HTMLInputElement>("input")!.value).toBe("alice")
   })
 
-  it("asks What happened? once: a tap answers and thanks, and a later card asks no more", async () => {
+  it("asks What happened? once: a pick answers and thanks, and a later card asks no more", async () => {
     await closeOnLaptop({ openFor: 25_000 })
-    await act(async () => clickText("Bluetooth is off, or this computer has none"))
-    expect(help()?.textContent).toContain("Thanks for telling us.")
-    expect(buttonNamed("Something else")).toBeUndefined()
+    expect(answerSelect()!.value).toBe("")
+    await act(async () => pickAnswer("no_bluetooth"))
+    expect(help()?.textContent).toContain("Thanks.")
+    expect(answerSelect()).toBeNull()
     expect(helpPings()).toContainEqual([
       "campaign_phone_help_answer",
       {
@@ -1701,7 +1718,7 @@ describe("the laptop help card after a closed sheet", () => {
 
   it("asks no more after the name sheet is closed and opened again", async () => {
     await closeOnLaptop({ openFor: 25_000 })
-    await act(async () => clickText("My phone didn't connect"))
+    await act(async () => pickAnswer("phone_failed"))
     act(() => root.unmount())
     root = createRoot(container)
     await closeOnLaptop({ openFor: 25_000 })

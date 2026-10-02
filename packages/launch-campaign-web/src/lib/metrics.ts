@@ -47,7 +47,7 @@ export type CampaignEvent =
   // The help card after a laptop's passkey sheet closed with nothing saved — props: PhoneHelpProps.
   | "campaign_phone_help_shown" // every card shown
   | "campaign_phone_help_exit" // one of the card's controls tapped — props: + control
-  | "campaign_phone_help_answer" // the one-tap answer to "What happened?" — props: + close_answer
+  | "campaign_phone_help_answer" // the answer to "What happened?" — props: + close_answer
 
 export type CampaignProps = Record<string, string | number | boolean | undefined>
 

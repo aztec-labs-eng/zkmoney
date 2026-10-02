@@ -2219,7 +2219,8 @@ button {
   gap: 8px;
 }
 
-.lcw-result .lcw-phone-help__ask p {
+.lcw-result .lcw-phone-help__ask p,
+.lcw-phone-help__ask-title {
   max-width: 100%;
   font-size: 13px;
 }
@@ -2228,26 +2229,30 @@ button {
   color: var(--accent-green);
 }
 
-.lcw-phone-help__answers {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-}
-
-.lcw-phone-help__answer {
-  padding: 6px 12px;
+.lcw-phone-help__select {
+  width: 100%;
+  height: 40px;
+  padding: 0 36px 0 12px;
   border: 1px solid #303030;
-  border-radius: 999px;
-  background: none;
-  font-size: 12.5px;
-  font-weight: 500;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none'%3E%3Cpath d='m1 1 5 5 5-5' stroke='%23fff' stroke-opacity='.6' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E")
+    no-repeat right 14px center;
   color: var(--text-primary);
-  transition: background-color 0.15s ease;
+  font: inherit;
+  font-size: 13px;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
 }
 
-.lcw-phone-help__answer:hover {
-  background-color: rgba(255, 255, 255, 0.06);
+.lcw-phone-help__select:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.lcw-phone-help__select option {
+  background: #101012;
 }
 
 /* ---- Notifications flow -------------------------------------------------- */
