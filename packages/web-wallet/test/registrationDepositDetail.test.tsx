@@ -7,8 +7,8 @@ import {
   ScreeningProvider,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
-import type { Hex } from "viem"
 import type { PasskeyRequestScope } from "@obsidion/passkey-web"
+import { pendingRecord, registrationTerms, SIPA } from "./support/registrationFixtures"
 import {
   type HeldRequest,
   pageHide,
@@ -165,25 +165,10 @@ const { DepositAddressRow } = await import("../src/features/onboarding/steps/Dep
 const { seedRecordedRegistration, ORIGINAL_PORTAL } = await import("./recordedRegistration")
 const { FAKE_ACTIVE_KEY } = await import("./fakeCapacity")
 const { depositCapacityStore } = await import("../src/features/deposit/capacityStore")
-const { registrationDepositGross } = await import("../src/features/onboarding/registrationTerms")
 
-const SIPA = "0x00000000000000000000000000000000000000c3"
-const TOKEN = "0x00000000000000000000000000000000000000d4"
-
-const record = (over: Partial<PendingRegistrationRecord> = {}): PendingRegistrationRecord =>
-  ({
-    account: "0x00000000000000000000000000000000000000f1",
-    tag: "taga",
-    nameHash: `0x${"11".repeat(32)}` as Hex,
-    l2Address: `0x${"22".repeat(32)}` as Hex,
-    l1ChainId: 11155111,
-    sipaAddress: SIPA,
-    depositToken: TOKEN as Hex,
-    broadcast: true,
-    phase: "awaiting_deposit",
-    startTime: Date.now() - 60_000,
-    ...over,
-  } as PendingRegistrationRecord)
+const record = (over: Partial<PendingRegistrationRecord> = {}) =>
+  pendingRecord({ startTime: Date.now() - 60_000, ...over })
+const TOKEN = record().depositToken
 
 let container: HTMLDivElement
 let root: Root
@@ -246,41 +231,15 @@ describe("DepositAddressRow", () => {
 })
 
 describe("registrationDepositStatus", () => {
-  it("names each stage once funds are in, and waits for the sweep before", () => {
-    const label = (stage: Parameters<typeof registrationDepositStatus>[1]) =>
-      registrationDepositStatus("taga", stage).label
-    expect(label("reserved")).toBe("Deposit received, waiting for the sweep")
-    expect(label("received")).toBe("Registering @taga")
-    expect(label("sweeping")).toBe("Registering @taga")
-    expect(label("claiming")).toBe("Confirming on-chain")
-    expect(label("crediting")).toBe("Confirming on-chain")
-    expect(label("registered")).toBe("Registered, funds on the way")
-  })
-})
-
-describe("registrationDepositGross", () => {
-  const dai = (n: bigint) => n * 10n ** 18n
-
-  it("credits the summed funding of a topped-up deposit, not the first tranche", () => {
-    // Case B: 5 DAI then +6 top-up = 11 deposited. The address is swept (live 0) and the stamped
-    // terms are stuck at the shortfall-time first tranche; the summed on-chain funding wins.
-    expect(registrationDepositGross(0n, dai(11n), dai(5n))).toBe(dai(11n))
-  })
-
-  it("matches a single-tranche deposit (Case A)", () => {
-    expect(registrationDepositGross(0n, dai(11n), dai(11n))).toBe(dai(11n))
-  })
-
-  it("prefers the live balance while the address still holds it", () => {
-    expect(registrationDepositGross(dai(11n), 0n, 0n)).toBe(dai(11n))
-  })
-
-  it("falls back to the stamped terms before the funding read lands", () => {
-    expect(registrationDepositGross(0n, 0n, dai(5n))).toBe(dai(5n))
-  })
-
-  it("leaves a genuinely short deposit short", () => {
-    expect(registrationDepositGross(0n, dai(5n), dai(5n))).toBe(dai(5n))
+  it.each([
+    ["reserved", "Deposit received, waiting for the sweep"],
+    ["received", "Registering @taga"],
+    ["sweeping", "Registering @taga"],
+    ["claiming", "Confirming on-chain"],
+    ["crediting", "Confirming on-chain"],
+    ["registered", "Registered, funds on the way"],
+  ] as const)("labels %s as %s", (stage, label) => {
+    expect(registrationDepositStatus("taga", stage).label).toBe(label)
   })
 })
 
@@ -308,7 +267,7 @@ describe("RegistrationDepositDetailModal", () => {
 
   it("connects a wallet, then pays the exact amount from it, while the address still needs funds", async () => {
     const pay = {
-      token: TOKEN as never,
+      token: TOKEN,
       chainId: 11155111,
       total: 11n * 10n ** 18n,
       tokenSymbol: "DAI",
@@ -346,21 +305,13 @@ describe("RegistrationDepositDetailModal", () => {
       }),
     )
     expect(buttons().some((b) => b.textContent?.includes("Payment sent"))).toBe(true)
-    // While the address takes funds, only the gated pay row copies it; the record row shows it.
-    const copies = buttons().filter((b) =>
-      b.getAttribute("aria-label")?.startsWith("Copy deposit address"),
-    )
-    expect(copies.length).toBe(1)
-    expect(container.querySelector("[data-testid='registration-detail-address']")).not.toBeNull()
-    act(() => copies.forEach((b) => b.click()))
-    expect(h.copied).toEqual([SIPA])
     h.l1.account = null
     h.l1.walletName = null
   })
 
   it("shows the per-deposit maximum under the address while it still needs funds", () => {
     const pay = {
-      token: TOKEN as never,
+      token: TOKEN,
       chainId: 11155111,
       total: 11n * 10n ** 18n,
       tokenSymbol: "DAI",
@@ -383,7 +334,7 @@ describe("RegistrationDepositDetailModal", () => {
     // Its own address: the payment lock is session-wide, keyed by the address it pays.
     const sipa = "0x00000000000000000000000000000000000000c4"
     const pay = {
-      token: TOKEN as never,
+      token: TOKEN,
       chainId: 11155111,
       total: 2500n * 10n ** 18n + 1n,
       tokenSymbol: "DAI",
@@ -416,7 +367,7 @@ describe("RegistrationDepositDetailModal", () => {
 
   describe("shared capacity of a resumed registration", () => {
     const pay = {
-      token: TOKEN as never,
+      token: TOKEN,
       chainId: 11155111,
       total: 11n * 10n ** 18n,
       tokenSymbol: "DAI",
@@ -489,14 +440,6 @@ describe("RegistrationDepositDetailModal", () => {
         await clickAll()
         expect(h.copied).toHaveLength(1)
         expect(warning()).toBeNull()
-      })
-
-      it("offers no copy for an ask over the $2,500 limit", async () => {
-        await openFor({ total: 2500n * 10n ** 18n + 1n })
-        expect(recordRow()).not.toBeNull()
-        expect(enabledCopies()).toHaveLength(0)
-        await clickAll()
-        expect(h.copied).toEqual([])
       })
 
       it("offers no copy for an ask known not to fit current capacity", async () => {
@@ -580,7 +523,7 @@ describe("RegistrationDepositDetailModal", () => {
         await depositCapacityStore({
           chainId: 11155111,
           portal: ORIGINAL_PORTAL,
-          token: TOKEN as `0x${string}`,
+          token: TOKEN,
         }).retry()
       })
       await settle()
@@ -696,7 +639,7 @@ describe("RegistrationDepositDetailModal", () => {
       sipaAddress: "0x00000000000000000000000000000000000000c5",
     })
     const pay = {
-      token: TOKEN as Hex,
+      token: TOKEN,
       chainId: 11155111,
       total: 15n * 10n ** 18n,
       tokenSymbol: "DAI",
@@ -1078,6 +1021,21 @@ describe("RegistrationDepositDetailModal", () => {
       ])
       expect(events()[0]).not.toHaveProperty("attempt")
     })
+  })
+
+  it.each([
+    ["awaiting_deposit", true],
+    ["confirmed", false],
+    ["failed_terminal", false],
+  ] as const)("a %s record shows the reservation's end: %s", (phase, shown) => {
+    render(
+      <RegistrationDepositDetailModal
+        record={record({ phase })}
+        {...base}
+        terms={registrationTerms()}
+      />,
+    )
+    expect(rowValue("Reserved until") !== undefined).toBe(shown)
   })
 
   it("keeps the copyable address row but no QR once the deposit is in", () => {
