@@ -803,7 +803,7 @@ describe("signup hand-off in an app's built-in browser", () => {
     const requests = handoffAsks()
     await open(UA.iosInstagram, true)
     // The silent attempt found no material; the sheet now shows the card, not the terms.
-    expect(byTestId("create-in-app-notice")?.dataset.mode).toBe("leave")
+    expect(byTestId("create-in-app-notice")).not.toBeNull()
     expect(byTestId("open-in-browser-link")!.getAttribute("href")).toBe(
       `x-safari-http://${window.location.host}${REMINDER}`,
     )

@@ -290,8 +290,6 @@ export function EnterAppScreen() {
   // The tag naming the claim: the URL's until a row or the field selects another.
   const [selectedTag, setSelectedTag] = useState(handle)
   const [start, setStart] = useState(false)
-  // An Android app's browser may be tried in spite of the card; the choice lasts while mounted.
-  const [tryingHere, setTryingHere] = useState(false)
   const [prepared, setPrepared] = useState<"pending" | "ready" | "failed">("pending")
   const [typed, setTyped] = useState("")
   const [found, setFound] = useState<Found>()
@@ -1265,14 +1263,11 @@ export function EnterAppScreen() {
   // An app's built-in browser is told before the first prompt, in place of the screen. The
   // remembered-account rows are not the test: a nameless account, or one the screen hides, is
   // still a passkey that worked here.
-  const inAppUpFront = walletInAppUpFront(config.rpId)
-  if (start && !confirming && inAppUpFront && !tryingHere) {
+  if (start && !confirming && walletInAppUpFront(config.rpId)) {
     return (
       <InvitationChrome>
         <div className="ww-passkey-sheet">
           <InAppBrowserNotice
-            mode={inAppUpFront}
-            onTryHere={() => setTryingHere(true)}
             reportContext="enter"
             testId="enter-in-app-notice"
             exits={pill("Cancel sign-in", "enter-cancel", cancelSignIn)}
