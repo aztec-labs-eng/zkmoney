@@ -20,13 +20,12 @@ import {
   useAztecContext,
   useContractServiceContext,
   useConfigValue,
-  type NameClaimResponse,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import type { SignInRoute } from "@obsidion/core/types"
+import type { NameClaimResponse, SignInRoute } from "@obsidion/core/types"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
@@ -118,6 +117,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
 import {
   buildRetrySignDeps,
+  checkpointRegistrationTerms,
   claimTag,
   collectOnboardingKeys,
   adoptHandoff,
@@ -193,10 +193,12 @@ import {
   clearRegistrationTerms,
   rememberReissuedClaim,
   askedTotal,
+  claimTerms,
   floorExceedsAsk,
   quotedRegistrationKind,
   registrationKind,
   registrationQuote,
+  reservedUntil,
   commitRegistrationProverTip,
   saveRegistrationTerms,
   scheduleForRecord,
@@ -509,6 +511,7 @@ export function OnboardingScreen({
           signature: "0x00",
           nonce: "1",
           deadline: String(Math.floor(Date.now() / 1000) + (mock.expired ? -60 : 3600)),
+          hold: { deadline: String(Math.floor(Date.now() / 1000) + 7 * 86_400) },
           terms: {
             fee: String(mock.fee),
             minDeposit: String(mock.min),
@@ -516,6 +519,7 @@ export function OnboardingScreen({
             deadline: "9999999999",
             signature: "0x00",
             reduced: mock.free === true,
+            ticket: false,
           },
         }
       : undefined,
@@ -1394,24 +1398,12 @@ export function OnboardingScreen({
       fireEvent("paylink_ticket_paused")
       setInlineNotice(PAYLINK_TICKET_PAUSED_MESSAGE)
     }
-    saveRegistrationTerms({
-      account: outcome.oxideAccount,
-      tag: handle,
-      deadline: Number(outcome.claim.deadline),
-      ...(outcome.claim.terms
-        ? { fee: outcome.claim.terms.fee, minDeposit: outcome.claim.terms.minDeposit }
-        : {}),
-      feeWaived: outcome.claim.terms?.reduced === true,
-      earnedExpected: expectedEarned,
-      ...(ticket
-        ? {
-            paylinkFunded: true,
-            paylinkId: linkIdentity(ticket.fragment),
-            ...(ticket.proverTip !== undefined ? { proverTip: ticket.proverTip } : {}),
-            ...(ticket.speed !== undefined ? { speed: ticket.speed } : {}),
-          }
-        : {}),
-    })
+    saveRegistrationTerms(
+      checkpointRegistrationTerms(outcome.oxideAccount, handle, outcome.claim, {
+        earnedExpected: expectedEarned,
+        ticket,
+      }),
+    )
     setFreshClaim(outcome.claim)
     watchDeferredBroadcast(outcome.broadcastDone, outcome.startBroadcast)
     if (
@@ -2090,7 +2082,7 @@ export function OnboardingScreen({
   // An unpriced quote cannot waive a fee it never priced.
   const feeWaived = !termsUnpriced(signedTerms) && (signedWaiver ?? expectedEarned)
   // A stamped record carries deadline 0: no deadline known, which is not a lapsed one.
-  const claimDeadline = freshClaim ? Number(freshClaim.deadline) : terms?.deadline || undefined
+  const claimDeadline = freshClaim ? claimTerms(freshClaim).deadline : terms?.deadline || undefined
   // The chain read is only worth making where the controller's immutables would price this
   // registration; elsewhere the prompt quotes the ask alone.
   const readChainSchedule = readChain && signedWithoutSchedule(terms)
@@ -2738,7 +2730,7 @@ export function OnboardingScreen({
           <RegistrationSheet
             tag={handle}
             title={termsFree ? "Activate account" : "Get instant access"}
-            deadline={untilHint}
+            reservedUntil={reservedUntil({ deadline: untilHint ?? 0 }, nowMs)}
             onClose={termsDismissible ? closeToInvite : undefined}
             // One thing at a time, as on the pending step: the terms stand aside while the passkey
             // runs, and come back under the deposit address the claim returns.
@@ -2794,7 +2786,7 @@ export function OnboardingScreen({
         <RegistrationSheet
           tag={pendingTag}
           title={pendingTitle}
-          deadline={claimDeadline}
+          reservedUntil={reservedUntil(freshClaim ? claimTerms(freshClaim) : terms, nowMs)}
           note={pendingBody}
           onClose={
             depositAdmitted || refundedFrom || alreadyEntered

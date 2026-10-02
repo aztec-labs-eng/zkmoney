@@ -35,8 +35,8 @@ export interface RegistrationSheetProps {
   tag: string
   /** Sheet heading. "Activate account" wherever a reservation is waiting on its deposit. */
   title: string
-  /** How long the quoted amounts stand, unix seconds. Past it the quote is re-signed on resume. */
-  deadline?: number
+  /** When the name's hold ends, unix ms. */
+  reservedUntil?: number
   /** State prose the design has no slot for: expired, wrong chain, queued. */
   note?: ReactNode
   /** What to send. The address half is absent until the claim returns one. */
@@ -101,7 +101,7 @@ export interface RegistrationSheetProps {
 export function RegistrationSheet({
   tag,
   title,
-  deadline,
+  reservedUntil,
   note,
   payment,
   settlement,
@@ -127,9 +127,9 @@ export function RegistrationSheet({
             <strong>@{tag}</strong>
             <span>.zk.money</span>
           </span>
-          {deadline !== undefined && deadline > 0 && (
+          {reservedUntil !== undefined && (
             <span className="ww-reserved-until">
-              Reserved until {formatDateLabel(deadline * 1000)}, {formatTimeLabel(deadline * 1000)}
+              Reserved until {formatDateLabel(reservedUntil)}, {formatTimeLabel(reservedUntil)}
             </span>
           )}
         </div>

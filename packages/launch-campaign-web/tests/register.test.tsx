@@ -101,6 +101,7 @@ beforeEach(() => {
       signature: "0x",
       nonce: "1",
       deadline: "1790000000",
+      hold: { deadline: "1790000000" },
       terms: { fee: "500000000000000000", reduced: true },
     },
   })

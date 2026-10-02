@@ -524,7 +524,12 @@ const fakeKeys = {
 }
 /** What `resolveHandoff` hands to `adoptHandoff`; nothing is read from it here. */
 const fakeResolved = { recovered: {}, msk: fakeKeys.secretKey, slot: "first" }
-const CLAIM = { signature: "0x", nonce: "1", deadline: "4102444800" }
+const CLAIM = {
+  signature: "0x",
+  nonce: "1",
+  deadline: "4102444800",
+  hold: { deadline: "4102444800" },
+}
 const WAIVED_CLAIM = {
   ...CLAIM,
   terms: {
@@ -533,6 +538,8 @@ const WAIVED_CLAIM = {
     nonce: "1",
     deadline: "4102444800",
     signature: "0x00",
+    reduced: true,
+    ticket: false,
   },
 }
 
@@ -570,6 +577,7 @@ const TERMS = {
   deadline: "9999999999",
   signature: "0x00",
   reduced: true,
+  ticket: false,
 }
 
 /** A live claim the service signed without a schedule — the one state the controller prices. */
@@ -3289,7 +3297,8 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       expect(checkControl()).toBeTruthy()
       expect(button("Register @taga")).toBeUndefined()
       expect(button("Enter now, deposit later")).toBeUndefined()
-      expect(loadRegistrationTerms(ACCOUNT)?.feeWaived).toBe(false)
+      // A claim carrying no schedule names no kind.
+      expect(loadRegistrationTerms(ACCOUNT)?.feeWaived).toBeUndefined()
     } finally {
       h.amounts = { min: 0n, fee: 0n }
     }
@@ -3598,7 +3607,13 @@ describe("pending step — a quote past its deadline", () => {
     h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
     const freshDeadline = String(Math.floor(Date.now() / 1000) + 7200)
     h.buildRetrySignDeps.mockReturnValue({
-      accountService: { signDomain: vi.fn(async () => ({ ...CLAIM, deadline: freshDeadline })) },
+      accountService: {
+        signDomain: vi.fn(async () => ({
+          ...CLAIM,
+          deadline: freshDeadline,
+          hold: { deadline: freshDeadline },
+        })),
+      },
     })
     h.runDetectionTick.mockImplementation(async (deps: { getSignDeps: () => Promise<any> }) => {
       const sign = await deps.getSignDeps()
@@ -3649,6 +3664,7 @@ describe("pending step — a quote past its deadline", () => {
         signDomain: vi.fn(async () => ({
           ...CLAIM,
           deadline: freshDeadline,
+          hold: { deadline: freshDeadline },
           terms: {
             fee: REDUCED_FEE,
             minDeposit: "4500000000000000000",
@@ -4692,7 +4708,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     h.skim = 5n * 10n ** 17n
     try {
-      await render("/claim/taga?fee=waived&until=1700000000")
+      await render("/claim/taga?fee=waived&until=4102444800")
       await click("landing-signin")
       await settleReads()
       const text = container.textContent!
@@ -5685,6 +5701,7 @@ describe("deposit terms step — before any passkey prompt", () => {
           ...WAIVED_CLAIM.terms,
           fee: "4900000000000000000",
           minDeposit: "9500000000000000000",
+          reduced: false,
         },
       }
       h.claimTag.mockImplementation(async (tag: string) => {
@@ -5966,6 +5983,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       const signDomain = vi.fn(async (_req: unknown) => ({
         ...CLAIM,
         deadline: String(deadline),
+        hold: { deadline: String(deadline) },
         terms: {
           fee: quote.fee.toString(),
           minDeposit: quote.minDeposit.toString(),

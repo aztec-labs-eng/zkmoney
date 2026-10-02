@@ -73,6 +73,7 @@ import {
   committedProverTip,
   loadRegistrationTerms,
   PAYLINK_TICKET_REFUSED_MESSAGE,
+  quoteExpired,
   registrationOffer,
   signedSchedule,
 } from "../onboarding/registrationTerms"
@@ -924,7 +925,7 @@ export async function registrationSlice(
   if (offer.blocked) {
     throw new RegistrationFundingError("blocked", PAYLINK_TICKET_REFUSED_MESSAGE)
   }
-  if (terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000) {
+  if (quoteExpired(terms, nowMs)) {
     throw new RegistrationFundingError(
       "expired",
       "the registration's reservation lapsed; renew it before the link funds it",

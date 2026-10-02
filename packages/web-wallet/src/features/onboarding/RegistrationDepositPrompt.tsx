@@ -16,7 +16,9 @@ import {
   loadRegistrationTerms,
   quotedRegistrationKind,
   registrationKind,
+  quoteExpired,
   registrationQuote,
+  reservedUntil,
   scheduleForRecord,
   signedWithoutSchedule,
   termsUnpriced,
@@ -142,10 +144,10 @@ export function RegistrationDepositPrompt() {
   const scheduleUnavailable =
     schedule === undefined && !(unsignedFallback && chainAmounts === undefined)
   const paused = unsignedFallback && chainAmounts === null
-  const deadline = terms?.deadline && terms.deadline > 0 ? terms.deadline : undefined
   // A swept deposit is past its deadline and its publication: the sweep is what registers the name.
   const swept = registrationSwept(record)
-  const expired = !swept && deadline !== undefined && nowMs > deadline * 1000
+  const expired = !swept && quoteExpired(terms, nowMs)
+  const holdEnds = reservedUntil(terms, nowMs)
   const wrongChain = record.l1ChainId !== config.l1ChainId
   const recovery = registrationRecoveryNeeded(
     record,
@@ -206,7 +208,7 @@ export function RegistrationDepositPrompt() {
             ? "Claim your payment"
             : "Activate account"
         }
-        deadline={expired ? undefined : deadline}
+        reservedUntil={expired ? undefined : holdEnds}
         note={ticketNote}
         onClose={onClose}
         settlement={
@@ -262,7 +264,7 @@ export function RegistrationDepositPrompt() {
           ? "Activation is paused"
           : "Activate account"
       }
-      deadline={expired ? undefined : deadline}
+      reservedUntil={expired ? undefined : holdEnds}
       note={note}
       onClose={onClose}
       payment={

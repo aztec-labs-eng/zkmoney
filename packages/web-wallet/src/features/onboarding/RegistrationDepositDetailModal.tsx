@@ -7,6 +7,7 @@ import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
+  isTerminalRegistrationPhase,
   sipaSweepAllowed,
   truncateMiddle,
   useAztecContext,
@@ -41,7 +42,7 @@ import { reusePasskeyAccount } from "./oxideOnboarding"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
-import type { RegistrationTerms, SweepDeductions } from "./registrationTerms"
+import { reservedUntil, type RegistrationTerms, type SweepDeductions } from "./registrationTerms"
 import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
 import { SELF_SWEEP_PRIVACY } from "../deposit/DepositExitModal"
@@ -176,6 +177,9 @@ export function RegistrationDepositDetailModal({
     record.fundedAt === undefined &&
     !depositAdmitted &&
     !needsRefund
+  const holdEnds = isTerminalRegistrationPhase(record.phase)
+    ? undefined
+    : reservedUntil(terms, Date.now())
   return (
     <Modal variant="bare" label="Registration deposit details" onClose={close}>
       <div
@@ -242,11 +246,8 @@ export function RegistrationDepositDetailModal({
           value={<span data-testid="registration-detail-cut">{cutLabel}</span>}
         />
       )}
-      {terms && terms.deadline > 0 && (
-        <ConfirmationSheetDetailRow
-          label="Reserved until"
-          value={whenLabel(terms.deadline * 1000)}
-        />
+      {holdEnds !== undefined && (
+        <ConfirmationSheetDetailRow label="Reserved until" value={whenLabel(holdEnds)} />
       )}
       <ConfirmationSheetDetailRow
         label="Deposit address"

@@ -181,6 +181,7 @@ const old: PendingRegistrationRecord = {
 const claim = () => ({
   nonce: "1",
   deadline: "9999999999",
+  hold: { deadline: "9999999999" },
   signature: "0xaa" as Hex,
   terms: {
     reduced: true,

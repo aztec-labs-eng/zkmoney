@@ -174,7 +174,7 @@ const CUSTODY = {
   kind: "custody",
   confirmed: false,
   oxideAccount: ACCOUNT,
-  claim: { signature: "0x", nonce: "1", deadline: "4102444800" },
+  claim: { signature: "0x", nonce: "1", deadline: "4102444800", hold: { deadline: "4102444800" } },
 }
 
 let container: HTMLDivElement

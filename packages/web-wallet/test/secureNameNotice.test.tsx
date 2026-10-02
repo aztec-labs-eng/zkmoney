@@ -205,7 +205,6 @@ describe("SecureNameNoticeCard", () => {
 
     const body = notice("secure-name-notice")!
     expect(body).toContain("Activate account")
-    // A live claim deadline is how long the reservation holds, so the hero leads with it.
     expect(body).toContain("Reserved until")
     expect(body).toContain(ASK)
     expect(body).toContain("The tag is free.")

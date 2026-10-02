@@ -23,12 +23,12 @@ describe("buildWalletHandoffUrl", () => {
     )
   })
 
-  it("carries the waiver, deadline, and passkey hints when known", () => {
+  it("carries the waiver, hold end, and passkey hints when known", () => {
     const url = new URL(
       buildWalletHandoffUrl(
         BASE,
         "alice",
-        { handle: "alice", free: true, deadline: "1756000000" },
+        { handle: "alice", free: true, holdEndsAt: 1756000000_000 },
         { credentialId: "AbC_-", pubkeyHex: "9f".repeat(64) },
         true,
       ),
@@ -58,7 +58,7 @@ describe("buildWalletHandoffUrl", () => {
     expect(earned.searchParams.get("terms")).toBeNull()
   })
 
-  it("omits what it does not know: no waiver, no deadline, no public key", () => {
+  it("omits what it does not know: no waiver, no hold end, no public key", () => {
     const url = new URL(
       buildWalletHandoffUrl(
         BASE,
@@ -98,7 +98,7 @@ describe("walletHandoffUrl", () => {
   })
 
   it("carries a granted waiver through to the wallet on an earned route", () => {
-    rememberReservation({ handle: "alice", free: true, deadline: "1790000000" })
+    rememberReservation({ handle: "alice", free: true, holdEndsAt: 1790000000_000 })
     const url = new URL(walletHandoffUrl("alice", true))
     expect(url.pathname).toBe("/claim/alice")
     expect(url.searchParams.get("fee")).toBe("waived")
@@ -106,7 +106,7 @@ describe("walletHandoffUrl", () => {
   })
 
   it("holds the waiver back when the tag was not earned", () => {
-    rememberReservation({ handle: "alice", free: true, deadline: "1790000000" })
+    rememberReservation({ handle: "alice", free: true, holdEndsAt: 1790000000_000 })
     const url = new URL(walletHandoffUrl("alice"))
     expect(url.searchParams.has("fee")).toBe(false)
     expect(url.searchParams.get("until")).toBe("1790000000")
@@ -151,7 +151,7 @@ describe("walletHandoffUrl", () => {
   // The hint is per-name, so a stale one cannot waive a different reservation. The wallet's own
   // /domain/sign still decides, so a dropped hint costs a re-quote, never a wrong price.
   it("drops a hint held for a different name", () => {
-    rememberReservation({ handle: "alice", free: true, deadline: "1790000000" })
+    rememberReservation({ handle: "alice", free: true, holdEndsAt: 1790000000_000 })
     const url = new URL(walletHandoffUrl("bob"))
     expect(url.pathname).toBe("/claim/bob")
     expect(url.searchParams.has("fee")).toBe(false)

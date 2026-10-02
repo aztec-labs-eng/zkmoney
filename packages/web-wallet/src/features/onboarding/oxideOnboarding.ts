@@ -44,7 +44,6 @@ import {
   type BootstrapKeyProvider,
   NameClaimStore,
   type PendingRegistrationRecord,
-  type NameClaimResponse,
   type NameTakenReason,
   type OxideL1Reader,
   type OxideRegistrationSessionDeps,
@@ -57,9 +56,10 @@ import {
   goldenTicketCoverage,
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
-import type { RegistrationSchedule } from "@obsidion/core/types"
+import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
 import {
+  claimTerms,
   readRegistrationSchedule,
   resolveBeneficiary,
   saveRegistrationTerms,
@@ -1085,21 +1085,20 @@ export function checkpointRegistrationTerms(
   claim: NameClaimResponse,
   opts: { earnedExpected: boolean; ticket: TicketSignupStash | null },
 ): RegistrationTerms {
-  const link =
-    opts.ticket && wireTermsFundTicket(claim.terms) ? linkIdentity(opts.ticket.fragment) : undefined
+  const ticket = opts.ticket && wireTermsFundTicket(claim.terms) ? opts.ticket : null
   return {
     account,
     tag,
-    deadline: Number(claim.deadline),
-    ...(claim.terms
+    ...claimTerms(claim),
+    ...(opts.earnedExpected ? { earnedExpected: true } : {}),
+    ...(ticket
       ? {
-          fee: claim.terms.fee,
-          minDeposit: claim.terms.minDeposit,
-          feeWaived: claim.terms.reduced === true,
+          paylinkFunded: true,
+          paylinkId: linkIdentity(ticket.fragment),
+          ...(ticket.proverTip !== undefined ? { proverTip: ticket.proverTip } : {}),
+          ...(ticket.speed !== undefined ? { speed: ticket.speed } : {}),
         }
       : {}),
-    ...(opts.earnedExpected ? { earnedExpected: true } : {}),
-    ...(link ? { paylinkFunded: true, paylinkId: link } : {}),
   }
 }
 
@@ -1330,7 +1329,7 @@ export async function buildOxideAccountBinding(
 export async function buildClaimSubscribeWitness(
   handle: string,
   keys: Pick<OnboardingKeys, "account" | "secretKey">,
-  claim: NameClaimResponse,
+  claim: Pick<NameClaimResponse, "signature" | "nonce" | "deadline">,
   config: WebWalletConfig,
   nameHash?: Hex,
 ): Promise<NameClaimWitness> {
