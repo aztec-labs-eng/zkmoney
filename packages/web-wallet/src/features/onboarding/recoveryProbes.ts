@@ -46,16 +46,10 @@ export function campaignSlotProbe(campaign: CampaignSlot): CandidateProbe {
  * key, so the ledger names it wherever the material cannot. The Registry decides first, so an
  * anchor that cannot answer only ever reaches the keys it has never seen registered.
  */
-export function anchorTiers(
-  config: WebWalletConfig,
-  generations: OxideIdentityDeps,
-  campaign?: CampaignSlot,
-): AnchorTier[] {
+export function anchorTiers(generations: OxideIdentityDeps, campaign?: CampaignSlot): AnchorTier[] {
   const tiers = registryTier(generations)
   if (campaign) tiers.push({ name: "campaign", probes: [campaignSlotProbe(campaign)] })
-  if (!config.accountServiceTestMode) {
-    tiers.push({ name: "reservation", probes: [reservationCandidateProbe()] })
-  }
+  tiers.push({ name: "reservation", probes: [reservationCandidateProbe()] })
   return tiers
 }
 
@@ -81,8 +75,7 @@ export function reservedNameHashes(bootstrap: PrivateKeyAccount): Promise<Hex[]>
 /**
  * Account-service's claim ledger, for a signup whose tag is claimed but not registered. Only a
  * candidate's own bootstrap key can file or read claims under it, so any claim anchors and none is
- * `absent`; a lookup that cannot answer aborts. Left out in account-service test mode, where every
- * web claim shares one keyId and both candidates would look like its holder.
+ * `absent`; a lookup that cannot answer aborts. Test mode keys claims by the same bootstrap key.
  */
 export function reservationCandidateProbe(lookup = reservedNameHashes): CandidateProbe {
   return async (msk) => ((await lookup(deriveBootstrapKey(msk))).length > 0 ? "anchored" : "absent")
@@ -117,7 +110,7 @@ export function enterTiers(
   generations: OxideIdentityDeps,
   grant?: { nameHash: Hex; token: string },
 ): AnchorTier[] {
-  const tiers = anchorTiers(config, generations)
+  const tiers = anchorTiers(generations)
   if (grant && !config.accountServiceTestMode)
     tiers.splice(1, 0, {
       name: "name-grant",

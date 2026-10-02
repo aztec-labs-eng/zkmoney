@@ -52,14 +52,13 @@ const { sha256 } = await import("@aztec/foundation/crypto/sha256")
 const GENERATIONS = {} as never
 
 describe("anchorTiers", () => {
-  const live = { accountServiceTestMode: false } as never
   const campaign = {
     candidates: { first: Fr.random(), second: Fr.random() },
     slot: "second" as const,
   }
 
   it("is the Registry, then the campaign's word when its material names a slot, then the claim ledger", async () => {
-    expect(anchorTiers(live, GENERATIONS, campaign).map((t) => t.name)).toEqual([
+    expect(anchorTiers(GENERATIONS, campaign).map((t) => t.name)).toEqual([
       "registry",
       "campaign",
       "reservation",
@@ -67,18 +66,9 @@ describe("anchorTiers", () => {
   })
 
   it("asks no campaign for keys a ceremony produced", async () => {
-    const tiers = anchorTiers(live, GENERATIONS)
+    const tiers = anchorTiers(GENERATIONS)
     expect(tiers.map((t) => t.name)).toEqual(["registry", "reservation"])
     expect(tiers[0]!.probes).toHaveLength(1)
-  })
-
-  it("leaves the claim ledger out in account-service test mode", async () => {
-    const testMode = { accountServiceTestMode: true } as never
-    expect(anchorTiers(testMode, GENERATIONS, campaign).map((t) => t.name)).toEqual([
-      "registry",
-      "campaign",
-    ])
-    expect(anchorTiers(testMode, GENERATIONS).map((t) => t.name)).toEqual(["registry"])
   })
 })
 
@@ -89,9 +79,10 @@ describe("enterTiers", () => {
     expect(
       enterTiers({ accountServiceTestMode: false } as never, GENERATIONS).map((t) => t.name),
     ).toEqual(["registry", "reservation"])
+    // Test mode keys claims by the caller's bootstrap key too, so the sandbox finds a reserved tag.
     expect(
       enterTiers({ accountServiceTestMode: true } as never, GENERATIONS).map((t) => t.name),
-    ).toEqual(["registry"])
+    ).toEqual(["registry", "reservation"])
     expect(
       enterTiers({ accountServiceTestMode: false } as never, GENERATIONS, {
         nameHash: `0x${"ab".repeat(32)}`,

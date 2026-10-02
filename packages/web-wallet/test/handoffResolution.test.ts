@@ -47,7 +47,7 @@ vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
 }))
 vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/recoveryProbes")>()),
-  anchorTiers: (_config: unknown, _generations: unknown, campaign?: CampaignSlot) =>
+  anchorTiers: (_generations: unknown, campaign?: CampaignSlot) =>
     h.tiersFor?.(campaign) ?? h.tiers,
   enterTiers: h.enterTiers,
 }))

@@ -768,7 +768,6 @@ export async function resolveHandoff(
   // The campaign's word holds for the keys its material carried; a ceremony's keys are the same
   // passkey's, so the slot it named is still the one it signed up under.
   const tiers = anchorTiers(
-    config,
     generations,
     campaignSlot ? { candidates: recovered.candidates, slot: campaignSlot } : undefined,
   )
