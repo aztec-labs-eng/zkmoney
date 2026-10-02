@@ -121,6 +121,8 @@ describe("GateStep", () => {
     expect(text).not.toContain("What you should see next")
     expect(text).toContain(PHONE_STEPS_COPY.why.title)
     expect(text).toContain(PHONE_STEPS_COPY.why.body)
+    expect(text).toContain(PHONE_STEPS_COPY.supported.label)
+    expect(container.querySelector('[role="tooltip"]')!.textContent).toContain("1Password")
     expect(text).toContain("agree to the Terms & Conditions")
     // The blurred picture is decoration; the button over it is what names the step.
     const shot = container.querySelector(".ww-phone-steps__shot")!

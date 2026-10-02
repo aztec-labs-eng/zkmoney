@@ -140,6 +140,23 @@ export const PHONE_STEPS_COPY = {
     /** Follows the body as a link to the passkeys docs page; each front supplies the URL. */
     link: "How passkeys work on zk.money",
   },
+  /**
+   * The managers and keys a creation admits, opened from a label under the reason for the phone,
+   * and what it refuses, so the wrong manager is learnt of before the prompt rather than after it.
+   */
+  supported: {
+    label: "Supported passkeys",
+    title: "Works with",
+    providers: [
+      "iCloud Keychain (Apple Passwords)",
+      "Google Password Manager",
+      "1Password",
+      "YubiKey 5 security key",
+    ],
+    refused:
+      "Other managers, such as Bitwarden, Proton Pass, LastPass or Windows Hello, aren't " +
+      "supported yet.",
+  },
   routes: [
     { hint: "hybrid", label: "Show QR Code" },
     { hint: "security-key", label: SECURITY_KEY_INSTEAD },

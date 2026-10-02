@@ -142,6 +142,19 @@ describe("copy", () => {
     expect(shown.join(" ")).not.toMatch(/scan|QR|phone/i)
   })
 
+  it("lists the passkeys a creation admits, and names what it refuses", () => {
+    const { supported } = PHONE_STEPS_COPY
+    expect(supported.label).toBe("Supported passkeys")
+    expect(supported.providers).toEqual([
+      "iCloud Keychain (Apple Passwords)",
+      "Google Password Manager",
+      "1Password",
+      "YubiKey 5 security key",
+    ])
+    expect(supported.refused).toMatch(/Bitwarden/)
+    expect(supported.refused).toMatch(/Windows Hello/)
+  })
+
   it("the up-front in-app card names the problem, hedges only where a try is offered, and names no step", () => {
     const { title, line, tryAnyway } = IN_APP_UP_FRONT_COPY
     expect(title.leave).toBe("Passkeys don't work in this app's browser")

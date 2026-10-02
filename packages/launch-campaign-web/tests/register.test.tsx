@@ -233,6 +233,19 @@ describe("laptop preflight", () => {
     )
   })
 
+  it("names the passkeys that work from the sheet, without starting a ceremony", async () => {
+    await render()
+    await signUp()
+    const steps = container.querySelector('[data-testid="phone-steps"]')!
+    const tip = steps.querySelector('[role="tooltip"]')!
+    expect(tip.textContent).toContain("1Password")
+    expect(tip.textContent).toContain("YubiKey 5")
+    const trigger = steps.querySelector<HTMLElement>(`[aria-describedby="${tip.id}"]`)!
+    expect(trigger.textContent).toBe("Supported passkeys")
+    await act(async () => trigger.click())
+    expect(account.select).not.toHaveBeenCalled()
+  })
+
   it("links the passkeys docs from the sheet without starting a ceremony", async () => {
     await render()
     await signUp()
