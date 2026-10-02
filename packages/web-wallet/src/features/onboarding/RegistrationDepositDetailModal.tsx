@@ -468,6 +468,11 @@ export function ManualSweepAction({
       return
     }
     let request: WalletPromptToken | undefined
+    // Confirming means the wallet answered; the slot frees before the receipt lands.
+    const onStage = (next: L1ExitStage) => {
+      setStage(next)
+      if (next === "confirming") prompt.settle(request)
+    }
     try {
       request = prompt.begin()
       setStage("passkey")
@@ -486,7 +491,7 @@ export function ManualSweepAction({
         keys,
         ...opts,
         screen: (a) => screener.screen(a),
-        onStage: setStage,
+        onStage,
         onNotice: setNotice,
       })
       setStage("idle")

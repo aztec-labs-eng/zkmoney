@@ -15,6 +15,7 @@ import {
   type SIPADepositRecord,
 } from "@obsidion/front-core"
 import type { Address, Hex } from "viem"
+import { clearWalletPrompt, useWalletPrompt } from "../src/features/deposit/walletPrompt"
 import type { PasskeyRequestScope } from "@obsidion/passkey-web"
 import {
   type HeldRequest,
@@ -868,6 +869,11 @@ describe("DepositExitModal — opened from Recover", () => {
   })
 })
 
+/** The page-wide wallet slot, read as the sheets read it. */
+function SlotProbe() {
+  return <span data-testid="wallet-slot" data-open={String(useWalletPrompt().open)} />
+}
+
 describe("DepositExitModal waiting on the wallet", () => {
   let container: HTMLDivElement
   let root: Root
@@ -877,11 +883,18 @@ describe("DepositExitModal waiting on the wallet", () => {
   const note = () => container.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')
   const stall = () => act(async () => vi.advanceTimersByTime(30_000))
   const cancel = () => act(async () => note()!.querySelector("button")!.click())
+  const slotOpen = () =>
+    container.querySelector<HTMLElement>('[data-testid="wallet-slot"]')!.dataset.open
   /** A sweep the wallet holds at its prompt until the test answers for it. */
   const atPrompt = () => {
-    const held = {} as { resolve: (hash: Hex) => void; reject: (e: unknown) => void }
+    const held = {} as {
+      resolve: (hash: Hex) => void
+      reject: (e: unknown) => void
+      stage: (stage: string) => void
+    }
     h.selfSweep.mockImplementationOnce(
       (_record: unknown, opts: { onStage: (stage: string) => void }) => {
+        held.stage = opts.onStage
         opts.onStage("signing")
         return new Promise<Hex>((resolve, reject) => Object.assign(held, { resolve, reject }))
       },
@@ -897,6 +910,7 @@ describe("DepositExitModal waiting on the wallet", () => {
       root.render(
         <ScreeningProvider screener={passThroughScreener}>
           <DepositExitModal record={stuck} reason="stuck" canSweep onClose={vi.fn()} />
+          <SlotProbe />
         </ScreeningProvider>,
       )
     })
@@ -909,6 +923,7 @@ describe("DepositExitModal waiting on the wallet", () => {
     await act(async () => root.unmount())
     container.remove()
     vi.clearAllMocks()
+    clearWalletPrompt()
   })
 
   it("offers a way back after 30 seconds at the prompt, and a late rejection reports nothing", async () => {
@@ -941,5 +956,14 @@ describe("DepositExitModal waiting on the wallet", () => {
     await act(async () => held.resolve(SWEEP_HASH))
     expect(container.textContent).toContain("Deposit on its way")
     expect(container.querySelector("a")?.getAttribute("href")).toBe(`${EXPLORER}/tx/${SWEEP_HASH}`)
+  })
+
+  it("frees the slot once the sweep is confirming, before the receipt lands", async () => {
+    const held = atPrompt()
+    await act(async () => button("Sweep now")!.click())
+    expect(slotOpen()).toBe("true")
+    await act(async () => held.stage("confirming"))
+    expect(slotOpen()).toBe("false")
+    expect(button("Sweep now")).toBeUndefined()
   })
 })

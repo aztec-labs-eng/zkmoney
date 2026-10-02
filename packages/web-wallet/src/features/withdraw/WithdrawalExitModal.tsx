@@ -108,6 +108,11 @@ export function WithdrawalExitModal({
     setSubmitUrl(undefined)
     const elapsed = lapTimer()
     let request: WalletPromptToken | undefined
+    // Confirming means the wallet answered; the slot frees before the receipt lands.
+    const onStage = (next: L1ExitStage) => {
+      setStage(next)
+      if (next === "confirming") prompt.settle(request)
+    }
     try {
       request = prompt.begin()
       // Null when the session is locked or still connecting; `selfFinalize` refuses it, except in
@@ -117,7 +122,7 @@ export function WithdrawalExitModal({
       const hash = await selfFinalize(record, wallet, {
         from: l1.account ?? undefined,
         onHelperOpened: setSubmitUrl,
-        onStage: setStage,
+        onStage,
       })
       setTxHash(hash)
       setPhase("done")

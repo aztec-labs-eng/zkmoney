@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import type { Address, Hex } from "viem"
 import { passThroughScreener, ScreeningProvider, type WithdrawalRecord } from "@obsidion/front-core"
+import { clearWalletPrompt, useWalletPrompt } from "../src/features/deposit/walletPrompt"
 
 const h = vi.hoisted(() => ({
   executeSwapWithdrawal: vi.fn(),
@@ -115,18 +116,26 @@ const record = {
   swapRelayerTip: "5000000000000000000",
 } as WithdrawalRecord
 
+/** The page-wide wallet slot, read as the sheets read it. */
+function SlotProbe() {
+  return <span data-testid="wallet-slot" data-open={String(useWalletPrompt().open)} />
+}
+
 describe("SwapExitModal", () => {
   let container: HTMLDivElement
   let root: Root
 
   const button = (title: RegExp) =>
     Array.from(container.querySelectorAll("button")).find((b) => title.test(b.textContent ?? ""))
+  const slotOpen = () =>
+    container.querySelector<HTMLElement>('[data-testid="wallet-slot"]')!.dataset.open
 
   const render = async (reason: "stuck" | "unswappable", rec: WithdrawalRecord = record) => {
     await act(async () => {
       root.render(
         <ScreeningProvider screener={passThroughScreener}>
           <SwapExitModal record={rec} reason={reason} onClose={vi.fn()} />
+          <SlotProbe />
         </ScreeningProvider>,
       )
     })
@@ -149,6 +158,7 @@ describe("SwapExitModal", () => {
     await act(async () => root.unmount())
     container.remove()
     vi.clearAllMocks()
+    clearWalletPrompt()
   })
 
   describe("a stuck swap", () => {
@@ -211,6 +221,22 @@ describe("SwapExitModal", () => {
       } finally {
         vi.useRealTimers()
       }
+    })
+
+    it("frees the slot once the swap is confirming, before the receipt lands", async () => {
+      let stage!: (stage: string) => void
+      h.executeSwapWithdrawal.mockImplementationOnce(
+        (_record: unknown, opts: { onStage: (stage: string) => void }) => {
+          stage = opts.onStage
+          opts.onStage("signing")
+          return new Promise<never>(() => {})
+        },
+      )
+      await act(async () => button(/^Run the swap now$/)!.click())
+      expect(slotOpen()).toBe("true")
+      await act(async () => stage("confirming"))
+      expect(slotOpen()).toBe("false")
+      expect(button(/^Run the swap now$/)).toBeUndefined()
     })
 
     it("starts the recovery destination at the withdrawal's recipient and lets it be changed", async () => {

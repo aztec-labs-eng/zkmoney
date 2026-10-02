@@ -235,11 +235,16 @@ export function DepositExitModal({
     setNotice(undefined)
     setSubmitUrl(undefined)
     const elapsed = lapTimer()
+    let request: WalletPromptToken | undefined
     const opts = {
       destination: bridgeMode ? (destination as Address) : undefined,
       from: l1.account ?? undefined,
       onHelperOpened: setSubmitUrl,
-      onStage: setStage,
+      // Confirming means the wallet answered; the slot frees before the receipt lands.
+      onStage: (next: L1ExitStage) => {
+        setStage(next)
+        if (next === "confirming") prompt.settle(request)
+      },
       stranded: stranded?.token,
     }
     // One passkey assertion recovers the keys the registration sweep re-derives and signs with.
@@ -263,7 +268,6 @@ export function DepositExitModal({
       )
       return manualRegistrationSweep(reg, { keys, ...opts, onNotice: setNotice })
     }
-    let request: WalletPromptToken | undefined
     try {
       request = prompt.begin()
       const hash =

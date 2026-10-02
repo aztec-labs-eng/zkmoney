@@ -2,7 +2,7 @@ import React, { act } from "react"
 import { MemoryRouter } from "react-router-dom"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { clearWalletPrompt } from "../src/features/deposit/walletPrompt"
+import { clearWalletPrompt, useWalletPrompt } from "../src/features/deposit/walletPrompt"
 
 // The wallet-request slot is page-wide; forget what a case left open.
 afterEach(clearWalletPrompt)
@@ -215,11 +215,19 @@ afterEach(() => {
   h.l1.walletName = null
 })
 
+/** The page-wide wallet slot, read as the sheets read it. */
+function SlotProbe() {
+  return <span data-testid="wallet-slot" data-open={String(useWalletPrompt().open)} />
+}
+
 const render = (node: React.ReactElement) =>
   act(() =>
     root.render(
       <MemoryRouter>
-        <ScreeningProvider screener={passThroughScreener}>{node}</ScreeningProvider>
+        <ScreeningProvider screener={passThroughScreener}>
+          {node}
+          <SlotProbe />
+        </ScreeningProvider>
       </MemoryRouter>,
     ),
   )
@@ -887,6 +895,30 @@ describe("RegistrationDepositDetailModal", () => {
     await flush()
     expect(h.manualRegistrationSweep).toHaveBeenCalledOnce()
     expect(byTestId("sign-in-sheet")).toBeNull()
+  })
+
+  it("frees the wallet slot once the sweep is confirming, before the receipt lands", async () => {
+    gatedRecovery(() => ({ secretKey: "0x1" }))
+    let stage!: (stage: string) => void
+    h.manualRegistrationSweep.mockImplementation(
+      (_record: unknown, opts: { onStage: (stage: string) => void }) => {
+        stage = opts.onStage
+        opts.onStage("signing")
+        return new Promise<never>(() => {})
+      },
+    )
+    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    await clickManualSweep()
+    await flush()
+    const slotOpen = () => byTestId("wallet-slot")!.dataset.open
+    expect(slotOpen()).toBe("true")
+    await act(async () => byTestId("sign-in-continue")!.click())
+    await flush()
+    expect(h.manualRegistrationSweep).toHaveBeenCalledOnce()
+    expect(slotOpen()).toBe("true")
+    await act(async () => stage("confirming"))
+    expect(slotOpen()).toBe("false")
+    expect(byTestId("manual-sweep")!.hasAttribute("disabled")).toBe(true)
   })
 
   it("a policy refusal on the manual sweep renders in place with a retry", async () => {

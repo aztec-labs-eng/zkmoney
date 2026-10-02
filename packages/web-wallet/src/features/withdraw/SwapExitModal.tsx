@@ -121,14 +121,18 @@ export function SwapExitModal({
     setStage(undefined)
     setSubmitUrl(undefined)
     const elapsed = lapTimer()
+    let request: WalletPromptToken | undefined
     const opts = {
       destination: target ?? undefined,
       from: l1.account ?? undefined,
       linkFragment,
       onHelperOpened: setSubmitUrl,
-      onStage: setStage,
+      // Confirming means the wallet answered; the slot frees before the receipt lands.
+      onStage: (next: L1ExitStage) => {
+        setStage(next)
+        if (next === "confirming") prompt.settle(request)
+      },
     }
-    let request: WalletPromptToken | undefined
     try {
       request = prompt.begin()
       const hash =
