@@ -27,7 +27,11 @@ const fireEvent = vi.hoisted(() => vi.fn())
 const readL1TokenBalance = vi.hoisted(() => vi.fn(async () => 0n))
 const layout = vi.hoisted(() => ({ phone: false }))
 // Plenty of shared capacity, read from a fake bucket instead of the network.
-const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n, epoch: 0 }))
+const capacity = vi.hoisted(() => ({
+  availableAtomic: 40_000n * 10n ** 18n,
+  readFails: false,
+  epoch: 0,
+}))
 // The chain's timing, as the arrival hook reads it; undefined while unread.
 const arrival = vi.hoisted(() => ({ minutes: 5 as number | undefined }))
 vi.mock("../src/features/deposit/depositArrival", () => ({
@@ -166,6 +170,7 @@ describe("DepositScreen with the address sheet", () => {
     vi.clearAllMocks()
     readL1TokenBalance.mockResolvedValue(0n)
     capacity.availableAtomic = 40_000n * 10n ** 18n
+    capacity.readFails = false
     capacity.epoch += 1
     arrival.minutes = 5
     l1.account = null
@@ -356,17 +361,16 @@ describe("DepositScreen with the address sheet", () => {
   it("spots a balance once, and Close goes Home", async () => {
     vi.useFakeTimers()
     await render()
-    await openCoin("USDC")
+    await openCoin("DAI")
     await act(async () => byTestId("deposit-copy")!.click())
     await tick(2000)
-    readL1TokenBalance.mockResolvedValue(50n * 10n ** 6n)
+    readL1TokenBalance.mockResolvedValue(50n * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
 
-    expect(sheet()!.textContent).toContain("50 USDC spotted")
+    expect(sheet()!.textContent).toContain("50 DAI spotted")
     expect(sheet()!.textContent).toContain("should arrive in about 5 minutes")
-    expect(byTestId("deposit-arriving")!.textContent).toBe(
-      "50 USDC sent · $49.75 arriving · ~5 min",
-    )
+    expect(byTestId("deposit-arriving")!.textContent).toBe("50 DAI sent · $49.75 arriving · ~5 min")
+    expect(byTestId("deposit-swap-line")).toBeNull()
     expect(sheet()!.textContent).toContain("You can close this screen.")
     expect(fireEvent.mock.calls.filter(([e]) => e === "deposit_funded")).toHaveLength(1)
     expect(navigate).not.toHaveBeenCalled()
@@ -391,9 +395,99 @@ describe("DepositScreen with the address sheet", () => {
     readL1TokenBalance.mockResolvedValue(50n * 10n ** 6n)
     await act(async () => byTestId("deposit-check-again")!.click())
     expect(sheet()!.textContent).toContain("should arrive in about a few minutes")
-    expect(byTestId("deposit-arriving")!.textContent).toBe(
-      "50 USDC sent · $49.75 arriving · a few min",
+    expect(byTestId("deposit-arriving")!.textContent).toBe("50 USDC sent · a few min")
+  })
+
+  it("names no $ figure for a swapped coin: the credit is set by the swap", async () => {
+    vi.useFakeTimers()
+    await render()
+    await openCoin("USDC")
+    await act(async () => byTestId("deposit-copy")!.click())
+    await tick(2000)
+    readL1TokenBalance.mockResolvedValue(50n * 10n ** 6n)
+    await act(async () => byTestId("deposit-check-again")!.click())
+
+    expect(sheet()!.textContent).toContain("50 USDC spotted")
+    expect(byTestId("deposit-arriving")!.textContent).toBe("50 USDC sent · ~5 min")
+    expect(byTestId("deposit-swap-line")!.textContent).toBe(
+      "Swapped to DAI at the market rate, less the fee.",
     )
+    expect(sheet()!.textContent).not.toContain("$")
+  })
+
+  it("says in plain view when capacity holds a deposit, and copies all the same", async () => {
+    vi.useFakeTimers()
+    capacity.availableAtomic = 0n
+    await render()
+    await openCoin("USDC")
+    const note = byTestId("deposit-capacity-note")!
+    expect(note.textContent).toBe("No network capacity is available right now.")
+    expect(note.getAttribute("role")).toBe("alert")
+    expect(byTestId("address-limits")!.textContent).toContain("Up to $0 right now")
+    expect(copyButton()!.disabled).toBe(false)
+    // The note sits above Copy.
+    expect(
+      note.compareDocumentPosition(copyButton()!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+
+    await act(async () => copyButton()!.click())
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(ADDRESS)
+    await tick(2000)
+    expect(sheet()!.textContent).toContain("Waiting for your USDC")
+    expect(byTestId("deposit-capacity-note")!.textContent).toBe(
+      "No network capacity is available right now.",
+    )
+  })
+
+  it("says when capacity could not be checked, and nothing when it is fine", async () => {
+    capacity.readFails = true
+    await render()
+    await openCoin("USDC")
+    expect(byTestId("deposit-capacity-note")!.textContent).toBe("Capacity could not be checked.")
+    expect(copyButton()!.disabled).toBe(false)
+
+    await closeSheet()
+    capacity.readFails = false
+    const { depositCapacityStore } = await import("../src/features/deposit/capacityStore")
+    const { FAKE_ACTIVE_KEY } = await import("./fakeCapacity")
+    await act(async () => {
+      await depositCapacityStore(FAKE_ACTIVE_KEY).retry()
+    })
+    await openCoin("USDC")
+    expect(byTestId("deposit-capacity-note")).toBeNull()
+  })
+
+  it("waits for capacity, not an arrival, when a deposit lands on zero capacity", async () => {
+    vi.useFakeTimers()
+    capacity.availableAtomic = 0n
+    await render()
+    await openCoin("DAI")
+    await act(async () => byTestId("deposit-copy")!.click())
+    await tick(2000)
+    readL1TokenBalance.mockResolvedValue(50n * 10n ** 18n)
+    await act(async () => byTestId("deposit-check-again")!.click())
+
+    expect(sheet()!.textContent).toContain("50 DAI spotted")
+    expect(sheet()!.textContent).toContain("over what the network can take right now")
+    expect(sheet()!.textContent).toContain("Waiting for capacity")
+    expect(sheet()!.textContent).not.toContain("should arrive in about")
+    expect(byTestId("deposit-arriving")!.textContent).toBe(
+      "50 DAI sent · $49.75 arriving · once capacity frees up",
+    )
+  })
+
+  it("forgets a copy's hand-off when the sheet closes before it", async () => {
+    vi.useFakeTimers()
+    await render()
+    await openCoin("USDC")
+    await act(async () => byTestId("deposit-copy")!.click())
+    expect(byTestId("deposit-copy")!.textContent).toBe("Address copied!")
+    await closeSheet()
+    await openCoin("USDC")
+    await tick(2000)
+    expect(sheet()!.textContent).toContain("Send USDC to this address")
+    expect(sheet()!.textContent).not.toContain("Waiting for your USDC")
+    expect(byTestId("deposit-copy")).not.toBeNull()
   })
 
   it("Pay with wallet closes the sheet and funds once the picked wallet lands", async () => {
