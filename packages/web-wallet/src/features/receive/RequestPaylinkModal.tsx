@@ -96,7 +96,7 @@ export function RequestPaylinkModal({
           deps.obsidionWallet,
           deps.contractService,
           deps.handle,
-          { fresh: true, onStage: setStage },
+          { onStage: setStage },
         )
         // The link is written only once the address is live.
         const { publish } = next

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   addressShareDecision,
@@ -53,6 +53,9 @@ import {
   isDepositPrivacyDisclaimerHidden,
 } from "./DepositPrivacyDisclaimer"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
+import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
+import { getBroadcastLedger } from "../broadcasts/broadcasts"
+import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
 import {
   clearUnresolvedSend,
@@ -66,6 +69,9 @@ import ethIcon from "../../assets/deposit/ethereum.webp"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 
 const PREPARING_NOTE = "Getting your fresh deposit address ready."
+
+/** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
+const PUBLISHING_LIMIT = 2
 
 /** How often the address on screen is checked for a transfer nobody told us about. */
 const FUNDING_POLL_MS = 10_000
@@ -110,9 +116,9 @@ export function DepositScreen() {
   const manifestUrl = oxideProfile.manifestUrl
 
   const [deposit, setDeposit] = useState<ShownAddress>()
-  // Covers the gap between the click and the first gateway stage event, so a second click can't
-  // buy a second derivation.
   const [generating, setGenerating] = useState(false)
+  const [resolveFailed, setResolveFailed] = useState(false)
+  const [capped, setCapped] = useState(false)
   const busy = useUserFlowActive()
   const l1 = useL1Wallet({ expectedChainId: l1ChainId, rpcUrl: l1RpcUrl })
   // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
@@ -227,34 +233,14 @@ export function DepositScreen() {
     }
   }, [claiming, deposit, handle])
 
-  // A pooled pre-broadcast address costs nothing to show — no proof, no passkey, the sponsored
-  // slot was spent at fill time — so it appears on open. Popping consumes the entry, so the next
-  // open shows a different address, same as clicking Generate.
-  useEffect(() => {
-    if (claiming || deposit || generating || hold.status !== "none" || !handle) return
-    if (!obsidionWallet || !contractService) return
-    let stale = false
-    gateway
-      .pooledDepositAddress(obsidionWallet, contractService, handle)
-      .then((pooled) => {
-        if (!pooled || stale) return
-        setDeposit(pooled)
-        fireEvent("deposit_address_shown", { pooled: true })
-      })
-      // An empty pool is not an error — the Generate button below is the fallback.
-      .catch(() => {})
-    return () => {
-      stale = true
-    }
-  }, [claiming, deposit, generating, hold.status, handle, obsidionWallet, contractService, gateway])
-
-  // The fallback stays behind a click: an empty-pool derivation costs an in-browser proof and one
-  // sponsored-broadcast slot, and a first-ever publish batches the account-setup passkey
-  // assertion, which browsers only honour inside a live user-activation window. Resolves true
-  // once the shown address is broadcast and may be funded from the wallet.
+  // One resolve at a time: a second would derive, and owe a proof for, an address nobody sees.
+  const resolving = useRef<Promise<boolean> | null>(null)
   const resolveAddress = useCallback((): Promise<boolean> => {
     if (!handle || !obsidionWallet || !contractService || claiming) return Promise.resolve(false)
+    if (resolving.current) return resolving.current
     setGenerating(true)
+    setResolveFailed(false)
+    setCapped(false)
     const elapsed = lapTimer()
     const stageLap = lapTimer()
     let sawResolving = false
@@ -263,10 +249,10 @@ export function DepositScreen() {
       if (next === "resolving") sawResolving = true
       fireEvent("deposit_resolve_stage", { stage: next, prev_stage_ms: stageLap() })
     }
-    return (async () => {
+    const run = (async () => {
       const next = await gateway.depositAddress(obsidionWallet, contractService, handle, {
-        fresh: false,
         onStage,
+        publishingLimit: PUBLISHING_LIMIT,
       })
       fireEvent("address_resolve_succeeded", {
         duration_ms: elapsed(),
@@ -275,7 +261,7 @@ export function DepositScreen() {
       })
       const { publish, owe } = next
       setDeposit({ address: next.address, name: next.name, owe, publishing: !!publish })
-      fireEvent("deposit_address_shown", { pooled: false })
+      fireEvent("deposit_address_shown", { pooled: !publish })
       if (publish) {
         const publishLap = lapTimer()
         // The ledger keeps it owed whatever this reports; the status row shows where it stands.
@@ -299,14 +285,51 @@ export function DepositScreen() {
       return true
     })()
       .catch((e) => {
+        if (e instanceof AddressesPublishingError) {
+          setCapped(true)
+          return false
+        }
         fireEvent("address_resolve_failed", { duration_ms: elapsed(), code: failureCode(e) })
         showReportableError(e, "deposit:resolve", { message: friendlyError(e) })
+        setResolveFailed(true)
         return false
       })
       .finally(() => {
+        resolving.current = null
         setGenerating(false)
       })
+    resolving.current = run
+    return run
   }, [gateway, handle, obsidionWallet, contractService, claiming])
+
+  // The address appears on open: one nobody was shown from the pool, else a fresh derivation. While
+  // a sent deposit's detail is open, the next address waits for the user to come back to the sheet.
+  useEffect(() => {
+    if (claiming || deposit || capped || resolveFailed || busy || sent) return
+    if (hold.status !== "none" || !handle || !obsidionWallet || !contractService) return
+    void resolveAddress()
+  }, [
+    claiming,
+    deposit,
+    capped,
+    resolveFailed,
+    busy,
+    sent,
+    hold.status,
+    handle,
+    obsidionWallet,
+    contractService,
+    resolveAddress,
+  ])
+
+  // Held by the limit until one of the counted addresses lands or is funded.
+  useEffect(() => {
+    if (!capped) return
+    const ledger = getBroadcastLedger()
+    return ledger.onListChanged((jobs) => {
+      if (addressesPublishing(jobs, getActiveStorageId()) < PUBLISHING_LIMIT) setCapped(false)
+    })
+  }, [capped])
 
   /** Open the funding sheet. Funding needs the address the user is shown, so derive one first. */
   const beginFunding = useCallback(() => {
@@ -607,15 +630,18 @@ export function DepositScreen() {
                     {shortAddr(shown.address)}
                     <Icon name={copied ? "check" : "copy"} size={16} />
                   </button>
-                ) : (
+                ) : resolveFailed ? (
                   <button
                     type="button"
                     className="zkm-btn-reset zkm-pressable ww-deposit__generate"
-                    disabled={preparing || busy || fee == null}
-                    onClick={resolveAddress}
+                    onClick={() => void resolveAddress()}
                   >
-                    {preparing ? <Spinner size={12} /> : "Generate"}
+                    Retry
                   </button>
+                ) : (
+                  <span className="ww-deposit__generate" data-testid="deposit-address-pending">
+                    <Spinner size={12} />
+                  </span>
                 )}
               </div>
               {shown?.publishing && <BroadcastStatusRow address={shown.address} />}
@@ -646,7 +672,9 @@ export function DepositScreen() {
             </div>
 
             <p className="ww-deposit__note">
-              {preparing
+              {capped
+                ? new AddressesPublishingError().message
+                : preparing
                 ? PREPARING_NOTE
                 : "Each time you open this screen, a new address is created. Use it only once for higher privacy."}
             </p>

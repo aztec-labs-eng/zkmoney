@@ -52,6 +52,7 @@ const { getBroadcastLedger, resetBroadcastsForTests, startBroadcasts } = await i
   "../src/features/broadcasts/broadcasts"
 )
 const { RegistrationPendingError } = await import("../src/features/onboarding/registrationRail")
+const { AddressesPublishingError } = await import("../src/features/deposit/addressesPublishing")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
 const { walletStorage } = await import("../src/platform/storage/walletStorage")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
@@ -146,6 +147,40 @@ describe("deposit addresses on the broadcast ledger", () => {
     // Shown, so it never reaches the pool; its slot reads published.
     expect(readSipaPool(CACHE_KEY)).toEqual([])
     expect(readCachedSipa(CACHE_KEY)).toMatchObject({ address: address(0), published: true })
+  })
+
+  it("gives each view an address nobody was shown, and keeps the previous one owed", async () => {
+    const gw = gateway()
+    const first = await gw.depositAddress(wallet, {} as never, "alice")
+    const second = await gw.depositAddress(wallet, {} as never, "alice")
+    expect(second.address).not.toBe(first.address)
+    // The first view never published it; the ledger still finishes it.
+    expect(getBroadcastLedger().get(first.address)).toMatchObject({
+      kind: "deposit",
+      state: "queued",
+    })
+    expect(getBroadcastLedger().get(first.address)?.shownAt).toBeDefined()
+  })
+
+  it("derives no fresh address past the publishing limit, but still hands out a pool fill", async () => {
+    const gw = gateway()
+    for (let i = 0; i < 2; i++) await (await gw.depositAddress(wallet, {} as never, "alice")).owe!()
+    await expect(
+      gw.depositAddress(wallet, {} as never, "alice", { publishingLimit: 2 }),
+    ).rejects.toBeInstanceOf(AddressesPublishingError)
+    await refill(gw)
+    const pooled = h.derived.at(-1)
+    const shown = await gw.depositAddress(wallet, {} as never, "alice", { publishingLimit: 2 })
+    expect(shown.address).toBe(pooled)
+  })
+
+  it("refills the pool once a view takes from it", async () => {
+    const gw = gateway()
+    await refill(gw)
+    expect(h.derived).toHaveLength(1)
+    await gw.depositAddress(wallet, {} as never, "alice")
+    await vi.waitFor(() => expect(h.derived).toHaveLength(2))
+    expect(getBroadcastLedger().get(h.derived[1]!)).toMatchObject({ kind: "pool" })
   })
 
   it("never hands one in-flight pool fill to two views asking at once", async () => {
