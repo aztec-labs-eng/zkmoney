@@ -40,6 +40,7 @@ import {
   type CapacityHold,
   type TargetCapacity,
 } from "../../deposit/targetCapacity"
+import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow"
 import { capacityShareWarning } from "../../deposit/AddressCapacity"
 import { AddressCard } from "../../deposit/addressSheetParts"
 import { fundingCapacityView, type FundingCapacityView } from "../../deposit/fundingCapacity"
@@ -164,83 +165,8 @@ export function registrationOverLimit(input: {
   )?.over
 }
 
-/**
- * Where to send: one ringed row, the address short enough to check against a wallet's own display
- * and one tap to copy in full. The live check sits at its right.
- */
-export function DepositAddressRow({
-  address,
-  kind,
-  note,
-  overLimit,
-  capacityHold: hold,
-  capacityWarning,
-}: {
-  address: Address
-  /** The schedule the deposit this row asks for was quoted on; rides the funnel event. */
-  kind?: RegistrationKind
-  /** Small line under the row, right-aligned: when it was last checked, and the retry. */
-  note?: ReactNode
-  /** The ask is over a per-deposit limit: the address stays visible but is not offered to copy. */
-  overLimit?: OverLimit
-  /** Known capacity cannot take the ask: copy is held like `overLimit`. */
-  capacityHold?: CapacityHold
-  /** Said on every copy while capacity is zero or unconfirmed. */
-  capacityWarning?: string
-}) {
-  const { copied, copy } = useCopy()
-  const [warning, setWarning] = useState(false)
-  const held = overLimit ?? hold
-  // An address that becomes known not to fit is no longer offered: an open warning closes.
-  useEffect(() => {
-    if (held) setWarning(false)
-  }, [held])
-  useEffect(() => {
-    reportRegistrationDepositShown(address, kind)
-  }, [address, kind])
-  return (
-    <>
-      <div className="ww-send-to">
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-send-to__copy"
-          aria-label={`Copy deposit address ${address}`}
-          title={address}
-          disabled={!!held}
-          onClick={() => (capacityWarning ? setWarning(true) : copy(address))}
-        >
-          <span className="ww-send-to__label">Send to</span>
-          <span className="ww-send-to__value">{shorten(address)}</span>
-          <span className="ww-send-to__icon" aria-live="polite">
-            {copied ? (
-              <Icon name="check-circle" size={16} color="var(--accent-green)" />
-            ) : (
-              <Icon name="copy" size={16} color="#fff" />
-            )}
-          </span>
-        </button>
-      </div>
-      {note != null && <div className="ww-send-to__note">{note}</div>}
-      {held && (
-        <p className="ww-limit-reason" role="alert" data-testid="registration-over-limit">
-          {OVER_LIMIT_COPY[held]}
-        </p>
-      )}
-      {warning && (
-        <OneTimeAddressWarning
-          symbol=""
-          capacityWarning={capacityWarning}
-          privacy={false}
-          onClose={() => setWarning(false)}
-          onGotIt={() => {
-            setWarning(false)
-            if (!held) void copy(address)
-          }}
-        />
-      )}
-    </>
-  )
-}
+/** Under an address whose broadcast the ledger does not hold yet. */
+export const PUBLISHING_NOTE = "Getting your fresh deposit address ready."
 
 /**
  * The address on its card, under registration's rules: copy is held while the ask is over a limit
@@ -252,6 +178,7 @@ export function RegistrationAddressCard({
   icon,
   networkName,
   kind,
+  publishing = false,
   overLimit,
   capacityHold: hold,
   capacityWarning,
@@ -264,6 +191,8 @@ export function RegistrationAddressCard({
   icon: string
   networkName: string
   kind?: RegistrationKind
+  /** The address's broadcast has not landed: its status shows under the address. */
+  publishing?: boolean
   overLimit?: OverLimit
   capacityHold?: CapacityHold
   capacityWarning?: string
@@ -287,6 +216,11 @@ export function RegistrationAddressCard({
     if (capacityWarning) setWarning(true)
     else void copy(address)
   }
+  const status = publishing && address && (
+    <div data-testid="registration-address-publishing">
+      <BroadcastStatusRow address={address} fallback={PUBLISHING_NOTE} />
+    </div>
+  )
   return (
     <>
       <AddressCard
@@ -298,7 +232,12 @@ export function RegistrationAddressCard({
         onCopy={onCopy}
         copied={copied}
       >
-        {children}
+        {status || children ? (
+          <>
+            {status}
+            {children}
+          </>
+        ) : undefined}
       </AddressCard>
       {address && (
         <PrimaryGradientButton

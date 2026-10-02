@@ -84,7 +84,12 @@ export interface DepositTerms {
 }
 
 /** What the total covers; each part is unknown until its inputs are read. */
-export function depositTermsSplit({ total, fee, sweepFee, fpcCut }: DepositTerms): {
+export function depositTermsSplit({
+  total,
+  fee,
+  sweepFee,
+  fpcCut,
+}: Pick<DepositTerms, "total" | "fee" | "sweepFee" | "fpcCut">): {
   price?: bigint
   funding?: bigint
   opening?: bigint

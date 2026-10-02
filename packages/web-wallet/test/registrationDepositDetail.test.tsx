@@ -144,13 +144,15 @@ vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
     title,
     testId,
+    isDisabled,
     onClick,
   }: {
     title: string
     testId?: string
+    isDisabled?: boolean
     onClick?: () => void
   }) => (
-    <button data-testid={testId} onClick={onClick}>
+    <button data-testid={testId} disabled={isDisabled} onClick={onClick}>
       {title}
     </button>
   ),
@@ -166,7 +168,7 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { RegistrationDepositDetailModal, ManualSweepAction, registrationDepositStatus } =
   await import("../src/features/onboarding/RegistrationDepositDetailModal")
-const { DepositAddressRow } = await import("../src/features/onboarding/steps/DepositAddress")
+const { RegistrationAddressCard } = await import("../src/features/onboarding/steps/DepositAddress")
 const { seedRecordedRegistration, ORIGINAL_PORTAL } = await import("./recordedRegistration")
 const { FAKE_ACTIVE_KEY } = await import("./fakeCapacity")
 const { depositCapacityStore } = await import("../src/features/deposit/capacityStore")
@@ -224,17 +226,22 @@ const render = (node: React.ReactElement) =>
     ),
   )
 const buttons = () => Array.from(container.querySelectorAll("button"))
+/** The press-to-copy address on the card. */
+const addressButton = () =>
+  container.querySelector<HTMLButtonElement>('[data-testid="deposit-address"]')
+/** The drawer opens on the terms. */
+const openDrawer = () =>
+  act(() => container.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click())
 
-describe("DepositAddressRow", () => {
+describe("RegistrationAddressCard", () => {
   it("copies the address untruncated, and keeps it whole for a reader", () => {
-    render(<DepositAddressRow address={SIPA as never} />)
-    const btn = buttons().find((b) => b.getAttribute("aria-label")?.startsWith("Copy deposit"))!
-    // The design shortens what is drawn; a mistyped deposit is unrecoverable, so the whole
-    // address stays reachable and is what the button puts on the clipboard.
-    expect(btn.getAttribute("aria-label")).toContain(SIPA)
-    expect(btn.getAttribute("title")).toBe(SIPA)
-    act(() => btn.click())
-    expect(h.copied).toEqual([SIPA])
+    render(<RegistrationAddressCard address={SIPA as never} icon="" networkName="Sepolia" />)
+    // The design mutes the middle; a mistyped deposit is unrecoverable, so the whole address
+    // stays reachable and is what either copy puts on the clipboard.
+    expect(addressButton()!.getAttribute("title")).toBe(SIPA)
+    act(() => addressButton()!.click())
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="deposit-copy"]')!.click())
+    expect(h.copied).toEqual([SIPA, SIPA])
   })
 })
 
@@ -291,7 +298,7 @@ describe("RegistrationDepositDetailModal", () => {
     render(<RegistrationDepositDetailModal record={record()} {...base} pay={pay} />)
     act(() =>
       buttons()
-        .find((b) => b.textContent?.includes("Connect your wallet"))!
+        .find((b) => b.textContent?.includes("Pay with wallet"))!
         .click(),
     )
     expect(h.l1.connect).toHaveBeenCalledTimes(1)
@@ -325,7 +332,7 @@ describe("RegistrationDepositDetailModal", () => {
     h.l1.walletName = null
   })
 
-  it("shows the per-deposit maximum under the address while it still needs funds", () => {
+  it("shows the per-deposit maximum in the drawer while the address still needs funds", async () => {
     const pay = {
       token: TOKEN,
       chainId: 11155111,
@@ -333,6 +340,7 @@ describe("RegistrationDepositDetailModal", () => {
       tokenSymbol: "DAI",
     }
     render(<RegistrationDepositDetailModal record={record()} {...base} pay={pay} />)
+    await openDrawer()
     const maximum = container.querySelector("[data-testid='deposit-terms-maximum']")
     expect(maximum?.textContent).toBe("Deposit limit: $2,500 incl. fees")
     expect(container.querySelector("[data-testid='registration-over-limit']")).toBeNull()
@@ -365,9 +373,8 @@ describe("RegistrationDepositDetailModal", () => {
           pay={pay}
         />,
       )
-      const inline = container.querySelector<HTMLButtonElement>(".ww-send-to__copy")!
-      expect(inline.disabled).toBe(true)
-      expect(inline.getAttribute("title")).toBe(sipa)
+      expect(addressButton()!.disabled).toBe(true)
+      expect(addressButton()!.getAttribute("title")).toBe(sipa)
       expect(
         container.querySelector("[data-testid='registration-over-limit']")?.textContent,
       ).toContain("over the $2,500 limit")
@@ -438,44 +445,46 @@ describe("RegistrationDepositDetailModal", () => {
     })
 
     describe("every copy control while the address takes funds", () => {
-      // Each control the sheet offers to copy the address, and whether it can act now.
+      // The card's address and its Copy address button: both gated the same way.
       const copyControls = () =>
-        buttons().filter((b) => b.getAttribute("aria-label")?.startsWith("Copy deposit address"))
+        Array.from(
+          container.querySelectorAll<HTMLButtonElement>(
+            '[data-testid="deposit-address"], [data-testid="deposit-copy"]',
+          ),
+        )
       const enabledCopies = () => copyControls().filter((b) => !b.disabled)
       const clickAll = async () => {
         for (const b of copyControls()) await act(async () => b.click())
       }
       const warning = () => document.querySelector("[data-testid='address-capacity-warning']")
-      const recordRow = () => container.querySelector("[data-testid='registration-detail-address']")
 
-      it("offers one copy, the gated one, when the ask fits", async () => {
+      it("offers the card's copies, and no ungated one, when the ask fits", async () => {
         await openFor()
-        expect(recordRow()?.textContent).not.toBe("")
-        expect(copyControls()).toHaveLength(1)
-        expect(enabledCopies()).toHaveLength(1)
+        expect(copyControls()).toHaveLength(2)
+        expect(enabledCopies()).toHaveLength(2)
         await clickAll()
-        expect(h.copied).toHaveLength(1)
+        expect(h.copied).toHaveLength(2)
         expect(warning()).toBeNull()
       })
 
       it("offers no copy for an ask known not to fit current capacity", async () => {
         capacity.availableAtomic = 5n * 10n ** 18n
         await openFor()
-        expect(recordRow()).not.toBeNull()
+        expect(addressButton()).not.toBeNull()
         expect(enabledCopies()).toHaveLength(0)
         await clickAll()
         expect(h.copied).toEqual([])
       })
 
-      it("offers only the gated copy for a recovered deposit the sheet asks for again", async () => {
-        // A refunded standard registration, back to awaiting its deposit, shows the pay block.
+      it("keeps the copies gated for a recovered deposit the sheet asks for again", async () => {
+        // A refunded standard registration, back to awaiting its deposit, shows the card.
         await openFor({
           total: 2500n * 10n ** 18n + 1n,
           recovered: true,
           recordFee: String(10n ** 18n),
         })
-        expect(container.querySelector(".ww-send-to__copy")).not.toBeNull()
-        expect(recordRow()).not.toBeNull()
+        expect(addressButton()).not.toBeNull()
+        expect(copyControls()).toHaveLength(2)
         expect(enabledCopies()).toHaveLength(0)
         await clickAll()
         expect(h.copied).toEqual([])
@@ -484,8 +493,7 @@ describe("RegistrationDepositDetailModal", () => {
       it("warns before every copy while capacity is unconfirmed", async () => {
         capacity.readFails = true
         await openFor()
-        expect(recordRow()).not.toBeNull()
-        expect(copyControls()).toHaveLength(1)
+        expect(copyControls()).toHaveLength(2)
         await clickAll()
         expect(warning()).not.toBeNull()
         expect(h.copied).toEqual([])
@@ -506,7 +514,7 @@ describe("RegistrationDepositDetailModal", () => {
       capacity.availableAtomic = 5n * 10n ** 18n
       await openFor()
       expect(panel()?.textContent).toContain("This payment needs 9.9 DAI; 5 DAI is available now.")
-      expect(container.querySelector<HTMLButtonElement>(".ww-send-to__copy")!.disabled).toBe(true)
+      expect(addressButton()!.disabled).toBe(true)
       expect(payButton().disabled).toBe(true)
       await act(async () => payButton().click())
       expect(h.writeContract).not.toHaveBeenCalled()
@@ -518,9 +526,7 @@ describe("RegistrationDepositDetailModal", () => {
       expect(capacity.keys).toEqual([])
       expect(panel()?.textContent).toContain("Capacity can't be checked for this deposit.")
       expect(payButton().disabled).toBe(true)
-      await act(async () =>
-        container.querySelector<HTMLButtonElement>(".ww-send-to__copy")!.click(),
-      )
+      await act(async () => addressButton()!.click())
       expect(
         document.querySelector("[data-testid='address-capacity-warning']")?.textContent,
       ).toContain("isn't confirmed")
@@ -529,9 +535,7 @@ describe("RegistrationDepositDetailModal", () => {
     it("closes an open copy warning once the ask is known not to fit, and copies nothing", async () => {
       capacity.readFails = true
       await openFor()
-      await act(async () =>
-        container.querySelector<HTMLButtonElement>(".ww-send-to__copy")!.click(),
-      )
+      await act(async () => addressButton()!.click())
       expect(document.querySelector("[data-testid='address-capacity-warning']")).not.toBeNull()
       capacity.readFails = false
       capacity.availableAtomic = 5n * 10n ** 18n
@@ -551,7 +555,7 @@ describe("RegistrationDepositDetailModal", () => {
         )
       }
       expect(document.querySelector("dialog[aria-label='Network capacity']")).toBeNull()
-      expect(container.querySelector<HTMLButtonElement>(".ww-send-to__copy")!.disabled).toBe(true)
+      expect(addressButton()!.disabled).toBe(true)
       expect(h.copied).toEqual([])
     })
 
@@ -563,7 +567,7 @@ describe("RegistrationDepositDetailModal", () => {
       expect(notice).toBe(
         "This deposit can't fit the network's deposit capacity, even when it is full.",
       )
-      expect(container.querySelector<HTMLButtonElement>(".ww-send-to__copy")!.disabled).toBe(true)
+      expect(addressButton()!.disabled).toBe(true)
     })
 
     it("reads as checking, not unconfirmed, while the stored records load", async () => {
@@ -577,6 +581,7 @@ describe("RegistrationDepositDetailModal", () => {
 
     describe("About limits", () => {
       const openSheet = async () => {
+        await openDrawer()
         await act(async () =>
           container
             .querySelector<HTMLButtonElement>(
@@ -670,17 +675,17 @@ describe("RegistrationDepositDetailModal", () => {
         pay={pay}
       />,
     )
-    expect(buttons().some((b) => b.textContent?.includes("Connect your wallet"))).toBe(true)
+    const payPill = () => container.querySelector('[data-testid="deposit-pay-with-wallet"]')
+    expect(payPill()).not.toBeNull()
     const { recordDepositAdmission } = await import("../src/features/identity/admission")
     await act(async () => {
       recordDepositAdmission(original, 5n * 10n ** 18n)
     })
-    expect(buttons().some((b) => b.textContent?.includes("Connect your wallet"))).toBe(false)
+    expect(payPill()).toBeNull()
+    expect(container.querySelector(".ww-deposit-sheet__qr")).toBeNull()
     expect(container.textContent).toContain("Recover this deposit")
     expect(container.textContent).toContain("5 DAI")
-    act(() =>
-      container.querySelector<HTMLButtonElement>('[aria-label="Copy deposit address"]')!.click(),
-    )
+    act(() => addressButton()!.click())
     expect(h.copied).toContain(original.sipaAddress)
     expect(container.querySelector("a[href='/claim/taga?recovery=1']")).not.toBeNull()
     expect(h.writeContract).not.toHaveBeenCalled()
@@ -1054,12 +1059,48 @@ describe("RegistrationDepositDetailModal", () => {
     expect(rowValue("Reserved until") !== undefined).toBe(shown)
   })
 
-  it("keeps the copyable address row but no QR once the deposit is in", () => {
+  it("keeps the address card to copy from, but no QR, once the deposit is in", () => {
     render(<RegistrationDepositDetailModal record={record({ fundedAt: Date.now() })} {...base} />)
-    expect(container.querySelector(".ww-deposit-address-block")).toBeNull()
-    const copies = buttons().filter((b) => b.getAttribute("aria-label") === "Copy deposit address")
+    expect(container.querySelector(".ww-deposit-sheet__qr")).toBeNull()
+    expect(container.querySelector('[data-testid="deposit-pay-with-wallet"]')).toBeNull()
+    const copies = container.querySelectorAll('[data-testid="deposit-address"]')
     expect(copies.length).toBe(1)
-    act(() => copies[0].click())
+    act(() => (copies[0] as HTMLButtonElement).click())
     expect(h.copied).toEqual([SIPA])
+  })
+
+  it("offers no copy while the address takes funds and there is no ask", () => {
+    // Every copy of an address that still takes funds goes through the limit and capacity gates,
+    // and those sit on the ask; with none the card shows the address and offers no copy at all.
+    render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    expect(addressButton()!.getAttribute("title")).toBe(SIPA)
+    expect(addressButton()!.disabled).toBe(true)
+    expect(container.querySelector('[data-testid="deposit-copy"]')).toBeNull()
+    act(() => addressButton()!.click())
+    expect(h.copied).toEqual([])
+  })
+
+  it("shows the code and the publishing status under the address until its broadcast lands", async () => {
+    const pay = {
+      token: TOKEN,
+      chainId: 11155111,
+      total: 11n * 10n ** 18n,
+      tokenSymbol: "DAI",
+    }
+    const settle = async () => {
+      for (let i = 0; i < 6; i++) await act(async () => {})
+    }
+    render(
+      <RegistrationDepositDetailModal record={record({ broadcast: false })} {...base} pay={pay} />,
+    )
+    await settle()
+    expect(container.querySelector(".ww-deposit-sheet__qr")).not.toBeNull()
+    expect(container.querySelector(".ww-deposit-sheet__pill")?.textContent).toBe("NetworkSepolia")
+    // The ledger owes the broadcast as soon as the detail shows the address: its status reads, not the fallback.
+    expect(container.querySelector('[data-testid="broadcast-status"]')).not.toBeNull()
+
+    render(<RegistrationDepositDetailModal record={record()} {...base} pay={pay} />)
+    await settle()
+    expect(container.querySelector('[data-testid="registration-address-publishing"]')).toBeNull()
   })
 })

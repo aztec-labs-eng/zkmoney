@@ -72,7 +72,10 @@ vi.mock("../src/config/env", () => ({
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
 }))
-import { DepositAddressRow, DepositPayBlock } from "../src/features/onboarding/steps/DepositAddress"
+import {
+  DepositPayBlock,
+  RegistrationAddressCard,
+} from "../src/features/onboarding/steps/DepositAddress"
 import { createPortalCapacityStore, type RequiredCredit } from "@obsidion/front-core"
 
 const DAI = 10n ** 18n
@@ -317,10 +320,19 @@ it("still rechecks a payment already sent once the ask reads as over a limit", a
   expect(el.textContent).toContain("Payment sent")
 })
 it("keeps an over-limit address on screen but does not offer it to copy", () => {
-  act(() => root.render(<DepositAddressRow address={target.address} overLimit="public" />))
-  const copy = el.querySelector<HTMLButtonElement>(".ww-send-to__copy")!
+  act(() =>
+    root.render(
+      <RegistrationAddressCard
+        address={target.address}
+        icon=""
+        networkName="Sepolia"
+        overLimit="public"
+      />,
+    ),
+  )
+  const copy = el.querySelector<HTMLButtonElement>('[data-testid="deposit-address"]')!
   expect(copy.disabled).toBe(true)
-  expect(copy.textContent).toContain(target.address.slice(0, 8))
+  expect(copy.title).toBe(target.address)
   const notice = el.querySelector("[data-testid='registration-over-limit']")?.textContent
   expect(notice).toContain("over the $2,500 limit")
 })
