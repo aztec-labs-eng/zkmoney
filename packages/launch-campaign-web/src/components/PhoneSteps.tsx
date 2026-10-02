@@ -1,10 +1,11 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import {
   PHONE_STEPS_COPY,
   stepsCopyFor,
   type PasskeyHint,
   type PhoneReach,
 } from "@obsidion/passkey-web"
-import { useId } from "react"
+import iconAlert from "../assets/icon-alert-triangle.svg"
 import iconKey from "../assets/icon-key.svg"
 import iconShield from "../assets/icon-shield-check.svg"
 import qrPreview from "../assets/passkey-qr-preview.png"
@@ -46,25 +47,64 @@ function SupportedPasskeys() {
   )
 }
 
+/** The gold box on a sign-up step: what losing the passkey, or the key, means. */
+export function PasskeyWarn({
+  alert,
+  testId,
+  children,
+}: {
+  /** Announced to assistive technology when it appears. */
+  alert?: boolean
+  testId?: string
+  children: ReactNode
+}) {
+  return (
+    <div className="lcw-passkey-warn" role={alert ? "alert" : undefined} data-testid={testId}>
+      <img src={iconAlert} alt="" width={16} height={16} />
+      <div className="lcw-passkey-warn__body">{children}</div>
+    </div>
+  )
+}
+
 /**
  * What a laptop sign-up gets before its ceremony. The words and routes come from the package, so
- * both web fronts say the same thing. The phone over QR is the button drawn over a blurred picture
- * of the browser's QR step, so the picture is not taken for the code to scan; a security key is the
- * link under the card. Each opens the browser's sheet on its own route. Where the browser reports
- * no phone route, the key is the only way, so the sheet says so and skips the preview.
+ * both web fronts say the same thing. The phone variant: the button drawn over a blurred picture of
+ * the browser's QR step, so the picture is not taken for the code to scan, and under the card a link
+ * that swaps the sheet to its key variant. The key variant: what a key means for the wallet, the
+ * button that opens the browser's sheet on the key, and a way back. Only the two buttons open the
+ * browser's sheet. Where the browser reports no phone route the key variant is all there is, with
+ * no way back. `keyFirst` opens on the key variant: the help card's key link lands here.
  */
 export function PhoneSteps({
   reach,
   onChoose,
+  keyFirst = false,
 }: {
   reach: PhoneReach
   onChoose: (hints: readonly PasskeyHint[]) => void
+  keyFirst?: boolean
 }) {
-  const copy = stepsCopyFor(reach)
+  const [keyPicked, setKeyPicked] = useState(keyFirst)
+  const root = useRef<HTMLDivElement>(null)
+  const swapped = useRef(keyFirst)
+  // A swap removes the control that had focus; the variant's primary button takes it.
+  useEffect(() => {
+    if (!swapped.current) return
+    swapped.current = false
+    root.current?.querySelector<HTMLElement>(".lcw-phone-steps__primary")?.focus()
+  }, [keyPicked])
+  const pick = (key: boolean) => {
+    swapped.current = true
+    setKeyPicked(key)
+  }
+  const reachCopy = stepsCopyFor(reach)
+  const keyOnly = reachCopy === PHONE_STEPS_COPY.noPhone
+  const copy = keyPicked ? PHONE_STEPS_COPY.noPhone : reachCopy
   const [route, alt] = copy.routes
   const phone = route.hint === "hybrid"
   return (
     <div
+      ref={root}
       className={phone ? "lcw-phone-steps lcw-phone-steps--phone" : "lcw-phone-steps"}
       data-testid="phone-steps"
     >
@@ -83,7 +123,7 @@ export function PhoneSteps({
             </span>
             <button
               type="button"
-              className="lcw-phone-steps__show"
+              className="lcw-phone-steps__show lcw-phone-steps__primary"
               onClick={() => onChoose([route.hint])}
             >
               <span className="lcw-phone-steps__pill">{route.label}</span>
@@ -103,23 +143,32 @@ export function PhoneSteps({
             </p>
             <SupportedPasskeys />
           </div>
+          <PasskeyWarn>
+            <p>{PHONE_STEPS_COPY.loss}</p>
+          </PasskeyWarn>
         </div>
       ) : (
         <>
-          <p className="lcw-phone-steps__hint">
-            {PHONE_STEPS_COPY.noPhone.note} {PHONE_STEPS_COPY.noPhone.keys}
-          </p>
+          <PasskeyWarn alert>
+            <p>{PHONE_STEPS_COPY.noPhone.note}</p>
+            <p>{PHONE_STEPS_COPY.noPhone.models}</p>
+          </PasskeyWarn>
           <GradientButton
             onClick={() => onChoose([route.hint])}
-            className="lcw-phone-steps__continue"
+            className="lcw-phone-steps__continue lcw-phone-steps__primary"
           >
             {route.label}
           </GradientButton>
         </>
       )}
       {alt && (
-        <button type="button" className="lcw-phone-steps__alt" onClick={() => onChoose([alt.hint])}>
+        <button type="button" className="lcw-phone-steps__alt" onClick={() => pick(true)}>
           {alt.label}
+        </button>
+      )}
+      {keyPicked && !keyOnly && (
+        <button type="button" className="lcw-phone-steps__alt" onClick={() => pick(false)}>
+          {PHONE_STEPS_COPY.noPhone.back}
         </button>
       )}
       <p className="lcw-phone-steps__legal">

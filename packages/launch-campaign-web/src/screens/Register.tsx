@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import {
+  PHONE_STEPS_COPY,
   type PasskeyAttemptHandle,
   type PasskeyHint as WebAuthnHint,
   PhoneUnreachableError,
@@ -25,7 +26,7 @@ import {
 } from "../components/PasskeyRefusal"
 import { PhoneHelp } from "../components/PhoneHelp"
 import { PhoneLink } from "../components/PhoneLink"
-import { PhoneSteps } from "../components/PhoneSteps"
+import { PasskeyWarn, PhoneSteps } from "../components/PhoneSteps"
 import { ReportErrorLink } from "../components/ReportError"
 import { currentPhoneLinkUrl } from "../lib/browserEscapeUrl"
 import { pingOncePerVisit, type PhoneHelpControl } from "../lib/metrics"
@@ -72,7 +73,7 @@ const TRIED_MS = 10_000
 
 type Step =
   | { id: "pick" }
-  | { id: "phoneSteps"; reach: PhoneReach; handle: string }
+  | { id: "phoneSteps"; reach: PhoneReach; handle: string; keyFirst?: boolean }
   | { id: "phoneHelp"; card: PhoneHelpCard }
   | { id: "phoneLink"; card: PhoneHelpCard; url: string }
   | { id: "busy"; label: string; cancellable?: boolean }
@@ -361,6 +362,28 @@ export function Register({ onClose }: { onClose: () => void }) {
   }
 
   /**
+   * The help card's key link after a closed QR prompt: this person has not read what a key means,
+   * so the sheet reopens on its key variant and that variant's button runs the ceremony. After a
+   * closed key prompt the card's retry runs it at once: that person read the key variant already.
+   */
+  const keyFromCard = (card: PhoneHelpCard) => {
+    if (card.sheet_route !== "phone_qr") {
+      retryFromCard(card, "security_key", ["security-key"])
+      return
+    }
+    const a = attempt.current
+    if (!a) return
+    phoneHelpTapped(card, "security_key")
+    // A fresh passkey attempt, as `beginEntry` starts one before its sheet: the closed prompt ended
+    // the last, and a sheet closed with nothing picked reports as a cancel on the current one.
+    const passkey = passkeyTelemetry.begin({ ceremony: "create" })
+    if (a.reach) passkey.notePhoneReach(a.reach)
+    attempt.current = { ...a, passkey }
+    report.current = beginReserveAttempt()
+    setStep({ id: "phoneSteps", reach: a.reach ?? "unknown", handle: a.handle, keyFirst: true })
+  }
+
+  /**
    * Every entry click starts here, and starts a reservation attempt. A laptop sign-up probes the
    * browser for a phone route and shows the steps; the ceremony runs only on a route click. A
    * phone, or a sign-in, runs it at once. A probe that resolves after a cancel, or on an unmounted
@@ -444,7 +467,11 @@ export function Register({ onClose }: { onClose: () => void }) {
     return (
       <Modal onClose={back}>
         <div className="lcw-sheet-form">
-          <PhoneSteps reach={step.reach} onChoose={(hints) => void runSelectAndReserve(hints)} />
+          <PhoneSteps
+            reach={step.reach}
+            keyFirst={step.keyFirst}
+            onChoose={(hints) => void runSelectAndReserve(hints)}
+          />
         </div>
       </Modal>
     )
@@ -457,7 +484,7 @@ export function Register({ onClose }: { onClose: () => void }) {
         <PhoneHelp
           card={card}
           onTryAgain={() => retryFromCard(card, "try_again", ["hybrid"])}
-          onSecurityKey={() => retryFromCard(card, "security_key", ["security-key"])}
+          onSecurityKey={() => keyFromCard(card)}
           onPhoneLink={() => {
             phoneHelpTapped(card, "phone_link")
             setStep({ id: "phoneLink", card, url: currentPhoneLinkUrl() })
@@ -636,6 +663,12 @@ export function Register({ onClose }: { onClose: () => void }) {
           {live.status === "blocked" && <p className="lcw-field__error">Tag not available</p>}
         </div>
         <IosFloorNotice />
+        {/* A laptop reads this on its sheet; a phone has no sheet, so it reads it here. */}
+        {currentDevicePosture() === "phone" && (
+          <PasskeyWarn testId="passkey-loss-notice">
+            <p>{PHONE_STEPS_COPY.loss}</p>
+          </PasskeyWarn>
+        )}
         <div className="lcw-sheet-form__actions">
           <GradientButton
             onClick={() => void beginEntry("create")}
