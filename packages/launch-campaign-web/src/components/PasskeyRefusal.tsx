@@ -96,7 +96,8 @@ export function PasskeyRefusal({
   cause?: unknown
 }) {
   // The in-app refusal (raised by the `?refusal=` dev URL) takes the in-app row. A browser the
-  // in-app rule matches never reaches a request, so a way out here is the after-miss card.
+  // in-app rule matches shows the up-front card in place of this screen, so a way out here is the
+  // after-miss card.
   const row = refusalFor(
     error.name === IN_APP_BROWSER_REFUSAL ? { name: "NotSupportedError" } : error,
   )
