@@ -22,6 +22,7 @@ import {
   type SipaProcessingState,
 } from "@obsidion/front-core"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
+import { getBroadcastLedger, resetBroadcastsForTests } from "../src/features/broadcasts/broadcasts"
 import type { WebWalletConfig } from "../src/config/env"
 import {
   getPendingStore,
@@ -210,6 +211,7 @@ const keys = {
   account: { getAddress: () => ({ toString: () => L2 }), getAuthProvider: () => ({}) },
 } as never
 beforeEach(async () => {
+  resetBroadcastsForTests()
   vi.clearAllMocks()
   localStorage.clear()
   resetRegistrationStores()
@@ -854,10 +856,16 @@ describe("refund then restart the earned registration", () => {
       await getPendingStore().upsert(OWNER, { broadcast: false })
       const result = await run()
       if (result.kind !== "pending") throw new Error("expected new deposit")
-      // A deferred broadcast proves only once the screen starts it.
+      // Owed once the screen starts it: the ledger holds the new address, never the old one.
+      expect(getBroadcastLedger().get(NEW)).toBeNull()
       void result.startBroadcast?.()
-      await result.broadcastDone
-      expect(h.broadcast).toHaveBeenCalledTimes(1)
+      await vi.waitFor(() =>
+        expect(getBroadcastLedger().get(NEW)).toMatchObject({
+          kind: "registration",
+          state: "queued",
+        }),
+      )
+      expect(getBroadcastLedger().get(OLD)).toBeNull()
       expect(getPendingStore().get(OWNER)).toMatchObject({
         sipaAddress: NEW,
         replaced: { sipaAddress: OLD, refunded, broadcastSpent: false },
