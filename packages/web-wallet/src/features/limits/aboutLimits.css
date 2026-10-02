@@ -156,6 +156,10 @@
   align-items: center;
   gap: 6px;
 }
+/* A reason that wraps would otherwise squeeze the icon. */
+.ww-limit-reason__text svg {
+  flex-shrink: 0;
+}
 .zkm-btn-reset.ww-limit-reason__action {
   min-height: 32px;
   color: var(--accent-green, #6c9);

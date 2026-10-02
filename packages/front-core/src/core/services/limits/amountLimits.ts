@@ -163,6 +163,20 @@ export function withdrawalMax(input: {
   decimals: number
   valuation: UsdValuation | undefined
 }): WithdrawalMax {
+  return withdrawalMaxNet({ ...input, feeAtomic: 0n })
+}
+
+/**
+ * MAX for a withdrawal typed as the amount to receive, its fee burned on top: the largest typeable
+ * amount whose debit, fee included, fits the spendable balance, the published limit and
+ * `TX_AMOUNT_CAP`. Zero when the fee alone fills the smallest of them.
+ */
+export function withdrawalMaxNet(input: {
+  spendableAtomic: bigint
+  feeAtomic: bigint
+  decimals: number
+  valuation: UsdValuation | undefined
+}): WithdrawalMax {
   const limit = publicLimitAtomic(input.decimals, input.valuation)
   if (limit === undefined) return { status: "valuation-unavailable" }
   const candidates = [
@@ -171,9 +185,10 @@ export function withdrawalMax(input: {
     { atomic: TX_AMOUNT_CAP, bound: "protocol-ceiling" },
   ] as const
   const least = candidates.reduce((a, b) => (b.atomic < a.atomic ? b : a))
+  const net = least.atomic - input.feeAtomic
   return {
     status: "available",
-    atomic: floorToTypeable(least.atomic, input.decimals),
+    atomic: net > 0n ? floorToTypeable(net, input.decimals) : 0n,
     bound: least.bound,
   }
 }
