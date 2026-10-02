@@ -13,6 +13,7 @@ export function flowFixturePlugin(walletDir) {
     ["features/deposit/sipaGateway.ts", "deposits.ts"],
     ["features/deposit/l1Wallet.ts", "l1-wallet.ts"],
     ["features/deposit/l1DepositTokenBalance.ts", "deposit-balance.ts"],
+    ["features/deposit/useAddressFunding.ts", "address-funding.ts"],
     ["features/deposit/capacityStore.ts", "capacity.ts"],
     ["features/deposit/sipaProcessingObserver.ts", "deposit-processing.ts"],
     ["features/allowance/readAllowance.ts", "allowance.ts"],
@@ -21,7 +22,6 @@ export function flowFixturePlugin(walletDir) {
     ["features/requests/accountlessRequest.ts", "request-landing.ts"],
     ["lib/feedback.ts", "feedback.ts"],
     ["features/onboarding/webRegistration.ts", "registration.ts"],
-    ["features/onboarding/useDepositWatch.ts", "registration-deposit.ts"],
     ["features/onboarding/oxideOnboarding.ts", "registration-account.ts"],
     ["features/onboarding/nameAvailability.ts", "name-availability.ts"],
   ].map(([source, fixture]) => [path.join(walletDir, "src", source), path.join(fixtures, fixture)]))

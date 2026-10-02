@@ -46,7 +46,7 @@ import type { LimitsTopic } from "../limits/aboutLimitsView"
 import { targetEligibility, useTargetCapacity } from "./targetCapacity"
 import { fundingCapacityView } from "./fundingCapacity"
 import { useL1Wallet } from "./l1Wallet"
-import { readL1TokenBalance } from "./l1DepositTokenBalance"
+import { useAddressFunding } from "./useAddressFunding"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { OneTimeAddressPoints, type OneTimeAddressPoint } from "./OneTimeAddressWarning"
 import {
@@ -172,10 +172,6 @@ export function DepositScreen() {
   const [step, setStep] = useState<"address" | "awaiting">("address")
   // The balance seen at the shown address; set once, no new address appears after it.
   const [funded, setFunded] = useState<bigint>()
-  const [balance, setBalance] = useState(0n)
-  const [lastReadAt, setLastReadAt] = useState<number>()
-  const [readError, setReadError] = useState(false)
-  const [refreshing, setRefreshing] = useState(false)
   const [fundOpen, setFundOpen] = useState(false)
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   // A funding click made while disconnected, waiting on the wallet the picker is asking for.
@@ -573,57 +569,26 @@ export function DepositScreen() {
     },
     [token.decimals, deposit, gateway],
   )
-  const recordRead = useCallback(
-    (next: bigint) => {
-      setReadError(false)
-      setBalance(next)
-      setLastReadAt(Date.now())
-      if (next !== 0n) markFunded(next)
-    },
-    [markFunded],
-  )
 
   // A third-party send leaves no local trace, and the sync loop's own funding read drops to a
-  // five-minute lane once the address is ten minutes old — too slow for a screen someone is
-  // watching. A seen balance moves the sheet to spotted; the sweep credits it.
+  // five-minute lane once the address is ten minutes old, too slow for a screen someone is
+  // watching. A seen balance moves the sheet to spotted; the sweep credits it. Only the picked
+  // token is watched; funding in another one still lands via the sync loop's own read, just
+  // without this screen noticing.
+  const funding = useAddressFunding({
+    config,
+    address: shown?.address,
+    tokens: qrToken
+      ? [{ address: qrToken, symbol: token.symbol, decimals: token.decimals }]
+      : undefined,
+    intervalMs: FUNDING_POLL_MS,
+    // The connected-wallet path is tracked by its own detail sheet. The demo's fake L1 reports a
+    // balance for every address, which would read as an instant external send.
+    enabled: !fundOpen && !sent && funded == null && !(import.meta.env.DEV && isDemoMode()),
+  })
   useEffect(() => {
-    // The connected-wallet path is tracked by its own detail sheet.
-    if (!shown || !qrToken || fundOpen || sent || funded != null) return
-    // The demo's fake L1 reports a balance for every address, which would read as
-    // an instant external send.
-    if (import.meta.env.DEV && isDemoMode()) return
-    let cancelled = false
-    // Only the picked token is watched; funding in another one still lands via the sync loop's
-    // own read, just without this screen noticing.
-    const timer = setInterval(() => {
-      void readL1TokenBalance(qrToken, shown.address)
-        .then((next) => {
-          if (!cancelled) recordRead(next)
-        })
-        .catch((e) => {
-          if (cancelled) return
-          setReadError(true)
-          console.warn("[deposit] funding poll failed:", e)
-        })
-    }, FUNDING_POLL_MS)
-    return () => {
-      cancelled = true
-      clearInterval(timer)
-    }
-  }, [shown, qrToken, fundOpen, sent, funded, recordRead])
-
-  /** The poll's read, on demand. */
-  const refresh = () => {
-    if (!shown || !qrToken || refreshing) return
-    setRefreshing(true)
-    readL1TokenBalance(qrToken, shown.address)
-      .then(recordRead)
-      .catch((e) => {
-        setReadError(true)
-        console.warn("[deposit] balance read failed:", e)
-      })
-      .finally(() => setRefreshing(false))
-  }
+    if (funding.balance !== 0n) markFunded(funding.balance)
+  }, [funding.balance, markFunded])
 
   // A sheet with nothing to show and nothing coming closes: the derivation failed or never started.
   useEffect(() => {
@@ -647,11 +612,8 @@ export function DepositScreen() {
     setSheetOpen(true)
     // Spotted funds belong to the coin they were read in.
     if (funded != null) return
-    if (next !== token) {
-      setStep("address")
-      setBalance(0n)
-      setLastReadAt(undefined)
-    }
+    // The watcher is keyed by address and coin, so its reads go with the coin.
+    if (next !== token) setStep("address")
     setToken(next)
     if (!deposit) void resolveAddress()
   }
@@ -660,8 +622,6 @@ export function DepositScreen() {
     setDeposit(undefined)
     setSheetOpen(false)
     setStep("address")
-    setBalance(0n)
-    setLastReadAt(undefined)
   }
   const phase: DepositSheetPhase =
     funded != null ? "spotted" : !shown ? "creating" : step === "awaiting" ? "waiting" : "ready"
@@ -852,10 +812,10 @@ export function DepositScreen() {
           canCopy={ready}
           copied={copied}
           onCopy={copyAddress}
-          balance={balance}
-          lastReadAt={lastReadAt}
-          checking={refreshing}
-          onCheck={refresh}
+          balance={funding.balance}
+          lastReadAt={funding.lastCheckedAt}
+          checking={funding.checking}
+          onCheck={funding.checkNow}
           funded={funded}
           arriving={arriving}
           limitNow={limitNow}
@@ -870,7 +830,7 @@ export function DepositScreen() {
             beginFunding()
           }}
           walletLabel={bridgeMode ? "Pay from your browser" : "Pay with wallet"}
-          readError={readError}
+          readError={funding.error}
           problem={spottedProblem}
           limitLabel={formatPublicLimit()}
           onOpenActivity={() => navigate("/activity")}

@@ -29,7 +29,7 @@ const aztec = { obsidionWallet: {} }
 const contracts = { contractService: {} }
 
 const navigate = vi.hoisted(() => vi.fn())
-const readL1TokenBalance = vi.hoisted(() => vi.fn(async () => 0n))
+const readContract = vi.hoisted(() => vi.fn(async () => 0n))
 const fireEvent = vi.hoisted(() => vi.fn())
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
@@ -44,9 +44,13 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
 }))
+// The watcher's balance reads land here; jsdom has no L1 to answer.
+vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
+  l1PublicClient: () => ({ readContract }),
+}))
 vi.mock("../src/features/deposit/l1DepositTokenBalance", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/deposit/l1DepositTokenBalance")>()),
-  readL1TokenBalance,
   // The funding sheet reads the wallet's balance on mount; jsdom has no L1 to answer.
   readL1DepositTokenBalance: async () => ({
     raw: 10n ** 21n,
@@ -191,6 +195,8 @@ describe("DepositScreen — claiming gate", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    // An unfunded address is the steady state; a test that funds it says so itself.
+    readContract.mockResolvedValue(0n)
     resetBroadcastsForTests()
     l1.account = null
     l1.pickerOpen = false
@@ -451,10 +457,16 @@ describe("DepositScreen — claiming gate", () => {
 
       // An unfunded address is the steady state — the screen stays put.
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
-      expect(readL1TokenBalance).toHaveBeenCalledWith(MANIFEST_TOKEN, "0xdeadbeef")
+      expect(readContract).toHaveBeenCalledWith(
+        expect.objectContaining({
+          address: MANIFEST_TOKEN,
+          functionName: "balanceOf",
+          args: ["0xdeadbeef"],
+        }),
+      )
       expect(navigate).not.toHaveBeenCalled()
 
-      readL1TokenBalance.mockResolvedValue(5n)
+      readContract.mockResolvedValue(5n)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(container.textContent).toContain("spotted")
       expect(navigate).not.toHaveBeenCalled()
@@ -485,7 +497,7 @@ describe("DepositScreen — claiming gate", () => {
       // Two ticks elapse while both reads hang, then both settle funded at once.
       const settlers: Array<(b: bigint) => void> = []
       const hang = () => new Promise<bigint>((resolve) => settlers.push(resolve))
-      readL1TokenBalance.mockImplementationOnce(hang).mockImplementationOnce(hang)
+      readContract.mockImplementationOnce(hang).mockImplementationOnce(hang)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(settlers).toHaveLength(2)

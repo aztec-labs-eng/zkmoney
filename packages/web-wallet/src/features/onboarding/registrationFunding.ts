@@ -7,9 +7,31 @@ import {
   type SipaFundingToken,
 } from "@obsidion/front-core"
 import { readFundingTransfers, type SipaFundingTransfer } from "@obsidion/sdk"
-import { getConfig } from "../../config/env"
+import { getConfig, type WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { sipaFundingTokens } from "../deposit/loadDepositFacts"
+import { useAddressFunding, type AddressFunding } from "../deposit/useAddressFunding"
+
+/** How often a screen waiting on a registration's address reads it for the deposit. */
+const FUNDING_POLL_MS = 5_000
+
+/**
+ * The reserved address's balance across every funding token, read while a screen waits on it, so
+ * the deposit shows the moment it lands instead of on the registration machine's next tick.
+ */
+export function useRegistrationFunding(
+  config: WebWalletConfig,
+  record: Pick<PendingRegistrationRecord, "sipaAddress" | "depositToken"> | null | undefined,
+  enabled: boolean,
+): AddressFunding {
+  return useAddressFunding({
+    config,
+    address: record?.sipaAddress as Address | undefined,
+    tokens: record ? sipaFundingTokens(config.network, record.depositToken as Address) : undefined,
+    intervalMs: FUNDING_POLL_MS,
+    enabled: enabled && !!record,
+  })
+}
 
 export interface RegistrationFunding {
   from: Address

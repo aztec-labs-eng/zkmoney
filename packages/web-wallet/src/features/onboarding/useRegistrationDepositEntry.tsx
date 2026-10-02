@@ -11,7 +11,7 @@ import {
 import { ActivityListRow } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal"
-import { useFundingTransfer } from "./registrationFunding"
+import { useFundingTransfer, useRegistrationFunding } from "./registrationFunding"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, usdFigure } from "../../ui/format"
 import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
@@ -38,7 +38,6 @@ import {
   reportRegistrationDepositSwept,
 } from "./registrationFunnel"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
-import { useDepositWatch } from "./useDepositWatch"
 import { getPendingStore } from "./webRegistration"
 import { useRegistrationStage } from "./openRegistration"
 
@@ -165,11 +164,10 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   )
   // Before the sweep the address still holds the deposit; after it, the stamped terms or the
   // funding transfer do.
-  const watch = useDepositWatch(
+  const watch = useRegistrationFunding(
     config,
-    record && stage !== null && depositOwed(stage)
-      ? { token: record.depositToken as never, address: record.sipaAddress as never }
-      : null,
+    record,
+    record !== null && stage !== null && depositOwed(stage),
   )
   const live = watch.balance
   // Stamp the live gross, here and on the rail; the sweep empties the address.

@@ -33,10 +33,6 @@ vi.mock("../src/dev/demoFlag", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/dev/demoFlag")>()),
   isDemoMode: () => demo.on,
 }))
-vi.mock("../src/features/deposit/l1DepositTokenBalance", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/features/deposit/l1DepositTokenBalance")>()),
-  readL1TokenBalance: vi.fn(async () => 0n),
-}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({ obsidionWallet: {} }),
@@ -75,6 +71,8 @@ vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => ({ token: MANIFEST_TOKEN }),
+  // The watcher's balance reads land here; jsdom has no L1 to answer.
+  l1PublicClient: () => ({ readContract: async () => 0n }),
 }))
 vi.mock("uqr", () => ({
   renderSVG: (value: string) => `<svg data-uri="${value}"></svg>`,
