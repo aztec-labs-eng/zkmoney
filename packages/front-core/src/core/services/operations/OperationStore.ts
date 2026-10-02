@@ -40,6 +40,11 @@ export interface OperationRecord {
   scope: string | null
   /** The operation this one runs inside, e.g. a claim's deposit address. */
   parent?: string
+  /**
+   * Its owner retries it after a reload: a `local` one interrupted, or a `sent` one the chain
+   * dropped, goes back to its owner instead of failing.
+   */
+  resumable?: boolean
   state: OperationState
   startedAt: number
   /**
@@ -146,7 +151,10 @@ export class OperationStore {
   }
 
   async begin(
-    input: Pick<OperationRecord, "operationId" | "flow" | "summary" | "scope" | "parent">,
+    input: Pick<
+      OperationRecord,
+      "operationId" | "flow" | "summary" | "scope" | "parent" | "resumable"
+    >,
     now: number = Date.now(),
   ): Promise<OperationRecord> {
     const record = await this.store.setRecord(input.operationId, {
@@ -156,6 +164,19 @@ export class OperationStore {
     })
     this.setLive(input.operationId, true)
     return record
+  }
+
+  /**
+   * A resumable record's owner runs it again in this page: it is `local` and owned until sent, as a
+   * fresh attempt. Its start and summary stay.
+   */
+  async resume(operationId: string): Promise<void> {
+    await this.store.updateRecord(operationId, (r) =>
+      r?.resumable && r.endedAt === undefined
+        ? { ...r, state: "local", provingStartedAt: undefined, txHash: undefined }
+        : null,
+    )
+    if (this.store.getByKey(operationId)?.state === "local") this.setLive(operationId, true)
   }
 
   /** Renames a record whose summary needed data the flow read after it began. */
@@ -243,7 +264,7 @@ export class OperationStore {
    * End every `local` record that started by `activeSince`, whatever its scope: one tab runs the
    * wallet and starts nothing before it becomes the active tab at `activeSince`, so the tab that
    * owned the record has stopped. One that began proving fails; one that did not lost nothing and
-   * is dropped. Drops ended records past retention.
+   * is dropped. A resumable one waits for its owner. Drops ended records past retention.
    */
   async failInterrupted(activeSince: number, now: number = Date.now()): Promise<void> {
     await this.store.load()
@@ -253,7 +274,7 @@ export class OperationStore {
           await this.store.removeByKey(record.operationId)
           continue
         }
-        if (record.state !== "local" || record.startedAt > activeSince) continue
+        if (record.state !== "local" || record.startedAt > activeSince || record.resumable) continue
         if (record.provingStartedAt === undefined) {
           await this.store.removeByKey(record.operationId)
           continue
@@ -265,9 +286,11 @@ export class OperationStore {
     }
   }
 
-  /** `sent` records no running flow owns: the chain settles these. */
+  /** `sent` records no running flow owns and no owner resumes: the chain settles these. */
   unowned(): OperationRecord[] {
-    return this.list().filter((r) => r.state === "sent" && !this.live.has(r.operationId))
+    return this.list().filter(
+      (r) => r.state === "sent" && !r.resumable && !this.live.has(r.operationId),
+    )
   }
 
   /**
