@@ -74,18 +74,21 @@ export function RegistrationDepositPrompt() {
   const unsignedFallback = signedWithoutSchedule(terms)
   const [readAttempt, setReadAttempt] = useState(0)
   const retryReads = useCallback(() => setReadAttempt((n) => n + 1), [])
+  // The pill's own read of the address is out.
+  const [reading, setReading] = useState(false)
   const sweepDeductions = useSweepDeductions(
     config,
     record?.depositToken,
     record !== null && open,
     readAttempt,
   )
-  const { balance: received, token: receivedToken } = useDepositWatch(
+  const watch = useDepositWatch(
     config,
     record && open
       ? { token: record.depositToken as Address, address: record.sipaAddress as Address }
       : null,
   )
+  const { balance: received, token: receivedToken } = watch
   // Seen here first: the rail carries it from now on.
   useEffect(() => {
     if (record && received > 0n) void noteRegistrationDepositSeen(record.sipaAddress, received)
@@ -290,6 +293,16 @@ export function RegistrationDepositPrompt() {
                 // The machine holds the deposit, at the address or already swept: the address it
                 // was sent to is not offered again, whatever its balance reads now.
                 funded: held,
+                // The pill: the chain reads again, and the address ahead of its poll.
+                check: {
+                  lastCheckedAt: watch.readAt,
+                  busy: reading,
+                  onCheck: () => {
+                    retryReads()
+                    setReading(true)
+                    void watch.read().finally(() => setReading(false))
+                  },
+                },
               }
         }
         actions={

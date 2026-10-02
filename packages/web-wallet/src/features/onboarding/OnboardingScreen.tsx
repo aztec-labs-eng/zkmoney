@@ -170,7 +170,7 @@ import {
 import { broadcastSettled, getBroadcastLedger } from "../broadcasts/broadcasts"
 import { runUserFlow } from "../provingGate"
 import { useOweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
-import { RegistrationSheet } from "./RegistrationSheet"
+import { RegistrationSheet, type RegistrationCheck } from "./RegistrationSheet"
 import {
   assertRegistrationUnfunded,
   registrationNeedsRefund,
@@ -507,6 +507,8 @@ export function OnboardingScreen({
   const [identityRetry, setIdentityRetry] = useState<() => Promise<void>>()
   const entryRetryRef = useRef(false)
   const [lastCheckedAt, setLastCheckedAt] = useState<number>()
+  // The pill's own read of the address is out.
+  const [reading, setReading] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
   // The fresh NameClaim a live claim just returned — the deposit panel's deadline/waiver source.
   // In memory only, same as the session result it comes from: a resumed record (reload) has none,
@@ -2348,6 +2350,17 @@ export function OnboardingScreen({
     !replaceUnfunded &&
     !broadcastSpent &&
     (!record.broadcast || isRegistrationEscalated(record, nowMs) || pendingUrgent)
+  const retryButton = (className: string) =>
+    retryWarranted && !pendingRefusal ? (
+      <button
+        type="button"
+        className={`zkm-btn-reset zkm-pressable ${className}`}
+        onClick={retryClaim}
+        disabled={busy}
+      >
+        {busy && busyStage ? BUSY_LABELS[busyStage] : "Retry"}
+      </button>
+    ) : undefined
   const checkNote = (() => {
     if (record === null) return undefined
     const minutes =
@@ -2366,19 +2379,24 @@ export function OnboardingScreen({
         >
           {busy ? "Checking…" : "Check again"}
         </button>
-        {retryWarranted && !pendingRefusal && (
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-send-to__link"
-            onClick={retryClaim}
-            disabled={busy}
-          >
-            {busy && busyStage ? BUSY_LABELS[busyStage] : "Retry"}
-          </button>
-        )}
+        {retryButton("ww-send-to__link")}
       </>
     )
   })()
+  // The sheet's pill: the step's forced tick, and the watcher's read for the balance line.
+  const check: RegistrationCheck | undefined =
+    record === null
+      ? undefined
+      : {
+          lastCheckedAt,
+          busy: busy || reading,
+          onCheck: () => {
+            void checkPendingStatus()
+            setReading(true)
+            void watchedDeposit.read().finally(() => setReading(false))
+          },
+          action: retryButton("ww-deposit-sheet__check"),
+        }
   const enterDepositLater = () => {
     if (!record) return
     if (keysRef.current) return void finishSignup(handle)
@@ -2837,7 +2855,7 @@ export function OnboardingScreen({
                         ?.address ?? (record.depositToken as Address)
                     : watchedDeposit.token,
                   funded: custodyHeld,
-                  checkNote,
+                  check,
                 }
               : undefined
           }

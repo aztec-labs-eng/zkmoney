@@ -82,6 +82,7 @@ import {
   type BroadcastKind,
   type SIPADepositRecord,
   type SipaDepositSyncResult,
+  isUnfundedSipaDeposit,
 } from "@obsidion/front-core"
 import { getConfig, l1ChainFor } from "../../config/env"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
@@ -350,6 +351,9 @@ export interface SipaDepositGateway {
     tag: string,
     opts?: { onStage?: (stage: DepositStage) => void; publishingLimit?: number },
   ): Promise<DepositAddress>
+  /**
+  /** Puts an unfunded record back on the fresh scan lane, so funds just sent to it are seen soon. */
+  wakeDeposit(address: string): Promise<void>
   /**
    * Full self-initiated deposit: transfer `amountDisplay` of the token from the connected L1 wallet
    * to `target` (optionally minting first on the sandbox faucet token), once that address's
@@ -676,7 +680,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // slot entry so the handed-out-once bookkeeping is shared with the derive path.
     const pooled = await takeFromSipaPool(cacheKey)
     if (pooled) {
-      await this.rearmDepositRecord(pooled.address)
+      await this.wakeDeposit(pooled.address)
       await getBroadcastLedger().markShown(pooled.address)
       return handedOut({ address: pooled.address, name })
     }
@@ -693,7 +697,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         this.claimedFills.delete(filling.address.toLowerCase())
         throw err
       }
-      await this.rearmDepositRecord(filling.address)
+      await this.wakeDeposit(filling.address)
       return handedOut({
         address: filling.address,
         name,
@@ -735,18 +739,18 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /**
-   * Put a just-handed-out address back on the deposit scanner's per-tick lane and stamp the feed
-   * time as hand-out. The record was created when the background broadcast was discovered, so
-   * `startTime` is the fill moment (the activity row would sort as if it were old) and, if it sat
-   * in the pool past the 10-minute fresh window, it has already dropped onto the 5-minute slow
-   * lane. Only the hidden unfunded shape is touched — a record with any evidence of funds is the
-   * scanner's.
+   * Put an address back on the deposit scanner's per-tick lane and stamp the feed time as now: on
+   * hand-out, and again when a screen sees funds at it. The record was created when the background
+   * broadcast was discovered, so `startTime` is the fill moment (the activity row would sort as if
+   * it were old) and, if it sat in the pool past the 10-minute fresh window, it has already dropped
+   * onto the 5-minute slow lane. Only the hidden unfunded shape is touched, whatever its phase; a
+   * record with any evidence of funds is the scanner's.
    */
-  private async rearmDepositRecord(address: Address): Promise<void> {
+  async wakeDeposit(address: Address): Promise<void> {
     try {
       await this.store.load()
       const record = this.store.get(address)
-      if (!record || record.phase !== "broadcast" || Number(record.amount) !== 0) return
+      if (!record || !isUnfundedSipaDeposit(record)) return
       await this.store.upsert(record.sipaAddress, {
         phase: record.phase,
         reorgEpoch: record.reorgEpoch,
