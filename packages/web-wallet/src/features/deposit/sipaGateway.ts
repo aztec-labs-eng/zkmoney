@@ -63,6 +63,7 @@ import {
   SipaSelfResolver,
   type TokenService,
   TX_AMOUNT_CAP,
+  SipaIntentKind,
 } from "@obsidion/sdk"
 import {
   deploymentScanRange,
@@ -1191,6 +1192,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       deployed: await readSipaDeployed(this.publicClient, address),
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
       deployArgs: sipaArgs,
+      kind: SipaIntentKind.Deposit,
       intentData: intent.intentData,
       proofs: intent.proofs,
       operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,

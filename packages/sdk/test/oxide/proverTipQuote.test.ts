@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { ProverSubsidyAbi } from "@oxide/l1-contracts"
 import { priceFeedForChainId } from "@oxide/oxide-client/eth_usd_price_feed.js"
-import { ROLLUP__SUBMIT_EPOCH_PROOF_GAS } from "@oxide/oxide-client/partial_epoch_proof_profit.js"
+import { submitEpochProofGas } from "@oxide/oxide-client/partial_epoch_proof_profit.js"
 import type { PublicClient } from "viem"
 
 import { PROVER_TIP_STEP, quoteWithdrawalProverTip } from "../../src/oxide/proverTipQuote.js"
@@ -30,9 +30,10 @@ function client({
 const quote = (c: ReturnType<typeof client>, proverSubsidy?: `0x${string}`) =>
   quoteWithdrawalProverTip(c as unknown as PublicClient, { chainId: 1n, proverSubsidy })
 
-// USD-18 of the proof's gas at 1.5x the read price, rounded up the way oxide's `weiToUSD` does.
-const gasCost = (gasPrice: bigint) => {
-  const wei = ROLLUP__SUBMIT_EPOCH_PROOF_GAS * ((gasPrice * 15_000n) / 10_000n)
+// USD-18 of the gas of a proof covering `checkpoints` at 1.5x the read price, rounded up the way oxide's
+// `weiToUSD` does.
+const gasCost = (gasPrice: bigint, checkpoints = 1n) => {
+  const wei = submitEpochProofGas(checkpoints) * ((gasPrice * 15_000n) / 10_000n)
   return (wei * USD_PER_ETH + 10n ** 8n - 1n) / 10n ** 8n
 }
 const toCents = (value: bigint) =>
@@ -53,13 +54,14 @@ describe("quoteWithdrawalProverTip", () => {
     expect(result.proverTip).toBeGreaterThanOrEqual(gasCost(10n * GWEI))
   })
 
-  it("quotes a later checkpoint the same: the relayer charges nothing per proven checkpoint", async () => {
+  it("quotes a later checkpoint higher: the proof pays for every checkpoint it covers", async () => {
     const first = await quote(client())
     const later = await quoteWithdrawalProverTip(client() as unknown as PublicClient, {
       chainId: 1n,
       checkpointCount: 20n,
     })
-    expect(later.proverTip).toBe(first.proverTip)
+    expect(later.proverTip).toBe(toCents(gasCost(10n * GWEI, 20n)))
+    expect(later.proverTip).toBeGreaterThan(first.proverTip)
   })
 
   it("reads the chain's ETH/USD feed", async () => {

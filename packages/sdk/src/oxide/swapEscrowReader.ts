@@ -13,7 +13,12 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { SwapEscrowAbi, SwapEscrowFactoryAbi, type SwapEscrowArgs } from "@oxide/l1-contracts"
+import {
+  LegacySwapEscrowEventsAbi,
+  SwapEscrowAbi,
+  SwapEscrowFactoryAbi,
+  type SwapEscrowArgs,
+} from "@oxide/l1-contracts"
 
 export interface SwapEscrowReader {
   /** DAI held at the escrow. Zero once the swap ran or the DAI was recovered. */
@@ -101,32 +106,50 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
     }
   }
 
+  // A factory deployed before `EscrowBase` renamed the events still emits the legacy names, so both are read.
   async executedTxHash(factory: Address, escrow: Address): Promise<Hex | undefined> {
-    const hit = await this.findLog((fromBlock, toBlock) =>
-      this.client.getContractEvents({
+    const hit = await this.findLog(async (fromBlock, toBlock) => {
+      const range = {
         address: factory,
-        abi: SwapEscrowFactoryAbi,
-        eventName: "SwapEscrowExecuted",
         args: { escrow },
         fromBlock,
         toBlock,
         strict: true,
-      }),
-    )
+      } as const
+      const [current, legacy] = await Promise.all([
+        this.client.getContractEvents({
+          ...range,
+          abi: SwapEscrowFactoryAbi,
+          eventName: "EscrowExecuted",
+        }),
+        this.client.getContractEvents({
+          ...range,
+          abi: LegacySwapEscrowEventsAbi,
+          eventName: "SwapEscrowExecuted",
+        }),
+      ])
+      return [...current, ...legacy]
+    })
     return hit?.transactionHash
   }
 
   async recoveredTxHash(escrow: Address): Promise<SwapEscrowRecovery | undefined> {
-    const hit = await this.findLog((fromBlock, toBlock) =>
-      this.client.getContractEvents({
-        address: escrow,
-        abi: SwapEscrowAbi,
-        eventName: "SwapEscrowRecovered",
-        fromBlock,
-        toBlock,
-        strict: true,
-      }),
-    )
+    const hit = await this.findLog(async (fromBlock, toBlock) => {
+      const range = { address: escrow, fromBlock, toBlock, strict: true } as const
+      const [current, legacy] = await Promise.all([
+        this.client.getContractEvents({
+          ...range,
+          abi: SwapEscrowAbi,
+          eventName: "EscrowRecovered",
+        }),
+        this.client.getContractEvents({
+          ...range,
+          abi: LegacySwapEscrowEventsAbi,
+          eventName: "SwapEscrowRecovered",
+        }),
+      ])
+      return [...current, ...legacy]
+    })
     return hit ? { txHash: hit.transactionHash, target: hit.args.target } : undefined
   }
 

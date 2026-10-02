@@ -15,7 +15,7 @@
 
 import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Address, Hex } from "viem"
-import { swapEscrowERC20RecoveryDigest } from "@oxide/l1-contracts/swap_on_withdraw.js"
+import { escrowERC20RecoveryDigest } from "@oxide/l1-contracts/escrow.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import {
   buildSwapEscrowExecuteCall,
@@ -128,7 +128,7 @@ export async function runSwapEscrowRecovery(deps: SwapEscrowRecoveryDeps): Promi
   const nonceBytes = deps.makeNonce?.() ?? crypto.getRandomValues(new Uint8Array(32))
   const nonce = `0x${Buffer.from(nonceBytes).toString("hex")}` as Hex
   const deadline = (await deps.chainNow()) + SWAP_ESCROW_RECOVERY_DEADLINE_S
-  const digest = swapEscrowERC20RecoveryDigest(
+  const digest = escrowERC20RecoveryDigest(
     target.escrow,
     BigInt(deps.chainId),
     deps.target,

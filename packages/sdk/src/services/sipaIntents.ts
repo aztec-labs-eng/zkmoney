@@ -200,6 +200,8 @@ export {
   depositPayoutTokenFor,
 } from "@oxide/l1-contracts"
 export { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+/** Oxide's intent kind; the deposit subsidy finds the SIPA implementation by it. */
+export { OxideSipaIntent as SipaIntentKind }
 export { predictLegacySIPA } from "@oxide/l1-contracts/legacy_sipa.js"
 
 /** Publish a SIPA with one sweep operation per funding token, deploying it first when it has no code. */
@@ -211,6 +213,7 @@ export function buildSipaSweepBroadcasts(
     deployed: boolean
     sipaFactory: Address
     deployArgs: SipaDeployArgs | LegacySipaDeployArgs
+    kind: OxideSipaIntent
     intentData: Hex
     proofs: Hex
     operationExecutor: Address
@@ -249,6 +252,7 @@ export function buildSipaSweepBroadcasts(
         : buildSipaDeployAndSweepOperation({
             ...sweep,
             sipaFactory: params.sipaFactory,
+            intent: params.kind,
             deployArgs: params.deployArgs,
           })
     }),

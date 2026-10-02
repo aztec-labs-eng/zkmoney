@@ -27,6 +27,7 @@ import {
   ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
+  SipaIntentKind,
 } from "@obsidion/sdk"
 import {
   canonicalGenerationStack,
@@ -131,6 +132,7 @@ export function createWebRegistrationBroadcaster(
       deployed: await readSipaDeployed(l1PublicClient(config), payload.sipaAddress),
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
       deployArgs: payload.sipaArgs,
+      kind: SipaIntentKind.Registration,
       intentData: payload.registrationData,
       proofs: ("recoveryAddress" in payload.sipaArgs
         ? encodeLegacyRegistrationProofs

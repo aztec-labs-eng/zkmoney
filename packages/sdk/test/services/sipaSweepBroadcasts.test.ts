@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import { DepositSubsidyAbi, encodeDeploySIPA, MULTICALL3_ADDRESS } from "@oxide/l1-contracts"
+import {
+  DepositSubsidyAbi,
+  encodeDeploySIPA,
+  MULTICALL3_ADDRESS,
+  SipaIntent,
+} from "@oxide/l1-contracts"
 import {
   decodeL1OperationCalldata,
   L1_OPERATION_BROADCAST_TIERS,
@@ -26,6 +31,7 @@ const params = {
     rollupVersion: 7n,
     resweepable: true,
   },
+  kind: SipaIntent.Deposit,
   intentData: `0x${"55".repeat(32)}` as Hex,
   proofs: "0x" as Hex,
   operationExecutor: address("66"),
@@ -92,25 +98,23 @@ describe("SIPA sweep broadcasts", () => {
       expect(method).toBe("broadcast_l1_operation_2k")
       const [target, payoutToken, bytesLen, fields, condition] = args
       expect(args).toHaveLength(5)
-      expect(target.toString().toLowerCase()).toBe(MULTICALL3_ADDRESS.toLowerCase())
+      // The subsidy deploys the SIPA and sweeps it in one metered call.
+      expect(target.toString().toLowerCase()).toBe(params.depositSubsidy)
       // Mainnet stablecoins are swept into DAI, so every sweep pays out in DAI.
       expect(payoutToken.toString()).toBe(MAINNET_DAI.toString())
       expect(condition.kind).toBe(L1OperationConditionKind.Balance)
       expect(condition.token.toString()).toBe(tokens[index])
       expect(condition.recipient.toString()).toBe(params.sipa)
 
-      const [deploy, sweep] = aggregate3Calls(bytesLen, fields)
-      expect(deploy!.target.toLowerCase()).toBe(params.sipaFactory)
-      expect(deploy!.allowFailure).toBe(true)
-      expect(deploy!.callData).toBe(encodeDeploySIPA(params.deployArgs))
-      expect(sweep!.target.toLowerCase()).toBe(params.depositSubsidy)
-      expect(sweep!.allowFailure).toBe(false)
-      const decoded = decodeFunctionData({ abi: DepositSubsidyAbi, data: sweep!.callData })
-      expect(decoded.functionName).toBe("sweepForSubsidy")
+      const data = `0x${decodeL1OperationCalldata(bytesLen, fields).toString("hex")}` as Hex
+      const decoded = decodeFunctionData({ abi: DepositSubsidyAbi, data })
+      expect(decoded.functionName).toBe("deployAndSweepForSubsidy")
       expect(
         decoded.args?.map((value) => (typeof value === "string" ? value.toLowerCase() : value)),
       ).toEqual([
-        params.sipa,
+        SipaIntent.Deposit,
+        params.deployArgs.recoveryCommitment,
+        params.deployArgs.resweepable,
         tokens[index],
         params.operationExecutor,
         params.intentData,

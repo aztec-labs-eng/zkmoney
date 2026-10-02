@@ -5,7 +5,7 @@ import {
   SwapEscrowFactoryAbi,
   SwapRoute,
   encodeSwapEscrowDeploy,
-  encodeSwapEscrowRecoverERC20,
+  encodeEscrowRecoverERC20,
   predictSwapEscrowAddressLocally,
   type SwapEscrowArgs,
 } from "@oxide/l1-contracts"
@@ -180,7 +180,7 @@ export function buildSwapEscrowRecoverCall(params: {
   deadline: bigint
   multicall3?: Address
 }): SwapEscrowCall {
-  const recoverData = encodeSwapEscrowRecoverERC20({
+  const recoverData = encodeEscrowRecoverERC20({
     recoverySalt: params.recovery.salt.toString() as Hex,
     account: params.recovery.account,
     signature: params.signature,

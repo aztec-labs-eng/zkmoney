@@ -20,6 +20,7 @@ import {
   type StateOverride,
 } from "viem"
 import { defaultL1TxUtilsConfig } from "@aztec/ethereum/l1-tx-utils/config"
+import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS as OXIDE_EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from "@oxide/oxide-client/l1_operation_quote.js"
 import {
   OperationExecutorAbi,
   SwapEscrowFactoryAbi,
@@ -139,30 +140,18 @@ describe("relayerTipFromGas", () => {
     expect(() => relayerTipFromGas({ ...inputs, ethUsd: fresh(-1n) })).toThrow(/answered -1/)
   })
 
-  // The floor is the relayer's, so its constants are pinned to the vendored relayer sources.
-  it("mirrors the vendored relayer's pricing constants", () => {
-    expect(vendored("oxide-relayer/src/l1_utils.ts")).toMatch(
-      new RegExp(`EXECUTOR_MIN_PAYOUT_CALLDATA_GAS = ${EXECUTOR_MIN_PAYOUT_CALLDATA_GAS}n`),
+  // The gas padding and the oracle are the vendored relayer's; the fee rule is the production generation's
+  // (see `swapOnWithdrawSimulator.ts`), so only its figures are pinned here.
+  it("mirrors the relayer's gas padding and oracle, and pins the production generation's fee rule", () => {
+    expect(EXECUTOR_MIN_PAYOUT_CALLDATA_GAS).toBe(OXIDE_EXECUTOR_MIN_PAYOUT_CALLDATA_GAS)
+    expect(vendored("oxide-relayer/src/l1_operations/submitter.ts")).toMatch(
+      /gasLimit = estimatedGas \+ EXECUTOR_MIN_PAYOUT_CALLDATA_GAS/,
     )
     expect(vendored("oxide-relayer/src/price_oracle/chainlink_price_oracle.ts")).toMatch(
       /readUsdPerEth\(this\.client, this\.feed\)/,
     )
-    const submitter = vendored("oxide-relayer/src/l1_operations/submitter.ts")
     expect(RELAYER_FEE_CEILING_BUMP).toBe(1_125n)
-    expect(submitter).toMatch(/FEE_CEILING_BUMP = 1_125n;/)
-    expect(submitter).toMatch(/\(price\.maxFeePerGas \* FEE_CEILING_BUMP\) \/ 1_000n/)
-    // No base-fee growth blocks: the relayer prices its floor with no stall window.
-    expect(submitter).toMatch(/getGasPrice\(\{ stallTimeMs: 0 \}\)/)
-    expect(submitter).toMatch(/gasLimit = estimatedGas \+ EXECUTOR_MIN_PAYOUT_CALLDATA_GAS/)
-    expect(submitter).toMatch(/weiToUSD\(gasLimit \* gasPrice\.maxFeePerGas\)/)
-    const config = vendored("oxide-relayer/src/l1_tx_utils_config.ts")
-    expect(config).toMatch(/gasLimitBufferPercentage: 0,/)
-    expect(config).toMatch(
-      new RegExp(`DEFAULT_L1_MIN_PRIORITY_FEE_GWEI = ${RELAYER_MIN_PRIORITY_FEE_GWEI};`),
-    )
-    expect(config).toMatch(/minimumPriorityFeePerGas: DEFAULT_L1_MIN_PRIORITY_FEE_GWEI,/)
-    // The priority-fee bump and the fee cap are not overridden, so the aztec defaults are what it sends with.
-    expect(config).not.toMatch(/priorityFeeBumpPercentage|maxGwei/)
+    expect(RELAYER_MIN_PRIORITY_FEE_GWEI).toBe(0.1)
   })
 })
 

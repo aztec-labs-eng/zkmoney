@@ -37,25 +37,29 @@ import {
   type PublicClient,
   type StateOverride,
 } from "viem"
+import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from "@oxide/oxide-client/l1_operation_quote.js"
 import { SWAP_ON_WITHDRAW_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import type { SwapOnWithdrawOutput } from "@obsidion/core/types"
 import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
 import { swapRouteForOutput, type SwapDeductions } from "./swapOnWithdraw.js"
 
 /**
- * Gas the relayer adds on top of its buffered estimate: it estimates with `minPayout = 0` and sends with the
- * real break-even, whose non-zero calldata bytes cost this much more. Mirrors oxide-relayer's
- * `EXECUTOR_MIN_PAYOUT_CALLDATA_GAS` (pinned by `swapOnWithdrawSimulator.test.ts`).
+ * Gas the relayer adds on top of its estimate: it estimates with `minPayout = 0` and sends with the real
+ * break-even, whose non-zero calldata bytes cost this much more.
  */
-export const EXECUTOR_MIN_PAYOUT_CALLDATA_GAS = 384n
+export { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS }
 
 /**
- * The relayer's fee ceiling over the market max fee, per mille: it sends at 112.5% of what `L1TxUtils` quotes
- * and prices its floor off that. Mirrors oxide-relayer's `FEE_CEILING_BUMP`.
+ * The fee rule below is the one the relayer generation deployed to production prices its floor with (oxide
+ * `runtimeGeneration` edf0c): the market max fee under a ceiling, with the priority fee floored. The vendored
+ * relayer has since moved to oxide-client's `estimateL1OperationFeeValues`, a base-fee headroom with the tip
+ * capped, which the hosted relayer does not run yet; the swap tip follows that rule once it does.
  */
+
+/** The fee ceiling over the market max fee, per mille: it sends at 112.5% of what aztec's `L1TxUtils` quotes. */
 export const RELAYER_FEE_CEILING_BUMP = 1_125n
 
-/** The lowest priority fee the relayer prices with, gwei. Mirrors oxide-relayer's `DEFAULT_L1_MIN_PRIORITY_FEE_GWEI`. */
+/** The lowest priority fee that generation prices with, gwei. */
 export const RELAYER_MIN_PRIORITY_FEE_GWEI = 0.1
 
 const MULTICALL3_ETH_BALANCE_ABI = [
@@ -147,18 +151,15 @@ const bumped = (value: bigint, percentage: number): bigint =>
 const ceilDiv = (numerator: bigint, denominator: bigint): bigint =>
   (numerator + denominator - 1n) / denominator
 
-/**
- * The gas limit the relayer sends with: its raw estimate plus the `minPayout` calldata gas. Its `L1TxUtils`
- * config sets the gas-limit buffer to zero.
- */
+/** The gas limit the relayer sends with: its raw estimate plus the `minPayout` calldata gas, no buffer. */
 export function relayerGasLimit(gasEstimate: bigint): bigint {
   return gasEstimate + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS
 }
 
 /**
- * The max fee per gas the relayer prices its floor with: the base fee with no growth blocks (it quotes with
- * `stallTimeMs` 0), plus the priority fee floored at its minimum and bumped by `L1TxUtils`' percentage, capped
- * at `L1TxUtils`' max gwei, then the whole fee under its own ceiling.
+ * The max fee per gas the production relayer generation prices its floor with: the base fee with no growth
+ * blocks, plus the priority fee floored at its minimum and bumped by `L1TxUtils`' percentage, capped at
+ * `L1TxUtils`' max gwei, then the whole fee under its own ceiling.
  */
 export function relayerMaxFeePerGas(baseFee: bigint, priorityFee: bigint): bigint {
   const config = defaultL1TxUtilsConfig
