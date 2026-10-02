@@ -52,7 +52,7 @@ test("deposit: a one-time address is swept into a spendable balance", async ({ c
   await navigateTo(page, "Deposit")
   const address = await openDepositSheet(page, 180_000)
   expect((await address.getAttribute("title"))!.toLowerCase()).not.toBe(sipa.toLowerCase())
-  await page.getByRole("button", { name: "Copy address", exact: true }).click()
+  await page.getByTestId("deposit-copy").click()
   await expect(page.getByText(/^Waiting for your /)).toBeVisible()
 })
 
