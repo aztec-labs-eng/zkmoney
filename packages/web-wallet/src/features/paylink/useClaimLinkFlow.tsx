@@ -16,6 +16,7 @@ import { useDepositSkim, useSweepDeductions } from "../onboarding/registrationTe
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
 import { useRegistrationPublishStalled } from "../onboarding/webRegistration"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
+import { useOweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
 import { getWithdrawalStore, type WithdrawStage } from "../withdraw/withdrawGateway"
 import { usePolledChainSeconds } from "./chainTime"
 import {
@@ -462,6 +463,11 @@ export function useClaimLinkFlow(
     onDone()
   }
 
+  // Home claims a ticket's payment into the address once it is published, so this flow owes it.
+  useOweRegistrationBroadcast(
+    continuation?.record,
+    continuation?.activation.state === "unpublished",
+  )
   const publishStalled = useRegistrationPublishStalled(continuation?.record ?? null)
   // The ledger publishes the address on its own; only a stalled publish needs the registration page.
   const publishing = continuation?.activation.state === "unpublished" && !publishStalled

@@ -165,6 +165,10 @@ const publishStalled = { value: false }
 vi.mock("../src/features/onboarding/webRegistration", () => ({
   useRegistrationPublishStalled: () => publishStalled.value,
 }))
+const oweBroadcast = vi.hoisted(() => vi.fn())
+vi.mock("../src/features/broadcasts/useOweRegistrationBroadcast", () => ({
+  useOweRegistrationBroadcast: oweBroadcast,
+}))
 vi.mock("../src/features/broadcasts/BroadcastStatusRow", () => ({
   BroadcastStatusRow: ({ address }: { address: string }) => (
     <span data-testid="broadcast-status">{address}</span>
@@ -992,6 +996,15 @@ describe("useClaimLinkFlow", () => {
       expect(onDone).toHaveBeenCalledOnce()
       expect(clearClaimStash).not.toHaveBeenCalled()
       expect(claimSponsoredLink).not.toHaveBeenCalled()
+    })
+
+    it("owes the broadcast of a ticket's address that is not published, so Home can claim into it", async () => {
+      held("unpublished")
+      await render()
+      expect(oweBroadcast).toHaveBeenLastCalledWith(ready.record, true)
+      held("ready")
+      await render()
+      expect(oweBroadcast).toHaveBeenLastCalledWith(ready.record, false)
     })
 
     it("a review asked for while the address publishes shows where the broadcast stands, not the hold", async () => {

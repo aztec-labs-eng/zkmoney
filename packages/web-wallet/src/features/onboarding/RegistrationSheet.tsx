@@ -278,7 +278,7 @@ function RegistrationSheetPayment({
             <DepositAddressRow
               address={address}
               kind={kind}
-              note={publishing ? undefined : checkNote}
+              note={checkNote}
               overLimit={overLimit}
               capacityHold={registration.hold}
               capacityWarning={registration.capacityWarning}
@@ -286,7 +286,7 @@ function RegistrationSheetPayment({
             {/* Safe to fund now: the ledger publishes it, and funds wait at the address until then. */}
             {publishing && (
               <div data-testid="registration-address-publishing">
-                <BroadcastStatusRow address={address} fallback={checkNote ?? PUBLISHING_NOTE} />
+                <BroadcastStatusRow address={address} fallback={PUBLISHING_NOTE} />
               </div>
             )}
             <AddressCapacityPanel

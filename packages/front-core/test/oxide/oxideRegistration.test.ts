@@ -578,21 +578,11 @@ describe("resumeOxideRegistration", () => {
     expect(store.get(OWNER)!.phase).toBe("funded")
   })
 
-  it.each([
-    ["an open record nothing swept yet", { broadcast: false }, 1],
-    ["one stamped broadcast: the ledger asks the chain", { broadcast: true }, 1],
-    ["a swept record", { sweptAt: 1, sweepTxHash: `0x${"5e".repeat(32)}` as Hex }, 0],
-    [
-      "a record whose predecessor spent the rail",
-      { replaced: { sipaAddress: OTHER_SIPA, refunded: true, broadcastSpent: true } },
-      0,
-    ],
-  ])("owes the broadcast of %s to the ledger %s times", async (_, record, owed) => {
+  it("never owes a broadcast on its own: the sheet that shows the address does", async () => {
     const oweBroadcast = vi.fn(async () => {})
-    const { deps } = resumeDeps(record, { oweBroadcast })
+    const { deps } = resumeDeps({ broadcast: false }, { oweBroadcast })
     expect(await resumeOxideRegistration(deps)).toBe("pending")
-    expect(oweBroadcast).toHaveBeenCalledTimes(owed)
-    if (owed) expect(oweBroadcast).toHaveBeenCalledWith(expect.objectContaining({ account: OWNER }))
+    expect(oweBroadcast).not.toHaveBeenCalled()
   })
 
   it("re-signs an unpublished record on a forced tick and owes the fresh payload at once", async () => {
@@ -741,8 +731,8 @@ describe("recordRegistrationBroadcastSent", () => {
   it("stamps the record whose address it published", async () => {
     const store = new FakeStore()
     await store.upsert(OWNER, { sipaAddress: SIPA, broadcast: false }, {} as never)
-    await recordRegistrationBroadcastSent(store, OWNER, SIPA, 7)
-    expect(store.get(OWNER)).toMatchObject({ broadcast: true, lastBroadcastAt: 7 })
+    await recordRegistrationBroadcastSent(store, OWNER, SIPA)
+    expect(store.get(OWNER)).toMatchObject({ broadcast: true })
   })
 
   it("marks the replacement spent, not broadcast, when the account moved on meanwhile", async () => {
@@ -756,7 +746,7 @@ describe("recordRegistrationBroadcastSent", () => {
       },
       {} as never,
     )
-    await recordRegistrationBroadcastSent(store, OWNER, SIPA, 7)
+    await recordRegistrationBroadcastSent(store, OWNER, SIPA)
     expect(store.get(OWNER)).toMatchObject({
       sipaAddress: OTHER_SIPA,
       broadcast: false,

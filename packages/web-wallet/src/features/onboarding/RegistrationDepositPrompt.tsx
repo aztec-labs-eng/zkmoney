@@ -6,6 +6,7 @@ import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/con
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { useDepositAdmission } from "../identity/admission"
+import { OweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
 import { RegistrationSheet } from "./RegistrationSheet"
 import { swapAssetsLabel } from "./steps/DepositTermsRows"
 import { useOpenRegistration } from "./openRegistration"
@@ -189,44 +190,47 @@ export function RegistrationDepositPrompt() {
         ? "The payment link that funds this name is not open here. Open the link you were sent again to claim it."
         : undefined
     return (
-      <RegistrationSheet
-        variant="wallet"
-        tag={record.tag}
-        title={
-          ticket.state === "submitted"
-            ? "Registration pending"
-            : ready
-            ? "Claim your payment"
-            : "Activate account"
-        }
-        reservedUntil={expired ? undefined : holdEnds}
-        note={ticketNote}
-        onClose={onClose}
-        settlement={
-          ready
-            ? {
-                quote,
-                tokenSymbol: WALLET_TOKEN_SYMBOL,
-                tokenDecimals: tokenDecimalsForNetwork(config.network),
-              }
-            : undefined
-        }
-        actions={
-          ticket.state === "submitted" ? undefined : (
-            <div className="ww-deposit-actions">
-              {ready ? (
-                <PrimaryGradientButton
-                  title="Claim your payment"
-                  isDisabled={quote === undefined || quote.covers === false}
-                  onClick={claimNow}
-                />
-              ) : (
-                <PrimaryGradientButton title="Check registration" onClick={claimPage} />
-              )}
-            </div>
-          )
-        }
-      />
+      <>
+        {ticket.state === "unpublished" && <OweRegistrationBroadcast record={record} />}
+        <RegistrationSheet
+          variant="wallet"
+          tag={record.tag}
+          title={
+            ticket.state === "submitted"
+              ? "Registration pending"
+              : ready
+              ? "Claim your payment"
+              : "Activate account"
+          }
+          reservedUntil={expired ? undefined : holdEnds}
+          note={ticketNote}
+          onClose={onClose}
+          settlement={
+            ready
+              ? {
+                  quote,
+                  tokenSymbol: WALLET_TOKEN_SYMBOL,
+                  tokenDecimals: tokenDecimalsForNetwork(config.network),
+                }
+              : undefined
+          }
+          actions={
+            ticket.state === "submitted" ? undefined : (
+              <div className="ww-deposit-actions">
+                {ready ? (
+                  <PrimaryGradientButton
+                    title="Claim your payment"
+                    isDisabled={quote === undefined || quote.covers === false}
+                    onClick={claimNow}
+                  />
+                ) : (
+                  <PrimaryGradientButton title="Check registration" onClick={claimPage} />
+                )}
+              </div>
+            )
+          }
+        />
+      </>
     )
   }
 
@@ -244,63 +248,70 @@ export function RegistrationDepositPrompt() {
     ? REGISTRATIONS_PAUSED_NOTICE
     : undefined
 
+  const addressShown = !(wrongChain || recovery || expired || stalled || paused)
   return (
-    <RegistrationSheet
-      variant="wallet"
-      tag={record.tag}
-      title={
-        recovery && !wrongChain
-          ? "Registration needs recovery"
-          : paused
-          ? "Activation is paused"
-          : "Activate account"
-      }
-      reservedUntil={expired ? undefined : holdEnds}
-      note={note}
-      onClose={onClose}
-      payment={
-        wrongChain || recovery || expired || stalled || paused
-          ? undefined
-          : {
-              address: record.sipaAddress as Address,
-              publishing: !registrationAddressPublished(record),
-              token: record.depositToken as Address,
-              chainId: record.l1ChainId,
-              chainLabel: depositChainLabel(config),
-              total: quote?.total,
-              fee: quote?.fee,
-              sweepFee,
-              floor: quote?.floor,
-              fpcCut,
-              scheduleUnavailable,
-              kind: kind ?? registrationKind(feeWaived),
-              tokenSymbol: WALLET_TOKEN_SYMBOL,
-              network: config.network,
-              swapAssets: swapAssetsLabel(config.network),
-              tokenDecimals: tokenDecimalsForNetwork(config.network),
-              received,
-              receivedToken,
-              // The machine holds the deposit, at the address or already swept: the address it
-              // was sent to is not offered again, whatever its balance reads now.
-              funded: held,
-            }
-      }
-      actions={
-        wrongChain || !(recovery || expired || stalled) ? undefined : (
-          <div className="ww-deposit-actions">
-            {recovery ? (
-              <PrimaryGradientButton
-                title={refunded ? "Request a new address" : "Recover deposit"}
-                onClick={recoveryPage}
-              />
-            ) : expired ? (
-              <PrimaryGradientButton title={`Register @${record.tag} again`} onClick={claimPage} />
-            ) : (
-              <PrimaryGradientButton title="Check registration" onClick={claimPage} />
-            )}
-          </div>
-        )
-      }
-    />
+    <>
+      {addressShown && <OweRegistrationBroadcast record={record} />}
+      <RegistrationSheet
+        variant="wallet"
+        tag={record.tag}
+        title={
+          recovery && !wrongChain
+            ? "Registration needs recovery"
+            : paused
+            ? "Activation is paused"
+            : "Activate account"
+        }
+        reservedUntil={expired ? undefined : holdEnds}
+        note={note}
+        onClose={onClose}
+        payment={
+          !addressShown
+            ? undefined
+            : {
+                address: record.sipaAddress as Address,
+                publishing: !registrationAddressPublished(record),
+                token: record.depositToken as Address,
+                chainId: record.l1ChainId,
+                chainLabel: depositChainLabel(config),
+                total: quote?.total,
+                fee: quote?.fee,
+                sweepFee,
+                floor: quote?.floor,
+                fpcCut,
+                scheduleUnavailable,
+                kind: kind ?? registrationKind(feeWaived),
+                tokenSymbol: WALLET_TOKEN_SYMBOL,
+                network: config.network,
+                swapAssets: swapAssetsLabel(config.network),
+                tokenDecimals: tokenDecimalsForNetwork(config.network),
+                received,
+                receivedToken,
+                // The machine holds the deposit, at the address or already swept: the address it
+                // was sent to is not offered again, whatever its balance reads now.
+                funded: held,
+              }
+        }
+        actions={
+          wrongChain || !(recovery || expired || stalled) ? undefined : (
+            <div className="ww-deposit-actions">
+              {recovery ? (
+                <PrimaryGradientButton
+                  title={refunded ? "Request a new address" : "Recover deposit"}
+                  onClick={recoveryPage}
+                />
+              ) : expired ? (
+                <PrimaryGradientButton
+                  title={`Register @${record.tag} again`}
+                  onClick={claimPage}
+                />
+              ) : (
+                <PrimaryGradientButton title="Check registration" onClick={claimPage} />
+              )}
+            </div>
+          )
+        }
+      />
+    </>
   )
 }

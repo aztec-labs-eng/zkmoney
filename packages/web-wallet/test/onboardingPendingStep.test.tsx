@@ -506,6 +506,10 @@ const { loadRegistrationTerms, saveRegistrationTerms } = await import(
   "../src/features/onboarding/registrationTerms"
 )
 const { GateCancelledError } = await import("../src/features/identity/ceremonyGate")
+const { getBroadcastLedger, resetBroadcastsForTests } = await import(
+  "../src/features/broadcasts/broadcasts"
+)
+const { userFlowActive } = await import("../src/features/provingGate")
 const { isActivationPromptOpen, resetActivationPrompt } = await import(
   "../src/features/onboarding/activationPrompt"
 )
@@ -1205,113 +1209,55 @@ describe("pending step — a resumed signup's wallet entry", () => {
   })
 })
 
-describe("pending step — deferred broadcast behind the held address", () => {
-  const walkDeferred = async (done: Promise<boolean>) => {
+describe("pending step — the broadcast behind the shown address", () => {
+  const SIPA = "0x00000000000000000000000000000000000000c3"
+  beforeEach(() => resetBroadcastsForTests())
+  const claimUnpublished = (claim = CLAIM) =>
     h.claimTag.mockImplementation(async (tag: string) => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, broadcast: false }))
-      return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT, broadcastDone: done }
+      return { kind: "pending", claim, oxideAccount: ACCOUNT }
     })
+
+  it("owes the broadcast once the pending step shows the address, and drops its status once it lands", async () => {
+    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    claimUnpublished()
     await render("/claim/taga")
     await click("landing-signin")
+    // The terms sheet shows no address, so nothing is owed yet.
+    expect(getBroadcastLedger().get(SIPA)).toBeNull()
     await act(async () =>
       buttons()
         .find((b) => b.textContent?.startsWith("Deposit"))!
         .click(),
     )
-  }
-
-  it("shows the address while publishing, with its status until it lands", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
-    let release!: (ok: boolean) => void
-    await walkDeferred(new Promise<boolean>((r) => (release = r)))
     expect(container.textContent).toContain("0x000000...0000c3")
-    expect(container.textContent).toContain("Send to")
+    await vi.waitFor(() =>
+      expect(getBroadcastLedger().get(SIPA)).toMatchObject({ kind: "registration" }),
+    )
     expect(
       container.querySelector('[data-testid="registration-address-publishing"]'),
     ).not.toBeNull()
-    expect(container.textContent).toContain("Publishing your deposit address…")
-    expect(button("Retry")).toBeUndefined()
-    await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, { broadcast: true })
-      release(true)
-    })
+    await act(async () => void (await getPendingStore().upsert(ACCOUNT, { broadcast: true })))
     expect(container.textContent).toContain("0x000000...0000c3")
     expect(container.querySelector('[data-testid="registration-address-publishing"]')).toBeNull()
-    expect(container.textContent).not.toContain("Publishing your deposit address…")
-    expect(h.buildRetrySignDeps).not.toHaveBeenCalled()
   })
 
-  it("a signup that chose the deposit starts its proof on the pending step, not before", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
-    const start = vi.fn(async () => true)
-    h.claimTag.mockImplementation(async (tag: string) => {
-      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, broadcast: false }))
-      return {
-        kind: "pending",
-        claim: CLAIM,
-        oxideAccount: ACCOUNT,
-        broadcastDone: new Promise<boolean>(() => {}),
-        startBroadcast: start,
-      }
-    })
-    await render("/claim/taga")
-    await click("landing-signin")
-    await act(async () =>
-      buttons()
-        .find((b) => b.textContent?.startsWith("Deposit"))!
-        .click(),
-    )
-    // The proof behind the address has begun, and the address shows beside its status.
-    expect(container.textContent).toContain("0x000000...0000c3")
-    expect(start).toHaveBeenCalledTimes(1)
-    expect(container.textContent).toContain("Publishing your deposit address…")
-  })
-
-  it("a free name entering first lands on the wallet with the activation sheet before its proof starts", async () => {
+  it("a free name entering first owes nothing from the wizard: the activation sheet does", async () => {
     resetActivationPrompt()
-    const start = vi.fn(async () => true)
-    h.claimTag.mockImplementation(async (tag: string) => {
-      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, broadcast: false }))
-      return {
-        kind: "pending",
-        claim: { ...CLAIM, terms: TERMS },
-        oxideAccount: ACCOUNT,
-        broadcastDone: new Promise<boolean>(() => {}),
-        startBroadcast: start,
-      }
-    })
+    claimUnpublished({ ...CLAIM, terms: TERMS })
     try {
       await render("/claim/taga?fee=waived")
       await click("landing-signin")
       await click("I'll do this later")
-      expect(container.textContent).toContain("all-set")
-      // Nothing proves while "All set!" shows: the page is the user's.
-      expect(start).not.toHaveBeenCalled()
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 1_600))
       })
       expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-      // Home is up with the activation sheet raised; only now does the proof start behind them.
       expect(isActivationPromptOpen()).toBe(true)
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 10))
-      })
-      expect(start).toHaveBeenCalledTimes(1)
+      expect(getBroadcastLedger().get(SIPA)).toBeNull()
     } finally {
       resetActivationPrompt()
     }
-  })
-
-  it("leaves a failed deferred broadcast to the ledger: no forced tick, no prompt", async () => {
-    h.runDetectionTick.mockResolvedValue("pending")
-    let release!: (ok: boolean) => void
-    await walkDeferred(new Promise<boolean>((r) => (release = r)))
-    const ticksBefore = h.runDetectionTick.mock.calls.length
-    await act(async () => {
-      release(false)
-    })
-    expect(h.runDetectionTick.mock.calls.length).toBe(ticksBefore)
-    expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
   })
 })
 
@@ -2180,7 +2126,7 @@ describe("signup in an app's built-in browser", () => {
     expect(cta()).toBeDefined()
   })
 
-  it("a silent hand-off still running when the wait gives up keeps its spinner: no card, no button", async () => {
+  it("a silent hand-off still running keeps the setup spinner: no card, no button", async () => {
     // The bridge left material, so the silent attempt claims behind the spinner; the claim hangs.
     h.resolveHandoff.mockResolvedValue(fakeResolved)
     let settle!: () => void
@@ -2201,7 +2147,7 @@ describe("signup in an app's built-in browser", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(25_001)
       })
-      expect(container.textContent).toContain("Get instant access")
+      expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
       expect(notice()).toBeNull()
       expect(cta()).toBeUndefined()
       expect(h.createAccount).not.toHaveBeenCalled()
@@ -3033,7 +2979,10 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       earnedExpected: true,
     })
     const newAddress = "0x00000000000000000000000000000000000000c9"
+    let ledgerHeld: boolean | undefined
     h.claimTag.mockImplementation(async () => {
+      // No broadcast of the old address may start while the replacement decides on the rail.
+      ledgerHeld = userFlowActive()
       // The old address was broadcast, so the rail's one use is gone.
       await getPendingStore().upsert(ACCOUNT, {
         sipaAddress: newAddress,
@@ -3064,6 +3013,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       undefined,
       expect.objectContaining({ sipaAddress: original.sipaAddress, broadcast: true }),
     )
+    expect(ledgerHeld).toBe(true)
     expect(h.runDetectionTick).not.toHaveBeenCalled()
     expect(getPendingStore().current()?.sipaAddress).toBe(newAddress)
     expect(loadRegistrationTerms(ACCOUNT)).toMatchObject({ fee: TERMS.fee })
@@ -3079,6 +3029,75 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     // No deposit was refunded, so nothing bought wallet entry.
     expect(button("Back to wallet")).toBeUndefined()
     expect(button("Enter now, deposit later")).toBeDefined()
+  })
+
+  it("owes nothing for an old-price address a payment link would fund, while it is to be replaced", async () => {
+    resetBroadcastsForTests()
+    await seedRecord({ fee: "10000000000000000000", broadcast: false, retries: 3 })
+    const original = getPendingStore().current()!
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 4102444800,
+      fee: original.fee,
+      minDeposit: "5000000000000000000",
+      feeWaived: false,
+      earnedExpected: true,
+      paylinkFunded: true,
+      paylinkId: "id:paylink-frag",
+    })
+    stashTicketSignup({
+      fragment: "paylink-frag",
+      threshold: (2n * 10n ** 18n).toString(),
+      schedule: { fee: (10n ** 18n / 2n).toString(), minDeposit: "0" },
+      amount: (20n * 10n ** 18n).toString(),
+    })
+    await render("/claim/taga?fee=waived")
+    await settleReads()
+    expect(button("Register at earned price")).toBeDefined()
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    expect(getBroadcastLedger().get(original.sipaAddress)).toBeNull()
+  })
+
+  it("stops a replacement whose old address has a broadcast still undecided, to be asked for again", async () => {
+    resetBroadcastsForTests()
+    await seedRecord({ fee: "10000000000000000000", broadcast: false, retries: 3 })
+    const original = getPendingStore().current()!
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 4102444800,
+      fee: original.fee,
+      minDeposit: "5000000000000000000",
+      feeWaived: false,
+      earnedExpected: true,
+    })
+    // An earlier page sent the old address's broadcast; the chain has not decided it.
+    await getBroadcastLedger().enqueue({
+      address: original.sipaAddress,
+      kind: "registration",
+      scope: null,
+      source: { type: "registration", account: ACCOUNT },
+      txHash: `0x${"aa".repeat(32)}`,
+    })
+    await render("/claim/taga?fee=waived")
+    await settleReads()
+    vi.useFakeTimers()
+    try {
+      await act(async () => {
+        button("Register at earned price")!.click()
+        await vi.advanceTimersByTimeAsync(60_001)
+      })
+      expect(container.textContent).toContain("The original address is still being published")
+      expect(h.claimTag).not.toHaveBeenCalled()
+      expect(userFlowActive()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("a replacement whose session died past its checkpoint still completes manually after a reload", async () => {
@@ -3693,7 +3712,59 @@ describe("the setup spinner applies what the hand-off decides", () => {
     return () => settle
   }
 
-  it("a claim that succeeds after the wait gave up still enters, with no second claim", async () => {
+  it("a Cancel while the wallet still boots keeps the hand-off from starting once it boots", async () => {
+    h.resolveHandoff.mockResolvedValue(fakeResolved)
+    const wallet = h.aztec.obsidionWallet
+    h.aztec.obsidionWallet = undefined
+    vi.useFakeTimers()
+    try {
+      await render(HANDOFF)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(25_001)
+      })
+      await act(async () => {
+        button("Cancel")!.click()
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      h.aztec.obsidionWallet = wallet
+      await render(HANDOFF)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(h.resolveHandoff).not.toHaveBeenCalled()
+      expect(container.textContent).toContain("Get instant access")
+    } finally {
+      h.aztec.obsidionWallet = wallet
+      vi.useRealTimers()
+    }
+  })
+
+  it("offers Cancel on the spinner once the hold passes, which falls back to the terms sheet", async () => {
+    h.resolveHandoff.mockResolvedValue(fakeResolved)
+    deferredClaim()
+    vi.useFakeTimers()
+    try {
+      await render(HANDOFF)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(button("Cancel")).toBeUndefined()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(25_001)
+      })
+      expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
+      await act(async () => {
+        button("Cancel")!.click()
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(container.querySelector('[data-testid="handoff-entering"]')).toBeNull()
+      expect(container.textContent).toContain("Get instant access")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("waits out a slow claim on the spinner, with no sheet between it and the wallet", async () => {
     // The bridge left material, so the silent attempt runs the claim behind the spinner.
     h.resolveHandoff.mockResolvedValue(fakeResolved)
     const claim = deferredClaim()
@@ -3705,11 +3776,10 @@ describe("the setup spinner applies what the hand-off decides", () => {
       })
       expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(25_001)
+        await vi.advanceTimersByTimeAsync(60_000)
       })
-      // The wait gave up on the terms sheet, which can ask again.
-      expect(container.textContent).toContain("Get instant access")
-      expect(h.navigate).not.toHaveBeenCalled()
+      expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
+      expect(container.textContent).not.toContain("Get instant access")
 
       await act(async () => {
         claim().resolve()
@@ -3721,6 +3791,24 @@ describe("the setup spinner applies what the hand-off decides", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("lands a hand-off that must deposit to enter on the deposit step, with its address", async () => {
+    h.config.admissionGate = true
+    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.resolveHandoff.mockResolvedValue(fakeResolved)
+    const claim = deferredClaim()
+    await render(HANDOFF)
+    await act(async () => {
+      claim().resolve()
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-testid="handoff-entering"]')).toBeNull(),
+    )
+    expect(container.textContent).toContain("Send to")
+    expect(container.textContent).toContain("0x000000...0000c3")
+    expect(loadWalletIdentity()).toBeNull()
   })
 
   it("a hand-off that commits another account than this page loaded reloads before the claim", async () => {
@@ -3775,7 +3863,7 @@ describe("the setup spinner applies what the hand-off decides", () => {
     expect(h.navigate).not.toHaveBeenCalled()
   })
 
-  it("a claim refused after the wait gave up shows its error over the terms sheet", async () => {
+  it("a slow claim that is refused shows its error over the terms sheet", async () => {
     h.resolveHandoff.mockResolvedValue(fakeResolved)
     const claim = deferredClaim()
     vi.useFakeTimers()
@@ -3784,7 +3872,7 @@ describe("the setup spinner applies what the hand-off decides", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(25_001)
       })
-      expect(container.textContent).toContain("Get instant access")
+      expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
 
       await act(async () => {
         claim().reject(new Error("claim refused late"))
@@ -5706,7 +5794,8 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(button("Enter now, deposit later")).toBeUndefined()
     })
 
-    it("holds the claim of a bound link while the address is unpublished, and says so", async () => {
+    it("holds the claim of a bound link while the address is unpublished, and owes its broadcast", async () => {
+      resetBroadcastsForTests()
       screenProps = {}
       await seedRecord({ broadcast: false })
       saveRegistrationTerms({
@@ -5726,6 +5815,12 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(container.textContent).not.toContain("Send 15 DAI")
       expect(button("Claim your payment")?.disabled).toBe(true)
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+      // The claim it holds needs the address published, so the step owes its broadcast.
+      await vi.waitFor(() =>
+        expect(getBroadcastLedger().get(getPendingStore().current()!.sipaAddress)).toMatchObject({
+          kind: "registration",
+        }),
+      )
     })
 
     it("re-reads the activation at the click: a burn already out claims nothing", async () => {

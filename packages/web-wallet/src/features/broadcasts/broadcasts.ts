@@ -47,6 +47,14 @@ export function payloadDeadlineMs(payload: RegistrationBroadcastPayload): number
 /** Payloads a session just signed, so the first attempt needs no re-sign. Gone on reload. */
 export const freshPayloads = new Map<string, RegistrationBroadcastPayload>()
 
+/** The session's payload, kept for when a sheet shows the address and owes its broadcast. */
+export function rememberRegistrationPayload(
+  sipaAddress: string,
+  payload: RegistrationBroadcastPayload,
+): void {
+  freshPayloads.set(sipaAddress.toLowerCase(), payload)
+}
+
 /**
  * Owe a registration's broadcast. `payload` is the session's own, so the first attempt reuses it;
  * `now` drops a backoff, for the user's own retry.
@@ -68,8 +76,8 @@ export async function oweRegistrationBroadcast(
 }
 
 /**
- * Resolves true once the address's broadcast is with the network, false once an attempt at it
- * fails or the job ends without one.
+ * Resolves true once the address's broadcast landed, false once an attempt at it fails or the job
+ * ends without one.
  */
 export function broadcastSettled(address: string): Promise<boolean> {
   const ledger = getBroadcastLedger()
@@ -79,7 +87,7 @@ export function broadcastSettled(address: string): Promise<boolean> {
       const job = ledger.get(address)
       failures ??= job?.failures ?? 0
       const outcome =
-        job?.state === "sent" || job?.state === "landed"
+        job?.state === "landed"
           ? true
           : !job || job.failures > failures
           ? false

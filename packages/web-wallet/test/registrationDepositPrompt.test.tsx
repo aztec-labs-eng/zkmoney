@@ -139,6 +139,9 @@ const {
   closeActivationPrompt,
 } = await import("../src/features/onboarding/activationPrompt")
 const { saveRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
+const { getBroadcastLedger, resetBroadcastsForTests } = await import(
+  "../src/features/broadcasts/broadcasts"
+)
 const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
 const { recordDepositAdmission } = await import("../src/features/identity/admission")
@@ -490,18 +493,24 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
 
-  it("shows an unpublished registration's address at once, with its publishing status until it lands", async () => {
+  it("shows an unpublished registration's address at once, owes its broadcast, and shows its status until it lands", async () => {
+    resetBroadcastsForTests()
     await pendingName({ broadcast: false, retries: 1 })
     paidTerms()
     await render()
     await settleReads()
+    await vi.waitFor(() =>
+      expect(getBroadcastLedger().get(SIPA)).toMatchObject({ kind: "registration" }),
+    )
     expect(container.textContent).toContain(
       `Send at least ${ask("standard")} to claim your tag and activate your account.`,
     )
     expect(container.textContent).not.toContain("was not published")
     // Safe to fund now: the ledger publishes it, and funds wait at the address meanwhile.
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
-    expect(container.textContent).toContain("Getting your fresh deposit address ready.")
+    expect(
+      container.querySelector('[data-testid="registration-address-publishing"]'),
+    ).not.toBeNull()
     expect(button("Check registration")).toBeUndefined()
 
     await act(async () => {
@@ -509,7 +518,17 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     })
     await settleReads()
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
-    expect(container.textContent).not.toContain("Getting your fresh deposit address ready.")
+    expect(container.querySelector('[data-testid="registration-address-publishing"]')).toBeNull()
+  })
+
+  it("owes nothing for an address it does not show", async () => {
+    resetBroadcastsForTests()
+    await pendingName({ broadcast: false, retries: 3 })
+    paidTerms({ deadline: Math.floor((Date.now() - DAY) / 1000) })
+    await render()
+    await settleReads()
+    expect(container.textContent).toContain("Your reservation for @taga ended")
+    expect(getBroadcastLedger().get(SIPA)).toBeNull()
   })
 
   it("an unpublished registration whose reservation ended leads to registering again", async () => {
