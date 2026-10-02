@@ -1,8 +1,8 @@
 name: Deploy Launch Campaign (AWS)
 
-# Campaign deployment entry point, called with every layer by a v-tag production release and
-# dispatchable directly with tick-what-you-ship inputs. Each layer — infra, backend, frontend — is
-# the same reusable workflow the CD path calls, so there is one job body per layer, not two.
+# Campaign deployment entry point: one reusable job body per layer — infra, backend, frontend. A v-tag
+# production release and staging CD on a push to next (deploy-launch-campaign.yml) call it with every
+# layer; a direct dispatch ticks what it ships.
 #
 # Direct dispatch is staging-only; a credential-free guard refuses production unless the caller
 # is running from a release tag, and every credentialed job sits behind the target's GitHub

@@ -50,6 +50,7 @@ import {
 } from "./features/onboarding/webRegistration"
 import { campaignClaimSigner, walletResumeExtras } from "./features/onboarding/registrationResume"
 import { startCampaignClaimNoticeLoop } from "./features/identity/campaignClaimNotice"
+import { watchWalletPresence } from "./features/identity/walletPresence"
 import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
@@ -71,6 +72,8 @@ import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { EarnScreen } from "./features/earn/EarnScreen"
 import { parseUsdToAtomic } from "./features/earn/earnFormat"
 import { getEarnService } from "./features/earn/earnGateway"
+import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
+import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
@@ -194,6 +197,7 @@ function RegistrationDetectionMount() {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
   useEffect(() => watchRegistrationRail(), [])
+  useEffect(() => watchWalletPresence(), [])
   useEffect(() => {
     const config = getConfig()
     return startDetectionLoop(
@@ -562,7 +566,19 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                               element={<NewRequestLinkScreen />}
                                             />
                                             <Route path="send" element={<SendScreen />} />
-                                            <Route path="withdraw" element={<WithdrawScreen />} />
+                                            <Route path="withdraw">
+                                              <Route element={<WithdrawMethodScreen />}>
+                                                <Route index element={null} />
+                                                <Route
+                                                  path="existing"
+                                                  element={<WithdrawScreen />}
+                                                />
+                                              </Route>
+                                              <Route
+                                                path="fresh"
+                                                element={<WithdrawFreshScreen />}
+                                              />
+                                            </Route>
                                           </Route>
                                         </Route>
                                       </Route>

@@ -8,6 +8,7 @@
 import { RelatedOriginPasskeyError } from "../policy/passkeyErrors.js"
 import { encodeUserHandle } from "./userHandle.js"
 import { isRpDomainSuffix } from "../policy/relyingParty.js"
+import { iosBelowFloor, parseUserAgent } from "../policy/userAgentInfo.js"
 import { authDataFromAttestation, p256FromAuthData, p256FromSpki } from "./attestation.js"
 import {
   parseAaguid,
@@ -217,6 +218,8 @@ const WEDGED_TAB_MESSAGE =
 const EVICTED_MESSAGE = "evicted a wedged passkey request"
 const NO_CREATED_CREDENTIAL_MESSAGE = "Passkey creation returned no credential"
 const NO_ASSERTED_CREDENTIAL_MESSAGE = "Passkey assertion returned no credential"
+const BITWARDEN_RP_REFUSAL_MESSAGE = "'rp.id' cannot be used with the current origin"
+const BITWARDEN_NOT_ALLOWED_MESSAGE = "The operation either timed out or was not allowed."
 const NOT_ES256_PREFIX = "Passkey was created with algorithm "
 const NOT_ES256_SUFFIX = ", not ES256; the account contract requires P-256"
 
@@ -253,6 +256,11 @@ export function isNoCredentialError(error: unknown): boolean {
 export function isUnsupportedAlgorithmError(error: unknown): boolean {
   const { message } = describeError(error)
   return Boolean(message?.startsWith(NOT_ES256_PREFIX) && message.endsWith(NOT_ES256_SUFFIX))
+}
+
+function isRpRefusal(error: unknown): boolean {
+  const { name, message } = describeError(error)
+  return name === "SecurityError" || message === BITWARDEN_RP_REFUSAL_MESSAGE
 }
 
 export type CeremonyTiming = {
@@ -556,19 +564,43 @@ function notify(hook: PasskeyRequestHook | undefined, signal: () => PasskeyReque
   }
 }
 
+/** How long the browser held each rejected request, keyed by the error the ceremony threw for it. */
+const heldFor = new WeakMap<object, number>()
+
+/**
+ * How long the browser held the request `error` came from, issue to rejection; undefined for an
+ * error no request threw. Waits before the issue, for the tab or for focus, are not counted.
+ */
+export function requestHeldMs(error: unknown): number | undefined {
+  return typeof error === "object" && error !== null ? heldFor.get(error) : undefined
+}
+
 async function withRpError<T>(rpId: string, request: () => Promise<T>): Promise<T> {
+  const issuedAt = Date.now()
   try {
     return await request()
   } catch (error) {
-    if (
-      (error as { name?: string })?.name === "SecurityError" &&
-      typeof location !== "undefined" &&
-      !isRpDomainSuffix(location.hostname, rpId)
-    ) {
-      throw new RelatedOriginPasskeyError(rpId)
-    }
-    throw error
+    const thrown = rpErrorFor(rpId, error)
+    if (typeof thrown === "object" && thrown !== null) heldFor.set(thrown, Date.now() - issuedAt)
+    throw thrown
   }
+}
+
+function rpErrorFor(rpId: string, error: unknown): unknown {
+  if (
+    isRpRefusal(error) &&
+    typeof location !== "undefined" &&
+    !isRpDomainSuffix(location.hostname, rpId)
+  ) {
+    return new RelatedOriginPasskeyError(error, {
+      iosBelowFloor: iosBelowFloor(parseUserAgent({ userAgent: navigator.userAgent })),
+    })
+  }
+  const { name, message } = describeError(error)
+  if (name === "Error" && message === BITWARDEN_NOT_ALLOWED_MESSAGE) {
+    return new DOMException(message, "NotAllowedError")
+  }
+  return error
 }
 
 export class BrowserPasskeyCeremony implements PasskeyCeremony {

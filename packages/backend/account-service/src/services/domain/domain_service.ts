@@ -36,6 +36,8 @@ import { buildSignedTermsTypedData } from "./registrationTerms.js"
 const RETRY_AFTER_CLOCK_SEC = 15
 // A last-good chain read younger than this still anchors the deadline; L1 blocks land ~12s apart.
 const CLOCK_STALENESS_WINDOW_MS = 60_000
+/** The unauthenticated availability probe reuses a chain read this young, so a flood costs one L1 call, not one each. */
+const PROBE_CLOCK_FRESH_MS = 5_000
 
 export interface SignNameInput {
   keyId: string
@@ -104,6 +106,7 @@ export class DomainService {
   ) {}
 
   private lastChainRead: { chainSeconds: number; atMs: number } | null = null
+  private pendingChainRead: Promise<number> | null = null
 
   /**
    * Refusing beats falling back to wall time here. A claim signed off the wrong clock is not
@@ -113,10 +116,17 @@ export class DomainService {
    * (projected forward on the wall clock); past the staleness window the refusal is a 503 that
    * consumes no attempt.
    */
-  private async nowSeconds(): Promise<number> {
+  private async nowSeconds(maxAgeMs = 0): Promise<number> {
     if (!this.chainNow) return Math.floor(Date.now() / 1000)
+    const fresh = this.lastChainRead
+    if (fresh && Date.now() - fresh.atMs < maxAgeMs) {
+      return fresh.chainSeconds + Math.floor((Date.now() - fresh.atMs) / 1000)
+    }
     try {
-      const chainSeconds = await this.chainNow()
+      this.pendingChainRead ??= this.chainNow().finally(() => {
+        this.pendingChainRead = null
+      })
+      const chainSeconds = await this.pendingChainRead
       this.lastChainRead = { chainSeconds, atMs: Date.now() }
       return chainSeconds
     } catch {
@@ -173,7 +183,7 @@ export class DomainService {
     grantToken?: string,
     bootstrap?: string,
   ): Promise<AvailabilityResult> {
-    const nowSeconds = await this.nowSeconds()
+    const nowSeconds = await this.nowSeconds(PROBE_CLOCK_FRESH_MS)
     try {
       const tokenHash = grantToken
         ? createHash("sha256").update(grantToken, "utf8").digest()

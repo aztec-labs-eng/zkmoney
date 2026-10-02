@@ -444,8 +444,8 @@ async function ceremonyPath(
   own?: PasskeyRequestScope,
 ) {
   if (cancel?.aborted) throw new GateCancelledError()
-  // A hand-off's prompt is asked from the intro, off no button of its own, so the gate holds a
-  // sheet even on a phone: the tap it waits for is the activation the assertion needs.
+  // A hand-off's prompt runs off no button of its own, so the gate holds a sheet even on a phone:
+  // the tap it waits for is the activation the assertion needs.
   const { signal } = await gate(request.handoff ? { anchor: true } : undefined)
   if (cancel?.aborted) throw new GateCancelledError()
   const attempt = attemptFrom(signal)
@@ -1021,7 +1021,8 @@ async function registrationSessionDeps(
 
 /**
  * The link's note covers the ticket burn on the advertised ticket schedule at the portal's live
- * cut. An unread cut or an unadvertised schedule prices nothing, and nothing is spent on a guess.
+ * cut, with no prover tip: registration does not need one, so gas never fails a link here. An
+ * unread cut or an unadvertised schedule prices nothing, and nothing is spent on a guess.
  */
 export async function linkCoversTicketBurn(
   amount: bigint,
@@ -1029,7 +1030,8 @@ export async function linkCoversTicketBurn(
 ): Promise<boolean> {
   if (!advertised) return false
   const cut = await currentFpcFundingCut()
-  return goldenTicketCoverage(amount, advertised, { withdrawalCut: cut, depositCut: cut }).covers
+  return goldenTicketCoverage(amount, advertised, { withdrawalCut: cut, depositCut: cut }, 0n)
+    .covers
 }
 
 /** How a ticket-funded signup's redemption went before its claim was signed. */

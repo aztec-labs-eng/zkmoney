@@ -1,7 +1,11 @@
+import { WINDOWS_HELLO } from "./passkeyProviders.js"
+
 /**
  * Typed refusals from the passkey policy. Each carries a plain-language message the screens can
  * show as-is and a stable `name` the screens and tests can branch on.
  */
+
+import { IOS_FLOOR_COPY, MAC_BROWSER_FLOOR_COPY } from "./refusalCopy.js"
 
 /** Every refusal the passkey policy raises; a screen stays put and offers a retry on one. */
 export class PasskeyPolicyError extends Error {}
@@ -18,12 +22,48 @@ export class SecurityKeyRequiredError extends PasskeyPolicyError {
   }
 }
 
-/** A laptop ceremony answered from the laptop's own passkey instead of another device. */
+/**
+ * A laptop ceremony answered from the laptop's own passkey instead of another device. A sign-up
+ * whose answering provider is known names it, so the retry can get past that provider's offer; an
+ * unnamed sign-up is told where to create the passkey, since it has none yet.
+ */
 export class PhoneRequiredError extends PasskeyPolicyError {
-  constructor() {
-    super("Scan the QR code with the phone that holds your passkey, or plug in your security key.")
+  readonly providerName?: string
+
+  constructor(options: { providerName?: string; ceremony?: "create" | "sign-in" } = {}) {
+    super(phoneRequiredMessage(options.providerName, options.ceremony ?? "sign-in"))
+    this.providerName = options.providerName
     this.name = "PhoneRequiredError"
   }
+}
+
+function phoneRequiredMessage(
+  providerName: string | undefined,
+  ceremony: "create" | "sign-in",
+): string {
+  if (providerName === WINDOWS_HELLO) {
+    return (
+      "Windows Hello saved this passkey on this computer, but a sign-up here needs a phone over a " +
+      "QR code, or a security key. When you try again and Windows offers to save it with Windows " +
+      "Hello, choose another way to save it, then pick your phone or a security key."
+    )
+  }
+  // "This device", not "this computer": a phone in desktop mode also counts as a laptop.
+  if (providerName) {
+    return (
+      `${providerName} saved this passkey on this device, but a sign-up here needs a phone over a ` +
+      `QR code, or a security key. When you try again, skip ${providerName}'s offer on this ` +
+      "device. If a QR code appears, scan it with your phone. Or use your security key."
+    )
+  }
+  if (ceremony === "create") {
+    return (
+      "To sign up on this computer, create your passkey on your phone or a security key. When you " +
+      "try again, skip any offer from a password manager on this computer. If a QR code appears, " +
+      "scan it with your phone. Or use your security key."
+    )
+  }
+  return "Scan the QR code with the phone that holds your passkey, or plug in your security key."
 }
 
 /** A phone creation was handed to another phone over QR instead of answering on this device. */
@@ -144,10 +184,7 @@ export class NoWalletForPasskeyError extends PasskeyPolicyError {
 /** This browser is below the floor for creating a wallet passkey on a phone. */
 export class PhoneUnreachableError extends PasskeyPolicyError {
   constructor() {
-    super(
-      "This browser can't create a wallet passkey with your phone. Update it, or open zk.money in " +
-        "a current version of Chrome or Safari.",
-    )
+    super(MAC_BROWSER_FLOOR_COPY)
     this.name = "PhoneUnreachableError"
   }
 }
@@ -171,10 +208,16 @@ export class AmbiguousPasskeyError extends PasskeyPolicyError {
   }
 }
 
+/** The browser refused a request for a passkey that belongs to another zk.money site. */
 export class RelatedOriginPasskeyError extends PasskeyPolicyError {
-  constructor(rpId: string) {
+  constructor(cause?: unknown, options: { iosBelowFloor?: boolean } = {}) {
     super(
-      `This browser could not authorize passkeys for ${rpId} on this site. Update your browser and try again. If it still fails, contact support.`,
+      options.iosBelowFloor
+        ? IOS_FLOOR_COPY
+        : "A browser extension, such as a password manager, may have blocked the passkey request on this site. " +
+            "Turn off the extension's passkey option for this site, or use another browser, then try again. " +
+            "If it still fails, contact support.",
+      { cause },
     )
     this.name = "RelatedOriginPasskeyError"
   }

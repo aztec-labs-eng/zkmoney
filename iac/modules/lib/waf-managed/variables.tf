@@ -71,6 +71,33 @@ variable "managed_rule_overrides" {
   default     = {}
 }
 
+variable "large_body_route" {
+  description = "The one route exempt from the CommonRuleSet 8 KiB body ceiling. Host is matched exactly, case-insensitively. Null keeps the ceiling everywhere."
+  type = object({
+    host      = string
+    method    = string
+    uri_regex = string
+  })
+  default = null
+  validation {
+    condition = var.large_body_route == null ? true : (
+      length(var.large_body_route.host) > 0 &&
+      var.large_body_route.host == lower(var.large_body_route.host) &&
+      can(regex("^[A-Z]+$", var.large_body_route.method)) &&
+      length(var.large_body_route.uri_regex) > 0 &&
+      length(var.large_body_route.uri_regex) <= 512
+    )
+    error_message = "large_body_route requires a lower-case host, an upper-case method and a nonempty URI regex of at most 512 characters."
+  }
+}
+
+variable "managed_rule_blocks" {
+  description = "Managed group name to rule names forced to Block, for rules AWS ships as Count. count_mode still counts them."
+  type        = map(list(string))
+  default     = {}
+  nullable    = false
+}
+
 variable "rate_limit_uri_regex" {
   description = "Optional regex matching viewer URI paths counted by the rate rule, before CloudFront rewrites. Null counts all paths."
   type        = string
@@ -95,6 +122,24 @@ variable "rate_limit_additional_host_path" {
       length(var.rate_limit_additional_host_path.uri_regex) <= 512
     )
     error_message = "rate_limit_additional_host_path requires a host and a nonempty URI regex of at most 512 characters."
+  }
+}
+
+variable "route_rate_limits" {
+  description = "Extra per-IP buckets for single routes, keyed by rule name. uri_regex matches the URL-decoded viewer path; a matching request still counts toward RateLimitPerIp. They follow the rate rule's enforcement."
+  type = map(object({
+    uri_regex      = string
+    limit_per_5min = number
+  }))
+  default  = {}
+  nullable = false
+  validation {
+    condition = alltrue([for name, r in var.route_rate_limits :
+      can(regex("^[A-Za-z0-9_-]{1,128}$", name)) &&
+      length(r.uri_regex) > 0 && length(r.uri_regex) <= 512 &&
+      r.limit_per_5min >= 10 && r.limit_per_5min <= 2000000000 && floor(r.limit_per_5min) == r.limit_per_5min
+    ])
+    error_message = "route_rate_limits keys must be WAF rule names, each uri_regex nonempty and at most 512 characters, and each limit_per_5min an integer between 10 and 2000000000."
   }
 }
 

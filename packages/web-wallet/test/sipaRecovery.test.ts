@@ -5,7 +5,14 @@
  * fake, so what these tests assert is the wiring.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex } from "viem"
+import {
+  encodeAbiParameters,
+  encodeEventTopics,
+  erc20Abi,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 
 const SIPA = `0x${"11".repeat(20)}` as Address
@@ -133,7 +140,7 @@ describe("recoverSipaDeposit", () => {
     waitForReceipt: vi.fn(async () => true),
   }
   const run = vi.fn(async () => HASH)
-  const store = { get: vi.fn(() => null), upsert: vi.fn() }
+  const store = { get: vi.fn(() => null), upsert: vi.fn(), update: vi.fn() }
   const stealthKey = { scalar: 7n, publicKey: { x: 1n, y: 2n } }
 
   const deployment = {
@@ -143,17 +150,15 @@ describe("recoverSipaDeposit", () => {
   }
   const DAI = { address: TUPLE_TOKEN, symbol: "DAI", decimals: 18 }
   const USDC = { address: TYPED, symbol: "USDC", decimals: 6 }
-  /** Answers the holding read with `balance` in the first token asked for, unless `held` says otherwise. */
-  const holding = (balance: bigint, held?: typeof USDC) =>
-    vi.fn(async (_sipa: Address, tokens: (typeof DAI)[]) => ({
-      token: held ?? tokens[0],
-      status: { balance, scaledBalance: balance, fee: 0n, fpcFundingCut: 0n, sweepable: false },
-    }))
-  const deps = (readHolding: ReturnType<typeof holding>, tokens = [DAI]) => ({
+  /** Answers each token's balance read from `held`, and zero for any other token. */
+  const balances = (held: Record<Address, bigint> = {}) =>
+    vi.fn(async (_sipa: Address, token: Address) => held[token] ?? 0n)
+  const deps = (readBalance = balances(), tokens = [DAI], eth = 0n) => ({
     channel,
     chainId: 11155111,
     tokens: tokens as [typeof DAI, ...(typeof DAI)[]],
-    readHolding,
+    readBalance,
+    readEthBalance: vi.fn(async () => eth),
     readReceipt: async () =>
       ({
         status: "success",
@@ -180,19 +185,17 @@ describe("recoverSipaDeposit", () => {
   })
 
   it("refuses a deposit whose note has not been discovered", async () => {
-    const readHolding = holding(5n)
+    const readBalance = balances({ [TUPLE_TOKEN]: 5n })
     await expect(
-      recoverSipaDeposit(record({ messageSecret: "" }), deps(readHolding)),
+      recoverSipaDeposit(record({ messageSecret: "" }), deps(readBalance)),
     ).rejects.toThrow(/still looking up this deposit's details/)
-    expect(readHolding).not.toHaveBeenCalled()
+    expect(readBalance).not.toHaveBeenCalled()
     expect(run).not.toHaveBeenCalled()
   })
 
   it("aborts on an empty SIPA rather than settling a deposit it never moved", async () => {
-    // A sweep that won the race leaves a zero balance: recoverERC20 would still confirm, moving
-    // nothing while marking the record recovered.
     await expect(
-      recoverSipaDeposit(record({ tokenAddress: RECORD_TOKEN }), deps(holding(0n))),
+      recoverSipaDeposit(record({ tokenAddress: RECORD_TOKEN }), deps()),
     ).rejects.toThrow(/already been swept/)
     expect(run).not.toHaveBeenCalled()
   })
@@ -200,24 +203,21 @@ describe("recoverSipaDeposit", () => {
   it("flags the current-token fallback as inconclusive on a zero balance", async () => {
     // Without its own tokenAddress the read hit the CURRENT deployment's token — wrong contract
     // for a historic-generation SIPA, so zero must not read as "swept".
-    await expect(recoverSipaDeposit(record(), deps(holding(0n)))).rejects.toThrow(
-      /predates token tracking/,
-    )
+    await expect(recoverSipaDeposit(record(), deps())).rejects.toThrow(/predates token tracking/)
     expect(run).not.toHaveBeenCalled()
   })
 
   it("runs the recovery against the channel's target and the record's token", async () => {
-    const RECORD = { address: RECORD_TOKEN, symbol: "DAI", decimals: 18 }
-    const readHolding = holding(5n, RECORD)
+    const readBalance = balances({ [RECORD_TOKEN]: 5n })
     const rec = record({ tokenAddress: RECORD_TOKEN })
-    await expect(recoverSipaDeposit(rec, deps(readHolding))).resolves.toBe(HASH)
-    // The manifest token leads so the others scale into its units; a token the list lacks is added.
-    expect(readHolding).toHaveBeenCalledWith(SIPA, [DAI, RECORD])
+    await expect(recoverSipaDeposit(rec, deps(readBalance))).resolves.toBe(HASH)
+    // A token the list lacks is read too.
+    expect(readBalance).toHaveBeenCalledWith(SIPA, RECORD_TOKEN)
     expect(run).toHaveBeenCalledWith(
       expect.objectContaining({
         record: rec,
         target: WALLET,
-        token: RECORD_TOKEN,
+        tokens: [RECORD_TOKEN],
         chainId: 11155111,
         stealthKey,
         store,
@@ -228,23 +228,47 @@ describe("recoverSipaDeposit", () => {
     )
   })
 
+  const ETH_RECORD = { tokenAddress: zeroAddress, tokenSymbol: "ETH", tokenDecimals: 18 }
+  const ACCOUNT = { origin: { protocol: "account" } as never }
+
+  it("recovers ETH with recoverETH's zero-address token", async () => {
+    const rec = record({ ...ETH_RECORD, ...ACCOUNT })
+    await expect(recoverSipaDeposit(rec, deps(balances(), [DAI], 10n ** 16n))).resolves.toBe(HASH)
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({ record: rec, tokens: [zeroAddress] }),
+    )
+  })
+
+  it("refuses an ETH deposit whose address holds no ETH", async () => {
+    const rec = record({ ...ETH_RECORD, ...ACCOUNT })
+    await expect(recoverSipaDeposit(rec, deps())).rejects.toThrow(/holds no ETH/)
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it("recovers the tokens of an ETH record without the account protocol, and never its ETH", async () => {
+    const d = deps(balances({ [TUPLE_TOKEN]: 5n }), [DAI], 1n)
+    await expect(recoverSipaDeposit(record(ETH_RECORD), d)).resolves.toBe(HASH)
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ tokens: [TUPLE_TOKEN] }))
+    expect(d.readEthBalance).not.toHaveBeenCalled()
+    await expect(recoverSipaDeposit(record(ETH_RECORD), deps())).rejects.toThrow(
+      /cannot recover ETH/,
+    )
+  })
+
   it("falls back to the manifest token for a record predating token tracking", async () => {
-    const readHolding = holding(5n)
-    await expect(recoverSipaDeposit(record(), deps(readHolding))).resolves.toBe(HASH)
-    expect(readHolding).toHaveBeenCalledWith(SIPA, [DAI])
-    expect(run).toHaveBeenCalledWith(expect.objectContaining({ token: TUPLE_TOKEN }))
+    await expect(recoverSipaDeposit(record(), deps(balances({ [TUPLE_TOKEN]: 5n })))).resolves.toBe(
+      HASH,
+    )
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ tokens: [TUPLE_TOKEN] }))
   })
 
   it("moves the accepted token that holds the funds, not the one the record names", async () => {
     const rec = record({ tokenAddress: TUPLE_TOKEN })
-    const readHolding = holding(5_000_000n, USDC)
-    await expect(recoverSipaDeposit(rec, deps(readHolding, [DAI, USDC]))).resolves.toBe(HASH)
-    // The manifest token leads even when the record names another: DAI dust must not outrank a
-    // six-decimal stable read in raw units.
-    expect(readHolding).toHaveBeenCalledWith(SIPA, [DAI, USDC])
+    const readBalance = balances({ [TYPED]: 5_000_000n })
+    await expect(recoverSipaDeposit(rec, deps(readBalance, [DAI, USDC]))).resolves.toBe(HASH)
     expect(run).toHaveBeenCalledWith(
       expect.objectContaining({
-        token: TYPED,
+        tokens: [TYPED],
         record: expect.objectContaining({
           tokenAddress: TYPED,
           tokenSymbol: "USDC",
@@ -252,6 +276,74 @@ describe("recoverSipaDeposit", () => {
         }),
       }),
     )
+  })
+
+  it("recovers every token with a balance in one run, the record's token first", async () => {
+    const rec = record({ tokenAddress: TYPED, ...ACCOUNT })
+    const readBalance = balances({ [TUPLE_TOKEN]: 5n, [TYPED]: 7n })
+    await expect(recoverSipaDeposit(rec, deps(readBalance, [DAI, USDC], 1n))).resolves.toBe(HASH)
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({ record: rec, tokens: [TYPED, TUPLE_TOKEN, zeroAddress] }),
+    )
+  })
+
+  describe("a token named in Settings", () => {
+    const stranded = { address: RECORD_TOKEN, symbol: "WETH", decimals: 18 }
+    const readBalance = () => balances({ [TUPLE_TOKEN]: 5n, [RECORD_TOKEN]: 7n })
+    /** One stored record; `update` writes a patch unless it answers null, as the real store does. */
+    const liveStore = (phase: SIPADepositRecord["phase"]) => {
+      const live = record({ phase, tokenAddress: TUPLE_TOKEN })
+      return {
+        live,
+        get: () => live,
+        upsert: vi.fn(),
+        update: vi.fn(async (_sipa: Address, patch: (r: SIPADepositRecord) => object | null) => {
+          const next = patch(live)
+          return next ? Object.assign(live, next) : null
+        }),
+      }
+    }
+    /** A run that writes `recovered` once its transaction confirms, as runSipaRecovery does. */
+    const runWrites = (onSigned?: () => void) =>
+      vi.fn(
+        async (d: { store: { upsert: (sipa: Address, patch: object) => Promise<unknown> } }) => {
+          onSigned?.()
+          await d.store.upsert(SIPA, { phase: "recovered" })
+          return HASH
+        },
+      )
+
+    it("is recovered with the deposit tokens", async () => {
+      const store = liveStore("recoverable")
+      const run = runWrites()
+      const d = { ...deps(readBalance()), store, stranded, run: run as never }
+      await expect(recoverSipaDeposit(store.live, d)).resolves.toBe(HASH)
+      expect(run.mock.lastCall?.[0]).toMatchObject({ tokens: [TUPLE_TOKEN, RECORD_TOKEN] })
+      expect(store.live.phase).toBe("recovered")
+    })
+
+    it("leaves a settled record as it was, even one settled while the recovery was signed", async () => {
+      const settled = liveStore("claimed")
+      const d = { ...deps(readBalance()), stranded }
+      await recoverSipaDeposit(settled.live, { ...d, store: settled, run: runWrites() as never })
+      expect(settled.live.phase).toBe("claimed")
+
+      const settling = liveStore("recoverable")
+      const signedThenClaimed = runWrites(() => (settling.live.phase = "claimed"))
+      await recoverSipaDeposit(settling.live, {
+        ...d,
+        store: settling,
+        run: signedThenClaimed as never,
+      })
+      expect(settling.live.phase).toBe("claimed")
+      expect(settling.upsert).not.toHaveBeenCalled()
+    })
+
+    it("refuses when the address no longer holds it", async () => {
+      const store = liveStore("claimed")
+      const d = { ...deps(balances({ [TUPLE_TOKEN]: 5n })), store, stranded }
+      await expect(recoverSipaDeposit(store.live, d)).rejects.toThrow(/no longer holds any WETH/)
+    })
   })
 
   it("remembers a registration deposit's recovery as its refund, whatever surface ran it", async () => {
@@ -281,12 +373,17 @@ describe("recoverSipaDeposit", () => {
     )
     expect(registrationRefunded(pending)).toBe(false)
     // Another token recovered off the address is not the registration's refund.
-    await recoverSipaDeposit(record(), deps(holding(5n)))
+    await recoverSipaDeposit(record(), deps(balances({ [TUPLE_TOKEN]: 5n })))
     expect(registrationRefunded(pending)).toBe(false)
     expect(getPendingStore().get(WALLET)?.phase).toBe("funded")
+    // The refund is read off an accepted token even when the recovery names ETH first.
     await recoverSipaDeposit(
-      record({ tokenAddress: RECORD_TOKEN }),
-      deps(holding(5n, { address: RECORD_TOKEN, symbol: "DAI", decimals: 18 })),
+      record({ ...ETH_RECORD, ...ACCOUNT }),
+      deps(
+        balances({ [RECORD_TOKEN]: 5n }),
+        [DAI, { address: RECORD_TOKEN, symbol: "DAI", decimals: 18 }],
+        1n,
+      ),
     )
     expect(registrationRefunded(pending)).toBe(true)
     expect(getPendingStore().get(WALLET)).toMatchObject({ phase: "awaiting_deposit" })

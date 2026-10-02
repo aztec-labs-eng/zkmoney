@@ -1,13 +1,15 @@
 # Dedicated Postgres for staging/prod: a small VPC with private RDS, both Lambdas joined to it,
 # and a NAT gateway for their internet egress (xAI, X API, AWS APIs). Dev stays on Neon (cheap),
-# so none of this exists there; staging mirrors what prod runs. The master password is
+# so none of this exists there; staging runs the smallest class. The master password is
 # RDS-managed (rotating, used only by the operator through the bastion tunnel); the app connects
 # as a static role the operator creates, and DATABASE_URL reaches the Lambdas via the campaign
 # secrets like every other environment. See the README's database section for the bring-up.
 
 locals {
   rds_enabled = contains(["staging", "prod"], var.environment)
-  vpc_cidr    = "10.84.0.0/16"
+  # Not db.t4g.micro: RDS reports no capacity for it in the staging instance's AZ (us-east-1b).
+  rds_instance_class = var.environment == "prod" ? "db.m7g.xlarge" : "db.t3.micro"
+  vpc_cidr           = "10.84.0.0/16"
   # Two AZs: RDS subnet groups require them even single-AZ.
   private_cidrs = ["10.84.0.0/20", "10.84.16.0/20"]
   public_cidrs  = ["10.84.128.0/20", "10.84.144.0/20"]
@@ -221,7 +223,7 @@ resource "aws_db_instance" "campaign" {
 
   engine         = "postgres"
   engine_version = "17"
-  instance_class = var.rds_instance_class
+  instance_class = local.rds_instance_class
 
   db_name  = "launch_campaign"
   username = "campaign_admin"

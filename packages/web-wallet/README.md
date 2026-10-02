@@ -217,10 +217,12 @@ no proxy.
 The whole site — SPA, assets and the `/svc/*` behaviors — sits behind HTTP basic auth in the same
 viewer-request function, with one exception on any host that serves a wallet — the canonical one
 and the `wallet-pr-<n>` previews. `GET` and `HEAD` of exactly `/og.png`, `/link` and
-`/request` serve the chat-app crawler behind a shared link's card (`index.html`'s Open Graph tags
-and the image they name); the app's scripts, `/claim`, everything under those paths and every
-other method stay gated. The credential lives in the distribution's CloudFront KeyValueStore (key
-`basic-auth`, value `Basic <base64(user:pass)>`; write it with
+`/request` serve the chat-app crawler behind a shared link's card (the Open Graph tags of
+`link.html` and `request.html`, which the edge serves at those paths, and the image they name),
+and `/favicon.png` serves the WalletConnect icon to wallet apps; the app's scripts, `/claim`,
+everything under those paths and every other method stay gated. The
+credential lives in the distribution's CloudFront KeyValueStore (key `basic-auth`, value
+`Basic <base64(user:pass)>`; write it with
 `aws cloudfront-keyvaluestore update-keys --kvs-arn <web_wallet_auth_kvs_arn output>`). An absent
 key disarms the gate — that is the public-launch state, and it means the KVS entry is the
 load-bearing part, never a build input. Rotation is a KVS write; no deploy.

@@ -2,7 +2,7 @@ import { Modal } from "../../ui/Modal"
 /**
  * The two exits from a deposit the relayer has not moved, behind one surface: finish the sweep
  * yourself (funds continue into the private balance, the deposit fee comes back) or recover
- * (`recoverERC20` sends them back out to an L1 address). A stuck deposit offers both, sweep first;
+ * (`recoverERC20` / `recoverETH` sends them back out to an L1 address). A stuck deposit offers both, sweep first;
  * one no sweep can ever move offers recovery alone.
  *
  * In a browser the connected wallet both pays and is paid; in the desktop launcher there is no
@@ -16,6 +16,7 @@ import {
   sipaSweepAllowed,
   useAztecContext,
   type SIPADepositRecord,
+  type SipaFundingToken,
 } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -26,7 +27,7 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { getConfig, l1ChainFor } from "../../config/env"
-import { showReportableError } from "../../errors/errorModal"
+import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -49,7 +50,7 @@ import {
 } from "../onboarding/registrationSweep"
 import { isWalletRejection, useL1Wallet } from "./l1Wallet"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
-import { selfSweep, SweepRefusedError } from "./sipaSweep"
+import { AlreadySweptError, selfSweep, SweepRefusedError } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
 import { DepositProcessingNotice } from "./DepositProcessingNotice"
 import { useSipaProcessing } from "./sipaProcessing"
@@ -78,17 +79,23 @@ const STUCK_COPY =
 
 const SWEEP_SUMMARY = "No relayer has picked this deposit up."
 
+export const SELF_SWEEP_PRIVACY =
+  "Sweeping it yourself is less private: it publicly links your Ethereum wallet to this deposit."
+
 const SWEEP_GAS =
   "You pay its Ethereum network fee in ETH; your wallet shows the amount before you approve."
 
 const SWEEP_SHARED =
   "It draws on the same shared network capacity as any other deposit, so it can't go through while capacity is insufficient. If a relayer sweeps first, your transaction fails and the deposit is unaffected."
 
-const SWEEP_DETAIL = `Sweep now sends it on from your Ethereum wallet, the same transaction a relayer would send: the funds continue into your private balance and the deposit fee comes back to your wallet as the network tip. ${SWEEP_SHARED}`
+const SWEEP_DETAIL = `"Sweep now" sends it on from your Ethereum wallet, the same transaction a relayer would send: the funds continue into your private balance and the deposit fee comes back to your wallet as the network tip. ${SWEEP_SHARED}`
 
-const REGISTRATION_SWEEP_DETAIL = `Sweep now sends it on from your Ethereum wallet: it registers your name, what is left after the fee continues into your private balance, and the network tip comes back to your wallet. ${SWEEP_SHARED}`
+const REGISTRATION_SWEEP_DETAIL = `"Sweep now" sends it on from your Ethereum wallet: it registers your name, what is left after the fee continues into your private balance, and the network tip comes back to your wallet. ${SWEEP_SHARED}`
 
 const RECOVER_SECONDARY_COPY = "Or send the funds back out to an Ethereum address instead."
+
+const STRANDED_COPY =
+  "Recovery sends this token, and any deposit token still at the address, out to an Ethereum address. It requires ETH for gas."
 
 const UNSWEEPABLE_RECOVER_COPY =
   "Recovery sends the funds back out to an Ethereum address. It requires ETH for gas."
@@ -107,6 +114,7 @@ export function DepositExitModal({
   reason,
   canSweep: offered,
   sweepable = false,
+  stranded,
   onClose,
 }: {
   record: SIPADepositRecord
@@ -116,6 +124,8 @@ export function DepositExitModal({
   canSweep: boolean
   /** A sweep could land but for capacity: a recovery sheet offers it once a read clears that. */
   sweepable?: boolean
+  /** A token named in Settings, with its balance at the address; the sheet recovers it. */
+  stranded?: { token: SipaFundingToken; balance: string }
   onClose: () => void
 }) {
   const config = getConfig()
@@ -148,6 +158,7 @@ export function DepositExitModal({
   const [notice, setNotice] = useState<string>()
   const [txHash, setTxHash] = useState<Hex>()
   const [refused, setRefused] = useState<string>()
+  const [nudged, setNudged] = useState(false)
   const {
     state: processingState,
     shown: processing,
@@ -170,8 +181,14 @@ export function DepositExitModal({
   // deposit source and withdrawal recipient are.
   const { verdict, cleared, rescreen } = useScreenedAddress(target, "deposit-exit")
   const gross = depositAmounts(record).grossDisplay
-  const amount = `${gross} ${record.tokenSymbol}`
+  const amount = stranded
+    ? `${stranded.balance} ${stranded.token.symbol}`
+    : `${gross} ${record.tokenSymbol}`
   const ready = !!target && (bridgeMode || !l1.wrongChain) && cleared
+  // Held only for the wallet: the exits look disabled but a click says what to do first.
+  const needsWallet = !bridgeMode && (!l1.account || l1.wrongChain)
+  const heldClass = needsWallet ? "zkm-primary-btn--disabled" : undefined
+  const press = (next: ExitAction) => (needsWallet ? setNudged(true) : void submit(next))
   const paidLabel = canSweep ? "Network tip to" : "Recovered to"
   // A deposit a sweep can still land on is waiting; an unsweepable one is in a permanent state.
   const waiting = canSweep || reason === "stuck"
@@ -179,6 +196,14 @@ export function DepositExitModal({
   const permanent =
     processingState?.blocker?.kind === "ceiling" ||
     processingState?.blocker?.kind === "operation-cap"
+
+  // Names the buttons a missing or mis-chained wallet holds disabled.
+  const heldExits =
+    canSweep && reason
+      ? '"Sweep now" and "Recover to an Ethereum address" are'
+      : canSweep
+      ? '"Sweep now" is'
+      : '"Recover" is'
 
   const submit = async (next: ExitAction) => {
     if (!ready) return
@@ -196,6 +221,7 @@ export function DepositExitModal({
       from: l1.account ?? undefined,
       onHelperOpened: setSubmitUrl,
       onStage: setStage,
+      stranded: stranded?.token,
     }
     // One passkey assertion recovers the keys the registration sweep re-derives and signs with.
     // The registration is re-read at submit: the detection tick can settle it (swept, failed_taken)
@@ -247,6 +273,11 @@ export function DepositExitModal({
         setRefused(e.message)
         return
       }
+      if (e instanceof AlreadySweptError) {
+        onClose()
+        showErrorModal({ title: "Deposit already swept", message: e.message })
+        return
+      }
       showReportableError(
         e,
         next === "sweep"
@@ -268,6 +299,8 @@ export function DepositExitModal({
         : "Deposit recovered"
       : canSweep
       ? "Deposit taking too long"
+      : stranded
+      ? `Recover ${stranded.token.symbol}`
       : "Recover deposit"
 
   return (
@@ -321,18 +354,20 @@ export function DepositExitModal({
             {canSweep
               ? sweepBlocked
                 ? SWEEP_SUMMARY
-                : `${SWEEP_SUMMARY} You can sweep it yourself.`
+                : `${SWEEP_SUMMARY} You can sweep it yourself. ${SELF_SWEEP_PRIVACY}`
               : reason === "registration-quote"
               ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
               : reason === "unsweepable"
               ? unsweepableCopy(record)
+              : stranded
+              ? STRANDED_COPY
               : permanent
               ? UNSWEEPABLE_RECOVER_COPY
               : STUCK_COPY}
           </p>
           {canSweep && (
             <details className="ww-exit-more" data-testid="sweep-details">
-              <summary>How Sweep now works</summary>
+              <summary>How "Sweep now" works</summary>
               <p>{registration ? REGISTRATION_SWEEP_DETAIL : SWEEP_DETAIL}</p>
             </details>
           )}
@@ -357,18 +392,34 @@ export function DepositExitModal({
               </span>
             </>
           ) : !l1.account ? (
-            <PrimaryGradientButton
-              title={l1.connecting ? "Connecting…" : "Connect wallet"}
-              isLoading={l1.connecting}
-              onClick={l1.connect}
-            />
+            <>
+              <PrimaryGradientButton
+                title={l1.connecting ? "Connecting…" : "Connect wallet"}
+                isLoading={l1.connecting}
+                onClick={l1.connect}
+              />
+              <span
+                style={{ color: "var(--text-secondary)", fontSize: 12 }}
+                data-testid="exit-needs-wallet"
+              >
+                {heldExits} off until you connect an Ethereum wallet.
+              </span>
+            </>
           ) : l1.wrongChain ? (
-            <PrimaryGradientButton
-              title={l1.connecting ? "Switching…" : `Switch to ${config.l1Chain.name}`}
-              buttonStyle="dark"
-              isLoading={l1.connecting}
-              onClick={l1.switchNetwork}
-            />
+            <>
+              <PrimaryGradientButton
+                title={l1.connecting ? "Switching…" : `Switch to ${config.l1Chain.name}`}
+                buttonStyle="dark"
+                isLoading={l1.connecting}
+                onClick={l1.switchNetwork}
+              />
+              <span
+                style={{ color: "var(--text-secondary)", fontSize: 12 }}
+                data-testid="exit-needs-wallet"
+              >
+                {heldExits} off until you switch your wallet to {config.l1Chain.name}.
+              </span>
+            </>
           ) : null}
 
           {target && !cleared && (
@@ -401,6 +452,18 @@ export function DepositExitModal({
             <ConfirmationSheetDetailRow label="Network" value={l1ChainFor(config.l1ChainId).name} />
           </div>
 
+          {nudged && needsWallet && (
+            <p
+              role="alert"
+              className="ww-sheet__note"
+              style={{ textAlign: "center" }}
+              data-testid="exit-connect-first"
+            >
+              {l1.account
+                ? `Switch your wallet to ${config.l1Chain.name} first.`
+                : "Connect wallet first."}
+            </p>
+          )}
           {refused && (
             <p role="alert" className="ww-sheet__note" data-testid="deposit-sweep-refused">
               {refused}
@@ -410,8 +473,9 @@ export function DepositExitModal({
             <>
               <PrimaryGradientButton
                 title="Sweep now"
-                isDisabled={!ready || sweepBlocked}
-                onClick={() => void submit("sweep")}
+                isDisabled={(!ready && !needsWallet) || sweepBlocked}
+                className={heldClass}
+                onClick={() => press("sweep")}
               />
               {sweepBlocked && (
                 <p className="ww-exit-held" data-testid="sweep-held">
@@ -446,8 +510,9 @@ export function DepositExitModal({
                     : "Recover"
                 }
                 buttonStyle={canSweep ? "dark" : undefined}
-                isDisabled={!ready}
-                onClick={() => void submit("recover")}
+                isDisabled={!ready && !needsWallet}
+                className={heldClass}
+                onClick={() => press("recover")}
               />
             </>
           )}

@@ -8,6 +8,7 @@ const DEFAULT = { source: "default", isDefault: true }
 const CUSTOM = { source: "settings", isDefault: false }
 const state = vi.hoisted(() => ({
   phone: true,
+  fresh: false as boolean | undefined,
   navigate: vi.fn(),
   claimFragment: null as string | null,
   clearClaimStash: vi.fn(),
@@ -106,15 +107,31 @@ vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () 
 // The ticket signup's review continuation is out of scope here: Home's phone layout is the subject.
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupContinuation: () => null,
+  ticketSignupCommitted: () => false,
+  pendingTicketRegistration: () => false,
+  onTicketRegistrationsChanged: () => () => {},
   ticketHoldNotice: () => undefined,
 }))
+vi.mock("../src/features/withdraw/freshAddressAvailability", () => ({
+  useFreshAddressAvailable: () => state.fresh,
+}))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({
-  getWithdrawalStore: () => ({ list: () => [] }),
+  getWithdrawalStore: () => ({ list: () => [], onListChanged: () => () => {} }),
 }))
 vi.mock("../src/features/onboarding/registrationTerms", () => ({
   PAYLINK_TICKET_REFUSED_MESSAGE: "this payment's ticket did not waive the tag price",
   useDepositSkim: () => undefined,
   useSweepDeductions: () => undefined,
+  commitRegistrationProverTip: () => {},
+  useRegistrationTerms: () => null,
+  committedProverTip: () => 0n,
+}))
+vi.mock("../src/features/withdraw/speedChoice", () => ({ SpeedRow: () => null }))
+vi.mock("../src/features/paylink/registrationProverTip", () => ({
+  useRegistrationSpeed: () => ({
+    choice: { loading: false, speed: "faster", setSpeed: () => {}, settled: false, pricedTip: 0n },
+    outcome: { proverTip: 0n },
+  }),
 }))
 vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({ ClaimReviewStep: () => null }))
 // Ethereum withdrawals and email verification have separate flow tests.
@@ -154,6 +171,7 @@ beforeEach(() => {
   root = createRoot(host)
   vi.clearAllMocks()
   state.claimFragment = null
+  state.fresh = false
   state.endpoints = { node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
   claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
   resetRunningClaimsForTests()
@@ -165,6 +183,8 @@ afterEach(() => {
 })
 const click = (label: string) =>
   act(() => [...host.querySelectorAll("button")].find((b) => b.textContent === label)!.click())
+const labeled = (label: string) =>
+  host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
 const renderHome = async (phone: boolean) => {
   state.phone = phone
   await act(async () =>
@@ -207,7 +227,8 @@ describe("phone Home rail alternatives", () => {
       for (const text of [
         "Invite friends",
         "iOS app release",
-        "Send funds via paylink",
+        "Quick actions",
+        "Send money to anyone via paylink",
         "Share your @tag",
       ]) {
         expect(host.textContent!.includes(text)).toBe(!phone)
@@ -225,7 +246,7 @@ describe("phone Home rail alternatives", () => {
       })
     await renderHome(false)
     await press("Copy link")
-    expect(writeText).toHaveBeenCalledWith("https://invite.zk.money/?alice")
+    expect(writeText).toHaveBeenCalledWith("https://invite.zk.money/@alice")
     expect(host.textContent).toContain("Copied!")
 
     await press("Share")
@@ -297,6 +318,59 @@ describe("phone Home rail alternatives", () => {
       expectNoLegacyClaim()
     },
   )
+})
+
+describe("Home quick actions", () => {
+  const FRESH = "Withdraw to a fresh address"
+  const PAYLINK = "Create payment link"
+
+  it.each([false, undefined])(
+    "shows the paylink slide alone, unpaged, with fresh=%s",
+    async (fresh) => {
+      state.fresh = fresh
+      await renderHome(false)
+      expect(labeled(FRESH)).toBeNull()
+      expect(labeled("Scroll back")).toBeNull()
+      expect(labeled("Scroll forward")).toBeNull()
+      expect(labeled(PAYLINK)!.textContent).not.toContain("1/1")
+      act(() => labeled(PAYLINK)!.click())
+      expect(state.navigate).toHaveBeenLastCalledWith("/links/new")
+    },
+  )
+
+  it("leads with the fresh-address slide when the deployment offers it", async () => {
+    state.fresh = true
+    await renderHome(false)
+    const labels = [...host.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))
+    expect(labels.filter((l) => l === FRESH || l === PAYLINK)).toEqual([FRESH, PAYLINK])
+    expect(labeled("Scroll back")).not.toBeNull()
+    expect(labeled("Scroll forward")).not.toBeNull()
+    expect(labeled(FRESH)!.textContent).toContain("1/2")
+    expect(labeled(PAYLINK)!.textContent).toContain("2/2")
+
+    act(() => labeled(FRESH)!.click())
+    expect(state.navigate).toHaveBeenLastCalledWith("/withdraw/fresh")
+    act(() => labeled(PAYLINK)!.click())
+    expect(state.navigate).toHaveBeenLastCalledWith("/links/new")
+  })
+
+  it("moves the row one slide per arrow click", async () => {
+    // jsdom has no scrollBy and no layout.
+    const proto = HTMLElement.prototype as { scrollBy?: unknown; clientWidth?: number }
+    const scrollBy = vi.fn()
+    proto.scrollBy = scrollBy
+    Object.defineProperty(proto, "clientWidth", { configurable: true, get: () => 346 })
+    try {
+      state.fresh = true
+      await renderHome(false)
+      act(() => labeled("Scroll forward")!.click())
+      act(() => labeled("Scroll back")!.click())
+      expect(scrollBy.mock.calls.map(([to]) => to.left)).toEqual([346, -346])
+    } finally {
+      delete proto.scrollBy
+      delete proto.clientWidth
+    }
+  })
 })
 
 describe("custom endpoints pill", () => {

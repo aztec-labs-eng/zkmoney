@@ -42,8 +42,8 @@ Aztec Network, the enclaves that co-sign every token operation, and the relayer 
 around them. Anyone can run any of these roles.
 
 <span id="oxide-portal"></span>
-**Oxide portal on Ethereum.** Holds the real DAI while the Aztec side holds your private claim on
-it.
+**Oxide portal on Ethereum.** Holds the DAI on Ethereum while the Aztec side holds your private
+claim on it.
 
 <span id="oxide-relayer"></span>
 **Oxide relayer.** Moves a deposit from its arrival address into the network, and finishes a
@@ -53,8 +53,8 @@ withdrawal on Ethereum. Both jobs are open to anyone.
 **Oxide resolver.** Derives a deposit address for someone who pays your tag from outside zk.money.
 
 <span id="passkey"></span>
-**Passkey.** Your passkey produces your master secret key, which derives your addresses and
-decrypts your notes on your own device. Spending is authorized by the passkey itself.
+**Passkey.** Your zk.money account. It gives you two keys: a signing key that moves your funds and
+a secret key that reads your balance and history. See [Your two keys](/docs/passkeys#two-keys).
 
 <span id="payment-link"></span>
 **Payment link.** A web link that carries a payment.
@@ -65,6 +65,14 @@ decrypts your notes on your own device. Spending is authorized by the passkey it
 <span id="predicate"></span>
 **Predicate.** The service that screens Ethereum addresses against a sanctions policy. The check
 runs offchain.
+
+<span id="secret-key"></span>
+**Secret key.** The key your passkey makes to read your balance and payment history. It cannot
+move funds. See [Your two keys](/docs/passkeys#two-keys).
+
+<span id="signing-key"></span>
+**Signing key.** Your passkey's own key. It approves every payment and never leaves your passkey.
+See [Your two keys](/docs/passkeys#two-keys).
 
 <span id="sweep"></span>
 **Sweep.** Moving a deposit from its arrival address into the shared pool.
@@ -78,7 +86,7 @@ relayer takes it; do that job yourself and you keep it.
 
 <span id="xmtp"></span>
 **XMTP.** The messaging network zk.money uses for payment requests and for finding a contact. It
-does not carry payments: a transfer's tag and memo travel on the Aztec Network, inside the
+does not carry payments. A transfer's tag and memo travel on the Aztec Network, inside the
 transaction.
 
 <span id="zkmoney"></span>

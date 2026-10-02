@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import {
   GOLDEN_TICKET_BRIDGE_REMAINDER,
-  GOLDEN_TICKET_PROVER_TIP,
   goldenTicketQuote,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
@@ -92,7 +91,7 @@ describe("accountServiceSandboxEnv", () => {
         depositCut: SANDBOX_FPC_FUNDING_CUT,
         bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
         relayerTip: WITHDRAW_RELAYER_TIP,
-        proverTip: GOLDEN_TICKET_PROVER_TIP,
+        proverTip: 0n,
       },
     )
     expect(BigInt(SANDBOX_GOLDEN_TICKET_THRESHOLD)).toBeGreaterThan(burn)

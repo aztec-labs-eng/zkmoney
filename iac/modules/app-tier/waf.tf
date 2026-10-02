@@ -29,6 +29,12 @@ module "waf_cloudfront" {
   # Off deliberately: this is a privacy wallet, and the AnonymousIpList blocks Tor/VPN — exactly
   # the users the product serves. Revisit only with a concrete abuse signal.
   block_anonymous_ips = false
+  # Golden-ticket proofs exceed the CommonRuleSet 8 KiB body ceiling; every other route keeps it.
+  large_body_route = {
+    host      = local.account_service_host
+    method    = "POST"
+    uri_regex = "^/domain/golden-ticket$"
+  }
 
   log_retention_days = var.backend_waf_log_retention_days
   redacted_headers = [
@@ -38,6 +44,9 @@ module "waf_cloudfront" {
     "x-obsidion-bootstrap-signature",
     "x-obsidion-proxy-token",
     "x-obsidion-viewer-ip",
+    # The /svc proxy's country and region, sent on every usage event before the API decides which
+    # events may keep them (web-wallet/lambda/index.mjs).
+    "x-viewer-geo",
   ]
   sampled_requests_enabled = false # Log redaction does not protect request samples.
 }
@@ -72,8 +81,7 @@ module "geo_policy" {
   source = "../lib/geo-policy"
 }
 
-# The wallet front end gets its own ACL: the shared one already blocks, and the SPA's static GETs
-# plus /svc JSON have not been observed under managed rules yet.
+# The wallet front end gets its own ACL so its rate rule counts /svc JSON, not the SPA's static GETs.
 module "waf_web_wallet" {
   count  = var.enable_web_wallet ? 1 : 0
   source = "../lib/waf-managed"
@@ -99,8 +107,8 @@ module "waf_web_wallet" {
   sampled_requests_enabled = false # Staging viewers send basic-auth; redaction does not cover samples.
 }
 
-# The prod-preview host reaches prod APIs from the staging account, outside prod's edge ACLs. Its own
-# ACL blocks on the rate rule only; managed groups and geo count (testers are in blocked geos).
+# The prod-preview host reaches prod APIs from the staging account, outside prod's edge ACLs, so it
+# carries its own ACL. Geo counts: testers are in blocked geos.
 module "waf_web_wallet_prod_previews" {
   count  = local.web_wallet_prod_previews_enabled ? 1 : 0
   source = "../lib/waf-managed"
@@ -111,8 +119,6 @@ module "waf_web_wallet_prod_previews" {
   name  = "${local.name_prefix}-web-wallet-prod-previews"
   scope = "CLOUDFRONT"
 
-  count_mode           = true
-  rate_limit_enforce   = true
   rate_limit_per_5min  = var.web_wallet_waf_rate_limit_per_5min
   rate_limit_uri_regex = "^/(svc|api|invite)/"
 
@@ -121,6 +127,9 @@ module "waf_web_wallet_prod_previews" {
   geo_enforce           = false
 
   block_anonymous_ips = false
+  # Campaign previews post eligibility proofs past the managed rule's 8 KiB body ceiling, as on the
+  # campaign ACL.
+  managed_rule_overrides = { AWSManagedRulesCommonRuleSet = ["SizeRestrictions_BODY"] }
 
   log_retention_days       = 30
   sampled_requests_enabled = false # Viewers send basic-auth; redaction does not cover samples.

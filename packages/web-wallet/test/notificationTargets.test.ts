@@ -12,6 +12,13 @@ vi.mock("@obsidion/web-ds", () => ({
   avatarColors: () => ["#000", "#fff"],
 }))
 
+/** Whether the open registration is one a payment link funds. */
+const ticket = vi.hoisted(() => ({ value: false }))
+vi.mock("../src/features/paylink/ticketContinuation", () => ({
+  pendingTicketRegistration: () => ticket.value,
+  ticketSignupCommitted: () => false,
+}))
+
 const { notificationRoute } = await import("../src/ui/NotificationsPanel")
 const { detailNoticeFor, findBridgeItem } = await import("../src/ui/screens/useActivityEntries")
 
@@ -94,6 +101,18 @@ describe("notification target -> activity detail", () => {
       to: "/claim/alice",
     })
     expect(notificationRoute(entry({ type: "registration.pending" }))).toBeNull()
+  })
+
+  it("opens Home and the link's review for a registration a payment link funds", () => {
+    ticket.value = true
+    try {
+      expect(notificationRoute(entry({ type: "registration.pending", tag: "alice" }))).toEqual({
+        to: "/",
+        activate: true,
+      })
+    } finally {
+      ticket.value = false
+    }
   })
 
   it("finds the bridge row, matching SIPA addresses case-insensitively", () => {

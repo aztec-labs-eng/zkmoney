@@ -4,12 +4,17 @@ import { z } from "zod"
 
 import type { Pool } from "../db/pool.js"
 import { metricsEnvironment } from "../environment.js"
-import { ipKey, PASSKEY_CEREMONY_ENUM_PROPS } from "./events.js"
+import { PASSKEY_CEREMONY_ENUM_PROPS, viewerKey } from "./events.js"
 
 const listed = (prop: string) => z.enum([...PASSKEY_CEREMONY_ENUM_PROPS.get(prop)!])
 const major = z.int().min(1).max(999)
+// Any 16 bytes, as the client prints them: not an RFC UUID, so `z.uuid()` would refuse real ones.
+const aaguid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
 
-/** A report's device description, in the `passkey_ceremony` vocabulary. */
+/**
+ * A report's device description, in the `passkey_ceremony` vocabulary, plus the AAGUID of a
+ * provider the vocabulary can't name.
+ */
 export const ReportEnvSchema = z.strictObject({
   device_class: listed("device_class"),
   os: listed("os"),
@@ -17,6 +22,7 @@ export const ReportEnvSchema = z.strictObject({
   browser: listed("browser"),
   browser_major: major.optional(),
   provider: listed("provider"),
+  aaguid: aaguid.optional(),
 })
 
 /** Free-text fields are size-capped, not shape-validated: the client sends whatever the error was. */
@@ -39,7 +45,7 @@ const reportsLimiter = rateLimit({
   max: 5,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => ipKey(req.ip || "unknown"),
+  keyGenerator: viewerKey,
   message: { error: "Too many reports" },
 })
 

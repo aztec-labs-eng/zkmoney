@@ -8,7 +8,6 @@ import { NoRetryError, makeBackoff, retry } from "@aztec/foundation/retry"
 import type { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { LocalConfigStore } from "@obsidion/front-core"
-import { UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
 import { createNode } from "@obsidion/sdk"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "./App"
@@ -29,7 +28,6 @@ import {
   reloadPage,
 } from "./platform/storage/walletStorage"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
-import { WebLocksUnavailableError } from "./platform/storage/webLock"
 import { BootErrorScreen } from "./ui/BootErrorScreen"
 import {
   BootSplash,
@@ -49,11 +47,7 @@ interface OpenedWallet {
 const isBusy = (e: unknown): boolean =>
   e instanceof Error && (isWalletOpenElsewhere(e) || isBusy(e.cause))
 
-/**
- * WebKit releases the previous page's OPFS sync access handles lazily, so right after a reload
- * Safari can fail to open the PXE store even though its pool lock is free — a second attempt
- * moments later succeeds. Seconds between attempts; a busy pool lock is left to the lifecycle.
- */
+/** Seconds between attempts at a PXE store open that failed for a reason other than a held store. */
 const PXE_OPEN_BACKOFF_S = [1, 1, 2]
 
 /** `performance.now()` when this page first tried to open its databases. */
@@ -230,25 +224,12 @@ function ActiveTabWallet({ boot }: { boot: WebBootConfig }) {
         </TabNotice>
       )
     case "failed":
-      return state.error instanceof WebLocksUnavailableError ? (
-        <UnsupportedBrowser />
-      ) : (
-        <BootFailure error={state.error} />
-      )
+      return <BootFailure error={state.error} />
     default: {
       const unhandled: never = state
       throw new Error(`ActiveTabWallet: unhandled state ${(unhandled as { kind: string }).kind}`)
     }
   }
-}
-
-export function UnsupportedBrowser() {
-  return (
-    <div role="alert" style={{ padding: 24 }}>
-      <h1>Browser not supported</h1>
-      <p>{UNSUPPORTED_BROWSER_MESSAGE}</p>
-    </div>
-  )
 }
 
 function TabNotice({ title, children }: { title: string; children: ReactNode }) {

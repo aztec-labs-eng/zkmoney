@@ -1,13 +1,15 @@
 // `pnpm build:api-lambda`: bundles the API Lambda (src/api/lambda.ts) into
 // dist-lambda/api-lambda.zip for iac/launch-campaign/api.tf. Besides the esbuild bundle, the zip
-// carries the two runtime assets the bundle can't: bb.js's wasm (read at the BB_WASM_PATH the
-// Lambda bootstrap sets) and the OG card template (read via the cwd candidate in og-image.ts).
+// carries the runtime assets the bundle can't: bb.js's wasm (read at the BB_WASM_PATH the Lambda
+// bootstrap sets) and the OG card's background, font and renderer wasm (read via the cwd root in
+// og-card.ts).
 import { execFileSync } from "node:child_process"
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { build } from "esbuild"
+import { OG_CARD_ASSETS } from "../src/api/og-card"
 
 const root = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 const outDir = join(root, "dist-lambda", "api")
@@ -40,7 +42,7 @@ const bbEntry = require.resolve("@aztec/bb.js")
 const wasmName = "barretenberg-threads.wasm.gz"
 const bbWasm = join(bbEntry, "../../node/barretenberg_wasm", wasmName)
 cpSync(bbWasm, join(outDir, wasmName))
-cpSync(join(root, "lib/invite/og-template.png"), join(outDir, "lib/invite/og-template.png"))
+for (const asset of Object.values(OG_CARD_ASSETS)) cpSync(join(root, asset), join(outDir, asset))
 // The db-migrate invoke task reads these off disk (migrate.ts cwd candidate).
 cpSync(join(root, "migrations/postgres"), join(outDir, "migrations/postgres"), { recursive: true })
 

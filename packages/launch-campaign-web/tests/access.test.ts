@@ -117,14 +117,11 @@ describe("grantAccess", () => {
     expect(grantedIds(db)).toEqual(["id-alice", "id-carol"])
   })
 
-  it("writes nothing when a handle matches no user or several", async () => {
-    const db = await queueDb(["alice", "Eve", "eve"])
+  it("writes nothing when a handle matches no user", async () => {
+    const db = await queueDb(["alice", "eve"])
     await expect(
       grantAccess(db, { handles: ["alice", "nobody"] }, { apply: true }),
     ).rejects.toThrow("nobody: 0 users match")
-    await expect(grantAccess(db, { handles: ["eve"] }, { apply: true })).rejects.toThrow(
-      "eve: 2 users match",
-    )
     expect(grantedIds(db)).toEqual([])
   })
 

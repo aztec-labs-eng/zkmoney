@@ -90,6 +90,13 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   ),
 }))
 
+const ticket = vi.hoisted(() => ({
+  offer: null as { threshold: string; schedule: { fee: string; minDeposit: string } } | null,
+}))
+vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
+  useGoldenTicketOffer: () => ({ offer: ticket.offer, failed: false, retry: () => {} }),
+}))
+
 const { NewLinkScreen } = await import("../src/features/paylink/NewLinkScreen")
 
 declare global {
@@ -128,6 +135,7 @@ describe("NewLinkScreen", () => {
 
   afterEach(() => {
     allowanceGate.reason = undefined
+    ticket.offer = null
     act(() => root.unmount())
     container.remove()
     vi.clearAllMocks()
@@ -148,6 +156,55 @@ describe("NewLinkScreen", () => {
     await act(async () => button("Confirm")?.click())
     expect(button("Create paylink")).toBeDefined()
   }
+
+  describe("the tag a ticket-sized link gives", () => {
+    const GRANT = "This link can be used by a new user to get their zk.money tag for free."
+    const offerAt = (dollars: bigint) => {
+      ticket.offer = {
+        threshold: (dollars * 10n ** 18n).toString(),
+        schedule: { fee: "1", minDeposit: "0" },
+      }
+    }
+    const rerender = () =>
+      act(async () => {
+        root.render(
+          <MemoryRouter initialEntries={["/create"]}>
+            <Routes>
+              <Route path="/create" element={<NewLinkScreen key={String(ticket.offer)} />} />
+            </Routes>
+          </MemoryRouter>,
+        )
+      })
+
+    it("says nothing where the network issues no tickets", async () => {
+      await reachCreate()
+      expect(container.textContent).not.toContain("zk.money tag")
+    })
+
+    it("names only the threshold before the voucher is read, whatever the amount", async () => {
+      offerAt(20n)
+      await rerender()
+      for (const amount of ["5", "20"]) {
+        await act(async () => setInput(amount))
+        expect(container.textContent).toContain(
+          "Links of $20 or more can be used by a new user to get their zk.money tag for free.",
+        )
+        expect(container.textContent).not.toContain(GRANT)
+      }
+      expect(voucherAvailable).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      [true, true],
+      [false, false],
+    ])("the review promises the tag only with a voucher (%s)", async (voucher, promised) => {
+      offerAt(20n)
+      voucherAvailable.mockResolvedValue(voucher)
+      await rerender()
+      await reachCreate()
+      expect(container.textContent?.includes(GRANT)).toBe(promised)
+    })
+  })
 
   it("holds the create, with the reason beside it, when the allowance proves it cannot be paid for", async () => {
     allowanceGate.reason = "No sponsored transactions left. Next allowance eligible in about 2 h."

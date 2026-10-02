@@ -12,15 +12,15 @@ These captures show the production components, route guards, navigation, packet 
 | `send-retry.json` | Failed service response, reportable error above the send sheet, dismissal, retry and handoff. |
 | `send-post-signing-failure.json`, `withdraw-post-signing-failure.json` | Simulated submission failure after the hand-off to the bell; the failure lands only on its notification row. |
 | `send-cancel.json` | Cancel before proving begins; the service reaches the existing cancellation callback. |
-| `withdraw.json`, `withdraw-retry.json` | Recipient and alias, amount and fee, confirmation, simulated signing, the hand-off to the bell and its running row, failure and retry. |
+| `withdraw.json`, `withdraw-retry.json` | Recipient and alias, amount and fee, confirmation with the Standard/Faster speed choice, simulated signing, the hand-off to the bell and its running row, failure and retry. |
 | `deposit.json` | Privacy notice, generated address and nested QR, one-time warning, connected-wallet amount/review, simulated submission and persisted pending deposit detail. |
 | `withdraw-swap.json`, `withdraw-quote-states.json` | Output asset selection, illustrative quote, amount/review, simulated withdrawal handoff, loading and unavailable estimate. |
 | `withdraw-limits.json` | A 5,000 balance: the per-withdrawal limit before typing, MAX at 2,500, one cent over with the limit notice and its disabled action scrolled into view, and Enter on "Use maximum" and "Withdraw funds" reaching the review at the limit. |
 | `withdraw-unavailable.json` | A swap route the screen cannot price is closed before any amount: the warning and a disabled Continue. |
 | `deposit-desktop-unresolved.json` | Desktop-bridge mode with discovery's unfunded record for the published address. An approved send without a hash pauses funding and hides the address; the hold is kept after leaving and returning in the app, and "Start a new deposit" shows a different address. |
 | `deposit-desktop-unresolved-funded.json` | The same hold, then a funded record for the address ends it and opens the deposit detail. |
-| `limits-usdc-over.json` | USDC one cent over the $2,500 gross limit with its disabled action scrolled into view; Enter on "Use maximum" clears the limit, and connected USDC funding stays paused while its conversion credit is unknown. |
-| `limits-clock-ahead.json` | A device clock ahead of the chain head: the capacity read looks old, Check again is offered and funding stays paused. |
+| `limits-usdc-over.json` | USDC one cent over the $2,500 gross limit with its disabled action scrolled into view; Enter on "Use maximum" clears the limit, and with the conversion credit unknown nothing is said about capacity and Deposit funds is available. |
+| `limits-clock-ahead.json` | A device clock ahead of the chain head: the capacity read looks old, so capacity is unknown; nothing is said and Deposit funds stays available. |
 | `limits-keyboard-retry-recover.json` | Enter on About limits' Check again after a failed original-portal lookup, and Enter on a recoverable deposit's Recover. |
 | `limits-registration-origin.json` | An earned registration held by its original portal's empty bucket while the active bucket has room; the funding panel and the wait's details name the original bucket. |
 | `receive.json` | Create a request link from Receive, persist its real request row, and inspect share/details and final controls. |
@@ -32,7 +32,7 @@ These captures show the production components, route guards, navigation, packet 
 | `requests-wallet-problems.json` | Wallet loading, expired/wrong-network/wrong-token/malformed packets and network lookup error. |
 | `requests-readiness.json`, `requests-small.json` | Request creation connecting/retry/reload/registering, and the separate external-wallet fee-exceeds-request warning. |
 | `requests-wallet.json` | Signed-in `/request` validation and navigation into the existing send confirmation, followed by a simulated send. |
-| `registration.json` | Persisted pending registration, free/paid, expired reservation, wrong network, retry/checking, short deposit and passkey notice variants; existing creating/claiming/funded/carousel previews. |
+| `registration.json` | Persisted pending registration, free/paid, expired reservation, wrong network, retry/checking, short deposit and passkey notice variants; existing creating/claiming/funded previews. |
 | `feedback.json` | Bug report form, submitting, failure, retry, success, dismissal and Settings return. |
 | `conversations.json` | L2 history and incoming and outgoing request details, cancel confirmation, reachable Send/Request actions, L1 history/actions and withdrawal prefill. |
 | `panels.json` | Send, receive, withdrawal entry, conversation, Settings, feedback and registration panel geometry. |
@@ -73,7 +73,7 @@ The capture server installs `flow-fixtures.mjs`; normal Vite development and pro
 
 `flowEntry=visitor|visitor-email|request|request-small|request-any|request-expired|request-network|request-token|request-legacy|request-invalid` constructs a packet using the public SDK/front-core codec during bootstrap and replaces the URL with the corresponding real `/link#…` or `/request#…` route. `request-legacy` uses a fixed v1 codec test vector; `request-invalid` supplies an intentionally unreadable fragment. This initial packet construction is seeded; clicks, nested sheets, validation and navigation after it are real. The visitor plans use `demo=onboarding`, which starts with no wallet identity. The fixture installs the existing fake L1 reader without creating an account.
 
-`registrationFixture=awaiting|free|expired|wrong-network|retry|short|passkey-mismatch|passkey-unavailable` seeds a typed `PendingRegistrationRecord` and registration terms through the existing stores. Use it on `/claim?demo=onboarding&flowFixture=success` without `mock`. `Check again` invokes the real page handler against a simulated detection service. Retry notice plans invoke the real retry handler against a simulated passkey failure. Existing `mock=creating|claiming|funded|carousel` states remain explicitly seeded previews.
+`registrationFixture=awaiting|free|expired|wrong-network|retry|short|passkey-mismatch|passkey-unavailable` seeds a typed `PendingRegistrationRecord` and registration terms through the existing stores. Use it on `/claim?demo=onboarding&flowFixture=success` without `mock`. `Check again` invokes the real page handler against a simulated detection service. Retry notice plans invoke the real retry handler against a simulated passkey failure. Existing `mock=creating|claiming|funded` states remain explicitly seeded previews.
 
 `quoteFixture=ready|loading|unavailable|amount-unavailable` injects the existing withdrawal quote request callback. The production debounce, stale-response handling, and estimate display still run. Ready quotes use illustrative fixed exchange rates. `amount-unavailable` prices the route on the screen but fails the simulation for a typed amount. `networkFixture=unavailable` makes the request landing’s node lookup fail. These controls require an active `flowFixture` and demo mode.
 

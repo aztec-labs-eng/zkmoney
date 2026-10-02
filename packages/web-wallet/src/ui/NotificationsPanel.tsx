@@ -3,6 +3,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   useAppNotifications,
+  useCachedRecords,
   type AppNotificationEntry,
   type OperationRecord,
 } from "@obsidion/front-core"
@@ -12,14 +13,19 @@ import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { rowTimestamp } from "./format"
 import { Modal } from "./Modal"
 import { usePhoneLayout } from "./usePhoneLayout"
+import { openActivationPrompt } from "../features/onboarding/activationPrompt"
 import { flowCopy } from "../features/operations/operationCopy"
 import { operationEntry, operationIdOf } from "../features/operations/operationEntries"
+import { openTicketClaimReview } from "../features/paylink/claimPrompt"
+import { pendingTicketRegistration } from "../features/paylink/ticketContinuation"
 import { TabLine, type TabPlace } from "../features/operations/TabLine"
 import {
   getOperationStore,
   useEndedOperations,
   useOperationsInProgress,
 } from "../features/operations/operations"
+import { groupEntryId, groupOfOperation } from "../features/withdraw/freshAddressGateway"
+import { getWithdrawalStore } from "../features/withdraw/withdrawGateway"
 
 const panelOpen = createExternalState(false)
 
@@ -46,6 +52,8 @@ export interface NotificationRoute {
   to: string
   /** Router state the activity feed opens a detail modal from. */
   state?: Record<string, string>
+  /** Open the pending name's review on Home: the claim's step and status, or the activation sheet. */
+  activate?: boolean
 }
 
 /** Where a row tap lands: a mutual add opens the contact, everything else the matching activity detail. */
@@ -62,22 +70,28 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
   }
   if (t.type === "migration.residuals") return { to: "/activity" }
   if (t.type === "registration.pending") {
+    // A payment link's registration is Home's: its claim runs there and its review reports it, so
+    // the wizard's deposit ask is never the place to land.
+    if (pendingTicketRegistration()) return { to: "/", activate: true }
     const tag = (entry.target as { tag?: string }).tag
     return tag ? { to: `/claim/${encodeURIComponent(tag)}` } : null
   }
   const notice = `${entry.title}: ${entry.description}`
+  // A failure alert is stale once a re-inclusion confirms its row or revives its withdrawal. The
+  // bridge producer's failed entry is one; "Funds not sent", an error on the same target, is not.
+  const failure =
+    t.type === "reorg.txDetail" || (t.bridgeKind === "withdrawal" && /:failed(:|$)/.test(entry.id))
+  const noticeStale: Record<string, string> =
+    failure && entry.severity === "error" ? { noticeStaleOn: "success" } : {}
   if (t.type === "bridge.txDetail" && t.sourceId) {
     return {
       to: "/activity",
       state:
         t.bridgeKind === "withdrawal"
-          ? { openWithdrawalId: t.sourceId, notice }
+          ? { openWithdrawalId: t.sourceId, notice, ...noticeStale }
           : { openDepositAddress: t.sourceId, notice },
     }
   }
-  // A reorg failure alert is stale once a re-inclusion confirms its row.
-  const noticeStale: Record<string, string> =
-    t.type === "reorg.txDetail" && entry.severity === "error" ? { noticeStaleOn: "success" } : {}
   return t.txHash
     ? { to: "/activity", state: { openTxHash: t.txHash, notice, ...noticeStale } }
     : null
@@ -93,7 +107,10 @@ export function useRouteOpener(): EntryOpener {
     (entry: AppNotificationEntry) => {
       const route = notificationRoute(entry)
       return route
-        ? () => navigate(route.to, route.state ? { state: route.state } : undefined)
+        ? () => {
+            if (route.activate && !openTicketClaimReview()) openActivationPrompt()
+            navigate(route.to, route.state ? { state: route.state } : undefined)
+          }
         : null
     },
     [navigate],
@@ -126,19 +143,35 @@ export interface NotificationScope {
 }
 
 /**
- * What the bell lists: the notification store's entries and this scope's ended operations, read off
- * their records, newest first. Actions route an operation's entry to its record.
+ * What the bell lists: this scope's running operations, and the notification store's entries and
+ * ended operations, read off their records, newest first. Actions route an operation's entry to its
+ * record.
  */
 export function useNotificationList(scope?: NotificationScope) {
   const app = useAppNotifications(webStorage)
   const { ended, loaded } = useEndedOperations()
-  const entries = useMemo(
-    () =>
-      [...app.entries, ...ended.map(operationEntry).filter((e) => e !== null)]
-        .filter((e) => !scope || scope.entry(e))
-        .sort((a, b) => b.timestampMs - a.timestampMs),
-    [app.entries, ended, scope],
+  const { records: withdrawals } = useCachedRecords(getWithdrawalStore())
+  // A sent withdrawal is already its own record's live row.
+  const running = useOperationsInProgress().filter(
+    (op) =>
+      (!scope || scope.operation(op.operationId)) &&
+      (op.state !== "sent" || flowCopy(op.flow).outcome !== "record"),
   )
+  const entries = useMemo(() => {
+    // A running leg stands for its group, in place of the live row the bridge producer mints. On a
+    // page that did not start the leg, its record names the group.
+    const stoodFor = running.flatMap(({ operationId }) => {
+      const record = withdrawals.find((w) => w.operationId === operationId)
+      const group = groupOfOperation(operationId) ?? record?.groupId
+      return group ? groupEntryId(group, "inflight") : []
+    })
+    return [
+      ...app.entries.filter((e) => !stoodFor.includes(e.id)),
+      ...ended.map(operationEntry).filter((e) => e !== null),
+    ]
+      .filter((e) => !scope || scope.entry(e))
+      .sort((a, b) => b.timestampMs - a.timestampMs)
+  }, [app.entries, ended, running, withdrawals, scope])
   const { dismiss: dismissEntry, dismissAll, markAllRead: markEntriesRead, markRead } = app
   const dismiss = useCallback(
     (id: string) => {
@@ -180,6 +213,7 @@ export function useNotificationList(scope?: NotificationScope) {
   }, [scope, entries, dismiss, dismissAll])
   return {
     entries,
+    running,
     hydrated: app.hydrated && loaded,
     unreadCount: entries.filter((e) => !e.read).length,
     dismiss,
@@ -203,13 +237,7 @@ export function NotificationsPanel({
   const byRoute = useRouteOpener()
   const opener = openEntry ?? byRoute
   const phone = usePhoneLayout()
-  const { entries, unreadCount, dismiss, opened, clearAll } = useNotificationList(scope)
-  // A sent withdrawal is already its own record's live row.
-  const running = useOperationsInProgress().filter(
-    (op) =>
-      (!scope || scope.operation(op.operationId)) &&
-      (op.state !== "sent" || flowCopy(op.flow).outcome !== "record"),
-  )
+  const { entries, running, unreadCount, dismiss, opened, clearAll } = useNotificationList(scope)
   const rows = [
     ...running.map((op) => ({ key: op.operationId, time: op.startedAt, op, entry: undefined })),
     ...entries.map((entry) => ({ key: entry.id, time: entry.timestampMs, op: undefined, entry })),

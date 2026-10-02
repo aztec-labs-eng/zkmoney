@@ -16,12 +16,15 @@ import {
   TransactionStorage,
   TransferReceiveNotificationProducer,
   createReorgMonitor,
+  getActiveNetworkId,
+  loadTransferScanJoined,
   useAztecContext,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { bridgeActivityFeed, sipaProcessingObserver } from "../deposit/sipaProcessing"
+import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 
 export function NotificationsMount(): null {
   const { obsidionWallet } = useAztecContext()
@@ -36,8 +39,18 @@ export function NotificationsMount(): null {
     producers.register(
       BridgeNotificationProducer.get(bridgeActivityFeed(), notificationStore, { liveRows: true }),
     )
+    const joined = async () => {
+      const identity = loadWalletIdentity()
+      const networkId = getActiveNetworkId()
+      if (!identity || !networkId) return undefined
+      return loadTransferScanJoined(webStorage, { accountAddress: identity.address, networkId })
+    }
     producers.register(
-      TransferReceiveNotificationProducer.getOrCreate({ notificationStore, accountTransactions }),
+      TransferReceiveNotificationProducer.getOrCreate({
+        notificationStore,
+        accountTransactions,
+        joined,
+      }),
     )
     producers.register(
       PaylinkClaimedNotificationProducer.getOrCreate({ notificationStore, accountTransactions }),
@@ -48,6 +61,7 @@ export function NotificationsMount(): null {
         notificationStore,
         pendingStore: PendingRegistrationStore.get(webStorage),
         sipaStore: SIPADepositStore.get(webStorage),
+        withdrawalStore: getWithdrawalStore(),
         currentAccount: () => loadWalletIdentity()?.address ?? null,
         processing: sipaProcessingObserver(),
       }),

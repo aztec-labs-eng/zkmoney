@@ -416,7 +416,7 @@ function AccountlessRequest({
             <button
               type="button"
               className="zkm-btn-reset ww-invite__link"
-              onClick={() => navigate("/enter")}
+              onClick={() => navigate("/enter", { state: { next: `/request${hash}` } })}
             >
               Log in
             </button>

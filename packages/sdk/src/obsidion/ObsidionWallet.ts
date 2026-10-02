@@ -575,23 +575,40 @@ export class ObsidionWallet extends BaseWallet {
 
   /**
    * Events plus a projection on one sync. Throws if the anchor moved in between (concurrent wallet
-   * ops can advance PXE); callers retry rather than publish mixed state.
+   * ops can advance PXE); callers retry rather than publish mixed state. `assumeSynced` skips the
+   * entry sync, for a caller reading several ranges at the anchor its first read adopted.
    */
   async getPrivateEventsSnapshot<T, P>(
     eventDef: EventMetadataDefinition,
     eventFilter: PrivateEventFilter,
     readProjection: () => Promise<P>,
+    opts: { assumeSynced?: boolean } = {},
   ): Promise<{ events: PrivateEvent<T>[]; projection: P; anchorBlock: number }> {
-    await this.syncPXEUnlessPinned()
+    const { value, anchorBlock } = await this.readAtOneAnchor(async () => {
+      const events = await super.getPrivateEvents<T>(eventDef, eventFilter)
+      return { events, projection: await readProjection() }
+    }, opts)
+    return { ...value, anchorBlock }
+  }
+
+  /** `read` on one sync, with the anchor it ran at. Throws like `getPrivateEventsSnapshot`. */
+  async getSnapshot<P>(read: () => Promise<P>): Promise<{ value: P; anchorBlock: number }> {
+    return this.readAtOneAnchor(read, {})
+  }
+
+  private async readAtOneAnchor<P>(
+    read: () => Promise<P>,
+    opts: { assumeSynced?: boolean },
+  ): Promise<{ value: P; anchorBlock: number }> {
+    if (!opts.assumeSynced) await this.syncPXEUnlessPinned()
     const before = await this.pxe.getSyncedBlockHeader()
     const beforeHash = (await before.hash()).toString()
-    const events = await super.getPrivateEvents<T>(eventDef, eventFilter)
-    const projection = await readProjection()
+    const value = await read()
     const after = await this.pxe.getSyncedBlockHeader()
     if ((await after.hash()).toString() !== beforeHash) {
       throw new Error("PXE anchor changed during wallet snapshot; retry the read")
     }
-    return { events, projection, anchorBlock: Number(before.globalVariables.blockNumber) }
+    return { value, anchorBlock: Number(before.globalVariables.blockNumber) }
   }
 
   override async getPrivateEvents<T>(

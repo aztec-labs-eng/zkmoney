@@ -5,12 +5,19 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { generatePrivateKey } from "viem/accounts"
 import {
   INVITE_CODE_ALPHABET,
+  INVITE_CODE_HEADER,
   INVITE_CODE_RE,
   INVITE_COOKIE_NAME,
   INVITE_LINK_SOURCE_TYPE,
+  ogImageKey,
 } from "../lib/invite/constants"
 import middleware, { inviteDomainRewrite } from "../middleware"
-import { attributeSignUp, generateInviteCode } from "../src/api/invites"
+import {
+  attributeSignUp,
+  ensureOgImageWithin,
+  findInviteByHandle,
+  generateInviteCode,
+} from "../src/api/invites"
 import { createOgImageService, type OgImageService } from "../src/api/og-image"
 import { recordReservation } from "../src/api/reservations"
 import {
@@ -251,6 +258,10 @@ describe("GET /invite/:code", () => {
     expect(html).toContain(`?invite=${link.code}`)
     // No OG service configured: the static site card stands in for the per-link card.
     expect(html).toContain('property="og:image" content="http://localhost:3000/og.png"')
+    expect(html).toContain('property="og:image:height" content="600"')
+    expect(html).toContain(
+      'property="og:image:alt" content="zk.money, your money is your business"',
+    )
 
     const visits = backend.db.database
       .prepare(
@@ -434,6 +445,53 @@ describe("sign-up attribution", () => {
     expect(counts).toEqual({ users: 2, referrals: 1, rewards: 0, tallied: 0 })
   })
 
+  describe("the invite the page arrived with", () => {
+    const visits = (backend: TestBackend) =>
+      (
+        backend.db.database.prepare('SELECT count(*) AS n FROM "invite_link_visit"').get() as {
+          n: number
+        }
+      ).n
+    const attributed = (backend: TestBackend) =>
+      usersByCreation(backend)
+        .map((u) => u.referred_by_invite_code)
+        .filter(Boolean)
+
+    /** Two inviters' links, and a new visitor signing up with the given cookie and header. */
+    async function signUpWith(cookie: "older" | null, header: "newer" | string | null) {
+      const backend = await createTestBackend()
+      const [older] = await myLinks(backend, await signIn(backend))
+      const [newer] = await myLinks(backend, await signIn(backend))
+      const before = visits(backend)
+      await signInWithSiwe(backend, testSigner(generatePrivateKey()), {
+        extraCookies: cookie ? `${INVITE_COOKIE_NAME}=${older.code}` : undefined,
+        extraHeaders:
+          header === null
+            ? undefined
+            : { [INVITE_CODE_HEADER]: header === "newer" ? newer.code : header },
+      })
+      return { backend, older, newer, newVisits: visits(backend) - before }
+    }
+
+    it("wins over an older cookie, and records no invite visit", async () => {
+      const { backend, newer, newVisits } = await signUpWith("older", "newer")
+      expect(attributed(backend)).toEqual([newer.code])
+      expect(newVisits).toBe(0)
+    })
+
+    it("credits on its own, without a cookie", async () => {
+      const { backend, newer } = await signUpWith(null, "newer")
+      expect(attributed(backend)).toEqual([newer.code])
+    })
+
+    it("leaves the cookie in charge when absent, malformed or naming no link", async () => {
+      for (const header of [null, "hello", "zzzzzzz"]) {
+        const { backend, older } = await signUpWith("older", header)
+        expect(attributed(backend)).toEqual([older.code])
+      }
+    })
+  })
+
   it("a sign-up without the cookie is not attributed", async () => {
     const backend = await createTestBackend()
     await signIn(backend)
@@ -489,9 +547,82 @@ describe("sign-up attribution", () => {
   })
 })
 
+describe("reservation ownership", () => {
+  it("moves an unclaimed handle between users and refuses an expired replay", async () => {
+    const backend = await createTestBackend()
+    const first = testSigner(generatePrivateKey())
+    const second = testSigner(generatePrivateKey())
+    await signInWithSiwe(backend, first)
+    await signInWithSiwe(backend, second)
+    const userIdFor = (address: string) =>
+      (
+        backend.db.database
+          .prepare('select user_id from "walletAddress" where lower(address) = ?')
+          .get(address.toLowerCase()) as { user_id: string }
+      ).user_id
+    const firstId = userIdFor(first.address)
+    const secondId = userIdFor(second.address)
+
+    await bindReservation(backend, first.address, "reused")
+    await bindReservation(backend, second.address, "reused")
+
+    expect(usersByCreation(backend).find((user) => user.id === firstId)?.handle).toBeNull()
+    expect(usersByCreation(backend).find((user) => user.id === secondId)?.handle).toBe("reused")
+    expect((await findInviteByHandle(backend.db, "REUSED"))?.userId).toBe(secondId)
+    expect(
+      (
+        backend.db.database
+          .prepare('select count(*) as n from "invite_link" where user_id = ?')
+          .get(firstId) as { n: number }
+      ).n,
+    ).toBe(2)
+    expect(() =>
+      backend.db.database
+        .prepare('update "user" set "handle" = ? where "id" = ?')
+        .run("REUSED", firstId),
+    ).toThrow()
+
+    await expect(
+      recordReservation(backend.db, {
+        keyId: first.address,
+        handle: "reused",
+        holdDeadline: String(Math.floor(Date.now() / 1000) - 1),
+      }),
+    ).rejects.toThrow("Reservation hold has expired")
+    expect((await findInviteByHandle(backend.db, "reused"))?.userId).toBe(secondId)
+  })
+
+  it("keeps a reported claim attached to its user", async () => {
+    const backend = await createTestBackend()
+    const first = testSigner(generatePrivateKey())
+    const second = testSigner(generatePrivateKey())
+    await signInWithSiwe(backend, first)
+    await signInWithSiwe(backend, second)
+    await bindReservation(backend, first.address, "claimed")
+    const firstId = (await findInviteByHandle(backend.db, "claimed"))?.userId
+    backend.db.database
+      .prepare('update "user" set "tag_claimed_at" = ? where "handle" = ?')
+      .run(new Date().toISOString(), "claimed")
+
+    await expect(bindReservation(backend, second.address, "claimed")).rejects.toThrow()
+    expect((await findInviteByHandle(backend.db, "claimed"))?.userId).toBe(firstId)
+    expect(usersByCreation(backend).filter((user) => user.handle === "claimed")).toHaveLength(1)
+  })
+})
+
+const storedCardKeys = (backend: TestBackend) =>
+  (
+    backend.db.database.prepare('SELECT og_image_key FROM "invite_link"').all() as {
+      og_image_key: string | null
+    }[]
+  ).map((row) => row.og_image_key)
+
+const landingPage = async (backend: TestBackend, path: string) =>
+  (await backend.handler(new Request(`${backend.baseURL}/invite/${path}`))).text()
+
 describe("OG card wiring", () => {
   it("stamps the generated card on the links and serves it in the landing page", async () => {
-    const ensure = vi.fn(async (handle: string) => `og/${handle.toLowerCase()}.png`)
+    const ensure = vi.fn(async (handle: string) => ogImageKey(handle))
     const og: OgImageService = {
       ensure,
       publicUrl: (key) => `https://cards.example/${key}`,
@@ -505,22 +636,80 @@ describe("OG card wiring", () => {
 
     // Generation runs off-request; wait for the key to land on the links.
     await vi.waitFor(() => {
-      const row = backend.db.database
-        .prepare('SELECT og_image_key FROM "invite_link" LIMIT 1')
-        .get() as { og_image_key: string | null }
-      expect(row.og_image_key).toBe("og/goosetavo.png")
+      expect(storedCardKeys(backend)).toEqual(["og/v2/goosetavo.png", "og/v2/goosetavo.png"])
     })
     expect(ensure).toHaveBeenCalledTimes(1)
 
     const links = await myLinks(backend, cookie)
     for (const link of links) {
-      expect(link.ogImageUrl).toBe("https://cards.example/og/goosetavo.png")
+      expect(link.ogImageUrl).toBe("https://cards.example/og/v2/goosetavo.png")
     }
 
-    const page = await backend.handler(new Request(`${backend.baseURL}/invite/${links[0].code}`))
-    const html = await page.text()
-    expect(html).toContain('property="og:image" content="https://cards.example/og/goosetavo.png"')
+    const html = await landingPage(backend, links[0].code)
+    expect(html).toContain(
+      'property="og:image" content="https://cards.example/og/v2/goosetavo.png"',
+    )
+    expect(html).toContain(
+      'name="twitter:image" content="https://cards.example/og/v2/goosetavo.png"',
+    )
+    expect(html).toContain('property="og:image:height" content="630"')
     expect(html).toContain("summary_large_image")
+    expect(ensure).toHaveBeenCalledTimes(1)
+  })
+
+  it("replaces an outdated card from a public visit, without the owner signing in", async () => {
+    const ensure = vi.fn(async (handle: string) => ogImageKey(handle))
+    const og: OgImageService = { ensure, publicUrl: (key) => `https://cards.example/${key}` }
+    const backend = await createTestBackend("http://localhost:3000", { og })
+    const cookie = await signInAndPickName(backend, "goosetavo")
+    await myLinks(backend, cookie)
+    await vi.waitFor(() => expect(storedCardKeys(backend)[0]).toBe("og/v2/goosetavo.png"))
+    // A card from before the versioned keys.
+    backend.db.database.prepare('UPDATE "invite_link" SET og_image_key = ?').run("og/goosetavo.png")
+    ensure.mockClear()
+
+    const html = await landingPage(backend, "@goosetavo")
+    expect(ensure).toHaveBeenCalledWith("goosetavo", undefined)
+    expect(html).toContain(
+      'property="og:image" content="https://cards.example/og/v2/goosetavo.png"',
+    )
+    expect(html).toContain(
+      'name="twitter:image" content="https://cards.example/og/v2/goosetavo.png"',
+    )
+    expect(html).not.toContain("og/goosetavo.png")
+    expect(storedCardKeys(backend)).toEqual(["og/v2/goosetavo.png", "og/v2/goosetavo.png"])
+  })
+
+  it("serves the site card while an outdated card is still rendering elsewhere", async () => {
+    // Another instance holds the generation lease: ensure answers null.
+    const ensure = vi.fn(async () => null)
+    const og: OgImageService = { ensure, publicUrl: (key) => `https://cards.example/${key}` }
+    const backend = await createTestBackend("http://localhost:3000", { og })
+    const cookie = await signInAndPickName(backend, "goosetavo")
+    backend.db.database.prepare('UPDATE "invite_link" SET og_image_key = ?').run("og/goosetavo.png")
+
+    const [link] = await myLinks(backend, cookie)
+    expect(link.ogImageUrl).toBe("https://cards.example/og/v2/goosetavo.png")
+    expect(await cardStillGenerating(backend, cookie)).toBe(true)
+
+    const html = await landingPage(backend, link.code)
+    expect(ensure).toHaveBeenCalledWith("goosetavo", undefined)
+    expect(html).toContain('property="og:image" content="http://localhost:3000/og.png"')
+    expect(html).toContain('property="og:image:height" content="600"')
+    expect(html).not.toContain("cards.example")
+    expect(storedCardKeys(backend)).toEqual(["og/goosetavo.png", "og/goosetavo.png"])
+  })
+  it("hands a render that outlasts the wait to the background runner, which takes over its lease", async () => {
+    const backend = await createTestBackend("http://localhost:3000")
+    const og: OgImageService = {
+      ensure: () => new Promise(() => {}),
+      publicUrl: (key) => `https://cards.example/${key}`,
+    }
+    const ensureOgImage = vi.fn(async () => {})
+    const owner = { id: "user-1", handle: "goosetavo" }
+
+    expect(await ensureOgImageWithin(backend.db, og, { ensureOgImage }, owner, 10)).toBeNull()
+    expect(ensureOgImage).toHaveBeenCalledWith(owner, { takeover: true })
   })
 })
 
@@ -529,8 +718,6 @@ describe("dev disk store", () => {
     const dir = await mkdtemp(join(tmpdir(), "og-serve-"))
     const og = createOgImageService(
       {
-        xaiApiKey: "unused",
-        xaiModel: "unused",
         bucket: undefined,
         region: undefined,
         accessKeyId: undefined,
@@ -549,12 +736,12 @@ describe("dev disk store", () => {
 
     await vi.waitFor(async () => {
       const links = await myLinks(backend, cookie)
-      expect(links[0].ogImageUrl).toBe("/api/og-images/og/goosetavo.png")
+      expect(links[0].ogImageUrl).toBe("/api/og-images/og/v2/goosetavo.png")
       expect(await cardStillGenerating(backend, cookie)).toBe(false)
     })
 
     const served = await backend.handler(
-      new Request(`${backend.baseURL}/api/og-images/og/goosetavo.png`),
+      new Request(`${backend.baseURL}/api/og-images/og/v2/goosetavo.png`),
     )
     expect(served.status).toBe(200)
     expect(served.headers.get("content-type")).toBe("image/png")
@@ -563,7 +750,12 @@ describe("dev disk store", () => {
     )
 
     // Traversal-shaped and unknown keys 404.
-    for (const path of ["/api/og-images/og/../secrets.png", "/api/og-images/og/missing.png"]) {
+    for (const path of [
+      "/api/og-images/og/../secrets.png",
+      "/api/og-images/og/v2/../../secrets.png",
+      "/api/og-images/og/v2/x/goosetavo.png",
+      "/api/og-images/og/missing.png",
+    ]) {
       const res = await backend.handler(new Request(`${backend.baseURL}${path}`))
       expect(res.status).toBe(404)
     }

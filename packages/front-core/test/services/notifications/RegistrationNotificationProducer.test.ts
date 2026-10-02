@@ -52,35 +52,39 @@ function record(over: Partial<PendingRegistrationRecord> = {}): PendingRegistrat
 
 /** A rail deposit; funded (nonzero amount) unless overridden. */
 const dep = (over: Partial<SIPADepositRecord>): SIPADepositRecord =>
-  ({ phase: "broadcast", amount: "5", ...over }) as SIPADepositRecord
+  ({ phase: "broadcast", amount: "5", ...over } as SIPADepositRecord)
+
+/** A burn to the registration's address in the given withdrawal phase. */
+const burn = (phase: string, recipient = SIPA) => ({ recipient, phase })
+
+type Burn = { recipient: string; phase: string }
 
 function harness(processing?: SipaProcessingSource) {
   const notificationStore = new AppNotificationStore(new InMemoryStorage())
   let records: PendingRegistrationRecord[] = []
   let deposit: SIPADepositRecord | null = null
+  let burns: Burn[] = []
   const listeners: Array<() => void> = []
+  const subscribe = (fn: () => void) => {
+    listeners.push(fn)
+    return () => {}
+  }
   const producer = RegistrationNotificationProducer.getOrCreate({
     notificationStore,
-    pendingStore: {
-      list: () => records,
-      onListChanged: (fn: () => void) => {
-        listeners.push(fn)
-        return () => {}
-      },
-    } as never,
-    sipaStore: {
-      get: () => deposit,
-      onListChanged: (fn: () => void) => {
-        listeners.push(fn)
-        return () => {}
-      },
-    } as never,
+    pendingStore: { list: () => records, onListChanged: subscribe } as never,
+    sipaStore: { get: () => deposit, onListChanged: subscribe } as never,
+    withdrawalStore: { list: () => burns, onListChanged: subscribe } as never,
     currentAccount: () => L2,
     processing,
   })
-  const set = async (r: PendingRegistrationRecord | null, over?: Partial<SIPADepositRecord>) => {
+  const set = async (
+    r: PendingRegistrationRecord | null,
+    over?: Partial<SIPADepositRecord>,
+    burning: Burn[] = [],
+  ) => {
     records = r ? [r] : []
     deposit = over ? dep(over) : null
+    burns = burning
     for (const fn of listeners) fn()
     await producer.flush()
   }
@@ -101,6 +105,16 @@ describe("registrationStage", () => {
     expect(registrationStage(record(), dep({ phase: "funded" }))).toBe("received")
     // A registration rail can still read "broadcast" with a nonzero amount — still received.
     expect(registrationStage(record(), dep({ phase: "broadcast", amount: "5" }))).toBe("received")
+  })
+  it("reads a ticket signup's burn to the address as funding until the funds are seen", () => {
+    expect(registrationStage(record(), null, [burn("finalizing_l1")])).toBe("funding")
+    expect(registrationStage(record(), null, [burn("submitting")])).toBe("funding")
+    // A burn that failed or was reclaimed funds nothing; one to another address is not this claim's.
+    expect(registrationStage(record(), null, [burn("failed")])).toBeNull()
+    expect(registrationStage(record(), null, [burn("recovered")])).toBeNull()
+    expect(registrationStage(record(), null, [burn("done", `0x${"ee".repeat(20)}`)])).toBeNull()
+    // Once the rail sees the funds, received outranks the burn.
+    expect(registrationStage(record(), dep({ phase: "funded" }), [burn("done")])).toBe("received")
   })
   it("reads the furthest stage the record and rail show", () => {
     expect(registrationStage(record({ fundedAt: 1 }))).toBe("received")
@@ -129,6 +143,35 @@ describe("RegistrationNotificationProducer", () => {
     expect(h.notificationStore.list()).toHaveLength(0)
   })
 
+  it("shows the funding burn as the registration's own progress, not a withdrawal", async () => {
+    const h = harness()
+    h.producer.start()
+    await h.set(record(), undefined, [burn("finalizing_l1")])
+    const live = h.notificationStore.list()
+    expect(live).toHaveLength(1)
+    expect(live[0].producer).toBe("registration")
+    expect(live[0].title).toBe("Claiming your tag")
+    expect(live[0].pending).toBe(true)
+  })
+
+  it("drops the funding row once its burn is cancelled or fails", async () => {
+    const h = harness()
+    h.producer.start()
+    const open = () => h.notificationStore.list().filter((n) => !n.dismissedAt)
+    await h.set(record(), undefined, [burn("submitting")])
+    expect(open().map((n) => n.title)).toEqual(["Claiming your tag"])
+
+    // A cancelled passkey removes the burn's record.
+    await h.set(record(), undefined, [])
+    expect(open()).toHaveLength(0)
+
+    // A refused batch fails it.
+    await h.set(record(), undefined, [burn("submitting")])
+    expect(open().map((n) => n.title)).toEqual(["Claiming your tag"])
+    await h.set(record(), undefined, [burn("failed")])
+    expect(open()).toHaveLength(0)
+  })
+
   it("shows the live row from the rail before the record's own detection catches up", async () => {
     const h = harness()
     h.producer.start()
@@ -143,17 +186,22 @@ describe("RegistrationNotificationProducer", () => {
     const h = harness()
     h.producer.start()
 
-    await h.set(record({ fundedAt: 1 }))
+    await h.set(record(), undefined, [burn("finalizing_l1")])
     let live = h.notificationStore.list()
     expect(live).toHaveLength(1)
     expect(live[0].id).toBe(`registration:${ACCOUNT}:${NAME_HASH}:live`)
+    expect(live[0].title).toBe("Claiming your tag")
+
+    await h.set(record({ fundedAt: 1 }), undefined, [burn("done")])
+    live = h.notificationStore.list()
+    // Same row, updated in place — no second entry minted.
+    expect(live).toHaveLength(1)
     expect(live[0].title).toBe("Deposit received")
     expect(live[0].pending).toBe(true)
     expect(live[0].target).toEqual({ type: "registration.pending", tag: "alice" })
 
     await h.set(record({ fundedAt: 1, sweptAt: 2 }), { phase: "pendingClaim" })
     live = h.notificationStore.list()
-    // Same row, updated in place — no second entry minted.
     expect(live).toHaveLength(1)
     expect(live[0].title).toBe("Crediting your balance")
     expect(live[0].pending).toBe(true)
@@ -177,6 +225,37 @@ describe("RegistrationNotificationProducer", () => {
     ).toBe(false)
   })
 
+  it("retargets a stored registered row that still leads to the claim, keeping its state", async () => {
+    const h = harness()
+    const id = `registration:${ACCOUNT}:${NAME_HASH}`
+    // A success row written when the terminal still pointed at the claim wizard.
+    await h.notificationStore.createIfAbsent({
+      id,
+      producer: "registration",
+      domain: "registration",
+      sourceId: SIPA,
+      title: "@alice is registered",
+      description: "Your tag is ready to use",
+      timestampMs: 3,
+      systemIcon: "checkmark.circle",
+      severity: "success",
+      target: { type: "registration.pending", tag: "alice" },
+      read: true,
+      readAt: 5,
+    })
+    await h.notificationStore.dismiss(id, 7)
+    h.producer.start()
+    await h.set(record({ fundedAt: 1, sweptAt: 2, phase: "confirmed", endTime: 3 }))
+    const rows = h.notificationStore.list().filter((e) => e.id === id)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].target).toEqual({
+      type: "bridge.txDetail",
+      bridgeKind: "deposit",
+      sourceId: SIPA,
+    })
+    expect(rows[0]).toMatchObject({ read: true, readAt: 5, dismissedAt: 7 })
+  })
+
   it("gives a second name on the same account its own terminal, not the first's", async () => {
     const h = harness()
     h.producer.start()
@@ -185,7 +264,14 @@ describe("RegistrationNotificationProducer", () => {
     // A retry on a different name (same predicted account) registers.
     const bobHash = `0x${"88".repeat(32)}` as const
     await h.set(
-      record({ tag: "bob", nameHash: bobHash, fundedAt: 1, sweptAt: 2, phase: "confirmed", endTime: 3 }),
+      record({
+        tag: "bob",
+        nameHash: bobHash,
+        fundedAt: 1,
+        sweptAt: 2,
+        phase: "confirmed",
+        endTime: 3,
+      }),
     )
     const entries = h.notificationStore.list()
     const success = entries.find((e) => e.id === `registration:${ACCOUNT}:${bobHash}`)
@@ -266,14 +352,14 @@ describe("RegistrationNotificationProducer", () => {
     it("states a waiting reason once the stuck clock runs out, with no store change", async () => {
       const h = harness(source)
       h.producer.start()
-      state = { reason: { kind: "unavailable", cause: "capacity-unread" } }
+      state = { reason: { kind: "checking" } }
       await h.set(record({ fundedAt: 1 }), { phase: "sweeping", startTime: Date.now() })
       expect(h.notificationStore.list()[0].description).toBe("Moving your funds into the pool")
 
       await vi.advanceTimersByTimeAsync(STUCK_SWEEP_MS)
       await h.producer.flush()
       expect(h.notificationStore.list()).toMatchObject([
-        { id: live, title: "Deposit received", description: "Reason unavailable" },
+        { id: live, title: "Deposit received", description: "Checking status" },
       ])
     })
 

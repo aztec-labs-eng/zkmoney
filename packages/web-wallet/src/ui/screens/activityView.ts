@@ -10,6 +10,7 @@ import {
   depositPhaseCopy,
   formatDateLabel,
   formatTimeLabel,
+  isNativeEth,
   isZeroAddress,
   normalizeTag,
   PAYLINK_STATUS_LABEL,
@@ -41,7 +42,7 @@ import {
   creatorLinkAction,
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
-import { usdFigure } from "../format"
+import { tokenAmount, usdFigure } from "../format"
 import { contactDisplayName } from "../../features/contacts/contactsView"
 
 export { DETECTING_AMOUNT }
@@ -134,14 +135,27 @@ export function neverCreditsL2(phase: SIPADepositPhase): boolean {
 }
 
 /**
- * The figure a deposit shows in the feed and in its detail modal. The leading "+" is what renders
- * an amount as a credit, so only a deposit whose net is on its way into the L2 balance carries one —
- * the rest show the whole sum that sits at (or left) the deposit address, unsigned. `exitable`
- * records show that gross for want of a net.
+ * A deposit's gross: ETH sent by mistake in ETH, the stables in dollars. The detail sheet shows
+ * every ETH digit; a row trims them, or a long figure squeezes out the row's label.
+ */
+export function depositGrossFigure(
+  record: SIPADepositRecord,
+  precision: "full" | "row" = "full",
+): string {
+  const { grossDisplay } = depositAmounts(record)
+  if (!isNativeEth(record.tokenAddress)) return usdFigure(grossDisplay)
+  return `${precision === "row" ? tokenAmount(grossDisplay) : grossDisplay} ETH`
+}
+
+/**
+ * The figure a deposit shows in the feed. The leading "+" is what renders an amount as a credit, so
+ * only a deposit whose net is on its way into the L2 balance carries one — the rest show the whole
+ * sum that sits at (or left) the deposit address, unsigned. `exitable` records show that gross for
+ * want of a net.
  */
 export function depositRowAmount(record: SIPADepositRecord, exitable: boolean): string {
   const amounts = depositAmounts(record)
-  const gross = usdFigure(amounts.grossDisplay)
+  const gross = depositGrossFigure(record, "row")
   if (neverCreditsL2(record.phase)) return gross
   // An exact net needs a stored fee or a stored net; crediting a record with neither hands the user the fee.
   if ((amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n)

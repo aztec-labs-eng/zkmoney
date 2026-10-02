@@ -193,13 +193,14 @@ describe("the register screen reports each passkey attempt once", () => {
     expect(raw).not.toContain("Mozilla")
   })
 
-  it("a laptop below the browser floor sends one refusal and no request, however often it retries", async () => {
+  it("a laptop below the browser floor sends one refusal and no request, however often it is tried", async () => {
     const pings = stubFetch()
     const fake = await load(MAC_SAFARI_17, "laptop")
     await toName()
     await signUp()
     await until(() => refusal() !== null)
-    await act(async () => clickText("Try again"))
+    await act(async () => clickText("Back"))
+    await signUp()
     await until(() => refusal() !== null)
 
     expect(fake.creates).toHaveLength(0)
@@ -273,6 +274,8 @@ describe("the register screen reports each passkey attempt once", () => {
         outcome: "cancelled",
         reason: "in_app_cancel",
         prompts: "0",
+        // jsdom has no getClientCapabilities, so the check could not tell.
+        phone_reach: "unknown",
       }),
     ])
   })

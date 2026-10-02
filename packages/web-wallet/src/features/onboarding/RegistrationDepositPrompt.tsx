@@ -7,10 +7,11 @@ import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { useDepositAdmission } from "../identity/admission"
 import { RegistrationSheet } from "./RegistrationSheet"
-import { fundingAssetsLabel, swapAssetsLabel } from "./steps/DepositTermsRows"
+import { swapAssetsLabel } from "./steps/DepositTermsRows"
 import { awaitingDepositKey, awaitingDepositRecord } from "./SecureNameNoticeCard"
 import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import {
+  committedProverTip,
   depositChainLabel,
   loadRegistrationTerms,
   quotedRegistrationKind,
@@ -34,6 +35,7 @@ import { ticketActivation } from "../paylink/ticketContinuation"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import {
   getPendingStore,
+  registrationAddressPublished,
   registrationSwept,
   useRegistrationPublishStalled,
 } from "./webRegistration"
@@ -61,9 +63,9 @@ export function RegistrationDepositPrompt() {
   const config = getConfig()
   const record = useAwaitingDepositRecord()
   const open = useActivationPromptOpen()
-  // Asked once per tab and record: the moment the name is waiting, unless this tab already said
-  // later. A ticket-funded name whose bound link is on this tab is left to Home's claim review,
-  // which owns that claim; raising this sheet beside it would be a second prompt for one action.
+  // Asked once per tab and record: the moment the name is waiting, unless this tab already closed
+  // it. A ticket-funded name on Home is left to Home, which claims its link itself and reports
+  // the rest in the hero; raising this sheet beside it would be a second prompt for one action.
   useEffect(() => {
     if (!record || activationPromptDismissed(record)) return
     const ticket = ticketActivation(
@@ -71,7 +73,7 @@ export function RegistrationDepositPrompt() {
       loadRegistrationTerms(record.account, record.tag),
       getWithdrawalStore().list(),
     )
-    if (ticket?.state === "ready" && pathname === "/") return
+    if (ticket && pathname === "/") return
     openActivationPrompt()
   }, [record?.account])
   const onClose = () => closeActivationPrompt(record)
@@ -85,7 +87,7 @@ export function RegistrationDepositPrompt() {
     record !== null && open,
     readAttempt,
   )
-  const received = useDepositWatch(
+  const { balance: received, token: receivedToken } = useDepositWatch(
     config,
     record && open
       ? { token: record.depositToken as Address, address: record.sipaAddress as Address }
@@ -169,6 +171,8 @@ export function RegistrationDepositPrompt() {
             schedule: ticket.schedule,
             cuts: { withdrawalCut: fpcCut, depositCut: fpcCut },
             sweepFee: sweepFee || undefined,
+            // The review this hands off to quotes the tip again.
+            proverTip: committedProverTip(terms),
           })
         : undefined
     const claimNow = () => {
@@ -185,7 +189,9 @@ export function RegistrationDepositPrompt() {
         : ticket.state === "renew"
         ? `The reservation for @${record.tag} needs a fresh quote before the payment can fund it.`
         : ticket.state === "unpublished"
-        ? "Your deposit address was not published, so the payment cannot fund it yet. Check on the registration to try again."
+        ? publishStalled
+          ? "Your deposit address was not published, so the payment cannot fund it yet. Check on the registration to try again."
+          : "Publishing your deposit address. The payment funds it once that lands."
         : ticket.state === "missing_link"
         ? "The payment link that funds this name is not open here. Open the link you were sent again to claim it."
         : undefined
@@ -213,29 +219,19 @@ export function RegistrationDepositPrompt() {
             : undefined
         }
         actions={
-          <div className="ww-deposit-actions">
-            {ready && (
-              <PrimaryGradientButton
-                title="Claim your payment"
-                isDisabled={quote === undefined || quote.covers === false}
-                onClick={claimNow}
-              />
-            )}
-            {(ticket.state === "blocked" ||
-              ticket.state === "renew" ||
-              ticket.state === "unpublished" ||
-              ticket.state === "missing_link") && (
-              <PrimaryGradientButton title="Check registration" onClick={claimPage} />
-            )}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-deposit-actions__link"
-              data-testid="deposit-prompt-later"
-              onClick={onClose}
-            >
-              Later
-            </button>
-          </div>
+          ticket.state === "submitted" ? undefined : (
+            <div className="ww-deposit-actions">
+              {ready ? (
+                <PrimaryGradientButton
+                  title="Claim your payment"
+                  isDisabled={quote === undefined || quote.covers === false}
+                  onClick={claimNow}
+                />
+              ) : (
+                <PrimaryGradientButton title="Check registration" onClick={claimPage} />
+              )}
+            </div>
+          )
         }
       />
     )
@@ -274,6 +270,7 @@ export function RegistrationDepositPrompt() {
           ? undefined
           : {
               address: record.sipaAddress as Address,
+              publishing: !registrationAddressPublished(record),
               token: record.depositToken as Address,
               chainId: record.l1ChainId,
               chainLabel: depositChainLabel(config),
@@ -285,36 +282,31 @@ export function RegistrationDepositPrompt() {
               scheduleUnavailable,
               kind: kind ?? registrationKind(feeWaived),
               tokenSymbol: WALLET_TOKEN_SYMBOL,
-              fundingAssets: fundingAssetsLabel(config.network),
+              network: config.network,
               swapAssets: swapAssetsLabel(config.network),
               tokenDecimals: tokenDecimalsForNetwork(config.network),
               received,
+              receivedToken,
               // The machine holds the deposit, at the address or already swept: the address it
               // was sent to is not offered again, whatever its balance reads now.
               funded: record.fundedAt !== undefined || swept,
             }
       }
       actions={
-        <div className="ww-deposit-actions">
-          {recovery && !wrongChain && (
-            <PrimaryGradientButton
-              title={refunded ? "Request a new address" : "Recover deposit"}
-              onClick={recoveryPage}
-            />
-          )}
-          {expired && !recovery && !wrongChain && (
-            <PrimaryGradientButton title={`Register @${record.tag} again`} onClick={claimPage} />
-          )}
-          {stalled && <PrimaryGradientButton title="Check registration" onClick={claimPage} />}
-          <button
-            type="button"
-            className="zkm-btn-reset ww-deposit-actions__link"
-            data-testid="deposit-prompt-later"
-            onClick={onClose}
-          >
-            Later
-          </button>
-        </div>
+        wrongChain || !(recovery || expired || stalled) ? undefined : (
+          <div className="ww-deposit-actions">
+            {recovery ? (
+              <PrimaryGradientButton
+                title={refunded ? "Request a new address" : "Recover deposit"}
+                onClick={recoveryPage}
+              />
+            ) : expired ? (
+              <PrimaryGradientButton title={`Register @${record.tag} again`} onClick={claimPage} />
+            ) : (
+              <PrimaryGradientButton title="Check registration" onClick={claimPage} />
+            )}
+          </div>
+        )
       }
     />
   )

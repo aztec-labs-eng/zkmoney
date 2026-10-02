@@ -33,6 +33,7 @@ const ALL_MIGRATIONS = [
   "0020_reminder_emails.sql",
   "0020_tag_earned.sql",
   "0021_facts_identity.sql",
+  "0022_unique_user_handle.sql",
 ]
 
 // Asserts the checked-in SQL files fully produce the schema better-auth
@@ -153,6 +154,7 @@ async function expectTagEarnedBackfill(db: Db, files: MigrationFile[]) {
     "0020_reminder_emails.sql",
     "0020_tag_earned.sql",
     "0021_facts_identity.sql",
+    "0022_unique_user_handle.sql",
   ])
   const rows = await dbAll<{ id: string; at: unknown; camp: string | null }>(
     db,

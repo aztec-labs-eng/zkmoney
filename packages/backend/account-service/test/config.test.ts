@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from "vitest"
 
 import {
   GOLDEN_TICKET_BRIDGE_REMAINDER,
-  GOLDEN_TICKET_PROVER_TIP,
   goldenTicketQuote,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
@@ -301,8 +300,8 @@ describe("loadConfig — the ticket schedule must register", () => {
 })
 
 describe("loadConfig — golden ticket", () => {
-  // Boot prices the burn at a zero portal cut; with no minimum that is the fee, the bridge
-  // remainder and both tips.
+  // Boot prices the burn at a zero portal cut and no prover tip; with no minimum that is the fee,
+  // the bridge remainder and the relayer tip.
   const SLICE = goldenTicketQuote(
     { fee: REGISTRATION_SWEEP_FEE, min: 0n },
     {
@@ -310,15 +309,10 @@ describe("loadConfig — golden ticket", () => {
       depositCut: 0n,
       bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
       relayerTip: WITHDRAW_RELAYER_TIP,
-      proverTip: GOLDEN_TICKET_PROVER_TIP,
+      proverTip: 0n,
     },
   ).burn
-  expect(SLICE).toBe(
-    REGISTRATION_SWEEP_FEE +
-      GOLDEN_TICKET_BRIDGE_REMAINDER +
-      WITHDRAW_RELAYER_TIP +
-      GOLDEN_TICKET_PROVER_TIP,
-  )
+  expect(SLICE).toBe(REGISTRATION_SWEEP_FEE + GOLDEN_TICKET_BRIDGE_REMAINDER + WITHDRAW_RELAYER_TIP)
 
   function setTicketEnv(threshold: bigint) {
     setDevLiveEnv()
@@ -467,8 +461,8 @@ describe("loadConfig — golden ticket", () => {
           `at a zero portal cut \\(ticket fee ${REGISTRATION_SWEEP_FEE}, ticket min 0`,
       ),
     )
-    // 1 token, the old sandbox default, is below the 1.61 the sandbox schedule burns.
-    setTicketEnv(10n ** 18n)
+    // Half a token is below the 0.61 the ticket schedule burns.
+    setTicketEnv(5n * 10n ** 17n)
     expect(() => loadConfig(withTicketProfile())).toThrow(/must exceed the registration burn/)
   })
 

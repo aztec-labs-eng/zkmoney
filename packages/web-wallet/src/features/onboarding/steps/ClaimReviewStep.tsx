@@ -26,9 +26,12 @@ export function ClaimReviewStep({
   claimable = true,
   onClaim,
   onClose,
+  speed,
 }: {
   /** Absent while the portal cut that prices the split is unread: no claim until it lands. */
   quote?: PaylinkSignupQuote
+  /** The speed choice the split commits. */
+  speed?: ReactNode
   tokenSymbol: string
   tokenDecimals: number
   memo?: string
@@ -58,15 +61,19 @@ export function ClaimReviewStep({
           </span>
           {memo && <span className="ww-paylink-summary__note">{memo}</span>}
         </div>
-        <PaylinkSignupRows quote={quote} tokenSymbol={tokenSymbol} tokenDecimals={tokenDecimals} />
-        <p className="ww-reg-sheet__warn">
-          <Icon name="info-circle" size={16} color="var(--text-secondary)" />
+        <p className="ww-reg-sheet__summary">
+          <Icon name="coins" size={20} color="#fff" />
           <span>
-            The network fee and the proving fee leave the payment to register your tag; what remains
-            opens your wallet once the claim confirms. Registration completes later, when the
-            network sweeps the deposit and returns a little more.
+            The fees come out of the payment to register your tag; the remainder stays in your
+            wallet. Registration can take up to 40 minutes.
           </span>
         </p>
+        <PaylinkSignupRows
+          quote={quote}
+          tokenSymbol={tokenSymbol}
+          tokenDecimals={tokenDecimals}
+          speed={speed}
+        />
         {quote?.covers === false && (
           <p className="ww-invite-modal-error" role="alert">
             This payment cannot cover the account deposit.
@@ -82,7 +89,7 @@ export function ClaimReviewStep({
           {error}
         </p>
       )}
-      {notices}
+      {notices && <div className="ww-claim-review__notices">{notices}</div>}
       {busy ? (
         <OperationHandOff onLeave={onHandOff ?? (() => {})} until="sent" />
       ) : (

@@ -11,9 +11,11 @@ import {
   signedSchedule,
   type RegistrationTerms,
 } from "../onboarding/registrationTerms"
+import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
 import { linkIdentity } from "./linkIdentity"
+import { isTicketSignupCreating, loadTicketSignupAttempt } from "./ticketSignupAccount"
 
 /** `linkIdentity` for a fragment that may not decode: null names nothing. */
 function identityOf(fragment: string): string | null {
@@ -51,6 +53,11 @@ export function boundTicketSignup(
   return markerFor(terms, fragment)
 }
 
+/** Fires as the open registrations change, when what a ticket-funded signup may do is read again. */
+export function onTicketRegistrationsChanged(listener: () => void): () => void {
+  return PendingRegistrationStore.get(webStorage).onListChanged(listener)
+}
+
 /** The open reservation on this browser is one a payment link funds: its pending step claims that link. */
 export function pendingTicketRegistration(): boolean {
   const record = PendingRegistrationStore.get(webStorage).current()
@@ -80,6 +87,22 @@ export function ticketSignupRegistration(
 /** The loaded account has a registration whose terms name this link. */
 export function ticketSignupCommitted(fragment: string): boolean {
   return ticketSignupRegistration(fragment) !== null
+}
+
+/**
+ * This link's ticket signup already has a registration or a saved account, so reopening it resumes
+ * that signup rather than starting one: the offer's threshold now does not gate it.
+ */
+export function ticketSignupResumable(fragment: string): boolean {
+  if (ticketSignupCommitted(fragment)) return true
+  const paylinkId = identityOf(fragment)
+  if (!paylinkId) return false
+  try {
+    const attempt = loadTicketSignupAttempt(getConfig().rpId, paylinkId)
+    return attempt !== null && !isTicketSignupCreating(attempt)
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -160,8 +183,18 @@ export function ticketSignupContinuation(
 ): TicketSignupContinuation | null {
   if (l2Address === undefined) return null
   const record = PendingRegistrationStore.get(webStorage).current(l2Address)
-  if (!record || record.phase !== "awaiting_deposit") return null
-  if (record.fundedAt !== undefined || record.sweptAt !== undefined) return null
+  if (!record) return null
+  // A registration this account's own burn funds keeps its continuation, submitted, until the
+  // name confirms: the review is where the claim and the registration report. One funded or swept
+  // by other means is not the link's.
+  const sipa = record.sipaAddress.toLowerCase()
+  const burnFunded = withdrawals.some(
+    (w) => w.recipient.toLowerCase() === sipa && w.phase !== "failed",
+  )
+  if (record.phase !== "awaiting_deposit" && !(burnFunded && record.phase === "funded")) {
+    return null
+  }
+  if ((record.fundedAt !== undefined || record.sweptAt !== undefined) && !burnFunded) return null
   const terms = loadRegistrationTerms(record.account, record.tag)
   const stash = terms && markerFor(terms, fragment)
   if (!stash) return null

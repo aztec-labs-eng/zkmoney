@@ -88,7 +88,7 @@ const payment = {
   floor: dai(14.5) as bigint | undefined,
   kind: "standard" as RegistrationKind,
   tokenSymbol: "DAI",
-  fundingAssets: "DAI, USDC or USDT",
+  network: Network.MAINNET,
   tokenDecimals: 18,
 }
 
@@ -289,12 +289,22 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
     expect(payBlock()).toBeNull()
   })
 
+  it("names what to send and where, with logos, right under the ask", async () => {
+    await render({})
+    const funding = container.querySelector('[data-testid="registration-sheet-funding"]')
+    expect(funding?.textContent).toContain("DAI, USDC or USDT")
+    expect(funding?.textContent).toMatch(/on\s+Sepolia/)
+    expect(funding?.textContent).toContain("Other tokens or networks can't be recovered.")
+    // One logo per funding token, plus the network's.
+    expect(funding?.querySelectorAll("img").length).toBe(4)
+  })
+
   it("adds a line about the arrival for a deposit sent in another stablecoin", async () => {
     const notes = () => container.querySelectorAll(".ww-reg-sheet__warn").length
     await render({})
-    expect(notes()).toBe(1)
+    expect(notes()).toBe(0)
     await render({ tokenSymbol: "USDC" })
-    expect(notes()).toBe(2)
+    expect(notes()).toBe(1)
     expect(container.textContent).toContain("USDC")
   })
 })

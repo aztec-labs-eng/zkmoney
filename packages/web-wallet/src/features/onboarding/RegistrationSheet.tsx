@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react"
 import type { Address } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import type { RegistrationKind } from "@obsidion/core/types"
-import { Icon } from "@obsidion/web-ds"
+import type { Network, RegistrationKind } from "@obsidion/core/types"
+import { Icon, Spinner } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import type { PaylinkSignupQuote } from "../paylink/paylinkSignupQuote"
 import { OnboardingCard } from "./OnboardingCard"
@@ -22,8 +22,13 @@ import {
   formatDepositAmount,
   formatDepositDue,
   formatDepositSeen,
+  fundingAssetsLabel,
 } from "./steps/DepositTermsRows"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
+import { depositTokensFor } from "../deposit/loadDepositFacts"
+import ethIcon from "../../assets/deposit/ethereum.webp"
+
+const PUBLISHING_NOTE = "Getting your fresh deposit address ready."
 
 export interface RegistrationSheetProps {
   /** Bare tag, rendered as the @tag pill. */
@@ -49,17 +54,21 @@ export interface RegistrationSheetProps {
     /** The schedule this registration is quoted on. */
     kind: RegistrationKind
     tokenSymbol: string
-    /** What the user may send: the settlement token and anything the sweep swaps into it. */
-    fundingAssets: string
+    /** Picks what the user may send: the settlement token and anything the sweep swaps into it. */
+    network: Network
     /** The funding tokens the sweep swaps into the settlement token; unset where none are. */
     swapAssets?: string
     tokenDecimals: number
-    /** The reserved address, once the claim has published one. */
+    /** The reserved address, once the claim has returned one. */
     address?: Address
+    /** The address's broadcast has not landed: nothing sweeps a deposit there, so it is not shown. */
+    publishing?: boolean
     token?: Address
     chainId?: number
     /** Already at the address, in base units; drives the shortfall line. */
     received?: bigint
+    /** The token already at the address: a top-up stays in it, since balances are not summed. */
+    receivedToken?: Address
     /** The machine has the deposit: report rather than ask. */
     funded?: boolean
     /** "Checked just now · Check again · Retry", under the address. */
@@ -67,7 +76,12 @@ export interface RegistrationSheetProps {
   }
   /** Paylink-funded signup: split the note instead of asking for an L1 deposit. The quote is
    *  absent while the cut that prices it is unread. */
-  settlement?: { quote?: PaylinkSignupQuote; tokenSymbol: string; tokenDecimals: number }
+  settlement?: {
+    quote?: PaylinkSignupQuote
+    tokenSymbol: string
+    tokenDecimals: number
+    speed?: ReactNode
+  }
   /** Inline feedback under the payment block. */
   notices?: ReactNode
   /** Caller CTAs — deposit, enter-now, log out. */
@@ -137,18 +151,21 @@ export function RegistrationSheet({
 
 /** What to send and where: the summary line, the address, the amounts, and the network warning. */
 function RegistrationSheetPayment({
-  address,
+  address: reserved,
+  publishing,
   token,
   chainId,
   chainLabel,
-  fundingAssets,
+  network,
   received,
+  receivedToken,
   funded,
   checkNote,
   floor,
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
   const { total, sweepFee, fpcCut, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
+  const address = publishing ? undefined : reserved
   const free = kind === "earned_tag"
   // The relayer's sweep fee and the portal's cut are the network's, on every schedule: one figure.
   const funding = sweepFee === undefined || fpcCut === undefined ? undefined : sweepFee + fpcCut
@@ -190,22 +207,11 @@ function RegistrationSheetPayment({
     )
   }
 
-  const warning = (
-    <>
-      <p className="ww-reg-sheet__warn">
-        <Icon name="info-circle" size={16} color="var(--text-secondary)" />
-        <span>
-          Fund with {fundingAssets} on {chainLabel}. Other tokens or networks can&apos;t be
-          recovered.
-        </span>
-      </p>
-      {tokenSymbol !== WALLET_TOKEN_SYMBOL && (
-        <p className="ww-reg-sheet__warn">
-          <Icon name="info-circle" size={16} color="var(--text-secondary)" />
-          <span>Your opening balance is set when your {tokenSymbol} arrives.</span>
-        </p>
-      )}
-    </>
+  const warning = tokenSymbol !== WALLET_TOKEN_SYMBOL && (
+    <p className="ww-reg-sheet__warn">
+      <Icon name="info-circle" size={16} color="var(--text-secondary)" />
+      <span>Your opening balance is set when your {tokenSymbol} arrives.</span>
+    </p>
   )
 
   return (
@@ -242,10 +248,37 @@ function RegistrationSheetPayment({
           ) : (
             <>Send at least {due(total)} to claim your tag and activate your account.</>
           )}
+          {/* What and where, with logos, right under the ask: readers looked for it here. */}
+          <span className="ww-reg-sheet__fund" data-testid="registration-sheet-funding">
+            <span className="ww-reg-sheet__fund-row">
+              <span className="ww-reg-sheet__fund-logos">
+                {depositTokensFor(network).map((t) => (
+                  <img key={t.symbol} src={t.icon} alt="" width={20} height={20} />
+                ))}
+              </span>
+              {fundingAssetsLabel(network)}
+            </span>
+            <span className="ww-reg-sheet__fund-row">
+              on <img src={ethIcon} alt="" width={20} height={20} /> {chainLabel}
+            </span>
+            <span className="ww-reg-sheet__fund-note">
+              Other tokens or networks can&apos;t be recovered.
+            </span>
+          </span>
         </span>
       </p>
 
       <div className="ww-reg-sheet__details">
+        {publishing && (
+          <>
+            <div className="ww-send-to" data-testid="registration-address-publishing">
+              <div className="ww-send-to__copy" style={{ justifyContent: "center" }}>
+                <Spinner size={12} />
+              </div>
+            </div>
+            <div className="ww-send-to__note">{checkNote ?? PUBLISHING_NOTE}</div>
+          </>
+        )}
         {address && (
           <>
             <DepositAddressRow
@@ -279,6 +312,8 @@ function RegistrationSheetPayment({
             token={token}
             chainId={chainId}
             total={remaining ?? total}
+            heldToken={remaining !== undefined ? receivedToken : undefined}
+            terms={remaining === undefined ? terms : undefined}
             overLimit={overLimit}
             funding={registration.funding}
             note={warning}
@@ -307,14 +342,15 @@ function PaylinkSettlementBlock({
   quote,
   tokenSymbol,
   tokenDecimals,
+  speed,
 }: NonNullable<RegistrationSheetProps["settlement"]>) {
   return (
     <>
       <p className="ww-reg-sheet__summary">
         <Icon name="coins" size={20} color="#fff" />
         <span>
-          This payment covers your account. Network fees come out of the link; the rest lands in
-          your wallet.
+          The fees come out of the payment to register your tag; the remainder stays in your wallet.
+          Registration can take up to 40 minutes.
         </span>
       </p>
       <div className="ww-reg-sheet__details">
@@ -323,16 +359,9 @@ function PaylinkSettlementBlock({
             quote={quote}
             tokenSymbol={tokenSymbol}
             tokenDecimals={tokenDecimals}
+            speed={speed}
           />
         </div>
-        <p className="ww-reg-sheet__warn">
-          <Icon name="info-circle" size={16} color="var(--text-secondary)" />
-          <span>
-            What is left of the link opens your wallet at once, and the sweep returns a little more
-            once the name registers. The network fee covers the L1 sweep, both portal cuts and
-            processing; the proving fee buys faster withdrawal proving.
-          </span>
-        </p>
       </div>
     </>
   )

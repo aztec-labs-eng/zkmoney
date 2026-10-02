@@ -227,7 +227,10 @@ export function testSigner(privateKey = generatePrivateKey()) {
 export async function signInWithSiwe(
   backend: TestBackend,
   signer = testSigner(),
-  { extraCookies }: { extraCookies?: string } = {},
+  {
+    extraCookies,
+    extraHeaders,
+  }: { extraCookies?: string; extraHeaders?: Record<string, string> } = {},
 ): Promise<CookieJar> {
   const jar = new CookieJar()
   const nonceRes = await backend.handler(
@@ -254,7 +257,7 @@ export async function signInWithSiwe(
   const verify = await backend.handler(
     new Request(`${backend.baseURL}/api/auth/siwe/verify`, {
       method: "POST",
-      headers: { "content-type": "application/json", cookie },
+      headers: { "content-type": "application/json", cookie, ...extraHeaders },
       body: JSON.stringify({
         message,
         signature,

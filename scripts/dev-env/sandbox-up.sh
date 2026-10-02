@@ -275,7 +275,8 @@ VENDOR_SHA=$(git -C "$REPO_ROOT/vendor/oxide" rev-parse HEAD)
 if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/Broadcaster.js" ] || [ "$(cat "$NC_STAMP" 2>/dev/null)" != "$VENDOR_SHA" ]; then
   say "materializing @oxide/noir-contracts.js (compile + codegen + tsc)"
   (cd "$REPO_ROOT/vendor/oxide/noir-projects" && \
-    PATH="$AZTEC_BIN_DIR:$PATH" ./bootstrap.sh oxide_token_contract passkey_test_account_contract broadcaster_contract) \
+    PATH="$AZTEC_BIN_DIR:$PATH" ./bootstrap.sh oxide_token_contract passkey_test_account_contract name_notification_test_contract \
+      broadcaster_contract) \
     > "$LOG_DIR/noir-contracts-compile.log" 2>&1 || {
     echo "oxide L2 compile failed (see $LOG_DIR/noir-contracts-compile.log)"; exit 1; }
   # generate-types.sh expects @aztec/builder under yarn-project/node_modules; link the repo's pin.

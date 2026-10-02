@@ -50,7 +50,7 @@ export function ClaimTagModal({
   )
 }
 
-/** The brief "All set!" success card between the claim and the carousel. */
+/** The brief "All set!" success card between the claim and the wallet. */
 export function AllSetModal() {
   return (
     <OnboardingCard narrow>

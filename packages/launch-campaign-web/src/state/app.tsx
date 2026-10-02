@@ -72,11 +72,13 @@ interface AppState {
   markRolesVerified: (roles: RoleId[]) => void
   markTagShared: () => void
   /** Re-reads the session, so server-side changes (an awarded claim, a friend's sign-up) show
-   * without a reload. A gone or unreachable session leaves the state as it is. */
+   * without a reload. A gone session goes to the landing page; an unreachable one keeps the state. */
   refreshUser: () => Promise<void>
   /** Ends this account's session here, to sign up under another tag: the landing page paints at
    * once, whatever the sign-out request ends as. */
   signOut: () => Promise<void>
+  /** Ends this account's state here, with no sign-out request: the session is already gone. */
+  leaveSession: () => void
   setAdmissionStatus: (status: AdmissionStatus) => void
   toggleDevWindow: () => void
   /** Dev-tools-only: rewrites the joined user's handle and derived tag. */
@@ -255,10 +257,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTagShared(true)
   }, [])
 
-  // Only fresh values, never routing: signing a stale client out belongs to the boot check, which
-  // knows a missing session from an unreachable backend. Refreshes overlap, and an older one can
-  // answer last with a session read before an award landed, so only the newest answer is applied.
+  // This page's account state goes at once, so nothing of the account paints again.
   const refreshSeq = useRef(0)
+  const leaveSession = useCallback(() => {
+    sessionHandle.current = null
+    sessionGen.current++
+    refreshSeq.current++
+    setJoined(false)
+    clearCompletionState()
+    setFlow(null)
+    setJustJoined(false)
+    setUser(null)
+    setVerified([])
+    setShared(false)
+    setScreen("landing")
+    resetInviteLinks()
+    void queryClient.resetQueries({ queryKey: ADMISSION_QUERY_KEY })
+  }, [queryClient])
+
+  // A session that ended elsewhere (a sign-out in another tab) sends this tab to the landing page;
+  // an unreachable backend keeps the state. Refreshes overlap, and an older one can answer last with
+  // a session read before an award landed, so only the newest answer is applied.
   const refreshUser = useCallback(async () => {
     if (devScreen) return
     const seq = ++refreshSeq.current
@@ -270,26 +289,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // `adoptSession` on the next load.
       if (sessionUser) {
         setUser((prev) => (prev && prev.handle === sessionUser.handle ? sessionUser : prev))
-      }
+      } else leaveSession()
     } catch {
       // Unreachable backend: keep what the last good session gave us.
     }
-  }, [devScreen])
+  }, [devScreen, leaveSession])
 
-  // Leaving on purpose. This page's state goes first, so nothing of the account paints again
-  // while the request runs; the local marker and the cookie follow.
+  // Leaving on purpose: the local marker and the cookie follow the page state.
   const signOut = useCallback(async () => {
-    sessionHandle.current = null
-    setFlow(null)
-    setJustJoined(false)
-    setUser(null)
-    setVerified([])
-    setShared(false)
-    setScreen("landing")
-    resetInviteLinks()
-    void queryClient.resetQueries({ queryKey: ADMISSION_QUERY_KEY })
+    leaveSession()
     await completeSignOut()
-  }, [queryClient])
+  }, [leaveSession])
 
   // Invite sign-ups land while the tab sits in the background, so returning to it re-reads the
   // session instead of polling for the change.
@@ -349,6 +359,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       markTagShared,
       refreshUser,
       signOut,
+      leaveSession,
       setAdmissionStatus,
       toggleDevWindow,
       devSetHandle,
@@ -376,6 +387,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       markTagShared,
       refreshUser,
       signOut,
+      leaveSession,
       toggleDevWindow,
       devSetHandle,
       devSetInviteCounts,

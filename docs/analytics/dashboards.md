@@ -38,12 +38,13 @@ So every device panel counts consenting browsers, and a missing step is not drop
 
 The campaign hand-off diagnostics, `handoff_received` and `handoff_adopted`, go on that same identifier-free signup stream whatever the answer: closed props, no session id, no cookie, stored at the hour. They count hand-off receipts and key sources in aggregate and are never a signup ([Campaign dashboards](./campaign-dashboards.md), Hand-off health).
 
+Consented wallet events also carry the browser's approximate country and first-level region (see [Wallet geography](#8-wallet-geography)). No other stream carries them, whatever its consent answer.
+
 Nothing here can be recovered by replaying earlier behavior after consent, and the wallet does not try. Measuring first-signup conversion would need an identifier-free stream designed for it, as the signup passkey results already have; no such stream exists for the signup steps.
 
 ## Dashboards
 
-Seven dashboards — one per funnel, cross-flow activation, and passkey results. Panels are
-Trends/Funnel insights over the named events unless a HogQL note says otherwise.
+Nine dashboards — one per funnel, cross-flow activation, passkey results, and wallet geography — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
 
 ### 1. Onboarding
 
@@ -157,8 +158,9 @@ streams out of the denominator. A new wallet is first seen at `wallet_entered`: 
 
 Every passkey action in the launch campaign and the web wallet ends in at most one
 `passkey_ceremony` event: ceremony, outcome and reason, provider, whether a credential was created,
-route, request count (`prompts`), attempt number, last request duration (`elapsed`), device class,
-and OS and browser families with majors. The values are the closed list in
+route, request count (`prompts`), attempt number, last request duration (`elapsed`), on laptop
+creations the phone-route check (`phone_reach`), device class, and OS and browser families with
+majors. The values are the closed list in
 `packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
 
 This data comes from two collection methods, and `platform` tells them apart. A passkey step that the
@@ -187,6 +189,7 @@ complete results are in a table.
 | Creation share by provider, complete | Table, provider policy: every provider, including `not_reported` and `unknown`, with count and share per week **and front**, so one front's volume never sets the other's denominator | `passkey_ceremony` (both fronts) |
 | Refusals by reason and provider | Table, provider policy: `refused` counts, reason rows × provider columns | `passkey_ceremony` |
 | Phone-reach refusals by browser version | Table sorted by rate, browser floors: `reason = phone_unreachable` / laptop `create` and `sign_in` actions per OS × browser × browser major | `passkey_ceremony` |
+| Laptop sign-ups by phone check | Table, laptop routes: laptop `create` attempts per OS × `phone_reach`, with successes, first-request closes (nothing created, one prompt) split under 10 s / 10 s or more, and follow-up closes (after a passkey was made) | `passkey_ceremony` |
 | Laptop route share by browser | 100% stacked bar per browser, segmented by route, laptop routes: laptop actions with `prompts` ≥ 1 per route / per browser | `passkey_ceremony` |
 | Laptop outcome by browser and route | Table, laptop routes: success, cancel, refusal and failure rates with counts per browser × route / laptop actions with `prompts` ≥ 1 | `passkey_ceremony` |
 | Success rate by OS and browser, weekly | Line per OS × browser pair for the seven pairs with the most actions, breakage detection: `succeeded` / actions with `prompts` ≥ 1, excluding `abandoned` | `passkey_ceremony` |
@@ -218,6 +221,13 @@ Caveats:
   `web` rows arrive in real time.
 - **Only `in_app_cancel` is certainly the user's choice.** `prompt_closed` is the browser's
   `NotAllowedError`, which covers a user dismissal, a timeout and "no eligible passkey" alike.
+- **`phone_reach` sizes laptops that cannot reach a phone; it does not explain closed QR sheets.**
+  It is what the browser answered (`ok`, `no_hybrid`, `unknown`) on a laptop creation the check
+  let start. A `no_hybrid` laptop is offered only a security key, so every closed QR sheet reads
+  `ok` or `unknown`; whether a switched-off radio reads `no_hybrid` is not known. It is empty on
+  phones, on rows from builds before it, and on the wallet's steps-sheet cancels. A cancel before
+  any request is sent once per page load, so its `phone_reach` is that first cancel's. The
+  campaign's "What happened?" answers (campaign dashboards) are the direct read on why sheets close.
 - **Provider is reported only on creation.** Assertions carry no AAGUID, so sign-in, unlock and
   approval events report `unknown`.
 - **`not_reported` readings are hypotheses.** An all-zero AAGUID names no provider (security keys
@@ -298,6 +308,36 @@ UPDATE posthog_passkey_cursor
 SET next_hour = timestamptz '2026-09-16T10:00:00Z' + interval '1 hour',
     attempts = 0, last_error = 'skipped by operator';
 ```
+
+### 8. Wallet geography
+
+Consented wallet events carry two properties that zkmoney-api sets, in the Postgres `events.payload` and in the PostHog copy alike:
+
+| Property | Value | Source |
+| --- | --- | --- |
+| `geo_country` | ISO 3166-1 alpha-2 code, such as `US` | CloudFront `CloudFront-Viewer-Country` |
+| `geo_region` | The first-level ISO 3166-2 subdivision, qualified by its country, such as `US-CA` or `JP-13`. Absent when CloudFront gave no region | CloudFront `CloudFront-Viewer-Country-Region` |
+
+Nothing finer is kept. The raw IP address, city, postal code, coordinates, time zone and ASN are not stored or exported, no identifier is added, the browser is never asked for its location, and the export still sets `$geoip_disable` and turns person profiles off, so PostHog adds no location of its own.
+
+Which events carry them. An event gets them only when it arrives on the wallet's consent-gated channel: its name is one of the wallet's own events (`WALLET_USAGE_EVENTS` in `packages/backend/zkmoney-api/src/routes/events.ts`, held to the wallet's `AnalyticsEvent` list by a test), `platform` is `web`, the session id is a wallet analytics id (a UUID) and the build version is a wallet version. Wallet `passkey_ceremony` results on that channel carry them too. Campaign pings and facts, the paylink-web landing beacon, signup passkey results, the hand-off diagnostics, paylink lifecycle events and their delayed copy, error reports and feedback never carry them, whatever envelope a request claims. Client-sent `geo_country` or `geo_region` properties are dropped from every event before it is stored.
+
+The consent check itself happens in the wallet: it sends these events only after `analyticsConsent` is on, and never in demo mode. The API cannot see consent. A modified client or a hand-made request with the same envelope would get the country and region of its own connection.
+
+How the value gets there. CloudFront adds its viewer location headers on the wallet distribution's `/svc/*` behavior (managed `AllViewerExceptHostHeader` policy). Because that policy adds them, CloudFront replaces any header of the same name that the viewer sent ([Lambda@Edge restrictions, CloudFront headers](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/lambda-at-edge-function-restrictions.html#lambda-at-edge-restrictions-cloudfront-headers)). The `/svc` proxy Lambda builds its upstream request from scratch and copies only the country and region, and only for `POST /svc/usage/events`, into one `x-viewer-geo` header (`CC` or `CC-RRR`). Malformed or repeated values are dropped. The API's CloudFront forwards `x-viewer-geo`, and the API reads it only behind the ingest key, which only the proxy holds. That CloudFront's WAF redacts `x-viewer-geo` from its logs, because the proxy sends it on every usage event, including those the API keeps no geography for. CloudFront documents that it does not add `CloudFront-Viewer-Country-Region` for requests from the AWS network; it does not say what then happens to a region header the viewer sent. The staging acceptance check in [Metrics environments](./environments.md#wallet-geography-rollout) covers that case.
+
+Coverage. Events stored before the rollout have no geography, and nothing backfills them. A missing country shows as `unknown`. The location is the connection's, so a VPN or relay reports its exit, and one device seen in two countries counts in both.
+
+The dashboard reads only consenting wallet devices. It does not count campaign visitors, first signups before their consent answer, or any signup that declined. It has no dashboard filter, so the other dashboards stay as they are.
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Active wallet devices by country | Table: devices that booted the wallet with analytics on in the range, by the country on that boot, with an `unknown` row | `pxe_boot_completed` |
+| Active wallet devices by region | Table: the same boots by `geo_region`, for boots that carry one | `pxe_boot_completed` |
+| Entries, deposits and sends by country | Table: per country, devices with each event in the range, counted separately. Not a funnel and not a conversion rate | `wallet_entered`, `deposit_swept`, `send_submitted` |
+| Wallet events with a country, weekly | Line: share of `platform = web` events that carry a country — the coverage the other panels have | all wallet events |
+
+The tables hide groups under 5 devices, except `unknown`, and the entries, deposits and sends table also blanks each count under 5. That is a display choice for the dashboard, not anonymization: the events keep every value, and project members can query them.
 
 ### Health (pinned to every dashboard)
 
@@ -386,7 +426,7 @@ Earlier API builds advanced the cursor before PostHog confirmed anything and dro
 
 ## Error reports (ULT-827)
 
-Each environment's analytics Postgres database stores error reports, and staff read them in the cloud-console. The wallet error modal's Report action and the campaign's "Report this issue" link submit the original diagnostics to `POST /v1/usage/error-reports`. Each accepted submission creates one `error_reports` row with its metadata and the `report_environment` that the server selects from its deployment tier. A report can carry an `env` device description: device class, OS and browser families and majors, and the passkey provider, in the `passkey_ceremony` vocabulary. Ingest stores a valid `env` in the `env` column and stores NULL for an invalid one; an invalid `env` never rejects the report. zkmoney-api does not export reports to PostHog, including when the environment's capture key is configured. Usage forwarding and the delayed paylink export use that key and are not affected.
+Each environment's analytics Postgres database stores error reports, and staff read them in the cloud-console. The wallet error modal's Report action and the campaign's "Report this issue" link submit the original diagnostics to `POST /v1/usage/error-reports`. Each accepted submission creates one `error_reports` row with its metadata and the `report_environment` that the server selects from its deployment tier. A report can carry an `env` device description: device class, OS and browser families and majors, and the passkey provider, in the `passkey_ceremony` vocabulary. When that provider is `other` and the page saw its passkey on this visit, `env` also carries the passkey's `aaguid`, so triage can tell which authenticator it was. Ingest stores a valid `env` in the `env` column and stores NULL for an invalid one; an invalid `env` never rejects the report. zkmoney-api does not export reports to PostHog, including when the environment's capture key is configured. Usage forwarding and the delayed paylink export use that key and are not affected.
 
 The Report click is the submission consent, so it works with analytics consent enabled or disabled. The wallet sends a report-scoped identifier that differs from its analytics identifier, and it sends no reports in demo mode. Campaign reports use `platform=campaign-web`. The campaign cannot read the response, so confirm campaign reports in Postgres, not by their dispatch. Mobile opens the native share sheet, and `/feedback` sends email only; neither creates a report row.
 

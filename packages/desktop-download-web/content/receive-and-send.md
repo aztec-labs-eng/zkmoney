@@ -47,7 +47,7 @@ Two things to watch for:
 
 - **Payments are final.** Check the recipient zk.money shows you before you confirm, because
   nothing can reverse a payment once it lands. To pay someone you do not fully trust, send a
-  payment link instead: if they never claim it, you get the funds back.
+  payment link instead. If they never claim it, you get the funds back.
 - **Each payment must stay below $2,500.** Read [Limits](/docs/limits) for more details.
 
 ### To someone who does not have a zk.money wallet
@@ -74,7 +74,8 @@ One thing to watch for:
 ### Refunding a payment link
 
 Until somebody claims a link you can take the funds back, and both kinds of link work the same way.
-A link is never both claimed and refunded: the first of the two to land is the only one that counts.
+A link is never both claimed and refunded. The first of the two to land is the only one that
+counts.
 
 Before the expiry, cancel the link from your activity list and the funds return to you. The holder
 can still claim during that time, and the first transaction to land wins, so zk.money stops offering
@@ -85,8 +86,8 @@ is nothing to race and no deadline.
 
 The expiry is the claim window you chose, which opens about two minutes after you create the link.
 Your refund window opens the moment you create the link and closes at that same expiry; you cannot
-set it separately. zk.money keeps what a refund needs in your activity list, on the browser that
-holds it.
+set it separately. You can refund from any browser you sign in to: zk.money finds your links again
+from the network.
 
 ## Troubleshooting failed payments
 

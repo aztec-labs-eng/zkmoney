@@ -45,6 +45,9 @@ vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => ({ verdict: null, cleared: true, rescreen: vi.fn() }),
 }))
 
+vi.mock("../src/features/deposit/l1DepositTokenBalance", () => ({
+  readL1DepositTokenBalance: async () => ({ raw: 10n ** 30n }),
+}))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", l1Chain: { name: "Sepolia" }, l1ChainId: 11155111 }),
 }))
@@ -216,6 +219,8 @@ afterEach(() => {
   act(() => root.unmount())
   container.remove()
   h.processing.current = undefined
+  h.l1.account = null
+  h.l1.walletName = null
 })
 
 const render = (node: React.ReactElement) =>
@@ -312,7 +317,12 @@ describe("RegistrationDepositDetailModal", () => {
     for (let i = 0; i < 6; i++) await act(async () => {})
     await act(async () =>
       buttons()
-        .find((b) => b.textContent?.includes("Pay from Rainbow"))!
+        .find((b) => b.textContent?.includes("from Rainbow"))!
+        .click(),
+    )
+    await act(async () =>
+      buttons()
+        .find((b) => b.textContent === "Confirm payment")!
         .click(),
     )
     expect(h.getL1Clients).toHaveBeenCalledWith(11155111, h.l1.account)
@@ -382,7 +392,7 @@ describe("RegistrationDepositDetailModal", () => {
       expect(
         container.querySelector("[data-testid='registration-over-limit']")?.textContent,
       ).toContain("over the $2,500 limit")
-      const payButton = buttons().find((b) => b.textContent?.includes("Pay from Rainbow"))!
+      const payButton = buttons().find((b) => b.textContent?.includes("from Rainbow"))!
       expect(payButton.disabled).toBe(true)
       await act(async () => payButton.click())
       expect(h.writeContract).not.toHaveBeenCalled()
@@ -403,7 +413,7 @@ describe("RegistrationDepositDetailModal", () => {
       for (let i = 0; i < 6; i++) await act(async () => {})
     }
     const panel = () => container.querySelector("[data-testid='funding-capacity-panel']")
-    const payButton = () => buttons().find((b) => b.textContent?.includes("Pay from Rainbow"))!
+    const payButton = () => buttons().find((b) => b.textContent?.includes("from Rainbow"))!
     // Each test pays its own address: the payment lock and the terms read are session-wide.
     let next = 0xd0
     const openFor = async (
@@ -760,6 +770,11 @@ describe("RegistrationDepositDetailModal", () => {
   })
 
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+  /** The manual sweep with a wallet already connected, as it must be before the passkey. */
+  const clickManualSweep = async () => {
+    h.l1.account = "0x00000000000000000000000000000000000000aa"
+    await act(async () => byTestId("manual-sweep")!.click())
+  }
   const rowById = (id: string) => byTestId(id)?.textContent ?? undefined
   /** A detail row's value, by its label: the row renders label and value as sibling spans. */
   const rowValue = (label: string) =>
@@ -844,6 +859,14 @@ describe("RegistrationDepositDetailModal", () => {
     expect((byTestId("manual-sweep") as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it("asks for the wallet before the passkey when none is connected", async () => {
+    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    await act(async () => byTestId("manual-sweep")!.click())
+    expect(byTestId("manual-sweep-connect-first")?.textContent).toBe("Connect wallet first.")
+    expect(h.l1.connect).toHaveBeenCalled()
+    expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
+  })
+
   it("closing the modal past the prompt ends the sign-in, so nothing sweeps", async () => {
     let attempt: AbortSignal | undefined
     h.reusePasskeyAccount.mockImplementation(
@@ -853,7 +876,7 @@ describe("RegistrationDepositDetailModal", () => {
       },
     )
     await render(<RegistrationDepositDetailModal record={record()} {...base} />)
-    await act(async () => byTestId("manual-sweep")!.click())
+    await clickManualSweep()
     await flush()
     await act(async () => byTestId("sign-in-continue")!.click())
     await flush()
@@ -873,7 +896,7 @@ describe("RegistrationDepositDetailModal", () => {
       },
     )
     await render(<RegistrationDepositDetailModal record={record()} {...base} />)
-    await act(async () => byTestId("manual-sweep")!.click())
+    await clickManualSweep()
     await flush()
     expect(scope?.aborted).toBe(false)
     await act(async () => root.unmount())
@@ -885,7 +908,7 @@ describe("RegistrationDepositDetailModal", () => {
   it("the manual sweep holds at the phone steps until Continue", async () => {
     gatedRecovery(() => ({ secretKey: "0x1" }))
     await render(<RegistrationDepositDetailModal record={record()} {...base} />)
-    await act(async () => byTestId("manual-sweep")!.click())
+    await clickManualSweep()
     await flush()
     expect(byTestId("sign-in-sheet")).not.toBeNull()
     expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
@@ -901,7 +924,7 @@ describe("RegistrationDepositDetailModal", () => {
       throw new PhoneRequiredError()
     })
     await render(<RegistrationDepositDetailModal record={record()} {...base} />)
-    await act(async () => byTestId("manual-sweep")!.click())
+    await clickManualSweep()
     await flush()
     await act(async () => byTestId("sign-in-continue")!.click())
     await flush()
@@ -919,7 +942,7 @@ describe("RegistrationDepositDetailModal", () => {
       throw new RotatedCredentialError()
     })
     await render(<RegistrationDepositDetailModal record={record()} {...base} />)
-    await act(async () => byTestId("manual-sweep")!.click())
+    await clickManualSweep()
     await flush()
     await act(async () => byTestId("sign-in-continue")!.click())
     await flush()
@@ -957,7 +980,7 @@ describe("RegistrationDepositDetailModal", () => {
     const toRequest = async () => {
       const held = heldRecovery()
       await show()
-      await act(async () => byTestId("manual-sweep")!.click())
+      await clickManualSweep()
       await flush()
       await act(async () => byTestId("sign-in-continue")!.click())
       await flush()
@@ -1023,7 +1046,7 @@ describe("RegistrationDepositDetailModal", () => {
     it("a cancel at the sweep's phone steps, then leaving at once, sends one in-app cancel", async () => {
       heldRecovery()
       await show()
-      await act(async () => byTestId("manual-sweep")!.click())
+      await clickManualSweep()
       await flush()
       act(() => {
         byTestId("sign-in-cancel")!.click()

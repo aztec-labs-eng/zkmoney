@@ -117,6 +117,13 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "campaign_launch_app_clicked",
   // Reminder email clicks (ULT-1048).
   "campaign_reminder_clicked",
+  // The in-app browser card: shown, and a control tapped.
+  "campaign_in_app_shown",
+  "campaign_in_app_exit",
+  // The laptop help card after a closed passkey sheet: shown, a control tapped, and an answer.
+  "campaign_phone_help_shown",
+  "campaign_phone_help_exit",
+  "campaign_phone_help_answer",
   // Campaign forwarded facts (ULT-776).
   "campaign_signup",
   "campaign_access_granted",
@@ -207,6 +214,17 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "os_major",
   "browser",
   "browser_major",
+  "when",
+  "in_app",
+  "control",
+  "via",
+  "phone_reach",
+  "sheet_open",
+  "sheet_route",
+  "close_answer",
+  // Set by the API on consented wallet events only (routes/events.ts VIEWER_GEO_PROPS).
+  "geo_country",
+  "geo_region",
 ])
 
 /** `passkey_ceremony` prop values (and platforms) that seeded HogQL quotes. */
@@ -238,6 +256,8 @@ export const KNOWN_VALUES: ReadonlySet<string> = new Set([
   "other",
   "unknown",
   "yes",
+  "no",
+  "prompt_closed",
   "laptop",
   "1",
   "2+",
@@ -282,11 +302,14 @@ const FACT_ENVELOPE = ["metrics_environment"]
  * zero. The seed test checks every campaign ratio against these sets.
  */
 export const CAMPAIGN_EVENT_PROPS: Readonly<Record<string, readonly string[]>> = {
-  campaign_landing_view: [...PING_ENVELOPE, "source", "page"],
+  // `via` is sent only on a load reached from the in-app card's or the laptop help card's link;
+  // `in_app` only from the in-app card's.
+  campaign_landing_view: [...PING_ENVELOPE, "source", "page", "via", "in_app"],
   campaign_name_checked: [...PING_ENVELOPE, "status"],
   campaign_reserve_attempted: [...PING_ENVELOPE, "attempt"],
   campaign_reserve_started: [...PING_ENVELOPE, "attempt"],
-  campaign_reserved: [...PING_ENVELOPE, "attempt", "fee_waived"],
+  // `via` is sent only after either card's link or "Try here anyway"; `in_app` not after the laptop's.
+  campaign_reserved: [...PING_ENVELOPE, "attempt", "fee_waived", "via", "in_app"],
   campaign_reserve_failed: [...PING_ENVELOPE, "attempt", "code"],
   campaign_queue_viewed: PING_ENVELOPE,
   campaign_granted_seen: PING_ENVELOPE,
@@ -306,6 +329,11 @@ export const CAMPAIGN_EVENT_PROPS: Readonly<Record<string, readonly string[]>> =
   campaign_tag_switch_clicked: [...PING_ENVELOPE, "screen"],
   campaign_launch_app_clicked: PING_ENVELOPE,
   campaign_reminder_clicked: [...PING_ENVELOPE, "source"],
+  campaign_in_app_shown: [...PING_ENVELOPE, "when", "in_app"],
+  campaign_in_app_exit: [...PING_ENVELOPE, "when", "in_app", "control"],
+  campaign_phone_help_shown: [...PING_ENVELOPE, "sheet_open", "sheet_route", "os"],
+  campaign_phone_help_exit: [...PING_ENVELOPE, "sheet_open", "sheet_route", "os", "control"],
+  campaign_phone_help_answer: [...PING_ENVELOPE, "sheet_open", "sheet_route", "os", "close_answer"],
   campaign_signup: [...FACT_ENVELOPE, "source", "referred"],
   campaign_access_granted: [...FACT_ENVELOPE, "lane"],
   campaign_tag_earned: [...FACT_ENVELOPE, "camp"],
@@ -1356,6 +1384,91 @@ order by week desc`,
     ],
   },
   {
+    name: "Wallet geography",
+    description:
+      "Country and first-level region of consented wallet events (docs/analytics/dashboards.md §8). The API adds them from the wallet's edge; campaign, paylink page, signup and delayed paylink streams carry none, and events before the rollout have none. unknown rows are events with no recorded country. Groups under 5 devices are hidden on screen only.",
+    insights: [
+      {
+        name: "Active wallet devices by country",
+        description:
+          "Devices that booted the wallet (pxe_boot_completed) with analytics on in the range, by the country on that boot. A device seen in two countries, or before and after the country was recorded, counts in each. unknown: boots with no country. Countries under 5 devices are hidden.",
+        query: hogql(
+          `
+select ifNull(properties.geo_country, 'unknown') as country,
+  uniq(distinct_id) as active_devices
+from events
+where event = 'pxe_boot_completed' and {filters}
+group by country
+having active_devices >= 5 or country = 'unknown'
+order by active_devices desc, country`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Active wallet devices by region",
+        description:
+          "The same boots by first-level region (CC-RRR), for boots that carry one; a region is missing when the edge gave only a country. Regions under 5 devices are hidden on screen; the events keep them.",
+        query: hogql(
+          `
+select properties.geo_country as country,
+  properties.geo_region as region,
+  uniq(distinct_id) as active_devices
+from events
+where event = 'pxe_boot_completed' and properties.geo_region is not null and {filters}
+group by country, region
+having active_devices >= 5
+order by active_devices desc, region`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Entries, deposits and sends by country",
+        description:
+          "Per country, devices with each event in the range, counted separately: wallet_entered (signups entering the wallet with analytics on), deposit_swept and send_submitted. Not a funnel and not a conversion rate. First signups before consent and campaign visitors are not counted. A count under 5 devices is blank.",
+        query: hogql(
+          `
+select country,
+  if(entered >= 5 or country = 'unknown', entered, null) as entered_devices,
+  if(swept >= 5 or country = 'unknown', swept, null) as swept_deposit_devices,
+  if(sending >= 5 or country = 'unknown', sending, null) as sending_devices
+from (
+  select ifNull(properties.geo_country, 'unknown') as country,
+    uniqIf(distinct_id, event = 'wallet_entered') as entered,
+    uniqIf(distinct_id, event = 'deposit_swept') as swept,
+    uniqIf(distinct_id, event = 'send_submitted') as sending
+  from events
+  where event in ('wallet_entered', 'deposit_swept', 'send_submitted') and {filters}
+  group by country
+  having greatest(entered, swept, sending) >= 5 or country = 'unknown'
+)
+order by entered_devices desc, country`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Wallet events with a country, weekly",
+        description:
+          "Share of wallet events (platform web) that carry a country, per week. Events before the rollout, events whose edge gave no country and passkey results without an analytics id have none, so read the other panels as covering this share.",
+        query: hogql(
+          `
+select toStartOfWeek(timestamp) as week,
+  count() as wallet_events,
+  countIf(properties.geo_country is not null) as with_country,
+  round(countIf(properties.geo_country is not null) / nullIf(count(), 0), 3) as country_share
+from events
+where properties.platform = 'web' and {filters}
+group by week
+order by week`,
+          "-90d",
+          { display: "line", x: "week", y: ["country_share"], percent: true },
+        ),
+      },
+    ],
+  },
+  {
     name: "Health",
     formerNames: ["Cross-cutting"],
     description:
@@ -1644,6 +1757,84 @@ group by day order by day desc`,
         description:
           "Opens of the reminder emails' claim link per day. Reopening the email counts again; a reload does not. Clicks, not people (pings share one id). No delivery count exists, so no click-through rate.",
         query: trends([ev("campaign_reminder_clicked", { label: "Reminder email clicks" })]),
+      },
+      {
+        name: "In-app browser card shown",
+        description:
+          "The open-this-in-your-browser card in an app's built-in browser, once per page load per moment: up_front (before any passkey request), after_override (the visitor chose to try in the app and the request failed) or after_miss (a browser the rule did not catch failed; Android only, real Chrome included). An iPhone browser the rule misses sends nothing.",
+        query: trends([ev("campaign_in_app_shown", { label: "Cards shown" })], {
+          breakdown: ["when"],
+        }),
+      },
+      {
+        name: "In-app browser card taps",
+        description:
+          "Taps on the card's controls: Open in browser, Copy link, or Try here anyway (Android). Taps, not departures: a tap may not leave the app and may repeat, and leaving through the app's own menu sends nothing, so taps over cards shown is neither a floor nor a ceiling on people who left.",
+        query: trends([ev("campaign_in_app_exit", { label: "Card taps" })], {
+          breakdown: ["control"],
+        }),
+      },
+      {
+        name: "In-app browser escapes",
+        description:
+          "Counts, not people. Marked landing view: a load from the card's link outside a detected app browser; marked reservation: a tag reserved on one; in the app's browser: after Try here anyway. Filter in_app for one app. Landing views/cards ≈ got out, reservations/landing views ≈ reserved (can pass 100%); neither is a floor nor a ceiling. A when, via, source or page filter empties series lacking it.",
+        query: trends([
+          ev("campaign_in_app_shown", {
+            filters: [where("when", "up_front")],
+            label: "Cards before any request",
+          }),
+          ev("campaign_landing_view", {
+            filters: [where("via", "in_app_card")],
+            label: "Marked landing views",
+          }),
+          ev("campaign_reserved", {
+            filters: [where("via", "in_app_card")],
+            label: "Marked reservations",
+          }),
+          ev("campaign_reserved", {
+            filters: [where("via", "try_anyway")],
+            label: "Reserved in the app's browser",
+          }),
+        ]),
+      },
+      {
+        name: "Laptop help cards shown",
+        description:
+          "The help card after a laptop's passkey sheet closed with nothing saved, by request time: under_10s or 10s_plus. One per close, so a visitor who closes twice counts twice. sheet_route is the route chosen in the app (phone_qr or security_key), not proof a QR code appeared. Filter os for one system.",
+        query: trends([ev("campaign_phone_help_shown", { label: "Cards shown" })], {
+          breakdown: ["sheet_open"],
+        }),
+      },
+      {
+        name: "Laptop help card taps",
+        description:
+          "Taps on the laptop help card: try_again, phone_link (Sign up on your phone instead), security_key, and copy_link on the phone-link panel. Taps, not outcomes: a retry can close again, and a copied link may never be opened.",
+        query: trends([ev("campaign_phone_help_exit", { label: "Card taps" })], {
+          breakdown: ["control"],
+        }),
+      },
+      {
+        name: "Why laptop sheets close",
+        description:
+          "Answers to the help card's optional What happened?, at most one per page load; skipping sends nothing. Only some visitors answer, so read shares, not totals, and compare os windows with macos. windows_hello is offered on Windows only.",
+        query: trends([ev("campaign_phone_help_answer", { label: "Answers" })], {
+          breakdown: ["close_answer"],
+        }),
+      },
+      {
+        name: "Phone link arrivals",
+        description:
+          "Counts, not people. A phone's page load from the laptop help card's link, and tags reserved on it. In an app's browser on Android the reservation is marked try_anyway instead, and an escape from that browser is marked in_app_card. These landing views are extra loads, not new visitors. A source or page filter empties the reservations.",
+        query: trends([
+          ev("campaign_landing_view", {
+            filters: [where("via", "phone_link")],
+            label: "Phone link landing views",
+          }),
+          ev("campaign_reserved", {
+            filters: [where("via", "phone_link")],
+            label: "Phone link reservations",
+          }),
+        ]),
       },
     ],
   },
@@ -1978,6 +2169,30 @@ where event = 'passkey_ceremony' and properties.device_class = 'laptop'
 group by os, browser, browser_major
 having laptop_attempts >= 5
 order by phone_unreachable_rate desc, laptop_attempts desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Laptop sign-ups by phone check",
+        description:
+          "Laptop create attempts (not laptops) by OS and phone_reach, campaign and wallet. An empty phone_reach is a row with no check recorded. First-request closes: nothing created, one prompt; follow-up closes came after a passkey was made. prompt_closed also covers timeouts and no matching passkey, and the route asked for is not on the row. Groups under 5 hidden.",
+        query: hogql(
+          `
+select properties.os as os, properties.phone_reach as phone_reach,
+  count() as attempts,
+  countIf(properties.outcome = 'succeeded') as succeeded,
+  countIf(properties.credential_created = 'no' and properties.prompts = '1'
+    and properties.reason = 'prompt_closed' and properties.elapsed in ('under_1s', '1_10s')) as first_closed_under_10s,
+  countIf(properties.credential_created = 'no' and properties.prompts = '1'
+    and properties.reason = 'prompt_closed' and properties.elapsed in ('10_60s', 'over_60s')) as first_closed_10s_plus,
+  countIf(properties.credential_created = 'yes' and properties.reason = 'prompt_closed') as follow_up_closed
+from events
+where event = 'passkey_ceremony' and properties.device_class = 'laptop'
+  and properties.ceremony = 'create' and {filters}
+group by os, phone_reach
+having attempts >= 5
+order by attempts desc`,
           "-30d",
           { display: "table" },
         ),

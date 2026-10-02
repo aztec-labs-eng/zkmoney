@@ -28,6 +28,7 @@ import {
   __setCeremonyForTests,
   __setMisreportsCrossDeviceForTests,
   __setPostureForTests,
+  __setTrustsAttachmentLabelForTests,
   __setExtraProvidersForTests,
   completeReservation,
   currentCampaignIdentity,
@@ -40,6 +41,8 @@ import {
   DOMAIN_RESERVATION_PREIMAGE,
   DOMAIN_SIGN_PREIMAGE,
 } from "../src/registration/accountServiceClient"
+import { INVITE_CODE_HEADER } from "../lib/invite/constants"
+import { rememberInviteArrival, resetInviteArrivalForTests } from "../src/lib/inviteArrival"
 
 const OXIDE_ACCOUNT = "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921"
 const CLAIM = { signature: `0x${"ab".repeat(65)}`, nonce: "1", deadline: "1790000000" }
@@ -66,6 +69,8 @@ type Seen = {
   updateCalls: number
   recoverBody?: Record<string, unknown>
   recoverHeaders?: Headers
+  signInBody?: Record<string, unknown>
+  signInHeaders?: Headers
   verifiedAddresses: string[]
   /** Metric pings, as posted. */
   pings: { init: RequestInit; raw: string }[]
@@ -88,6 +93,8 @@ function stubApi(options: ApiOptions = {}): Seen {
         case "/api/auth/siwe/nonce":
           return json({ nonce: "n" })
         case "/api/auth/siwe/verify":
+          seen.signInBody = JSON.parse(String(init?.body))
+          seen.signInHeaders = new Headers(init?.headers)
           return json({})
         case "/api/admission/verify": {
           const body = JSON.parse(String(init?.body)) as { address: string }
@@ -167,6 +174,7 @@ afterEach(() => {
   __setCeremonyForTests(new FakePasskeyCeremony())
   __setPostureForTests(undefined)
   __setMisreportsCrossDeviceForTests(undefined)
+  __setTrustsAttachmentLabelForTests(undefined)
   __setExtraProvidersForTests(undefined)
   delete (globalThis as { localStorage?: unknown }).localStorage
 })
@@ -211,6 +219,38 @@ describe("creation route and gate refusals leave no identity", () => {
     await expect(selectCampaignIdentity("create", "alice")).rejects.toBeInstanceOf(Err as never)
     expect(currentCampaignIdentity()).toBeUndefined()
     expect(localStorage.getItem("lcw.passkey-hint")).toBeNull()
+  })
+
+  it("names what answered a laptop locally only when the browser's label is trusted", async () => {
+    stubApi()
+    __setPostureForTests("laptop")
+    __setCeremonyForTests(phoneFake({ aaguid: GPM_AAGUID }))
+    __setTrustsAttachmentLabelForTests(true)
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      providerName: "Google Password Manager",
+    })
+    __setCeremonyForTests(phoneFake({ aaguid: GPM_AAGUID }))
+    __setTrustsAttachmentLabelForTests(false)
+    // Unnamed, a sign-up is told where to create the passkey.
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      providerName: undefined,
+      message: new PhoneRequiredError({ ceremony: "create" }).message,
+    })
+  })
+
+  it("with no fixed answer, the live browser decides whether a refusal names the provider", async () => {
+    stubApi()
+    __setPostureForTests("laptop")
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+    })
+    __setCeremonyForTests(phoneFake({ aaguid: GPM_AAGUID }))
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toMatchObject({
+      providerName: "Google Password Manager",
+    })
   })
 })
 
@@ -293,6 +333,37 @@ describe("reserveName binds the claim to the wallet's subject", () => {
       retryAfterSec: undefined,
     })
     expect(seen.reserveBody).toBeUndefined()
+  })
+})
+
+describe("sign-in carries the invite the page arrived with", () => {
+  afterEach(() => resetInviteArrivalForTests())
+
+  async function signInSeen(): Promise<Seen> {
+    const seen = stubApi()
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    await selectCampaignIdentity("create", "alice")
+    await reserveName("alice", "oxidestaging.eth")
+    return seen
+  }
+
+  it("sends the arrival code as a header, leaving the body as it was", async () => {
+    rememberInviteArrival("bcd2345")
+    const seen = await signInSeen()
+    expect(seen.signInHeaders?.get(INVITE_CODE_HEADER)).toBe("bcd2345")
+    expect(Object.keys(seen.signInBody ?? {}).sort()).toEqual([
+      "chainId",
+      "message",
+      "signature",
+      "walletAddress",
+    ])
+  })
+
+  it("sends no header without an arrival code", async () => {
+    const seen = await signInSeen()
+    expect(seen.signInHeaders).toBeDefined()
+    expect(seen.signInHeaders?.get(INVITE_CODE_HEADER)).toBeNull()
   })
 })
 

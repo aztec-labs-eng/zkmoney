@@ -38,7 +38,9 @@ import {
 
 import { claimSponsorContext } from "./claimSponsorship"
 import { RAIL_REGISTRATION_BROADCAST } from "./rails"
-import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { readSipaDeployed } from "../deposit/sipaSweep"
+import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 import type { WebWalletConfig } from "../../config/env"
 
 export interface WebRegistrationBroadcasterDeps {
@@ -126,6 +128,7 @@ export function createWebRegistrationBroadcaster(
       resweepable: payload.sipaArgs.resweepable,
       intentHash: payload.sipaArgs.intentHash,
       sipa: payload.sipaAddress,
+      deployed: await readSipaDeployed(l1PublicClient(config), payload.sipaAddress),
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
       deployArgs: payload.sipaArgs,
       intentData: payload.registrationData,
@@ -141,7 +144,11 @@ export function createWebRegistrationBroadcaster(
       operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
       depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
       chainId: BigInt(config.l1ChainId),
-      tokens: [requireTupleField(tuple, "token") as Address],
+      // Send one deploy-and-sweep operation for each token that the registration screen accepts. On
+      // mainnet the SIPA swaps USDC and USDT into DAI, so each of the three needs its own operation.
+      tokens: sipaFundingTokens(config.network, requireTupleField(tuple, "token") as Address).map(
+        (token) => token.address,
+      ),
     })
     const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
       (payload) => payload.calls,

@@ -3,14 +3,15 @@ import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import path from "path"
 import react from "@vitejs/plugin-react"
-import { defineConfig, loadEnv, type Connect, type Plugin } from "vite"
+import { defineConfig, loadEnv, type Connect, type Plugin, type ProxyOptions } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { BASIC_AUTH_CHALLENGE, gateBasicAuth, isPublicPath } from "./basicAuth.js"
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
 import { resolveBuildCommit } from "./buildCommit.js"
 import { desktopSettingsGuard } from "./desktopSettingsGuard.js"
+import { socialPreview } from "./socialPreview.js"
 import { metricsBuildPlugin } from "@obsidion/metrics-policy/build"
-import { assertCampaignEnv, campaignOriginFrom } from "./src/config/campaignOrigin"
+import { assertCampaignEnv } from "./src/config/campaignOrigin"
 
 const require = createRequire(import.meta.url)
 
@@ -58,7 +59,12 @@ function backendProxies(fileEnv: Record<string, string>) {
       rewrite: (path: string) => path.replace(/^\/svc\/usage/, "/v1/usage"),
       // Stamps the ingest gate like the deployed svc-proxy; default matches zkmoney-api's .env.example.
       headers: { "x-metrics-key": process.env.ANALYTICS_METRICS_KEY ?? "0".repeat(64) },
-    },
+      // Only the deployed proxy sets the viewer's country and region; a browser-sent value must not
+      // reach the keyed API.
+      configure: (proxy) => {
+        proxy.on("proxyReq", (proxyReq) => proxyReq.removeHeader("x-viewer-geo"))
+      },
+    } satisfies ProxyOptions,
   }
 }
 
@@ -198,7 +204,7 @@ export default defineConfig(({ mode }) => {
       // Bakes the config profile into the bundle and emits build-target.json.
       bakedConfigProfile(),
       desktopSettingsGuard(),
-      ogImageUrl(env),
+      socialPreview(env),
     ],
     // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
     // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.
@@ -231,21 +237,3 @@ export default defineConfig(({ mode }) => {
     },
   }
 })
-
-/**
- * Chat-app preview cards need an absolute image URL. The wallet host is not known at build time
- * everywhere (previews, local), so the image is served from VITE_SITE_ORIGIN when set, else from the
- * paired campaign origin, which is public and already ships the same og.png. With neither, a relative
- * path: the card degrades to text. Runs before vite's own HTML pass, which treats `og:image` content
- * as an asset URL and would root the placeholder under the page's path.
- */
-function ogImageUrl(env: Record<string, string>): Plugin {
-  const origin = (env.VITE_SITE_ORIGIN || campaignOriginFrom(env.VITE_CAMPAIGN_URL)).replace(/\/$/, "")
-  return {
-    name: "og-image-url",
-    transformIndexHtml: {
-      order: "pre",
-      handler: (html: string) => html.replaceAll("__OG_IMAGE_URL__", `${origin}/og.png`),
-    },
-  }
-}

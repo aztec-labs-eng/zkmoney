@@ -6,14 +6,22 @@ const h = vi.hoisted(() => ({
   receipt: vi.fn(),
   cleared: true,
   report: vi.fn(),
+  modal: vi.fn(),
+  account: null as string | null,
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+  balance: vi.fn(),
 }))
+const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 vi.mock("../src/features/deposit/l1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
+  isWalletDisconnect: (e: { code?: number }) => e?.code === 6000,
+  isWrongNetwork: (e: { name?: string }) => e?.name === "ChainMismatchError",
   useL1Wallet: () => ({
-    account: "0x00000000000000000000000000000000000000aa",
+    account: h.account,
     walletName: "Rainbow",
-    disconnect: vi.fn(),
-    connect: vi.fn(),
+    disconnect: h.disconnect,
+    connect: h.connect,
   }),
   getL1Clients: async () => ({
     walletClient: { writeContract: h.writeContract },
@@ -21,17 +29,45 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({
     chain: { id: 11155111 },
   }),
 }))
+vi.mock("../src/features/deposit/l1DepositTokenBalance", () => ({
+  readL1DepositTokenBalance: h.balance,
+}))
 vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => ({ cleared: h.cleared, verdict: null, rescreen: vi.fn() }),
   ScreeningNotice: () => null,
 }))
-vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.report }))
+vi.mock("../src/errors/errorModal", () => ({
+  showReportableError: h.report,
+  showErrorModal: h.modal,
+}))
 vi.mock("../src/ui/hooks", () => ({ useCopy: () => ({ copied: false, copy: vi.fn() }) }))
 vi.mock("../src/features/onboarding/registrationFunnel", () => ({
   reportRegistrationDepositShown: vi.fn(),
 }))
-vi.mock("@obsidion/web-ds", () => ({ Icon: () => null }))
-vi.mock("../src/config/env", () => ({ getConfig: () => ({ l1ChainId: 11155111 }) }))
+vi.mock("@obsidion/web-ds", () => ({
+  Icon: () => null,
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+  PrimaryGradientButton: ({
+    title,
+    onClick,
+    isDisabled,
+    isLoading,
+  }: {
+    title: string
+    onClick?: () => void
+    isDisabled?: boolean
+    isLoading?: boolean
+  }) => (
+    <button type="button" onClick={onClick} disabled={isDisabled || isLoading}>
+      {title}
+    </button>
+  ),
+  TopNavIconButton: () => null,
+}))
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({ l1ChainId: 11155111 }),
+  l1ChainFor: () => ({ name: "Sepolia" }),
+}))
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
 }))
@@ -79,6 +115,11 @@ beforeEach(() => {
   h.writeContract.mockReset().mockResolvedValue(`0x${"11".repeat(32)}`)
   h.receipt.mockReset().mockResolvedValue({ status: "success" })
   h.report.mockReset()
+  h.modal.mockReset()
+  h.account = ACCOUNT
+  h.connect.mockReset()
+  h.disconnect.mockReset()
+  h.balance.mockReset().mockResolvedValue({ raw: 1_000n * DAI, display: "1000 DAI", symbol: "DAI" })
   target.address = `0x${(++sequence).toString(16).padStart(40, "0")}`
   bucket.availableAtomic = 1_000n * DAI
   bucket.reads = 0
@@ -93,10 +134,19 @@ afterEach(() => {
   act(() => root.unmount())
   el.remove()
 })
+/** The row opens the confirmation for a new payment; a recheck runs from the row itself. */
 const pay = async () => {
   await act(async () => {
     el.querySelector<HTMLButtonElement>(".ww-deposit__connect")!.click()
   })
+  const confirm = [...el.querySelectorAll<HTMLButtonElement>("dialog button")].find(
+    (b) => b.textContent === "Confirm payment",
+  )
+  if (confirm) {
+    await act(async () => {
+      confirm.click()
+    })
+  }
 }
 const button = () => el.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
 const reopen = () => {
@@ -176,6 +226,7 @@ it("rechecks the same hash after an RPC failure instead of resending", async () 
   expect(el.textContent).toContain("Check payment status")
   await pay()
   expect(h.writeContract).toHaveBeenCalledTimes(1)
+  expect(h.balance).toHaveBeenCalledTimes(1)
   expect(h.receipt.mock.calls[1][0].hash).toBe(h.receipt.mock.calls[0][0].hash)
   expect(el.textContent).toContain("Payment sent")
 })
@@ -185,6 +236,40 @@ it("allows retry after a rejected wallet prompt, and reports nothing", async () 
   expect(h.report).not.toHaveBeenCalled()
   expect(button().disabled).toBe(false)
   expect(h.receipt).not.toHaveBeenCalled()
+  await pay()
+  expect(el.textContent).toContain("Payment sent")
+})
+it("asks to connect again when the wallet disconnects during the payment, and reports nothing", async () => {
+  h.writeContract.mockImplementationOnce(async () => {
+    h.account = null
+    throw Object.assign(new Error("User disconnected."), { code: 6000 })
+  })
+  await pay()
+  expect(h.report).not.toHaveBeenCalled()
+  expect(h.modal).toHaveBeenCalledWith({
+    title: "Wallet disconnected",
+    message: "Your wallet disconnected during the payment. Connect it again to pay.",
+  })
+  expect(h.disconnect).not.toHaveBeenCalled()
+  expect(el.textContent).toContain("Connect your wallet")
+  await pay()
+  expect(h.connect).toHaveBeenCalledTimes(1)
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+  h.account = ACCOUNT
+  act(() => root.render(<DepositPayBlock {...target} />))
+  await pay()
+  expect(el.textContent).toContain("Payment sent")
+})
+it("says to switch networks when the wallet is on another chain, and reports nothing", async () => {
+  h.writeContract.mockRejectedValueOnce(
+    Object.assign(new Error("chain mismatch"), { name: "ChainMismatchError" }),
+  )
+  await pay()
+  expect(h.report).not.toHaveBeenCalled()
+  expect(el.querySelector("[data-testid='registration-pay-reason']")?.textContent).toBe(
+    "Your wallet is on another network. Switch it to Sepolia and try again.",
+  )
+  expect(button().disabled).toBe(false)
   await pay()
   expect(el.textContent).toContain("Payment sent")
 })
@@ -254,4 +339,29 @@ it("rechecks a sent payment without a capacity read, even once capacity is uncon
   expect(bucket.reads).toBe(reads)
   expect(h.writeContract).toHaveBeenCalledTimes(1)
   expect(el.textContent).toContain("Payment sent")
+})
+it("sends nothing to a wallet short of the amount, says what it holds, and reports nothing", async () => {
+  h.balance.mockResolvedValueOnce({
+    raw: 10n,
+    display: "0.00000000000000001 DAI",
+    symbol: "DAI",
+    decimals: 18,
+  })
+  await pay()
+  expect(h.balance).toHaveBeenCalledWith(ACCOUNT, target.token)
+  expect(h.writeContract).not.toHaveBeenCalled()
+  expect(h.report).not.toHaveBeenCalled()
+  expect(el.querySelector("[data-testid='registration-pay-reason']")?.textContent).toBe(
+    "This wallet holds 0.00000000000000001 DAI, and this payment needs 0.000000000000000011 DAI. Add DAI to it, or send from another wallet to the address above.",
+  )
+  expect(button().disabled).toBe(false)
+  await pay()
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+})
+it("reports a failed balance read, sends nothing, and allows retry", async () => {
+  h.balance.mockRejectedValueOnce(new Error("RPC down"))
+  await pay()
+  expect(h.writeContract).not.toHaveBeenCalled()
+  expect(h.report).toHaveBeenCalledTimes(1)
+  expect(button().disabled).toBe(false)
 })

@@ -3,7 +3,9 @@ import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { CoinRing } from "../components/CoinRing"
 import { arrivedViaInvite } from "../invites"
 import { PRIVACY_POLICY_URL, TERMS_URL } from "../links"
+import { arrivalMark } from "../lib/escapeMark"
 import { pingOncePerVisit } from "../lib/metrics"
+import { devRefusalParam } from "../mocks"
 import { openWalletSignIn } from "../registration/walletHandoff"
 import { trafficSource } from "../lib/trafficSource"
 import { Register } from "./Register"
@@ -14,11 +16,12 @@ function signIn() {
 }
 
 export function Landing() {
-  const [picking, setPicking] = useState(false)
+  const [picking, setPicking] = useState(devRefusalParam !== null)
   useEffect(() => {
     pingOncePerVisit("campaign_landing_view", {
       source: trafficSource(),
       page: arrivedViaInvite() ? "invite" : "landing",
+      ...arrivalMark(),
     })
   }, [])
 

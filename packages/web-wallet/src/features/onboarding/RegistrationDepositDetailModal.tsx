@@ -31,6 +31,7 @@ import {
   whenLabel,
 } from "../../ui/detailRows"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { useL1Wallet } from "../deposit/l1Wallet"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
@@ -43,6 +44,7 @@ import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrat
 import type { RegistrationTerms, SweepDeductions } from "./registrationTerms"
 import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
+import { SELF_SWEEP_PRIVACY } from "../deposit/DepositExitModal"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
 import {
@@ -54,7 +56,7 @@ import {
 import { ADDRESS_RECHECK_NOTE, AddressCapacityPanel } from "../deposit/AddressCapacityPanel"
 import { PendingLimitsLink, WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../limits/capacitySources"
-import { DepositLimitRows } from "./steps/DepositTermsRows"
+import { DepositLimitRows, type DepositTerms } from "./steps/DepositTermsRows"
 import { InfoButton } from "../limits/InfoButton"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
 import type { RegistrationFunding } from "./registrationFunding"
@@ -138,6 +140,10 @@ export function RegistrationDepositDetailModal({
     total: bigint
     tokenSymbol: string
     kind?: RegistrationKind
+    /** The token already at the address; a top-up stays in it. */
+    heldToken?: Address
+    /** What `total` covers, for a first payment. */
+    terms?: DepositTerms
   }
   onClose: () => void
 }) {
@@ -310,6 +316,8 @@ function PayAtAddress({
     total: bigint
     tokenSymbol: string
     kind?: RegistrationKind
+    heldToken?: Address
+    terms?: DepositTerms
   }
 }) {
   const { network } = getConfig()
@@ -359,6 +367,8 @@ function PayAtAddress({
         token={pay.token}
         chainId={pay.chainId}
         total={pay.total}
+        heldToken={pay.heldToken}
+        terms={pay.terms}
         overLimit={overLimit}
         funding={funding}
       />
@@ -407,6 +417,8 @@ export function ManualSweepAction({
   const [notice, setNotice] = useState<string>()
   const [error, setError] = useState<string>()
   const [refusal, setRefusal] = useState<RefusalState>()
+  const [nudged, setNudged] = useState(false)
+  const l1 = useL1Wallet()
   const busy = stage !== "idle" && stage !== "destination"
   // Capacity gates the sweep live; recovery never waits on it.
   const { state: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
@@ -418,6 +430,12 @@ export function ManualSweepAction({
     setRefusal(undefined)
     if (isDesktopL1SubmitActive() && stage !== "destination") {
       setStage("destination")
+      return
+    }
+    // Ask for the wallet before the passkey, not after it.
+    if (!isDesktopL1SubmitActive() && !l1.account) {
+      setNudged(true)
+      void l1.connect()
       return
     }
     if (!obsidionWallet) {
@@ -511,6 +529,15 @@ export function ManualSweepAction({
             : "Sweep manually"}
         </button>
       )}
+      {!refusal && !busy && (
+        <p
+          className="zkm-type-body-sm"
+          data-testid="manual-sweep-privacy"
+          style={{ color: "var(--text-secondary)", marginTop: 6 }}
+        >
+          {SELF_SWEEP_PRIVACY}
+        </p>
+      )}
       {refusal && (
         <PasskeyRefusal
           error={refusal}
@@ -518,6 +545,11 @@ export function ManualSweepAction({
           testId="manual-sweep-refused"
           retryTestId="manual-sweep-retry"
         />
+      )}
+      {nudged && !l1.account && (
+        <p role="alert" className="zkm-type-body-sm" data-testid="manual-sweep-connect-first">
+          Connect wallet first.
+        </p>
       )}
       {error && (
         <p

@@ -519,6 +519,9 @@ export type WithdrawalPhase =
   | "done" // L1 payout observed (the release on a direct withdrawal, the swap on a swap). Never demotable.
   | "failed" // Terminal — pre-mine local error, or a reorg-dropped burn.
 
+/** The two burns of a fresh-address withdrawal: ETH for gas, then the funds. */
+export type WithdrawalGroupLeg = "gas" | "funds"
+
 /** SIPA deposit lifecycle (L1→L2). */
 export type SIPADepositPhase =
   | "resolved" // self-initiated flow only: the name was resolved to a SIPA address
@@ -529,5 +532,5 @@ export type SIPADepositPhase =
   | "pendingClaim" // Sweep log read; waiting for the L1→L2 message to settle
   | "claimed" // store_deposit succeeded — balance-visible. Terminal.
   | "failed" // Terminal.
-  | "recoverable" // sweep cannot proceed (e.g. sub-fee funding) — recoverERC20 is the exit
-  | "recovered" // recoverERC20 completed. Terminal.
+  | "recoverable" // sweep cannot proceed (e.g. sub-fee funding, or ETH) — recoverERC20/recoverETH is the exit
+  | "recovered" // recoverERC20/recoverETH completed. Terminal.

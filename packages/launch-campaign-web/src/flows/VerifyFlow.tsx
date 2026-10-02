@@ -11,6 +11,7 @@ import { generateProof } from "../../lib/eligibility/prover"
 import { recoverSignerAddress } from "../../lib/eligibility/prover/inputs"
 import { eligibilityNullifier } from "../../lib/eligibility/prover/nullifier"
 import {
+  ClaimRateLimitedError,
   ROLE_CATEGORY,
   devLatency,
   devSignOutcome,
@@ -21,6 +22,7 @@ import {
   prefetchEligibilityTree,
   rememberClaimedAddress,
   submitClaim,
+  SignedOutError,
 } from "../eligibility"
 import { useApp } from "../state/app"
 import { useInvalidateAdmission } from "../state/useAdmission"
@@ -29,6 +31,12 @@ import { useAppKit } from "../wallet/appkit"
 const HELPER_SIGN_ACTIVE =
   "You'll sign a message to prove the wallet is yours, no gas, no transaction, and we can never move your funds. " +
   "The signature is checked in ZK, so your address is never linked to your tag and we never see it."
+
+function retryLaterMessage(retryAfterSec: number | null): string {
+  if (!retryAfterSec) return "Too many claim attempts. Try again later."
+  const minutes = Math.ceil(retryAfterSec / 60)
+  return `Too many claim attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`
+}
 
 /** Complete EVM address; partial or malformed input never reaches the lookup. */
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
@@ -63,7 +71,7 @@ const BUSY_LABEL: Record<"signing" | "proving" | "submitting", string> = {
  * Verified screen.
  */
 export function VerifyFlow() {
-  const { closeFlow, markRolesVerified, refreshUser, setScreen } = useApp()
+  const { closeFlow, leaveSession, markRolesVerified, refreshUser, setScreen } = useApp()
   const invalidateAdmission = useInvalidateAdmission()
 
   const [step, setStep] = useState<Step>({ id: "entry" })
@@ -229,7 +237,9 @@ export function VerifyFlow() {
         setStep({ id: "claimed" })
       }
     } catch (err) {
-      setStep({ id: "error", cause: err })
+      const message =
+        err instanceof ClaimRateLimitedError ? retryLaterMessage(err.retryAfterSec) : undefined
+      setStep({ id: "error", cause: err, message })
     }
   }
 
@@ -247,6 +257,7 @@ export function VerifyFlow() {
   const dismissClaimed = () => setStep({ id: "entry" })
 
   if (step.id === "error") {
+    const signedOut = step.cause instanceof SignedOutError
     return (
       <Modal className="lcw-sheet--result">
         <div className="lcw-result">
@@ -254,8 +265,17 @@ export function VerifyFlow() {
             <path d="M12 10.59 6.7 5.3 5.3 6.7l5.3 5.3-5.3 5.3 1.4 1.4 5.3-5.3 5.3 5.3 1.4-1.4-5.3-5.3 5.3-5.3-1.4-1.4-5.3 5.29Z" />
           </svg>
           <h2>Something went wrong</h2>
-          <p>{step.message ?? "We failed to verify the signature. Try again shortly."}</p>
-          <GlassPill onClick={() => setStep({ id: "entry" })}>Close</GlassPill>
+          <p>
+            {step.message ??
+              (signedOut
+                ? "Your session ended. Sign in again to verify."
+                : "We failed to verify the signature. Try again shortly.")}
+          </p>
+          {signedOut ? (
+            <GlassPill onClick={leaveSession}>Sign in again</GlassPill>
+          ) : (
+            <GlassPill onClick={() => setStep({ id: "entry" })}>Close</GlassPill>
+          )}
           <ReportErrorLink
             context="campaign:eligibility"
             title="Eligibility claim failed"

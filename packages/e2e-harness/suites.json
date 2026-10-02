@@ -110,6 +110,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "bridge-withdraw-fresh",
+    "runner": "playwright",
+    "path": "bridge/withdraw-fresh.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "sdk-direct-relayer",
     "runner": "vitest",
     "path": "test/sandbox/paylinkSwap.relayer.test.ts",
@@ -141,6 +147,13 @@
     "path": "paylink-swap/visitor-claim.spec.ts",
     "phase": "expiry",
     "order": 3
+  },
+  {
+    "id": "paylink-swap-ticket",
+    "runner": "playwright",
+    "path": "paylink-swap/ticket-signup.spec.ts",
+    "phase": "expiry",
+    "order": 4
   },
   {
     "id": "migration",

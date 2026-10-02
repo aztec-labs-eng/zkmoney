@@ -49,6 +49,7 @@ import {
   type ClaimSponsorContext,
   ContractService,
   fetchSipaEvents,
+  readSipaBroadcastTxHashes,
   fetchSipaResolverOperators,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -75,6 +76,7 @@ import {
   trackSubmission,
   upsertDepositL1WalletContact,
   WalletSyncCoordinator,
+  bootPriority,
   type SIPADepositRecord,
   type SipaDepositSyncResult,
 } from "@obsidion/front-core"
@@ -95,6 +97,7 @@ import { trackBackgroundProve, userFlowActive } from "../provingGate"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
 import { sipaFundingTokens } from "./loadDepositFacts"
+import { readSipaDeployed } from "./sipaSweep"
 
 /** TestERC20 mint is minter-gated (sandbox faucet convenience; a real sender already holds funds). */
 const TEST_ERC20_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -482,7 +485,11 @@ export interface SipaDepositGateway {
     beforeApprove?: (submission: string) => Promise<void>
   }): Promise<{ txHash: Hex; address: Address; name: string }>
   /** Run discovery (once) + a claim sync pass. Returns null while locked. */
-  sync(wallet: ObsidionWallet, tokenService: TokenService): Promise<SipaDepositSyncResult | null>
+  sync(
+    wallet: ObsidionWallet,
+    tokenService: TokenService,
+    opts?: { onProgress?: (done: number, total: number) => void },
+  ): Promise<SipaDepositSyncResult | null>
   /** Token display metadata (read once off L1). */
   tokenMeta(): Promise<{ address: Address; symbol: string; decimals: number }>
   /** The quoted deposit fee in display units of the manifest token (e.g. "0.5"). */
@@ -503,6 +510,12 @@ export interface SipaDepositGateway {
     sipa: SelfResolvedSipa,
     operationId?: string,
   ): Promise<void>
+  /** Txs from `fromBlock` on that broadcast one of `user`'s deposit addresses. */
+  broadcastTxHashes(
+    wallet: ObsidionWallet,
+    user: AztecAddress,
+    fromBlock: number,
+  ): Promise<Set<string>>
 }
 
 let singleton: RealSipaDepositGateway | undefined
@@ -1175,6 +1188,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       resweepable: sipaArgs.resweepable,
       intentHash: intent.intentHash,
       sipa: address,
+      deployed: await readSipaDeployed(this.publicClient, address),
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
       deployArgs: sipaArgs,
       intentData: intent.intentData,
@@ -1218,6 +1232,17 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     })
     if (subscribe) noteSubscribed(keys.account, fpcAddress, railId)
     maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
+  }
+
+  async broadcastTxHashes(
+    wallet: ObsidionWallet,
+    user: AztecAddress,
+    fromBlock: number,
+  ): Promise<Set<string>> {
+    const tuple = await getOxideTuple(this.config)
+    await this.ensureDiscovery(wallet, tuple)
+    const token = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token"))
+    return readSipaBroadcastTxHashes(wallet, token, user, fromBlock)
   }
 
   async broadcastResolvedSipa(
@@ -1388,6 +1413,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   async sync(
     wallet: ObsidionWallet,
     tokenService: TokenService,
+    opts: { onProgress?: (done: number, total: number) => void } = {},
   ): Promise<SipaDepositSyncResult | null> {
     this.bind(wallet)
     // Discovery needs no key, but the claim path derives the stealth key and
@@ -1410,7 +1436,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       node: wallet.node as never,
       wallet,
       tokenService,
-      refreshBalance: () => WalletSyncCoordinator.refresh(),
+      refreshBalance: () => WalletSyncCoordinator.refreshBalance(),
+      onProgress: opts.onProgress,
       store: this.store,
       tuple,
       recipient: keys.account.getAddress(),
@@ -1430,15 +1457,20 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     await drainFundingTxStash(this.store, this.pendingFundingTx)
 
     // The sync loop is the pool's heartbeat: fills it before the first Receive of a session and
-    // retries failed fills. No-ops while full, locked, or pre-claim (no handle yet).
+    // retries failed fills. No-ops while full, locked, or pre-claim (no handle yet). A fill is a
+    // proof, so it waits for the boot balance.
     const tag = loadWalletIdentity()?.handle
     if (tag) {
-      void this.refillPool(
-        wallet,
-        ContractService.getInstance(),
-        tuple,
-        this.addressCacheKey(tuple, tag),
-      )
+      void bootPriority
+        .whenBalanceSettled()
+        .then(() =>
+          this.refillPool(
+            wallet,
+            ContractService.getInstance(),
+            tuple,
+            this.addressCacheKey(tuple, tag),
+          ),
+        )
     }
     return result
   }

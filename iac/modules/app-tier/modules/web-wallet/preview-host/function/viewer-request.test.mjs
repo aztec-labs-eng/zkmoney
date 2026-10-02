@@ -96,8 +96,8 @@ test("wallet hosts: GET and HEAD of /og.png, /favicon.png, /link and /request pa
   const served = [
     ["/og.png", "/previews/wallet-pr-812/og.png"],
     ["/favicon.png", "/previews/wallet-pr-812/favicon.png"],
-    ["/link", "/previews/wallet-pr-812/index.html"],
-    ["/request", "/previews/wallet-pr-812/index.html"],
+    ["/link", "/previews/wallet-pr-812/link.html"],
+    ["/request", "/previews/wallet-pr-812/request.html"],
   ]
   // The exemption never reads the key, so it holds while a missing or unreadable key still 503s the rest.
   for (const handler of [load(KEYS), load({}), load(KEYS, new Error("KVS"))]) {
@@ -144,6 +144,17 @@ test("wallet hosts: GET and HEAD of /og.png, /favicon.png, /link and /request pa
     assert.equal(await status(handler, WALLET, u), 401, u)
   }
   assert.equal(await uri(handler, WALLET, "/claim", CREDENTIAL), "/previews/wallet-pr-812/index.html")
+  // The link pages are what the credential opens too; nothing under them is a link page, and a
+  // campaign host has none.
+  assert.equal(await uri(handler, WALLET, "/link", CREDENTIAL), "/previews/wallet-pr-812/link.html")
+  assert.equal(await uri(handler, WALLET, "/request", CREDENTIAL), "/previews/wallet-pr-812/request.html")
+  for (const u of ["/link/", "/link/x", "/request/x", "/links"]) {
+    assert.equal(await uri(handler, WALLET, u, CREDENTIAL), "/previews/wallet-pr-812/index.html", u)
+  }
+  assert.equal(await uri(handler, WALLET, "/link.html", CREDENTIAL), "/previews/wallet-pr-812/link.html")
+  for (const u of ["/link", "/request"]) {
+    assert.equal(await uri(handler, CAMPAIGN, u, CREDENTIAL), "/campaign/previews/launch-pr-812/index.html", u)
+  }
 })
 
 test("campaign hosts: credential required except on the campaign's public paths; /svc does not exist", async () => {

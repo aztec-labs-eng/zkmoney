@@ -6,11 +6,12 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { formatUnits, parseUnits, type Address } from "viem"
+import { formatUnits, parseGwei, parseUnits, type Address } from "viem"
 import { Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   SWAP_QUOTE_REFRESH_MS,
   SwapFeeNote,
+  SwapGasWarning,
   swapFloorAtomic,
   swapTipIsHigh,
   useSwapSimulation,
@@ -24,10 +25,13 @@ import type { WithdrawalReceiveAsset } from "../src/features/withdraw/withdrawAs
 
 const TIP = 3n * 10n ** 18n
 const CUT = 250_000_000_000_000_000n
+const SWAP_GAS = { baseFee: parseGwei("2.4"), priorityFee: parseGwei("1") }
 const fee = (swapRelayerTip = TIP) => ({
   withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
   fpcFundingCut: CUT,
   swapRelayerTip,
+  swapGas: SWAP_GAS,
+  proverTip: 0n,
   floorAtomic: WITHDRAW_RELAYER_TIP + CUT + swapRelayerTip,
 })
 const usdc = (amountOut: bigint): SwapQuote => ({
@@ -48,6 +52,7 @@ function Harness({
   sourceKey,
   simulate,
   readCut = readPortalCut,
+  proverTip,
   onState,
 }: {
   receiveAsset: WithdrawalReceiveAsset
@@ -56,6 +61,7 @@ function Harness({
   sourceKey?: string
   simulate: SimulateSwap
   readCut?: () => Promise<bigint>
+  proverTip?: bigint
   /** Every render's status, so a one-frame flash the DOM no longer holds is still catchable. */
   onState?: (state: WithdrawalQuoteState) => void
 }) {
@@ -67,13 +73,15 @@ function Harness({
     sourceKey,
     simulate,
     readCut,
+    proverTip,
     debounceMs: 300,
   })
   onState?.(state)
   return (
     <>
       <WithdrawalEstimate receiveAsset={receiveAsset} state={state} />
-      <SwapFeeNote state={state} amountAtomic={amountAtomic} />
+      <SwapFeeNote state={state} />
+      <SwapGasWarning state={state} amountAtomic={amountAtomic} />
       <output data-testid="floor">{swapFloorAtomic(state).toString()}</output>
     </>
   )
@@ -141,13 +149,14 @@ describe("useSwapSimulation", () => {
       output: "USDC",
       amountAtomic: 2_000_000_000_000_000_000n,
       recipient: RECIPIENT,
+      proverTip: 0n,
       previousTip: undefined,
     })
     await act(async () => pending.resolve(usdc(1_999_123n)))
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("1.99912 USDC")
     expect(container.textContent).toContain("current pool state")
-    expect(container.textContent).toContain("Includes 3 DAI for L1 gas")
+    expect(container.textContent).toContain("Includes $3 for L1 gas at 3.4 gwei.")
     expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT + TIP)
   })
 
@@ -163,6 +172,24 @@ describe("useSwapSimulation", () => {
     expect(container.textContent).toContain("2 DAI")
     expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT)
     expect(simulate).not.toHaveBeenCalled()
+  })
+
+  it("adds a prover tip to the direct route's floor", async () => {
+    await render({ receiveAsset: "DAI", simulate: vi.fn(), proverTip: 2n })
+    await tick(0)
+    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT + 2n)
+  })
+
+  it("simulates a swap net of the prover tip, and re-simulates when it changes", async () => {
+    const simulate = vi.fn<SimulateSwap>().mockResolvedValue(usdc(12n))
+    const props = { receiveAsset: "USDC" as const, amountAtomic: 100n * 10n ** 18n, simulate }
+    await render({ ...props, proverTip: 2n })
+    await tick(300)
+    expect(simulate.mock.lastCall?.[0].proverTip).toBe(2n)
+    await render({ ...props, proverTip: 5n })
+    await tick(300)
+    expect(simulate).toHaveBeenCalledTimes(2)
+    expect(simulate.mock.lastCall?.[0].proverTip).toBe(5n)
   })
 
   it("closes the direct route when the portal's cut cannot be read", async () => {
@@ -291,7 +318,7 @@ describe("useSwapSimulation", () => {
     expect(simulate.mock.calls[1]![0].previousTip).toBe(TIP)
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("0.9 USDC")
-    expect(container.textContent).toContain("Includes 4 DAI")
+    expect(container.textContent).toContain("Includes $4 for L1 gas")
     expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT + TIP + 10n ** 18n)
   })
 
@@ -304,7 +331,7 @@ describe("useSwapSimulation", () => {
     await render({ receiveAsset: "USDC", amountAtomic: parseUnits("6", 18), simulate })
     expect(state()).toBe("loading")
     expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT + TIP)
-    expect(container.textContent).toContain("Includes 3 DAI")
+    expect(container.textContent).toContain("Includes $3 for L1 gas")
     // The last tip seeds the next estimate.
     await tick(300)
     expect(simulate).toHaveBeenLastCalledWith(expect.objectContaining({ previousTip: TIP }))

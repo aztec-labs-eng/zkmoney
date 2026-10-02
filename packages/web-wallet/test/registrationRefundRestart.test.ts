@@ -151,12 +151,7 @@ const L2 = `0x${"55".repeat(32)}` as Hex
 const HASH = `0x${"66".repeat(32)}` as Hex
 const DAI = 10n ** 18n
 /** Answers the recovery's holding read: `balance` of the first token asked for. */
-const held =
-  (balance: bigint) =>
-  async (_sipa: Address, tokens: { address: Address; symbol: string; decimals: number }[]) => ({
-    token: tokens[0],
-    status: { balance, scaledBalance: balance, fee: 0n, fpcFundingCut: 0n, sweepable: false },
-  })
+const held = (balance: bigint) => async () => balance
 const ENV = {
   registry: OWNER,
   factory: OWNER,
@@ -617,7 +612,8 @@ describe("refund then restart the earned registration", () => {
         channel: { target: OWNER, sendTransaction: h.send, waitForReceipt: h.wait },
         chainId: 11155111,
         tokens: [{ address: TOKEN, symbol: "DAI", decimals: 18 }],
-        readHolding: held(DAI / 5n),
+        readBalance: held(DAI / 5n),
+        readEthBalance: async () => 0n,
         readReceipt: (hash) => h.receipt({ hash }),
         deployment: {} as never,
         store: rail,
@@ -660,7 +656,8 @@ describe("refund then restart the earned registration", () => {
         channel: { target: OWNER, sendTransaction: h.send, waitForReceipt: h.wait },
         chainId: 11155111,
         tokens: [{ address: TOKEN, symbol: "DAI", decimals: 18 }],
-        readHolding: held(DAI / 5n),
+        readBalance: held(DAI / 5n),
+        readEthBalance: async () => 0n,
         readReceipt: (hash) => h.receipt({ hash }),
         deployment: {} as never,
         store: rail,
@@ -702,7 +699,8 @@ describe("refund then restart the earned registration", () => {
         channel: { target: OWNER, sendTransaction: h.send, waitForReceipt: h.wait },
         chainId: 11155111,
         tokens: [{ address: TOKEN, symbol: "DAI", decimals: 18 }],
-        readHolding: held(DAI / 5n),
+        readBalance: held(DAI / 5n),
+        readEthBalance: async () => 0n,
         readReceipt: (hash) => h.receipt({ hash }),
         deployment: {} as never,
         store: rail,

@@ -222,11 +222,12 @@ Every host of this bundle must provide all of these. The desktop launcher's loop
 | --- | --- | --- |
 | COOP + COEP on every response | `same-origin` / `require-corp` via the response-headers policy | no `SharedArrayBuffer` → bb.js threaded proving dies |
 | SPA fallback for extension-less paths ONLY | viewer-request function rewrite; `/assets/*` and extensioned paths 404 when missing | `index.html` served as `sqlite3.wasm` → `WebAssembly.compile` rejects `text/html` → PXE boot hangs forever |
+| Link pages at `/link` and `/request` | exactly those two paths serve `link.html` and `request.html`, copies of `index.html` whose Open Graph tags describe a payment link; every other page carries the zk.money card. Desktop builds emit neither: no crawler reaches the loopback server | a shared link's card describes the home page, or the home page's card describes a payment link |
 | `Content-Type: application/wasm` on `.wasm` | S3 object metadata, set by the publish script | same PXE boot hang |
 | `/svc/*` proxied same-origin, exact-path allowlist | generic Lambda; route table in SSM `web-wallet/PROXY_ROUTES` | Predicate (no CORS headers) unreachable; analytics cross-origin |
 | No CSP | a strict one bricks wasm proving | wasm eval blocked |
-| Basic auth with explicit link-preview and metrics exceptions | `GET`/`HEAD` of exactly `/og.png`, `/favicon.png`, `/link` and `/request` are public on the wallet alias and `wallet-pr-<n>` previews (both preview hosts), so a chat app's crawler can render a shared link's card and a wallet app can fetch the WalletConnect icon; `/claim`, nested paths and other methods stay gated. Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` are public on the exact configured wallet alias; every other method and path retains basic auth. Preview hosts gate on their own KVS key (`preview-basic-auth`) and never disarm; campaign previews send metrics to the canonical staging wallet proxy | wallet pages become public, shared links render as bare URLs, or credential-free metrics return 401 |
-| Cache rules | hashed `/assets/*` immutable; `index.html` + the UNHASHED `assets/sqlite3.wasm` / `assets/sqlite3-opfs-async-proxy.js` no-cache | stale unhashed wasm across releases, or 95 MB re-downloads |
+| Basic auth with explicit link-preview and metrics exceptions | While the tier's `basic-auth` key exists: `GET`/`HEAD` of exactly `/og.png`, `/favicon.png`, `/link` and `/request` are public on the wallet alias and `wallet-pr-<n>` previews (both preview hosts), so a chat app's crawler can render a shared link's card and a wallet app can fetch the WalletConnect icon; `/claim`, nested paths and other methods stay gated. Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` are public on the exact configured wallet alias; every other method and path retains basic auth. Deleting the key opens every path on the alias and on staging's `wallet-pr-<n>` previews, which share the canonical gate; the prod-backed host gates on its own KVS key (`preview-basic-auth`) and never disarms; campaign previews send metrics to the canonical staging wallet proxy | wallet pages become public, shared links render as bare URLs, or credential-free metrics return 401 |
+| Cache rules | hashed `/assets/*` immutable; the HTML pages + the UNHASHED `assets/sqlite3.wasm` / `assets/sqlite3-opfs-async-proxy.js` no-cache | stale unhashed wasm across releases, or 95 MB re-downloads |
 | COOP stays `same-origin` exactly | the X OAuth popup relay depends on it (`xAuthRelay.ts`) | onboarding relay breaks |
 
 `/svc/account` and `/svc/enclave` are NOT proxied on a deployed slot — deployed builds dial both
@@ -258,9 +259,8 @@ role (`iac/zkmoney-app/web-wallet-preview-role.tf`).
 - Arm the basic-auth gate (skip = public):
   `aws cloudfront-keyvaluestore update-keys --kvs-arn "$(terraform output -raw web_wallet_auth_kvs_arn …)" --puts '[{"key":"basic-auth","value":"Basic <base64(user:pass)>"}]'`
   (plus `--if-match` etag per the CLI contract). Absent key = gate off; rotation is a KVS write,
-  no deploy. Preview hosts read `preview-basic-auth` instead (staging's shared distribution falls
-  back to `basic-auth` only while that exists; the prod-backed host has no fallback) — seed it
-  before the canonical key is deleted.
+  no deploy. Staging's `wallet-pr-<n>` previews share this key; the prod-backed preview host reads
+  its own `preview-basic-auth` (§3.7).
 - Set the GitHub **Environment** settings (staging / production hold different values under the
   same names):
   `WEB_WALLET_{NETWORK,REGISTRY_URL,ACCOUNT_SERVICE_URL,CAMPAIGN_URL,PREDICATE_VERIFICATION_HASH,PREDICATE_CHAIN,GOOGLE_CLIENT_ID}` vars + `WEB_WALLET_{NODE_URL,NODE_API_KEY,L1_RPC_URL}` secrets. The oxide pointer comes from the config profile. Hosted workflows set `VITE_PASSKEY_ENVIRONMENT` from their deployment target and verify `passkey-target.json`; obsolete RP variables are no longer consumed. Set the production campaign URL to `https://launch.zk.money` and keep the staging campaign URL on the staging origin. See the [browser passkey runbook](account/web-passkey-rps.md) for campaign settings and validation.
@@ -276,6 +276,8 @@ role (`iac/zkmoney-app/web-wallet-preview-role.tf`).
 
 ### 3.4 Publish + verify
 
+**One-time precondition: §3.8 before the first apply of the link-page functions on a tier.** The viewer-request functions serve `/link` and `/request` from `link.html` and `request.html`, which bundles published before `socialPreview.ts` do not have. The ordinary release applies `iac/zkmoney-app` before it publishes the wallet, so without §3.8 `/link` and `/request` return 404 on that tier until the wallet is published.
+
 Dispatch a publish (prod refuses any ref but main's tip and pauses on the production
 environment's reviewers), then verify against the alias (pre-DNS: the `web_wallet_domain` output,
 minus the passkey/onboarding checks — the RP ID won't match):
@@ -288,7 +290,8 @@ minus the passkey/onboarding checks — the RP ID won't match):
 - `curl -sI -u user:pass https://<host>/settings` → 200 `text/html` (SPA rewrite).
 - `curl -sI https://<host>/og.png` and `curl -sI https://<host>/favicon.png` → 200 `image/png` with no credentials; `curl -sI https://<host>/link`
   and `curl -sI https://<host>/request` → 200 `text/html` with no credentials, and `curl -s https://<host>/link`
-  carries `og:image` naming the baked image URL. `curl -sI https://<host>/claim` and
+  carries `og:title` "zk.money pay link" and `og:image` naming the baked image URL.
+  `curl -s -u user:pass https://<host>/` carries `og:title` "zk.money". `curl -sI https://<host>/claim` and
   `curl -sI https://<host>/link/x` → 401. The same holds on `wallet-pr-<n>.<zone>`.
 - `curl -s -u user:pass -X POST https://<host>/svc/predicate/v2/attestation -d '<probe>'` → an
   upstream verdict (the Lambda injected the key).
@@ -306,8 +309,7 @@ build is the gate working.
 - Desktop launcher: set `hostname`/RP ID to the final origin and cut a release
   (`release-web-wallet-desktop.yml` bakes the same `WEB_WALLET_*` settings, absolute analytics
   URL included).
-- Delete the basic-auth KVS key at public launch. Leave `preview-basic-auth` in place: preview
-  hosts stay gated forever (§3.7).
+- Delete the basic-auth KVS key at public launch. Prod-backed previews keep their own gate (§3.7).
 - Vercel epilogue: the old project (`zkmoney-web-wallet.vercel.app`) is no longer deployed to;
   passkeys registered against that origin are stranded — those users re-enter via `/enter`
   recovery on the new origin. Keep the project parked (never let that origin serve from someone
@@ -316,14 +318,16 @@ build is the gate working.
 ### 3.6 Steady state, rollback
 
 A wallet release = dispatch a publish (or `--web` on the unified flow). The script rolls the
-svc-proxy Lambda code, syncs assets in the load-bearing order (hashed immutable → unhashed pair →
-`index.html` last), and invalidates the mutable paths. Rotations without deploys: Predicate key =
+svc-proxy Lambda code, uploads in order (hashed immutable assets → unhashed pair → other root files
+→ `link.html` and `request.html` → `index.html` last), and invalidates the mutable paths. Rotations without deploys: Predicate key =
 `aws ssm put-parameter` (Lambda cache TTL 5 min); basic auth = KVS write; routes =
 `web-wallet/PROXY_ROUTES` put.
 
-Rollback: S3 versioning — restore the previous `index.html` (it pins the previous hashed assets,
-which the publish never deletes) + invalidate; or re-dispatch at the prior green SHA. CDN/origin
-incident: the desktop launcher is the user-side escape hatch, independent of this hosting.
+Rollback: S3 versioning — restore the previous `index.html`, `link.html` and `request.html`
+together (they pin the previous hashed assets, which the publish never deletes) + invalidate `/`,
+`/index.html`, `/link`, `/link.html`, `/request` and `/request.html`; or re-dispatch at the prior
+green SHA. A release older than the link pages needs §3.8's rollback step. CDN/origin incident: the
+desktop launcher is the user-side escape hatch, independent of this hosting.
 
 ### 3.7 PR previews
 
@@ -349,6 +353,9 @@ Flow: `ci-web-wallet-preview.yml` (PR code, no credentials, `web-wallet-preview-
 preflight) → `deploy-web-wallet-preview.yml` over `workflow_run` (default-branch workflow and
 publisher code; a run that built nothing publishes nothing) → `web-wallet-publish.sh staging
 wallet-pr-<n> [--prod-backed]` → sticky PR comment; the campaign pair is the same shape.
+The publisher refuses a bundle without `link.html` and `request.html`, so a PR whose base predates
+`socialPreview.ts` must merge `next` before its preview publishes. Previews published before the
+link-page functions reach staging get their pages from §3.8.
 `cleanup-previews.yml` sweeps prefixes idle for three days, except a preview whose PR is open and
 labelled `preview-keep`; both buckets expire previews at 14 days regardless (push to the PR and it
 comes back on the same host).
@@ -392,6 +399,91 @@ which stops prod registration for everyone.
 
 Bring-up: the [staging runbook](../iac/docs/staging-deploy-runbook.md#prod-backed-wallet-previews-one-time-host-bring-up);
 prod's changes are the `preview.zk.money` NS delegation and the campaign stamp.
+
+### 3.8 One-time: link pages before the link-page functions
+
+The viewer-request functions (`function/viewer-request.js` and `preview-host/function/viewer-request.js` under `iac/modules/app-tier/modules/web-wallet/`) serve `/link` and `/request` from `link.html` and `request.html`. Bundles published before `packages/web-wallet/socialPreview.ts` have neither page, and a missing key answers 404, which breaks opening payment links and payment requests. The release path applies `iac/zkmoney-app` before it publishes the wallet (`deploy-new-version.yml` runs `prepare` before `publish-web`; `deployctl all deploy` runs infra first and web last). An ordinary release must therefore not be the first rollout of these functions on a tier until the pages are present.
+
+Before the first apply of these functions on each tier, seed each live bundle's missing link pages from its own live `index.html`. Every web bundle built between the wallet's first Open Graph tags (#1874) and `socialPreview.ts` carries the payment-link card ("You have a zk.money payment link") in `index.html` and pins the assets that are already live, so the copies serve `/link` and `/request` exactly as they are served today, on the running app version. `seed_link_pages` keeps pages that already exist (a bundle built with `socialPreview.ts`), refuses an `index.html` it cannot read or that lacks the payment-link card, and uploads with the content type and cache control the publish script uses for that prefix. No invalidation is needed: nothing requests those keys until the functions are applied. The next wallet publish replaces the copies with the bundle's own pages. Publishing the release's own bundle early instead would put its wallet live ahead of its contracts and backend.
+
+Run it after this change is on `next`, so that the preview publisher (checked out from `next`) refuses bundles without link pages, and before the apply. In bash, from the repository root:
+
+```bash
+# The ambient credentials belong to targets/<target>.json's account (deployctl's check).
+account_is() {
+  [ "$(aws sts get-caller-identity --query Account --output text)" = "$(jq -r .awsAccountId "targets/$1.json")" ] ||
+    { echo "the ambient credentials are not $1's account" >&2; return 1; }
+}
+
+# seed_link_pages <bucket> <prefix> <cache-control> [replace]: copy the live <prefix>index.html to
+# <prefix>link.html and <prefix>request.html. Without `replace`, a page that exists is kept.
+seed_link_pages() {
+  local bucket="$1" prefix="$2" cache="$3" replace="${4:-}" live page
+  local missing=()
+  for page in link.html request.html; do
+    if [ "${replace}" != replace ] &&
+      aws s3api head-object --bucket "${bucket}" --key "${prefix}${page}" >/dev/null 2>&1; then
+      continue
+    fi
+    missing+=("${page}")
+  done
+  if [ "${#missing[@]}" -eq 0 ]; then
+    echo "kept s3://${bucket}/${prefix}link.html and request.html"
+    return 0
+  fi
+  live="$(mktemp)"
+  if ! aws s3api get-object --bucket "${bucket}" --key "${prefix}index.html" "${live}" >/dev/null; then
+    echo "cannot read s3://${bucket}/${prefix}index.html" >&2
+    rm -f "${live}"
+    return 1
+  fi
+  if ! grep -q '<meta property="og:title" content="You have a zk.money payment link"' "${live}"; then
+    echo "s3://${bucket}/${prefix}index.html has no payment-link card; publish a bundle there" >&2
+    rm -f "${live}"
+    return 1
+  fi
+  for page in "${missing[@]}"; do
+    aws s3 cp "${live}" "s3://${bucket}/${prefix}${page}" --only-show-errors \
+      --content-type "text/html; charset=utf-8" --cache-control "${cache}" || { rm -f "${live}"; return 1; }
+    echo "seeded s3://${bucket}/${prefix}${page}"
+  done
+  rm -f "${live}"
+}
+```
+
+Staging, with the staging account's credentials: the canonical wallet, then every wallet preview in both preview buckets.
+
+```bash
+if account_is staging; then
+  bucket="$(.github/scripts/read-ssm-facts.sh staging web-wallet/bucket)"
+  seed_link_pages "${bucket}" "" no-cache
+  for b in "${bucket}" "$(.github/scripts/read-ssm-facts.sh staging web-wallet/prod-preview/bucket)"; do
+    for prefix in $(aws s3api list-objects-v2 --bucket "${b}" --prefix previews/wallet-pr- --delimiter / \
+      --query 'CommonPrefixes[].Prefix' --output text); do
+      [ "${prefix}" = None ] || seed_link_pages "${b}" "${prefix}" "no-store,max-age=0"
+    done
+  done
+fi
+```
+
+Production, with the production account's credentials, before pushing the release tag whose run first applies these functions:
+
+```bash
+account_is prod && seed_link_pages "$(.github/scripts/read-ssm-facts.sh prod web-wallet/bucket)" "" no-cache
+```
+
+A prefix the function refuses holds a bundle built before #1874, a desktop build, or no readable `index.html`. Republish it with the current script before the apply; for a preview, re-run its preview workflow (a PR whose base predates this change must merge `next` first).
+
+**Rollback to a release older than the link pages.** That release has no `link.html` or `request.html`. Re-dispatching it, or restoring only its `index.html`, leaves the newer pages in place, so `/link` and `/request` would keep running the newer release. Once its `index.html` is live again, replace the pages from it and invalidate. `replace` still refuses an `index.html` without the payment-link card, so it never copies a newer release's home page over the link pages.
+
+```bash
+target=prod # or staging
+account_is "${target}" &&
+  seed_link_pages "$(.github/scripts/read-ssm-facts.sh "${target}" web-wallet/bucket)" "" no-cache replace &&
+  aws cloudfront create-invalidation --no-cli-pager \
+    --distribution-id "$(.github/scripts/read-ssm-facts.sh "${target}" web-wallet/distribution-id)" \
+    --paths / /index.html /link /link.html /request /request.html
+```
 
 ---
 

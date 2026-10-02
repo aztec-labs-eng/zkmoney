@@ -222,7 +222,7 @@ async function writePayout(
 }
 
 async function blockTime(deps: PaylinkRescanDeps, blockNumber: number): Promise<number> {
-  return (await deps.source.blockTimestampMs?.(blockNumber)) ?? (deps.now ?? Date.now)()
+  return (await deps.source.blockTimestampMs(blockNumber)) ?? (deps.now ?? Date.now)()
 }
 
 /** Single USD-pegged asset; the activity feed multiplies amount × price, as the create rows do. */

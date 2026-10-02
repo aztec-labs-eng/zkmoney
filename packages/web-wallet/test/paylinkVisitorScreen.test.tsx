@@ -58,12 +58,16 @@ vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
 }))
 /** Whether the link's ticket already bought a registration on this tab. */
 const committed = { value: false }
+/** Whether the link's ticket signup already has a registration or a saved account. */
+const resumable = { value: false }
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupCommitted: () => committed.value,
+  ticketSignupResumable: () => resumable.value,
 }))
 /** L2 tip seconds; undefined = the clock has not been read. Links default to an open window. */
 const chain: { now: number | undefined } = { now: 1_000 }
 vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => chain.now }))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 const aztec: { obsidionWallet?: { node: unknown } } = {}
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -121,9 +125,16 @@ vi.mock("../src/features/onboarding/OnboardingScreen", () => ({
   ),
 }))
 vi.mock("../src/features/paylink/ClaimToL1Modal", () => ({
-  ClaimToL1Modal: ({ onClose }: { onClose: () => void }) => (
+  ClaimToL1Modal: ({
+    onClose,
+    onClaimInstead,
+  }: {
+    onClose: () => void
+    onClaimInstead?: () => void
+  }) => (
     <div data-testid="cash-out">
       <button onClick={onClose}>close</button>
+      {onClaimInstead && <button onClick={onClaimInstead}>claim instead</button>}
     </div>
   ),
 }))
@@ -172,6 +183,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   ticketStashed = false
   committed.value = false
+  resumable.value = false
   offer.value = null
   offer.failed = false
   voucher.error = undefined
@@ -365,7 +377,9 @@ describe("PaylinkVisitorScreen", () => {
     voucher.uses = 1
     offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
     render({ link: link({ memo: "Pizza dinner" }) })
-    expect(container.textContent).toContain("Free and instant")
+    // The link pays fees out of the payment, so the option promises privacy and speed, never "free".
+    expect(container.textContent).toContain("Instant. Your balance stays private.")
+    expect(container.textContent).not.toContain("Free and instant")
 
     act(() => button("Receive to zk.money")!.click())
 
@@ -374,6 +388,8 @@ describe("PaylinkVisitorScreen", () => {
       threshold: "1",
       schedule: { fee: "5", minDeposit: "0" },
       memo: "Pizza dinner",
+      // The page's own read of the note, in base units, so the signup's split is priced at once.
+      amount: (25n * 10n ** 18n).toString(),
     })
     expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", {
       choice: "account",
@@ -390,6 +406,56 @@ describe("PaylinkVisitorScreen", () => {
     // Nothing was committed: the ticket intent goes, the link stays stashed for Home.
     expect(clearTicketSignup).toHaveBeenCalledOnce()
     expect(stashClaimLink).toHaveBeenCalledWith("frag")
+  })
+
+  it("with a ticket on offer, the account option waits for the voucher read; a signup then keeps its page", () => {
+    voucher.uses = undefined
+    offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
+    render({ link: link() })
+    // The ticket's claim is paid by the voucher, so the option promises nothing before the read.
+    expect(button("Receive to zk.money")?.disabled).toBe(true)
+    expect(container.textContent).toContain("Checking what this link pays for")
+    act(() => button("Receive to zk.money")!.click())
+    expect(testId("ticket-signup")).toBeNull()
+
+    voucher.uses = 1
+    render({ link: link() })
+    expect(button("Receive to zk.money")?.disabled).toBe(false)
+    expect(container.textContent).toContain("Instant. Your balance stays private.")
+    act(() => button("Receive to zk.money")!.click())
+    expect(testId("ticket-signup")).toBeTruthy()
+    expect(stashTicketSignup).toHaveBeenCalledOnce()
+
+    // A read that later answers none does not swap the wizard under the visitor.
+    voucher.uses = 0
+    render({ link: link() })
+    expect(testId("ticket-signup")).toBeTruthy()
+    expect(testId("signup")).toBeNull()
+    expect(clearTicketSignup).not.toHaveBeenCalled()
+  })
+
+  it("a spent voucher opens the ordinary signup even with a ticket on offer", () => {
+    voucher.uses = 0
+    offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
+    render({ link: link() })
+    expect(testId("signup")).toBeTruthy()
+    expect(testId("ticket-signup")).toBeNull()
+    expect(stashTicketSignup).not.toHaveBeenCalled()
+    expect(fireEvent).not.toHaveBeenCalledWith("paylink_visitor_chose", expect.anything())
+  })
+
+  it("a failed voucher read with a ticket on offer retries from the account option", () => {
+    voucher.uses = undefined
+    voucher.error = "Could not check withdrawal availability"
+    offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
+    render({ link: link() })
+    expect(button("Receive to zk.money")?.disabled).toBe(false)
+    expect(container.textContent).toContain("Couldn't check what this link pays for")
+    act(() => button("Receive to zk.money")!.click())
+    expect(voucher.retry).toHaveBeenCalledOnce()
+    expect(testId("signup")).toBeNull()
+    expect(testId("ticket-signup")).toBeNull()
+    expect(stashTicketSignup).not.toHaveBeenCalled()
   })
 
   it("leaving the page before the tag is claimed drops the ticket intent; a bought registration keeps it", () => {
@@ -413,7 +479,7 @@ describe("PaylinkVisitorScreen", () => {
     offer.value = undefined
     render({ link: link() })
     expect(container.textContent).toContain("Checking what this link pays for")
-    expect(container.textContent).not.toContain("Free and instant")
+    expect(container.textContent).not.toContain("Instant. Your balance")
     expect(button("Receive to zk.money")?.disabled).toBe(true)
     act(() => button("Receive to zk.money")!.click())
     expect(testId("signup")).toBeNull()
@@ -435,7 +501,7 @@ describe("PaylinkVisitorScreen", () => {
     offer.failed = true
     render({ link: link() })
     expect(container.textContent).toContain("Couldn't check what this link pays for")
-    expect(container.textContent).not.toContain("Free and instant")
+    expect(container.textContent).not.toContain("Instant. Your balance")
     expect(button("Receive to zk.money")?.disabled).toBe(false)
     act(() => button("Receive to zk.money")!.click())
     expect(offer.retry).toHaveBeenCalledOnce()
@@ -464,11 +530,147 @@ describe("PaylinkVisitorScreen", () => {
     expect(testId("signup")).toBeTruthy()
   })
 
+  describe("the ticket's threshold, checked before the signup starts", () => {
+    const ONE = 10n ** 18n
+    const ticketOffer = (threshold: bigint) => ({
+      threshold: threshold.toString(),
+      schedule: { fee: "5", minDeposit: "0" },
+    })
+    /** Nothing a ticket signup starts with happened. */
+    const nothingStarted = () => {
+      expect(stashTicketSignup).not.toHaveBeenCalled()
+      expect(clearTicketSignup).not.toHaveBeenCalled()
+      expect(fireEvent).not.toHaveBeenCalledWith("paylink_visitor_chose", expect.anything())
+      expect(testId("ticket-signup")).toBeNull()
+      expect(testId("signup")).toBeNull()
+    }
+
+    it("a note below the threshold keeps the ticket signup shut and names the minimum", () => {
+      voucher.uses = 1
+      offer.value = ticketOffer(30n * ONE)
+      render({ link: link() })
+      const account = button("Receive to zk.money")!
+      expect(account.disabled).toBe(true)
+      expect(account.textContent).toContain(
+        "This payment is below the $30 minimum for a new account.",
+      )
+      expect(account.textContent).not.toContain("Instant. Your balance")
+      act(() => account.click())
+      nothingStarted()
+
+      // The Ethereum claim is still there, without a way back into the signup.
+      expect(button("Claim to an Ethereum wallet")?.disabled).toBe(false)
+      act(() => button("Claim to an Ethereum wallet")!.click())
+      expect(testId("cash-out")).toBeTruthy()
+      expect(button("claim instead")).toBeUndefined()
+    })
+
+    it.each([
+      ["one wei below", 25n * ONE + 1n, false],
+      ["exactly at", 25n * ONE, true],
+      ["above", 25n * ONE - 1n, true],
+    ] as const)(
+      "a $25 note %s the threshold may start the ticket signup: %s",
+      (_, threshold, ok) => {
+        voucher.uses = 1
+        offer.value = ticketOffer(threshold)
+        render({ link: link() })
+        expect(button("Receive to zk.money")?.disabled).toBe(!ok)
+        act(() => button("Receive to zk.money")!.click())
+        if (!ok) return nothingStarted()
+        expect(stashTicketSignup).toHaveBeenCalledWith(
+          expect.objectContaining({
+            threshold: threshold.toString(),
+            amount: (25n * ONE).toString(),
+          }),
+        )
+        expect(testId("ticket-signup")).toBeTruthy()
+      },
+    )
+
+    it("waits for the note's amount, then retries the status read that stopped without it", () => {
+      voucher.uses = 1
+      offer.value = ticketOffer(ONE)
+      const onRetryStatus = vi.fn()
+      const unread = link({ amount: undefined, claimableFrom: undefined })
+      render({ link: unread, statusSettled: false, onRetryStatus })
+      const account = () => button("Receive to zk.money")!
+      expect(account().disabled).toBe(true)
+      expect(account().textContent).toContain("Checking what this link pays for")
+      expect(account().querySelector('[data-testid="spinner"]')).toBeTruthy()
+      act(() => account().click())
+      nothingStarted()
+
+      render({ link: unread, statusSettled: true, onRetryStatus })
+      expect(account().disabled).toBe(false)
+      expect(account().textContent).toContain("Couldn't check what this link pays for")
+      act(() => account().click())
+      expect(onRetryStatus).toHaveBeenCalledOnce()
+      nothingStarted()
+
+      render({ link: link(), onRetryStatus })
+      act(() => account().click())
+      expect(stashTicketSignup).toHaveBeenCalledOnce()
+      expect(testId("ticket-signup")).toBeTruthy()
+    })
+
+    it("the cash-out's way back to an account starts nothing on an unread amount", () => {
+      voucher.uses = 1
+      offer.value = ticketOffer(ONE)
+      render({ link: link({ amount: undefined }), statusSettled: false })
+      act(() => button("Claim to an Ethereum wallet")!.click())
+      act(() => button("claim instead")!.click())
+      expect(stashTicketSignup).not.toHaveBeenCalled()
+      expect(fireEvent).not.toHaveBeenCalledWith("paylink_visitor_chose", {
+        choice: "account",
+        ticket: true,
+      })
+      expect(testId("ticket-signup")).toBeNull()
+      expect(testId("cash-out")).toBeTruthy()
+    })
+
+    it.each([
+      ["below the threshold", link()],
+      ["not read", link({ amount: undefined })],
+    ])(
+      "a link whose ticket signup already bound an account resumes it with the note %s",
+      (_, open) => {
+        voucher.uses = 1
+        offer.value = ticketOffer(30n * ONE)
+        resumable.value = true
+        render({ link: open })
+        expect(button("Receive to zk.money")?.disabled).toBe(false)
+        act(() => button("Receive to zk.money")!.click())
+        expect(stashTicketSignup).toHaveBeenCalledOnce()
+        expect(testId("ticket-signup")).toBeTruthy()
+      },
+    )
+
+    it("without tickets on offer the ordinary signup needs no amount", () => {
+      voucher.uses = 1
+      offer.value = null
+      render({ link: link({ amount: undefined }), statusSettled: false })
+      expect(button("Receive to zk.money")?.disabled).toBe(false)
+      act(() => button("Receive to zk.money")!.click())
+      expect(clearTicketSignup).toHaveBeenCalledOnce()
+      expect(stashTicketSignup).not.toHaveBeenCalled()
+      expect(testId("signup")).toBeTruthy()
+    })
+
+    it("a voucherless link below the threshold still opens the ordinary signup", () => {
+      voucher.uses = 0
+      offer.value = ticketOffer(30n * ONE)
+      render({ link: link() })
+      expect(testId("signup")).toBeTruthy()
+      expect(stashTicketSignup).not.toHaveBeenCalled()
+    })
+  })
+
   it("without a ticket offer the account option promises privacy, not a free tag", () => {
     voucher.uses = 1
     offer.value = null
     render({ link: link() })
-    expect(container.textContent).not.toContain("Free and instant")
+    expect(container.textContent).not.toContain("Instant. Your balance")
     expect(container.textContent).toContain("Create an account to receive it")
   })
 

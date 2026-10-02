@@ -135,6 +135,25 @@ describe("claim hand-offs report the screen and the route before leaving", () =>
     ])
   })
 
+  it("Open wallet on Tag Reserved once this browser's wallet has started", async () => {
+    await render(<Waitlist />)
+    const cta = () => container.querySelector(".lcw-waitlist__instant")!.textContent
+    expect(cta()).toBe("Buy your tag")
+
+    act(() => root.unmount())
+    root = createRoot(container)
+    document.cookie = "zkm_wallet=1"
+    await render(<Waitlist />)
+    expect(cta()).toBe("Open wallet")
+    expect(container.querySelector(".lcw-waitlist__buy-helper")).toBeNull()
+    await click(".lcw-waitlist__instant")
+    expect(log).toEqual([
+      claim("tag_reserved", "standard"),
+      ["navigate", "/claim/alice", null, null],
+    ])
+    document.cookie = "zkm_wallet=; Max-Age=0"
+  })
+
   it("Open wallet on Verified", async () => {
     state.tagEarned = true
     await render(<Verified />)

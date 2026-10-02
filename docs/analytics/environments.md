@@ -13,7 +13,7 @@ ULT-829 identified the original pre-release database as staging. Production uses
 | Paylink landing beacon and hop | Every host except `paylink.zk.money` uses the staging wallet proxy and forwards to `wallet.staging.zk.money` | `paylink.zk.money` uses the production wallet proxy and forwards to `wallet.zk.money` |
 | Campaign facts | Dev and staging campaign databases forward to staging PostHog when enabled | The production campaign database forwards facts to production PostHog |
 
-The wallet edge admits unauthenticated `POST /svc/usage/events` and `POST /svc/usage/error-reports` on its exact configured wallet hostname. This lets campaign pings, campaign reports, and paylink landing beacons reach ingestion while wallet and preview pages remain protected. Other methods and service paths remain gated, including those two paths on wallet preview hosts and the bare CloudFront hostname. Campaign previews send metrics to the canonical staging wallet proxy, even when their campaign API uses production. The proxy still requires CloudFront’s origin credential, checks its route allowlist, and adds the environment’s ingest key server-side; the API retains its validation, rate limits, and export allowlists. No client ingest key, cookie, or basic-auth header is needed.
+The wallet edge admits unauthenticated `POST /svc/usage/events` and `POST /svc/usage/error-reports` on its exact configured wallet hostname. This lets campaign pings, campaign reports, and paylink landing beacons reach ingestion without opening wallet or preview pages. While a tier's `basic-auth` key exists, other methods and service paths stay gated, including those two paths on wallet preview hosts and the bare CloudFront hostname. Once that key is deleted, every path on the tier's wallet alias and its `wallet-pr-<n>` previews is public; the prod-backed preview host stays gated. Campaign previews send metrics to the canonical staging wallet proxy, even when their campaign API uses production. The proxy still requires CloudFront’s origin credential, checks its route allowlist, and adds the environment’s ingest key server-side; the API retains its validation, rate limits, and export allowlists. No client ingest key, cookie, or basic-auth header is needed.
 
 Campaign databases remain operational databases for their respective deployments. This change does not combine their users, invitations, or credentials. Error reports stay in the appropriate analytics Postgres database, and staff read them through the cloud-console. zkmoney-api does not export reports to PostHog, including when the environment’s capture key is configured. See [Error reports](./dashboards.md#error-reports-ult-827) for reading, retention and the dormant delivery schema. Wallet consent, demo suppression, anonymous IDs, event/property allowlists, paylink peppers, and the delayed/coarsened paylink export still apply.
 
@@ -61,7 +61,7 @@ The hosted facts schedule targets `launch-campaign-facts-<env>` with `{"lcwTask"
 
 ## Campaign delivery diagnostic
 
-The edge fix requires a staging infrastructure apply through `iac/zkmoney-app`; publishing a campaign or wallet bundle does not update the CloudFront function. Keep `basic_auth_required` enabled and keep both KVS credentials. After the apply, run this check from an operator shell. It sends the campaign's credential-free, CORS-simple POST shape with an intentionally invalid body. The expected API validation errors prove that both requests passed the edge and proxy authentication without adding analytics rows or error reports. They do not prove database writes or PostHog ingestion.
+The edge fix requires a staging infrastructure apply through `iac/zkmoney-app`; publishing a campaign or wallet bundle does not update the CloudFront function. After the apply, run this check from an operator shell. It sends the campaign's credential-free, CORS-simple POST shape with an intentionally invalid body. The expected API validation errors prove that both requests passed the edge and proxy authentication without adding analytics rows or error reports. They do not prove database writes or PostHog ingestion.
 
 ```sh
 # Repeat for the preview flavor under test:
@@ -84,13 +84,6 @@ for (const [path, expectedError] of [["events", "invalid event"], ["error-report
     throw new Error(`${path}: expected API validation error, got HTTP ${response.status}`)
   }
   console.log(`${path}: edge and proxy authentication passed`)
-}
-for (const url of [wallet, origin]) {
-  const response = await fetch(url, { credentials: "omit", signal: AbortSignal.timeout(15000) })
-  if (response.status !== 401 || !response.headers.has("www-authenticate")) {
-    throw new Error(`${url}: expected the page's basic-auth challenge, got HTTP ${response.status}`)
-  }
-  console.log(`${url}: page remains password-protected`)
 }
 JS
 ```
@@ -146,6 +139,27 @@ A plain seed renames a seeded dashboard or insight in place when the spec lists 
 To rebuild a project's dashboards from scratch, add `--reset`. It soft-deletes every dashboard in the project, including dashboards the seeder did not create, and every insight that carries the seed tag or a spec insight name, then seeds again. Other insights are kept but lose their dashboard placement. Dashboard IDs change, so saved bookmarks stop working. The CLI reads both lists, prints what it will delete and asks you to type the environment name before it writes anything. It reads both lists again before the first delete, deletes only the listed objects (so `--prune` has no effect), prints each delete as it lands, and matches anything created since the plan by name instead of duplicating it. It refuses to run without an interactive terminal. `--dry --reset` prints the plan without asking.
 
 Provide `POSTHOG_PERSONAL_API_KEY` with dashboard/insight read and write permissions restricted to the intended projects. Environment-specific `POSTHOG_STAGING_PERSONAL_API_KEY` and `POSTHOG_PRODUCTION_PERSONAL_API_KEY` override it. The private API uses `POSTHOG_API_HOST` (`https://us.posthog.com` by default), or `POSTHOG_STAGING_API_HOST` / `POSTHOG_PRODUCTION_API_HOST`. Match the projects' regions. Personal keys are operator credentials and do not belong in the application secrets.
+
+## Wallet geography rollout
+
+Consented wallet events carry a country and region only when three parts are live: the API that reads `x-viewer-geo` (zkmoney-api), the API edge that forwards it (the `zkmoney_api_cloudfront` forward list in `iac/modules/app-tier`), and the `/svc` proxy Lambda that sets it. The proxy sends the header on every usage event, including the campaign, landing-page and signup events the API keeps no geography for, and the API edge's WAF logs every request. The WAF must therefore redact `x-viewer-geo` (`redacted_headers` of `waf_cloudfront` in `iac/modules/app-tier/waf.tf`) before the proxy starts sending it:
+
+1. Apply the app-tier Terraform for the tier. This adds the WAF log redaction and the API edge forward list.
+2. Roll zkmoney-api.
+3. Publish the wallet. The publish script rolls the proxy Lambda code.
+4. Run the acceptance checks below on staging, then seed the dashboards ([Dashboards](#dashboards)).
+
+To roll back, restore the previous proxy code first; remove the redaction only after the proxy has stopped sending the header.
+
+Acceptance on staging, with a probe session id that can be excluded later:
+
+- A consented wallet event stores `geo_country` and, where CloudFront has one, `geo_region` in the row's payload, and its PostHog event has the same two values and no `$geoip_*` properties.
+- With consent off, and with `?demo`, nothing is sent.
+- A campaign ping, a paylink-web landing beacon, a signup passkey result, a hand-off diagnostic, a paylink lifecycle event and an error report store no `geo_*` keys.
+- The API edge's WAF log entries for those requests show `x-viewer-geo` as redacted.
+- Forged headers: send a wallet event with `CloudFront-Viewer-Country: FR`, `CloudFront-Viewer-Country-Region: IDF` and `x-viewer-geo: FR-IDF` from a client outside France and outside AWS. The row must show the client's real country and region. Repeat from a client inside the AWS network, such as an EC2 instance, for which CloudFront adds no region. The row must show the real country and either no region or the real one. If a forged region is stored, change the proxy to send the country only before releasing to production.
+
+These checks need hosted requests; the repository tests cover the proxy and the API with fixed CloudFront headers only.
 
 ## Pause forwarding
 

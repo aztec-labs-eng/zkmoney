@@ -4,7 +4,12 @@ import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_TELEMETRY_PLATFORMS,
 } from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
-import { FORWARDED_EVENTS, FORWARDED_PROPS, HANDOFF_EVENT_PROPS } from "../src/routes/events.js"
+import {
+  FORWARDED_EVENTS,
+  FORWARDED_PROPS,
+  HANDOFF_EVENT_PROPS,
+  WALLET_USAGE_EVENTS,
+} from "../src/routes/events.js"
 import { PAYLINK_AMOUNT_BUCKETS, PaylinkEventSchema } from "../src/routes/paylinkEvents.js"
 import { isSubset, planReset, runSeed, type SeedTarget } from "../src/posthog/seed.js"
 import {
@@ -1006,6 +1011,17 @@ describe("passkeys dashboard", () => {
     expect(query).toContain("group by week, front, provider")
     expect(query).toContain("where week_front_creations >= 5")
   })
+
+  it("splits laptop sign-ups by the phone check, and first-request closes from follow-up closes", () => {
+    const query = queryOf("Laptop sign-ups by phone check")
+    expect(query).toContain("properties.ceremony = 'create'")
+    expect(query).toContain("group by os, phone_reach")
+    const first = "properties.credential_created = 'no' and properties.prompts = '1'"
+    expect(query.split(first)).toHaveLength(3)
+    expect(query).toContain(
+      "countIf(properties.credential_created = 'yes' and properties.reason = 'prompt_closed') as follow_up_closed",
+    )
+  })
 })
 
 // ---------- campaign dashboards ----------
@@ -1115,6 +1131,13 @@ const LEGACY_CAMPAIGN_SEEDS = [
       "Hand-off receipt rejections",
       "Tag switches by screen",
       "Reminder email clicks",
+      "In-app browser card shown",
+      "In-app browser card taps",
+      "In-app browser escapes",
+      "Laptop help cards shown",
+      "Laptop help card taps",
+      "Why laptop sheets close",
+      "Phone link arrivals",
       "Campaign signups, running total",
       "Tags earned by route",
       "Entry routes per day",
@@ -1154,9 +1177,81 @@ const LEGACY_CAMPAIGN_SEEDS = [
     },
     renamed: RENAMED_AT_2012,
     replaced: [],
-    created: ["Reminder email clicks", "Campaign signups, running total"],
+    created: [
+      "Reminder email clicks",
+      "In-app browser card shown",
+      "In-app browser card taps",
+      "In-app browser escapes",
+      "Laptop help cards shown",
+      "Laptop help card taps",
+      "Why laptop sheets close",
+      "Phone link arrivals",
+      "Campaign signups, running total",
+    ],
   },
 ]
+
+describe("wallet geography dashboard", () => {
+  const geography = DASHBOARDS.find((d) => d.name === "Wallet geography")!
+  const readsGeography = (insight: { query: Json }) =>
+    JSON.stringify(insight.query).includes("geo_")
+
+  it("holds every panel that reads geography, so other panels are unchanged", () => {
+    expect(geography.insights.length).toBeGreaterThan(0)
+    for (const dashboard of DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        expect(readsGeography(insight), `${dashboard.name} / ${insight.name}`).toBe(
+          dashboard === geography,
+        )
+      }
+    }
+  })
+
+  it("reads only consented wallet events", () => {
+    for (const insight of geography.insights) {
+      const query = hogqlText(insight.query)
+      const events = [...query.matchAll(/'([^']+)'/g)]
+        .map(([, token]) => token)
+        .filter((token) => KNOWN_EVENTS.has(token))
+      if (events.length === 0) {
+        expect(query, insight.name).toContain("properties.platform = 'web'")
+      }
+      for (const event of events) expect(WALLET_USAGE_EVENTS.has(event), event).toBe(true)
+    }
+  })
+
+  it("shows events without a country as unknown instead of dropping them", () => {
+    for (const insight of geography.insights) {
+      const query = hogqlText(insight.query)
+      if (!/as country\b/.test(query) || query.includes("geo_region is not null")) continue
+      expect(query, insight.name).toContain("ifNull(properties.geo_country, 'unknown') as country")
+    }
+  })
+
+  it("hides groups under 5 devices on every table", () => {
+    for (const insight of geography.insights) {
+      const query = hogqlText(insight.query)
+      if (!query.includes("group by country")) continue
+      expect(query, insight.name).toMatch(/having .*>= 5/)
+    }
+  })
+
+  it("blanks each count under 5 devices on a table with several counts", () => {
+    let multiCount = 0
+    for (const insight of geography.insights) {
+      const query = hogqlText(insight.query)
+      const counts = [...query.matchAll(/uniqIf\(.*\) as (\w+)/g)].map(([, alias]) => alias)
+      if (counts.length < 2) continue
+      multiCount++
+      for (const count of counts) {
+        expect(query, `${insight.name} / ${count}`).toContain(
+          `if(${count} >= 5 or country = 'unknown', ${count}, null)`,
+        )
+      }
+    }
+    expect(multiCount).toBeGreaterThan(0)
+  })
+})
 
 describe("campaign dashboards", () => {
   it("apply the dashboard filters in every events scope, with an explicit default window", () => {
@@ -1359,6 +1454,63 @@ describe("campaign dashboards", () => {
       expect(again.actions.filter((a) => a.kind !== "unchanged" && a.kind !== "orphan")).toEqual([])
     },
   )
+
+  it("counts in-app escapes from the card, the marked landing views and both marked reservations", () => {
+    const escapes = CAMPAIGN_DASHBOARDS.flatMap((d) => d.insights).find(
+      (i) => i.name === "In-app browser escapes",
+    )!
+    const series = (escapes.query.source as Json).series as Json[]
+    expect(
+      series.map((s) => [s.event, s.math, s.properties as { key: string; value: unknown[] }[]]),
+    ).toEqual([
+      [
+        "campaign_in_app_shown",
+        "total",
+        [expect.objectContaining({ key: "when", value: ["up_front"] })],
+      ],
+      [
+        "campaign_landing_view",
+        "total",
+        [expect.objectContaining({ key: "via", value: ["in_app_card"] })],
+      ],
+      [
+        "campaign_reserved",
+        "total",
+        [expect.objectContaining({ key: "via", value: ["in_app_card"] })],
+      ],
+      [
+        "campaign_reserved",
+        "total",
+        [expect.objectContaining({ key: "via", value: ["try_anyway"] })],
+      ],
+    ])
+  })
+
+  it("counts the laptop help card's shows, taps, answers and phone arrivals", () => {
+    const insights = CAMPAIGN_DASHBOARDS.flatMap((d) => d.insights)
+    const source = (name: string) => insights.find((i) => i.name === name)!.query.source as Json
+    const breakdowns = (name: string) =>
+      ((source(name).breakdownFilter as Json).breakdowns as Json[]).map((b) => b.property)
+    const events = (name: string) =>
+      (source(name).series as Json[]).map((s) => [
+        s.event,
+        s.math,
+        ((s.properties as { key: string; value: unknown[] }[] | undefined) ?? []).map((p) => [
+          p.key,
+          p.value,
+        ]),
+      ])
+    expect(events("Laptop help cards shown")).toEqual([["campaign_phone_help_shown", "total", []]])
+    expect(breakdowns("Laptop help cards shown")).toEqual(["sheet_open"])
+    expect(events("Laptop help card taps")).toEqual([["campaign_phone_help_exit", "total", []]])
+    expect(breakdowns("Laptop help card taps")).toEqual(["control"])
+    expect(events("Why laptop sheets close")).toEqual([["campaign_phone_help_answer", "total", []]])
+    expect(breakdowns("Why laptop sheets close")).toEqual(["close_answer"])
+    expect(events("Phone link arrivals")).toEqual([
+      ["campaign_landing_view", "total", [["via", ["phone_link"]]]],
+      ["campaign_reserved", "total", [["via", ["phone_link"]]]],
+    ])
+  })
 
   it("never describes an aggregate count as a per-person conversion window", () => {
     for (const dashboard of CAMPAIGN_DASHBOARDS) {
