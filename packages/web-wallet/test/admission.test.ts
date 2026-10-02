@@ -3,6 +3,7 @@ import { walletStorage } from "../src/platform/storage/walletStorage"
 
 const getConfig = vi.fn()
 vi.mock("../src/config/env", () => ({ getConfig }))
+const SIPA = "0x00000000000000000000000000000000000000c3"
 const current = vi.fn()
 const list = vi.fn()
 vi.mock("../src/features/onboarding/webRegistration", () => ({
@@ -98,24 +99,33 @@ describe("admission cache identity pin", () => {
     expect(hasCachedAdmission()).toBe(false)
   })
 
-  it("admits on a deposit L1 has seen, before a tick promotes the phase", () => {
+  // fundedAt is stamped by the L1 watcher; `phase` only catches up on the next detection tick. A
+  // paid attempt that then lost the name race keeps the entry it bought.
+  it.each(["awaiting_deposit", "failed_taken"])("admits on a deposit L1 has seen (%s)", (phase) => {
     saveWalletIdentity({ address: L2_A, claimedAt: 1 })
-    // fundedAt is stamped by the L1 watcher; `phase` only catches up on the next detection tick.
-    list.mockReturnValue([{ l2Address: L2_A, phase: "awaiting_deposit", fundedAt: 123 }])
+    list.mockReturnValue([{ sipaAddress: SIPA, l2Address: L2_A, phase, fundedAt: 123 }])
+    expect(hasWalletEntry()).toBe(true)
+  })
+
+  it("admits on a sweep seen before any funded stamp", () => {
+    saveWalletIdentity({ address: L2_A, claimedAt: 1 })
+    list.mockReturnValue([
+      { sipaAddress: SIPA, l2Address: L2_A, phase: "awaiting_deposit", sweptAt: 123 },
+    ])
     expect(hasWalletEntry()).toBe(true)
   })
 
   it("does not admit another identity's funded registration", () => {
     saveWalletIdentity({ address: L2_A, claimedAt: 1 })
-    list.mockReturnValue([{ l2Address: L2_B, phase: "funded", fundedAt: 123 }])
+    list.mockReturnValue([{ sipaAddress: SIPA, l2Address: L2_B, phase: "funded", fundedAt: 123 }])
     expect(hasWalletEntry()).toBe(false)
   })
 
   it("admits on an earlier funded attempt, not only the newest record", () => {
     saveWalletIdentity({ address: L2_A, claimedAt: 1 })
     list.mockReturnValue([
-      { l2Address: L2_A, phase: "awaiting_deposit", fundedAt: 99 },
-      { l2Address: L2_A, phase: "awaiting_deposit" },
+      { sipaAddress: SIPA, l2Address: L2_A, phase: "awaiting_deposit", fundedAt: 99 },
+      { sipaAddress: SIPA, l2Address: L2_A, phase: "awaiting_deposit" },
     ])
     expect(hasWalletEntry()).toBe(true)
   })
