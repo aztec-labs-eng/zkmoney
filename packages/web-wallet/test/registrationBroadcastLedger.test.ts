@@ -111,7 +111,11 @@ describe("a registration's broadcast on the ledger", () => {
     expect(h.sent).toEqual([signed])
     expect(h.rebuild).not.toHaveBeenCalled()
     expect(getPendingStore().get(ACCOUNT)).toMatchObject({ broadcast: true })
-    expect(OperationStore.get().get(job()!.operationId!)?.state).toBe("settled")
+    // The wallet's own bookkeeping: no notification shows it.
+    expect(OperationStore.get().get(job()!.operationId!)).toMatchObject({
+      state: "settled",
+      background: true,
+    })
   })
 
   it("rebuilds the payload after a reload lost it, and when the cached claim has lapsed", async () => {

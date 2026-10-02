@@ -1,7 +1,7 @@
 /** The status line under an address whose broadcast has not landed, read off the real ledger. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { OperationStore } from "@obsidion/front-core"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
@@ -37,12 +37,10 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
-  vi.useRealTimers()
 })
 
 describe("BroadcastStatusRow", () => {
-  it("names the proving stage and how long it has run, then disappears once it lands", async () => {
-    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] })
+  it("names the proving stage, then disappears once it lands", async () => {
     const ledger = getBroadcastLedger()
     await getOperationStore().begin({
       operationId: "op",
@@ -50,13 +48,13 @@ describe("BroadcastStatusRow", () => {
       summary: "Deposit address",
       scope: null,
       resumable: true,
+      background: true,
     })
     await ledger.setOperation(ADDRESS, "op")
     await ledger.markProving(ADDRESS)
     provingProgress.emitStageStart(ProvingStage.Proving, "op")
     await render()
-    await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)))
-    expect(row()?.textContent).toMatch(/^Proving privately… [34]s$/)
+    expect(row()?.textContent).toBe("Proving privately…")
 
     await act(async () => void (await ledger.markLanded(ADDRESS)))
     expect(row()).toBeNull()
@@ -78,20 +76,15 @@ describe("BroadcastStatusRow", () => {
     expect(row()?.textContent).toBe("Publishing your address shortly")
   })
 
-  it("counts down a retry, and offers one once the ledger stops retrying on its own", async () => {
+  it("says a failed broadcast is retried, however often it failed, with nothing to press", async () => {
     const ledger = getBroadcastLedger()
     await ledger.markFailed(ADDRESS, "offline")
     await render()
-    expect(row()?.textContent).toMatch(/^Couldn't publish yet\. Trying again in \d+s$/)
-    expect(row()?.querySelector("button")).toBeNull()
-
+    expect(row()?.textContent).toBe("Couldn't publish yet. Trying again soon")
     await act(async () => {
-      await ledger.markFailed(ADDRESS, "offline")
-      await ledger.markFailed(ADDRESS, "offline")
+      for (let i = 0; i < 5; i++) await ledger.markFailed(ADDRESS, "offline")
     })
-    expect(row()?.textContent).toContain("Couldn't publish this address")
-    await act(async () => row()!.querySelector("button")!.click())
-    expect(ledger.get(ADDRESS)).toMatchObject({ state: "queued", failures: 0 })
-    expect(row()?.dataset.status).toBe("waiting")
+    expect(row()?.textContent).toBe("Couldn't publish yet. Trying again soon")
+    expect(row()?.querySelector("button")).toBeNull()
   })
 })

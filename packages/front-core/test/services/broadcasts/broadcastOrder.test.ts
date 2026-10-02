@@ -58,19 +58,9 @@ describe("nextBroadcast", () => {
       "now",
     ],
     [
-      "not an unfunded address that failed three times",
-      [job("parked", { failures: 3 }), job("next", { createdAt: 9 })],
-      "next",
-    ],
-    [
-      "a funded address that failed three times",
-      [job("funded", { failures: 3, fundedAt: 2 })],
-      "funded",
-    ],
-    [
-      "a registration that failed three times",
-      [job("reg", { kind: "registration", failures: 3 })],
-      "reg",
+      "an unfunded address that failed many times, once its retry is due",
+      [job("failing", { failures: 9, retryAt: NOW }), job("next", { createdAt: 9 })],
+      "failing",
     ],
   ])("picks %s", (_, jobs, expected) => {
     expect(nextBroadcast(jobs, NOW)?.address).toBe(expected)
@@ -83,12 +73,8 @@ describe("nextBroadcast", () => {
 })
 
 describe("nextRetryAt", () => {
-  it("is the soonest retry among jobs that would otherwise run, ignoring a parked one", () => {
-    const jobs = [
-      job("parked", { failures: 3, retryAt: NOW + 5 }),
-      job("a", { retryAt: NOW + 30 }),
-      job("b", { retryAt: NOW + 10 }),
-    ]
+  it("is the soonest retry among jobs that would otherwise run", () => {
+    const jobs = [job("a", { retryAt: NOW + 30 }), job("b", { retryAt: NOW + 10 })]
     expect(nextRetryAt(jobs, NOW)).toBe(NOW + 10)
     expect(
       nextRetryAt(

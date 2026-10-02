@@ -241,20 +241,19 @@ describe("BroadcastScheduler", () => {
     expect(p.ledger.get(address(1))?.state).toBe("landed")
   })
 
-  it("parks an unfunded address after three failures until funds arrive", async () => {
+  it("keeps retrying an address nobody funded, an hour apart at most", async () => {
     const p = page()
     await p.ledger.enqueue(slot(1), 1)
-    for (let i = 0; i < 3; i++) {
+    const waits: (number | undefined)[] = []
+    for (let i = 0; i < 6; i++) {
       p.prover.next = new Error("offline")
       const wait = await drain(p)
-      if (wait !== undefined) clock += wait
+      waits.push(wait)
+      clock += wait!
     }
-    expect(await drain(p)).toBeUndefined()
-    expect(p.prover.sent).toHaveLength(3)
-
-    await p.ledger.markFunded(address(1), clock)
+    expect(waits).toEqual([30_000, 120_000, 600_000, 3_600_000, 3_600_000, 3_600_000])
     await drain(p)
-    expect(p.prover.sent).toHaveLength(4)
+    expect(p.prover.sent).toHaveLength(7)
     expect(p.ledger.get(address(1))?.state).toBe("landed")
   })
 

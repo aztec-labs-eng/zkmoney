@@ -116,7 +116,9 @@ export function startBroadcasts(
     scope: getActiveStorageId,
     busy: userFlowActive,
     describe: (job) =>
-      job.kind === "pool" ? undefined : { flow: "deposit", summary: "Deposit address" },
+      job.kind === "pool"
+        ? undefined
+        : { flow: "deposit", summary: "Deposit address", background: true },
   })
   let stopped = false
   let stop: (() => void) | undefined

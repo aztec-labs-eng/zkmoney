@@ -45,6 +45,11 @@ export interface OperationRecord {
    * dropped, goes back to its owner instead of failing.
    */
   resumable?: boolean
+  /**
+   * Bookkeeping the user never asked for, such as a deposit address's broadcast: no notification
+   * shows it, and leaving the page does not lose it.
+   */
+  background?: boolean
   state: OperationState
   startedAt: number
   /**
@@ -153,7 +158,7 @@ export class OperationStore {
   async begin(
     input: Pick<
       OperationRecord,
-      "operationId" | "flow" | "summary" | "scope" | "parent" | "resumable"
+      "operationId" | "flow" | "summary" | "scope" | "parent" | "resumable" | "background"
     >,
     now: number = Date.now(),
   ): Promise<OperationRecord> {
