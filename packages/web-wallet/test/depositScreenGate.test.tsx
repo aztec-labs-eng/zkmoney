@@ -62,8 +62,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 const pooledDepositAddress = vi.fn<() => Promise<{ address: string; name: string } | null>>(
   async () => null,
 )
-const addressPublished = vi.fn<(tag: string, address: string) => Promise<boolean>>(async () => false)
-const gateway = { depositAddress, pooledDepositAddress, addressPublished }
+const gateway = { depositAddress, pooledDepositAddress }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
@@ -114,7 +113,6 @@ const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import
   "../src/features/onboarding/webRegistration"
 )
 const { RegistrationPendingError } = await import("../src/features/onboarding/registrationRail")
-const { getOperationStore } = await import("../src/features/operations/operations")
 const { showReportableError } = await import("../src/errors/errorModal")
 const { getConfig } = await import("../src/config/env")
 import { seedBootConfig } from "./seedBootConfig"
@@ -180,7 +178,6 @@ describe("DepositScreen — claiming gate", () => {
     vi.clearAllMocks()
     // clearAllMocks keeps implementations; pin the default so a per-test pool hit cannot leak.
     pooledDepositAddress.mockImplementation(async () => null)
-    addressPublished.mockImplementation(async () => false)
     l1.account = null
     l1.pickerOpen = false
     container = document.createElement("div")
@@ -275,7 +272,7 @@ describe("DepositScreen — claiming gate", () => {
     expect(depositAddress).not.toHaveBeenCalled()
   })
 
-  it("hides a confirmed tag's address until its deferred broadcast lands, and holds wallet funding", async () => {
+  it("shows a confirmed tag's address at once while its broadcast waits on the registration, and lets the wallet fund it", async () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
@@ -295,79 +292,23 @@ describe("DepositScreen — claiming gate", () => {
     )
     await act(async () => generate!.click())
     expect(publish).toHaveBeenCalledOnce()
-    expect(container.innerHTML).not.toContain("0xdeadbeef")
-    for (const label of ["Show", "Copy"]) {
-      const button = [...container.querySelectorAll("button")].find((b) =>
-        b.textContent?.startsWith(label),
-      )
-      expect(button!.disabled).toBe(true)
-    }
-    expect(container.textContent).toContain(PREPARING)
-    expect(container.querySelector<HTMLButtonElement>(".ww-deposit__generate")!.disabled).toBe(true)
+    // The ledger publishes it; funds sent meanwhile wait at the address.
+    expect(container.innerHTML).toContain("0xdeadbeef")
+    expect(container.textContent).not.toContain(PREPARING)
     expect(showReportableError).not.toHaveBeenCalled()
     expect(fireEvent).toHaveBeenCalledWith("address_publish_deferred", { reason: "import" })
     expect(fireEvent).not.toHaveBeenCalledWith("address_publish_failed", expect.anything())
-    expect(fireEvent).not.toHaveBeenCalledWith("deposit_address_shown", expect.anything())
-    // Nothing was sent, so no failed operation is left behind.
-    expect(getOperationStore().list()).toEqual([])
+    expect(fireEvent.mock.calls.filter(([e]) => e === "deposit_address_shown")).toEqual([
+      ["deposit_address_shown", { pooled: false }],
+    ])
 
     const fund = [...container.querySelectorAll("button")].find((b) =>
       b.textContent?.includes("Wallet connected"),
     )
-    expect(fund).toBeDefined()
-    expect(fund!.disabled).toBe(true)
-    await act(async () => fund!.click())
-    expect(container.textContent).not.toContain("Deposit funds")
+    expect(fund!.disabled).toBe(false)
   })
 
-  it("shows the same address and re-enables wallet funding once the deferred broadcast lands", async () => {
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
-    localStorage.clear()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    depositAddress.mockResolvedValueOnce({
-      address: "0xdeadbeef",
-      name: "alice.oxide.eth",
-      publish: async () => {
-        throw new RegistrationPendingError({ pending: "import", messageHash: {} as never })
-      },
-    })
-    l1.account = ACCOUNT
-    vi.useFakeTimers()
-    try {
-      await render()
-      const generate = [...container.querySelectorAll("button")].find(
-        (b) => b.textContent === "Generate",
-      )
-      await act(async () => generate!.click())
-      const held = [...container.querySelectorAll("button")].find((b) =>
-        b.textContent?.includes("Wallet connected"),
-      )
-      expect(held!.disabled).toBe(true)
-      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
-      expect(container.innerHTML).not.toContain("0xdeadbeef")
-      expect(readL1TokenBalance).not.toHaveBeenCalled()
-
-      // The sync loop finishes the slot in the background; the screen polls and picks it up.
-      addressPublished.mockResolvedValue(true)
-      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
-
-      expect(addressPublished).toHaveBeenCalledWith("alice", "0xdeadbeef")
-      expect(container.textContent).not.toContain(PREPARING)
-      expect(container.textContent).toContain("0xdeadbeef")
-      expect(depositAddress).toHaveBeenCalledOnce()
-      expect(fireEvent.mock.calls.filter(([e]) => e === "deposit_address_shown")).toEqual([
-        ["deposit_address_shown", { pooled: false }],
-      ])
-      const freed = [...container.querySelectorAll("button")].find((b) =>
-        b.textContent?.includes("Wallet connected"),
-      )
-      expect(freed!.disabled).toBe(false)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it("reports a broadcast that fails for any other reason and shows no address", async () => {
+  it("keeps the address on screen when an attempt fails, reporting it without an error modal", async () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
@@ -384,9 +325,8 @@ describe("DepositScreen — claiming gate", () => {
       (b) => b.textContent === "Generate",
     )
     await act(async () => generate!.click())
-    expect(container.textContent).not.toContain("0xdeadbeef")
-    expect(container.textContent).not.toContain(PREPARING)
-    expect(showReportableError).toHaveBeenCalledOnce()
+    expect(container.textContent).toContain("0xdeadbeef")
+    expect(showReportableError).not.toHaveBeenCalled()
     expect(fireEvent).toHaveBeenCalledWith(
       "address_publish_failed",
       expect.objectContaining({ code: expect.any(String) }),

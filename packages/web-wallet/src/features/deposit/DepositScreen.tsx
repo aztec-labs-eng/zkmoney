@@ -53,7 +53,7 @@ import {
   isDepositPrivacyDisclaimerHidden,
 } from "./DepositPrivacyDisclaimer"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
-import { untilAddressPublished } from "./addressPublication"
+import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
 import {
   clearUnresolvedSend,
   holdUnresolvedSend,
@@ -71,11 +71,10 @@ const PREPARING_NOTE = "Getting your fresh deposit address ready."
 const FUNDING_POLL_MS = 10_000
 
 /**
- * The address this screen holds. `deferred` means the relayer has not been told about it yet: no
- * rail could pay for the broadcast because the confirmed registration has not reached the rollup,
- * and the sync loop sends it once one can. Until then nothing shows, copies, encodes or funds it.
+ * The address this screen holds. `publishing`: its broadcast has not landed. It shows, copies and
+ * funds all the same: the broadcast ledger publishes it, and funds wait at the address until then.
  */
-type ShownAddress = DepositAddress & { deferred?: boolean }
+type ShownAddress = DepositAddress & { publishing?: boolean }
 
 /** Map raw errors to something a user can act on (esp. the stale-identity resolve revert). */
 function friendlyError(e: unknown): string {
@@ -264,9 +263,6 @@ export function DepositScreen() {
       if (next === "resolving") sawResolving = true
       fireEvent("deposit_resolve_stage", { stage: next, prev_stage_ms: stageLap() })
     }
-    // Wait out the publish before showing. Funds at an unpublished SIPA are not lost, but the
-    // relayer will not sweep until the broadcast lands. The broadcast ledger proves it, as its own
-    // operation, so this waits outside the user-flow gate the ledger yields to.
     return (async () => {
       const next = await gateway.depositAddress(obsidionWallet, contractService, handle, {
         fresh: false,
@@ -277,31 +273,30 @@ export function DepositScreen() {
         cached: !sawResolving,
         fresh: false,
       })
-      const { publish } = next
-      let deferred = false
+      const { publish, owe } = next
+      setDeposit({ address: next.address, name: next.name, owe, publishing: !!publish })
+      fireEvent("deposit_address_shown", { pooled: false })
       if (publish) {
         const publishLap = lapTimer()
-        try {
-          await publish()
-          fireEvent("address_published", { duration_ms: publishLap() })
-        } catch (e) {
-          // No rail can pay for the broadcast until the registration reaches the rollup. The
-          // address stands: it derives from the account alone, funds sent to it wait at the
-          // counterfactual address, and the ledger broadcasts it once a rail admits the account.
-          if (!(e instanceof RegistrationPendingError)) {
-            fireEvent("address_publish_failed", {
-              duration_ms: publishLap(),
-              code: failureCode(e),
-            })
-            throw e
-          }
-          deferred = true
-          fireEvent("address_publish_deferred", { reason: e.state.pending })
-        }
+        // The ledger keeps it owed whatever this reports; the status row shows where it stands.
+        void publish().then(
+          () => {
+            fireEvent("address_published", { duration_ms: publishLap() })
+            setDeposit((d) => (d?.address === next.address ? { ...d, publishing: false } : d))
+          },
+          (e) => {
+            if (e instanceof RegistrationPendingError) {
+              fireEvent("address_publish_deferred", { reason: e.state.pending })
+            } else {
+              fireEvent("address_publish_failed", {
+                duration_ms: publishLap(),
+                code: failureCode(e),
+              })
+            }
+          },
+        )
       }
-      setDeposit({ address: next.address, name: next.name, deferred })
-      if (!deferred) fireEvent("deposit_address_shown", { pooled: false })
-      return !deferred
+      return true
     })()
       .catch((e) => {
         fireEvent("address_resolve_failed", { duration_ms: elapsed(), code: failureCode(e) })
@@ -317,7 +312,7 @@ export function DepositScreen() {
   const beginFunding = useCallback(() => {
     if (fee == null || claiming) return
     // The sheet moves the wallet's money, so it opens only for an address whose broadcast landed.
-    if (deposit) return void (deposit.deferred || setFundOpen(true))
+    if (deposit) return void setFundOpen(true)
     if (!generating) void resolveAddress().then((ok) => ok && setFundOpen(true))
   }, [fee, deposit, generating, resolveAddress, claiming])
 
@@ -336,8 +331,8 @@ export function DepositScreen() {
     }
   }, [fundOnConnect, canFund, l1.pickerOpen, beginFunding])
 
-  const shown = deposit?.deferred ? undefined : deposit
-  const preparing = generating || !!deposit?.deferred
+  const shown = deposit
+  const preparing = generating
   const ready = !!shown && !generating && fee != null
   const qrToken = token.address ?? manifestToken
   // Tokens other than the manifest token are swapped into it before the portal credits them.
@@ -439,22 +434,6 @@ export function DepositScreen() {
       clearInterval(timer)
     }
   }, [shown, qrToken, fundOpen, sent, navigate, token.decimals])
-
-  // Only the background sync loop broadcasts a deferred address; poll until it lands, then show it.
-  useEffect(() => {
-    if (!deposit?.deferred || !handle) return
-    const { address } = deposit
-    const attempt = new AbortController()
-    untilAddressPublished(gateway, handle, address, attempt.signal).then(
-      () => {
-        if (attempt.signal.aborted) return
-        setDeposit((d) => (d?.address === address ? { ...d, deferred: false } : d))
-        fireEvent("deposit_address_shown", { pooled: false })
-      },
-      () => {},
-    )
-    return () => attempt.abort()
-  }, [deposit, handle, gateway])
 
   // The warning gates first use, and every use while capacity is zero or unconfirmed: the
   // clipboard is written on "Got it", not before.
@@ -639,6 +618,7 @@ export function DepositScreen() {
                   </button>
                 )}
               </div>
+              {shown?.publishing && <BroadcastStatusRow address={shown.address} />}
               {limits}
             </div>
 
@@ -685,7 +665,7 @@ export function DepositScreen() {
           <button
             type="button"
             className="zkm-btn-reset zkm-pressable ww-deposit__connect"
-            disabled={fee == null || !!deposit?.deferred || claiming}
+            disabled={fee == null || claiming}
             onClick={() => {
               if (!canFund) {
                 setFundOnConnect(true)

@@ -2,10 +2,11 @@ import { useState, type ReactNode } from "react"
 import type { Address } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { Network, RegistrationKind } from "@obsidion/core/types"
-import { Icon, Spinner } from "@obsidion/web-ds"
+import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import type { PaylinkSignupQuote } from "../paylink/paylinkSignupQuote"
 import { OnboardingCard } from "./OnboardingCard"
+import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
 import {
   DepositAddressRow,
   DepositPayBlock,
@@ -61,7 +62,7 @@ export interface RegistrationSheetProps {
     tokenDecimals: number
     /** The reserved address, once the claim has returned one. */
     address?: Address
-    /** The address's broadcast has not landed: nothing sweeps a deposit there, so it is not shown. */
+    /** The address's broadcast has not landed: its status shows under it until the ledger lands it. */
     publishing?: boolean
     token?: Address
     chainId?: number
@@ -165,7 +166,7 @@ function RegistrationSheetPayment({
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
   const { total, sweepFee, fpcCut, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
-  const address = publishing ? undefined : reserved
+  const address = reserved
   const free = kind === "earned_tag"
   // The relayer's sweep fee and the portal's cut are the network's, on every schedule: one figure.
   const funding = sweepFee === undefined || fpcCut === undefined ? undefined : sweepFee + fpcCut
@@ -272,26 +273,22 @@ function RegistrationSheetPayment({
       </p>
 
       <div className="ww-reg-sheet__details">
-        {publishing && (
-          <>
-            <div className="ww-send-to" data-testid="registration-address-publishing">
-              <div className="ww-send-to__copy" style={{ justifyContent: "center" }}>
-                <Spinner size={12} />
-              </div>
-            </div>
-            <div className="ww-send-to__note">{checkNote ?? PUBLISHING_NOTE}</div>
-          </>
-        )}
         {address && (
           <>
             <DepositAddressRow
               address={address}
               kind={kind}
-              note={checkNote}
+              note={publishing ? undefined : checkNote}
               overLimit={overLimit}
               capacityHold={registration.hold}
               capacityWarning={registration.capacityWarning}
             />
+            {/* Safe to fund now: the ledger publishes it, and funds wait at the address until then. */}
+            {publishing && (
+              <div data-testid="registration-address-publishing">
+                <BroadcastStatusRow address={address} fallback={checkNote ?? PUBLISHING_NOTE} />
+              </div>
+            )}
             <AddressCapacityPanel
               view={registration.view}
               onRetry={registration.capacity.retry}
