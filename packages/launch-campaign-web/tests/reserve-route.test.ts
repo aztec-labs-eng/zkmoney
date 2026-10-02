@@ -2,6 +2,7 @@ import { namehash } from "viem"
 import { generatePrivateKey } from "viem/accounts"
 import { afterEach, describe, expect, it } from "vitest"
 import { INVITE_COOKIE_NAME, INVITE_LINK_SOURCE_TYPE } from "../lib/invite/constants"
+import { RESERVATION_HOLD_DAYS } from "../lib/registration/constants"
 import { FRIENDS_FOR_FREE_TAG } from "../lib/rewards/constants"
 import type { CampaignContext } from "../src/api/auth"
 import { BOOTSTRAP_SIGNATURE_HEADER } from "../src/registration/accountServiceClient"
@@ -18,8 +19,10 @@ import {
   type ClaimServerRequest,
   type TestBackend,
 } from "./helpers"
+import { claimResponse, HOLD_END_MS } from "./fixtures/claim"
 
-const CLAIM = { signature: `0x${"ab".repeat(65)}`, nonce: "1", deadline: "1790000000" }
+const CLAIM = claimResponse()
+const { hold: _, ...CLAIM_WITHOUT_HOLD } = CLAIM
 const ENTITLEMENTS_TOKEN = "campaign-to-account-service"
 
 type Route = "/domain/sign" | "/domain/entitlements" | "/domain/reservation"
@@ -164,18 +167,25 @@ describe("POST /api/registration/reserve", () => {
     })
   })
 
-  it("stamps the reservation end from the claim server's hold when it reports one", async () => {
-    const holdDeadline = Math.floor(Date.now() / 1000) + 3 * 86_400
-    const { backend } = await backendWithClaimServer({
-      "/domain/sign": { status: 200, body: { ...CLAIM, hold: { deadline: String(holdDeadline) } } },
-    })
+  // Past the hold, or without one, the record runs a full hold from this reserve.
+  it.each([
+    ["the claim server's hold when it reports one", CLAIM, () => HOLD_END_MS],
+    [
+      "this reserve when the claim server reports none",
+      CLAIM_WITHOUT_HOLD,
+      (reservedAt: number) => reservedAt + RESERVATION_HOLD_DAYS * 86_400_000,
+    ],
+  ])("stamps the reservation end from %s", async (_, body, endsAt) => {
+    const { backend } = await backendWithClaimServer({ "/domain/sign": { status: 200, body } })
     const signer = testSigner(generatePrivateKey())
     await signInWithSiwe(backend, signer)
     const res = await reserveViaProxy(backend, signer, "alice")
     expect(res.status).toBe(200)
-    expect(await res.json()).toMatchObject({ hold: { deadline: String(holdDeadline) } })
+    expect(await res.json()).toEqual(body)
     const row = userRow(backend, signer.address)
-    expect(new Date(row.reservation_ends_at!).getTime()).toBe(holdDeadline * 1000)
+    expect(new Date(row.reservation_ends_at!).getTime()).toBe(
+      endsAt(new Date(row.reserved_at!).getTime()),
+    )
   })
 
   it("a refusal is relayed with nothing written, and the referral stays pending", async () => {

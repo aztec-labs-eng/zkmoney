@@ -10,6 +10,7 @@ import {
   NoWalletForPasskeyError,
   PhoneRequiredError,
 } from "@obsidion/passkey-web"
+import { claimResponse, HOLD_END_MS, reducedTerms, TEST_USER } from "./fixtures/claim"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -97,23 +98,10 @@ beforeEach(() => {
   account.select.mockReset().mockResolvedValue({ address: "0xabc" })
   account.reserve.mockReset().mockResolvedValue({
     kind: "reserved",
-    claim: {
-      signature: "0x",
-      nonce: "1",
-      deadline: "1790000000",
-      hold: { deadline: "1790000000" },
-      terms: { fee: "500000000000000000", reduced: true },
-    },
+    claim: claimResponse({ terms: reducedTerms }),
   })
-  account.complete.mockReset().mockResolvedValue({
-    id: "u1",
-    name: "n",
-    image: null,
-    handle: "alice",
-    inviteCountGeneral: 0,
-    inviteCountShareOnX: 0,
-    tagEarned: false,
-  })
+  account.complete.mockReset().mockResolvedValue(TEST_USER)
+  handoff.rememberReservation.mockReset()
   metrics.ping.mockReset()
   resetReserveAttemptsForTests()
   join.mockReset()
@@ -722,6 +710,9 @@ describe("reservation attempt pings", () => {
     await signUp()
     expect(join).toHaveBeenCalled()
     expect(campaignPings()).toEqual([attempted("1"), started("1"), reserved("1")])
+    expect(handoff.rememberReservation).toHaveBeenCalledWith(
+      expect.objectContaining({ handle: "alice", holdEndsAt: HOLD_END_MS }),
+    )
   })
 
   it("counts a laptop attempt refused below the browser floor, before any ceremony", async () => {
