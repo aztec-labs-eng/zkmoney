@@ -16,8 +16,7 @@ import {
 import { quotedDepositFee } from "@obsidion/core/constants"
 import { GradientText, Icon, Spinner } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { runUserFlow, useUserFlowActive } from "../provingGate"
-import { runOperation } from "../operations/operations"
+import { useUserFlowActive } from "../provingGate"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
@@ -265,11 +264,10 @@ export function DepositScreen() {
       if (next === "resolving") sawResolving = true
       fireEvent("deposit_resolve_stage", { stage: next, prev_stage_ms: stageLap() })
     }
-    // Wait out a live publish before showing. Funds at an unpublished SIPA are not lost, but the
-    // relayer will not sweep until the broadcast lands — and a failed publish leaves the user
-    // looking at an address nobody is watching. The gate covers the derive too, so a refill proof
-    // cannot start under it; only the proof runs as an operation.
-    return runUserFlow(async () => {
+    // Wait out the publish before showing. Funds at an unpublished SIPA are not lost, but the
+    // relayer will not sweep until the broadcast lands. The broadcast ledger proves it, as its own
+    // operation, so this waits outside the user-flow gate the ledger yields to.
+    return (async () => {
       const next = await gateway.depositAddress(obsidionWallet, contractService, handle, {
         fresh: false,
         onStage,
@@ -283,16 +281,13 @@ export function DepositScreen() {
       let deferred = false
       if (publish) {
         const publishLap = lapTimer()
-        const operationId = `deposit_${crypto.randomUUID()}`
         try {
-          await runOperation({ operationId, flow: "deposit", summary: "Deposit address" }, () =>
-            publish({ operationId, saveHash: true }),
-          )
+          await publish()
           fireEvent("address_published", { duration_ms: publishLap() })
         } catch (e) {
           // No rail can pay for the broadcast until the registration reaches the rollup. The
           // address stands: it derives from the account alone, funds sent to it wait at the
-          // counterfactual address, and the sync loop broadcasts it once a rail admits the account.
+          // counterfactual address, and the ledger broadcasts it once a rail admits the account.
           if (!(e instanceof RegistrationPendingError)) {
             fireEvent("address_publish_failed", {
               duration_ms: publishLap(),
@@ -307,7 +302,7 @@ export function DepositScreen() {
       setDeposit({ address: next.address, name: next.name, deferred })
       if (!deferred) fireEvent("deposit_address_shown", { pooled: false })
       return !deferred
-    })
+    })()
       .catch((e) => {
         fireEvent("address_resolve_failed", { duration_ms: elapsed(), code: failureCode(e) })
         showReportableError(e, "deposit:resolve", { message: friendlyError(e) })

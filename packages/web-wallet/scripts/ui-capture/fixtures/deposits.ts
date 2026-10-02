@@ -56,6 +56,8 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
     nextSelfNonce: () => { throw new Error("Unmocked SIPA nonce allocation in a UI capture") },
     broadcastResolvedSipa: () => { throw new Error("Unmocked SIPA broadcast in a UI capture") },
     broadcastTxHashes: async () => new Set<string>(),
+    // Captures publish nothing: every address reads as landed.
+    slotExecutor: () => ({ landed: async () => true, send: async () => "0x" }),
   }
   return gateway
 }

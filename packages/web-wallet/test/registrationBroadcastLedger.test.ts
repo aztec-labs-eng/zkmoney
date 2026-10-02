@@ -36,7 +36,7 @@ vi.mock("../src/features/onboarding/webRegistrationBroadcast", () => ({
     return txHash
   },
 }))
-vi.mock("../src/features/deposit/sipaGateway", () => ({
+vi.mock("../src/features/broadcasts/broadcastState", () => ({
   broadcastState: async (_wallet: unknown, txHash: string) => h.chain.get(txHash) ?? "pending",
 }))
 vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
@@ -62,6 +62,7 @@ const {
   resetBroadcastsForTests,
   startBroadcasts,
 } = await import("../src/features/broadcasts/broadcasts")
+const { registrationExecutor } = await import("../src/features/broadcasts/registrationExecutor")
 const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
 const { runUserFlow } = await import("../src/features/provingGate")
 
@@ -76,7 +77,10 @@ const unlocked = () => ({
 })
 
 let stop: (() => void) | undefined
-const start = () => (stop = startBroadcasts({} as never, {} as never))
+const start = () =>
+  (stop = startBroadcasts({} as never, {
+    registration: registrationExecutor({} as never, {} as never),
+  }))
 const job = () => getBroadcastLedger().get(SIPA)
 
 beforeEach(async () => {
