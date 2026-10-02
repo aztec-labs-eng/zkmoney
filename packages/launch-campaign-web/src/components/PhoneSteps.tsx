@@ -106,7 +106,9 @@ export function PhoneSteps({
         </div>
       ) : (
         <>
-          <p className="lcw-phone-steps__hint">{PHONE_STEPS_COPY.noPhone.note}</p>
+          <p className="lcw-phone-steps__hint">
+            {PHONE_STEPS_COPY.noPhone.note} {PHONE_STEPS_COPY.noPhone.keys}
+          </p>
           <GradientButton
             onClick={() => onChoose([route.hint])}
             className="lcw-phone-steps__continue"

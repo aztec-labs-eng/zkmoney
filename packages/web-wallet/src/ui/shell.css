@@ -4349,6 +4349,8 @@ details[open] .ww-withdraw__warning-chevron {
   bottom: calc(100% + 8px);
   z-index: 1;
   width: 300px;
+  /* Never wider than the card, which a narrow sheet would otherwise clip it against. */
+  max-width: 100%;
   padding: 10px 12px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 10px;

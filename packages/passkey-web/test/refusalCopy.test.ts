@@ -138,7 +138,13 @@ describe("copy", () => {
       "The passkey is saved on your security key, which keeps the only copy. Keep it safe.",
     )
     // Nothing on the key-only sheet names a route this browser lacks.
-    const shown = [noPhone.title, noPhone.subtitle, noPhone.note, noPhone.routes[0]!.label]
+    const shown = [
+      noPhone.title,
+      noPhone.subtitle,
+      noPhone.note,
+      noPhone.keys,
+      noPhone.routes[0]!.label,
+    ]
     expect(shown.join(" ")).not.toMatch(/scan|QR|phone/i)
   })
 
@@ -153,6 +159,9 @@ describe("copy", () => {
     ])
     expect(supported.refused).toMatch(/Bitwarden/)
     expect(supported.refused).toMatch(/Windows Hello/)
+    // The key-only sheet names the one kind of key that works, and no manager it cannot use.
+    expect(PHONE_STEPS_COPY.noPhone.keys).toMatch(/YubiKey 5/)
+    expect(PHONE_STEPS_COPY.noPhone.keys).not.toMatch(/manager|iCloud|Google|1Password/i)
   })
 
   it("the up-front in-app card names the problem, hedges only where a try is offered, and names no step", () => {

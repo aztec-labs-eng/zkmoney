@@ -171,7 +171,9 @@ export function PhoneSteps({
         </>
       ) : (
         <>
-          <p className="ww-phone-steps__hint">{PHONE_STEPS_COPY.noPhone.note}</p>
+          <p className="ww-phone-steps__hint">
+            {PHONE_STEPS_COPY.noPhone.note} {PHONE_STEPS_COPY.noPhone.keys}
+          </p>
           {details}
           <PrimaryGradientButton
             title={route.label}

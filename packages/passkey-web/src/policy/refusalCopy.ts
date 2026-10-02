@@ -178,6 +178,8 @@ export const PHONE_STEPS_COPY = {
     title: "Create account with your security key",
     subtitle: "One-time setup. About 20 seconds.",
     note: "The passkey is saved on your security key, which keeps the only copy. Keep it safe.",
+    /** Which keys work. Only a key can here, so the one row stands in the note, not a tooltip. */
+    keys: "Works with a YubiKey 5. Other security keys aren't supported yet.",
     routes: [
       { hint: "security-key", label: "Create account with my security key" },
     ] as readonly StepsRoute[],

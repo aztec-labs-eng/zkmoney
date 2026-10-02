@@ -284,6 +284,8 @@ describe("laptop preflight", () => {
     expect(container.querySelector('[data-testid="passkey-refused"]')).toBeNull()
     const steps = container.querySelector('[data-testid="phone-steps"]')!.textContent ?? ""
     expect(steps).toMatch(/security key/i)
+    // Which keys work is said here too, since the phone sheet's list is not shown.
+    expect(steps).toContain("YubiKey 5")
     // The route this browser lacks may be explained, never given as the instruction; and a key
     // keeps the only copy, so nothing here promises a backup.
     expect(steps).not.toMatch(/scan|QR|phone|backed up/i)
