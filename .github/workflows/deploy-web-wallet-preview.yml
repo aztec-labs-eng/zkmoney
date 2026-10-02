@@ -95,9 +95,8 @@ jobs:
             if (full.head.repo.full_name !== `${context.repo.owner}/${context.repo.repo}`) {
               return skip(`PR #${pr.number} is from a fork`);
             }
-            if (full.base.repo.full_name !== `${context.repo.owner}/${context.repo.repo}` ||
-                (full.base.ref !== 'next' && !full.base.ref.startsWith('feature/'))) {
-              return skip(`PR #${pr.number} targets disallowed base ${full.base.label}`);
+            if (full.base.repo.full_name !== `${context.repo.owner}/${context.repo.repo}`) {
+              return skip(`PR #${pr.number} targets another repository`);
             }
             const labels = (full.labels || []).map((label) => label.name);
             const prod = labels.includes('preview-prod');
