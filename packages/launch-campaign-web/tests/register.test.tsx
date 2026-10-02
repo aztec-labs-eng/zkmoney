@@ -405,12 +405,15 @@ describe("refusals and cancels", () => {
     expect(pane?.getAttribute("data-reason")).toBe("NotSupportedError")
     expect(leftoverLink(pane)?.getAttribute("href")).toBe(LEFTOVER_HREF)
 
+    // A closed follow-up prompt is its own card, however fast it closed: the first prompt saved.
     account.select.mockRejectedValueOnce(markPasskeyWritten(dismissedAfter(40)))
     await act(async () => clickText("Try again"))
     await flush()
     pane = container.querySelector('[data-testid="passkey-refused"]')
-    expect(pane?.getAttribute("data-reason")).toBe("InstantClose")
+    expect(pane?.getAttribute("data-reason")).toBe("FollowUpClosed")
+    expect(pane?.querySelector("h2")?.textContent).toBe("The passkey prompt was closed")
     expect(leftoverLink(pane)?.getAttribute("href")).toBe(LEFTOVER_HREF)
+    expect(pane?.textContent).toContain("Try again")
   })
 
   it("a phone sheet refused at once says why, and Try again re-runs the entry", async () => {
@@ -670,6 +673,17 @@ describe("refusals and cancels", () => {
     await signUp()
     expect(container.querySelector('[data-testid="passkey-refused"]')).toBeNull()
     expect(container.textContent).toContain("Something went wrong")
+    expect(container.querySelector('[data-testid="passkey-leftover"]')).toBeNull()
+  })
+
+  it("a generic failure after the passkey was written keeps the generic sheet, with the cleanup link", async () => {
+    posture.device = "phone"
+    account.select.mockRejectedValueOnce(markPasskeyWritten(new Error("challenge fetch failed")))
+    await render()
+    await signUp()
+    expect(container.querySelector('[data-testid="passkey-refused"]')).toBeNull()
+    expect(container.textContent).toContain("Something went wrong")
+    expect(leftoverLink(container)?.getAttribute("href")).toBe(LEFTOVER_HREF)
   })
 
   it("an unsupported-algorithm ceremony error names the passkey managers that work", async () => {
@@ -1542,6 +1556,20 @@ describe("the laptop help card after a closed sheet", () => {
     vi.spyOn(performance, "now").mockImplementation(() => clock.now)
     resetPhoneHelpForTests()
     useUserAgent(UA.macSafari)
+  })
+
+  it("a closed follow-up prompt on a laptop gets its own card, not the help card", async () => {
+    account.select.mockRejectedValueOnce(markPasskeyWritten(dismissedAfter(25_000)))
+    await render()
+    await signUp()
+    await act(async () => clickText("Show QR Code"))
+    await flush()
+    await flush()
+    expect(help()).toBeNull()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    expect(pane?.getAttribute("data-reason")).toBe("FollowUpClosed")
+    expect(leftoverLink(pane)?.getAttribute("href")).toBe(LEFTOVER_HREF)
+    expect(helpPings()).toEqual([])
   })
 
   it("says what the next prompt shows after a quick close, and counts the card", async () => {

@@ -2358,13 +2358,30 @@ describe("signup in an app's built-in browser", () => {
     expect(cta()).toBeDefined()
   })
 
-  it("a closed follow-up prompt, after the passkey was written, no longer says nothing was created", async () => {
+  it("a closed follow-up prompt, after the passkey was written, gets the card with the cleanup link", async () => {
     const { markPasskeyWritten } = await import("@obsidion/passkey-web")
     h.createAccount.mockRejectedValueOnce(markPasskeyWritten(closedError()))
     await toCreate(UA.laptop)
-    expect(refused()).toBeNull()
-    expect(container.textContent).toContain("The passkey prompt was closed before it finished")
-    expect(container.textContent).not.toContain("Nothing was created")
+    expect(refused()?.dataset.reason).toBe("NotAllowedError")
+    expect(refused()?.querySelector("h2")?.textContent).toBe("The passkey prompt was closed")
+    expect(refused()?.querySelector('[role="alert"]')?.textContent).toBe(
+      "The passkey prompt was closed before it finished. Try again when you're ready.",
+    )
+    expect(
+      refused()?.querySelector('[data-testid="passkey-leftover"] a')?.getAttribute("href"),
+    ).toBe("https://docs.zk.money/docs/passkeys#leftover-passkey")
+    expect(container.querySelector('[data-testid="create-retry"]')).not.toBeNull()
+  })
+
+  it("any other failure after the passkey was written gets the same card", async () => {
+    const { markPasskeyWritten } = await import("@obsidion/passkey-web")
+    h.createAccount.mockRejectedValueOnce(markPasskeyWritten(new Error("challenge fetch failed")))
+    await toCreate(UA.laptop)
+    expect(refused()?.dataset.reason).toBe("Error")
+    expect(refused()?.querySelector('[role="alert"]')?.textContent).toBe(
+      "Couldn't create your passkey. challenge fetch failed. Try again.",
+    )
+    expect(refused()?.querySelector('[data-testid="passkey-leftover"]')).not.toBeNull()
   })
 
   it("a browser that already holds an account gets no card and keeps the create error: that account can't travel", async () => {

@@ -19,11 +19,13 @@ import { InAppBrowserNotice } from "../components/InAppBrowserNotice"
 import { IosFloorNotice } from "../components/IosFloorNotice"
 import { Modal, Spinner } from "../components/Modal"
 import {
+  FOLLOW_UP_CLOSED_REFUSAL,
   INSTANT_CLOSE_REFUSAL,
   PasskeyRefusal,
   type RefusalState,
   UNSUPPORTED_ALGORITHM_REFUSAL,
 } from "../components/PasskeyRefusal"
+import { LeftoverPasskeyLine } from "../components/LeftoverPasskeyLine"
 import { PhoneHelp } from "../components/PhoneHelp"
 import { PhoneLink } from "../components/PhoneLink"
 import { PhoneSteps } from "../components/PhoneSteps"
@@ -81,7 +83,7 @@ type Step =
   | { id: "blocked"; handle: string }
   | { id: "retry"; handle: string }
   | { id: "refused"; reason: RefusalState; cause?: unknown; leftover?: boolean }
-  | { id: "error"; message?: string; cause?: unknown }
+  | { id: "error"; message?: string; cause?: unknown; leftover?: boolean }
 
 function normalizeHandle(raw: string): string {
   return raw.trim().toLowerCase().replace(/^@/, "")
@@ -143,7 +145,7 @@ export function Register({ onClose }: { onClose: () => void }) {
   const [handle, setHandle] = useState("")
   const [step, setStep] = useState<Step>(() =>
     devRefusalParam
-      ? { id: "refused", reason: { name: devRefusalParam, message: "" }, leftover: true }
+      ? { id: "refused", reason: { name: devRefusalParam, message: "" } }
       : { id: "pick" },
   )
   // An app's built-in browser is told before any request; "Try here anyway" lasts while the sheet
@@ -213,7 +215,8 @@ export function Register({ onClose }: { onClose: () => void }) {
   /**
    * A dismissed sheet surfaces as NotAllowedError: return to the name entry, quietly. On a phone,
    * one that came back too fast to be a person's dismissal gets a card, since no sheet was shown.
-   * A laptop sign-up may get the help card.
+   * A laptop sign-up may get the help card. A dismissed follow-up prompt gets a card either way:
+   * the first prompt saved a passkey.
    */
   const onCeremonyError = (err: unknown, r: ReserveAttempt | null, run?: RunFacts) => {
     const { name, message } = (err ?? {}) as { name?: string; message?: string }
@@ -221,6 +224,15 @@ export function Register({ onClose }: { onClose: () => void }) {
     const leftover = passkeyWritten(err)
     if (name === "NotAllowedError") {
       r?.failed("passkey_cancelled")
+      if (leftover) {
+        setStep({
+          id: "refused",
+          reason: { name: FOLLOW_UP_CLOSED_REFUSAL, message: message ?? "" },
+          cause: err,
+          leftover,
+        })
+        return
+      }
       const heldMs = requestHeldMs(err)
       if (currentDevicePosture() === "phone" && heldMs !== undefined && heldMs < INSTANT_CLOSE_MS) {
         setStep({
@@ -269,7 +281,12 @@ export function Register({ onClose }: { onClose: () => void }) {
       setStep({ id: "refused", reason: { name, message: message ?? "" }, cause: err, leftover })
       return
     }
-    setStep({ id: "error", message: err instanceof Error ? err.message : undefined, cause: err })
+    setStep({
+      id: "error",
+      message: err instanceof Error ? err.message : undefined,
+      cause: err,
+      leftover,
+    })
   }
 
   const runComplete = async () => {
@@ -542,6 +559,7 @@ export function Register({ onClose }: { onClose: () => void }) {
           </svg>
           <h2>Something went wrong</h2>
           <p>{step.message ?? "Couldn't reserve that name. Try again."}</p>
+          {step.leftover && <LeftoverPasskeyLine />}
           <GradientButton onClick={() => resume.current()}>Try again</GradientButton>
           <GlassPill onClick={() => setStep({ id: "pick" })}>Back</GlassPill>
           <ReportErrorLink

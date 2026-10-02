@@ -108,6 +108,8 @@ export const INCONCLUSIVE = "InconclusiveError"
 const WALLET_ROWS: Record<string, RefusalRow> = {
   ...IN_APP_BROWSER_ROWS,
   PasskeyMismatchError: { title: "This passkey opens a different account", retry: true },
+  // Reached only when the closed prompt followed a saved passkey; a closed first prompt is no card.
+  NotAllowedError: { title: "The passkey prompt was closed", retry: true },
   // The screen writes the messages of the by-tag rows: they name the tag and the device.
   [PASSKEY_NOT_OFFERED]: { title: "Your passkey wasn't offered", retry: true },
   [NO_PASSKEY_RECORDED]: { title: "No passkey recorded for this tag", retry: false },

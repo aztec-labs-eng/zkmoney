@@ -22,6 +22,9 @@ export const UNSUPPORTED_ALGORITHM_REFUSAL = "UnsupportedAlgorithmError"
 /** A phone's passkey request refused faster than a person can close a sheet: none was shown. */
 export const INSTANT_CLOSE_REFUSAL = "InstantClose"
 
+/** The follow-up prompt was closed after the first one saved a passkey. */
+export const FOLLOW_UP_CLOSED_REFUSAL = "FollowUpClosed"
+
 /**
  * The campaign's own refusal rows beside the shared ones: a wallet-created passkey the campaign has
  * never seen is refused here with copy that points at creating an account, not the wallet's "no
@@ -66,6 +69,11 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
       "The passkey prompt closed as soon as it opened. If you opened this link inside another app, " +
       "open it in Safari or Chrome instead. Otherwise, check that iCloud Keychain or your passkey " +
       "manager is turned on, and that your phone is up to date.",
+  },
+  [FOLLOW_UP_CLOSED_REFUSAL]: {
+    title: "The passkey prompt was closed",
+    retry: true,
+    message: "The second prompt closed before the sign-up finished. Select Try again to continue.",
   },
 }
 
