@@ -70,9 +70,7 @@ function phoneRequiredMessage(
 export class LocalPasskeyRequiredError extends PasskeyPolicyError {
   constructor() {
     super(
-      "Use this phone's own passkey, or a security key you can plug in or tap — not another " +
-        "phone. Whatever answered may have made a passkey: delete it on that phone, or remove " +
-        "it from a security key with YubiKey Manager or another FIDO2 tool.",
+      "Use this phone's own passkey, or a security key you can plug in or tap — not another phone.",
     )
     this.name = "LocalPasskeyRequiredError"
   }
@@ -100,8 +98,7 @@ export class SecurityKeyNoPrfError extends PasskeyPolicyError {
   constructor() {
     super(
       "Your security key answered, but this device couldn't get the key material a wallet needs. " +
-        "On iPhone this needs iOS 26.4 or later, and fingerprint keys aren't supported yet. The " +
-        "passkey it just made can be removed with YubiKey Manager or another FIDO2 tool.",
+        "On iPhone this needs iOS 26.4 or later, and fingerprint keys aren't supported yet.",
     )
     this.name = "SecurityKeyNoPrfError"
   }
@@ -116,8 +113,7 @@ export class IncompleteCreationError extends PasskeyPolicyError {
   constructor() {
     super(
       "This browser didn't return everything the wallet needs from your phone. Update Safari or " +
-        "use Chrome, then try again. The passkey it left in the passkey manager you chose on your " +
-        "phone can be deleted.",
+        "use Chrome, then try again.",
     )
     this.name = "IncompleteCreationError"
   }
@@ -147,12 +143,11 @@ export class UnsupportedProviderError extends PasskeyPolicyError {
   ) {
     super(
       kind === "security-key"
-        ? "Only YubiKey 5 series security keys can protect a wallet today. The passkey it just " +
-            "made can be removed with YubiKey Manager or another FIDO2 tool, then try again " +
-            "with iCloud Keychain, Google Password Manager, or 1Password."
-        : `${options.providerName ?? "This passkey manager"} can't protect a wallet yet. Delete ` +
-            "the passkey it just made, then try again with iCloud Keychain, Google Password " +
-            `Manager, or 1Password${options.keyOfferable ? ", or a YubiKey 5 security key" : ""}.`,
+        ? "Only YubiKey 5 series security keys can protect a wallet today. Try again with iCloud " +
+            "Keychain, Google Password Manager, or 1Password."
+        : `${options.providerName ?? "This passkey manager"} can't protect a wallet yet. Try ` +
+            "again with iCloud Keychain, Google Password Manager, or 1Password" +
+            `${options.keyOfferable ? ", or a YubiKey 5 security key" : ""}.`,
     )
     this.providerName = options.providerName
     this.name = "UnsupportedProviderError"
@@ -246,4 +241,23 @@ export function isExtensionPasskeyError(err: unknown): boolean {
 export function isPasskeyCancelled(err: unknown): boolean {
   const name = (err as { name?: unknown } | null)?.name
   return name === "NotAllowedError" || name === "AbortError"
+}
+
+/**
+ * Errors thrown after the browser returned a credential: whatever the prompt saved is still there.
+ * A side table rather than a property, since the browser's and an extension's errors are not ours.
+ */
+const written = new WeakSet<object>()
+
+export function markPasskeyWritten<T>(err: T): T {
+  if (typeof err === "object" && err !== null) written.add(err)
+  return err
+}
+
+/** Whether a passkey was written before this error, or before the error it carries as `cause`. */
+export function passkeyWritten(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false
+  if (written.has(err)) return true
+  const cause = (err as { cause?: unknown }).cause
+  return typeof cause === "object" && cause !== null && written.has(cause)
 }

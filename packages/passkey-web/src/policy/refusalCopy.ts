@@ -60,6 +60,16 @@ export const IN_APP_BROWSER_ROWS: Readonly<Record<string, RefusalRow>> = {
 }
 
 /**
+ * The line under a refusal whose error says a passkey was written (`passkeyWritten`). Each front
+ * builds the href from its passkeys docs URL and `anchor`.
+ */
+export const LEFTOVER_PASSKEY_COPY = {
+  line: "A passkey may have been saved.",
+  link: "How to delete it",
+  anchor: "leftover-passkey",
+} as const
+
+/**
  * The words around an Open in browser link. `hintAlone` stands where no link is shown. In X's app,
  * which drops the link, `xMenu` follows Copy link and `xMenuAlone` stands where no link is shown.
  */

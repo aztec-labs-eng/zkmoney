@@ -7,6 +7,7 @@ import {
   IN_APP_BROWSER_ROWS,
   IN_APP_UP_FRONT_COPY,
   IOS_FLOOR_COPY,
+  LEFTOVER_PASSKEY_COPY,
   MAC_BROWSER_FLOOR_COPY,
   MISMATCH_COPY,
   PHONE_HELP_COPY,
@@ -310,20 +311,45 @@ describe("copy", () => {
   })
 
   it("tells an unsupported key from an unsupported manager", () => {
-    // The orphan a key just wrote lives on the key, so the two refusals cannot share advice.
+    // A key holder is told which keys work, a manager user which managers.
     const key = new errors.UnsupportedProviderError("security-key")
     expect(key.message).toMatch(/YubiKey 5/)
-    expect(key.message).toMatch(/FIDO2/)
+    expect(key.message).toMatch(/iCloud Keychain, Google Password Manager, or 1Password/)
     const manager = new errors.UnsupportedProviderError("manager", {
       providerName: "Bitwarden",
       keyOfferable: true,
     })
     expect(manager.message).toMatch(/^Bitwarden/)
+    expect(manager.message).toMatch(/iCloud Keychain, Google Password Manager, or 1Password/)
     expect(manager.message).toMatch(/security key/)
     expect(manager.providerName).toBe("Bitwarden")
     // A caller that says a key cannot be offered gets no mention of one.
     const noKey = new errors.UnsupportedProviderError("manager", { keyOfferable: false })
     expect(noKey.message).toMatch(/^This passkey manager/)
     expect(noKey.message).not.toMatch(/security key/)
+  })
+
+  it("explains deletion nowhere in a message: the card's cleanup line does that", () => {
+    const messages = [
+      new errors.UnsupportedProviderError("security-key"),
+      new errors.UnsupportedProviderError("manager", { providerName: "Bitwarden" }),
+      new errors.SecurityKeyNoPrfError(),
+      new errors.IncompleteCreationError(),
+      new errors.LocalPasskeyRequiredError(),
+    ].map((e) => e.message)
+    for (const message of messages) {
+      expect(message).not.toMatch(/delete|removed|YubiKey Manager|FIDO2|just made/i)
+    }
+    expect(new errors.LocalPasskeyRequiredError().message).toMatch(/this phone's own passkey/)
+    expect(new errors.LocalPasskeyRequiredError().message).toMatch(/security key/)
+  })
+
+  it("the cleanup line names the fact, the link, and a bare anchor", () => {
+    expect(LEFTOVER_PASSKEY_COPY).toEqual({
+      line: "A passkey may have been saved.",
+      link: "How to delete it",
+      anchor: "leftover-passkey",
+    })
+    expect(LEFTOVER_PASSKEY_COPY.anchor).not.toMatch(/[#/]/)
   })
 })
