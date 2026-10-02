@@ -54,6 +54,12 @@ describe("admissionGateEnabled", () => {
     expect(hasWalletEntry()).toBe(true)
     expect(registrationAdmits("awaiting_deposit", L2_A)).toBe(true)
   })
+
+  it("is on when the config arms it: no grant and no deposit means no entry", () => {
+    getConfig.mockReturnValue(campaign(true))
+    saveWalletIdentity({ address: L2_A, claimedAt: 1 })
+    expect(hasWalletEntry()).toBe(false)
+  })
 })
 const L2_A = `0x${"aa".repeat(32)}` as const
 const L2_B = `0x${"bb".repeat(32)}` as const

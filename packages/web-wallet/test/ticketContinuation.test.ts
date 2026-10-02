@@ -180,6 +180,22 @@ describe("ticketSignupContinuation", () => {
     terms({ tag: "other" })
     expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])).toBeNull()
   })
+
+  it("a later link cannot attach to the signup an earlier link paid for", async () => {
+    await PendingRegistrationStore.get(webStorage).upsert(ACCOUNT, {}, record())
+    terms()
+    stash()
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])).not.toBeNull()
+    // Another visitor picked link B on this tab and walked away; A's terms are still the last signed.
+    stash("link-b")
+    expect(ticketSignupContinuation("link-b", L2_ADDRESS, [])).toBeNull()
+    // A write that keeps the funding keeps the link; only dropping the funding frees the signup.
+    terms({ paylinkId: undefined })
+    stash()
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])).not.toBeNull()
+    terms({ paylinkFunded: false })
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])).toBeNull()
+  })
 })
 
 describe("boundTicketSignup / ticketSignupCommitted", () => {
