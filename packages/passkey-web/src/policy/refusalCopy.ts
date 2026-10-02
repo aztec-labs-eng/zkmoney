@@ -182,7 +182,8 @@ export const PHONE_STEPS_COPY = {
 } as const
 
 /**
- * The card a laptop sign-up gets when the browser's sheet closed with nothing saved, and the panel
+ * The card a laptop sign-up gets when the browser's sheet closed before a passkey came back, and the
+ * panel
  * that hands the page to the phone. `quick` follows a request closed within 10 seconds, `slow` one
  * open longer; `noPhone` follows a closed security-key sheet on a computer that can't reach a phone.
  * Each answer carries the value its report sends.
@@ -195,8 +196,8 @@ export const PHONE_HELP_COPY = {
   slow: {
     title: "Your phone didn't connect",
     body:
-      "Nothing was saved. Check that Bluetooth is on for this computer and your phone, and that " +
-      "your phone is online, then try again.",
+      "Check that Bluetooth is on for this computer and your phone, and that your phone is " +
+      "online, then try again.",
   },
   noPhone: {
     title: "Sign up on your phone instead?",

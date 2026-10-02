@@ -10,6 +10,7 @@ import {
   isPasskeyPolicyError,
   isUnsupportedAlgorithmError,
   mayStartLaptopCeremony,
+  passkeyWritten,
   requestHeldMs,
 } from "@obsidion/passkey-web"
 import iconUserSearch from "../assets/icon-user-search.svg"
@@ -79,7 +80,7 @@ type Step =
   | { id: "taken"; handle: string }
   | { id: "blocked"; handle: string }
   | { id: "retry"; handle: string }
-  | { id: "refused"; reason: RefusalState; cause?: unknown }
+  | { id: "refused"; reason: RefusalState; cause?: unknown; leftover?: boolean }
   | { id: "error"; message?: string; cause?: unknown }
 
 function normalizeHandle(raw: string): string {
@@ -142,7 +143,7 @@ export function Register({ onClose }: { onClose: () => void }) {
   const [handle, setHandle] = useState("")
   const [step, setStep] = useState<Step>(() =>
     devRefusalParam
-      ? { id: "refused", reason: { name: devRefusalParam, message: "" } }
+      ? { id: "refused", reason: { name: devRefusalParam, message: "" }, leftover: true }
       : { id: "pick" },
   )
   // An app's built-in browser is told before any request; "Try here anyway" lasts while the sheet
@@ -192,9 +193,9 @@ export function Register({ onClose }: { onClose: () => void }) {
   })
 
   /**
-   * The card after a laptop sign-up's sheet closed with nothing saved: on the phone route, or on
-   * the key route where the check found no route to a phone. Nothing for a close before any
-   * request, after a passkey was made, or from a run that no longer owns the screen.
+   * The card after a laptop sign-up's sheet closed before this computer received a passkey: on the
+   * phone route, or on the key route where the check found no route to a phone. Nothing for a close
+   * before any request, after a passkey came back, or from a run that no longer owns the screen.
    */
   const helpCardFor = (run: RunFacts): PhoneHelpCard | undefined => {
     const a = attempt.current
@@ -217,6 +218,7 @@ export function Register({ onClose }: { onClose: () => void }) {
   const onCeremonyError = (err: unknown, r: ReserveAttempt | null, run?: RunFacts) => {
     const { name, message } = (err ?? {}) as { name?: string; message?: string }
     resume.current = () => void beginEntry(attempt.current!.entry)
+    const leftover = passkeyWritten(err)
     if (name === "NotAllowedError") {
       r?.failed("passkey_cancelled")
       const heldMs = requestHeldMs(err)
@@ -225,6 +227,7 @@ export function Register({ onClose }: { onClose: () => void }) {
           id: "refused",
           reason: { name: INSTANT_CLOSE_REFUSAL, message: message ?? "" },
           cause: err,
+          leftover,
         })
         return
       }
@@ -239,7 +242,7 @@ export function Register({ onClose }: { onClose: () => void }) {
     }
     if (isPasskeyPolicyError(err)) {
       r?.failed("passkey_refused")
-      setStep({ id: "refused", reason: err })
+      setStep({ id: "refused", reason: err, leftover })
       return
     }
     if (isUnsupportedAlgorithmError(err)) {
@@ -248,16 +251,22 @@ export function Register({ onClose }: { onClose: () => void }) {
         id: "refused",
         reason: { name: UNSUPPORTED_ALGORITHM_REFUSAL, message: "" },
         cause: err,
+        leftover,
       })
       return
     }
     r?.failed("retry")
     if (isExtensionPasskeyError(err)) {
-      setStep({ id: "refused", reason: { name: "ExtensionError", message: "" }, cause: err })
+      setStep({
+        id: "refused",
+        reason: { name: "ExtensionError", message: "" },
+        cause: err,
+        leftover,
+      })
       return
     }
     if (name === "NotSupportedError") {
-      setStep({ id: "refused", reason: { name, message: message ?? "" }, cause: err })
+      setStep({ id: "refused", reason: { name, message: message ?? "" }, cause: err, leftover })
       return
     }
     setStep({ id: "error", message: err instanceof Error ? err.message : undefined, cause: err })
@@ -483,6 +492,7 @@ export function Register({ onClose }: { onClose: () => void }) {
         <PasskeyRefusal
           error={step.reason}
           cause={step.cause}
+          leftover={step.leftover}
           onRetry={() => resume.current()}
           onBack={() => setStep({ id: "pick" })}
         />

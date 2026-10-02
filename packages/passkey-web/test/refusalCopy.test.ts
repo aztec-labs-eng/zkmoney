@@ -158,8 +158,10 @@ describe("copy", () => {
     const { quick, slow, noPhone, windows, securityKey, link, question } = PHONE_HELP_COPY
     expect(quick.title).toBe("Create your passkey with your phone")
     expect(slow.title).toBe("Your phone didn't connect")
-    expect(slow.body).toMatch(/^Nothing was saved\./)
-    expect(slow.body).toMatch(/Bluetooth/)
+    // The laptop received nothing; whether the phone saved a passkey it cannot know.
+    expect(slow.body).toMatch(/^Check that Bluetooth/)
+    expect(slow.body).not.toMatch(/Nothing was saved/)
+    expect(quick.body).not.toMatch(/Nothing was saved/)
     expect(quick.body).not.toMatch(/Bluetooth/)
     expect(noPhone.body).not.toMatch(/Bluetooth|QR/)
     expect(windows).toMatch(/Windows Hello/)
