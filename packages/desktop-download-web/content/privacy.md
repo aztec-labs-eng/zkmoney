@@ -67,11 +67,11 @@ by a hashed client identifier, which expire with their window.
 The web wallet is a static site with no server of its own. It sends usage events to zk.money's
 analytics only if you turn them on, and the deposit and screening events never carry an address.
 
-A few diagnostics go whatever you choose, because nothing in them identifies you or your browser:
-whether a passkey step worked during signup, whether a signup handed over from the launch page
-arrived intact, and whether this computer's copy of your passkey returned the wrong key. They say
-what kind of browser and operating system was used, and its version. They carry no identifier, no
-cookie, no address and no tag, and are kept to the hour.
+A few diagnostics go whatever you choose: whether a passkey step worked during signup, whether a
+signup handed over from the launch page arrived intact, and whether this computer's copy of your
+passkey returned the wrong key. They say what kind of browser and operating system was used, and its
+version, and nothing else. They are sent with no identifier, no cookie, no address and no tag, and
+are kept to the hour. If you turned usage events on, the same facts are already on those events.
 
 An error report is different. You choose to send one, and it goes whether or not analytics is on. A
 report can quote your tag or an address in its free text, and it travels under its own identifier,

@@ -135,8 +135,9 @@ export function refusalFor(error: { name: string }, verdict?: MismatchVerdict): 
 }
 
 /**
- * The line a "No wallet for this passkey" card adds when a Mac answered with its own copy:
- * `attachment` is the answer's, as the ceremony read it.
+ * The line a "No wallet for this passkey" card adds when a Mac answered with its own copy.
+ * `attachment` is the label `runPasskeyAssertion` returned: inside Safari's mislabel window it is
+ * already `cross-platform`, so the hint never shows there.
  */
 export function noWalletHintFor(attachment: PasskeyAttachment | undefined): string | undefined {
   const local = currentDevicePosture() === "laptop" && attachment === "platform"
