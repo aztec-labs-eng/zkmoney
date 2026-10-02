@@ -392,7 +392,6 @@ describe("WithdrawFreshModal", () => {
       await toReview()
       expect(speed()).toBe("Faster")
       expect((picker() as HTMLButtonElement).disabled).toBe(true)
-      expect(container.textContent).not.toContain("The tip is paid either way")
       expect(row("Withdrawal fee")).toBe("$0.55")
       await click("Withdraw privately")
       expect(sentTips()).toEqual([0n, 0n])

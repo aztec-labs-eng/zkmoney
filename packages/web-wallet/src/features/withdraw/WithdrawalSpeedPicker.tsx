@@ -8,8 +8,6 @@ import { usePickerDismiss } from "./WithdrawalAssetPicker"
 
 export type WithdrawalSpeed = "standard" | "faster"
 
-export const FASTER_WITHDRAWAL_NOTE = "Usually faster, not guaranteed. The tip is paid either way."
-
 export const FASTER_WITHDRAWAL_SETTLED_NOTE = "Already as fast as it can be, so no tip is needed."
 
 export function etaLabel(seconds: number): string {
@@ -117,13 +115,7 @@ export function WithdrawalSpeedPicker({
           </div>
         )}
       </div>
-      {settled ? (
-        <small className="ww-withdraw__fee-note">{FASTER_WITHDRAWAL_SETTLED_NOTE}</small>
-      ) : (
-        value === "faster" && (
-          <small className="ww-withdraw__fee-note">{FASTER_WITHDRAWAL_NOTE}</small>
-        )
-      )}
+      {settled && <small className="ww-withdraw__fee-note">{FASTER_WITHDRAWAL_SETTLED_NOTE}</small>}
     </>
   )
 }

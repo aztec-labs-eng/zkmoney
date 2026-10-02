@@ -608,9 +608,6 @@ describe("external-wallet claim — speed", () => {
     await review()
     await chooseFaster()
     expect(trigger()!.textContent).toBe("Faster")
-    expect(container.textContent).toContain(
-      "Usually faster, not guaranteed. The tip is paid either way.",
-    )
     expect(fact("Network fee")).toBe("0.85")
     expect(fact("You receive")).toBe("24.15")
     await click("Confirm and claim")
@@ -622,7 +619,6 @@ describe("external-wallet claim — speed", () => {
     await review()
     expect(trigger()!.textContent).toBe("Faster")
     expect(trigger()!.disabled).toBe(true)
-    expect(container.textContent).not.toContain("The tip is paid either way")
     expect(fact("Network fee")).toBe("0.35")
     await click("Confirm and claim")
     expect(submittedTip()).toBe(0n)

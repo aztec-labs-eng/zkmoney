@@ -312,9 +312,6 @@ describe("WithdrawToWalletModal", () => {
       await toConfirm("2")
       await chooseFaster()
       expect(speed()).toBe("Faster")
-      expect(container.textContent).toContain(
-        "Usually faster, not guaranteed. The tip is paid either way.",
-      )
       expect(row("Withdrawal fee")).toBe("$0.85")
       expect(row("Send")).toBe("$2")
       expect(row("Sending total")).toBe("$2.85")
@@ -372,7 +369,6 @@ describe("WithdrawToWalletModal", () => {
       expect(speed()).toBe("Faster")
       const trigger = container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!
       expect(trigger.disabled).toBe(true)
-      expect(container.textContent).not.toContain("The tip is paid either way")
       expect(container.textContent).toContain("Already as fast as it can be, so no tip is needed.")
       expect(row("Withdrawal fee")).toBe(`$${FEE}`)
       await clickConfirm()
