@@ -178,10 +178,12 @@ export function withoutAnsweredRequests<
   )
 }
 
-/** Lowercased tags of the saved L2 contacts. */
-export function contactTagSet(contacts: readonly ContactRow[]): Set<string> {
+/** Lowercased tags of the L2 contacts the user added, not of senders added from a transfer. */
+export function approvedContactTags(contacts: readonly ContactRow[]): Set<string> {
   return new Set(
-    contacts.flatMap((c) => (c.addressKind === "aztec-l2" ? [c.tag.toLowerCase()] : [])),
+    contacts.flatMap((c) =>
+      c.addressKind === "aztec-l2" && !c.autoAdded ? [c.tag.toLowerCase()] : [],
+    ),
   )
 }
 
@@ -193,13 +195,14 @@ export function isFromNonContact(
   return request.direction === "incoming" && !contactTags.has(request.contactTag.toLowerCase())
 }
 
-/** The separate inbox for requests from non-contacts: pending, unexpired, newest first. */
+/** The inbox for requests from non-contacts: pending, unexpired, unanswered, newest first. */
 export function nonContactInbox(
   requests: readonly PaymentRequest[],
+  transactions: Parameters<typeof withoutAnsweredRequests>[1],
   contactTags: ReadonlySet<string>,
   now: number,
 ): PaymentRequest[] {
-  return requests
+  return withoutAnsweredRequests(requests, transactions)
     .filter((r) => r.status === "pending" && !isExpired(r, now) && isFromNonContact(r, contactTags))
     .sort((a, b) => b.createdAt - a.createdAt)
 }

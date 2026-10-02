@@ -70,6 +70,11 @@ export interface Contact {
   verified?: boolean
   /** How this L2 contact was added (e.g. `"qr-scan"`). Absent for legacy/manual adds. */
   provenance?: ContactProvenance
+  /**
+   * Added by the wallet from an incoming transfer. Its requests count as from a non-contact until
+   * the user adds it.
+   */
+  autoAdded?: boolean
   // L1-only (present iff addressKind === "ethereum-l1")
   avatar?: ContactAvatar
   l1Wallet?: ContactL1Wallet
@@ -458,6 +463,7 @@ export class ContactStorage {
     if (v.email !== undefined && typeof v.email !== "string") return false
     if (v.verified !== undefined && typeof v.verified !== "boolean") return false
     if (v.provenance !== undefined && v.provenance !== "qr-scan") return false
+    if (v.autoAdded !== undefined && typeof v.autoAdded !== "boolean") return false
 
     const addressKind = v.addressKind
     if (
@@ -547,10 +553,13 @@ export class ContactStorage {
     return this.entries.find((entry) => entry.tag === tag)
   }
 
+  /** Adding a person the wallet added from a transfer approves the existing row instead. */
   public async addEntry(entry: Contact): Promise<void> {
     await this.mutate(async () => {
-      this.validateDuplicateEntry(entry)
-      this.entries.push(entry)
+      if (!this.approveAutoAdded(entry)) {
+        this.validateDuplicateEntry(entry)
+        this.entries.push(entry)
+      }
       await this.saveToStorage()
     })
   }
@@ -787,7 +796,8 @@ export class ContactStorage {
    *
    * Returns the resulting (existing, upgraded, or newly-added) contact. Pending
    * handshake rows are allowed to upgrade to real L2 rows when a later scan or
-   * connect-back brings the missing address. The throwing `addEntry` path is
+   * connect-back brings the missing address. An entry without `autoAdded` approves an `autoAdded`
+   * row at the same address (`approveAutoAdded`). The throwing `addEntry` path is
    * unchanged for its other (user-initiated) callers.
    */
   public addOrMergeContact(entry: Contact): Promise<Contact> {
@@ -802,6 +812,11 @@ export class ContactStorage {
           this.entries[existingIndex] = entry
           await this.saveToStorage()
           return entry
+        }
+        const approved = entry.autoAdded ? undefined : this.approveAutoAdded(entry)
+        if (approved) {
+          await this.saveToStorage()
+          return approved
         }
         return existing
       }
@@ -878,6 +893,16 @@ export class ContactStorage {
       this.entries[entryIndex] = entry
       await this.saveToStorage()
     }
+  }
+
+  /** Clears `autoAdded` on the row at the entry's address, keeping the row otherwise unchanged. */
+  private approveAutoAdded(entry: Contact): Contact | undefined {
+    const index = this.entries.findIndex((e) => e.autoAdded && sameAddressIdentity(e, entry))
+    if (index === -1) return undefined
+    const approved = { ...this.entries[index] }
+    delete approved.autoAdded
+    this.entries[index] = approved
+    return approved
   }
 
   private validateDuplicateEntry(entry: Contact): void {

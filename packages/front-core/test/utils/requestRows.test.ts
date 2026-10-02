@@ -3,9 +3,9 @@ import type { ContactRow } from "../../src/hooks/useContactsDirectory"
 import type { PaymentRequest } from "../../src/core/storages/RequestStorage"
 import type { Transaction } from "../../src/types/transactions"
 import {
+  approvedContactTags,
   buildPaidLinkRows,
   buildRequestRows,
-  contactTagSet,
   isFromNonContact,
   nonContactInbox,
   payerForPaidLink,
@@ -334,8 +334,11 @@ describe("requests from non-contacts", () => {
     addressKind,
   })
 
-  it("counts only L2 contacts, by lowercased tag", () => {
-    expect(contactTagSet([row("Ada"), row("0x5a7e…71a1", "ethereum-l1")])).toEqual(new Set(["ada"]))
+  it("counts only L2 contacts the user added, by lowercased tag", () => {
+    const fromTransfer = { ...row("jo"), autoAdded: true }
+    expect(
+      approvedContactTags([row("Ada"), row("0x5a7e…71a1", "ethereum-l1"), fromTransfer]),
+    ).toEqual(new Set(["ada"]))
   })
 
   it("flags incoming requests from outside the contact book only", () => {
@@ -354,11 +357,24 @@ describe("requests from non-contacts", () => {
         req({ id: "declined", contactTag: "mina", status: "declined" }),
         req({ id: "expired", contactTag: "mina", expiresAt: NOW - 1 }),
       ],
+      [],
       new Set(["ada"]),
       NOW,
     )
     expect(rows.map((r) => r.id)).toEqual(["new", "old"])
   })
+
+  it.each(["pending", "success"] as const)(
+    "leaves out a request a %s send answered, and offers it again once the send failed",
+    (status) => {
+      const request = req({ contactTag: "mina" })
+      const answer = { action: "send", requestId: "req-a" } as const
+      expect(nonContactInbox([request], [{ ...answer, status }], new Set(), NOW)).toEqual([])
+      expect(nonContactInbox([request], [{ ...answer, status: "failed" }], new Set(), NOW)).toEqual(
+        [request],
+      )
+    },
+  )
 })
 
 describe("withoutAnsweredRequests", () => {

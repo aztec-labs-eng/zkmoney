@@ -12,6 +12,15 @@ const ada: ContactRow = {
   address: `0x${"0a".repeat(32)}`,
   addressKind: "aztec-l2",
 }
+// Added from an incoming transfer, not by the user.
+const jo: ContactRow = {
+  id: "jo",
+  name: "Jo",
+  tag: "jo",
+  address: `0x${"0b".repeat(32)}`,
+  addressKind: "aztec-l2",
+  autoAdded: true,
+}
 const request = (id: string, contactTag: string): PaymentRequest => ({
   id,
   contactTag,
@@ -32,13 +41,17 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAztecContext: () => ({}),
   useAssetContext: () => ({}),
   useContactsDirectory: () => ({
-    contacts: [ada],
-    lookup: (tag: string) => (tag === "ada" ? ada : undefined),
+    contacts: [ada, jo],
+    lookup: (tag: string) => [ada, jo].find((c) => c.tag === tag),
   }),
   useSyncCatchingUp: () => false,
   RequestStorage: {
     get: () => ({
-      list: async () => [request("from-contact", "ada"), request("from-stranger", "mina")],
+      list: async () => [
+        request("from-contact", "ada"),
+        request("from-stranger", "mina"),
+        request("from-auto-added", "jo"),
+      ],
       subscribe: () => () => {},
     }),
   },
@@ -79,7 +92,7 @@ afterEach(async () => {
   container.remove()
 })
 
-it("lists a contact's request and leaves a non-contact's to its own inbox", async () => {
+it("lists a contact's request and leaves a non-contact's, or an auto-added sender's, to its inbox", async () => {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -91,6 +104,5 @@ it("lists a contact's request and leaves a non-contact's to its own inbox", asyn
     ),
   )
   const rows = [...container.querySelectorAll('[data-testid="row"]')].map((e) => e.textContent)
-  expect(rows).toContain("Ada")
-  expect(rows.join(" ")).not.toContain("mina")
+  expect(rows).toEqual(["Ada"])
 })

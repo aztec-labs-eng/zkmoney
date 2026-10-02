@@ -11,6 +11,8 @@ export interface ContactRow {
   addressKind: "aztec-l2" | "ethereum-l1"
   provider?: string
   provenance?: "deposit-attested" | "saved-recipient"
+  /** See `Contact.autoAdded`. */
+  autoAdded?: boolean
 }
 
 export function isPaymentContactEntry(entry: Contact): boolean {
@@ -46,6 +48,7 @@ export function contactRowFromEntry(entry: Contact): ContactRow {
     addressKind,
     provider: entry.l1Wallet?.provider,
     provenance: entry.l1Wallet?.provenance,
+    ...(entry.autoAdded && { autoAdded: true }),
   }
 }
 

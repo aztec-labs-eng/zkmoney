@@ -6,8 +6,8 @@
  */
 
 import {
+  approvedContactTags,
   contactRowFromEntry,
-  contactTagSet,
   incomingRequestToRow,
   isPaymentContactEntry,
   type Contact,
@@ -26,7 +26,8 @@ import { verifyTag } from "../../features/contacts/registryResolution"
  * verified sender (tag registry-resolved and proven against the on-chain event) is added to the
  * contact book via the idempotent `addOrMergeContact` — an existing colliding row wins unchanged,
  * EXCEPT a `pending-handshake` row, which that method replaces outright. This path skips those, so
- * an unsolicited transfer can never finish a handshake the user is still waiting on.
+ * an unsolicited transfer can never finish a handshake the user is still waiting on. The row is
+ * `autoAdded`: a transfer does not make the sender a contact who may send requests.
  */
 export function createContactsByL2(contacts: {
   getEntries(): Promise<Contact[]>
@@ -65,6 +66,7 @@ export function createContactsByL2(contacts: {
         addressKind: "aztec-l2",
         tag,
         verified: true,
+        autoAdded: true,
       })
     },
   }
@@ -85,7 +87,7 @@ export function createRequestBindingResolver(
   }
 }
 
-/** With the Settings toggle off, only saved contacts may send requests. */
+/** With the Settings toggle off, only contacts the user added may send requests. */
 export function createRequestSenderPolicy(
   contacts: { getEntries(): Promise<Contact[]> },
   allowNonContacts: () => boolean,
@@ -96,7 +98,7 @@ export function createRequestSenderPolicy(
       const rows = (await contacts.getEntries())
         .filter(isPaymentContactEntry)
         .map(contactRowFromEntry)
-      return contactTagSet(rows).has(tag.toLowerCase())
+      return approvedContactTags(rows).has(tag.toLowerCase())
     },
   }
 }

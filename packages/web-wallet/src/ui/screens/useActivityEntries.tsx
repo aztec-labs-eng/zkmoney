@@ -22,10 +22,10 @@ import {
   SIPADepositStore,
   TransactionStorage,
   RequestStorage,
+  approvedContactTags,
   buildPaidLinkRows,
   buildRequestRows,
   canSelfFinalizeWithdrawal,
-  contactTagSet,
   globalEventEmitter,
   isFromNonContact,
   isSettledSipaPhase,
@@ -673,7 +673,7 @@ export function useActivityEntries(): ActivityEntriesState {
   )
   const requestRows = useMemo(() => {
     // Requests from non-contacts are listed on their own page (NonContactRequestsScreen).
-    const contactTags = contactTagSet(directory.contacts)
+    const contactTags = approvedContactTags(directory.contacts)
     return buildRequestRows(
       withoutAnsweredRequests(requests, transactions).filter(
         (r) => !isFromNonContact(r, contactTags),

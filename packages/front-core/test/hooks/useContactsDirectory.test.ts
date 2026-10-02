@@ -75,6 +75,12 @@ describe("isPaymentContactEntry", () => {
 })
 
 describe("contactRowFromEntry", () => {
+  it("carries the autoAdded flag of a sender added from a transfer", () => {
+    const entry = { name: "jo", address: `0x${"0a".repeat(32)}`, tag: "jo" }
+    expect(contactRowFromEntry({ ...entry, autoAdded: true }).autoAdded).toBe(true)
+    expect("autoAdded" in contactRowFromEntry(entry)).toBe(false)
+  })
+
   it("maps L1 wallet contacts with address metadata", () => {
     expect(
       contactRowFromEntry({

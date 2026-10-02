@@ -370,6 +370,70 @@ describe("ContactStorage (flat single-network shape)", () => {
     })
   })
 
+  describe("autoAdded (sender added from a transfer)", () => {
+    const fromTransfer: Contact = {
+      name: "jo",
+      address: ADDR_A,
+      addressKind: "aztec-l2",
+      tag: "jo",
+      verified: true,
+      autoAdded: true,
+    }
+
+    it("survives a reload, and a non-boolean value drops the row", async () => {
+      const { adapter, contactStorage } = setup()
+      await contactStorage.addOrMergeContact(fromTransfer)
+      adapter.seed(
+        CONTACT_STORAGE_KEY,
+        JSON.stringify([
+          ...JSON.parse(adapter.raw(CONTACT_STORAGE_KEY)!),
+          {
+            name: "Bad",
+            address: ADDR_B,
+            autoAdded: "yes",
+          },
+        ]),
+      )
+      resetSingletons()
+      expect(await ContactStorage.get(adapter).getEntries()).toEqual([fromTransfer])
+    })
+
+    it("addEntry at the same address approves the row instead of throwing", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addOrMergeContact({ ...fromTransfer, name: "Jo from work" })
+      await contactStorage.addEntry({ name: "jo", address: ADDR_A, verified: true, tag: "jo" })
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]).toEqual({ ...fromTransfer, name: "Jo from work", autoAdded: undefined })
+      expect("autoAdded" in entries[0]!).toBe(false)
+    })
+
+    it("addEntry still rejects a duplicate tag at another address", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addOrMergeContact(fromTransfer)
+      await expect(
+        contactStorage.addEntry({ name: "jo2", address: ADDR_B, tag: "jo" }),
+      ).rejects.toThrow("Duplicate entry - tag")
+      expect((await contactStorage.getEntries())[0]?.autoAdded).toBe(true)
+    })
+
+    it("addOrMergeContact approves the row only for an entry the wallet did not add", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addOrMergeContact(fromTransfer)
+      await contactStorage.addOrMergeContact({ ...fromTransfer, name: "jo again" })
+      expect((await contactStorage.getEntries())[0]?.autoAdded).toBe(true)
+
+      const result = await contactStorage.addOrMergeContact({
+        name: "jo",
+        address: ADDR_A,
+        tag: "jo",
+        provenance: "qr-scan",
+      })
+      expect(result.autoAdded).toBeUndefined()
+      expect(await contactStorage.getEntries()).toEqual([result])
+    })
+  })
+
   describe("clear", () => {
     it("removes CONTACT_STORAGE_KEY", async () => {
       const { adapter, contactStorage } = setup()
