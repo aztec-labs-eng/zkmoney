@@ -180,8 +180,13 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
   })
 
   it("takes a deposit that clears the floor without reaching the ask", async () => {
-    await render({ received: dai(14.7) })
-    expect(container.textContent).toContain(`Deposit received: ${seen(dai(14.7))}`)
+    await render({ received: dai(14.7), arrivalMinutes: 5 })
+    expect(head()).toContain(`${seen(dai(14.7))} received`)
+    expect(container.textContent).toContain("Confirming your name")
+    expect(byTestId("deposit-arriving")?.textContent).toBe(`${seen(dai(14.7))} sent · ~5 min`)
+    expect(container.textContent).toContain(
+      "You can close this screen. We'll tell you when @taga is yours.",
+    )
     expect(container.textContent).not.toContain("Send at least")
     expect(addressButton()).toBeNull()
   })
@@ -335,7 +340,7 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
 
   it("keeps asking rather than reporting a deposit against an unknown floor", async () => {
     await render({ floor: undefined, received: dai(14.7) })
-    expect(container.textContent).not.toContain("Deposit received")
+    expect(container.textContent).not.toContain("Confirming your name")
     expect(balanceLine()).toContain(`${seen(dai(14.7))} of ${due(dai(15))} received`)
   })
 
@@ -343,7 +348,8 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
     // The ask is priced above any floor it could be weighed against, so a deposit at it is covered
     // whatever the read says. Nothing is left to pay.
     await render({ floor: undefined, received: dai(15) })
-    expect(container.textContent).toContain(`Deposit received: ${seen(dai(15))}`)
+    expect(head()).toContain(`${seen(dai(15))} received`)
+    expect(container.textContent).toContain("Confirming your name")
     expect(container.textContent).not.toContain("Send")
     expect(payBlock()).toBeNull()
   })

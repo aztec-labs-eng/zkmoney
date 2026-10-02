@@ -37,7 +37,7 @@ export function SheetHead({
   /** Stands in for the coin. */
   icon?: ReactNode
   title: string
-  subtitle: ReactNode
+  subtitle?: ReactNode
   smallSubtitle?: boolean
 }) {
   const tabBound = !!useTabBoundOperation()
@@ -57,7 +57,9 @@ export function SheetHead({
       <GradientText size={24} weight={700}>
         {title}
       </GradientText>
-      <p className={smallSubtitle ? "ww-deposit-sheet__sub--sm" : ""}>{subtitle}</p>
+      {subtitle !== undefined && (
+        <p className={smallSubtitle ? "ww-deposit-sheet__sub--sm" : ""}>{subtitle}</p>
+      )}
     </div>
   )
 }
@@ -306,8 +308,10 @@ type WaitingBlockProps =
     }
   | {
       state: "spotted"
-      /** The amount seen, as `50 USDC`. */
-      sent: string
+      /** What the funds are doing, in bold. */
+      label?: string
+      /** The amount seen, as `50 USDC`; unknown once the address is swept. */
+      sent?: string
       /** What it credits after the fee, as a `$` figure. */
       arriving?: string
       /** Minutes from spotted to credited; unknown until the chain's timing is read. */
@@ -350,7 +354,20 @@ export function WaitingBlock(props: WaitingBlockProps) {
       </div>
     )
   }
-  const { sent, arriving, arrivalMinutes, problem } = props
+  const { label = "Arriving in your balance", sent, arriving, arrivalMinutes, problem } = props
+  const wait =
+    problem === "capacity"
+      ? "once capacity frees up"
+      : arrivalMinutes === undefined
+      ? "a few min"
+      : `~${arrivalMinutes} min`
+  const detail = [
+    sent && `${sent} sent`,
+    problem === "limit" ? "recovery needed" : arriving && `${arriving} arriving`,
+    problem !== "limit" && wait,
+  ]
+    .filter(Boolean)
+    .join(" · ")
   return (
     <div
       className={`ww-deposit-sheet__status ${
@@ -364,20 +381,9 @@ export function WaitingBlock(props: WaitingBlockProps) {
             ? "Over the limit"
             : problem === "capacity"
             ? "Waiting for capacity"
-            : "Arriving in your balance"}
+            : label}
         </b>
-        <span data-testid="deposit-arriving">
-          {sent} sent
-          {problem === "limit"
-            ? " · recovery needed"
-            : `${arriving ? ` · ${arriving} arriving` : ""} · ${
-                problem === "capacity"
-                  ? "once capacity frees up"
-                  : arrivalMinutes === undefined
-                  ? "a few min"
-                  : `~${arrivalMinutes} min`
-              }`}
-        </span>
+        <span data-testid="deposit-arriving">{detail}</span>
       </span>
       {problem !== "limit" && <Spinner size={26} />}
     </div>
