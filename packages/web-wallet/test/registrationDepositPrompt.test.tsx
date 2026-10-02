@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   writeContract: vi.fn(),
   /** What the fake token answers for balanceOf(sipa). */
   balance: 0n,
+  /** Holds balanceOf(sipa) until the test lands it. */
+  balanceRead: undefined as Promise<bigint> | undefined,
   /** The portal's cut off every credited deposit. */
   fpcCut: 0n,
   /** The relayer's sweep fee the registration SIPA implementation answers. */
@@ -84,7 +86,7 @@ vi.mock("../src/config/oxideTuple", () => ({
         ? h.depositFee
         : functionName === "FPC_FUNDING_CUT"
         ? h.fpcCut
-        : h.balance,
+        : h.balanceRead ?? h.balance,
   }),
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this suite is about surface + wiring.
@@ -211,6 +213,7 @@ beforeEach(async () => {
   await getPendingStore().load()
   h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
   h.balance = 0n
+  h.balanceRead = undefined
   h.fpcCut = 0n
   h.depositFee = 0n
   h.l1Account = null
@@ -676,6 +679,31 @@ describe("RegistrationDepositPrompt: the waiting block", () => {
     await settleReads()
     expect(line()).toBe(
       "$5.00 of $15.00 received · Send at least $10.00 more · Last checked 0s ago",
+    )
+  })
+
+  it("the pill stays busy until its read of the address lands", async () => {
+    await pendingName()
+    paidTerms()
+    await render()
+    await settleReads()
+    await settleReads()
+    const pill = () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="deposit-check-again"]')!
+    let land!: (balance: bigint) => void
+    h.balanceRead = new Promise((resolve) => (land = resolve))
+    await act(async () => pill().click())
+    await act(async () => new Promise((r) => setTimeout(r, 800)))
+    expect(pill().disabled).toBe(true)
+    expect(pill().textContent).toContain("Check again")
+    h.balanceRead = undefined
+    await act(async () => land(5n * 10n ** 18n))
+    await settleReads()
+    await settleReads()
+    expect(pill().disabled).toBe(false)
+    expect(pill().textContent).toBe("Checked")
+    expect(container.querySelector('[data-testid="deposit-balance"]')!.textContent).toContain(
+      "$5.00 of $15.00 received",
     )
   })
 })

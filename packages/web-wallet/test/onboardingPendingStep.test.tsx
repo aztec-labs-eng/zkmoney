@@ -119,6 +119,8 @@ const h = vi.hoisted(() => ({
   skim: 0n,
   /** What the fake token answers for balanceOf(sipa). */
   balance: 0n,
+  /** Holds balanceOf(sipa) until the test lands it. */
+  balanceRead: undefined as Promise<bigint> | undefined,
   /** The oxide tuple the fake manifest serves. */
   tuple: { registry: "0x00000000000000000000000000000000000000e4" } as Record<string, string>,
   l1: { account: null as string | null, walletName: null as string | null, connect: vi.fn() },
@@ -454,7 +456,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
         ? h.amounts.fee
         : functionName === "depositFee"
         ? 0n
-        : h.balance,
+        : h.balanceRead ?? h.balance,
   }),
   oxideEnvFor: vi.fn(async () => ({
     tuple: {
@@ -683,6 +685,7 @@ beforeEach(async () => {
   h.asked = true
   h.getClaimStatus.mockResolvedValue("reserved")
   h.balance = 0n
+  h.balanceRead = undefined
   h.config.admissionGate = false
   h.amounts = { min: 0n, fee: 0n }
   // The sandbox relayer's cut, and what a waived schedule's whole fee is.
@@ -1359,6 +1362,28 @@ describe("pending step: the waiting block under the address", () => {
     expect(line()).toContain("Last checked 3s ago")
     expect(pill()!.textContent).toBe("Check again")
     expect(pill()!.disabled).toBe(false)
+  })
+
+  it("the pill stays busy until its read of the address lands, past the step's check", async () => {
+    vi.useFakeTimers()
+    await seedRecord()
+    await render()
+    let land!: (balance: bigint) => void
+    h.balanceRead = new Promise((resolve) => (land = resolve))
+    await act(async () => pill()!.click())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(700)
+    })
+    expect(pill()!.disabled).toBe(true)
+    expect(pill()!.textContent).toContain("Check again")
+    h.balanceRead = undefined
+    await act(async () => {
+      land(0n)
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(pill()!.disabled).toBe(false)
+    expect(pill()!.textContent).toBe("Checked")
+    expect(line()).toBe(`Balance at this address: ${seen(0n)} · Last checked 0s ago`)
   })
 
   it("a partial deposit puts the shortfall on the line", async () => {

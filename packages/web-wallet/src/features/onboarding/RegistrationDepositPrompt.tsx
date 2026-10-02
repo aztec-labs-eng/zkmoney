@@ -74,6 +74,8 @@ export function RegistrationDepositPrompt() {
   const unsignedFallback = signedWithoutSchedule(terms)
   const [readAttempt, setReadAttempt] = useState(0)
   const retryReads = useCallback(() => setReadAttempt((n) => n + 1), [])
+  // The pill's own read of the address is out.
+  const [reading, setReading] = useState(false)
   const sweepDeductions = useSweepDeductions(
     config,
     record?.depositToken,
@@ -294,10 +296,11 @@ export function RegistrationDepositPrompt() {
                 // The pill: the chain reads again, and the address ahead of its poll.
                 check: {
                   lastCheckedAt: watch.readAt,
-                  busy: false,
+                  busy: reading,
                   onCheck: () => {
                     retryReads()
-                    void watch.read()
+                    setReading(true)
+                    void watch.read().finally(() => setReading(false))
                   },
                 },
               }

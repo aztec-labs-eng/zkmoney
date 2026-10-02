@@ -507,6 +507,8 @@ export function OnboardingScreen({
   const [identityRetry, setIdentityRetry] = useState<() => Promise<void>>()
   const entryRetryRef = useRef(false)
   const [lastCheckedAt, setLastCheckedAt] = useState<number>()
+  // The pill's own read of the address is out.
+  const [reading, setReading] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
   // The fresh NameClaim a live claim just returned — the deposit panel's deadline/waiver source.
   // In memory only, same as the session result it comes from: a resumed record (reload) has none,
@@ -2387,10 +2389,11 @@ export function OnboardingScreen({
       ? undefined
       : {
           lastCheckedAt,
-          busy,
+          busy: busy || reading,
           onCheck: () => {
             void checkPendingStatus()
-            void watchedDeposit.read()
+            setReading(true)
+            void watchedDeposit.read().finally(() => setReading(false))
           },
           action: retryButton("ww-deposit-sheet__check"),
         }
