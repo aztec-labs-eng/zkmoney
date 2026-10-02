@@ -1940,6 +1940,20 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     )
   })
 
+  it("a create refused after the passkey was written links the cleanup entry", async () => {
+    const { UnsupportedProviderError, markPasskeyWritten } = await import("@obsidion/passkey-web")
+    h.createAccount.mockRejectedValueOnce(
+      markPasskeyWritten(new UnsupportedProviderError("manager")),
+    )
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    const refused = container.querySelector<HTMLElement>('[data-testid="create-refused"]')
+    expect(refused?.dataset.reason).toBe("UnsupportedProviderError")
+    const link = refused?.querySelector<HTMLAnchorElement>('[data-testid="passkey-leftover"] a')
+    expect(link?.getAttribute("href")).toBe("https://docs.zk.money/docs/passkeys#leftover-passkey")
+  })
+
   it("a policy refusal on create shows the refusal in the modal with a retry", async () => {
     const { PhoneRequiredError } = await import("@obsidion/passkey-web")
     const refusal = new PhoneRequiredError({ providerName: "Windows Hello" })
@@ -1952,6 +1966,8 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.textContent).toContain("Use your phone")
     expect(refused?.querySelector('[role="alert"]')?.textContent).toBe(refusal.message)
     expect(container.textContent).not.toContain("passkey prompt was closed")
+    // Refused before any passkey was written: nothing to clean up.
+    expect(refused?.querySelector('[data-testid="passkey-leftover"]')).toBeNull()
     expect(h.showReportableError).not.toHaveBeenCalled()
 
     h.claimTag.mockResolvedValue({
@@ -2285,6 +2301,7 @@ describe("signup in an app's built-in browser", () => {
     expect(container.querySelector('[data-testid="create-start-over"]')).not.toBeNull()
     expect(container.textContent).not.toContain("Couldn't create your passkey")
     expect(cta()?.dataset.style).toBe("dark")
+    expect(refused()?.querySelector('[data-testid="passkey-leftover"]')).toBeNull()
     expect(h.showReportableError).not.toHaveBeenCalled()
     expect(events("action_failed")).toEqual([{ action: "create_account", code: "err" }])
 
@@ -2300,6 +2317,30 @@ describe("signup in an app's built-in browser", () => {
     expect(events("registration_terms_accepted")).toHaveLength(1)
   })
 
+  it("a not-supported failure after the passkey was written links the cleanup entry beside the way out", async () => {
+    const { markPasskeyWritten } = await import("@obsidion/passkey-web")
+    h.createAccount.mockRejectedValueOnce(markPasskeyWritten(unsupported()))
+    await toCreate(UA.android)
+    expect(refused()?.dataset.reason).toBe("NotSupportedError")
+    expect(escape()).not.toBeNull()
+    expect(
+      refused()?.querySelector('[data-testid="passkey-leftover"] a')?.getAttribute("href"),
+    ).toBe("https://docs.zk.money/docs/passkeys#leftover-passkey")
+  })
+
+  it("a reuse attempt's refusal on the create step gets no cleanup line: it wrote nothing", async () => {
+    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
+    h.hasRootBreadcrumb = true
+    saveWalletIdentity({ address: `0x${"aa".repeat(32)}`, claimedAt: 1 })
+    h.reusePasskeyAccount.mockRejectedValueOnce(new PhoneRequiredError())
+    await toSheet(UA.laptop)
+    await clickDeposit()
+    expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(1)
+    expect(h.createAccount).not.toHaveBeenCalled()
+    expect(refused()?.dataset.reason).toBe("PhoneRequiredError")
+    expect(refused()?.querySelector('[data-testid="passkey-leftover"]')).toBeNull()
+  })
+
   it("the same failure on a laptop has no way out, and the sheet's button keeps its usual look", async () => {
     h.createAccount.mockRejectedValueOnce(unsupported())
     await toCreate(UA.laptop)
@@ -2313,7 +2354,17 @@ describe("signup in an app's built-in browser", () => {
     await toCreate(UA.laptop)
     expect(refused()).toBeNull()
     expect(container.textContent).toContain("The passkey prompt was closed before it finished")
+    expect(container.textContent).toContain("Nothing was created.")
     expect(cta()).toBeDefined()
+  })
+
+  it("a closed follow-up prompt, after the passkey was written, no longer says nothing was created", async () => {
+    const { markPasskeyWritten } = await import("@obsidion/passkey-web")
+    h.createAccount.mockRejectedValueOnce(markPasskeyWritten(closedError()))
+    await toCreate(UA.laptop)
+    expect(refused()).toBeNull()
+    expect(container.textContent).toContain("The passkey prompt was closed before it finished")
+    expect(container.textContent).not.toContain("Nothing was created")
   })
 
   it("a browser that already holds an account gets no card and keeps the create error: that account can't travel", async () => {
