@@ -52,7 +52,6 @@ import {
   type ResolvedMsk,
   type OxideRegistrationStage,
   type OxideSignDeps,
-  type RegistrationBroadcastPayload,
   goldenTicketCoverage,
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
@@ -74,7 +73,7 @@ import {
 } from "./webRegistration"
 import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
-import { broadcastSettled, oweRegistrationBroadcast } from "../broadcasts/broadcasts"
+import { rememberRegistrationPayload } from "../broadcasts/broadcasts"
 import {
   ContractService,
   type ObsidionWallet,
@@ -897,15 +896,11 @@ async function narrowToHint<R extends BeginRecoveryResult>(
 export type ClaimTagOutcome =
   | { kind: "custody"; confirmed: boolean; oxideAccount: string }
   /** `claim` is the fresh NameClaim (+ optional fee waiver) the deposit screen renders — in memory
-   *  only, same as the session result it comes from; a resumed record has no claim to show.
-   *  `broadcastDone` resolves when the deferred broadcast lands (true) or fails (false), and only
-   *  once `startBroadcast` has run it: the screen picks when the proof costs the page. */
+   *  only, same as the session result it comes from; a resumed record has no claim to show. */
   | {
       kind: "pending"
       oxideAccount: string
       claim: NameClaimResponse
-      broadcastDone?: Promise<boolean>
-      startBroadcast?: () => Promise<boolean>
       /** The network paused paylink tickets before this signup's was redeemed; `claim.terms` say
        *  whether one redeemed earlier still priced it. */
       ticketUnavailable?: true
@@ -1207,38 +1202,16 @@ export async function claimTag(
           terms: result.claim.terms,
         })
       }
+      // The sheet that shows the address owes its broadcast; the first attempt reuses this payload.
+      if (result.broadcastOwed) rememberRegistrationPayload(result.sipaAddress, result.payload)
       return {
         kind: "pending",
         oxideAccount: result.oxideAccount,
         claim: result.claim,
-        ...(result.broadcastOwed ? deferredBroadcast(result) : {}),
         ...(ticketUnavailable ? { ticketUnavailable: true as const } : {}),
       }
     }
   }
-}
-
-/**
- * The session's broadcast, owed to the ledger once the screen picks the moment it costs the page.
- * `broadcastDone` reports that first attempt and nothing before it; the ledger retries a failed one.
- */
-function deferredBroadcast(result: {
-  oxideAccount: string
-  sipaAddress: string
-  payload: RegistrationBroadcastPayload
-}): { startBroadcast: () => Promise<boolean>; broadcastDone: Promise<boolean> } {
-  let started: Promise<boolean> | undefined
-  let signal!: () => void
-  const startSignal = new Promise<void>((resolve) => (signal = resolve))
-  const startBroadcast = () => {
-    started ??= oweRegistrationBroadcast(
-      { account: result.oxideAccount, sipaAddress: result.sipaAddress },
-      { payload: result.payload },
-    ).then(() => broadcastSettled(result.sipaAddress))
-    signal()
-    return started
-  }
-  return { startBroadcast, broadcastDone: startSignal.then(() => started!) }
 }
 
 /**

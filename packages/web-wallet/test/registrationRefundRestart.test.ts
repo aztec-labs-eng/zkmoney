@@ -22,7 +22,11 @@ import {
   type SipaProcessingState,
 } from "@obsidion/front-core"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
-import { getBroadcastLedger, resetBroadcastsForTests } from "../src/features/broadcasts/broadcasts"
+import {
+  freshPayloads,
+  getBroadcastLedger,
+  resetBroadcastsForTests,
+} from "../src/features/broadcasts/broadcasts"
 import type { WebWalletConfig } from "../src/config/env"
 import {
   getPendingStore,
@@ -286,7 +290,6 @@ const replace = (unfunded = old) =>
 const fundedReplacement = async () => {
   const result = await restart()
   if (result.kind !== "pending") throw new Error("expected new deposit")
-  await result.broadcastDone
   h.balance.mockResolvedValue(5n * DAI)
   return getPendingStore().get(OWNER)!
 }
@@ -326,7 +329,7 @@ describe("refund then restart the earned registration", () => {
     const result = await restart()
     expect(result.kind).toBe("pending")
     if (result.kind !== "pending") throw new Error("expected new deposit")
-    expect(result.broadcastDone).toBeUndefined()
+    expect(freshPayloads.has(NEW.toLowerCase())).toBe(false)
     expect(h.broadcast).not.toHaveBeenCalled()
     const replacement = getPendingStore().get(OWNER)!
     expect(replacement).toMatchObject({
@@ -438,7 +441,6 @@ describe("refund then restart the earned registration", () => {
       const stable = async () => {
         const result = await restart()
         if (result.kind !== "pending") throw new Error("expected new deposit")
-        await result.broadcastDone
         h.config = { ...h.config, network: "mainnet" } as WebWalletConfig
         h.balance.mockImplementation(async ({ address }: { address: Address }) =>
           address === USDC ? 5_060_000n : 0n,
@@ -745,7 +747,7 @@ describe("refund then restart the earned registration", () => {
     const result = await replace()
     expect(result.kind).toBe("pending")
     if (result.kind !== "pending") throw new Error("expected new deposit")
-    expect(result.broadcastDone).toBeUndefined()
+    expect(freshPayloads.has(NEW.toLowerCase())).toBe(false)
     expect(h.broadcast).not.toHaveBeenCalled()
     const replacement = getPendingStore().get(OWNER)!
     expect(replacement.sipaAddress).toBe(NEW)
@@ -856,16 +858,11 @@ describe("refund then restart the earned registration", () => {
       await getPendingStore().upsert(OWNER, { broadcast: false })
       const result = await run()
       if (result.kind !== "pending") throw new Error("expected new deposit")
-      // Owed once the screen starts it: the ledger holds the new address, never the old one.
+      // The sheet that shows the new address owes it, on the payload the session kept; the old
+      // address is never owed.
       expect(getBroadcastLedger().get(NEW)).toBeNull()
-      void result.startBroadcast?.()
-      await vi.waitFor(() =>
-        expect(getBroadcastLedger().get(NEW)).toMatchObject({
-          kind: "registration",
-          state: "queued",
-        }),
-      )
-      expect(getBroadcastLedger().get(OLD)).toBeNull()
+      expect(freshPayloads.has(NEW.toLowerCase())).toBe(true)
+      expect(freshPayloads.has(OLD.toLowerCase())).toBe(false)
       expect(getPendingStore().get(OWNER)).toMatchObject({
         sipaAddress: NEW,
         replaced: { sipaAddress: OLD, refunded, broadcastSpent: false },

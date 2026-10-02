@@ -165,6 +165,9 @@ const { DepositAddressRow } = await import("../src/features/onboarding/steps/Dep
 const { seedRecordedRegistration, ORIGINAL_PORTAL } = await import("./recordedRegistration")
 const { FAKE_ACTIVE_KEY } = await import("./fakeCapacity")
 const { depositCapacityStore } = await import("../src/features/deposit/capacityStore")
+const { getBroadcastLedger, resetBroadcastsForTests } = await import(
+  "../src/features/broadcasts/broadcasts"
+)
 
 const record = (over: Partial<PendingRegistrationRecord> = {}) =>
   pendingRecord({ startTime: Date.now() - 60_000, ...over })
@@ -263,6 +266,14 @@ describe("RegistrationDepositDetailModal", () => {
     minDeposit: String(5n * 10n ** 18n),
     feeWaived: false,
     ...(earnedExpected ? { earnedExpected: true } : {}),
+  })
+
+  it("owes the broadcast of the unpublished address it shows", async () => {
+    resetBroadcastsForTests()
+    render(<RegistrationDepositDetailModal record={record({ broadcast: false })} {...base} />)
+    await vi.waitFor(() =>
+      expect(getBroadcastLedger().get(SIPA)).toMatchObject({ kind: "registration" }),
+    )
   })
 
   it("connects a wallet, then pays the exact amount from it, while the address still needs funds", async () => {

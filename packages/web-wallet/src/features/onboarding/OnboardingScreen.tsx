@@ -167,6 +167,9 @@ import {
   formatTokenAmount,
   swapAssetsLabel,
 } from "./steps/DepositTermsRows"
+import { broadcastSettled, getBroadcastLedger } from "../broadcasts/broadcasts"
+import { runUserFlow } from "../provingGate"
+import { useOweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
 import { RegistrationSheet } from "./RegistrationSheet"
 import {
   assertRegistrationUnfunded,
@@ -236,7 +239,12 @@ const URGENCY_TICK_MS = 30_000
 // A background confirm writes the identity moments after the record close — wait it out before
 // discriminating on identity presence.
 const CONFIRM_SETTLE_MS = 1_500
-/** How long the hand-off's setup spinner waits before showing what it has. */
+/** How long an earned-price replacement waits on the old address's broadcast. */
+const REPLACE_SETTLE_MS = 60_000
+// Proposed copy, pending review.
+const REPLACE_WAITING_MESSAGE =
+  "The original address is still being published. Try again in a few minutes."
+/** How long the hand-off's setup spinner waits for the wallet to boot. */
 const ENTRY_HOLD_MS = 25_000
 // How long the "All set!" card holds before the wallet.
 const ALL_SET_MS = 1_400
@@ -377,9 +385,9 @@ export function OnboardingScreen({
   const go = (to: string) => navigate(to, { replace: true, ...(next ? { state: { next } } : {}) })
   // A leftover inbound stash still claims on Home, unless a signup's own claim is spending it.
   /**
-   * The wallet first, the proof behind it: Home paints, a name still owed its deposit raises the
-   * activation sheet on arrival, and only then does a deferred broadcast start proving. A name a
-   * payment link funds raises nothing: Home claims the link itself and the hero carries it.
+   * Home paints, and a name still owed its deposit raises the activation sheet on arrival, which owes
+   * its broadcast. A name a payment link funds raises nothing: Home claims the link itself and the
+   * hero carries it.
    */
   const intoWallet = () => {
     go(peekClaimStash() ? "/" : next ?? "/")
@@ -392,7 +400,6 @@ export function OnboardingScreen({
     ) {
       openActivationPrompt()
     }
-    setTimeout(startDeferredBroadcast, 0)
   }
 
   // Any open record lands on the pending step, whether or not its op reached the bundler: the tag
@@ -500,7 +507,6 @@ export function OnboardingScreen({
   const [identityRetry, setIdentityRetry] = useState<() => Promise<void>>()
   const entryRetryRef = useRef(false)
   const [lastCheckedAt, setLastCheckedAt] = useState<number>()
-  const [broadcastInFlight, setBroadcastInFlight] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
   // The fresh NameClaim a live claim just returned — the deposit panel's deadline/waiver source.
   // In memory only, same as the session result it comes from: a resumed record (reload) has none,
@@ -1208,7 +1214,6 @@ export function OnboardingScreen({
     }
     if (rec) {
       setQueuedNote(waitlistNote(position))
-      startDeferredBroadcast()
       setStep("pending")
     } else {
       markAttempts("superseded")
@@ -1252,25 +1257,21 @@ export function OnboardingScreen({
   }, [passkeyEntry, mock, obsidionWallet, contractService])
   /**
    * The setup spinner enters the wallet the moment the signup saves an identity — the thing the
-   * wallet's gate reads. Work that ends with no account instead falls back to the terms sheet,
-   * which carries the prompt and its retry, or to the refusal or claim error the work itself asked
-   * for while the wait was up. A wait that gives up on work still running keeps `enterWhenReady`:
-   * that work's completion enters late.
+   * wallet's gate reads. It waits out the hand-off's own work however long it runs; work that ends
+   * with no account falls back to the terms sheet, which carries the prompt and its retry, or to the
+   * refusal or claim error the work itself asked for. Only a wallet that never boots is given up on.
    */
   const enterWhenReady = useRef(entersFromSpinner)
   const [awaitingEntry, setAwaitingEntry] = useState(entersFromSpinner)
   const [holdExpired, setHoldExpired] = useState(false)
   /**
    * Everything the spinner waits on: work in flight, or a wallet that has not booted, neither of
-   * which has an account yet to enter on. The deferred broadcast is not among them. Its deposit
-   * address is valid before it lands, funds waiting at the counterfactual address for a later tick
-   * to re-broadcast, and Home's activation hero owns everything left to say from there, down to an
-   * address that never published.
+   * which has an account yet to enter on. The address's broadcast is not among them: the sheet that
+   * shows the address owes it.
    */
   const notReady = () =>
-    !holdExpired && (modalBusy || !silentTried.current || !obsidionWallet || !contractService)
-  // Nothing here is allowed to hold forever: the record is durable, and Home's activation sheet
-  // carries the address and the re-broadcast from here.
+    modalBusy || (!holdExpired && (!silentTried.current || !obsidionWallet || !contractService))
+  // A wallet that never boots is not waited on forever.
   useEffect(() => {
     if (!awaitingEntry) return
     const timer = setTimeout(() => setHoldExpired(true), ENTRY_HOLD_MS)
@@ -1285,11 +1286,12 @@ export function OnboardingScreen({
     }
     if (notReady()) return
     setAwaitingEntry(false)
-    // Given up on work still running: what it decides still applies, and a completion enters.
-    enterWhenReady.current = modalBusy
+    enterWhenReady.current = false
     const held = heldStep.current
     heldStep.current = undefined
-    setStepNow(held && held !== "allset" && held !== "pending" ? held : "terms")
+    // A claim that needs its deposit lands on the pending step, which shows the address; only work
+    // that ended with no account falls back to the terms sheet and its passkey prompt.
+    setStepNow(held && held !== "allset" ? held : "terms")
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reacts to the op ending, read fresh
   }, [awaitingEntry, modalBusy, obsidionWallet, contractService, holdExpired])
 
@@ -1374,11 +1376,10 @@ export function OnboardingScreen({
    * already took the name — and the activation sheet on Home asks for a deposit still owed. Only a
    * signup that chose the deposit up front waits on the wizard's own pending step.
    *
-   * A ticket-funded signup enters at once too: Home claims the link and funds the registration in
-   * one batch once the deferred broadcast has published the SIPA, and the bell carries the claim.
-   * Every other reduced (earned) signup keeps its deferred broadcast and enters the wallet at once
-   * when the user chose to deposit later, reminded to deposit the signed total before the claim
-   * deadline.
+   * A ticket-funded signup enters at once too: Home owes the SIPA's broadcast, then claims the link
+   * and funds the registration in one batch once it lands, and the bell carries the claim. Every
+   * other reduced (earned) signup enters the wallet at once when the user chose to deposit later,
+   * reminded to deposit the signed total before the claim deadline.
    */
   const applyClaimOutcome = async (outcome: ClaimTagOutcome) => {
     oxideAccountRef.current = outcome.oxideAccount
@@ -1406,7 +1407,6 @@ export function OnboardingScreen({
       }),
     )
     setFreshClaim(outcome.claim)
-    watchDeferredBroadcast(outcome.broadcastDone, outcome.startBroadcast)
     if (
       ticket ||
       passkeyEntry ||
@@ -1415,39 +1415,7 @@ export function OnboardingScreen({
       await finishSignup(handle)
       return
     }
-    // The pending step shows the address and reports its publishing, so the proof runs now.
-    startDeferredBroadcast()
     setStep("pending")
-  }
-
-  /**
-   * The deferred broadcast behind the revealed address: the address-side spinner runs until its
-   * first attempt settles. The broadcast ledger retries a failed one.
-   */
-  const broadcastDoneRef = useRef<Promise<boolean> | undefined>(undefined)
-  /** A deferred broadcast not yet proving: the screen starts it at the moment it picks. */
-  const startBroadcastRef = useRef<(() => Promise<boolean>) | undefined>(undefined)
-  const startDeferredBroadcast = () => {
-    const start = startBroadcastRef.current
-    if (!start) return
-    startBroadcastRef.current = undefined
-    setBroadcastInFlight(true)
-    void start()
-  }
-  // Leaving the screen by any route starts it too: the proof must not wait on a page that is gone.
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- reads a ref and a stable setter
-  useEffect(() => () => startDeferredBroadcast(), [])
-  const watchDeferredBroadcast = (done?: Promise<boolean>, start?: () => Promise<boolean>) => {
-    if (!done) return
-    broadcastDoneRef.current = done
-    // Without a start it is already proving; with one, it proves from the moment the screen picks.
-    if (start) startBroadcastRef.current = start
-    else setBroadcastInFlight(true)
-    const settled = () => {
-      if (broadcastDoneRef.current === done) broadcastDoneRef.current = undefined
-      setBroadcastInFlight(false)
-    }
-    void done.then(settled, settled)
   }
 
   /**
@@ -1492,6 +1460,11 @@ export function OnboardingScreen({
     cancelGate()
     setModalBusy(false)
     setCreateBusyPhase("passkey")
+  }
+
+  const cancelEntering = () => {
+    silentTried.current = true
+    cancelModalOp()
   }
 
   /** Reloaded-tab completion: the record carries the identity and no wizard step remains. */
@@ -2017,11 +1990,32 @@ export function OnboardingScreen({
       await claimTag(record.tag, keys, config, obsidionWallet, undefined, true, record),
     )
   }
+  /**
+   * A broadcast of the old address already proving or sent may yet take the rail, and whether it
+   * did decides how the replacement registers. It is waited out, for a bounded time, before the
+   * replacement runs as a user flow, in which the ledger starts no other attempt; one still
+   * undecided then stops the replacement, to be asked for again.
+   */
   const replaceAtEarnedPrice = async (keys: OnboardingKeys) => {
     if (!record) return
-    // A broadcast still proving may yet take the rail; whether it did decides how the replacement
-    // registers, so it settles first and the record is re-read.
-    await broadcastDoneRef.current
+    const inFlight = () => {
+      const job = getBroadcastLedger().get(record.sipaAddress)
+      return job?.state === "proving" || job?.state === "sent" ? job : undefined
+    }
+    const owed = inFlight()
+    if (owed) {
+      await Promise.race([
+        broadcastSettled(owed.address),
+        new Promise((resolve) => setTimeout(resolve, REPLACE_SETTLE_MS)),
+      ])
+    }
+    return runUserFlow(async () => {
+      if (inFlight()) throw new Error(REPLACE_WAITING_MESSAGE)
+      return replaceOnce(keys)
+    })
+  }
+  const replaceOnce = async (keys: OnboardingKeys) => {
+    if (!record) return
     const current = getPendingStore().get(record.account)
     if (!current) return
     await assertRegistrationUnfunded(current, config)
@@ -2356,7 +2350,6 @@ export function OnboardingScreen({
     (!record.broadcast || isRegistrationEscalated(record, nowMs) || pendingUrgent)
   const checkNote = (() => {
     if (record === null) return undefined
-    if (broadcastInFlight) return "Publishing your deposit address…"
     const minutes =
       lastCheckedAt === undefined ? undefined : Math.floor((nowMs - lastCheckedAt) / 60_000)
     return (
@@ -2595,7 +2588,11 @@ export function OnboardingScreen({
           quote={paylinkQuote}
           tokenSymbol={WALLET_TOKEN_SYMBOL}
           tokenDecimals={tokenDecimalsForNetwork(config.network)}
-          speed={mock ? undefined : <SpeedRow choice={ticketSpeed.choice} outcome={ticketSpeed.outcome} />}
+          speed={
+            mock ? undefined : (
+              <SpeedRow choice={ticketSpeed.choice} outcome={ticketSpeed.outcome} />
+            )
+          }
         />
         {ticketThreshold === "below_threshold" && ticketStash.threshold && (
           <p className="ww-invite-modal-error" role="alert">
@@ -2704,6 +2701,29 @@ export function OnboardingScreen({
       </div>
     )
 
+  // One "scan this code" at a time: the deposit address steps aside for the phone steps. A stashed
+  // paylink funds the SIPA — never offer an L1 send beside it.
+  const pendingAddressShown =
+    step === "pending" &&
+    !paylinkPending &&
+    !ticketBlocked &&
+    openPending &&
+    !wrongChain &&
+    !quoteExpired &&
+    !depositAdmitted &&
+    !needsRefund &&
+    !quoteMismatch &&
+    !registrationsPaused &&
+    !!record &&
+    gateState.kind !== "awaiting-action"
+  // A payment link funds the address instead, so the pending step claims into it: that needs it
+  // published too.
+  useOweRegistrationBroadcast(
+    mock ? null : record,
+    pendingAddressShown ||
+      (step === "pending" && paylinkPending && !quoteMismatch && !needsRefund && !replaceUnfunded),
+  )
+
   const modals = step !== "invite" && (
     // Close through the card's X only; outside clicks and Escape must leave onboarding open.
     <ModalFrame label="Account setup">
@@ -2791,19 +2811,7 @@ export function OnboardingScreen({
               : undefined
           }
           payment={
-            // One "scan this code" at a time: the deposit address steps aside for the phone steps.
-            // A stashed paylink funds the SIPA — never offer an L1 send beside it.
-            !paylinkPending &&
-            !ticketBlocked &&
-            openPending &&
-            !wrongChain &&
-            !quoteExpired &&
-            !depositAdmitted &&
-            !needsRefund &&
-            !quoteMismatch &&
-            !registrationsPaused &&
-            record &&
-            gateState.kind !== "awaiting-action"
+            pendingAddressShown && record
               ? {
                   address: record.sipaAddress as Address,
                   publishing: !registrationAddressPublished(record),
@@ -2839,7 +2847,9 @@ export function OnboardingScreen({
                   quote: paylinkQuote,
                   tokenSymbol: WALLET_TOKEN_SYMBOL,
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
-                  speed: mock ? undefined : <SpeedRow choice={ticketSpeed.choice} outcome={ticketSpeed.outcome} />,
+                  speed: mock ? undefined : (
+                    <SpeedRow choice={ticketSpeed.choice} outcome={ticketSpeed.outcome} />
+                  ),
                 }
               : undefined
           }
@@ -3054,7 +3064,14 @@ export function OnboardingScreen({
     return (
       <InvitationChrome topBar={false}>
         <div className="ww-entering" data-testid="handoff-entering">
-          <OnboardingSpinnerBody label="Setting up your wallet…" />
+          <OnboardingSpinnerBody
+            label="Setting up your wallet…"
+            // Past the hold, work still running may never settle: the visitor can stop it, and the
+            // terms sheet's passkey prompt is the way on from there. A silent attempt not yet
+            // started never starts after it.
+            cancelLabel="Cancel"
+            onCancel={holdExpired && !adopting ? cancelEntering : undefined}
+          />
         </div>
         {consentModal}
       </InvitationChrome>

@@ -52,6 +52,7 @@ import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
 import { SELF_SWEEP_PRIVACY } from "../deposit/DepositExitModal"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
+import { useOweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
 import {
   DepositAddressRow,
   DepositPayBlock,
@@ -166,6 +167,9 @@ export function RegistrationDepositDetailModal({
   const status = needsRefund
     ? { label: "Refund needed for earned price", badge: "pending" as const }
     : registrationDepositStatus(record.tag, stage)
+  // The detail shows the address, so it owes the address's broadcast; one whose deposit must be
+  // recovered instead is not published.
+  useOweRegistrationBroadcast(record, !needsRefund)
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
   const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
   const sweepTxHash = useSweepTx(record)

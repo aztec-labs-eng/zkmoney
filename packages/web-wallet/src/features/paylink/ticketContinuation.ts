@@ -117,7 +117,7 @@ export function ticketSignupResumable(fragment: string): boolean {
  *   published, so the review may open.
  * - `blocked`: the last renewal quoted terms the link cannot pay. The link stays bound.
  * - `renew`: the terms lapsed or carry no schedule; the pending step's tick re-signs them.
- * - `unpublished`: the SIPA broadcast has not landed; the pending step retries it.
+ * - `unpublished`: the SIPA broadcast has not landed; Home's claim flow owes it to the ledger.
  * - `missing_link`: the bound link is not on this tab; the original link has to be reopened.
  *
  * Null for a registration no paylink funds.

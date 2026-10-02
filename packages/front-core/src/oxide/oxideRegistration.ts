@@ -11,11 +11,12 @@ import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
  *
  * One machine, two entry points. `startOxideRegistrationSession` prechecks the name, derives the
  * registration SIPA, obtains the NameClaim (+ signed terms) and the consent signature,
- * persists an `awaiting_deposit` record, and broadcasts the SIPA to relayers — returning the deposit
- * address for the UI to fund. `resumeOxideRegistration` ticks the pending record from ANY point to
- * on-chain confirmation: it reads the Registry (authoritative), observes the deposit and sweep for
- * progress, and re-broadcasts (re-deriving the consent and re-requesting the claim) when the relayer
- * never heard about the SIPA. The record exists before the claim, so no crash strands a registration.
+ * persists an `awaiting_deposit` record, and returns the deposit address with the broadcast payload,
+ * which the sheet that shows the address owes to the broadcast ledger. `resumeOxideRegistration`
+ * ticks the pending record from ANY point to on-chain confirmation: it reads the Registry
+ * (authoritative) and observes the deposit and sweep for progress; a forced tick re-derives the
+ * consent and re-requests the claim. The record exists before the claim, so no crash strands a
+ * registration.
  *
  * Pure over injected collaborators (claim server client, L1 reader, SIPA deriver, broadcaster,
  * deposit reader) so the full sequence is testable without HTTP/RPC/real passkeys. Deterministic
@@ -383,8 +384,8 @@ export interface PendingRegistrationStoreLike {
  * L1 deposit/sweep reads for a registration SIPA — the progress signal behind the registry read.
  *
  * What the tick expects of the set: `readBalance` and `floor` may each come back without a figure.
- * Either gap leaves the funding verdict unknown, so the record keeps its phase and only a positive
- * balance nudges a re-broadcast. `readSweeps` and `scheduleFee` must produce a value; a rejection
+ * Either gap leaves the funding verdict unknown, so the record keeps its phase. `readSweeps` and
+ * `scheduleFee` must produce a value; a rejection
  * there ends the tick on its transient retry.
  */
 export interface RegistrationDepositReader {
@@ -411,7 +412,7 @@ export interface OxideSignDeps {
   passkey?: AccountPasskey
   /** The passkey credential id (base64url) — the install's `addAuthKey` metadata. */
   credentialId: string
-  /** L1 reads the re-broadcast rebuild needs (the AccountMetadataRegistry pointer + the install op hash). */
+  /** L1 reads a broadcast rebuild needs (the AccountMetadataRegistry pointer + the install op hash). */
   l1: RegistrationL1Reads
   deriveRegistrationSipa: RegistrationSipaDeriver
   persistStealthScalar?: (scalar: bigint) => Promise<void>
@@ -471,8 +472,8 @@ export interface OxideResumeDeps {
    *  Return null (or throw) when secrets are unavailable — the tick stays pending. */
   getSignDeps?: (record: PendingRegistrationRecord) => Promise<OxideSignDeps | null>
   /**
-   * Owes the record's broadcast to the ledger. Idempotent: an owed or landed one is left as is.
-   * `payload` is one this tick just signed; `now` drops the ledger's backoff for it.
+   * Owes the record's broadcast to the ledger, for a forced tick: the user asked from the sheet that
+   * shows the address. Idempotent. `payload` is one this tick just signed; `now` drops the backoff.
    */
   oweBroadcast?: (
     record: PendingRegistrationRecord,
@@ -653,7 +654,6 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       fundingTxHash: undefined,
       sweptAt: undefined,
       sweepTxHash: undefined,
-      lastBroadcastAt: undefined,
       nextAttemptAt: undefined,
       endTime: undefined,
       ...(deps.refundedEntry ? { refundedEntry: deps.refundedEntry } : {}),
@@ -850,18 +850,16 @@ async function resumeTickBody(
       .catch(() => {})
   }
 
-  // ── The broadcast is the ledger's: it retries an owed one until the chain shows it, and asks the
-  //    chain first, so owing one already landed costs a read, not a proof. A forced tick (the user
-  //    refreshing a lapsed quote, or retrying) re-signs the claim now and hands the ledger the
-  //    fresh payload. A record whose predecessor spent the account's one-shot rail has nothing to
-  //    publish: only a manual sweep registers it, and a forced tick only renews its claim. ──
+  // ── The broadcast is the ledger's, owed by the surface that shows the address; a tick only reads.
+  //    A forced tick (the user refreshing a lapsed quote, or retrying) re-signs the claim now and
+  //    hands the ledger the fresh payload. A record whose predecessor spent the account's one-shot
+  //    rail has nothing to publish: only a manual sweep registers it, and a forced tick only
+  //    renews its claim. ──
   const spent = record.replaced?.broadcastSpent === true
   const sweptBefore = record.sweptAt !== undefined || record.sweepTxHash !== undefined
   if (swept || sweptBefore || (spent && !opts.force)) return backoff(RESUME_DETECT_POLL_MS)
-  if (!opts.force || (!spent && record.broadcast)) {
-    if (!spent) await deps.oweBroadcast?.(record).catch(() => {})
+  if (!opts.force || (!spent && record.broadcast))
     return backoff(unreadDeposit ? RESUME_TRANSIENT_RETRY_MS : RESUME_DETECT_POLL_MS)
-  }
   let signDeps: OxideSignDeps | null = null
   try {
     signDeps = (await deps.getSignDeps?.(record)) ?? null
@@ -1051,12 +1049,11 @@ export async function recordRegistrationBroadcastSent(
   pendingStore: PendingRegistrationStoreLike,
   account: string,
   sipaAddress: string,
-  now: number = Date.now(),
 ): Promise<void> {
   const current = pendingStore.get(account)
   if (!current) return
   const patch: Partial<PendingRegistrationRecord> = eqAddr(current.sipaAddress, sipaAddress)
-    ? { broadcast: true, lastBroadcastAt: now }
+    ? { broadcast: true }
     : {
         replaced: {
           sipaAddress: current.replaced?.sipaAddress ?? sipaAddress,
