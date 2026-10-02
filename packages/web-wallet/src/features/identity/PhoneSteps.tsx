@@ -7,7 +7,7 @@ import {
   type StepsHero,
   stepsCopyFor,
 } from "@obsidion/passkey-web"
-import { useId, type ReactNode } from "react"
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import qrPreview from "../../assets/onboarding/passkey-qr-preview.png"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
@@ -95,13 +95,34 @@ function WarningMark() {
   )
 }
 
+/** The gold box on a sign-up step: what losing the passkey, or the key, means. */
+export function PasskeyWarn({
+  alert,
+  testId,
+  children,
+}: {
+  /** Announced to assistive technology when it appears. */
+  alert?: boolean
+  testId?: string
+  children: ReactNode
+}) {
+  return (
+    <div className="ww-passkey-warn" role={alert ? "alert" : undefined} data-testid={testId}>
+      <Icon name="alert-triangle" size={16} color="var(--accent-gold)" />
+      <div className="ww-passkey-warn__body">{children}</div>
+    </div>
+  )
+}
+
 /**
  * The creation sheet, the campaign's sign-up sheet in the wallet's frame so a passkey is offered the
- * same way on both fronts. The phone is the button drawn over a blurred picture of the browser's QR
- * step, so the picture is not taken for the code to scan; a security key is the link under the card.
- * Each opens the browser's sheet on its own route. Where the browser reports no phone route the key
- * is the only way, so the sheet says so and skips the preview. `reach` is required so a new call
- * site cannot silently show a browser the phone route it just said it lacks.
+ * same way on both fronts. The phone variant: the button drawn over a blurred picture of the
+ * browser's QR step, so the picture is not taken for the code to scan, and under the card a link
+ * that swaps the sheet to its key variant. The key variant: what a key means for the wallet, the
+ * button that opens the browser's sheet on the key, and a way back. Only the two buttons open the
+ * browser's sheet. Where the browser reports no phone route the key variant is all there is, with
+ * no way back. `reach` is required so a new call site cannot silently show a browser the phone route
+ * it just said it lacks.
  */
 export function PhoneSteps({
   onChoose,
@@ -120,11 +141,27 @@ export function PhoneSteps({
   /** Both routes wait: what they would commit to is not priced yet, or cannot be afforded. */
   disabled?: boolean
 }) {
-  const copy = stepsCopyFor(reach)
+  const [keyPicked, setKeyPicked] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const swapped = useRef(false)
+  // A swap removes the control that had focus; the variant's primary button takes it.
+  useEffect(() => {
+    if (!swapped.current) return
+    swapped.current = false
+    root.current?.querySelector<HTMLElement>(".ww-phone-steps__primary")?.focus()
+  }, [keyPicked])
+  const pick = (key: boolean) => {
+    swapped.current = true
+    setKeyPicked(key)
+  }
+  const reachCopy = stepsCopyFor(reach)
+  const keyOnly = reachCopy === PHONE_STEPS_COPY.noPhone
+  const copy = keyPicked ? PHONE_STEPS_COPY.noPhone : reachCopy
   const [route, alt] = copy.routes
   const phone = route.hint === "hybrid"
   return (
     <div
+      ref={root}
       className="ww-invite-spinner ww-phone-steps ww-phone-steps--create"
       data-testid="phone-steps"
     >
@@ -145,7 +182,7 @@ export function PhoneSteps({
               </span>
               <button
                 type="button"
-                className="zkm-btn-reset ww-phone-steps__show"
+                className="zkm-btn-reset ww-phone-steps__show ww-phone-steps__primary"
                 data-testid="phone-steps-continue"
                 disabled={disabled}
                 onClick={() => onChoose([route.hint])}
@@ -167,17 +204,22 @@ export function PhoneSteps({
               </p>
               <SupportedPasskeys />
             </div>
+            <PasskeyWarn>
+              <p>{PHONE_STEPS_COPY.loss}</p>
+            </PasskeyWarn>
           </div>
         </>
       ) : (
         <>
-          <p className="ww-phone-steps__hint">
-            {PHONE_STEPS_COPY.noPhone.note} {PHONE_STEPS_COPY.noPhone.keys}
-          </p>
+          <PasskeyWarn alert>
+            <p>{PHONE_STEPS_COPY.noPhone.note}</p>
+            <p>{PHONE_STEPS_COPY.noPhone.models}</p>
+          </PasskeyWarn>
           {details}
           <PrimaryGradientButton
             title={route.label}
             testId="phone-steps-continue"
+            className="ww-phone-steps__primary"
             isDisabled={disabled}
             onClick={() => onChoose([route.hint])}
           />
@@ -189,9 +231,20 @@ export function PhoneSteps({
           className="zkm-btn-reset ww-phone-steps__alt"
           data-testid="phone-steps-security-key"
           disabled={disabled}
-          onClick={() => onChoose([alt.hint])}
+          onClick={() => pick(true)}
         >
           {alt.label}
+        </button>
+      )}
+      {keyPicked && !keyOnly && (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-phone-steps__alt"
+          data-testid="phone-steps-back"
+          disabled={disabled}
+          onClick={() => pick(false)}
+        >
+          {PHONE_STEPS_COPY.noPhone.back}
         </button>
       )}
       <p className="ww-phone-steps__legal">

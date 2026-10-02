@@ -4872,12 +4872,33 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-phone-steps__supported-label:focus-visible + .ww-phone-steps__tip {
   display: block;
 }
-.ww-phone-steps__hint {
-  margin: -6px 0 0;
+/* The gold box on a sign-up step: what losing the passkey, or the key, means. */
+.ww-passkey-warn {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid rgba(238, 208, 78, 0.35);
+  border-radius: 12px;
+  background: rgba(238, 208, 78, 0.07);
+  text-align: left;
+}
+.ww-passkey-warn > svg {
+  flex: none;
+  margin-top: 1px;
+}
+.ww-passkey-warn__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.ww-passkey-warn__body p {
+  margin: 0;
   font-size: 12px;
   line-height: 1.4;
-  text-align: center;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 .ww-phone-steps__legal {
   margin: 4px 0 0;

@@ -5511,6 +5511,11 @@ describe("deposit terms step — before any passkey prompt", () => {
       await click("Claim tag")
       await settleReads()
       await click(label)
+      if (route === "security-key") {
+        // The link only swaps the sheet to its key variant; that variant's button creates.
+        expect(gate).not.toHaveBeenCalled()
+        await click("Create account with my security key")
+      }
       expect(gate.mock.calls[0]?.[0]).toMatchObject({ purpose: "create", unheld: route })
       expect(h.createAccount.mock.calls[0]?.[5]).toMatchObject({ route })
     })
@@ -5532,6 +5537,8 @@ describe("deposit terms step — before any passkey prompt", () => {
         container.querySelector<HTMLButtonElement>('[data-testid="phone-steps-security-key"]')
       expect(phone().disabled).toBe(true)
       expect(key()?.disabled).toBe(true)
+      // A laptop reads the loss line on the sheet itself, never as a second notice above it.
+      expect(container.querySelector('[data-testid="passkey-loss-notice"]')).toBeNull()
       // A browser that reaches no phone is offered its key alone, never a phone it cannot use.
       await act(async () => answer("no-hybrid"))
       expect(phone().disabled).toBe(false)
@@ -5540,7 +5547,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(h.createAccount).not.toHaveBeenCalled()
     })
 
-    it("a phone's own card starts the creation with no pick of its own", async () => {
+    it("a phone's own card warns of loss, then starts the creation with no pick of its own", async () => {
       const ua = vi
         .spyOn(navigator, "userAgent", "get")
         .mockReturnValue(
@@ -5552,8 +5559,16 @@ describe("deposit terms step — before any passkey prompt", () => {
         pendingClaim(TICKET_CLAIM)
         const gate = pickingGate()
         h.gateHook = () => ({ gate, state: { kind: "idle" }, cancel: () => {}, dismiss: () => {} })
-        await walkToPasskey()
+        await render("/claim")
+        await typeTag("taga")
+        await click("Claim tag")
+        await settleReads()
+        expectWelcomeStep()
+        // A phone has no sheet, so the loss line sits with its button, before any tap.
+        expect(container.querySelectorAll('[data-testid="passkey-loss-notice"]')).toHaveLength(1)
         expect(container.querySelector('[data-testid="phone-steps"]')).toBeNull()
+        expect(h.createAccount).not.toHaveBeenCalled()
+        await click("Create account with passkey")
         expect(pickOf(gate.mock.calls[0]?.[0])).toBeUndefined()
       } finally {
         ua.mockRestore()
@@ -5594,6 +5609,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await click("Claim tag")
       await settleReads()
       await click("Have a security key? Use it instead")
+      await click("Create account with my security key")
       await settleReads()
       expect(gate.mock.calls[0]?.[0]).toMatchObject({ purpose: "create", unheld: "security-key" })
       expect(container.querySelector('[data-testid="create-refused"]')).not.toBeNull()
@@ -6479,5 +6495,33 @@ describe("deposit terms step — before any passkey prompt", () => {
     // ask for once Home is up, so the wizard keeps no screen of its own.
     expect(container.textContent).toContain("all-set")
     expect(container.textContent).not.toContain("@taga is reserved for you")
+  })
+})
+
+describe("the loss line on an ordinary sign-up", () => {
+  const PHONE_UA =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1"
+  const notices = () => container.querySelectorAll('[data-testid="passkey-loss-notice"]').length
+
+  it("a phone reads it on the terms sheet before Deposit, which then starts the creation", async () => {
+    const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(PHONE_UA)
+    try {
+      await render("/claim/taga")
+      await click("landing-signin")
+      expect(notices()).toBe(1)
+      expect(container.textContent).toContain("Lose your passkey, lose the wallet.")
+      expect(h.createAccount).not.toHaveBeenCalled()
+      await clickDeposit()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+    } finally {
+      ua.mockRestore()
+    }
+  })
+
+  it("a laptop has no notice on the terms sheet: its creation sheet carries the line", async () => {
+    await render("/claim/taga")
+    await click("landing-signin")
+    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
+    expect(notices()).toBe(0)
   })
 })

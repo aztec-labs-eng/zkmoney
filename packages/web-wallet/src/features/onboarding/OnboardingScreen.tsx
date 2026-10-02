@@ -55,9 +55,10 @@ import {
   type RefusalState,
   type RouteRefusal,
 } from "../identity/PasskeyRefusal"
-import { GateStep, PhoneSteps } from "../identity/PhoneSteps"
+import { GateStep, PasskeyWarn, PhoneSteps } from "../identity/PhoneSteps"
 import { signOut } from "../identity/signOut"
 import {
+  PHONE_STEPS_COPY,
   currentDevicePosture,
   currentOpenInBrowserHref,
   inAppBrowserRefusal,
@@ -2660,6 +2661,12 @@ export function OnboardingScreen({
       />
     ) : (
       <div className="ww-deposit-actions">
+        {/* A laptop reads this on its sheet; a phone has no sheet, so it reads it with its button. */}
+        {currentDevicePosture() === "phone" && (
+          <PasskeyWarn testId="passkey-loss-notice">
+            <p>{PHONE_STEPS_COPY.loss}</p>
+          </PasskeyWarn>
+        )}
         <PrimaryGradientButton
           title={
             fromPaylink
