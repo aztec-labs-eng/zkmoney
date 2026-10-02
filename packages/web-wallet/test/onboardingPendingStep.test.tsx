@@ -1220,17 +1220,15 @@ describe("pending step — deferred broadcast behind the held address", () => {
     )
   }
 
-  it("holds the address and the retry while publishing, then shows the address when it lands", async () => {
+  it("shows the address while publishing, with its status until it lands", async () => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     let release!: (ok: boolean) => void
     await walkDeferred(new Promise<boolean>((r) => (release = r)))
-    // Nothing sweeps a deposit at the address until its broadcast lands, so nothing shows it.
-    expect(container.innerHTML).not.toContain(`0x${"0".repeat(38)}c3`)
-    expect(container.textContent).not.toContain("0x000000...0000c3")
+    expect(container.textContent).toContain("0x000000...0000c3")
+    expect(container.textContent).toContain("Send to")
     expect(
       container.querySelector('[data-testid="registration-address-publishing"]'),
     ).not.toBeNull()
-    expect(container.textContent).not.toContain("Send to")
     expect(container.textContent).toContain("Publishing your deposit address…")
     expect(button("Retry")).toBeUndefined()
     await act(async () => {
@@ -1238,7 +1236,6 @@ describe("pending step — deferred broadcast behind the held address", () => {
       release(true)
     })
     expect(container.textContent).toContain("0x000000...0000c3")
-    expect(container.textContent).toContain("Send to")
     expect(container.querySelector('[data-testid="registration-address-publishing"]')).toBeNull()
     expect(container.textContent).not.toContain("Publishing your deposit address…")
     expect(h.buildRetrySignDeps).not.toHaveBeenCalled()
@@ -1264,8 +1261,8 @@ describe("pending step — deferred broadcast behind the held address", () => {
         .find((b) => b.textContent?.startsWith("Deposit"))!
         .click(),
     )
-    // The proof behind the address has begun; the address waits for it.
-    expect(container.textContent).not.toContain("0x000000...0000c3")
+    // The proof behind the address has begun, and the address shows beside its status.
+    expect(container.textContent).toContain("0x000000...0000c3")
     expect(start).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain("Publishing your deposit address…")
   })

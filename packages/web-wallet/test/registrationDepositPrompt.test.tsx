@@ -490,7 +490,7 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
 
-  it("an unpublished registration still being re-sent in the background holds its address until it lands", async () => {
+  it("shows an unpublished registration's address at once, with its publishing status until it lands", async () => {
     await pendingName({ broadcast: false, retries: 1 })
     paidTerms()
     await render()
@@ -499,9 +499,9 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
       `Send at least ${ask("standard")} to claim your tag and activate your account.`,
     )
     expect(container.textContent).not.toContain("was not published")
+    // Safe to fund now: the ledger publishes it, and funds wait at the address meanwhile.
+    expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
     expect(container.textContent).toContain("Getting your fresh deposit address ready.")
-    expect(container.innerHTML).not.toContain(SIPA)
-    expect(button("Connect your wallet")).toBeUndefined()
     expect(button("Check registration")).toBeUndefined()
 
     await act(async () => {

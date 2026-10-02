@@ -21,6 +21,10 @@ import { broadcastState } from "./broadcastState"
 /** How long a broadcast waits for an unlock or a claim server before asking again. */
 export const WAIT_MS = 30_000
 
+/** Why the ledger waits on a broadcast, as the executors report it to a status row. */
+export const WAITING_FOR_UNLOCK = "Waiting for unlock"
+export const WAITING_FOR_REGISTRATION = "Waiting for the tag to register"
+
 let ledger: BroadcastLedger | undefined
 
 export function getBroadcastLedger(): BroadcastLedger {

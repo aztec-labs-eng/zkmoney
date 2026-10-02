@@ -97,7 +97,12 @@ import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsors
 import { RegistrationPendingError } from "../onboarding/registrationRail"
 import { registrationScheduleForSipa } from "../onboarding/webRegistration"
 import { RAIL_REGISTERED } from "../onboarding/rails"
-import { WAIT_MS, getBroadcastLedger } from "../broadcasts/broadcasts"
+import {
+  WAITING_FOR_REGISTRATION,
+  WAITING_FOR_UNLOCK,
+  WAIT_MS,
+  getBroadcastLedger,
+} from "../broadcasts/broadcasts"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
@@ -143,6 +148,8 @@ export interface DepositAddress {
    * one fails; the ledger keeps the broadcast owed either way.
    */
   publish?: () => Promise<void>
+  /** Owes the broadcast to the ledger, durably, without waiting for it: what funding needs first. */
+  owe?: () => Promise<void>
 }
 
 /**
@@ -368,13 +375,6 @@ export interface SipaDepositGateway {
     contractService: ContractService,
     tag: string,
   ): Promise<DepositAddress | null>
-  /**
-   * Whether the address handed out for `tag` has had its broadcast land — the deferred slot the
-   * sync loop finishes in the background. A screen holding a deferred address polls this to
-   * re-enable wallet funding in place, without re-deriving. Address-matched, so a replacement
-   * derivation never reads as this one published.
-   */
-  addressPublished(tag: string, address: Address): Promise<boolean>
   /**
    * Full self-initiated deposit: transfer `amountDisplay` of the token from the connected L1 wallet
    * to `target` (optionally minting first on the sandbox faucet token), waiting for that address's
@@ -689,11 +689,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const cacheKey = this.addressCacheKey(tuple, tag)
     const cached = readCachedSipa(cacheKey)
     const publish = (entry: CachedSipa) => () => this.publish(cacheKey, entry, opts?.onStage)
+    const owe = (entry: CachedSipa) => () => this.owe(cacheKey, entry)
 
     // An address shown before its broadcast landed: its broadcast is still owed, and finishing it
     // is what keeps whatever was sent to it from stranding.
     if (cached && decideSipaCache(cached, opts?.fresh ?? false) === "republish") {
-      return { address: cached.address, name, publish: publish(cached) }
+      return { address: cached.address, name, publish: publish(cached), owe: owe(cached) }
     }
 
     // Pool entries were broadcast in the background and never shown to anyone, so popping one is
@@ -719,7 +720,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         throw err
       }
       await this.rearmDepositRecord(filling.address)
-      return { address: filling.address, name, publish: publish(filling) }
+      return { address: filling.address, name, publish: publish(filling), owe: owe(filling) }
     }
 
     const keys = await this.unlockedKeys(wallet)
@@ -740,7 +741,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // relayer it exists — so hand it back now and publish behind it. Funds sent before that
     // lands sit at the counterfactual address (not lost) but are not swept until the relayer is
     // told. Callers that show or fund the address publish it first.
-    return { address, name, publish: publish(entry) }
+    return { address, name, publish: publish(entry), owe: owe(entry) }
   }
 
   async pooledDepositAddress(
@@ -757,11 +758,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     await getBroadcastLedger().markShown(entry.address)
     void this.refillPool(wallet, contractService, tuple, cacheKey)
     return { address: entry.address, name: tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag }
-  }
-
-  async addressPublished(tag: string, address: Address): Promise<boolean> {
-    const cached = readCachedSipa(this.addressCacheKey(await getOxideTuple(this.config), tag))
-    return !!cached?.published && cached.address.toLowerCase() === address.toLowerCase()
   }
 
   /**
@@ -1009,12 +1005,18 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     onStage?: (stage: DepositStage) => void,
   ): Promise<void> {
     if (isPublished(cacheKey, entry)) return
+    await this.owe(cacheKey, entry)
+    onStage?.("broadcasting")
+    await this.waitForBroadcast(entry.address)
+  }
+
+  /** Owe the address's broadcast as one the user holds. */
+  private async owe(cacheKey: string, entry: CachedSipa): Promise<void> {
+    if (isPublished(cacheKey, entry)) return
     await this.oweSlot(cacheKey, entry, "deposit", Date.now())
     // The user is asking for it again: a job that stopped retrying on its own tries again.
     const job = getBroadcastLedger().get(entry.address)
     if (job && needsAttention(job)) await getBroadcastLedger().retryNow(entry.address)
-    onStage?.("broadcasting")
-    await this.waitForBroadcast(entry.address)
   }
 
   /**
@@ -1071,7 +1073,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         if (job.source.type !== "slot") throw new BroadcastAbandoned("Not a deposit address")
         this.bind(wallet)
         const keys = await this.unlockedKeys(wallet)
-        if (!keys) throw new BroadcastDeferred(Date.now() + WAIT_MS, "Waiting for unlock")
+        if (!keys) throw new BroadcastDeferred(Date.now() + WAIT_MS, WAITING_FOR_UNLOCK)
         const tuple = await getOxideTuple(this.config)
         const contractService = ContractService.getInstance()
         let sponsor: ClaimSponsorContext
@@ -1083,7 +1085,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         } catch (err) {
           if (!(err instanceof RegistrationPendingError)) throw err
           this.registrationPending.set(job.address, err)
-          throw new BroadcastDeferred(Date.now() + WAIT_MS, err.message)
+          throw new BroadcastDeferred(Date.now() + WAIT_MS, WAITING_FOR_REGISTRATION)
         }
         this.registrationPending.delete(job.address)
         const entry: CachedSipa = {
@@ -1266,7 +1268,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const onStage = params.onStage ?? (() => {})
     // Funds the address the caller is already showing. Deriving one here would send to an address
     // the user never saw — and, since each derivation is single-use, burn a second proof.
-    const { address, name, publish } = params.target
+    const { address, name, publish, owe } = params.target
     const [meta, tuple] = await Promise.all([this.tokenMeta(), getOxideTuple(this.config)])
     const token = params.token?.address ?? (requireTupleField(tuple, "token") as Address)
     const decimals = params.token?.decimals ?? meta.decimals
@@ -1290,9 +1292,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
     }
 
-    // Unlike a displayed address — which is safe to hand out early, since an unswept SIPA just
-    // waits — this path is about to MOVE money, so it funds only an address whose broadcast landed.
-    if (publish) throw new Error("Publish this deposit address before funding it")
+    // Funds sent before the broadcast lands wait at the address, and the ledger keeps the broadcast
+    // owed until it does: owing it is all funding needs.
+    if (owe) await owe()
+    if (publish) void publish().catch(() => {})
 
     // Desktop launcher: no injected wallet exists in the dedicated Chrome profile, so the prepared
     // transfer is handed to a helper page in the user's DEFAULT browser (where their wallet lives)

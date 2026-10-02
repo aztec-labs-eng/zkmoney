@@ -19,7 +19,7 @@ import { registrationBroadcastSeen, unlockedSessionKeys } from "../onboarding/re
 import { rememberReissuedClaim } from "../onboarding/registrationTerms"
 import { buildWebDetectionDeps, getPendingStore } from "../onboarding/webRegistration"
 import { createWebRegistrationBroadcaster } from "../onboarding/webRegistrationBroadcast"
-import { WAIT_MS, freshPayloads, payloadDeadlineMs } from "./broadcasts"
+import { WAITING_FOR_UNLOCK, WAIT_MS, freshPayloads, payloadDeadlineMs } from "./broadcasts"
 
 export function registrationExecutor(
   wallet: ObsidionWallet,
@@ -74,7 +74,7 @@ export function registrationExecutor(
       const keys = await unlockedSessionKeys(wallet)
       const owned =
         keys?.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()
-      if (!keys || !owned) throw new BroadcastDeferred(Date.now() + WAIT_MS, "Waiting for unlock")
+      if (!keys || !owned) throw new BroadcastDeferred(Date.now() + WAIT_MS, WAITING_FOR_UNLOCK)
       // A cached payload whose claim or signed terms have lapsed would be refused at the sweep.
       const cached = freshPayloads.get(job.address)
       const fresh = cached && payloadDeadlineMs(cached) > Date.now() + WAIT_MS ? cached : undefined
