@@ -72,7 +72,6 @@ import {
   deriveBootstrapKey,
   BroadcastAbandoned,
   BroadcastDeferred,
-  needsAttention,
   setupSipaDiscovery,
   syncSipaDeposits,
   SIPADepositStore,
@@ -989,9 +988,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   private async owe(cacheKey: string, entry: CachedSipa): Promise<void> {
     if (isPublished(cacheKey, entry)) return
     await this.oweSlot(cacheKey, entry, "deposit", Date.now())
-    // The user is asking for it again: a job that stopped retrying on its own tries again.
-    const job = getBroadcastLedger().get(entry.address)
-    if (job && needsAttention(job)) await getBroadcastLedger().retryNow(entry.address)
   }
 
   /**

@@ -49,27 +49,11 @@ export interface BroadcastJob {
 
 export const BROADCASTS_STORAGE_KEY = "@obsidion/sipa-broadcasts"
 
-/** Failures after which a job no one funded stops retrying on its own. */
-export const BROADCAST_ATTEMPT_LIMIT = 3
+const RETRY_BACKOFF_MS = [30_000, 2 * 60_000, 10 * 60_000, 60 * 60_000]
 
-const RETRY_BACKOFF_MS = [30_000, 2 * 60_000, 10 * 60_000]
-
-/** Wait before the next attempt after `failures` failed ones. */
+/** Wait before the next attempt after `failures` failed ones. A job never stops retrying. */
 export function retryDelay(failures: number): number {
   return RETRY_BACKOFF_MS[Math.min(failures, RETRY_BACKOFF_MS.length) - 1] ?? 0
-}
-
-/**
- * A failed job stops retrying on its own only when nothing depends on it: the registration gates
- * every other broadcast, and a funded address holds the user's money.
- */
-export function needsAttention(job: BroadcastJob): boolean {
-  return (
-    job.state === "queued" &&
-    job.failures >= BROADCAST_ATTEMPT_LIMIT &&
-    job.kind !== "registration" &&
-    job.fundedAt === undefined
-  )
 }
 
 const keyOf = (address: string) => address.toLowerCase()
@@ -142,7 +126,7 @@ export class BroadcastLedger {
     )
   }
 
-  /** Funds are waiting on it: a job backing off or parked runs at once. */
+  /** Funds are waiting on it: a job backing off runs at once. */
   async markFunded(address: string, now: number = Date.now()): Promise<void> {
     await this.update(address, (job) =>
       job.fundedAt !== undefined

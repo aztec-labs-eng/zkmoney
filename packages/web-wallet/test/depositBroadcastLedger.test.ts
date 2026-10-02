@@ -174,6 +174,18 @@ describe("deposit addresses on the broadcast ledger", () => {
     expect(shown.address).toBe(pooled)
   })
 
+  it("leaves broadcasts that keep failing out of the publishing limit", async () => {
+    const gw = gateway()
+    for (let i = 0; i < 2; i++) {
+      const shown = await gw.depositAddress(wallet, {} as never, "alice")
+      await shown.owe!()
+      for (let f = 0; f < 2; f++) await getBroadcastLedger().markFailed(shown.address, "offline")
+    }
+    await expect(
+      gw.depositAddress(wallet, {} as never, "alice", { publishingLimit: 2 }),
+    ).resolves.toMatchObject({ address: address(2) })
+  })
+
   it("refills the pool once a view takes from it", async () => {
     const gw = gateway()
     await refill(gw)
@@ -213,22 +225,6 @@ describe("deposit addresses on the broadcast ledger", () => {
     await vi.waitFor(() => expect(recording).toHaveBeenCalled())
     await gw.slotExecutor(wallet).onLanded!(job)
     expect(readSipaPool(CACHE_KEY)).toEqual([])
-  })
-
-  it("tries a stopped address again when the user publishes it", async () => {
-    const gw = gateway()
-    const fresh = await gw.depositAddress(wallet, {} as never, "alice")
-    const ledger = getBroadcastLedger()
-    await ledger.enqueue({
-      address: fresh.address,
-      kind: "deposit",
-      scope: null,
-      source: { type: "slot", cacheKey: CACHE_KEY, day: 7, nonce: 0 },
-    })
-    for (let i = 0; i < 3; i++) await ledger.markFailed(fresh.address, "offline", 0)
-    run(gw)
-    await fresh.publish!()
-    expect(h.sent).toEqual([fresh.address.toLowerCase()])
   })
 
   it("rejects publish with the registration's wait while no rail can pay, keeping it owed", async () => {

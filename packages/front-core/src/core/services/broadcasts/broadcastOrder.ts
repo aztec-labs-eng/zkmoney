@@ -5,7 +5,7 @@
  * broadcast is sponsored before the name lands. Then funded addresses, then the user's own, then
  * the pool, each oldest first.
  */
-import { needsAttention, type BroadcastJob } from "./BroadcastLedger"
+import type { BroadcastJob } from "./BroadcastLedger"
 
 const rank = (job: BroadcastJob) =>
   job.fundedAt !== undefined ? 0 : job.kind === "registration" ? 1 : job.kind === "deposit" ? 2 : 3
@@ -24,14 +24,14 @@ export function nextBroadcast(
   { runnable = () => true }: { runnable?: (job: BroadcastJob) => boolean } = {},
 ): BroadcastJob | undefined {
   return contenders(jobs)
-    .filter((job) => (job.retryAt ?? 0) <= now && !needsAttention(job) && runnable(job))
+    .filter((job) => (job.retryAt ?? 0) <= now && runnable(job))
     .sort((a, b) => rank(a) - rank(b) || a.createdAt - b.createdAt)[0]
 }
 
 /** When a contender's retry time comes up, if none is due now. */
 export function nextRetryAt(jobs: readonly BroadcastJob[], now: number): number | undefined {
   const times = contenders(jobs)
-    .filter((job) => !needsAttention(job) && job.retryAt !== undefined && job.retryAt > now)
+    .filter((job) => job.retryAt !== undefined && job.retryAt > now)
     .map((job) => job.retryAt!)
   return times.length > 0 ? Math.min(...times) : undefined
 }

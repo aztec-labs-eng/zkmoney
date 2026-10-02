@@ -1,7 +1,7 @@
 /**
  * Runs the ledger's broadcasts, one at a time, in `nextBroadcast`'s order, until each has landed.
- * A user-visible job's attempts run as one resumable operation: the leave guard holds while this
- * page proves it, and a reload re-queues it instead of failing it. Each attempt first asks whether
+ * A shown job's attempts run as one resumable operation, which a reload re-queues instead of
+ * failing. A failed attempt is retried after a backoff, without end. Each attempt first asks whether
  * the broadcast already landed, so a broadcast an earlier page sent is never proven twice.
  */
 import type { OperationStore } from "../operations/OperationStore"
@@ -64,8 +64,8 @@ export interface BroadcastSchedulerDeps {
    * starts under it. The owner kicks the scheduler when it ends.
    */
   busy?(): boolean
-  /** How a job's operation reads in the bell; none for a job nobody has seen. */
-  describe(job: BroadcastJob): { flow: string; summary: string } | undefined
+  /** The operation a job's attempts run as; none for a job nobody has seen. */
+  describe(job: BroadcastJob): { flow: string; summary: string; background?: boolean } | undefined
   now?(): number
 }
 
