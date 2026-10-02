@@ -73,7 +73,11 @@ export function PaylinkInfoModal({
           type="button"
           className="zkm-btn-reset zkm-pressable ww-deposit__btn"
           onClick={() => {
-            if (offerHide && dontShowAgain) deviceStorage.setItem(HIDE_KEY, "true")
+            try {
+              if (offerHide && dontShowAgain) deviceStorage.setItem(HIDE_KEY, "true")
+            } catch {
+              // Full or blocked storage: the modal shows again next time.
+            }
             onGotIt()
           }}
         >
