@@ -13,7 +13,7 @@ import {
   type Hex,
   type WalletClient,
 } from "viem"
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useAccount, useSwitchChain } from "wagmi"
 import { useAccountModal, useConnectModal } from "@rainbow-me/rainbowkit"
 import {
@@ -24,6 +24,7 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { l1ChainFor } from "../../config/env"
 import { wagmiConfig } from "./wagmi"
+import { clearWalletPrompt } from "./walletPrompt"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
 
@@ -199,6 +200,14 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
       ? selected
       : accounts[0] ?? null
 
+  // A request the wallet holds dies with its connection: another account, or none, can never
+  // answer it, and the page-wide slot must not keep refusing the wallet that is here now.
+  const holder = useRef<Hex | null>(null)
+  useEffect(() => {
+    if (holder.current && holder.current !== account) clearWalletPrompt()
+    holder.current = account
+  }, [account])
+
   const expectedChainId = opts?.expectedChainId
   const wrongChain = expectedChainId != null && chainId != null && chainId !== expectedChainId
 
@@ -229,6 +238,7 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
 
   const disconnect = useCallback(() => {
     setSelected(null)
+    clearWalletPrompt()
     const config = wagmiConfig()
     // Tear the wallet's session down best-effort, then drop ours regardless. wagmi clears its
     // state only after the wallet answers, and a phone that dropped the session answers a

@@ -67,7 +67,7 @@ const set = (next: OpenRequest | undefined) => {
   listeners.forEach((listener) => listener())
 }
 
-/** Forgets the open request. Tests use it between cases; in the app only the wallet's answer settles one. */
+/** Forgets the open request: the wallet that held it is gone, so its answer can never arrive. */
 export function clearWalletPrompt(): void {
   set(undefined)
 }
