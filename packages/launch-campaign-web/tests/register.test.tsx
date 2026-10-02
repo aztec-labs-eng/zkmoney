@@ -585,6 +585,27 @@ describe("refusals and cancels", () => {
     expect(join).toHaveBeenCalled()
   })
 
+  it("an extension's own passkey error says to turn it off, not that the reserve failed", async () => {
+    posture.device = "phone"
+    const err = new Error("Something went wrong.")
+    err.stack =
+      "Error: Something went wrong.\n    at get (chrome-extension://abc/content/fido2-page-script.js:1:1)"
+    account.select.mockRejectedValueOnce(err)
+    await render()
+    await signUp()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    expect(pane?.getAttribute("data-reason")).toBe("ExtensionError")
+    expect(pane?.textContent).toContain("another passkey manager")
+    expect(container.textContent).not.toContain("Something went wrong")
+
+    await act(async () => clickText("Report this issue"))
+    expect(report).toHaveBeenCalledWith({
+      context: "campaign:reserve",
+      title: "Passkey refused: ExtensionError",
+      error: err,
+    })
+  })
+
   it("another browser error keeps the generic sheet", async () => {
     posture.device = "phone"
     account.select.mockRejectedValueOnce(

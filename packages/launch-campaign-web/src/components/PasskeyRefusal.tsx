@@ -35,6 +35,14 @@ const CAMPAIGN_ROWS: Record<string, RefusalRow> = {
       "open zk.money on the device you signed up on.",
   },
   NotSupportedError: IN_APP_BROWSER_ROWS.NotSupportedError!,
+  ExtensionError: {
+    title: "Your password manager couldn't finish",
+    retry: true,
+    message:
+      "A password manager's browser extension took over the passkey request and couldn't finish " +
+      "it. Turn off the extension's passkey option for this site so your browser can offer " +
+      "another passkey manager, then try again.",
+  },
   NoPrfError: {
     ...REFUSAL_ROWS.NoPrfError!,
     message:
