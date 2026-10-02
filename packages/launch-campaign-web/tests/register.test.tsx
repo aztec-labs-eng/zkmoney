@@ -1684,7 +1684,10 @@ describe("the laptop help card after a closed sheet", () => {
 
   it("asks What happened? once: a pick answers and thanks, and a later card asks no more", async () => {
     await closeOnLaptop({ openFor: 25_000 })
+    const placeholder = answerSelect()!.options[0]!
     expect(answerSelect()!.value).toBe("")
+    expect(placeholder.textContent).toBe("Pick one (optional)")
+    expect(placeholder.disabled).toBe(true)
     await act(async () => pickAnswer("no_bluetooth"))
     expect(help()?.textContent).toContain("Thanks.")
     expect(answerSelect()).toBeNull()

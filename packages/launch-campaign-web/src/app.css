@@ -2246,6 +2246,13 @@ button {
   cursor: pointer;
 }
 
+/* Keeps the 16px floor that stops iOS zooming a focused control. */
+@media (max-width: 640px) {
+  .lcw-phone-help__select {
+    font-size: 16px;
+  }
+}
+
 .lcw-phone-help__select:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
