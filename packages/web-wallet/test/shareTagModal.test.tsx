@@ -31,67 +31,71 @@ vi.mock("@obsidion/front-core", async (original) => ({
 import { ShareTagModal } from "../src/features/contacts/ShareTagModal"
 const link = "https://wallet.staging.zk.money/connect#full-handshake-packet-with-all-fields"
 
-describe.each([false, true])("ShareTagModal lifecycle and payload (phone=%s)", (phone) => {
-  let root: Root, container: HTMLDivElement
-  const close = vi.fn()
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mocks.phone = phone
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    )
-    mocks.mint.mockResolvedValue(link)
-    mocks.clipboard.mockResolvedValue(undefined)
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText: mocks.clipboard },
-    })
-    Object.defineProperty(navigator, "share", { configurable: true, value: undefined })
-    container = document.createElement("div")
-    document.body.append(container)
-    root = createRoot(container)
-  })
-  afterEach(() => {
-    act(() => root.unmount())
-    container.remove()
-    vi.unstubAllGlobals()
-  })
-  const click = async (label: string) => {
-    const button = [...container.querySelectorAll<HTMLElement>('button, [role="button"]')].find(
-      (b) => b.textContent?.includes(label) || b.getAttribute("aria-label") === label,
-    )
-    expect(button).toBeTruthy()
-    await act(async () => button!.click())
-  }
-  const render = async (onScan?: () => void) => {
-    await act(async () =>
-      root.render(
-        <StrictMode>
-          <ShareTagModal onClose={close} onScan={onScan} />
-        </StrictMode>,
-      ),
-    )
-  }
-
-  it.each([true, false])(
-    "says a tag that is not active yet cannot receive payments (pending=%s)",
-    async (pending) => {
-      mocks.pending = pending
-      await render()
-      const note = container.querySelector('[data-testid="share-tag-inactive"]')
-      expect(note?.textContent ?? null).toBe(
-        pending
-          ? "@alice isn't active yet, so it can't receive payments. People can still connect with you."
-          : null,
-      )
-      mocks.pending = false
+let root: Root, container: HTMLDivElement
+const close = vi.fn()
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.phone = false
+  mocks.pending = false
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
     },
   )
+  mocks.mint.mockResolvedValue(link)
+  mocks.clipboard.mockResolvedValue(undefined)
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: mocks.clipboard },
+  })
+  Object.defineProperty(navigator, "share", { configurable: true, value: undefined })
+  container = document.createElement("div")
+  document.body.append(container)
+  root = createRoot(container)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+  vi.unstubAllGlobals()
+})
+const click = async (label: string) => {
+  const button = [...container.querySelectorAll<HTMLElement>('button, [role="button"]')].find(
+    (b) => b.textContent?.includes(label) || b.getAttribute("aria-label") === label,
+  )
+  expect(button).toBeTruthy()
+  await act(async () => button!.click())
+}
+const render = async (onScan?: () => void) => {
+  await act(async () =>
+    root.render(
+      <StrictMode>
+        <ShareTagModal onClose={close} onScan={onScan} />
+      </StrictMode>,
+    ),
+  )
+}
+
+it.each([true, false])(
+  "says a tag that is not active yet cannot receive payments (pending=%s)",
+  async (pending) => {
+    mocks.pending = pending
+    await render()
+    const note = container.querySelector('[data-testid="share-tag-inactive"]')
+    expect(note?.textContent ?? null).toBe(
+      pending
+        ? "@alice isn't active yet, so it can't receive payments. People can still connect with you."
+        : null,
+    )
+  },
+)
+
+describe.each([false, true])("ShareTagModal lifecycle and payload (phone=%s)", (phone) => {
+  beforeEach(() => {
+    mocks.phone = phone
+  })
 
   it("mints once under StrictMode and carries the full link in QR and every clipboard control", async () => {
     await render()

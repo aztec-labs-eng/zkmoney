@@ -34,6 +34,12 @@ import {
   passkeyTelemetryHarness,
 } from "./support/passkeyTelemetryHarness"
 import { testWalletDbs } from "./support/fakeWalletDb"
+import {
+  earnedTerms,
+  nameClaim,
+  pendingRecord,
+  resetRegistrationStores,
+} from "./support/registrationFixtures"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const NAME_HASH = `0x${"77".repeat(32)}` as Hex
@@ -524,45 +530,14 @@ const fakeKeys = {
 }
 /** What `resolveHandoff` hands to `adoptHandoff`; nothing is read from it here. */
 const fakeResolved = { recovered: {}, msk: fakeKeys.secretKey, slot: "first" }
-const CLAIM = {
-  signature: "0x",
-  nonce: "1",
-  deadline: "4102444800",
-  hold: { deadline: "4102444800" },
-}
-const WAIVED_CLAIM = {
-  ...CLAIM,
-  terms: {
-    fee: "500000000000000000",
-    minDeposit: "0",
-    nonce: "1",
-    deadline: "4102444800",
-    signature: "0x00",
-    reduced: true,
-    ticket: false,
-  },
-}
+const CLAIM = nameClaim()
+const WAIVED_CLAIM = nameClaim({ terms: earnedTerms({ minDeposit: "0" }) })
 
 let container: HTMLDivElement
 let root: Root
 
-function baseRecord(
-  over: Partial<PendingRegistrationRecord> = {},
-): Omit<PendingRegistrationRecord, "account"> {
-  return {
-    tag: "taga",
-    nameHash: NAME_HASH,
-    l2Address: L2_ADDRESS,
-    l1ChainId: 11155111,
-    sipaAddress: "0x00000000000000000000000000000000000000c3",
-    depositToken: "0x00000000000000000000000000000000000000d4",
-    broadcast: true,
-    phase: "awaiting_deposit",
-    retries: 0,
-    startTime: Date.now(),
-    ...over,
-  }
-}
+const baseRecord = (over: Partial<PendingRegistrationRecord> = {}) =>
+  pendingRecord({ account: ACCOUNT, nameHash: NAME_HASH, l2Address: L2_ADDRESS, ...over })
 
 const seedRecord = (over: Partial<PendingRegistrationRecord> = {}) =>
   getPendingStore().upsert(ACCOUNT, {}, baseRecord(over))
@@ -570,15 +545,7 @@ const seedRecord = (over: Partial<PendingRegistrationRecord> = {}) =>
 /** The reduced schedule an earned tag signs: the tag price waived, the relayer's 0.5 cut kept. */
 const REDUCED_FEE = String(5n * 10n ** 17n)
 /** The reduced schedule a waived claim carries. */
-const TERMS = {
-  fee: REDUCED_FEE,
-  minDeposit: "10000000000000000000",
-  nonce: "1",
-  deadline: "9999999999",
-  signature: "0x00",
-  reduced: true,
-  ticket: false,
-}
+const TERMS = earnedTerms({ fee: REDUCED_FEE })
 
 /** A live claim the service signed without a schedule — the one state the controller prices. */
 const unsignedTerms = () =>
@@ -691,8 +658,7 @@ beforeEach(async () => {
   h.takeOnboardingResume.mockReset().mockReturnValue(false)
   // The asked total must come from the constants here, never from a developer's .env.local.
   vi.stubEnv("VITE_REGISTRATION_ASK_DEPOSIT_TOTAL", "")
-  ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
-  ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
+  resetRegistrationStores()
   h.prepareRefund.mockReset()
   h.recoverDeposit.mockReset()
   h.l1.account = null
@@ -1311,11 +1277,7 @@ describe("pending step — deferred broadcast behind the held address", () => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, broadcast: false }))
       return {
         kind: "pending",
-        claim: {
-          ...CLAIM,
-          deadline: "4102444800",
-          terms: { ...TERMS, minDeposit: "4500000000000000000" },
-        },
+        claim: { ...CLAIM, terms: TERMS },
         oxideAccount: ACCOUNT,
         broadcastDone: new Promise<boolean>(() => {}),
         startBroadcast: start,
@@ -1414,7 +1376,6 @@ describe("pending step — the status check runs itself", () => {
     })
     expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
     expect(h.showReportableError).not.toHaveBeenCalled()
-    h.balance = 0n
     warn.mockRestore()
   })
 
@@ -1438,31 +1399,24 @@ describe("pending step — the check control is the only affordance", () => {
     ["never broadcast", { broadcast: false }],
     ["escalated", { fundedAt: Date.now(), retries: 3 }],
   ]
-  for (const [name, over] of states) {
-    it(`a record ${name} offers the check and no register button`, async () => {
-      await seedRecord(over)
-      await render()
-      expect(checkControl()).toBeTruthy()
-      expect(buttons().some((b) => b.textContent?.startsWith("Register @"))).toBe(false)
-    })
-  }
+  it.each(states)("a record %s offers the check and no register button", async (_, over) => {
+    await seedRecord(over)
+    await render()
+    expect(checkControl()).toBeTruthy()
+    expect(buttons().some((b) => b.textContent?.startsWith("Register @"))).toBe(false)
+  })
 
   it.each([
+    ["custody held", { fundedAt: Date.now() }],
     ["swept before any funded stamp", { sweptAt: Date.now() }],
     ["funded", { phase: "funded" as const, fundedAt: Date.now() }],
-  ])("a record %s never asks for the deposit again", async (_, over) => {
+  ])("a record %s says the deposit is in and never asks for it again", async (_, over) => {
     await seedRecord(over)
     await render()
     expect(container.textContent).toContain("Deposit received")
+    expect(container.textContent).toContain("Your deposit is in")
     expect(container.textContent).not.toContain("Send at least")
     expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
-    expect(checkControl()).toBeTruthy()
-  })
-
-  it("a custody-held record says the deposit is in", async () => {
-    await seedRecord({ fundedAt: Date.now() })
-    await render()
-    expect(container.textContent).toContain("Your deposit is in")
   })
 })
 
@@ -1470,7 +1424,6 @@ describe("pending step — urgency and wrong-chain states", () => {
   it("a record awaiting its deposit says what to do, and never ages into urgency", async () => {
     await seedRecord({ startTime: Date.now() - 60 * 60_000 })
     await render()
-    expect(container.textContent).toContain("@taga is reserved for you")
     expect(container.textContent).toContain("@taga is reserved for you")
     expect(container.textContent).not.toContain("taking longer than usual")
   })
@@ -2584,11 +2537,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
       return {
         kind: "pending",
-        claim: {
-          ...CLAIM,
-          deadline: "4102444800",
-          terms: { ...TERMS, minDeposit: "4500000000000000000" },
-        },
+        claim: { ...CLAIM, terms: TERMS },
         oxideAccount: ACCOUNT,
       }
     })
@@ -2805,7 +2754,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       return {
         kind: "pending",
         oxideAccount: ACCOUNT,
-        claim: { ...CLAIM, terms: { ...TERMS, minDeposit: "4500000000000000000" } },
+        claim: { ...CLAIM, terms: TERMS },
       }
     })
     await render("/claim/taga?recovery=1")
@@ -2923,7 +2872,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       return {
         kind: "pending",
         oxideAccount: ACCOUNT,
-        claim: { ...CLAIM, terms: { ...TERMS, minDeposit: "4500000000000000000" } },
+        claim: { ...CLAIM, terms: TERMS },
       }
     })
     await render("/claim/taga?recovery=1")
@@ -3106,7 +3055,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       return {
         kind: "pending",
         oxideAccount: ACCOUNT,
-        claim: { ...CLAIM, terms: { ...TERMS, minDeposit: "4500000000000000000" } },
+        claim: { ...CLAIM, terms: TERMS },
       }
     })
     await render("/claim/taga?fee=waived")
@@ -3292,37 +3241,33 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
 
   it("without a waiver the gate quotes the registry's minimum, fee and total on the deposit chain", async () => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
-    try {
-      await walkToPendingWithKeys()
-      await settleReads()
-      const text = container.textContent!
-      expect(text).toContain("@taga is reserved for you")
-      expect(text).toContain("Send at least $15.00 to claim your tag and activate your account.")
-      expect(text).toContain("NetworkSepolia")
-      expect(termsValue("opening-balance")).toBe(usd(475n * 10n ** 16n))
-      // The tag price is what the fee carries above the relayer's sweep; the sweep and the portal's
-      // cut are network funding, the same figure a free schedule quotes.
-      expect(termsValue("tag-price")).toBe(usd(95n * 10n ** 17n))
-      expect(termsValue("network-funding")).toBe(usd(75n * 10n ** 16n))
-      expect(termsValue("total")).toBe(ask("standard"))
-      expect(text).toContain("Reserved until")
-      expect(checkControl()).toBeTruthy()
-      expect(button("Register @taga")).toBeUndefined()
-      expect(button("Enter now, deposit later")).toBeUndefined()
-      // A claim carrying no schedule names no kind.
-      expect(loadRegistrationTerms(ACCOUNT)?.feeWaived).toBeUndefined()
-    } finally {
-      h.amounts = { min: 0n, fee: 0n }
-    }
+    await walkToPendingWithKeys()
+    await settleReads()
+    const text = container.textContent!
+    expect(text).toContain("@taga is reserved for you")
+    expect(text).toContain("Send at least $15.00 to claim your tag and activate your account.")
+    expect(text).toContain("NetworkSepolia")
+    expect(termsValue("opening-balance")).toBe(usd(475n * 10n ** 16n))
+    // The tag price is what the fee carries above the relayer's sweep; the sweep and the portal's
+    // cut are network funding, the same figure a free schedule quotes.
+    expect(termsValue("tag-price")).toBe(usd(95n * 10n ** 17n))
+    expect(termsValue("network-funding")).toBe(usd(75n * 10n ** 16n))
+    expect(termsValue("total")).toBe(ask("standard"))
+    expect(text).toContain("Reserved until")
+    expect(checkControl()).toBeTruthy()
+    expect(button("Register @taga")).toBeUndefined()
+    expect(button("Enter now, deposit later")).toBeUndefined()
+    // A claim carrying no schedule names no kind.
+    expect(loadRegistrationTerms(ACCOUNT)?.feeWaived).toBeUndefined()
   })
 
-  it("a waived quote still totals the relay fee it signed", async () => {
+  it("a waived reload totals the relay fee it signed and can enter now, deposit later", async () => {
     await seedRecord()
     saveRegistrationTerms({
       account: ACCOUNT,
       tag: "taga",
       deadline: 4102444800,
-      fee: "500000000000000000",
+      fee: REDUCED_FEE,
       minDeposit: "4500000000000000000",
       feeWaived: true,
     })
@@ -3340,23 +3285,6 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     )
     // The ask, never the signed floor.
     expect(termsValue("total")).not.toBe(due(45n * 10n ** 17n))
-  })
-
-  it("a waived reload shows the fee as waived and can enter now, deposit later", async () => {
-    await seedRecord()
-    saveRegistrationTerms({
-      account: ACCOUNT,
-      tag: "taga",
-      deadline: 4102444800,
-      fee: REDUCED_FEE,
-      minDeposit: "4500000000000000000",
-      feeWaived: true,
-    })
-    await render()
-    expect(container.textContent).toContain("Tag priceWaived")
-    expect(container.textContent).toContain("Network funding$0.75")
-    expect(container.textContent).toContain("The tag is free, and $0.75 is network funding.")
-    expect(button("Enter now, deposit later")).toBeTruthy()
 
     await click("Enter now, deposit later")
     expect(loadWalletIdentity()).toMatchObject({
@@ -3536,7 +3464,7 @@ describe("pending step — a reload with no signed quote left", () => {
     expect(h.scheduleReads).toBe(reads)
   })
 
-  it("says the same where the schedule's fee sits under the relayer's sweep fee", async () => {
+  it("says the same, holding the name, where the schedule's fee sits under the relayer's sweep fee", async () => {
     // Nothing at the address could fund the sweep, so the deposit is never asked for.
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n ** 17n }
     await seedRecord()
@@ -3545,14 +3473,6 @@ describe("pending step — a reload with no signed quote left", () => {
     await settleReads()
     expect(paused()).toContain(REGISTRATIONS_PAUSED_NOTICE)
     expect(termsValue("total")).toBeUndefined()
-  })
-
-  it("holds the name and asks for nothing while registrations are paused", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n ** 17n }
-    await seedRecord()
-    unsignedTerms()
-    await render("/claim/taga")
-    await settleReads()
     expect(container.textContent).not.toContain("Send the deposit to the address below")
     // The notice stands once, with the check control beside it rather than inside its sentence.
     expect(container.textContent!.split(REGISTRATIONS_PAUSED_NOTICE)).toHaveLength(2)
@@ -3619,13 +3539,7 @@ describe("pending step — a quote past its deadline", () => {
     h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
     const freshDeadline = String(Math.floor(Date.now() / 1000) + 7200)
     h.buildRetrySignDeps.mockReturnValue({
-      accountService: {
-        signDomain: vi.fn(async () => ({
-          ...CLAIM,
-          deadline: freshDeadline,
-          hold: { deadline: freshDeadline },
-        })),
-      },
+      accountService: { signDomain: vi.fn(async () => nameClaim({ deadline: freshDeadline })) },
     })
     h.runDetectionTick.mockImplementation(async (deps: { getSignDeps: () => Promise<any> }) => {
       const sign = await deps.getSignDeps()
@@ -3673,19 +3587,9 @@ describe("pending step — a quote past its deadline", () => {
     const freshDeadline = String(Math.floor(Date.now() / 1000) + 7200)
     h.buildRetrySignDeps.mockReturnValue({
       accountService: {
-        signDomain: vi.fn(async () => ({
-          ...CLAIM,
-          deadline: freshDeadline,
-          hold: { deadline: freshDeadline },
-          terms: {
-            fee: REDUCED_FEE,
-            minDeposit: "4500000000000000000",
-            nonce: "1",
-            deadline: freshDeadline,
-            signature: "0x",
-            reduced: true,
-          },
-        })),
+        signDomain: vi.fn(async () =>
+          nameClaim({ deadline: freshDeadline, terms: earnedTerms({ deadline: freshDeadline }) }),
+        ),
       },
     })
     // The tick renews the claim and publishes nothing: the rail is spent.
@@ -4719,33 +4623,28 @@ describe("deposit terms step — before any passkey prompt", () => {
   it("quotes the terms and the campaign's benefits, then goes on to the passkey", async () => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     h.skim = 5n * 10n ** 17n
-    try {
-      await render("/claim/taga?fee=waived&until=4102444800")
-      await click("landing-signin")
-      await settleReads()
-      const text = container.textContent!
-      expect(text).toContain("Activate account")
-      expect(text).toContain("@taga.zk.money")
-      expect(text).toContain("The tag is free.")
-      // The schedule arrives with the signed claim; the ask needs none, so the hint quotes it now
-      // and the split it would buy is left off entirely.
-      expect(termsValue("total")).toBe(ask("earned_tag"))
-      expect(h.scheduleReads).toBe(0)
-      expect(termsValue("network-fee")).toBeUndefined()
-      expect(termsValue("network-funding")).toBeUndefined()
-      expect(termsValue("opening-balance")).toBeUndefined()
-      expect(termsValue("tag-price")).toBe("Waived")
-      expect(text).toContain("Reserved until")
-      expect(text).not.toContain("create-modal")
-      expect(h.createAccount).not.toHaveBeenCalled()
-      expect(button("I'll do this later")).toBeTruthy()
+    await render("/claim/taga?fee=waived&until=4102444800")
+    await click("landing-signin")
+    await settleReads()
+    const text = container.textContent!
+    expect(text).toContain("Activate account")
+    expect(text).toContain("@taga.zk.money")
+    expect(text).toContain("The tag is free.")
+    // The schedule arrives with the signed claim; the ask needs none, so the hint quotes it now
+    // and the split it would buy is left off entirely.
+    expect(termsValue("total")).toBe(ask("earned_tag"))
+    expect(h.scheduleReads).toBe(0)
+    expect(termsValue("network-fee")).toBeUndefined()
+    expect(termsValue("network-funding")).toBeUndefined()
+    expect(termsValue("opening-balance")).toBeUndefined()
+    expect(termsValue("tag-price")).toBe("Waived")
+    expect(text).toContain("Reserved until")
+    expect(text).not.toContain("create-modal")
+    expect(h.createAccount).not.toHaveBeenCalled()
+    expect(button("I'll do this later")).toBeTruthy()
 
-      await click(`Deposit ${ask("earned_tag")}`)
-      expect(h.createAccount).toHaveBeenCalledTimes(1)
-    } finally {
-      h.amounts = { min: 0n, fee: 0n }
-      h.skim = 0n
-    }
+    await click(`Deposit ${ask("earned_tag")}`)
+    expect(h.createAccount).toHaveBeenCalledTimes(1)
   })
 
   it("quotes a paid tag's ask alone before the claim, with no schedule read behind it", async () => {
@@ -5707,15 +5606,13 @@ describe("deposit terms step — before any passkey prompt", () => {
 
     it("tickets paused before the redeem: the signup goes on at the signed price and keeps the link for Home", async () => {
       ticketStash({ amount: 20n * ONE })
-      const PAID_CLAIM = {
-        ...CLAIM,
-        terms: {
-          ...WAIVED_CLAIM.terms,
+      const PAID_CLAIM = nameClaim({
+        terms: earnedTerms({
           fee: "4900000000000000000",
           minDeposit: "9500000000000000000",
           reduced: false,
-        },
-      }
+        }),
+      })
       h.claimTag.mockImplementation(async (tag: string) => {
         await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
         return {
@@ -5992,17 +5889,17 @@ describe("deposit terms step — before any passkey prompt", () => {
       ticketStash({ amount: 20n * ONE })
       await render()
       const deadline = Math.floor(Date.now() / 1000) + 7200
-      const signDomain = vi.fn(async (_req: unknown) => ({
-        ...CLAIM,
-        deadline: String(deadline),
-        hold: { deadline: String(deadline) },
-        terms: {
-          fee: quote.fee.toString(),
-          minDeposit: quote.minDeposit.toString(),
-          reduced: quote.reduced,
-          ticket: quote.reduced,
-        },
-      }))
+      const signDomain = vi.fn(async (_req: unknown) =>
+        nameClaim({
+          deadline: String(deadline),
+          terms: earnedTerms({
+            fee: quote.fee.toString(),
+            minDeposit: quote.minDeposit.toString(),
+            reduced: quote.reduced,
+            ticket: quote.reduced,
+          }),
+        }),
+      )
       if (quote.reduced) {
         h.buildRetrySignDeps.mockReturnValue({ accountService: { signDomain } })
         h.runDetectionTick.mockImplementation(

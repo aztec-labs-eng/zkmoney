@@ -120,17 +120,7 @@ describe("NewLinkScreen", () => {
         return { ...link, txHash: "0xcreate" }
       },
     )
-    await act(async () => {
-      root.render(
-        <MemoryRouter initialEntries={["/create"]}>
-          <LocationProbe />
-          <Routes>
-            <Route path="/create" element={<NewLinkScreen />} />
-            <Route path="/activity" element={<div>Activity</div>} />
-          </Routes>
-        </MemoryRouter>,
-      )
-    })
+    await mount()
   })
 
   afterEach(() => {
@@ -141,6 +131,24 @@ describe("NewLinkScreen", () => {
     vi.clearAllMocks()
   })
 
+  const mount = () =>
+    act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/create"]}>
+          <LocationProbe />
+          <Routes>
+            <Route path="/create" element={<NewLinkScreen />} />
+            <Route path="/activity" element={<div>Activity</div>} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+  /** The ticket offer is read on mount, so a test that sets one opens the screen afresh. */
+  const remount = async () => {
+    act(() => root.unmount())
+    root = createRoot(container)
+    await mount()
+  }
   const button = (title: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === title)
   const setInput = (value: string) => {
@@ -165,17 +173,6 @@ describe("NewLinkScreen", () => {
         schedule: { fee: "1", minDeposit: "0" },
       }
     }
-    const rerender = () =>
-      act(async () => {
-        root.render(
-          <MemoryRouter initialEntries={["/create"]}>
-            <Routes>
-              <Route path="/create" element={<NewLinkScreen key={String(ticket.offer)} />} />
-            </Routes>
-          </MemoryRouter>,
-        )
-      })
-
     it("says nothing where the network issues no tickets", async () => {
       await reachCreate()
       expect(container.textContent).not.toContain("zk.money tag")
@@ -183,7 +180,7 @@ describe("NewLinkScreen", () => {
 
     it("names only the threshold before the voucher is read, whatever the amount", async () => {
       offerAt(20n)
-      await rerender()
+      await remount()
       for (const amount of ["5", "20"]) {
         await act(async () => setInput(amount))
         expect(container.textContent).toContain(
@@ -194,16 +191,16 @@ describe("NewLinkScreen", () => {
       expect(voucherAvailable).not.toHaveBeenCalled()
     })
 
-    it.each([
-      [true, true],
-      [false, false],
-    ])("the review promises the tag only with a voucher (%s)", async (voucher, promised) => {
-      offerAt(20n)
-      voucherAvailable.mockResolvedValue(voucher)
-      await rerender()
-      await reachCreate()
-      expect(container.textContent?.includes(GRANT)).toBe(promised)
-    })
+    it.each([true, false])(
+      "the review promises the tag only with a voucher (%s)",
+      async (voucher) => {
+        offerAt(20n)
+        voucherAvailable.mockResolvedValue(voucher)
+        await remount()
+        await reachCreate()
+        expect(container.textContent?.includes(GRANT)).toBe(voucher)
+      },
+    )
   })
 
   it("holds the create, with the reason beside it, when the allowance proves it cannot be paid for", async () => {
@@ -398,7 +395,7 @@ describe("NewLinkScreen", () => {
     expect(createSponsoredLink.mock.calls[0]![3]).toMatchObject({ expiryDays: 7 })
   })
 
-    it("offers no email lock, so the link it creates carries no email", async () => {
+  it("offers no email lock, so the link it creates carries no email", async () => {
     await act(async () => setInput("25"))
     await act(async () => button("Next")?.click())
     expect(container.textContent).toContain("Link expiry")
