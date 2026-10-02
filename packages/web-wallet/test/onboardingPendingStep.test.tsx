@@ -1305,8 +1305,7 @@ describe("pending step — deferred broadcast behind the held address", () => {
     }
   })
 
-  it("a failed deferred broadcast retries once in-session without a prompt", async () => {
-    h.buildRetrySignDeps.mockResolvedValue({ sign: true })
+  it("leaves a failed deferred broadcast to the ledger: no forced tick, no prompt", async () => {
     h.runDetectionTick.mockResolvedValue("pending")
     let release!: (ok: boolean) => void
     await walkDeferred(new Promise<boolean>((r) => (release = r)))
@@ -1314,13 +1313,7 @@ describe("pending step — deferred broadcast behind the held address", () => {
     await act(async () => {
       release(false)
     })
-    // The silent retry ran a forced tick armed with sign deps — no passkey ceremony involved.
-    expect(h.runDetectionTick.mock.calls.length).toBe(ticksBefore + 1)
-    const [, opts] = h.runDetectionTick.mock.calls.at(-1)!
-    expect(opts).toMatchObject({ force: true })
-    const [, extras] = h.buildWebDetectionDeps.mock.calls.at(-1)!
-    await (extras as { getSignDeps: () => Promise<unknown> }).getSignDeps()
-    expect(h.buildRetrySignDeps).toHaveBeenCalledTimes(1)
+    expect(h.runDetectionTick.mock.calls.length).toBe(ticksBefore)
     expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
   })
 })
@@ -2494,7 +2487,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
   })
 })
 
-describe("buildRetrySignDeps — re-broadcast half", () => {
+describe("buildRetrySignDeps — the rebuild's sign half", () => {
   // The install's credential id is read from the stored passkey record.
   const storedCredential = () =>
     vi.spyOn(AccountStorage, "get").mockReturnValue({
@@ -2502,7 +2495,7 @@ describe("buildRetrySignDeps — re-broadcast half", () => {
     } as never)
   afterEach(() => vi.restoreAllMocks())
 
-  it("arms on any deployment (bootstrap-key gated), with the deriver + broadcast wired", async () => {
+  it("arms on any deployment (bootstrap-key gated), with the deriver wired", async () => {
     storedCredential()
     const deps = await realOxideOnboarding.buildRetrySignDeps(
       "alice",
@@ -2510,7 +2503,6 @@ describe("buildRetrySignDeps — re-broadcast half", () => {
       h.config as never,
     )
     expect(typeof deps.deriveRegistrationSipa).toBe("function")
-    expect(typeof deps.broadcast).toBe("function")
     expect(deps.accountService).toBeDefined()
     expect(deps.credentialId).toBe("cred-alice")
   })

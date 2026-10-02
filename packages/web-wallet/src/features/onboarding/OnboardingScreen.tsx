@@ -146,7 +146,6 @@ import {
   registrationTermsAreInUse,
   runDetectionTick,
 } from "./webRegistration"
-import { registrationBroadcastSeen } from "./registrationResume"
 import { activationPromptDismissed, openActivationPrompt } from "./activationPrompt"
 import { noteRegistrationDepositSeen } from "./registrationRailSync"
 import { useRegistrationStage } from "./openRegistration"
@@ -502,7 +501,6 @@ export function OnboardingScreen({
   const entryRetryRef = useRef(false)
   const [lastCheckedAt, setLastCheckedAt] = useState<number>()
   const [broadcastInFlight, setBroadcastInFlight] = useState(false)
-  const autoRebroadcastRef = useRef(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
   // The fresh NameClaim a live claim just returned — the deposit panel's deadline/waiver source.
   // In memory only, same as the session result it comes from: a resumed record (reload) has none,
@@ -1423,9 +1421,8 @@ export function OnboardingScreen({
   }
 
   /**
-   * The deferred broadcast behind the revealed address: the address-side spinner runs until it
-   * lands, and one silent in-session retry (keys are still in memory, no prompt) covers a
-   * transient failure before the manual pill takes over.
+   * The deferred broadcast behind the revealed address: the address-side spinner runs until its
+   * first attempt settles. The broadcast ledger retries a failed one.
    */
   const broadcastDoneRef = useRef<Promise<boolean> | undefined>(undefined)
   /** A deferred broadcast not yet proving: the screen starts it at the moment it picks. */
@@ -1450,12 +1447,7 @@ export function OnboardingScreen({
       if (broadcastDoneRef.current === done) broadcastDoneRef.current = undefined
       setBroadcastInFlight(false)
     }
-    void done.then((ok) => {
-      settled()
-      if (ok || !keysRef.current || autoRebroadcastRef.current) return
-      autoRebroadcastRef.current = true
-      void retryClaim()
-    }, settled)
+    void done.then(settled, settled)
   }
 
   /**
@@ -1660,12 +1652,9 @@ export function OnboardingScreen({
   const forcedTick = async (rec: PendingRegistrationRecord) => {
     setBusyStage("checking")
     const deps = await buildWebDetectionDeps(config, {
-      ...(obsidionWallet
-        ? { broadcastSeen: (r) => registrationBroadcastSeen(r, config, obsidionWallet) }
-        : {}),
       getSignDeps: async () => {
         if (!keysRef.current) return null
-        const signDeps = await buildRetrySignDeps(rec.tag, keysRef.current, config, obsidionWallet)
+        const signDeps = await buildRetrySignDeps(rec.tag, keysRef.current, config)
         // A re-issued claim carries a new deadline (and maybe a waiver); the terms shown follow it.
         // A paylink-funded signup keeps its link either way: fundable, the continuation goes on;
         // not, the link is blocked on this registration until a later quote waives the tag again

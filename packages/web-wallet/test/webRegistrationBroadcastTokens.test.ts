@@ -100,7 +100,7 @@ async function broadcastTokens(network: Network): Promise<string[]> {
 describe("createWebRegistrationBroadcaster funding tokens", () => {
   beforeEach(() => {
     buildSipaSweepBroadcasts.mockReset().mockReturnValue([])
-    sendTx.mockReset()
+    sendTx.mockReset().mockResolvedValue({ receipt: { txHash: { toString: () => "0x01" } } })
     readSipaDeployed.mockReset().mockResolvedValue(false)
   })
 
