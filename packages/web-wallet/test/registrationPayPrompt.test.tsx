@@ -1,7 +1,7 @@
 /**
- * The registration pay row while the connected wallet holds the transfer: the row shows it is busy,
- * the confirm sheet offers a way back once the prompt has stalled, and a late answer from the
- * wallet is still tracked or swallowed.
+ * The registration sheet's pay pill while the connected wallet holds the transfer: the pill shows
+ * it is busy, the confirm sheet offers a way back once the prompt has stalled, and a late answer
+ * from the wallet is still tracked or swallowed.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -117,7 +117,9 @@ let el: HTMLDivElement
 let sequence = 0
 let props: Parameters<typeof DepositPayBlock>[0]
 
-const row = () => el.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
+const pill = () => el.querySelector<HTMLButtonElement>('[data-testid="deposit-pay-with-wallet"]')!
+const disconnect = () =>
+  [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Disconnect")
 const note = () => el.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')
 const render = () => act(() => root.render(<DepositPayBlock {...props} />))
 /** The wallet holds the transfer until the test answers for it. */
@@ -129,7 +131,7 @@ const atPrompt = () => {
   return held
 }
 const confirm = async () => {
-  await act(async () => row().click())
+  await act(async () => pill().click())
   const button = [...el.querySelectorAll<HTMLButtonElement>("dialog button")].find(
     (b) => b.textContent === "Confirm payment",
   )!
@@ -151,6 +153,7 @@ beforeEach(() => {
     chainId: 11155111,
     total: 11n,
     funding: { store: fundingStore(), required: REQUIRED, canFund: true },
+    compact: true,
   }
   el = document.createElement("div")
   document.body.appendChild(el)
@@ -164,22 +167,24 @@ afterEach(() => {
   el.remove()
 })
 
-it("shows the row busy while the wallet holds the transfer", async () => {
+it("shows the pill busy while the wallet holds the transfer, with no Disconnect beside it", async () => {
+  expect(disconnect()).not.toBeUndefined()
   atPrompt()
   await confirm()
-  expect(row().textContent).toContain("Approve in your wallet")
-  expect(row().getAttribute("aria-busy")).toBe("true")
-  expect(row().querySelector('[data-testid="spinner"]')).not.toBeNull()
-  expect(row().querySelector('[data-testid="icon-chevron-right"]')).toBeNull()
+  expect(pill().textContent).toContain("Approve in your wallet")
+  expect(pill().getAttribute("aria-busy")).toBe("true")
+  expect(pill().querySelector('[data-testid="spinner"]')).not.toBeNull()
+  expect(pill().querySelector('[data-testid="icon-wallet"]')).toBeNull()
+  expect(disconnect()).toBeUndefined()
 })
 
 it("says it is connecting while the picker is up and nothing is connected", async () => {
   h.account = null
   h.connecting = true
   await render()
-  expect(row().textContent).toContain("Connecting…")
-  expect(row().getAttribute("aria-busy")).toBe("true")
-  expect(row().querySelector('[data-testid="spinner"]')).not.toBeNull()
+  expect(pill().textContent).toContain("Connecting…")
+  expect(pill().getAttribute("aria-busy")).toBe("true")
+  expect(pill().querySelector('[data-testid="spinner"]')).not.toBeNull()
 })
 
 it("offers a way back after 30 seconds; Cancel clears the payment and closes the sheet", async () => {
@@ -193,12 +198,13 @@ it("offers a way back after 30 seconds; Cancel clears the payment and closes the
   await cancel()
   expect(el.querySelector("dialog")).toBeNull()
   expect(note()).toBeNull()
-  expect(row().textContent).toContain("from Rainbow")
-  expect(row().disabled).toBe(false)
+  expect(pill().textContent).toContain("from Rainbow")
+  expect(pill().disabled).toBe(false)
+  expect(disconnect()).not.toBeUndefined()
   // The wallet's late rejection reports nothing.
   await act(async () => held.reject(new Error("wallet closed")))
   expect(h.report).not.toHaveBeenCalled()
-  expect(row().disabled).toBe(false)
+  expect(pill().disabled).toBe(false)
 })
 
 it("still tracks a transfer the wallet signs after Cancel", async () => {

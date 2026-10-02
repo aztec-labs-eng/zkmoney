@@ -255,6 +255,7 @@ export function RegistrationAddressCard({
   overLimit,
   capacityHold: hold,
   capacityWarning,
+  action,
   children,
 }: {
   /** Absent while the address is being prepared: the card shows its empty tile. */
@@ -266,6 +267,8 @@ export function RegistrationAddressCard({
   overLimit?: OverLimit
   capacityHold?: CapacityHold
   capacityWarning?: string
+  /** Under the copy button: the connected wallet's way to pay. */
+  action?: ReactNode
   /** The live status under the address. */
   children?: ReactNode
 }) {
@@ -307,6 +310,7 @@ export function RegistrationAddressCard({
           testId="deposit-copy"
         />
       )}
+      {action}
       {held && (
         <p className="ww-limit-reason" role="alert" data-testid="registration-over-limit">
           {OVER_LIMIT_COPY[held]}
@@ -341,9 +345,11 @@ interface PayTarget {
   heldToken?: Address
   /** What `total` covers, shown before the wallet is asked; unset for a top-up. */
   terms?: DepositTerms
+  /** The deposit sheet's small pill under the copy button in place of the connect row. */
+  compact?: boolean
 }
 
-/** The network warning, then the deposit screen's connect row. */
+/** The network warning, then the connect row or the pay pill. */
 export function DepositPayBlock({
   note,
   ...target
@@ -390,9 +396,10 @@ function setPayment(key: string, payment?: Payment) {
 }
 
 /**
- * The deposit screen's connect row: RainbowKit to connect, then one click transfers `total` from
- * the screened account, in whichever accepted token the user picks (the sweep swaps it into the
- * fee token). The sheet's own check spots the deposit landing.
+ * The connected wallet's way to pay, as the deposit screen's connect row or the deposit sheet's
+ * pill: RainbowKit to connect, then one click transfers `total` from the screened account, in
+ * whichever accepted token the user picks (the sweep swaps it into the fee token). The sheet's own
+ * check spots the deposit landing.
  */
 function ConnectedWalletPay({
   address,
@@ -403,6 +410,7 @@ function ConnectedWalletPay({
   funding,
   heldToken,
   terms,
+  compact = false,
 }: PayTarget) {
   const l1 = useL1Wallet({ expectedChainId: chainId })
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
@@ -527,7 +535,9 @@ function ConnectedWalletPay({
       : l1.connecting && !l1.account
       ? "Connecting…"
       : !l1.account
-      ? "Connect your wallet"
+      ? compact
+        ? "Pay with wallet"
+        : "Connect your wallet"
       : total === 0n
       ? "Wallet connected"
       : `Pay ${formatDepositDue(total, tokens[0].decimals)} from ${l1.walletName ?? "wallet"}`
@@ -550,13 +560,18 @@ function ConnectedWalletPay({
   const stallNote = stalled && (
     <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />
   )
+  const press = () =>
+    void (state === "check" ? pay() : l1.account ? setConfirming(true) : l1.connect())
+  const canDisconnect = !!l1.account && state !== "sending"
   return (
     <>
-      <div className="ww-deposit__or">
-        <hr className="ww-divider" />
-        <span>or</span>
-        <hr className="ww-divider" />
-      </div>
+      {!compact && (
+        <div className="ww-deposit__or">
+          <hr className="ww-divider" />
+          <span>or</span>
+          <hr className="ww-divider" />
+        </div>
+      )}
       {l1.account && !cleared && (
         <ScreeningNotice
           verdict={verdict}
@@ -566,35 +581,65 @@ function ConnectedWalletPay({
           onRetry={rescreen}
         />
       )}
-      <button
-        type="button"
-        className="zkm-btn-reset zkm-pressable ww-deposit__connect"
-        disabled={disabled}
-        aria-busy={rowBusy || undefined}
-        onClick={() =>
-          void (state === "check" ? pay() : l1.account ? setConfirming(true) : l1.connect())
-        }
-      >
-        <span className="ww-deposit__connect-icon">
-          <img src={connectIcon} alt="" width={24} height={24} />
-        </span>
-        <span className="ww-deposit__connect-text">
-          <b>{title}</b>
-          <span>{subtitle}</span>
-        </span>
-        {rowBusy ? (
-          <Spinner size={16} />
-        ) : (
-          <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-        )}
-      </button>
+      {compact ? (
+        <p className="ww-deposit__note">
+          <button
+            type="button"
+            className="zkm-btn-reset ww-deposit-sheet__check"
+            disabled={disabled}
+            aria-busy={rowBusy || undefined}
+            onClick={press}
+            data-testid="deposit-pay-with-wallet"
+          >
+            {rowBusy ? (
+              <Spinner size={11} color="var(--text-primary)" />
+            ) : (
+              <Icon name="wallet" size={11} />
+            )}
+            {title}
+          </button>
+          {canDisconnect && (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="zkm-btn-reset ww-deposit__link"
+                onClick={l1.disconnect}
+              >
+                Disconnect
+              </button>
+            </>
+          )}
+        </p>
+      ) : (
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-deposit__connect"
+          disabled={disabled}
+          aria-busy={rowBusy || undefined}
+          onClick={press}
+        >
+          <span className="ww-deposit__connect-icon">
+            <img src={connectIcon} alt="" width={24} height={24} />
+          </span>
+          <span className="ww-deposit__connect-text">
+            <b>{title}</b>
+            <span>{subtitle}</span>
+          </span>
+          {rowBusy ? (
+            <Spinner size={16} />
+          ) : (
+            <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+          )}
+        </button>
+      )}
       {!confirming && stallNote}
       {reason && (
         <p className="ww-capacity__reason" role="status" data-testid="registration-pay-reason">
           {reason}
         </p>
       )}
-      {l1.account && state !== "sending" && (
+      {!compact && canDisconnect && (
         <button
           type="button"
           className="zkm-btn-reset ww-deposit__disconnect"

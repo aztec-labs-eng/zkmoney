@@ -111,6 +111,7 @@ const target: Parameters<typeof DepositPayBlock>[0] = {
   chainId: 11155111,
   total: 11n,
   funding: { required: REQUIRED, canFund: true },
+  compact: true,
 }
 beforeEach(() => {
   h.writeContract.mockReset().mockResolvedValue(`0x${"11".repeat(32)}`)
@@ -135,10 +136,11 @@ afterEach(() => {
   act(() => root.unmount())
   el.remove()
 })
-/** The row opens the confirmation for a new payment; a recheck runs from the row itself. */
+const PILL = '[data-testid="deposit-pay-with-wallet"]'
+/** The pill opens the confirmation for a new payment; a recheck runs from the pill itself. */
 const pay = async () => {
   await act(async () => {
-    el.querySelector<HTMLButtonElement>(".ww-deposit__connect")!.click()
+    el.querySelector<HTMLButtonElement>(PILL)!.click()
   })
   const confirm = [...el.querySelectorAll<HTMLButtonElement>("dialog button")].find(
     (b) => b.textContent === "Confirm payment",
@@ -149,11 +151,29 @@ const pay = async () => {
     })
   }
 }
-const button = () => el.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
+const button = () => el.querySelector<HTMLButtonElement>(PILL)!
+const disconnect = () =>
+  [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Disconnect")
 const reopen = () => {
   act(() => root.render(null))
   act(() => root.render(<DepositPayBlock {...target} />))
 }
+it("asks to pay with a wallet while none is connected, and connects one on press", async () => {
+  h.account = null
+  act(() => root.render(<DepositPayBlock {...target} />))
+  expect(button().textContent).toBe("Pay with wallet")
+  expect(button().disabled).toBe(false)
+  expect(disconnect()).toBeUndefined()
+  await pay()
+  expect(h.connect).toHaveBeenCalledTimes(1)
+  expect(h.writeContract).not.toHaveBeenCalled()
+})
+it("names the total and the connected wallet, with Disconnect beside it", async () => {
+  expect(button().textContent).toBe("Pay $0.01 from Rainbow")
+  expect(el.querySelector(".ww-deposit__or")).toBeNull()
+  await act(async () => disconnect()!.click())
+  expect(h.disconnect).toHaveBeenCalledTimes(1)
+})
 it("keeps the signing lock when the sheet is reopened", async () => {
   let broadcast!: (hash: string) => void
   h.writeContract.mockImplementationOnce(
@@ -252,7 +272,7 @@ it("asks to connect again when the wallet disconnects during the payment, and re
     message: "Your wallet disconnected during the payment. Connect it again to pay.",
   })
   expect(h.disconnect).not.toHaveBeenCalled()
-  expect(el.textContent).toContain("Connect your wallet")
+  expect(button().textContent).toBe("Pay with wallet")
   await pay()
   expect(h.connect).toHaveBeenCalledTimes(1)
   expect(h.writeContract).toHaveBeenCalledTimes(1)
