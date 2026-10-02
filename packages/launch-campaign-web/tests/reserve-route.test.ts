@@ -167,7 +167,7 @@ describe("POST /api/registration/reserve", () => {
     })
   })
 
-  // Past the hold, or without one, the record runs a full hold from this reserve.
+  // Without a hold, the record runs a full hold from this reserve.
   it.each([
     ["the claim server's hold when it reports one", CLAIM, () => HOLD_END_MS],
     [
