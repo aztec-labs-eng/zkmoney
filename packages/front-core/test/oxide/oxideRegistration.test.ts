@@ -494,13 +494,13 @@ function resumeDeps(
     ...record,
   }
   store.records.set(OWNER.toLowerCase(), full)
-  const deposits: RegistrationDepositReader = {
-    readFunding: vi.fn(async () => []),
-    readBalance: vi.fn(async () => 0n),
-    readSweeps: vi.fn(async () => []),
-    floor: vi.fn(async () => 10n),
-    scheduleFee: vi.fn(async () => 1n),
-  }
+  const deposits = {
+    readFunding: vi.fn<RegistrationDepositReader["readFunding"]>(async () => []),
+    readBalance: vi.fn<RegistrationDepositReader["readBalance"]>(async () => 0n),
+    readSweeps: vi.fn<RegistrationDepositReader["readSweeps"]>(async () => []),
+    floor: vi.fn<RegistrationDepositReader["floor"]>(async () => 10n),
+    scheduleFee: vi.fn<RegistrationDepositReader["scheduleFee"]>(async () => 1n),
+  } satisfies RegistrationDepositReader
   const l1 = {
     predictAccountAddress: vi.fn(async () => OWNER),
     readUserAddress: vi.fn(async () => zeroAddress as Address),
@@ -532,6 +532,18 @@ function signDepsWith(broadcast: ReturnType<typeof vi.fn>) {
     broadcast,
   })
 }
+
+/** `resumeDeps` with sign deps over a broadcaster the test watches. */
+function withBroadcaster(
+  record: Partial<PendingRegistrationRecord>,
+  over: Partial<Record<string, unknown>> = {},
+) {
+  const broadcast = vi.fn(async () => {})
+  return { ...resumeDeps(record, { getSignDeps: signDepsWith(broadcast), ...over }), broadcast }
+}
+
+const LAST_BROADCAST = 1_000
+const PAST_WINDOW = LAST_BROADCAST + AWAITING_SWEEP_WINDOW_MS + 1
 
 describe("resumeOxideRegistration", () => {
   it("resumes the selected registration even when another record is current", async () => {
@@ -599,10 +611,8 @@ describe("resumeOxideRegistration", () => {
 
   it("marks the record funded when a deposit at/above the floor lands", async () => {
     const { deps, store, deposits } = resumeDeps({})
-    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(50n)
-    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { amount: 50n, txHash: `0x${"ee".repeat(32)}` },
-    ])
+    deposits.readBalance.mockResolvedValue(50n)
+    deposits.readFunding.mockResolvedValue([{ amount: 50n, txHash: `0x${"ee".repeat(32)}` }])
     const out = await resumeOxideRegistration(deps)
     expect(out).toBe("pending")
     const rec = store.get(OWNER)!
@@ -611,11 +621,12 @@ describe("resumeOxideRegistration", () => {
     expect(rec.fundingTxHash).toBe(`0x${"ee".repeat(32)}`)
   })
 
-  it("marks a record swept before any tick saw its funds as funded, keeping an earlier stamp", async () => {
-    const SWEEP = `0x${"5e".repeat(32)}` as const
-    for (const fundedAt of [undefined, 1_000]) {
+  it.each([undefined, 1_000])(
+    "marks a record swept before any tick saw its funds as funded, keeping an earlier stamp (%s)",
+    async (fundedAt) => {
+      const SWEEP = `0x${"5e".repeat(32)}` as const
       const { deps, store, deposits } = resumeDeps({ fundedAt })
-      ;(deposits.readSweeps as ReturnType<typeof vi.fn>).mockResolvedValue([{ txHash: SWEEP }])
+      deposits.readSweeps.mockResolvedValue([{ txHash: SWEEP }])
       expect(await resumeOxideRegistration(deps)).toBe("pending")
       expect(store.get(OWNER)).toMatchObject({
         phase: "funded",
@@ -623,40 +634,41 @@ describe("resumeOxideRegistration", () => {
         sweepTxHash: SWEEP,
         fundedAt: fundedAt ?? 5_000,
       })
-    }
-  })
+    },
+  )
 
   it("reads funding off the balance, not the sum of transfers a refund left behind", async () => {
     const { deps, store, deposits } = resumeDeps({})
     // 13 in, refunded, 2 in: the transfers still sum past the floor of 10.
-    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
+    deposits.readFunding.mockResolvedValue([
       { amount: 13n, txHash: `0x${"ee".repeat(32)}` },
       { amount: 2n, txHash: `0x${"ef".repeat(32)}` },
     ])
-    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(2n)
+    deposits.readBalance.mockResolvedValue(2n)
     expect(await resumeOxideRegistration(deps)).toBe("pending")
     expect(store.get(OWNER)!.phase).toBe("awaiting_deposit")
     expect(store.get(OWNER)!.fundedAt).toBeUndefined()
   })
 
-  it("decides nothing about funding when the balance cannot be read", async () => {
-    const { deps, store, deposits } = resumeDeps({})
-    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { amount: 50n, txHash: `0x${"ee".repeat(32)}` },
-    ])
-    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("rpc"))
-    expect(await resumeOxideRegistration(deps)).toBe("pending")
-    expect(store.get(OWNER)!.fundedAt).toBeUndefined()
-  })
+  it.each(["readBalance", "floor"] as const)(
+    "decides nothing about funding when %s rejects, and backs off instead of polling fast",
+    async (read) => {
+      const { deps, store, deposits } = resumeDeps({})
+      deposits.readBalance.mockResolvedValue(50n)
+      deposits[read].mockRejectedValue(new Error("rpc"))
+      expect(await resumeOxideRegistration(deps)).toBe("pending")
+      expect(store.get(OWNER)!.fundedAt).toBeUndefined()
+      // The transient window off the 5_000 clock: the detect cadence would hammer a failing read.
+      expect(store.get(OWNER)!.nextAttemptAt).toBe(35_000)
+    },
+  )
 
   it("decides nothing about funding while the floor is unreadable, then decides on the next tick", async () => {
     let clock = 5_000
     const { deps, store, deposits } = resumeDeps({}, { now: () => clock })
-    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(50n)
-    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { amount: 50n, txHash: `0x${"ee".repeat(32)}` },
-    ])
-    ;(deposits.floor as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined)
+    deposits.readBalance.mockResolvedValue(50n)
+    deposits.readFunding.mockResolvedValue([{ amount: 50n, txHash: `0x${"ee".repeat(32)}` }])
+    deposits.floor.mockResolvedValueOnce(undefined)
     expect(await resumeOxideRegistration(deps)).toBe("pending")
     expect(store.get(OWNER)!.phase).toBe("awaiting_deposit")
     expect(store.get(OWNER)!.fundedAt).toBeUndefined()
@@ -666,45 +678,29 @@ describe("resumeOxideRegistration", () => {
     expect(store.get(OWNER)!.phase).toBe("funded")
   })
 
-  it("survives a floor read that rejects, and backs off instead of polling fast", async () => {
-    const { deps, store, deposits } = resumeDeps({})
-    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(50n)
-    ;(deposits.floor as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("rpc"))
-    expect(await resumeOxideRegistration(deps)).toBe("pending")
-    expect(store.get(OWNER)!.fundedAt).toBeUndefined()
-    // The transient window off the 5_000 clock: the detect cadence would hammer a failing read.
-    expect(store.get(OWNER)!.nextAttemptAt).toBe(35_000)
-  })
-
   it("re-broadcasts an un-broadcast record when sign deps are available", async () => {
-    const broadcast = vi.fn(async () => {})
-    const { deps, store } = resumeDeps(
-      { broadcast: false },
-      { getSignDeps: signDepsWith(broadcast) },
-    )
+    const { deps, store, broadcast } = withBroadcaster({ broadcast: false })
     await resumeOxideRegistration(deps)
     expect(broadcast).toHaveBeenCalledOnce()
     expect(store.get(OWNER)!.broadcast).toBe(true)
   })
 
   it("leaves an un-broadcast record to the session still proving its broadcast", async () => {
-    const broadcast = vi.fn(async () => {})
-    const { deps, store } = resumeDeps(
-      // The harness clock reads 5_000: a start a second ago is still proving.
-      { broadcast: false, broadcastStartedAt: 4_000 },
-      { getSignDeps: signDepsWith(broadcast) },
-    )
+    // The harness clock reads 5_000: a start a second ago is still proving.
+    const { deps, store, broadcast } = withBroadcaster({
+      broadcast: false,
+      broadcastStartedAt: 4_000,
+    })
     expect(await resumeOxideRegistration(deps)).toBe("pending")
     expect(broadcast).not.toHaveBeenCalled()
     expect(store.get(OWNER)!.broadcast).toBe(false)
   })
 
   it("re-broadcasts once a started broadcast's window has passed, stamping the new start", async () => {
-    const broadcast = vi.fn(async () => {})
-    const { deps, store } = resumeDeps(
-      { broadcast: false, broadcastStartedAt: 5_000 - BROADCAST_IN_FLIGHT_MS - 1 },
-      { getSignDeps: signDepsWith(broadcast) },
-    )
+    const { deps, store, broadcast } = withBroadcaster({
+      broadcast: false,
+      broadcastStartedAt: 5_000 - BROADCAST_IN_FLIGHT_MS - 1,
+    })
     await resumeOxideRegistration(deps)
     expect(broadcast).toHaveBeenCalledOnce()
     expect(store.get(OWNER)).toMatchObject({ broadcast: true })
@@ -712,14 +708,10 @@ describe("resumeOxideRegistration", () => {
   })
 
   it("does not re-broadcast a record whose predecessor spent the account's one-shot rail", async () => {
-    const broadcast = vi.fn(async () => {})
-    const { deps, store } = resumeDeps(
-      {
-        broadcast: false,
-        replaced: { sipaAddress: OTHER_SIPA, refunded: false, broadcastSpent: true },
-      },
-      { getSignDeps: signDepsWith(broadcast) },
-    )
+    const { deps, store, broadcast } = withBroadcaster({
+      broadcast: false,
+      replaced: { sipaAddress: OTHER_SIPA, refunded: false, broadcastSpent: true },
+    })
     expect(await resumeOxideRegistration(deps)).toBe("pending")
     expect(broadcast).not.toHaveBeenCalled()
     expect(store.get(OWNER)!.broadcast).toBe(false)
@@ -775,61 +767,42 @@ describe("resumeOxideRegistration", () => {
   // on it re-broadcasts on every poll once the window passes, a client proof each time, for as
   // long as the sweep keeps failing.
   it("does not re-nudge a funded record inside the window since its last broadcast", async () => {
-    const broadcast = vi.fn(async () => {})
     // Funded long ago, nudged since: keyed on `fundedAt` this poll would re-broadcast.
-    const { deps, deposits } = resumeDeps(
-      { fundedAt: 0, lastBroadcastAt: 1_000 },
-      { getSignDeps: signDepsWith(broadcast), now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS },
+    const { deps, deposits, broadcast } = withBroadcaster(
+      { fundedAt: 0, lastBroadcastAt: LAST_BROADCAST },
+      { now: () => LAST_BROADCAST + AWAITING_SWEEP_WINDOW_MS },
     )
-    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(50n)
+    deposits.readBalance.mockResolvedValue(50n)
     expect(await resumeOxideRegistration(deps)).toBe("pending")
     expect(broadcast).not.toHaveBeenCalled()
   })
 
   it("re-nudges a funded record once the window has passed, re-stamping it", async () => {
-    const broadcast = vi.fn(async () => {})
-    const nudgedAt = 1_000 + AWAITING_SWEEP_WINDOW_MS + 1
-    const { deps, store, deposits } = resumeDeps(
-      { fundedAt: 0, lastBroadcastAt: 1_000 },
-      { getSignDeps: signDepsWith(broadcast), now: () => nudgedAt },
+    const { deps, store, deposits, broadcast } = withBroadcaster(
+      { fundedAt: 0, lastBroadcastAt: LAST_BROADCAST },
+      { now: () => PAST_WINDOW },
     )
-    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(50n)
+    deposits.readBalance.mockResolvedValue(50n)
     await resumeOxideRegistration(deps)
     expect(broadcast).toHaveBeenCalledOnce()
-    expect(store.get(OWNER)!.lastBroadcastAt).toBe(nudgedAt)
+    expect(store.get(OWNER)!.lastBroadcastAt).toBe(PAST_WINDOW)
   })
 
-  // With no note read, an unknown floor still nudges on a visible deposit: the money is there,
-  // only its sufficiency is unknown.
-  it("re-nudges a record holding a deposit past the window while the floor is unknown", async () => {
-    const broadcast = vi.fn(async () => {})
-    const { deps, store, deposits } = resumeDeps(
-      { lastBroadcastAt: 1_000 },
-      {
-        getSignDeps: signDepsWith(broadcast),
-        now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS + 1,
-      },
+  // With no note read, an unknown floor still nudges on a visible deposit: the funds are there,
+  // only their sufficiency is unknown.
+  it.each([
+    ["re-nudges on a visible deposit", 50n, 1],
+    ["nudges nothing on an unread balance", undefined, 0],
+  ])("past the window with the floor unknown, %s", async (_, balance, calls) => {
+    const { deps, store, deposits, broadcast } = withBroadcaster(
+      { lastBroadcastAt: LAST_BROADCAST },
+      { now: () => PAST_WINDOW },
     )
-    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(50n)
-    ;(deposits.floor as ReturnType<typeof vi.fn>).mockResolvedValue(undefined)
-    await resumeOxideRegistration(deps)
-    expect(broadcast).toHaveBeenCalledOnce()
-    expect(store.get(OWNER)!.fundedAt).toBeUndefined()
-  })
-
-  it("nudges nothing past the window when neither the balance nor the floor reads", async () => {
-    const broadcast = vi.fn(async () => {})
-    const { deps, store, deposits } = resumeDeps(
-      { lastBroadcastAt: 1_000 },
-      {
-        getSignDeps: signDepsWith(broadcast),
-        now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS + 1,
-      },
-    )
-    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("rpc"))
-    ;(deposits.floor as ReturnType<typeof vi.fn>).mockResolvedValue(undefined)
+    if (balance === undefined) deposits.readBalance.mockRejectedValue(new Error("rpc"))
+    else deposits.readBalance.mockResolvedValue(balance)
+    deposits.floor.mockResolvedValue(undefined)
     expect(await resumeOxideRegistration(deps)).toBe("pending")
-    expect(broadcast).not.toHaveBeenCalled()
+    expect(broadcast).toHaveBeenCalledTimes(calls)
     expect(store.get(OWNER)!.fundedAt).toBeUndefined()
   })
 
@@ -837,63 +810,41 @@ describe("resumeOxideRegistration", () => {
   // is empty: an unread balance holds it.
   it("holds a record whose derivation moved while its old address cannot be read", async () => {
     const moved = "0x00000000000000000000000000000000000000b9" as Address
-    const { deps, store, deposits } = resumeDeps(
-      { broadcast: false, sipaAddress: moved },
-      { getSignDeps: signDepsWith(vi.fn(async () => {})) },
-    )
-    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("rpc"))
+    const { deps, store, deposits } = withBroadcaster({ broadcast: false, sipaAddress: moved })
+    deposits.readBalance.mockRejectedValue(new Error("rpc"))
     expect(await resumeOxideRegistration(deps)).toBe("pending")
     expect(store.get(OWNER)).not.toBeNull()
-    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
+    deposits.readBalance.mockResolvedValue(0n)
     expect(await resumeOxideRegistration(deps, { force: true })).toBe("failed")
     expect(store.get(OWNER)).toBeNull()
   })
 
-  // The stamp is submission, not inclusion: past the window the mined note decides.
-  it("re-broadcasts a stamped record whose note never appeared, funded or not", async () => {
-    const broadcast = vi.fn(async () => {})
-    const { deps } = resumeDeps(
-      { lastBroadcastAt: 1_000 },
-      {
-        getSignDeps: signDepsWith(broadcast),
-        broadcastSeen: async () => false,
-        now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS + 1,
+  // The stamp is submission, not inclusion: past the window the mined note decides, funded or not.
+  it.each<[string, boolean, () => Promise<boolean>, number]>([
+    ["re-broadcasts an unfunded record whose note never appeared", false, async () => false, 1],
+    [
+      "spends nothing on a funded record whose note mined (the rail is spent)",
+      true,
+      async () => true,
+      0,
+    ],
+    [
+      "spends nothing when the note read cannot tell",
+      false,
+      async () => {
+        throw new Error("locked")
       },
+      0,
+    ],
+  ])("past the window, %s", async (_, funded, broadcastSeen, calls) => {
+    const { deps, store, deposits, broadcast } = withBroadcaster(
+      { lastBroadcastAt: LAST_BROADCAST, fundedAt: funded ? 0 : undefined },
+      { broadcastSeen, now: () => PAST_WINDOW },
     )
+    if (funded) deposits.readBalance.mockResolvedValue(50n)
     await resumeOxideRegistration(deps)
-    expect(broadcast).toHaveBeenCalledOnce()
-  })
-
-  it("does not re-nudge a funded record whose broadcast mined (the rail is spent)", async () => {
-    const broadcast = vi.fn(async () => {})
-    const { deps, deposits } = resumeDeps(
-      { fundedAt: 0, lastBroadcastAt: 1_000 },
-      {
-        getSignDeps: signDepsWith(broadcast),
-        broadcastSeen: async () => true,
-        now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS + 1,
-      },
-    )
-    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(50n)
-    expect(await resumeOxideRegistration(deps)).toBe("pending")
-    expect(broadcast).not.toHaveBeenCalled()
-  })
-
-  it("spends nothing when the note read cannot tell", async () => {
-    const broadcast = vi.fn(async () => {})
-    const { deps, store } = resumeDeps(
-      { lastBroadcastAt: 1_000 },
-      {
-        getSignDeps: signDepsWith(broadcast),
-        broadcastSeen: async () => {
-          throw new Error("locked")
-        },
-        now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS + 1,
-      },
-    )
-    await resumeOxideRegistration(deps)
-    expect(broadcast).not.toHaveBeenCalled()
-    expect(store.get(OWNER)!.retries).toBe(0)
+    expect(broadcast).toHaveBeenCalledTimes(calls)
+    expect(store.get(OWNER)!.retries).toBe(calls)
   })
 
   it("stays pending (zero budget) on an un-broadcast record with no sign deps", async () => {
