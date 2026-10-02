@@ -1,7 +1,6 @@
 import type { ReactNode } from "react"
 import { formatUnits } from "viem"
 import type { Network, RegistrationKind } from "@obsidion/core/types"
-import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { depositTokensFor } from "../../deposit/loadDepositFacts"
 import { usdBalance } from "../../../ui/format"
 import { LimitLine } from "../../limits/publicLimit"
@@ -106,91 +105,7 @@ export function depositTermsSplit({ total, fee, sweepFee, fpcCut }: DepositTerms
   }
 }
 
-/** Every figure carries its own test id, so a check reads the figure, not the sentence around it. */
-function TermsRow({ id, label, value }: { id: string; label: string; value: ReactNode }) {
-  return (
-    <ConfirmationSheetDetailRow
-      label={label}
-      value={<span data-testid={`deposit-terms-${id}`}>{value}</span>}
-    />
-  )
-}
-
 /** The per-deposit limit. `info` opens its details, which name the valuation it is checked with. */
 export function DepositLimitRows({ info }: { info?: ReactNode }) {
   return <LimitLine kind="address" testId="deposit-terms-maximum" info={info} />
-}
-
-/**
- * What the deposit buys: the total, ruled off from the split it covers. Every derived row waits for
- * its own input rather than showing a figure that would move once a read lands, and the split
- * drops out altogether when no schedule is being read for it.
- */
-export function DepositTermsRows({
-  networkLabel,
-  limitInfo,
-  ...terms
-}: DepositTerms & {
-  /** The chain the deposit is sent on, e.g. "Ethereum (ERC20)". */
-  networkLabel?: string
-  /** Opens the limit's details. */
-  limitInfo?: ReactNode
-}) {
-  const { total, tokenDecimals, kind, scheduleUnavailable, tokenSymbol, swapAssets } = terms
-  const amount = (v: bigint) => formatDepositAmount(v, tokenDecimals)
-  const { price, funding, opening } = depositTermsSplit(terms)
-  const priced = !scheduleUnavailable
-  const free = kind === "earned_tag"
-  return (
-    <div className="ww-deposit-terms">
-      <TermsRow
-        id="total"
-        label="Total to send"
-        value={
-          total === undefined ? (
-            DEPOSIT_TERMS_PENDING
-          ) : (
-            <strong>{formatDepositDue(total, tokenDecimals)}</strong>
-          )
-        }
-      />
-      {(free || priced) && (
-        <TermsRow
-          id="tag-price"
-          label="Tag price"
-          value={
-            free ? (
-              <span style={{ color: "var(--accent-green)" }}>Waived</span>
-            ) : price === undefined ? (
-              DEPOSIT_TERMS_PENDING
-            ) : (
-              amount(price)
-            )
-          }
-        />
-      )}
-      {priced && (
-        <TermsRow
-          id="network-funding"
-          label="Network funding"
-          value={funding === undefined ? DEPOSIT_TERMS_PENDING : amount(funding)}
-        />
-      )}
-      {priced && (
-        <TermsRow
-          id="opening-balance"
-          label="Opening balance"
-          value={opening === undefined ? DEPOSIT_TERMS_PENDING : amount(opening)}
-        />
-      )}
-      {priced && swapAssets && (
-        <p className="ww-limits__note" data-testid="deposit-terms-swap-note">
-          The opening balance assumes you send {tokenSymbol}. {swapAssets} is swapped to{" "}
-          {tokenSymbol} at the market rate, so the balance can differ.
-        </p>
-      )}
-      {networkLabel && <TermsRow id="network" label="Network" value={networkLabel} />}
-      <DepositLimitRows info={limitInfo} />
-    </div>
-  )
 }

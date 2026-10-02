@@ -187,7 +187,8 @@ import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
 import { ChooseTagStep } from "./steps/ChooseTagStep"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
 import { WelcomeStep } from "./steps/WelcomeStep"
-import { useDepositWatch } from "./useDepositWatch"
+import { useRegistrationFunding } from "./registrationFunding"
+import { useDepositArrivalMinutes } from "../deposit/depositArrival"
 import {
   depositChainLabel,
   loadRegistrationTerms,
@@ -2166,12 +2167,12 @@ export function OnboardingScreen({
   // Fast L1 feedback: the deposit shows as received the moment it lands, and one forced tick
   // promotes the record right away instead of waiting for the detection cadence. A funded record
   // is watched too, while unswept: its refund action reads what the address holds now.
-  const watchedDeposit = useDepositWatch(
+  const watchedDeposit = useRegistrationFunding(
     config,
-    openPending && !wrongChain && !mock && record && canManualRegistrationSweep(record)
-      ? { token: record.depositToken as Address, address: record.sipaAddress as Address }
-      : null,
+    record,
+    openPending && !wrongChain && !mock && !!record && canManualRegistrationSweep(record),
   )
+  const arrivalMinutes = useDepositArrivalMinutes(obsidionWallet?.node, config)
   // The preview seeds what the address holds, so its panel, celebration and title agree.
   const depositSeen = mock ? mock.received ?? 0n : watchedDeposit.balance
   // Seen here first: the rail carries it from now on.
@@ -2333,9 +2334,8 @@ export function OnboardingScreen({
     if (awaitingDeposit && paylinkStashed) {
       return `@${pendingTag} is reserved. This payment funds the account — confirm to claim it.`
     }
-    if (awaitingDeposit) {
-      return `@${pendingTag} is reserved for you. Send the deposit to the address below and the tag is yours when the deposit arrives on zk.money.`
-    }
+    // The sheet's own head says what to send and where.
+    if (awaitingDeposit) return undefined
     return "Your claim is being confirmed. This can take a moment."
   })()
   // A claim the background driver cannot finish on its own: never published, escalated, or aged
@@ -2837,7 +2837,26 @@ export function OnboardingScreen({
                         ?.address ?? (record.depositToken as Address)
                     : watchedDeposit.token,
                   funded: custodyHeld,
-                  checkNote,
+                  check: {
+                    lastCheckedAt: watchedDeposit.lastCheckedAt,
+                    readError: watchedDeposit.error,
+                    busy: busy || watchedDeposit.checking,
+                    onCheck: () => {
+                      watchedDeposit.checkNow()
+                      void checkPendingStatus()
+                    },
+                    action: retryWarranted && !pendingRefusal && (
+                      <button
+                        type="button"
+                        className="zkm-btn-reset ww-deposit-sheet__check"
+                        onClick={retryClaim}
+                        disabled={busy}
+                      >
+                        {busy && busyStage ? BUSY_LABELS[busyStage] : "Retry"}
+                      </button>
+                    ),
+                  },
+                  arrivalMinutes,
                 }
               : undefined
           }

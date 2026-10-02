@@ -239,7 +239,7 @@ export function LimitsDrawer({
   children,
 }: {
   label?: string
-  summary: string
+  summary: ReactNode
   rows?: LimitsRowData[]
   children?: ReactNode
 }) {
@@ -286,13 +286,18 @@ type WaitingBlockProps =
   | {
       state: "waiting"
       /** The balance read at the address, as `0 USDC`. */
-      balance: string
+      balance?: string
+      /** The whole line in place of the balance read, such as a shortfall. */
+      line?: string
       lastReadAt?: number
       /** The last balance read failed. */
       readError?: boolean
       /** A balance read is out. */
-      checking: boolean
-      onCheck: () => void
+      checking?: boolean
+      /** Reads now; no pill without it. */
+      onCheck?: () => void
+      /** Sits beside the pill. */
+      action?: ReactNode
     }
   | {
       state: "spotted"
@@ -309,7 +314,7 @@ type WaitingBlockProps =
 export function WaitingBlock(props: WaitingBlockProps) {
   const sinceRead = useSecondsSince(props.state === "waiting" ? props.lastReadAt : undefined)
   if (props.state === "waiting") {
-    const { balance, readError, checking, onCheck } = props
+    const { balance, line, readError, checking = false, onCheck, action } = props
     return (
       <div className="ww-deposit-sheet__live">
         <span className="ww-deposit-sheet__status-text">
@@ -320,11 +325,22 @@ export function WaitingBlock(props: WaitingBlockProps) {
           <span data-testid="deposit-balance">
             {readError
               ? "Couldn't check this address. Check your connection and try again."
-              : `Balance at this address: $${balance}${
+              : `${line ?? `Balance at this address: $${balance ?? ""}`}${
                   sinceRead !== undefined ? ` · Last checked ${sinceRead}s ago` : ""
                 }`}
           </span>
-          <CheckAgainPill checking={checking} onClick={onCheck} testId="deposit-check-again" />
+          {(onCheck || action) && (
+            <span className="ww-deposit-sheet__live-actions">
+              {onCheck && (
+                <CheckAgainPill
+                  checking={checking}
+                  onClick={onCheck}
+                  testId="deposit-check-again"
+                />
+              )}
+              {action}
+            </span>
+          )}
         </span>
       </div>
     )

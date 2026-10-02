@@ -6,6 +6,7 @@ import {
   depositTokenValuation,
   fixedAmountLimits,
   isCapacityAffirmative,
+  type CapacityEligibility,
   type PortalCapacityStore,
   type RequiredCredit,
 } from "@obsidion/front-core"
@@ -40,6 +41,7 @@ import {
   type TargetCapacity,
 } from "../../deposit/targetCapacity"
 import { capacityShareWarning } from "../../deposit/AddressCapacity"
+import { AddressCard } from "../../deposit/addressSheetParts"
 import { fundingCapacityView, type FundingCapacityView } from "../../deposit/fundingCapacity"
 import { FundingPreflightError, runFundingPreflight } from "../../deposit/fundingPreflight"
 import { readL1DepositTokenBalance } from "../../deposit/l1DepositTokenBalance"
@@ -103,6 +105,7 @@ export function useRegistrationFunding(input: {
   tokenSymbol: string
 }): {
   capacity: TargetCapacity
+  eligibility: CapacityEligibility
   view: FundingCapacityView
   /** Known capacity cannot take the ask. */
   hold?: CapacityHold
@@ -125,6 +128,7 @@ export function useRegistrationFunding(input: {
   const canFund = isCapacityAffirmative(eligibility)
   return {
     capacity,
+    eligibility,
     view,
     hold: capacityHold(eligibility),
     capacityWarning: capacityShareWarning(share),
@@ -223,6 +227,92 @@ export function DepositAddressRow({
         </p>
       )}
       {warning && (
+        <OneTimeAddressWarning
+          symbol=""
+          capacityWarning={capacityWarning}
+          privacy={false}
+          onClose={() => setWarning(false)}
+          onGotIt={() => {
+            setWarning(false)
+            if (!held) void copy(address)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+/**
+ * The address on its card, under registration's rules: copy is held while the ask is over a limit
+ * or known capacity cannot take it, and unconfirmed capacity warns before the first copy.
+ */
+export function RegistrationAddressCard({
+  address,
+  qrUri,
+  icon,
+  networkName,
+  kind,
+  overLimit,
+  capacityHold: hold,
+  capacityWarning,
+  children,
+}: {
+  /** Absent while the address is being prepared: the card shows its empty tile. */
+  address?: Address
+  qrUri?: string
+  icon: string
+  networkName: string
+  kind?: RegistrationKind
+  overLimit?: OverLimit
+  capacityHold?: CapacityHold
+  capacityWarning?: string
+  /** The live status under the address. */
+  children?: ReactNode
+}) {
+  const { copied, copy } = useCopy()
+  const [warning, setWarning] = useState(false)
+  const held = overLimit ?? hold
+  // An address that becomes known not to fit is no longer offered: an open warning closes.
+  useEffect(() => {
+    if (held) setWarning(false)
+  }, [held])
+  useEffect(() => {
+    if (address) reportRegistrationDepositShown(address, kind)
+  }, [address, kind])
+  const onCopy = () => {
+    if (!address) return
+    if (capacityWarning) setWarning(true)
+    else void copy(address)
+  }
+  return (
+    <>
+      <AddressCard
+        address={address}
+        qrUri={qrUri}
+        icon={icon}
+        networkName={networkName}
+        canCopy={!held}
+        onCopy={onCopy}
+        copied={copied}
+      >
+        {children}
+      </AddressCard>
+      {address && (
+        <PrimaryGradientButton
+          title={copied ? "Address copied!" : "Copy address"}
+          leadingIcon={copied ? "check" : "file-copy"}
+          isDisabled={!!held}
+          onClick={onCopy}
+          className="ww-deposit-sheet__cta"
+          testId="deposit-copy"
+        />
+      )}
+      {held && (
+        <p className="ww-limit-reason" role="alert" data-testid="registration-over-limit">
+          {OVER_LIMIT_COPY[held]}
+        </p>
+      )}
+      {warning && address && (
         <OneTimeAddressWarning
           symbol=""
           capacityWarning={capacityWarning}

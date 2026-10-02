@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import type { Address } from "viem"
-import { fundsIn } from "@obsidion/front-core"
+import { fundsIn, useAztecContext } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
@@ -31,7 +31,8 @@ import {
 } from "./registrationTerms"
 import { REGISTRATIONS_PAUSED_NOTICE } from "./onboardingErrorCopy"
 import { noteRegistrationDepositSeen } from "./registrationRailSync"
-import { useDepositWatch } from "./useDepositWatch"
+import { useRegistrationFunding } from "./registrationFunding"
+import { useDepositArrivalMinutes } from "../deposit/depositArrival"
 import { openClaimPrompt } from "../paylink/claimPrompt"
 import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
 import { ticketActivation } from "../paylink/ticketContinuation"
@@ -50,6 +51,8 @@ export function RegistrationDepositPrompt() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const config = getConfig()
+  const { obsidionWallet } = useAztecContext()
+  const arrivalMinutes = useDepositArrivalMinutes(obsidionWallet?.node, config)
   // Only a registration still awaiting its deposit: once the record is promoted, the Home hero
   // carries the claim.
   const current = useOpenRegistration()
@@ -80,12 +83,8 @@ export function RegistrationDepositPrompt() {
     record !== null && open,
     readAttempt,
   )
-  const { balance: received, token: receivedToken } = useDepositWatch(
-    config,
-    record && open
-      ? { token: record.depositToken as Address, address: record.sipaAddress as Address }
-      : null,
-  )
+  const watched = useRegistrationFunding(config, record, open)
+  const { balance: received, token: receivedToken } = watched
   // Seen here first: the rail carries it from now on.
   useEffect(() => {
     if (record && received > 0n) void noteRegistrationDepositSeen(record.sipaAddress, received)
@@ -290,6 +289,13 @@ export function RegistrationDepositPrompt() {
                 // The machine holds the deposit, at the address or already swept: the address it
                 // was sent to is not offered again, whatever its balance reads now.
                 funded: held,
+                check: {
+                  lastCheckedAt: watched.lastCheckedAt,
+                  readError: watched.error,
+                  busy: watched.checking,
+                  onCheck: watched.checkNow,
+                },
+                arrivalMinutes,
               }
         }
         actions={
