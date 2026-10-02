@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { FakePasskeyCeremony } from "../../passkey-web/test/support/fakePasskeyCeremony"
 import { claimCtaUrl } from "../src/api/reminders"
 import type { WaitlistUser } from "../src/mocks"
+import { HOLD_DEADLINE, HOLD_END_MS } from "./fixtures/claim"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -98,7 +99,7 @@ const BOB_HINT = { credentialId: "Ym9iLWNyZWRlbnRpYWw", pubkeyHex: "11".repeat(6
 function bobReservedHere() {
   rememberCampaignSession()
   localStorage.setItem("lcw.passkey-hint", JSON.stringify({ rpId: rpId(), hint: BOB_HINT }))
-  rememberReservation({ handle: "bob", free: false, holdEndsAt: 4102444800_000 })
+  rememberReservation({ handle: "bob", holdEndsAt: HOLD_END_MS })
 }
 
 let container: HTMLDivElement
@@ -317,11 +318,13 @@ describe("a reminder email's claim link", () => {
 
   it("a reservation of the link's tag made here quotes its hold end and still names no passkey", async () => {
     bobReservedHere()
-    rememberReservation({ handle: "alice", free: true, holdEndsAt: 4102444800_000 })
+    rememberReservation({ handle: "alice", holdEndsAt: HOLD_END_MS })
     h.fetchSession.mockResolvedValue(null)
     await arrive(claimCtaUrl("https://launch.zk.money", "alice"))
     expect(assign.mock.calls).toEqual([
-      [`${WALLET}/claim/alice?entry=passkey&src=campaign&rp=localhost&until=4102444800&choose=1`],
+      [
+        `${WALLET}/claim/alice?entry=passkey&src=campaign&rp=localhost&until=${HOLD_DEADLINE}&choose=1`,
+      ],
     ])
   })
 
