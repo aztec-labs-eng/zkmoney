@@ -17,6 +17,7 @@ import { NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
+  assertSubsidySweepsSipa,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildSipaSweepBroadcasts,
@@ -24,6 +25,7 @@ import {
   encodeRegistrationProofs,
   encodeLegacyRegistrationProofs,
   BroadcasterContract,
+  OxideSipaIntent,
   ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -63,6 +65,18 @@ export function createWebRegistrationBroadcaster(
   return async (payload: RegistrationBroadcastPayload, attempt = {}) => {
     const tuple = await getOxideTuple(config)
     const address = account.getAddress()
+    const deployed = await readSipaDeployed(l1PublicClient(config), payload.sipaAddress)
+    if (!deployed && !("recoveryAddress" in payload.sipaArgs)) {
+      await assertSubsidySweepsSipa(l1PublicClient(config), {
+        depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
+        portal: requireTupleField(tuple, "portal") as Address,
+        sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+        intent: OxideSipaIntent.Registration,
+        deployArgs: payload.sipaArgs,
+        intentData: payload.registrationData,
+        sipa: payload.sipaAddress,
+      })
+    }
 
     // Cache the fresh claim so `claimSponsorContext`'s subscribe leg finds it: the name is not yet
     // registered, so it cannot be recovered from the Registry's NameClaimed log.
@@ -127,8 +141,9 @@ export function createWebRegistrationBroadcaster(
       resweepable: payload.sipaArgs.resweepable,
       intentHash: payload.sipaArgs.intentHash,
       sipa: payload.sipaAddress,
-      deployed: await readSipaDeployed(l1PublicClient(config), payload.sipaAddress),
+      deployed,
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+      intent: OxideSipaIntent.Registration,
       deployArgs: payload.sipaArgs,
       intentData: payload.registrationData,
       proofs: ("recoveryAddress" in payload.sipaArgs

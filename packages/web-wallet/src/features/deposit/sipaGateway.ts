@@ -39,9 +39,11 @@ import {
 import { DEFAULT_DECIMALS, quotedDepositFee } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  assertSubsidySweepsSipa,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildSipaSweepBroadcasts,
+  OxideSipaIntent,
   predictAccountAddress,
   deriveSharedSecret,
   chainEpochDay,
@@ -1127,6 +1129,18 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     if (address.toLowerCase() !== entry.address.toLowerCase()) {
       throw new Error("derived deposit address changed — refusing to broadcast a different one")
     }
+    const deployed = await readSipaDeployed(this.publicClient, address)
+    if (!deployed && !("recoveryAddress" in sipaArgs)) {
+      await assertSubsidySweepsSipa(this.publicClient, {
+        depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
+        portal: requireTupleField(tuple, "portal") as Address,
+        sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+        intent: OxideSipaIntent.Deposit,
+        deployArgs: sipaArgs,
+        intentData: intent.intentData,
+        sipa: address,
+      })
+    }
 
     // The sponsor leg first: a registration the rollup has not imported yet throws here, before
     // anything slow.
@@ -1151,8 +1165,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       resweepable: sipaArgs.resweepable,
       intentHash: intent.intentHash,
       sipa: address,
-      deployed: await readSipaDeployed(this.publicClient, address),
+      deployed,
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+      intent: OxideSipaIntent.Deposit,
       deployArgs: sipaArgs,
       intentData: intent.intentData,
       proofs: intent.proofs,
