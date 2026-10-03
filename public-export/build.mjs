@@ -93,8 +93,24 @@ const projectFiles = [
   "scripts/passkeys/assert-target.mjs",
   "test/fixtures/mskPrfParity.json",
 ]
+const privateTestRoots = ["packages/web-wallet/e2e", "packages/sdk/test/sandbox", "packages/sdk/test/shared-stack"]
+const privateTestFiles = new Set([
+  "packages/web-wallet/playwright.config.ts",
+  "packages/sdk/vitest.sandbox.config.ts",
+  "packages/sdk/vitest.sandbox.parallel.config.ts",
+  "packages/sdk/vitest.relayer.config.ts",
+])
+function omitPrivateTest(path) {
+  if (under(path, privateTestRoots) || privateTestFiles.has(path)) return true
+  if (path.startsWith("packages/sdk/") && /\.(sandbox|relayer)\.test\.ts$/.test(path)) return true
+  if ((path.startsWith("packages/web-wallet/test/") || path.startsWith("packages/sdk/test/")) && /\.(ts|tsx|mjs|js)$/.test(path)) {
+    const contents = readFileSync(join(repo, path), "utf8")
+    return /@obsidion\/(account-service|e2e-harness|zkmoney-api)|\.\.\/\.\.\/backend\//.test(contents)
+  }
+  return false
+}
 for (const path of privateFiles) {
-  if (under(path, walletRoots) || projectFiles.includes(path)) copyFile(repo, path)
+  if ((under(path, walletRoots) || projectFiles.includes(path)) && !omitPrivateTest(path)) copyFile(repo, path)
 }
 
 const oxideCommon = [
@@ -122,6 +138,14 @@ for (const [name, excluded] of Object.entries(manifest.excludedTestDependencies)
   const path = join(output, walletIndex.get(name).dir, "package.json")
   const data = JSON.parse(readFileSync(path, "utf8"))
   for (const dependency of excluded) delete data.devDependencies[dependency]
+  if (name === "@obsidion/web-wallet") {
+    for (const script of Object.keys(data.scripts)) {
+      if (script.startsWith("test:e2e") || script.startsWith("sandbox:") || script === "test:iac:viewer") delete data.scripts[script]
+    }
+  }
+  if (name === "@obsidion/sdk") {
+    for (const script of ["test:sandbox", "test:sandbox:parallel", "test:paylink-relayer", "typecheck:shared-e2e"]) delete data.scripts[script]
+  }
   writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`)
 }
 
@@ -143,5 +167,5 @@ const pin = execFileSync("git", ["rev-parse", "HEAD"], { cwd: oxide }).toString(
 const nitro = execFileSync("git", ["rev-parse", "HEAD:l1-contracts/lib/nitro-validator"], { cwd: oxide }).toString().trim()
 const report = { source: execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo }).toString().trim(), oxidePin: pin, nitroPin: nitro, walletPackages: [...wallet].sort(), oxidePackages: [...oxidePackages].sort(), oxideSourceRoots: manifest.oxideSourceRoots }
 writeFileSync(join(output, "EXPORT-MANIFEST.json"), `${JSON.stringify(report, null, 2)}\n`)
-console.log(`Exported ${privateFiles.filter((path) => under(path, walletRoots) || projectFiles.includes(path)).length} private files and ${oxideFiles.filter((path) => under(path, oxideRoots) || oxideCommon.includes(path)).length} Oxide files to ${relative(repo, output)}`)
+console.log(`Exported ${privateFiles.filter((path) => (under(path, walletRoots) || projectFiles.includes(path)) && !omitPrivateTest(path)).length} private files and ${oxideFiles.filter((path) => under(path, oxideRoots) || oxideCommon.includes(path)).length} Oxide files to ${relative(repo, output)}`)
 console.log(`Oxide ${pin}; nitro-validator ${nitro}`)
