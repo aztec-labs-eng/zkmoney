@@ -144,4 +144,4 @@ The desktop smoke test (`packages/web-wallet-desktop`, `pnpm test`) expects a ti
 
 ## License
 
-See [LICENSE](LICENSE) and [NOTICE](NOTICE). Package license metadata must be reviewed before release, including the desktop package's `UNLICENSED` declaration.
+MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for third-party material.
