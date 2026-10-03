@@ -1,0 +1,147 @@
+#!/usr/bin/env node
+import { execFileSync } from "node:child_process"
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { dirname, join, relative, resolve, sep } from "node:path"
+import { fileURLToPath } from "node:url"
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+const source = dirname(fileURLToPath(import.meta.url))
+const oxide = join(repo, "vendor/oxide")
+const output = resolve(process.argv[2] ?? join(repo, ".context/public-export-tree"))
+const manifest = JSON.parse(readFileSync(join(source, "manifest.json"), "utf8"))
+const fields = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]
+
+function tracked(cwd) {
+  return execFileSync("git", ["ls-files", "-z", "--cached"], { cwd }).toString().split("\0").filter(Boolean)
+}
+
+function packageIndex(root, files, prefix) {
+  const index = new Map()
+  for (const file of files.filter((path) => path.startsWith(prefix) && path.endsWith("/package.json"))) {
+    const data = JSON.parse(readFileSync(join(root, file), "utf8"))
+    if (index.has(data.name)) throw new Error(`Duplicate package name: ${data.name}`)
+    index.set(data.name, { dir: dirname(file), data })
+  }
+  return index
+}
+
+function closure(index, seeds, namespace, skip = {}) {
+  const selected = new Set()
+  const visit = (name) => {
+    if (selected.has(name)) return
+    const entry = index.get(name)
+    if (!entry) throw new Error(`Missing ${name} in source package graph`)
+    selected.add(name)
+    for (const field of fields) {
+      for (const dependency of Object.keys(entry.data[field] ?? {})) {
+        if (!dependency.startsWith(namespace)) continue
+        if ((skip[name] ?? []).includes(dependency)) {
+          if (field !== "devDependencies") throw new Error(`Excluded non-test dependency: ${name} -> ${dependency}`)
+          continue
+        }
+        visit(dependency)
+      }
+    }
+  }
+  seeds.forEach(visit)
+  return selected
+}
+
+function assertSelection(actual, approved, name) {
+  const extra = [...actual].filter((entry) => !approved.includes(entry))
+  const missing = approved.filter((entry) => !actual.has(entry))
+  if (extra.length || missing.length) {
+    throw new Error(`${name} closure changed. Extra: ${extra.join(", ") || "none"}; missing: ${missing.join(", ") || "none"}`)
+  }
+}
+
+function copyFile(root, path, destination = path) {
+  const from = join(root, path)
+  const to = join(output, destination)
+  mkdirSync(dirname(to), { recursive: true })
+  if (lstatSync(from).isSymbolicLink()) cpSync(from, to, { recursive: false, dereference: false })
+  else cpSync(from, to, { preserveTimestamps: false })
+}
+
+function under(path, roots) {
+  return roots.some((root) => path === root || path.startsWith(`${root}/`))
+}
+
+const privateFiles = tracked(repo)
+const oxideFiles = tracked(oxide)
+const walletIndex = packageIndex(repo, privateFiles, "packages/")
+const oxideIndex = packageIndex(oxide, oxideFiles, "yarn-project/")
+const wallet = closure(walletIndex, [...manifest.walletSeeds, "@obsidion/metrics-policy", "@obsidion/oxide-build"], "@obsidion/", manifest.excludedTestDependencies)
+const oxidePackages = closure(oxideIndex, manifest.oxideSeeds, "@oxide/")
+assertSelection(wallet, manifest.walletPackages, "Wallet")
+assertSelection(oxidePackages, manifest.oxidePackages, "Oxide")
+
+const walletRoots = [...wallet].map((name) => walletIndex.get(name).dir)
+walletRoots.push("packages/web-wallet-desktop")
+const oxideRoots = [...oxidePackages].map((name) => oxideIndex.get(name).dir)
+oxideRoots.push(...manifest.oxideSourceRoots)
+
+if (output === repo || output === oxide || output.startsWith(`${oxide}${sep}`)) throw new Error("Unsafe output directory")
+rmSync(output, { recursive: true, force: true })
+mkdirSync(output, { recursive: true })
+
+const projectFiles = [
+  "scripts/build-oxide-tee.mjs",
+  "scripts/build_contracts.sh",
+  "scripts/codegen.sh",
+  "scripts/transform-artifact.js",
+  "scripts/passkeys/assert-target.mjs",
+  "test/fixtures/mskPrfParity.json",
+]
+for (const path of privateFiles) {
+  if (under(path, walletRoots) || projectFiles.includes(path)) copyFile(repo, path)
+}
+
+const oxideCommon = [
+  ".gitignore",
+  "aztec-toolchain.sh",
+  "noir-projects/bootstrap.sh",
+  "yarn-project/tsconfig.base.json",
+  "yarn-project/.gitignore",
+]
+for (const path of oxideFiles) {
+  if (path === "l1-contracts/lib/nitro-validator") continue
+  if (under(path, oxideRoots) || oxideCommon.includes(path)) copyFile(oxide, path, `vendor/oxide/${path}`)
+}
+
+function copyOverlay(dir, prefix = "") {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(prefix, entry.name)
+    if (entry.isDirectory()) copyOverlay(join(dir, entry.name), path)
+    else copyFile(join(source, "overlay"), path)
+  }
+}
+copyOverlay(join(source, "overlay"))
+
+for (const [name, excluded] of Object.entries(manifest.excludedTestDependencies)) {
+  const path = join(output, walletIndex.get(name).dir, "package.json")
+  const data = JSON.parse(readFileSync(path, "utf8"))
+  for (const dependency of excluded) delete data.devDependencies[dependency]
+  writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`)
+}
+
+const packagePaths = [...wallet].filter((name) => name !== "@obsidion/auth-web").map((name) => walletIndex.get(name).dir)
+const oxidePaths = [...oxidePackages].map((name) => `vendor/oxide/${oxideIndex.get(name).dir}`)
+writeFileSync(join(output, "pnpm-workspace.yaml"), `packages:\n${[...packagePaths, ...oxidePaths].sort().map((path) => `  - ${path}`).join("\n")}\n`)
+
+const rootPackage = JSON.parse(readFileSync(join(output, "package.json"), "utf8"))
+const privatePackage = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"))
+rootPackage.pnpm.overrides = Object.fromEntries(Object.entries(privatePackage.pnpm.overrides).filter(([name]) => name !== "@aztec/aztec"))
+rootPackage.devDependencies["@aztec/builder"] = "5.2.0"
+rootPackage.scripts["build:relayer"] = "node scripts/build-oxide-relayer.mjs"
+rootPackage.scripts["build-contracts"] = `VERSION=${walletIndex.get("@obsidion/web-wallet").data.dependencies["@aztec/aztec.js"]} scripts/build_contracts.sh`
+writeFileSync(join(output, "package.json"), `${JSON.stringify(rootPackage, null, 2)}\n`)
+copyFile(repo, "pnpm-lock.yaml")
+execFileSync("pnpm", ["install", "--lockfile-only", "--ignore-scripts"], { cwd: output, stdio: "inherit" })
+
+const pin = execFileSync("git", ["rev-parse", "HEAD"], { cwd: oxide }).toString().trim()
+const nitro = execFileSync("git", ["rev-parse", "HEAD:l1-contracts/lib/nitro-validator"], { cwd: oxide }).toString().trim()
+const report = { source: execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo }).toString().trim(), oxidePin: pin, nitroPin: nitro, walletPackages: [...wallet].sort(), oxidePackages: [...oxidePackages].sort(), oxideSourceRoots: manifest.oxideSourceRoots }
+writeFileSync(join(output, "EXPORT-MANIFEST.json"), `${JSON.stringify(report, null, 2)}\n`)
+console.log(`Exported ${privateFiles.filter((path) => under(path, walletRoots) || projectFiles.includes(path)).length} private files and ${oxideFiles.filter((path) => under(path, oxideRoots) || oxideCommon.includes(path)).length} Oxide files to ${relative(repo, output)}`)
+console.log(`Oxide ${pin}; nitro-validator ${nitro}`)

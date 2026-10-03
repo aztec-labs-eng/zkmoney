@@ -1,0 +1,22 @@
+# Public wallet export
+
+`node public-export/build.mjs .context/public-export-tree` produces the complete public source tree from the current private commit and the pinned `vendor/oxide` submodule. It uses Git's tracked file list, so untracked build output, credentials, and local files cannot enter the export. The generated `EXPORT-MANIFEST.json` records the source commits and selected package roots.
+
+The wallet closure starts at the browser wallet and auth web app. Test-only private backend and E2E dependencies are removed from the two published package manifests. The Oxide closure starts at the wallet client, relayer, enclave signer, proxy, and resolver. `manifest.json` names the approved package sets and the non-package source roots: L1 contracts, the enclave systemd units, and the Noir sources needed by Oxide's binding generator and the circuit verifier. A new workspace dependency outside either approved set stops the export for review.
+
+The `overlay/` files are public-owned files reconciled from `zkmoney-public`: license and notice, release workflow, mainnet examples, font licenses, root build metadata, and the circuit verification script. `retired-public-paths.json` lists public files removed from the current private source. `check-public-only.mjs` stops a sync if the public repository adds any other file outside `vendor/oxide` that the export would delete. Review the overlay and retirement list when public `main` changes.
+
+Run locally:
+
+```sh
+git submodule update --init vendor/oxide
+node public-export/build.mjs .context/public-export-tree
+git clone https://github.com/aztec-labs-eng/zkmoney-public.git .context/public-upstream
+node public-export/check-public-only.mjs .context/public-upstream .context/public-export-tree
+```
+
+The generated tree has no Git metadata. To inspect its exact change against public `main`, copy it into a clean public checkout with `rsync -a --delete --exclude=.git`, stage the files, then restore the nested `nitro-validator` gitlink at the SHA in `EXPORT-MANIFEST.json` with `git update-index --add --cacheinfo 160000,SHA,vendor/oxide/l1-contracts/lib/nitro-validator`. The local preview branch does this without pushing.
+
+`.github/workflows/prepare-public-export.yml` is manually dispatched. Its default path generates an artifact and a staged diff without writing to the public repository. The `publish_draft` input uses `PUBLIC_REPO_WRITE_TOKEN` to push an export branch and open a **draft** PR. `OXIDE_READ_TOKEN` grants checkout access to the private Oxide submodule. No workflow run, token, push, or PR is part of preparing the local preview.
+
+The relayer build invokes Oxide's pinned `generate-types.sh` instead of copying its binding generation. It needs `@aztec/builder` from the exported root installation and the four pinned Oxide Noir contract sources. The enclave host export contains the proxy source and three systemd units; the EIF is still built by Oxide. Review package licenses and the desktop package's `UNLICENSED` metadata before a public release.
