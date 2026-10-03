@@ -105,7 +105,8 @@ function omitPrivateTest(path) {
   if (path.startsWith("packages/sdk/") && /\.(sandbox|relayer)\.test\.ts$/.test(path)) return true
   if ((path.startsWith("packages/web-wallet/test/") || path.startsWith("packages/sdk/test/")) && /\.(ts|tsx|mjs|js)$/.test(path)) {
     const contents = readFileSync(join(repo, path), "utf8")
-    return /@obsidion\/(account-service|e2e-harness|zkmoney-api)|\.\.\/\.\.\/backend\//.test(contents)
+    return /@obsidion\/(account-service|e2e-harness|zkmoney-api)/.test(contents) ||
+      (path.startsWith("packages/web-wallet/test/") && /\.\.\/\.\.\/backend\//.test(contents))
   }
   return false
 }
