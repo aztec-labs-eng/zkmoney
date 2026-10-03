@@ -20,6 +20,31 @@ function tracked(cwd) {
   return execFileSync("git", ["ls-files", "-z", "--cached"], { cwd }).toString().split("\0").filter(Boolean)
 }
 
+function gitRevision(cwd, revision = "HEAD") {
+  return execFileSync("git", ["rev-parse", revision], { cwd }).toString().trim()
+}
+
+const sourceCommit = gitRevision(repo)
+const oxidePin = gitRevision(oxide)
+function assertCommittedSources() {
+  for (const [cwd, name, commit] of [
+    [repo, "Private", sourceCommit],
+    [oxide, "Oxide", oxidePin],
+  ]) {
+    if (gitRevision(cwd) !== commit) throw new Error(`${name} HEAD changed during export`)
+    try {
+      execFileSync("git", ["diff", "--quiet", "HEAD", "--"], { cwd, stdio: "pipe" })
+    } catch {
+      throw new Error(`${name} checkout has tracked changes; commit them before exporting`)
+    }
+  }
+  if (gitRevision(repo, "HEAD:vendor/oxide") !== oxidePin) {
+    throw new Error("Oxide checkout does not match the private repository pin")
+  }
+}
+
+assertCommittedSources()
+
 function packageIndex(root, files, prefix) {
   const index = new Map()
   for (const file of files.filter((path) => path.startsWith(prefix) && path.endsWith("/package.json"))) {
@@ -74,6 +99,15 @@ function under(path, roots) {
 
 const privateFiles = tracked(repo)
 const oxideFiles = tracked(oxide)
+const privateFileSet = new Set(privateFiles)
+function assertTrackedOverlay(dir = join(source, "overlay"), prefix = "public-export/overlay") {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(prefix, entry.name)
+    if (entry.isDirectory()) assertTrackedOverlay(join(dir, entry.name), path)
+    else if (!privateFileSet.has(path)) throw new Error(`Untracked overlay file: ${path}`)
+  }
+}
+assertTrackedOverlay()
 const walletIndex = packageIndex(repo, privateFiles, "packages/")
 const oxideIndex = packageIndex(oxide, oxideFiles, "yarn-project/")
 const wallet = closure(walletIndex, [...manifest.walletSeeds, "@obsidion/metrics-policy", "@obsidion/oxide-build"], "@obsidion/", manifest.excludedTestDependencies)
@@ -188,9 +222,17 @@ writeFileSync(join(output, "package.json"), `${JSON.stringify(rootPackage, null,
 copyFile(repo, "pnpm-lock.yaml")
 execFileSync("pnpm", ["install", "--lockfile-only", "--ignore-scripts"], { cwd: output, stdio: "inherit" })
 
-const pin = execFileSync("git", ["rev-parse", "HEAD"], { cwd: oxide }).toString().trim()
+assertCommittedSources()
+assertTrackedOverlay()
 const nitro = execFileSync("git", ["rev-parse", "HEAD:l1-contracts/lib/nitro-validator"], { cwd: oxide }).toString().trim()
-const report = { source: execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo }).toString().trim(), oxidePin: pin, nitroPin: nitro, walletPackages: [...wallet].sort(), oxidePackages: [...oxidePackages].sort(), oxideSourceRoots: manifest.oxideSourceRoots }
+const report = {
+  source: sourceCommit,
+  oxidePin,
+  nitroPin: nitro,
+  walletPackages: [...wallet].sort(),
+  oxidePackages: [...oxidePackages].sort(),
+  oxideSourceRoots: manifest.oxideSourceRoots,
+}
 writeFileSync(join(output, "EXPORT-MANIFEST.json"), `${JSON.stringify(report, null, 2)}\n`)
 console.log(`Exported ${privateFiles.filter((path) => (under(path, walletRoots) || projectFiles.includes(path)) && !omitPrivateTest(path)).length} private files and ${oxideFiles.filter((path) => under(path, oxideRoots) || oxideCommon.includes(path)).length} Oxide files to ${relative(repo, output)}`)
-console.log(`Oxide ${pin}; nitro-validator ${nitro}`)
+console.log(`Oxide ${oxidePin}; nitro-validator ${nitro}`)
