@@ -1,13 +1,18 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process"
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const source = dirname(fileURLToPath(import.meta.url))
 const oxide = join(repo, "vendor/oxide")
-const output = resolve(process.argv[2] ?? join(repo, ".context/public-export-tree"))
+if (!process.argv[2]) throw new Error("Usage: node public-export/build.mjs OUTPUT_DIR")
+const output = resolve(process.argv[2])
+if (output === repo || output.startsWith(`${repo}${sep}`) || repo.startsWith(`${output}${sep}`)) {
+  throw new Error("Output directory must be outside the source checkout")
+}
+if (existsSync(output)) throw new Error(`Output directory already exists: ${output}`)
 const manifest = JSON.parse(readFileSync(join(source, "manifest.json"), "utf8"))
 const fields = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]
 
@@ -81,8 +86,6 @@ walletRoots.push("packages/web-wallet-desktop")
 const oxideRoots = [...oxidePackages].map((name) => oxideIndex.get(name).dir)
 oxideRoots.push(...manifest.oxideSourceRoots)
 
-if (output === repo || output === oxide || output.startsWith(`${oxide}${sep}`)) throw new Error("Unsafe output directory")
-rmSync(output, { recursive: true, force: true })
 mkdirSync(output, { recursive: true })
 
 const projectFiles = [

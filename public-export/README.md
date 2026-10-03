@@ -1,6 +1,6 @@
 # Public wallet export
 
-`node public-export/build.mjs .context/public-export-tree` produces the complete public source tree from the current private commit and the pinned `vendor/oxide` submodule. It uses Git's tracked file list, so untracked build output, credentials, and local files cannot enter the export. The generated `EXPORT-MANIFEST.json` records the source commits and selected package roots.
+`node public-export/build.mjs OUTPUT_DIR` produces the complete public source tree from the current private commit and the pinned `vendor/oxide` submodule. Use a new directory outside the source checkout. The exporter uses Git's tracked file list, so untracked build output, credentials, and local files cannot enter the export. The generated `EXPORT-MANIFEST.json` records the source commits and selected package roots.
 
 The wallet closure starts at the browser wallet and auth web app. Private backend and E2E test dependencies, their environment suites, and test files that import those services are omitted from the public package manifests and tree. The Oxide closure starts at the wallet client, relayer, enclave signer, proxy, and resolver. `manifest.json` names the approved package sets and the non-package source roots: L1 contracts, the enclave systemd units, and the Noir sources needed by Oxide's binding generator and the circuit verifier. A new workspace dependency outside either approved set stops the export for review.
 
@@ -9,10 +9,11 @@ The `overlay/` files are public-owned files reconciled from `zkmoney-public`: li
 Run locally:
 
 ```sh
+scratch_dir=$(mktemp -d)
 git submodule update --init vendor/oxide
-node public-export/build.mjs .context/public-export-tree
-git clone https://github.com/aztec-labs-eng/zkmoney-public.git .context/public-upstream
-node public-export/check-public-only.mjs .context/public-upstream .context/public-export-tree
+node public-export/build.mjs "$scratch_dir/export"
+git clone https://github.com/aztec-labs-eng/zkmoney-public.git "$scratch_dir/public"
+node public-export/check-public-only.mjs "$scratch_dir/public" "$scratch_dir/export"
 ```
 
 The generated tree has no Git metadata. To inspect its exact change against public `main`, copy it into a clean public checkout with `rsync -a --delete --exclude=.git`, stage the files, then restore the nested `nitro-validator` gitlink at the SHA in `EXPORT-MANIFEST.json` with `git update-index --add --cacheinfo 160000,SHA,vendor/oxide/l1-contracts/lib/nitro-validator`. The local preview branch does this without pushing.
