@@ -49,7 +49,7 @@ Changes under `.github/**` run the repository invariants only and never widen pa
 
 ## Workflow rule: public wallet export
 
-The public root `package.json` is generated from the private root manifest by `public-export/build.mjs`; do not maintain a fixed copy under `public-export/overlay/`. `public-export/manifest.json` selects the public scripts and approved wallet and Oxide package closures. When changing a selected package, root build script, Oxide pin, or public deliverable root, run a fresh export, check public-only paths against public `main`, and review the generated diff. Keep genuinely public-owned files in the overlay and record deliberate public-only deletions in `retired-public-paths.json`.
+The public root `package.json` is generated from the private root manifest by `public-export/build.mjs`. `public-export/manifest.json` selects the public scripts and approved wallet and Oxide package closures. When changing a selected package, root build script, Oxide pin, or public deliverable root, run a fresh export, check public-only paths against public `main`, and review the generated diff. Keep genuinely public-owned files in the overlay. Confirm any required edits to the overlay, manifest, or workflow with the user. Do not make autonomous decisions about edits to the overlay or its build mechanism.
 
 ## Style
 
