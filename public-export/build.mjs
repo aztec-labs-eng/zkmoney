@@ -157,12 +157,33 @@ const packagePaths = [...wallet].filter((name) => name !== "@obsidion/auth-web")
 const oxidePaths = [...oxidePackages].map((name) => `vendor/oxide/${oxideIndex.get(name).dir}`)
 writeFileSync(join(output, "pnpm-workspace.yaml"), `packages:\n${[...packagePaths, ...oxidePaths].sort().map((path) => `  - ${path}`).join("\n")}\n`)
 
-const rootPackage = JSON.parse(readFileSync(join(output, "package.json"), "utf8"))
 const privatePackage = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"))
-rootPackage.pnpm.overrides = Object.fromEntries(Object.entries(privatePackage.pnpm.overrides).filter(([name]) => name !== "@aztec/aztec"))
-rootPackage.devDependencies["@aztec/builder"] = "5.2.0"
-rootPackage.scripts["build:relayer"] = "node scripts/build-oxide-relayer.mjs"
-rootPackage.scripts["build-contracts"] = `VERSION=${walletIndex.get("@obsidion/web-wallet").data.dependencies["@aztec/aztec.js"]} scripts/build_contracts.sh`
+const aztecVersion = walletIndex.get("@obsidion/web-wallet").data.dependencies["@aztec/aztec.js"]
+const scripts = Object.fromEntries(manifest.publicRootScripts.map((name) => {
+  const value = privatePackage.scripts[name]
+  if (!value) throw new Error(`Missing private root script: ${name}`)
+  return [name, name === "build-contracts" ? `VERSION=${aztecVersion} ${value}` : value]
+}))
+scripts["build:relayer"] = "node scripts/build-oxide-relayer.mjs"
+scripts["build:oxide-circuits"] = "scripts/build-oxide-circuits.sh"
+const rootPackage = {
+  name: "zkmoney-public",
+  version: privatePackage.version,
+  private: true,
+  scripts,
+  engines: privatePackage.engines,
+  packageManager: privatePackage.packageManager,
+  pnpm: {
+    neverBuiltDependencies: privatePackage.pnpm.neverBuiltDependencies,
+    peerDependencyRules: privatePackage.pnpm.peerDependencyRules,
+    overrides: privatePackage.pnpm.overrides,
+  },
+  devDependencies: {
+    typescript: privatePackage.devDependencies.typescript,
+    "@aztec/builder": aztecVersion.replace(/^v/, ""),
+  },
+  license: "MIT",
+}
 writeFileSync(join(output, "package.json"), `${JSON.stringify(rootPackage, null, 2)}\n`)
 copyFile(repo, "pnpm-lock.yaml")
 execFileSync("pnpm", ["install", "--lockfile-only", "--ignore-scripts"], { cwd: output, stdio: "inherit" })

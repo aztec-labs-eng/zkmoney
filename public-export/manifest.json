@@ -1,5 +1,17 @@
 {
   "walletSeeds": ["@obsidion/web-wallet", "@obsidion/auth-web"],
+  "publicRootScripts": [
+    "codegen",
+    "build-contracts",
+    "build:core",
+    "build:contracts",
+    "build:config-client",
+    "build:passkey-web",
+    "build:sdk",
+    "build:front-core",
+    "build:web-deps",
+    "build:web-wallet"
+  ],
   "walletPackages": [
     "@obsidion/auth-web",
     "@obsidion/config-client",

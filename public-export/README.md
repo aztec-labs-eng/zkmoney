@@ -4,7 +4,7 @@
 
 The wallet closure starts at the browser wallet and auth web app. Private backend and E2E test dependencies, their environment suites, and test files that import those services are omitted from the public package manifests and tree. The Oxide closure starts at the wallet client, relayer, enclave signer, proxy, and resolver. `manifest.json` names the approved package sets and the non-package source roots: L1 contracts, the enclave systemd units, and the Noir sources needed by Oxide's binding generator and the circuit verifier. A new workspace dependency outside either approved set stops the export for review.
 
-The `overlay/` files are public-owned files reconciled from `zkmoney-public`: license and notice, release workflow, mainnet examples, font licenses, root build metadata, and the circuit verification script. `retired-public-paths.json` lists public files removed from the current private source. `check-public-only.mjs` stops a sync if the public repository adds any other file outside `vendor/oxide` that the export would delete. Review the overlay and retirement list when public `main` changes.
+The `overlay/` files are public-owned files reconciled from `zkmoney-public`: license and notice, release workflow, mainnet examples, font licenses, and the circuit verification script. The public root `package.json` is generated from the private root manifest; `publicRootScripts` in `manifest.json` selects its scripts. `retired-public-paths.json` lists public files removed from the current private source. `check-public-only.mjs` stops a sync if the public repository adds any other file outside `vendor/oxide` that the export would delete. Review the overlay and retirement list when public `main` changes.
 
 Run locally:
 
