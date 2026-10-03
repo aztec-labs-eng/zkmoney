@@ -1,12 +1,12 @@
-# Dedicated Postgres for staging/prod: a small VPC with private RDS, both Lambdas joined to it,
-# and a NAT gateway for their internet egress (xAI, X API, AWS APIs). Dev stays on Neon (cheap),
-# so none of this exists there; staging runs the smallest class. The master password is
+# Dedicated Postgres for each tier: a small VPC with private RDS, both Lambdas joined to it,
+# and a NAT gateway for their internet egress (xAI, X API, AWS APIs). Dev and staging run the
+# smallest class. The master password is
 # RDS-managed (rotating, used only by the operator through the bastion tunnel); the app connects
 # as a static role the operator creates, and DATABASE_URL reaches the Lambdas via the campaign
 # secrets like every other environment. See the README's database section for the bring-up.
 
 locals {
-  rds_enabled = contains(["staging", "prod"], var.environment)
+  rds_enabled = true
   # Not db.t4g.micro: RDS reports no capacity for it in the staging instance's AZ (us-east-1b).
   rds_instance_class = var.environment == "prod" ? "db.m7g.xlarge" : "db.t3.micro"
   vpc_cidr           = "10.84.0.0/16"
