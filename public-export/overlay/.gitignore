@@ -23,6 +23,8 @@ vendor/oxide/yarn-project/*/tsconfig.export.json
 .tsbuildinfo
 .eslintcache
 *.pem
+!vendor/oxide/l1-contracts/test/fixtures/sample_attestation/*.pem
+!vendor/oxide/l1-contracts/test/fixtures/sample_attestation/cabundle/*.pem
 *.local.md
 
 # Compound-engineering session artifacts (brainstorms, plans, solutions)
