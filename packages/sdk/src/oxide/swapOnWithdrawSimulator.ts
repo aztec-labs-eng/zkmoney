@@ -23,6 +23,7 @@ import {
   keccak256,
   multicall3Abi,
   numberToHex,
+  slice,
   type Address,
   type Hex,
   type PublicClient,
@@ -59,6 +60,14 @@ const SIMULATION_NONCE = keccak256(new TextEncoder().encode("obsidion.swap-on-wi
 const SIMULATION_RECOVERY_COMMITMENT = keccak256(
   new TextEncoder().encode("obsidion.swap-on-withdraw.simulation-recovery"),
 )
+/**
+ * Sends the simulated `execute`, as the relayer sends from its own EOA. The recipient as sender would be warm and
+ * funded, pricing its gas low.
+ */
+const SIMULATION_SENDER = slice(
+  keccak256(new TextEncoder().encode("obsidion.swap-on-withdraw.simulation-sender")),
+  12,
+) as Address
 
 /** The relayer's quote for the swap, and the tip that clears it. DAI figures are 18-dec. */
 export interface RelayerTipEstimate {
@@ -136,7 +145,7 @@ export interface SwapSimulationArgs {
   amount: bigint
   /** What the portal takes out of the burn before the escrow sees it. */
   deductions: Omit<SwapDeductions, "relayerTip">
-  /** Final L1 recipient of the swap output. Also the simulated sender, so the payout is measured on it. */
+  /** Final L1 recipient of the swap output. The payout is measured on it. */
   recipient: Address
   /** The last simulated tip. Gas is simulated with it committed, so the figure converges on the real send. */
   previousTip?: bigint
@@ -180,7 +189,7 @@ export class SwapOnWithdrawSimulator {
     const seedArgs = this.escrowArgs(args, seedTip)
     const quote = await quoteL1Operation(this.client, {
       executor: this.tuple.operationExecutor,
-      sender: args.recipient,
+      sender: SIMULATION_SENDER,
       ethUsdFeed: deployment.ethUsdFeed,
       payout: seedTip,
       operation: {

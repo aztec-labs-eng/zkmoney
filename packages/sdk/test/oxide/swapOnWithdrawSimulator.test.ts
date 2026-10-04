@@ -262,7 +262,7 @@ describe("SwapOnWithdrawSimulator", () => {
 
     // The simulation is the relayer's transaction: to the operation executor, paying DAI.
     const simulated = simulatedCall(client)
-    expect(simulated.from).toBe(RECIPIENT)
+    expect(simulated.from).not.toBe(RECIPIENT)
     expect(simulated.to).toBe(OPERATION_EXECUTOR)
     const seedArgs = simulated.escrowArgs
     expect(seedArgs.route).toBe(SwapRoute.USDC)
@@ -274,7 +274,7 @@ describe("SwapOnWithdrawSimulator", () => {
     // The counterfactual escrow holds exactly what the portal will release to it.
     const escrow = predictSwapEscrowAddressLocally(FACTORY, seedArgs)
     expect(simulated.stateOverride).toEqual([
-      { address: RECIPIENT, balance: maxUint256 },
+      { address: simulated.from, balance: maxUint256 },
       {
         address: DAI,
         stateDiff: [
