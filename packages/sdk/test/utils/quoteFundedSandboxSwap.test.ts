@@ -19,11 +19,10 @@ const args: SwapSimulationArgs = {
 }
 const tip = (relayerTip: bigint): RelayerTipEstimate => ({
   relayerTip,
-  breakEven: relayerTip,
-  gasLimit: 1n,
+  minPayout: relayerTip,
+  gasUsed: 1n,
   maxFeePerGas: 1n,
-  ethUsd: 1n,
-  gasEstimate: 1n,
+  usdPerEth: 1n,
   baseFee: 1n,
   priorityFee: 0n,
 })

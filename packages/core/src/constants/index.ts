@@ -538,13 +538,11 @@ export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
 export const SWAP_ON_WITHDRAW_OUTPUTS = ["USDC", "USDT", "ETH"] as const
 
 /**
- * The swap-on-withdraw relayer tip as a share of the relayer's own floor, in basis points: 1.1x what
- * its `minPayout` demands for the deploy-and-swap, simulated per withdrawal (sdk
- * `SwapOnWithdrawSimulator`). The burn is proven and mined before the relayer prices the swap, so the
- * tip must still clear the floor if gas moves in between; a tip that does not clear it is deferred,
- * not lost.
+ * A relayer tip committed before its L1 operation is broadcast, as a share of the relayer's `minPayout` for
+ * the operation now, in basis points. The relayer prices the operation later,
+ * when gas may be higher; a tip that does not clear its floor then is deferred, not lost.
  */
-export const SWAP_ON_WITHDRAW_TIP_MARGIN_BPS = 11_000n
+export const L1_OPERATION_TIP_MARGIN_BPS = 11_000n
 
 // ── Local config ─────────────────────────────────────────────────────
 

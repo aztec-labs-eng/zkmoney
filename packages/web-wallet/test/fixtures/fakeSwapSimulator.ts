@@ -21,11 +21,10 @@ export function fakeSwapSimulator(sdk: typeof import("@obsidion/sdk"), control: 
       const funding = args.amount - withdrawalRelayerTip - proverTip - fpcFundingCut
       const tip = {
         relayerTip: control.relayerTip,
-        breakEven: (control.relayerTip * 2n) / 3n,
-        gasLimit: 300_384n,
+        minPayout: (control.relayerTip * 2n) / 3n,
+        gasUsed: 300_000n,
         maxFeePerGas: 10n ** 9n,
-        ethUsd: 3000n * 10n ** 8n,
-        gasEstimate: 300_000n,
+        usdPerEth: 3000n * 10n ** 8n,
         baseFee: 10n ** 9n,
         priorityFee: 0n,
       }

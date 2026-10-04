@@ -31,6 +31,7 @@ import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { BootErrorScreen } from "./ui/BootErrorScreen"
 import {
   BootSplash,
+  assertCustomL1RpcSimulates,
   describeBootError,
   reportBootFailure,
   verifiedIdentity,
@@ -88,6 +89,7 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
   const config = getConfig()
   const node = sendOnlyWhileActive(createNode(config.nodeUrl, config.nodeApiKey))
   let identity: Promise<ChainIdentity> | undefined
+  let l1RpcSimulates: Promise<void> | undefined
   return {
     locks: (navigator as Navigator & { locks?: LockManager }).locks,
     // The wallet database first: the PXE store is only worth opening for a wallet this tab holds.
@@ -100,6 +102,7 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
         // database is named after the profile's rollup, which the check holds to L1's.
         identity ??= verifiedIdentity(config, node)
         const verified = await identity
+        await (l1RpcSimulates ??= assertCustomL1RpcSimulates(config))
         const store = await openPxeStore(verified, config.nodeEndpointDigest)
         return {
           node,
