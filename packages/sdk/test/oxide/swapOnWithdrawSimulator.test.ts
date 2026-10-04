@@ -264,15 +264,15 @@ describe("SwapOnWithdrawSimulator", () => {
     const simulated = simulatedCall(client)
     expect(simulated.from).not.toBe(RECIPIENT)
     expect(simulated.to).toBe(OPERATION_EXECUTOR)
-    const seedArgs = simulated.escrowArgs
-    expect(seedArgs.route).toBe(SwapRoute.USDC)
-    expect(seedArgs.recipient.toLowerCase()).toBe(RECIPIENT)
+    const simulatedArgs = simulated.escrowArgs
+    expect(simulatedArgs.route).toBe(SwapRoute.USDC)
+    expect(simulatedArgs.recipient.toLowerCase()).toBe(RECIPIENT)
     // The factory refuses a zero commitment; the execute path never opens it.
-    expect(seedArgs.recoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/)
-    expect(BigInt(seedArgs.recoveryCommitment)).not.toBe(0n)
-    expect(seedArgs.relayerTip).toBe(0n)
+    expect(simulatedArgs.recoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(BigInt(simulatedArgs.recoveryCommitment)).not.toBe(0n)
+    expect(simulatedArgs.relayerTip).toBe(1n)
     // The counterfactual escrow holds exactly what the portal will release to it.
-    const escrow = predictSwapEscrowAddressLocally(FACTORY, seedArgs)
+    const escrow = predictSwapEscrowAddressLocally(FACTORY, simulatedArgs)
     expect(simulated.stateOverride).toEqual([
       { address: simulated.from, balance: maxUint256 },
       {
@@ -334,31 +334,6 @@ describe("SwapOnWithdrawSimulator", () => {
     const [balanceCall] = multicallCalls((client.call.mock.calls[0]![0] as { data: Hex }).data)
     expect(balanceCall!.target.toLowerCase()).toBe(MULTICALL3_ADDRESS.toLowerCase())
     expect(balanceCall!.callData.startsWith("0x4d2301cc")).toBe(true) // getEthBalance(address)
-  })
-
-  it("simulates with the previous tip committed, so the gas converges on the real send", async () => {
-    const client = fakeClient()
-    const previousTip = 3n * 10n ** 18n
-    await simulator(client).simulate({
-      output: "USDT",
-      amount: AMOUNT,
-      deductions,
-      recipient: RECIPIENT,
-      previousTip,
-    })
-    expect(simulatedCall(client).escrowArgs.relayerTip).toBe(previousTip)
-  })
-
-  it("ignores a previous tip the amount cannot cover — the factory would simulate a no-op", async () => {
-    const client = fakeClient()
-    await simulator(client).simulate({
-      output: "USDT",
-      amount: AMOUNT,
-      deductions,
-      recipient: RECIPIENT,
-      previousTip: FUNDING,
-    })
-    expect(simulatedCall(client).escrowArgs.relayerTip).toBe(0n)
   })
 
   it("throws when the simulated execute fails", async () => {

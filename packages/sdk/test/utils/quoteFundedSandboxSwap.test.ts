@@ -64,10 +64,7 @@ describe("quoteFundedSandboxSwap", () => {
 
     const fundedAmount = deductions.withdrawalRelayerTip + convergedTip + 20n * DAI
     expect(result).toEqual({ amount: fundedAmount, quote: quote(convergedTip) })
-    expect(simulate).toHaveBeenNthCalledWith(
-      3,
-      expect.objectContaining({ amount: fundedAmount, previousTip: convergedTip }),
-    )
+    expect(simulate).toHaveBeenNthCalledWith(3, expect.objectContaining({ amount: fundedAmount }))
   })
 
   it("bounds repeated fee movement to three live quotes", async () => {

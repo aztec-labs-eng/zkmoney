@@ -61,6 +61,11 @@ const SIMULATION_RECOVERY_COMMITMENT = keccak256(
   new TextEncoder().encode("obsidion.swap-on-withdraw.simulation-recovery"),
 )
 /**
+ * The tip the quote simulates with. Gas depends on whether each tip transfer writes a nonzero balance, not on the
+ * amount, so 1 wei prices any committed tip.
+ */
+const SIMULATION_TIP = 1n
+/**
  * Sends the simulated `execute`, as the relayer sends from its own EOA. The recipient as sender would be warm and
  * funded, pricing its gas low.
  */
@@ -147,8 +152,6 @@ export interface SwapSimulationArgs {
   deductions: Omit<SwapDeductions, "relayerTip">
   /** Final L1 recipient of the swap output. The payout is measured on it. */
   recipient: Address
-  /** The last simulated tip. Gas is simulated with it committed, so the figure converges on the real send. */
-  previousTip?: bigint
 }
 
 export class SwapOnWithdrawSimulator {
@@ -182,22 +185,18 @@ export class SwapOnWithdrawSimulator {
       this.readDeployment(),
       this.readBalanceOfSlot(),
     ])
-    // The factory only executes an escrow funded above its tip, so a carried-over tip the amount cannot
-    // cover would simulate the no-op instead of the swap.
-    const seedTip =
-      args.previousTip !== undefined && args.previousTip < escrowFunding ? args.previousTip : 0n
-    const seedArgs = this.escrowArgs(args, seedTip)
+    const simulatedArgs = this.escrowArgs(args, SIMULATION_TIP)
     const quote = await quoteL1Operation(this.client, {
       executor: this.tuple.operationExecutor,
       sender: SIMULATION_SENDER,
       ethUsdFeed: deployment.ethUsdFeed,
-      payout: seedTip,
+      payout: SIMULATION_TIP,
       operation: {
         target: this.tuple.swapEscrowFactory,
-        calldata: encodeSwapEscrowDeploy(seedArgs),
+        calldata: encodeSwapEscrowDeploy(simulatedArgs),
         payoutToken: this.tuple.token,
       },
-      stateOverrides: this.fundingOverride(seedArgs, escrowFunding, balanceOfSlot),
+      stateOverrides: this.fundingOverride(simulatedArgs, escrowFunding, balanceOfSlot),
     })
     const tip: RelayerTipEstimate = {
       relayerTip: (quote.minPayout * L1_OPERATION_TIP_MARGIN_BPS + 9_999n) / 10_000n,
