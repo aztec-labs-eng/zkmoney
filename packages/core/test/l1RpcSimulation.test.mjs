@@ -53,6 +53,33 @@ test("a throttled or failing server is a failed probe, not a missing method", as
   }
 })
 
+test("a JSON-RPC error other than method-not-found is a failed probe, not a missing method", async () => {
+  const answers = [
+    [200, { code: -32005, message: "rate limited" }],
+    [
+      200,
+      { code: -32000, message: "Unauthorized: You must authenticate your request with an API key" },
+    ],
+    [403, { code: -32002, message: "rejected due to project ID settings" }],
+  ]
+  for (const [status, error] of answers) {
+    const { fetchImpl } = answering({ jsonrpc: "2.0", id: 1, error }, status)
+    await assert.rejects(assertL1RpcSimulates(RPC, fetchImpl), (e) => {
+      assert.ok(!(e instanceof L1RpcSimulationUnsupportedError))
+      assert.ok(e.message.includes(`rpc.example: eth_simulateV1 probe failed: ${error.message}`))
+      return true
+    })
+  }
+})
+
+test("method-not-found refuses the RPC whatever the HTTP status", async () => {
+  const { fetchImpl } = answering(
+    { jsonrpc: "2.0", id: 1, error: { code: -32601, message: "rpc method is not whitelisted" } },
+    403,
+  )
+  await assert.rejects(assertL1RpcSimulates(RPC, fetchImpl), L1RpcSimulationUnsupportedError)
+})
+
 test("an unreachable RPC is a failed probe", async () => {
   const fetchImpl = async () => {
     throw new Error("ECONNREFUSED")
