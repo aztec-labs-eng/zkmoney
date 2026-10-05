@@ -25,20 +25,21 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 
 // The broadcaster records each method call and returns it as the interaction, so a returned
 // broadcast is the exact call the burn tx carries.
-const f = vi.hoisted(() => ({ calls: [] as { method: string; args: any[] }[], register: vi.fn() }))
+type Call = { method: string; args: any[]; broadcaster: string }
+const f = vi.hoisted(() => ({ calls: [] as Call[], register: vi.fn() }))
 vi.mock("@obsidion/contracts", async () => ({
   ...(await vi.importActual<typeof import("@obsidion/contracts")>("@obsidion/contracts")),
   getBroadcasterArtifact: async () => ({}),
   ensureContractRegisteredInPXE: (...args: unknown[]) => f.register(...args),
   BroadcasterContract: {
-    at: () => ({
+    at: (address: AztecAddress) => ({
       methods: new Proxy(
         {},
         {
           get:
             (_target, method: string) =>
             (...args: any[]) => {
-              const call = { method, args }
+              const call = { method, args, broadcaster: address.toString() }
               f.calls.push(call)
               return call
             },
@@ -199,6 +200,57 @@ describe("planPayout", () => {
     await expect(
       planPayout(wallet, service, token, burn, { ...options, escrow: escrowRun }),
     ).rejects.toThrow("escrow differs from the withdrawal destination")
+  })
+
+  it("broadcasts an escrow's run through the broadcaster it names", async () => {
+    const factory = EthAddress.fromString(`0x${"aa".repeat(20)}`)
+    const run = {
+      target: factory,
+      payoutToken: EthAddress.fromString(tuple.token),
+      calldata: Buffer.from("c0ffee", "hex"),
+      condition: L1OperationCondition.balance(EthAddress.fromString(tuple.token), escrow),
+    }
+    const runner = AztecAddress.fromBigIntUnsafe(12n).toString()
+    const escrowRun = {
+      escrow,
+      userPayload: Buffer.alloc(0),
+      l1Operation: run,
+      broadcaster: runner,
+    }
+
+    const planned = await planPayout(
+      wallet,
+      service,
+      token,
+      { ...burn, recipient: escrow },
+      { ...options, escrow: escrowRun },
+    )
+
+    const [release, escrowCall] = planned.broadcasts as unknown as Call[]
+    expect(planned.broadcasts).toHaveLength(2)
+    expect(release).toMatchObject({
+      method: "broadcast_l1_operation_2k",
+      broadcaster: tuple.l2Broadcaster,
+    })
+    expect(release!.args[0].toString()).toBe(tuple.portal)
+    expect(escrowCall).toMatchObject({ method: "broadcast_l1_operation_2k", broadcaster: runner })
+    expect(escrowCall!.args[0].toString()).toBe(factory.toString())
+    expect(f.register.mock.calls.map((call) => call[2].toString())).toEqual([
+      tuple.l2Broadcaster,
+      runner,
+    ])
+
+    const sameDeployment = await planPayout(
+      wallet,
+      service,
+      token,
+      { ...burn, recipient: escrow },
+      { ...options, escrow: { ...escrowRun, broadcaster: tuple.l2Broadcaster } },
+    )
+    expect(sameDeployment.broadcasts).toHaveLength(1)
+    expect((sameDeployment.broadcasts[0] as unknown as Call).method).toBe(
+      "broadcast_l1_operation_pair_2k",
+    )
   })
 
   it("reads the contract service's current deployment when no tuple is given", async () => {
