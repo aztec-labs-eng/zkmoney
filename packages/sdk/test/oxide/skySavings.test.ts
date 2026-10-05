@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   decodeFunctionData,
+  encodeFunctionData,
+  encodeFunctionResult,
   parseGwei,
   type Address,
   type Hex,
@@ -11,6 +13,7 @@ import {
   OperationExecutorAbi,
   SkyEscrowFactoryAbi,
   SkyRoute,
+  WithdrawalSubsidyAbi,
   encodeEscrowRecoverERC20,
   encodeSkyEscrowDeploy,
   predictSkyEscrowAddressLocally,
@@ -19,11 +22,14 @@ import { Fr } from "@aztec/foundation/curves/bn254"
 import { multicall3Abi } from "viem"
 import { MULTICALL3_ADDRESS } from "../../src/services/sipaClaim.js"
 import { ETH_USD_FEED_DECIMALS } from "@oxide/oxide-client/eth_usd_price_feed.js"
+import { MAX_PRIORITY_FEE_WEI } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import {
+  SKY_RELEASE_GAS,
   SkyTipExceedsFundingError,
   buildSkyEscrowRecoverCall,
   buildSkyEscrowRunCall,
   quoteSkyEscrowTip,
+  quoteSkyReleaseTip,
 } from "../../src/oxide/skySavings.js"
 import { mappingSlot, relayerTipFromGas } from "../../src/oxide/swapOnWithdrawSimulator.js"
 
@@ -73,7 +79,7 @@ function fakeClient() {
       },
     ),
     getBlock: vi.fn(async () => ({ baseFeePerGas: BASE_FEE, timestamp: NOW })),
-    estimateGas: vi.fn(async () => GAS_ESTIMATE),
+    estimateGas: vi.fn(async (_request: unknown) => GAS_ESTIMATE),
   }
 }
 
@@ -125,6 +131,58 @@ describe("quoteSkyEscrowTip", () => {
   })
 })
 
+describe("quoteSkyReleaseTip", () => {
+  const subsidized = (subsidy: bigint) => ({
+    ...fakeClient(),
+    call: vi.fn(async () => ({
+      data: encodeFunctionResult({
+        abi: WithdrawalSubsidyAbi,
+        functionName: "quoteSubsidy",
+        result: subsidy,
+      }),
+    })),
+  })
+  const floor = (route: SkyRoute) =>
+    relayerTipFromGas({
+      gasEstimate: SKY_RELEASE_GAS[route],
+      baseFee: BASE_FEE,
+      ethUsd: { answer: ETH_USD, updatedAt: NOW },
+      blockTimestamp: NOW,
+    }).relayerTip
+  const releaseTip = (client: ReturnType<typeof subsidized>, route: SkyRoute) =>
+    quoteSkyReleaseTip(client as unknown as PublicClient, SUBSIDY, route)
+
+  it("offers what the relayer's floor asks beyond the subsidy, priced at the release's gas price", async () => {
+    const client = subsidized(10n ** 15n)
+
+    const tip = await releaseTip(client, SkyRoute.Unstake)
+
+    expect(tip.relayerTip).toBe(floor(SkyRoute.Unstake) - 10n ** 15n)
+    expect(client.call).toHaveBeenCalledWith({
+      to: SUBSIDY,
+      data: encodeFunctionData({
+        abi: WithdrawalSubsidyAbi,
+        functionName: "quoteSubsidy",
+        args: [0],
+      }),
+      gasPrice: BASE_FEE + MAX_PRIORITY_FEE_WEI,
+    })
+  })
+
+  it("prices the Sky executor's release above a plain one", async () => {
+    const [stake, unstake] = await Promise.all([
+      releaseTip(subsidized(0n), SkyRoute.Stake),
+      releaseTip(subsidized(0n), SkyRoute.Unstake),
+    ])
+    expect(unstake.relayerTip).toBeGreaterThan(stake.relayerTip)
+  })
+
+  it("offers nothing once the subsidy covers the release", async () => {
+    const tip = await releaseTip(subsidized(floor(SkyRoute.Stake)), SkyRoute.Stake)
+    expect(tip.relayerTip).toBe(0n)
+  })
+})
+
 describe("Sky escrow exits", () => {
   const args = {
     route: SkyRoute.Unstake,
@@ -169,9 +227,8 @@ describe("Sky escrow exits", () => {
     })
     const undeployed = buildSkyEscrowRecoverCall({ ...recover, deployed: false })
     expect(undeployed.to).toBe(MULTICALL3_ADDRESS)
-    const [calls] = decodeFunctionData({ abi: multicall3Abi, data: undeployed.data }).args as [
-      { target: Address; callData: Hex }[],
-    ]
+    const [calls] = decodeFunctionData({ abi: multicall3Abi, data: undeployed.data })
+      .args as readonly [readonly { target: Address; callData: Hex }[]]
     const deploy = decodeFunctionData({ abi: SkyEscrowFactoryAbi, data: calls[0]!.callData })
     expect([deploy.functionName, deploy.args[0]]).toEqual(["deploy", args])
     expect(calls[1]).toMatchObject({ target: ESCROW, callData: recoverData })
