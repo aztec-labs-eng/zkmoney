@@ -42,7 +42,6 @@ import { claimSponsorContext } from "./claimSponsorship"
 import { RAIL_REGISTRATION_BROADCAST } from "./rails"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../deposit/sipaSweep"
-import { sipaFundingTokens } from "../deposit/loadDepositFacts"
 import type { WebWalletConfig } from "../../config/env"
 
 export interface WebRegistrationBroadcasterDeps {
@@ -158,11 +157,9 @@ export function createWebRegistrationBroadcaster(
       operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
       depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
       chainId: BigInt(config.l1ChainId),
-      // Send one deploy-and-sweep operation for each token that the registration screen accepts. On
-      // mainnet the SIPA swaps USDC and USDT into DAI, so each of the three needs its own operation.
-      tokens: sipaFundingTokens(config.network, requireTupleField(tuple, "token") as Address).map(
-        (token) => token.address,
-      ),
+      // TODO(benesjan): the relayer copies this sweep for each other token it accepts.
+      // https://linear.app/aztec-labs/issue/OX-1877/for-v6-handle-multi-token-balance-condition-l1-operations-properly
+      tokens: [requireTupleField(tuple, "token") as Address],
     })
     const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
       (payload) => payload.calls,

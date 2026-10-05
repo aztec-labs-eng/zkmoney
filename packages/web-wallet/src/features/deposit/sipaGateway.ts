@@ -1174,10 +1174,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
       depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
       chainId: BigInt(this.config.l1ChainId),
-      tokens: sipaFundingTokens(
-        this.config.network,
-        requireTupleField(tuple, "token") as Address,
-      ).map((token) => token.address),
+      // TODO(benesjan): the relayer copies this sweep for each other token it accepts.
+      // https://linear.app/aztec-labs/issue/OX-1877/for-v6-handle-multi-token-balance-condition-l1-operations-properly
+      tokens: [requireTupleField(tuple, "token") as Address],
     })
     const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
       (payload) => payload.calls,
