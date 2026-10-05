@@ -1,0 +1,115 @@
+/**
+ * Moves into and out of Sky savings run through a `SkyEscrow`, which pays whoever runs it a DAI tip. The
+ * tip is priced the way the swap escrow's is: the relayer's exact `OperationExecutor.execute`, estimated
+ * against the counterfactual escrow funded by state override, at the gas price the relayer pays.
+ */
+import {
+  OperationExecutorAbi,
+  WithdrawalSubsidyAbi,
+  encodeSkyEscrowDeploy,
+  predictSkyEscrowAddressLocally,
+  type SkyEscrowArgs,
+  type SkyRoute,
+} from "@oxide/l1-contracts"
+import { AGGREGATOR_V3_READ_ABI } from "@oxide/oxide-client/eth_usd_price_feed.js"
+import { encodeFunctionData, keccak256, numberToHex, type Address, type PublicClient } from "viem"
+import {
+  findBalanceOfSlot,
+  mappingSlot,
+  relayerTipFromGas,
+  type RelayerTipEstimate,
+} from "./swapOnWithdrawSimulator.js"
+
+/** The run opens neither commitment; both only need to be nonzero and field-sized. */
+const SIMULATION_COMMITMENT = `0x00${keccak256(
+  new TextEncoder().encode("obsidion.sky-savings.simulation"),
+).slice(4)}` as const
+const SIMULATION_NONCE = keccak256(
+  new TextEncoder().encode("obsidion.sky-savings.simulation-nonce"),
+)
+
+export interface SkyEscrowDeployment {
+  skyEscrowFactory: Address
+  operationExecutor: Address
+  /** What the escrow holds and pays its tip in: DAI on both routes. */
+  dai: Address
+  /** A withdrawal subsidy on the same chain; its `PRICE_FEED` prices the relayer's gas. */
+  withdrawalSubsidy: Address
+}
+
+/** The escrow would hold too little to pay the tip that runs it. */
+export class SkyTipExceedsFundingError extends RangeError {
+  constructor(readonly tip: RelayerTipEstimate, readonly escrowFunding: bigint) {
+    super(
+      `sky savings: the relayer tip ${tip.relayerTip} leaves nothing of the ${escrowFunding} escrowed`,
+    )
+  }
+}
+
+export async function quoteSkyEscrowTip(
+  client: Pick<PublicClient, "estimateGas" | "getBlock" | "readContract">,
+  deployment: SkyEscrowDeployment,
+  args: {
+    route: SkyRoute
+    /** DAI the release leaves at the escrow. */
+    escrowFunding: bigint
+    /** Whoever sends the run in the simulation; any address. */
+    sender: Address
+    /** The last quoted tip. Gas is estimated with it committed, so the estimate converges on the real send. */
+    previousTip?: bigint
+  },
+): Promise<RelayerTipEstimate> {
+  const seedTip =
+    args.previousTip !== undefined && args.previousTip < args.escrowFunding ? args.previousTip : 0n
+  const escrowArgs: SkyEscrowArgs = {
+    route: args.route,
+    recipientCommitment: SIMULATION_COMMITMENT,
+    recoveryCommitment: SIMULATION_COMMITMENT,
+    relayerTip: seedTip,
+    nonce: SIMULATION_NONCE,
+  }
+  const escrow = predictSkyEscrowAddressLocally(deployment.skyEscrowFactory, escrowArgs)
+  const [balanceOfSlot, block, feed] = await Promise.all([
+    findBalanceOfSlot(client, deployment.dai),
+    client.getBlock({ blockTag: "latest" }),
+    client.readContract({
+      address: deployment.withdrawalSubsidy,
+      abi: WithdrawalSubsidyAbi,
+      functionName: "PRICE_FEED",
+    }),
+  ])
+  const [, answer, , updatedAt] = await client.readContract({
+    address: feed,
+    abi: AGGREGATOR_V3_READ_ABI,
+    functionName: "latestRoundData",
+  })
+  const gasEstimate = await client.estimateGas({
+    account: args.sender,
+    to: deployment.operationExecutor,
+    data: encodeFunctionData({
+      abi: OperationExecutorAbi,
+      functionName: "execute",
+      args: [deployment.skyEscrowFactory, encodeSkyEscrowDeploy(escrowArgs), deployment.dai, 0n],
+    }),
+    stateOverride: [
+      {
+        address: deployment.dai,
+        stateDiff: [
+          {
+            slot: mappingSlot(escrow, balanceOfSlot),
+            value: numberToHex(args.escrowFunding, { size: 32 }),
+          },
+        ],
+      },
+    ],
+  })
+  const tip = relayerTipFromGas({
+    gasEstimate,
+    baseFee: block.baseFeePerGas ?? 0n,
+    ethUsd: { answer, updatedAt },
+    blockTimestamp: block.timestamp,
+  })
+  if (args.escrowFunding <= tip.relayerTip)
+    throw new SkyTipExceedsFundingError(tip, args.escrowFunding)
+  return tip
+}
