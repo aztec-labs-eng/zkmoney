@@ -100,12 +100,11 @@ export function refusalFor(
 export type StepsHero = { glyph: "phone" | "security-key"; title: string }
 
 /**
- * One control on the sheet: which authenticator the user says will answer, and the hint that steers
- * the browser towards it. The first route is the sheet's button; a second is the link under it. A
- * creation asks for a cross-device authenticator outright, so the sheet opens on the route the hint
- * names. A sign-in cannot: the browser weighs the hint against the
- * passkeys it can already reach, and may open its own list instead, which is why the steps ask the
- * user to choose the route there rather than promise it is chosen for them.
+ * One control on the sign-up sheet: which authenticator the user says will answer, and the hint
+ * that steers the browser towards it. The first route is the sheet's button and opens the browser's
+ * prompt; a creation asks for a cross-device authenticator outright, so the prompt opens on the
+ * route the hint names. A second route is the link under it: it opens the sheet's key variant,
+ * whose own button opens the prompt.
  */
 export type StepsRoute = { hint: PasskeyHint; label: string }
 
@@ -153,6 +152,22 @@ export const PHONE_STEPS_COPY = {
       "Other managers, such as Bitwarden, Proton Pass, LastPass or Windows Hello, aren't " +
       "supported yet.",
   },
+  /**
+   * Under the supported list on the laptop sheet: a label whose tooltip says why the passkey is the
+   * only way in, for a synced passkey and for a key. `line` is the one-sentence form beside a
+   * phone's own sign-up button; the key variant says it in `noPhone.note`.
+   */
+  loss: {
+    label: "Lose your passkey, lose the wallet.",
+    line: "There is no account recovery. Lose your passkey, lose the wallet.",
+    title: "Your passkey is the only way in",
+    body: [
+      "There is no account recovery. zk.money cannot restore a wallet whose passkey is gone.",
+      "A passkey in a password manager syncs to your other devices. That sync is your backup.",
+      "A security key keeps the only copy. A second key can't be a backup, because two keys can't " +
+        "share one passkey's secret: lose the key, lose the wallet.",
+    ],
+  },
   routes: [
     { hint: "hybrid", label: "Show QR Code" },
     { hint: "security-key", label: SECURITY_KEY_INSTEAD },
@@ -162,8 +177,8 @@ export const PHONE_STEPS_COPY = {
     "otherwise on the phone or security key that holds it.",
   cancelLabel: "Cancel",
   /**
-   * Replaces the hero and steps above where the browser reports no route to a phone. It cannot know
-   * whether this wallet's passkey is on a key or on a phone, so it says what to do in either case.
+   * The key variant: shown where the browser reports no route to a phone, and where the user picks
+   * the key on the phone variant.
    */
   noPhone: {
     hero: { glyph: "security-key", title: "Have your security key ready" } as StepsHero,
@@ -173,11 +188,15 @@ export const PHONE_STEPS_COPY = {
     ],
     title: "Create account with your security key",
     subtitle: "One-time setup. About 20 seconds.",
-    note: "The passkey is saved on your security key, which keeps the only copy. Keep it safe.",
-    /** Which keys work. Only a key can here, so the one row stands in the note, not a tooltip. */
-    keys:
-      "Works with Yubico security keys such as a YubiKey 5, except the fingerprint YubiKey Bio. " +
-      "Other brands aren't supported yet.",
+    note:
+      "Your security key keeps the only copy of your passkey. A second key can't be added as a " +
+      "backup, and there is no account recovery: lose the key, lose the wallet.",
+    /** The allowlist admits the Yubico family, but one model is verified end to end. */
+    models:
+      "YubiKey 5 series keys are supported today (tested with a YubiKey 5 NFC). Another key may " +
+      "fail only after it has saved a passkey, which you'd then need to remove yourself.",
+    /** Back to the phone variant; offered only where a phone route exists. */
+    back: "Use my phone instead",
     routes: [
       { hint: "security-key", label: "Create account with my security key" },
     ] as readonly StepsRoute[],

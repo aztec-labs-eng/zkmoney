@@ -4801,13 +4801,16 @@ details[open] .ww-withdraw__warning-chevron {
   color: inherit;
   text-decoration: underline;
 }
-/* The managers and keys that work, as a label under the reason. Hover or keyboard focus opens the
-   list above the card, over the blurred preview; a laptop's sheet, so touch is not catered for. */
-.ww-phone-steps__supported {
+/* The rows under the reason: which passkeys work, and what losing one means. Hover or keyboard focus
+   opens a row's tooltip above the card, over the blurred preview; a laptop's sheet, so touch is not
+   catered for. */
+.ww-phone-steps__tiprow {
   align-self: flex-start;
+}
+.ww-phone-steps__why-body + .ww-phone-steps__tiprow {
   margin-top: 6px;
 }
-.zkm-btn-reset.ww-phone-steps__supported-label {
+.zkm-btn-reset.ww-phone-steps__tiprow-label {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -4820,14 +4823,19 @@ details[open] .ww-withdraw__warning-chevron {
   text-underline-offset: 3px;
   cursor: help;
 }
-.ww-phone-steps__supported-label > svg {
+.ww-phone-steps__tiprow-label > svg {
   flex: none;
 }
-.ww-phone-steps__supported-label:hover,
-.ww-phone-steps__supported-label:focus-visible {
+.ww-phone-steps__tiprow-label:hover,
+.ww-phone-steps__tiprow-label:focus-visible {
   color: var(--text-primary);
 }
-.ww-phone-steps__supported-label:focus-visible {
+.zkm-btn-reset.ww-phone-steps__tiprow-label--gold,
+.ww-phone-steps__tiprow-label--gold:hover,
+.ww-phone-steps__tiprow-label--gold:focus-visible {
+  color: var(--accent-gold);
+}
+.ww-phone-steps__tiprow-label:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
@@ -4847,8 +4855,10 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 12px;
   line-height: 1.4;
   color: var(--text-primary);
-  pointer-events: none;
-  display: none;
+  /* Hides with a delay, so the pointer can cross the card from the label to the popup; over the
+     popup the row still counts as hovered. */
+  visibility: hidden;
+  transition: visibility 0s linear 350ms;
 }
 .ww-phone-steps__tip strong {
   display: block;
@@ -4864,20 +4874,46 @@ details[open] .ww-withdraw__warning-chevron {
   margin: 0;
   color: var(--text-secondary);
 }
+.ww-phone-steps__tip p + p {
+  margin-top: 6px;
+}
 @media (hover: hover) {
-  .ww-phone-steps__supported:hover .ww-phone-steps__tip {
-    display: block;
+  .ww-phone-steps__tiprow:hover .ww-phone-steps__tip {
+    visibility: visible;
+    transition-delay: 0s;
   }
 }
-.ww-phone-steps__supported-label:focus-visible + .ww-phone-steps__tip {
-  display: block;
+.ww-phone-steps__tiprow-label:focus-visible + .ww-phone-steps__tip {
+  visibility: visible;
+  transition-delay: 0s;
 }
-.ww-phone-steps__hint {
-  margin: -6px 0 0;
+/* The gold box on a sign-up step: what losing the passkey, or the key, means. */
+.ww-passkey-warn {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid rgba(238, 208, 78, 0.35);
+  border-radius: 12px;
+  background: rgba(238, 208, 78, 0.07);
+  text-align: left;
+}
+.ww-passkey-warn > svg {
+  flex: none;
+  margin-top: 1px;
+}
+.ww-passkey-warn__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.ww-passkey-warn__body p {
+  margin: 0;
   font-size: 12px;
   line-height: 1.4;
-  text-align: center;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 .ww-phone-steps__legal {
   margin: 4px 0 0;
