@@ -10,7 +10,7 @@ With the workspace dependencies built, run from the repository root:
 VITE_EARN_MOCK_RAIL=true corepack pnpm --filter @obsidion/web-wallet dev --host 127.0.0.1 --port 5178 --strictPort
 ```
 
-Open [the local Savings preview](http://127.0.0.1:5178/earn?demo=recovery&earnMock=fast). The existing development-only demo supplies a wallet without chain access or a passkey. Vite hot reload shows source edits immediately. The deployed PR preview uses ordinary wallet sign-in; demo fixtures are development-only.
+Open [the local Savings preview](http://127.0.0.1:5178/earn?demo=savings&earnMock=fast). The existing development-only demo supplies a wallet without chain access or a passkey. Vite hot reload shows source edits immediately. The deployed PR preview uses ordinary wallet sign-in; demo fixtures are development-only.
 
 ## Try the states
 

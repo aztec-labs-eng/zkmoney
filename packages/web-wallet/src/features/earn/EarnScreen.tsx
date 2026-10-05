@@ -37,7 +37,7 @@ function EarnPage({ service }: { service: EarnService }) {
   const viewOptions = viewOptionsFor(service)
   const { snapshot, moves, hydrated, summary, now } = useEarn(viewOptions)
   const { walletBalance, balanceKnown } = useBalance()
-  const [sheet, setSheet] = useState(false)
+  const [sheet, setSheet] = useState<"account" | "savings" | null>(null)
   const [calculatorStart, setCalculatorStart] = useState(1000)
   const { capabilities } = service
   const funded = summary.funded
@@ -56,7 +56,8 @@ function EarnPage({ service }: { service: EarnService }) {
         capabilities={capabilities}
         health={snapshot.health}
         hydrated={hydrated}
-        onMove={() => setSheet(true)}
+        onMove={() => setSheet("savings")}
+        onAdd={() => setSheet("account")}
         onCheckAgain={onCheckAgain}
       />
       {!untouched && streak}
@@ -85,8 +86,8 @@ function EarnPage({ service }: { service: EarnService }) {
           summary={summary}
           walletBalance={walletBalance}
           balanceKnown={balanceKnown}
-          initialSource={funded ? "savings" : "account"}
-          onClose={() => setSheet(false)}
+          initialSource={sheet}
+          onClose={() => setSheet(null)}
         />
       )}
       {mock && <EarnMockPanel service={mock} />}

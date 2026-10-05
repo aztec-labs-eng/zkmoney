@@ -1138,3 +1138,342 @@
 .ww-home-savings .ww-home-txns {
   margin-top: 24px;
 }
+
+/* Shared account and Savings overview from LABS-38. */
+.ww-home[data-shared-savings] {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.ww-home[data-shared-savings] > .ww-home__wallet {
+  width: 100%;
+  flex: none;
+  padding: 26px 28px;
+  align-items: stretch;
+}
+.ww-home[data-shared-savings] > .ww-home__rail {
+  width: 100%;
+  flex: none;
+}
+.ww-home[data-shared-savings] .ww-quick__head,
+.ww-home[data-shared-savings] .ww-home__rail > :not(.ww-quick) {
+  display: none;
+}
+.ww-home[data-shared-savings] .ww-quick__slides {
+  gap: 24px;
+}
+.ww-home[data-shared-savings] .ww-quick__slide {
+  flex: 0 0 346px;
+  min-height: 152px;
+}
+.ww-home[data-shared-savings] .ww-quick__slide--savings {
+  background: linear-gradient(115deg, #a600ff, #168dff);
+}
+.ww-home[data-shared-savings] .ww-quick__slide--savings img {
+  width: 145px;
+  right: -12px;
+  bottom: -16px;
+}
+.ww-home[data-shared-savings] .ww-quick__slide--savings .ww-banner__text {
+  max-width: 220px;
+}
+.ww-home[data-shared-savings] .ww-quick__stepper {
+  display: none;
+}
+.ww-shared-account,
+.ww-home-savings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 24px;
+  row-gap: 24px;
+  width: 100%;
+}
+.ww-shared-account > .ww-home-savings {
+  grid-column: 1 / -1;
+}
+.ww-shared-account > .ww-home__balance,
+.ww-home-savings > .ww-home__balance {
+  grid-column: 1;
+}
+.ww-shared-account > .ww-home-txns,
+.ww-shared-account > .ww-home__cta,
+.ww-shared-account > .ww-home__request,
+.ww-home-savings > .ww-home-txns,
+.ww-home-savings > [role="status"],
+.ww-core-meta {
+  grid-column: 1 / -1;
+}
+.ww-shared-account .ww-home__balance-value {
+  margin-top: 8px;
+  font-size: 46px;
+}
+.ww-core-picker {
+  position: relative;
+  font-size: 14px;
+}
+.zkm-btn-reset.ww-core-picker__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 13px;
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(111, 162, 255, 0.16);
+  color: var(--text-primary);
+}
+.ww-core-picker__trigger[aria-expanded="true"] {
+  background: linear-gradient(110deg, #a600ff, #009cff);
+}
+.ww-core-picker__menu {
+  position: absolute;
+  top: calc(100% + 14px);
+  left: 0;
+  z-index: 20;
+  width: min(374px, calc(100vw - 64px));
+  padding: 12px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #141419;
+  box-shadow: 0 16px 40px #0008;
+  color: #fdfdfd;
+}
+.ww-core-picker__menu > small {
+  display: block;
+  padding: 0 0 10px;
+  color: #9295ad;
+  border-bottom: 1px solid #ffffff12;
+}
+.ww-core-picker__menu > button {
+  width: 100%;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 8px;
+  margin-top: 8px;
+  border-radius: 9px;
+  text-align: left;
+  font-size: 13px;
+}
+.ww-core-picker__menu > button[aria-pressed="true"],
+.ww-core-picker__menu > button:hover {
+  background: #ffffff0c;
+}
+.ww-core-picker__menu button > span:nth-child(2) {
+  display: grid;
+  gap: 3px;
+}
+.ww-core-picker__menu small {
+  color: #9295ad;
+  font-size: 11px;
+}
+.ww-core-picker__menu strong {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.ww-core-picker__check {
+  width: 10px;
+  color: #4aefb0;
+}
+.ww-core-avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(130deg, #a600ff, #009cff);
+  color: white;
+}
+.ww-core-picker__total {
+  border-top: 1px solid #ffffff12;
+  margin-top: 18px;
+  padding: 18px 8px 5px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.ww-core-picker__total > span {
+  color: #9295ad;
+}
+.ww-core-actions {
+  display: flex;
+  align-items: start;
+  justify-content: end;
+  gap: 24px;
+}
+.ww-core-actions > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ww-core-actions button > span {
+  width: 66px;
+  height: 66px;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 0 0 1px #ffffff05;
+}
+.ww-core-actions button:hover:not(:disabled) > span {
+  background: #ffffff12;
+}
+.ww-core-actions button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.ww-core-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-core-meta > span:nth-child(2) {
+  margin-left: auto;
+}
+.ww-core-meta b {
+  color: #4aefb0;
+  margin-left: 5px;
+}
+.ww-core-meta a {
+  color: var(--text-primary);
+}
+.ww-shared-account .ww-home-txns {
+  background: transparent;
+  box-shadow: none;
+  padding: 24px 0 0;
+  margin: 0;
+  border-top: 1px solid #ffffff12;
+  border-radius: 0;
+}
+.ww-shared-account .ww-home-txns__tabs {
+  display: inline-flex;
+  border-radius: 30px;
+  padding: 3px;
+  background: #ffffff08;
+  gap: 2px;
+}
+.ww-shared-account .ww-home-txns__tabs button {
+  padding: 5px 12px;
+  border-radius: 24px;
+  font-size: 11px;
+}
+.ww-shared-account .ww-home-txns__tabs button[data-active] {
+  background: #ffffff20;
+}
+.ww-shared-account .ww-home-txns__viewall {
+  border: 1px solid #ffffff12;
+  border-radius: 24px;
+  padding: 5px 14px;
+  font-size: 11px;
+}
+.ww-shared-account .ww-earn-row__avatar {
+  background: linear-gradient(130deg, #a600ff, #009cff);
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: white;
+}
+.ww-shared-account .ww-earn-row {
+  padding: 12px;
+}
+.ww-savings-token {
+  border: 1px solid #d4b33866;
+  border-radius: 24px;
+  padding: 4px 10px;
+  color: #efd66d;
+  font-size: 10px;
+}
+.ww-earn-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 24px;
+  padding: 26px 24px;
+}
+.ww-earn-hero__head {
+  grid-column: 1;
+  gap: 10px;
+  font-size: 15px;
+}
+.ww-earn-hero__stats {
+  grid-column: 1;
+  flex-direction: column;
+  align-items: start;
+  gap: 8px;
+  margin-top: 14px;
+}
+.ww-earn-hero__amount {
+  font-size: 42px;
+}
+.ww-earn-hero__rewards {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+.ww-earn-hero__rewards > b {
+  font-size: 13px;
+}
+.ww-earn-hero__actions {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  margin: 0;
+}
+.ww-earn-hero__transit,
+.ww-earn-hero__status {
+  grid-column: 1 / -1;
+}
+@media (max-width: 720px) {
+  .ww-home[data-shared-savings] > .ww-home__wallet {
+    padding: 22px 18px;
+  }
+  .ww-shared-account,
+  .ww-home-savings {
+    grid-template-columns: 1fr;
+    row-gap: 20px;
+  }
+  .ww-core-actions {
+    grid-column: 1;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+  }
+  .ww-core-actions button > span {
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+  }
+  .ww-shared-account .ww-home__balance-value {
+    font-size: 38px;
+  }
+  .ww-core-meta > span:nth-child(2) {
+    margin-left: 0;
+  }
+  .ww-earn-hero {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .ww-earn-hero__stats {
+    margin-top: 0;
+  }
+  .ww-earn-hero__actions {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .ww-earn-hero__amount {
+    font-size: 38px;
+  }
+}

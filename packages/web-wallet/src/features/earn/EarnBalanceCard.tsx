@@ -2,6 +2,7 @@
 import { Icon, StatusBadge } from "@obsidion/web-ds"
 import type { EarnCapabilities, EarnHealth, EarnMoveView, EarnSummary } from "@obsidion/front-core"
 import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
+import { SavingsActions } from "./HomeSavings"
 import { splitTicking, usdAtomic } from "./earnFormat"
 
 export interface EarnBalanceCardProps {
@@ -12,6 +13,7 @@ export interface EarnBalanceCardProps {
   /** Moves read from storage and the position read once; the headline shimmers until then. */
   hydrated: boolean
   onMove: () => void
+  onAdd?: () => void
   /** "Check again" on the delayed notice: a re-poll of that move. */
   onCheckAgain: (moveId: string) => void
 }
@@ -73,6 +75,7 @@ export function EarnBalanceCard({
   health,
   hydrated,
   onMove,
+  onAdd,
   onCheckAgain,
 }: EarnBalanceCardProps) {
   // The micro digits are a projection between reads: shown only where the adapter says the
@@ -87,7 +90,8 @@ export function EarnBalanceCard({
   return (
     <section className="ww-earn-card ww-earn-hero" aria-label="Savings balance">
       <div className="ww-earn-hero__head">
-        <span>Balance</span>
+        <span>Savings balance</span>
+        <span className="ww-savings-token">sUSDS</span>
         <span
           className="ww-earn-apy"
           data-muted={summary.apyLabel === null || undefined}
@@ -167,16 +171,7 @@ export function EarnBalanceCard({
         </div>
       )}
       <div className="ww-earn-hero__actions">
-        <div className="ww-earn-hero__buttons">
-          <button
-            type="button"
-            className="zkm-btn-reset ww-savings-move"
-            data-testid="savings-move-funds"
-            onClick={onMove}
-          >
-            Move funds
-          </button>
-        </div>
+        <SavingsActions onAdd={onAdd ?? onMove} onMove={onMove} moveDisabled={!summary.canExit} />
       </div>
     </section>
   )

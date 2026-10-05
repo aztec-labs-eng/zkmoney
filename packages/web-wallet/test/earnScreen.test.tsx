@@ -98,7 +98,11 @@ import {
 } from "@obsidion/front-core"
 import { showReportableError } from "../src/errors/errorModal"
 import { useSavingsActivityEntries } from "../src/features/earn/useSavingsActivityEntries"
-import { HomeSavings } from "../src/features/earn/HomeSavings"
+import {
+  HomeSavings,
+  SavingsAccountLabel,
+  SavingsAccountActions,
+} from "../src/features/earn/HomeSavings"
 import { EarnScreen } from "../src/features/earn/EarnScreen"
 import { fireEvent } from "../src/lib/analytics"
 
@@ -193,6 +197,8 @@ describe("EarnScreen", () => {
           <EarnServiceProvider service={service}>
             {homeScreen ? (
               <HomeSavings>
+                <SavingsAccountLabel />
+                <SavingsAccountActions>{null}</SavingsAccountActions>
                 <span data-testid="account-balance">${state.walletBalance}</span>
                 <AccountSavingsActivity />
               </HomeSavings>
@@ -208,7 +214,7 @@ describe("EarnScreen", () => {
 
   /** The sheet's default $1,000, confirmed and landed: the page's funded state. */
   const addThousand = async () => {
-    await click("savings-move-funds")
+    await click("savings-add-funds")
     await settle()
     await click("earn-stake-confirm")
     await sent()
@@ -233,25 +239,21 @@ describe("EarnScreen", () => {
     vi.useRealTimers()
   })
 
-  it("starts empty: no balance, the preview, Home verbatim and the rail named", async () => {
+  it("shows the compound chart and prevents moving an empty Savings balance", async () => {
     await render()
     expect(balance()).toBe("$0.00")
+    expect(host.querySelector('[aria-label="Projected balance over 1 years"]')).not.toBeNull()
+    expect(byTestId("calculator-total")?.textContent).toBe("$2,284.96")
     expect(text()).toContain("What $1,000 earns at 5.5% APY")
-    expect(text()).toContain("No transactions yet")
-    expect(host.querySelector(".ww-earn-home-row")).toBeNull()
-    expect(text()).not.toContain("doesn't change on the mock rail")
-    expect(host.querySelector(".ww-earn-pill--mock")).toBeNull()
-    expect(rows()).toEqual([])
     expect(text()).not.toContain("30Y")
-    expect(text()).toContain("automatic compounding")
-    expect(byTestId<HTMLButtonElement>("savings-move-funds")?.disabled).toBe(false)
-    expect(byTestId<HTMLButtonElement>("savings-move-funds")?.disabled).toBe(false)
+    expect(byTestId<HTMLButtonElement>("savings-add-funds")?.disabled).toBe(false)
+    expect(byTestId<HTMLButtonElement>("savings-move-funds")?.disabled).toBe(true)
     expect(vi.mocked(fireEvent).mock.calls.map(([event]) => event)).toContain("earn_opened")
   })
 
   it("adds a precise slider amount through the sheet and credits the quoted net", async () => {
     await render(HOME, FAST)
-    await click("savings-move-funds")
+    await click("savings-add-funds")
     expect(dialog()?.getAttribute("aria-label")).toBe("Move funds")
     await settle()
     const slider = dialog()?.querySelector<HTMLInputElement>('input[type="range"]')
@@ -314,7 +316,7 @@ describe("EarnScreen", () => {
 
   it("refuses a stake Home cannot cover, and one over the per-move limit", async () => {
     await render()
-    await click("savings-move-funds")
+    await click("savings-add-funds")
     await type("5000")
     await settle()
     expect(dialog()?.textContent).toContain("Account balance not enough")
@@ -324,7 +326,7 @@ describe("EarnScreen", () => {
     // Home covers it; the $2,500 public limit does not.
     await render(10_000n * WAD)
     expect(host.querySelector(".ww-earn-home-row")).toBeNull()
-    await click("savings-move-funds")
+    await click("savings-add-funds")
     await type("2600")
     await settle()
     expect(dialog()?.textContent).toContain("Over the $2,500 limit")
@@ -361,7 +363,7 @@ describe("EarnScreen", () => {
     expect(pendingRows()).toEqual([])
     expect(text()).not.toContain("Leaving Savings")
     expect(balance()).toBe("$0.00")
-    expect(byTestId<HTMLButtonElement>("savings-move-funds")?.disabled).toBe(false)
+    expect(byTestId<HTMLButtonElement>("savings-move-funds")?.disabled).toBe(true)
     expect(host.querySelector(".ww-earn-home-row")).toBeNull()
   })
 
@@ -378,13 +380,13 @@ describe("EarnScreen", () => {
     await render(HOME, INSTANT, true)
     const press = async (label: string) => {
       const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
-        (b) => b.textContent === label,
+        (b) => b.getAttribute("aria-label") === label || b.textContent === label,
       )
       if (!button) throw new Error(`No ${label} button`)
       await act(async () => button.click())
     }
     expect(byTestId("account-balance")?.textContent).toBe("$1250.02")
-    await press("Move funds")
+    await press("Move")
     await settle()
     expect(dialog()?.textContent).toContain("FromAccount")
     const swap = () =>
@@ -409,6 +411,7 @@ describe("EarnScreen", () => {
     expect(
       accountActivity.querySelector('[data-direction="out"]')?.getAttribute("data-pending"),
     ).toBe("false")
+    await press("Select account")
     await press("Savings")
     const first = byTestId("home-savings-balance")!.textContent!
     expect(first).toMatch(/^\$99\.45\d{4}$/)
@@ -420,14 +423,15 @@ describe("EarnScreen", () => {
     await advance(2000)
     expect(byTestId("home-savings-balance")!.textContent).not.toBe(first)
     expect(host.querySelector("a")?.getAttribute("href")).toBe("/earn")
-    await press("Move funds")
+    await press("Move to Main")
     await settle()
     expect(dialog()?.textContent).toContain("FromSavings")
     expect(byTestId<HTMLButtonElement>("earn-exit-confirm")!.disabled).toBe(false)
     await click("earn-exit-confirm")
     await land()
     await advance(4500)
-    await press("Account")
+    await press("Select account")
+    await press("Main account")
     const incoming = byTestId("account-savings-activity")!.querySelector('[data-direction="in"]')!
     expect(incoming.textContent).toContain("Savings → Account")
     expect(incoming.textContent).toContain("+$98.90")
@@ -437,7 +441,7 @@ describe("EarnScreen", () => {
   it("keeps Account's Savings transfer pending until settlement", async () => {
     await render(HOME, FAST, true)
     const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
-      (b) => b.textContent === "Move funds",
+      (b) => b.textContent === "Move",
     )!
     await act(async () => button.click())
     await settle()

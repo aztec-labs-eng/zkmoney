@@ -1,4 +1,10 @@
-import { HomeSavings } from "../../features/earn/HomeSavings"
+import earnCoin from "../../assets/home/earn-coin.webp"
+import { earnEnabled } from "../../config/features"
+import {
+  HomeSavings,
+  SavingsAccountLabel,
+  SavingsAccountActions,
+} from "../../features/earn/HomeSavings"
 import { HomeTransactions } from "./HomeTransactions"
 import { useEffect, useRef, useState } from "react"
 import {
@@ -43,6 +49,18 @@ import { customEndpointsLabel } from "../EndpointsModal"
 import { useActivityEntries } from "./useActivityEntries"
 
 const QUICK_SLIDES = [
+  ...(earnEnabled
+    ? [
+        {
+          id: "savings",
+          label: "Explore Savings",
+          title: "Earn on your savings",
+          body: "Move funds from your balance and watch your savings grow.",
+          art: earnCoin,
+          path: "/earn",
+        },
+      ]
+    : []),
   {
     id: "fresh",
     label: "Withdraw to a fresh address",
@@ -205,12 +223,12 @@ export function HomeScreen() {
       <LostRegistrationNoticeCard />
       <SecureNameNoticeCard onActivate={openActivationPrompt} />
       <RegisterNameCard />
-      <div className="ww-home">
+      <div className="ww-home" data-shared-savings={earnEnabled || undefined}>
         <section className="ww-home__wallet">
           <HomeSavings>
             <div className="ww-home__balance">
               <div className="ww-home__balance-label">
-                <span>Balance</span>
+                <SavingsAccountLabel />
                 <button
                   type="button"
                   className="zkm-btn-reset"
@@ -269,43 +287,45 @@ export function HomeScreen() {
                 </span>
               )}
             </div>
-            {phone ? (
-              <div className="zkm-quick-actions ww-home__phone-actions">
-                {(
-                  [
-                    ["Deposit", "coins", "/deposit"],
-                    ["Receive", "arrow-down", "/receive"],
-                    ["Send", "send", "/send"],
-                    ["Withdraw", "tray-withdraw", "/withdraw"],
-                  ] satisfies [string, PhoneIconName, string][]
-                ).map(([title, icon, path]) => (
-                  <button
-                    key={title}
-                    type="button"
-                    className="zkm-btn-reset zkm-quick-action zkm-pressable"
-                    onClick={() => (path === "/deposit" ? openDeposit() : navigate(path))}
-                  >
-                    <span className="zkm-quick-action__tile">
-                      <PhoneIcon name={icon} size={32} />
-                    </span>
-                    <span className="zkm-quick-action__caption">{title}</span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <HomeQuickActionsRow
-                actions={[
-                  { title: "Deposit", icon: "coins", onClick: openDeposit },
-                  { title: "Send", icon: "send", onClick: () => navigate("/send") },
-                  { title: "Receive", icon: "arrow-down", onClick: () => navigate("/receive") },
-                  {
-                    title: "Withdraw",
-                    icon: "tray-withdraw",
-                    onClick: () => navigate("/withdraw"),
-                  },
-                ]}
-              />
-            )}
+            <SavingsAccountActions>
+              {phone ? (
+                <div className="zkm-quick-actions ww-home__phone-actions">
+                  {(
+                    [
+                      ["Deposit", "coins", "/deposit"],
+                      ["Receive", "arrow-down", "/receive"],
+                      ["Send", "send", "/send"],
+                      ["Withdraw", "tray-withdraw", "/withdraw"],
+                    ] satisfies [string, PhoneIconName, string][]
+                  ).map(([title, icon, path]) => (
+                    <button
+                      key={title}
+                      type="button"
+                      className="zkm-btn-reset zkm-quick-action zkm-pressable"
+                      onClick={() => (path === "/deposit" ? openDeposit() : navigate(path))}
+                    >
+                      <span className="zkm-quick-action__tile">
+                        <PhoneIcon name={icon} size={32} />
+                      </span>
+                      <span className="zkm-quick-action__caption">{title}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <HomeQuickActionsRow
+                  actions={[
+                    { title: "Deposit", icon: "coins", onClick: openDeposit },
+                    { title: "Send", icon: "send", onClick: () => navigate("/send") },
+                    { title: "Receive", icon: "arrow-down", onClick: () => navigate("/receive") },
+                    {
+                      title: "Withdraw",
+                      icon: "tray-withdraw",
+                      onClick: () => navigate("/withdraw"),
+                    },
+                  ]}
+                />
+              )}
+            </SavingsAccountActions>
             {hydrated &&
               requestEntries.map((e) => (
                 <div key={e.id} className="ww-home__request">

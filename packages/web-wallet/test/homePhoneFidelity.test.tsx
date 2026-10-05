@@ -23,6 +23,8 @@ vi.mock("react-router-dom", async (original) => ({
 }))
 vi.mock("../src/features/earn/HomeSavings", () => ({
   HomeSavings: ({ children }: { children: ReactNode }) => <>{children}</>,
+  SavingsAccountLabel: () => <span>Balance</span>,
+  SavingsAccountActions: ({ children }: { children: ReactNode }) => <>{children}</>,
 }))
 vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => state.phone }))
 vi.mock("@obsidion/front-core", () => ({

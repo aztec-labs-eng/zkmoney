@@ -229,6 +229,17 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
   await seedIdentity(config.rpId)
   await seedBalance(config.network, scenario === "empty" ? 0n : DEMO_BALANCE_RAW)
 
+  if (scenario === "savings") {
+    const contacts = ContactStorage.get(new WebStorageAdapter(), contactsWriteLock)
+    await contacts.initialize()
+    await contacts.addEntries(demoContacts())
+    await seedTransactions(
+      demoTransactions(now).filter(
+        (tx) => tx.status === "success" && (tx.action === "send" || tx.action === "receive"),
+      ),
+    )
+    await seedDeposits(activityDeposits(now).filter((deposit) => deposit.phase === "claimed"))
+  }
   if (scenario === "recovery") {
     await seedDeposits(recoveryDeposits(now))
     await seedTransactions(demoTransactions(now).slice(0, 2))

@@ -1,6 +1,12 @@
 # Earn scaffold: handoff
 
-Last updated 2026-10-01 in Codex. Read this first if you are picking the work up in another tool.
+Last updated 2026-10-05 in Codex. Read this first if you are picking the work up in another tool.
+
+## LABS-38 design update (2026-10-05)
+
+Home follows the shared-core-account reference: a Main account/Savings dropdown, combined balance in its popup, square action tiles, and the existing Transactions/Pending feed. The Savings page keeps the new token/APY balance header and Add funds / Move to Main / Withdraw tiles, but Harry requested the previous full-width compound-growth bar chart, streak and history below it. Move to Main is disabled for an empty position; direct Savings withdrawal is still unavailable. Daily payouts and invented reward transactions from the visual reference are not implemented: option 3 compounds through the share price. Keep PR #2198 in draft.
+
+The local preview uses `?demo=savings&earnMock=fast`: completed sends, receives and a deposit instead of stuck deposits with manual-sweep actions. The recovery scenario remains available for recovery testing. No live recovery logic was removed. Wallet typecheck and 29 focused Home/Savings tests verify compound projections, fees, pending/settled transfers, both account views, and balance visibility. Browser QA covers desktop and phone. Local demo remains on port 5178.
 
 ## What this is
 
@@ -55,7 +61,7 @@ Streak validation: front-core build, wallet typecheck, 49 domain tests and 10 wa
 - Noir artifacts are not compiled locally. Use CI artifacts matching the checkout and its vendored contract pin: `gh run download <run-id> --repo aztec-labs-eng/obsidion-wallet -n contract-artifacts -D packages/contracts/src/artifacts/target` (that directory is gitignored; do not assume artifacts from unrelated contract revisions match).
 - Build order: `pnpm --filter '@obsidion/sdk...' --filter '@obsidion/config-client...' --filter '@obsidion/passkey-web...' --filter '@obsidion/web-ds...' --filter '@obsidion/proving-progress...' --filter '!@oxide/*' -r --if-present run build`, then `pnpm --filter @obsidion/front-core build` after any front-core change (web-wallet resolves front-core from its `dist`, no source alias). front-core tests: `cd packages/front-core && pnpm exec vitest run test/services/earn`. web-wallet tests: `cd packages/web-wallet && pnpm exec vitest run test/earn*.test.*` (some mock `@obsidion/front-core` from source and don't need the rebuild).
 - Prettier: `.prettierrc` is printWidth 100, semi false. Run `pnpm exec prettier --write <files>` only on files you own.
-- Live dev server: `VITE_EARN_MOCK_RAIL=true corepack pnpm --filter @obsidion/web-wallet dev --host 127.0.0.1 --port 5178 --strictPort`, then open `http://127.0.0.1:5178/earn?demo=recovery&earnMock=fast` (demo mode: populated wallet, no chain/passkey/config service, dev-only). `?earnMock=fast` speeds the mock to ~35 s per stake; `?earnMock=instant` for tests; add scripts with commas.
+- Live dev server: `VITE_EARN_MOCK_RAIL=true corepack pnpm --filter @obsidion/web-wallet dev --host 127.0.0.1 --port 5178 --strictPort`, then open `http://127.0.0.1:5178/earn?demo=savings&earnMock=fast` (demo mode: populated wallet, no chain/passkey/config service, dev-only). `?earnMock=fast` speeds the mock to ~35 s per stake; `?earnMock=instant` for tests; add scripts with commas.
 
 ## Shipping plan
 
