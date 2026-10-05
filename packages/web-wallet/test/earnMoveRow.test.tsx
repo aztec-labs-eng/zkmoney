@@ -27,6 +27,7 @@ vi.mock("@obsidion/web-ds", () => ({
 vi.mock("@obsidion/front-core", async () => ({
   ...(await import("../../front-core/src/utils/validate")),
   ...(await import("../../front-core/src/utils/amountInput")),
+  ...(await import("../../front-core/src/utils/tokenAmount")),
   ...(await import("../../front-core/src/core/services/earn/types")),
   ...(await import("../../front-core/src/core/services/earn/earnCopy")),
   ...(await import("../../front-core/src/core/services/earn/earnSteps")),
@@ -132,7 +133,7 @@ describe("EarnMoveRow", () => {
     "pendingClaim",
   ] as const)("uses simple copy during %s", async (phase) => {
     await render(viewOf(move({ phase, phaseEnteredAt: NOW - 1000 })))
-    expect(subline()).toBe("Moving funds")
+    expect(container.querySelector(".ww-earn-row__subline")).toBeNull()
     expect(badge()).toBe("Moving")
     expect(rungs()).toEqual([])
     expect(row().textContent).not.toMatch(/Aztec|Ethereum|Converting/)

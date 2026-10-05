@@ -123,7 +123,7 @@ export function EarnMoveRow({
     ? EARN_DELAYED_SUBLINE
     : move.phase === "recoverable"
     ? "Your transfer needs attention"
-    : "Moving funds"
+    : null
   const exits = EXIT_ORDER.flatMap((kind) => view.exits.filter((exit) => exit.kind === kind))
   return (
     <div className="ww-earn-row" data-pending={pending || undefined} data-phase={move.phase}>
@@ -139,7 +139,7 @@ export function EarnMoveRow({
       <span className="ww-earn-row__amount">
         <b data-positive={amount.credit || undefined}>{amount.text}</b>
         {badge && <StatusBadge label={badge.label} badgeStyle={badge.style} />}
-        <span className="ww-earn-row__subline">{subline}</span>
+        {subline && <span className="ww-earn-row__subline">{subline}</span>}
       </span>
       {exits.length > 0 && (
         <div className="ww-earn-row__exits zkm-activity-row__actions">

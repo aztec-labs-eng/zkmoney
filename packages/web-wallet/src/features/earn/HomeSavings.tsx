@@ -148,7 +148,15 @@ function HomeSavingsContent({ children }: { children: ReactNode }) {
         onClick={() => setPickerOpen(!pickerOpen)}
       >
         {selected === "account" ? "Main account" : "Savings"}
-        <span aria-hidden>{pickerOpen ? "⌃" : "⌄"}</span>
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
+          <path
+            d={pickerOpen ? "M3 7.5 6 4.5 9 7.5" : "M3 4.5 6 7.5 9 4.5"}
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
       </button>
       {pickerOpen && (
         <div
