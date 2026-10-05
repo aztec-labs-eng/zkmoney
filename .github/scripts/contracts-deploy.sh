@@ -56,10 +56,15 @@ pnpm --filter @obsidion/service-runtime build
 )
 
 # KMS-key tiers: the domainOwner key ARN fact lets deploy.ts fetch the ClaimFPC pubkey from the
-# live signing key (GetPublicKey) instead of a seeded pin. NONE on raw-key tiers.
+# live signing key (GetPublicKey) instead of a seeded pin. Raw-key tiers publish NONE and hand
+# deploy.ts the raw key, which yields both the pubkey and the funder-beneficiary signer.
 DOMAIN_OWNER_KMS_KEY_ARN="$("${HERE}/read-ssm-facts.sh" -o "${TARGET}" services/account-service/domain-owner-key-arn)"
-[ "${DOMAIN_OWNER_KMS_KEY_ARN}" = "NONE" ] ||
+DOMAIN_OWNER_RAW_PARAM=""
+if [ "${DOMAIN_OWNER_KMS_KEY_ARN}" = "NONE" ]; then
+  DOMAIN_OWNER_RAW_PARAM="${SSM_PREFIX}/account-service/ OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY"
+else
   export CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN="${DOMAIN_OWNER_KMS_KEY_ARN}"
+fi
 
 # Empty override = the checkout's CONTRACT_SERVICE_VERSION, which is what clients compile in.
 SLOT="$("${HERE}/resolve-contract-slot.sh" "${slot}")"
@@ -78,6 +83,7 @@ GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/deploy/ L1_PRIVATE_KEY
   ${SSM_PREFIX}/deploy/ GOOGLE_CLIENT_ID
   ${SSM_PREFIX}/deploy/ CLAIM_FPC_PASSWORD
+  ${DOMAIN_OWNER_RAW_PARAM}
 " OPTIONAL_PARAMS="
   ${SSM_PREFIX}/deploy/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every deploy call with 403
 " "${HERE}/fetch-deploy-params.sh"
