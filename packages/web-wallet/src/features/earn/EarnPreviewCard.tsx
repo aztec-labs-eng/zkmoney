@@ -30,15 +30,14 @@ export function EarnPreviewCard({
           year: projectLumpSum(amount, 1, apy) - amount,
         }
   const tiles = per && [
-    { label: "After a day", value: per.day, note: "automatically compounded" },
-    { label: "After a month", value: per.month, note: "automatically compounded" },
-    { label: "After a year", value: per.year, note: "automatically compounded" },
+    { label: "After a day", value: per.day },
+    { label: "After a month", value: per.month },
+    { label: "After a year", value: per.year },
   ]
   return (
     <section className="ww-earn-card ww-earn-preview" aria-label="Earnings preview">
       <div className="ww-earn-preview__head">
         What {usdWhole(amount)} earns{apy !== null && ` at ${apyLabel(apy)}`}
-        <span>Preview · uses your calculator amount</span>
       </div>
       {tiles ? (
         <div className="ww-earn-tiles">
@@ -46,7 +45,6 @@ export function EarnPreviewCard({
             <div className="ww-earn-tile" key={tile.label}>
               {tile.label}
               <b>{usdBalance(String(tile.value))}</b>
-              {tile.note}
             </div>
           ))}
         </div>
