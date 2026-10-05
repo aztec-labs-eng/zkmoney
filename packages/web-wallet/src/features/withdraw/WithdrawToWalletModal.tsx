@@ -30,6 +30,7 @@ import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway
 import { getConfig } from "../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
+  settledFloor,
   SwapFeeNote,
   SwapGasWarning,
   useSwapSimulation,
@@ -131,12 +132,11 @@ export function WithdrawToWalletModal({
     network: getConfig().network,
     proverTip: speed.pricedTip,
   })
-  // A floor learned this render re-prices the burn at once, before anything is committed. A route
-  // that stops pricing keeps the last floor: dropping it would re-key the burn and restart the
-  // read, so the unavailable state would never settle.
-  const learned = quote.fee?.floorAtomic ?? floor
+  // A floor learned this render re-prices the burn at once, before anything is committed. The fee
+  // shown is the floor the burn carries, which a quote within a cent of it does not move.
+  const learned = settledFloor(floor, quote.fee?.floorAtomic)
   if (learned !== floor) setFloor(learned)
-  const feeAtomic = quote.fee?.floorAtomic
+  const feeAtomic = quote.fee === undefined ? undefined : learned
   const minimum = parseUnits("1", DEFAULT_DECIMALS)
   // The balance is the deployment's settlement token, which policy values at a stated $1.
   const valuation = NOMINAL_USD_VALUATION

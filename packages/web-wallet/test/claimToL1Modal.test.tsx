@@ -596,8 +596,8 @@ describe("external-wallet claim — speed", () => {
     await review()
     expect(trigger()!.textContent).toBe("Standard")
     expect((await openSpeeds()).map((o) => o.textContent)).toEqual([
-      "StandardAbout 44 min",
-      "FasterAbout 12 min · 0.5 DAI",
+      "StandardAbout 44 min once confirmed",
+      "FasterAbout 12 min once confirmed · 0.5 DAI",
     ])
     expect(fact("Network fee")).toBe("0.35")
     expect(fact("You receive")).toBe("24.65")

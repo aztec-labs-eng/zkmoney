@@ -36,6 +36,7 @@ import { getConfig } from "../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
   SwapFeeNote,
+  settledFloor,
   useSwapSimulation,
   type WithdrawalQuoteState,
 } from "./withdrawQuote"
@@ -182,10 +183,11 @@ export function WithdrawFreshModal({
     recipient,
     network,
   })
-  // A floor learned this render re-prices the burn at once, before anything is committed.
+  // A floor learned this render re-prices the burn at once, before anything is committed; a quote
+  // within a cent of the floor a burn carries does not move it.
   const learned = {
-    funds: fundsQuote.fee?.floorAtomic ?? 0n,
-    gas: gasLeg ? ethQuote.fee?.floorAtomic ?? 0n : 0n,
+    funds: settledFloor(floors.funds, fundsQuote.fee?.floorAtomic),
+    gas: gasLeg ? settledFloor(floors.gas, ethQuote.fee?.floorAtomic) : 0n,
   }
   if (learned.funds !== floors.funds || learned.gas !== floors.gas) setFloors(learned)
 

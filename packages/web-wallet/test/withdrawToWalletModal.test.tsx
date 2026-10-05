@@ -300,7 +300,10 @@ describe("WithdrawToWalletModal", () => {
       })
       expect(
         Array.from(container.querySelectorAll('[role="option"]')).map((o) => o.textContent),
-      ).toEqual(["StandardAbout 44 min", "FasterAbout 12 min · 0.5 DAI"])
+      ).toEqual([
+        "StandardAbout 44 min once confirmed",
+        "FasterAbout 12 min once confirmed · 0.5 DAI",
+      ])
       expect(row("Withdrawal fee")).toBe(`$${FEE}`)
       await clickConfirm()
       expect(submit.mock.calls[0]![7]).toBe(0n)

@@ -54,12 +54,17 @@ export function WithdrawalSpeedPicker({
   const anchorRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const tip = `${tokenAmount(formatUnits(faster.proverTip, DEFAULT_DECIMALS))} DAI`
+  // Both ETAs run from the burn's landing: the confirmation ahead of it is this device's proving.
   const options: { id: WithdrawalSpeed; name: string; detail: string; disabled?: boolean }[] = [
-    { id: "standard", name: "Standard", detail: etaLabel(faster.standardEtaSeconds) },
+    {
+      id: "standard",
+      name: "Standard",
+      detail: `${etaLabel(faster.standardEtaSeconds)} once confirmed`,
+    },
     {
       id: "faster",
       name: "Faster",
-      detail: fasterBlocked ?? `${etaLabel(faster.tippedEtaSeconds)} · ${tip}`,
+      detail: fasterBlocked ?? `${etaLabel(faster.tippedEtaSeconds)} once confirmed · ${tip}`,
       disabled: fasterBlocked !== undefined,
     },
   ]
