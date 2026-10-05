@@ -12,6 +12,7 @@ import {
   isNameReserved,
   isTransientConflict,
 } from "../src/registration/accountServiceClient"
+import { claimResponse, OXIDE_ACCOUNT, reducedTerms } from "./fixtures/claim"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -123,7 +124,7 @@ describe("proxyReserveName", () => {
   })
 
   it("forwards the signed request to /domain/sign and relays a success response verbatim", async () => {
-    const claim = { signature: "0xclaim", nonce: "1", deadline: "999" }
+    const claim = claimResponse({ terms: reducedTerms })
     const { url, server, seen } = await fakeClaimServer(200, claim)
     try {
       const result = await proxyReserveName({ ...DEPS, accountServiceUrl: url }, VALID)
@@ -163,24 +164,6 @@ describe("proxyReserveName", () => {
     }
   })
 
-  it("relays the campaign fee waiver the claim server granted", async () => {
-    const waiver = { signature: `0x${"c1".repeat(65)}`, nonce: "7", deadline: "1790000000" }
-    const { url, server } = await fakeClaimServer(200, {
-      signature: `0x${"ab".repeat(65)}`,
-      nonce: "1",
-      deadline: "1790000000",
-      waiver,
-    })
-    try {
-      const result = await proxyReserveName({ ...DEPS, accountServiceUrl: url }, VALID)
-      expect(result.status).toBe(200)
-      // The waiver reaches the client verbatim: Register.tsx reads its presence as "free".
-      expect(result.body).toMatchObject({ waiver })
-    } finally {
-      server.close()
-    }
-  })
-
   it("answers a clean 503 (not a bare crash) when account-service is unreachable", async () => {
     // The proxy dials node:http, so unreachability must be real: an ephemeral port that just
     // closed is guaranteed dead, unlike a fixed port a local sandbox stack may be listening on.
@@ -213,7 +196,6 @@ describe("refusal classifiers", () => {
 
 describe("proxyPredictAccount", () => {
   const BOOTSTRAP = "0xABebE3ce3c1382633b13f0EE11e3E07CbA852C58"
-  const ACCOUNT = "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921"
 
   it("rejects a malformed bootstrap address before dialing the claim server", async () => {
     const deps = { accountServiceUrl: "http://127.0.0.1:1" }
@@ -222,12 +204,12 @@ describe("proxyPredictAccount", () => {
   })
 
   it("relays the account the claim server predicts for the bootstrap", async () => {
-    const { url, server, seen } = await fakeClaimServer(200, { account: ACCOUNT })
+    const { url, server, seen } = await fakeClaimServer(200, { account: OXIDE_ACCOUNT })
     try {
       const result = await proxyPredictAccount({ accountServiceUrl: url }, { bootstrap: BOOTSTRAP })
       expect(seen.req?.method).toBe("GET")
       expect(seen.req?.url).toBe(`/domain/account?bootstrap=${BOOTSTRAP}`)
-      expect(result).toEqual({ status: 200, body: { account: ACCOUNT } })
+      expect(result).toEqual({ status: 200, body: { account: OXIDE_ACCOUNT } })
     } finally {
       server.close()
     }

@@ -1,8 +1,8 @@
-# Staging and prod can route database traffic through RDS Proxy. The direct security-group path
-# remains available for rollback; DATABASE_CONNECTION_MODE selects the active path.
+# Staging defaults to RDS Proxy; dev uses direct RDS. The direct security-group path remains
+# available for rollout and rollback; DATABASE_CONNECTION_MODE selects the active path.
 
 locals {
-  rds_proxy_enabled        = local.rds_enabled && coalesce(var.rds_proxy_enabled, true)
+  rds_proxy_enabled        = local.rds_enabled && coalesce(var.rds_proxy_enabled, var.environment != "dev")
   database_connection_mode = coalesce(var.database_connection_mode, local.rds_proxy_enabled ? "rds-proxy-iam" : "direct")
   db_application_user      = "campaign_app"
   # aws_db_proxy does not expose ResourceId. Its ARN ends in the required prx-* identifier.

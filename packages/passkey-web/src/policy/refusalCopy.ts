@@ -88,15 +88,11 @@ export const OPEN_IN_BROWSER_COPY = {
 /**
  * The card shown in an app's built-in browser before any passkey request. The title names the
  * problem and the way-out block under it names the step, which differs by what the address can
- * carry. `title.leave` is certain (iOS); `title["leave-or-try"]` hedges, and the override is offered.
+ * carry.
  */
 export const IN_APP_UP_FRONT_COPY = {
-  title: {
-    "leave": "Passkeys don't work in this app's browser",
-    "leave-or-try": "Passkeys may not work in this app's browser",
-  },
+  title: "Passkeys don't work in this app's browser",
   line: "zk.money uses a passkey to create and open your account.",
-  tryAnyway: "Try here anyway",
 } as const
 
 /** What a screen keeps of a refusal: the error's stable name and its own words. */
@@ -150,6 +146,23 @@ export const PHONE_STEPS_COPY = {
     /** Follows the body as a link to the passkeys docs page; each front supplies the URL. */
     link: "How passkeys work on zk.money",
   },
+  /**
+   * The managers and keys a creation admits, opened from a label under the reason for the phone,
+   * and what it refuses, so the wrong manager is learnt of before the prompt rather than after it.
+   */
+  supported: {
+    label: "Supported passkeys",
+    title: "Works with",
+    providers: [
+      "iCloud Keychain (Apple Passwords)",
+      "Google Password Manager",
+      "1Password",
+      "YubiKey 5 security key",
+    ],
+    refused:
+      "Other managers, such as Bitwarden, Proton Pass, LastPass or Windows Hello, aren't " +
+      "supported yet.",
+  },
   routes: [
     { hint: "hybrid", label: "Show QR Code" },
     { hint: "security-key", label: SECURITY_KEY_INSTEAD },
@@ -171,6 +184,10 @@ export const PHONE_STEPS_COPY = {
     title: "Create account with your security key",
     subtitle: "One-time setup. About 20 seconds.",
     note: "The passkey is saved on your security key, which keeps the only copy. Keep it safe.",
+    /** Which keys work. Only a key can here, so the one row stands in the note, not a tooltip. */
+    keys:
+      "Works with Yubico security keys such as a YubiKey 5, except the fingerprint YubiKey Bio. " +
+      "Other brands aren't supported yet.",
     routes: [
       { hint: "security-key", label: "Create account with my security key" },
     ] as readonly StepsRoute[],

@@ -35,7 +35,7 @@ export function ExitWalletRow({ l1, chainName }: { l1: ExitWallet; chainName: st
         <span>
           {l1.account
             ? `${l1.walletName ?? "Wallet"} · ${shortAddr(l1.account)}`
-            : "Use WalletConnect, Rainbow, or MetaMask"}
+            : "Use Rainbow, MetaMask, Rabby, or WalletConnect"}
         </span>
       </span>
       <Icon name="chevron-right" size={16} color="var(--text-secondary)" />

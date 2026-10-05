@@ -20,7 +20,7 @@ import quickPaylink from "../../assets/home/quick-paylink.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
-import { useAwaitingDepositRecord } from "../../features/onboarding/RegistrationDepositPrompt"
+import { useRegistrationDepositOwed } from "../../features/onboarding/openRegistration"
 import { openActivationPrompt } from "../../features/onboarding/activationPrompt"
 import { ShareTagModal } from "../../features/contacts/ShareTagModal"
 import {
@@ -215,7 +215,7 @@ export function HomeScreen() {
   const [inviteOpen, setInviteOpen] = useState(true)
   // While the name waits for its deposit, every Deposit control raises the activation sheet the
   // shell hosts, since that deposit is the one the account needs first.
-  const nameAwaitingDeposit = useAwaitingDepositRecord() !== null
+  const nameAwaitingDeposit = useRegistrationDepositOwed()
   const openDeposit = () => (nameAwaitingDeposit ? openActivationPrompt() : navigate("/deposit"))
   const [shareTagOpen, setShareTagOpen] = useState(false)
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.

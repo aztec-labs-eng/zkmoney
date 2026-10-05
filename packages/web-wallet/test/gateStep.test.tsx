@@ -121,6 +121,8 @@ describe("GateStep", () => {
     expect(text).not.toContain("What you should see next")
     expect(text).toContain(PHONE_STEPS_COPY.why.title)
     expect(text).toContain(PHONE_STEPS_COPY.why.body)
+    expect(text).toContain(PHONE_STEPS_COPY.supported.label)
+    expect(container.querySelector('[role="tooltip"]')!.textContent).toContain("1Password")
     expect(text).toContain("agree to the Terms & Conditions")
     // The blurred picture is decoration; the button over it is what names the step.
     const shot = container.querySelector(".ww-phone-steps__shot")!
@@ -160,6 +162,7 @@ describe("GateStep", () => {
     expect(text).toContain("Create account with your security key")
     expect(text).toContain("One-time setup. About 20 seconds.")
     expect(text).toContain(PHONE_STEPS_COPY.noPhone.note)
+    expect(text).toContain(PHONE_STEPS_COPY.noPhone.keys)
     expect(container.querySelector(".ww-phone-steps__preview")).toBeNull()
     expect(byTestId("phone-steps-security-key")).toBeNull()
     expect(text).not.toMatch(/scan|QR|phone/i)

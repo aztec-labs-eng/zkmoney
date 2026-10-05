@@ -62,10 +62,8 @@ export function arrivalMark(): EscapeMark | undefined {
   return arrival
 }
 
-/** The reservation's mark. In an app's browser the name form is reached only by "Try here anyway". */
+/** The reservation's mark: the marked arrival, if this page load is one. */
 export function reservationMark(): EscapeMark | undefined {
-  const inApp = currentCardBrowser()
-  if (inApp) return { via: "try_anyway", in_app: inApp }
   return arrival
 }
 

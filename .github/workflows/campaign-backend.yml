@@ -14,7 +14,7 @@ on:
   workflow_call:
     inputs:
       target:
-        description: "staging | prod"
+        description: "dev | staging | prod"
         required: true
         type: string
       dry_run:
@@ -30,12 +30,12 @@ permissions:
 env:
   PKG_DIR: packages/launch-campaign-web
   PKG_NAME: "@obsidion/launch-campaign-web"
-  AWS_REGION: us-east-1
+  AWS_REGION: ${{ inputs.target == 'dev' && 'eu-west-2' || 'us-east-1' }}
 
 jobs:
   deploy:
     name: Backend — ${{ inputs.target }}
-    environment: launch-campaign-${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    environment: launch-campaign-${{ inputs.target == 'prod' && 'production' || inputs.target }}
     runs-on: ubuntu-latest
     # The layer's own mutex. Callers also share a whole-run group, which is what stops two runs
     # interleaving across layers; this one keeps the layer safe for any caller that forgets. Never cancel-in-progress — a killed run

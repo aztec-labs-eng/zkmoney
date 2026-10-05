@@ -10,7 +10,6 @@ import {
   useAztecContext,
   useBalance,
   useContractServiceContext,
-  withdrawalLimits,
   withdrawalMax,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -50,6 +49,7 @@ import {
   type LimitProblem,
 } from "../limits/publicLimit"
 import { LimitsInfoButton } from "../limits/AboutLimitsSheet"
+import { withdrawalLimitProblem } from "../limits/withdrawalLimit"
 
 const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
 
@@ -147,18 +147,8 @@ export function WithdrawToWalletModal({
   const minimum = Math.max(1, Number(formatUnits(floorAtomic, DEFAULT_DECIMALS)))
   // The balance is the deployment's settlement token, which policy values at a stated $1.
   const valuation = NOMINAL_USD_VALUATION
-  const limits =
-    chargedAtomic !== undefined
-      ? withdrawalLimits({ debitAtomic: chargedAtomic, decimals: DEFAULT_DECIMALS, valuation })
-      : undefined
   const problem: LimitProblem | undefined =
-    limits?.publicLimit === "valuation-unavailable"
-      ? "valuation"
-      : limits?.publicLimit === "over"
-      ? "public"
-      : limits?.protocolCeiling === "over"
-      ? "protocol"
-      : undefined
+    chargedAtomic !== undefined ? withdrawalLimitProblem(chargedAtomic) : undefined
   const valid =
     charged !== undefined &&
     chargeAtomic !== undefined &&

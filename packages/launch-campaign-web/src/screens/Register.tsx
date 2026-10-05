@@ -148,10 +148,8 @@ export function Register({ onClose }: { onClose: () => void }) {
       ? { id: "refused", reason: { name: devRefusalParam, message: "" } }
       : { id: "pick" },
   )
-  // An app's built-in browser is told before any request; "Try here anyway" lasts while the sheet
-  // is open (the sheet unmounts on close).
+  // An app's built-in browser is told before any request.
   const [inApp] = useState(currentInAppUpFront)
-  const [tryingHere, setTryingHere] = useState(false)
 
   /** The entry in flight: what a retry re-runs, and the passkey attempt it reports as. */
   const attempt = useRef<Entry | null>(null)
@@ -334,13 +332,10 @@ export function Register({ onClose }: { onClose: () => void }) {
       setStep({ id: "retry", handle: a.handle })
       return
     }
-    const terms = outcome.claim.terms
-    const free = terms ? terms.reduced === true : Boolean(outcome.claim.waiver)
-    const holdEndsAt = Number(outcome.claim.hold?.deadline) * 1000
+    const free = outcome.claim.terms?.reduced === true
+    const holdEndsAt = Number(outcome.claim.hold.deadline) * 1000
     rememberReservation({
       handle: a.handle,
-      free,
-      deadline: outcome.claim.deadline,
       reservedAt: Date.now(),
       holdEndsAt: Number.isFinite(holdEndsAt) && holdEndsAt > 0 ? holdEndsAt : undefined,
     })
@@ -440,6 +435,15 @@ export function Register({ onClose }: { onClose: () => void }) {
     probeToken.current++
     cancelEntry()
     setStep({ id: "pick" })
+  }
+
+  // The card takes every step, the `?refusal=` dev route's included: no request runs here.
+  if (inApp) {
+    return (
+      <Modal className="lcw-sheet--result" onClose={onClose}>
+        <InAppBrowserNotice onBack={onClose} />
+      </Modal>
+    )
   }
 
   if (step.id === "busy") {
@@ -568,14 +572,6 @@ export function Register({ onClose }: { onClose: () => void }) {
             error={step.cause ?? step.message ?? "reserve failed"}
           />
         </div>
-      </Modal>
-    )
-  }
-
-  if (inApp && !tryingHere) {
-    return (
-      <Modal className="lcw-sheet--result" onClose={onClose}>
-        <InAppBrowserNotice mode={inApp} onTryHere={() => setTryingHere(true)} onBack={onClose} />
       </Modal>
     )
   }

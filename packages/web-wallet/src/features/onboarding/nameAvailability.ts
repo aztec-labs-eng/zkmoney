@@ -53,8 +53,16 @@ export async function probeNameAvailability(
   grantToken?: string,
 ): Promise<NameProbe> {
   const unknown: NameProbe = { status: "unknown", grantValid: false, grantBound: false }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  // The client's read retries would stretch the per-request timeout to several seconds.
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Name availability timed out")), TIMEOUT_MS)
+  })
   try {
-    const { status, blocked, grantValid, grantBound } = await readAvailability(handle, grantToken)
+    const { status, blocked, grantValid, grantBound } = await Promise.race([
+      readAvailability(handle, grantToken),
+      deadline,
+    ])
     if (!isStatus(status)) return unknown
     const availability =
       status === "reserved" && blocked ? "blocked-reserved" : blocked ? "blocked" : status
@@ -65,6 +73,8 @@ export async function probeNameAvailability(
     }
   } catch {
     return unknown
+  } finally {
+    clearTimeout(timer)
   }
 }
 

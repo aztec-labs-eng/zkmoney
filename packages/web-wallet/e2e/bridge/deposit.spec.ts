@@ -3,7 +3,13 @@ import { expect, test } from "@playwright/test"
 import { CHAIN_READ_POLL } from "../support/chain"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { onboard } from "../support/onboarding"
-import { depositIntoWallet, depositRecords, navigateTo, walletBalance } from "../support/wallet"
+import {
+  depositIntoWallet,
+  depositRecords,
+  navigateTo,
+  openDepositSheet,
+  walletBalance,
+} from "../support/wallet"
 
 /**
  * The L1→L2 deposit rail from the screen a user actually uses: the deposit page hands out a
@@ -41,14 +47,13 @@ test("deposit: a one-time address is swept into a spendable balance", async ({ c
   // Scoped to the content column: every one of these labels is also a sidebar entry.
   await expect(page.getByRole("main").getByText("Deposit").first()).toBeVisible({ timeout: 60_000 })
 
-  // One-time means one-time: the next visit must not reissue the address just funded, and the
-  // warning that explains why fronts the copy button.
+  // One-time means one-time: the next visit must not reissue the address just funded, and copying
+  // the new one moves the sheet on to waiting for funds.
   await navigateTo(page, "Deposit")
-  const address = page.getByTestId("deposit-address")
-  await expect(address).toBeVisible({ timeout: 180_000 })
+  const address = await openDepositSheet(page, 180_000)
   expect((await address.getAttribute("title"))!.toLowerCase()).not.toBe(sipa.toLowerCase())
-  await page.getByRole("button", { name: "Copy", exact: true }).click()
-  await expect(page.getByText(/one-time address/)).toBeVisible()
+  await page.getByTestId("deposit-copy").click()
+  await expect(page.getByText(/^Waiting for your /)).toBeVisible()
 })
 
 /** The store lowercases what the screen renders checksummed. */

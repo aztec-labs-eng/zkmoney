@@ -139,19 +139,39 @@ describe("copy", () => {
       "The passkey is saved on your security key, which keeps the only copy. Keep it safe.",
     )
     // Nothing on the key-only sheet names a route this browser lacks.
-    const shown = [noPhone.title, noPhone.subtitle, noPhone.note, noPhone.routes[0]!.label]
+    const shown = [
+      noPhone.title,
+      noPhone.subtitle,
+      noPhone.note,
+      noPhone.keys,
+      noPhone.routes[0]!.label,
+    ]
     expect(shown.join(" ")).not.toMatch(/scan|QR|phone/i)
   })
 
-  it("the up-front in-app card names the problem, hedges only where a try is offered, and names no step", () => {
-    const { title, line, tryAnyway } = IN_APP_UP_FRONT_COPY
-    expect(title.leave).toBe("Passkeys don't work in this app's browser")
-    expect(title["leave-or-try"]).toBe("Passkeys may not work in this app's browser")
+  it("lists the passkeys a creation admits, and names what it refuses", () => {
+    const { supported } = PHONE_STEPS_COPY
+    expect(supported.label).toBe("Supported passkeys")
+    expect(supported.providers).toEqual([
+      "iCloud Keychain (Apple Passwords)",
+      "Google Password Manager",
+      "1Password",
+      "YubiKey 5 security key",
+    ])
+    expect(supported.refused).toMatch(/Bitwarden/)
+    expect(supported.refused).toMatch(/Windows Hello/)
+    // The key-only sheet names the one kind of key that works, and no manager it cannot use.
+    expect(PHONE_STEPS_COPY.noPhone.keys).toMatch(/YubiKey 5/)
+    expect(PHONE_STEPS_COPY.noPhone.keys).not.toMatch(/manager|iCloud|Google|1Password/i)
+  })
+
+  it("the up-front in-app card names the problem and names no step", () => {
+    const { title, line } = IN_APP_UP_FRONT_COPY
+    expect(title).toBe("Passkeys don't work in this app's browser")
     expect(line).toBe("zk.money uses a passkey to create and open your account.")
-    expect(tryAnyway).toBe("Try here anyway")
     // The way-out block under the title says what to do; a title that said "open" would be wrong
     // where there is nothing to open.
-    expect([title.leave, title["leave-or-try"]].join(" ")).not.toMatch(/open|tap|copy/i)
+    expect(title).not.toMatch(/open|tap|copy/i)
   })
 
   it("the laptop help card says what to check, and offers the key the steps sheet offers", () => {

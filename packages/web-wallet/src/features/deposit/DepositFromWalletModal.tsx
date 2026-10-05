@@ -33,6 +33,13 @@ import { FundingPreflightError, runFundingPreflight } from "./fundingPreflight"
 import { useFundingCapacity } from "./useFundingCapacity"
 import { UnresolvedSendHeldError, UnresolvedSendStorageError } from "./unresolvedSend"
 import {
+  useWalletPrompt,
+  useWalletPromptStall,
+  WalletPromptNote,
+  WalletPromptOpenError,
+  type WalletPromptToken,
+} from "./walletPrompt"
+import {
   LimitNotice,
   OperationLimits,
   usdFigureGrouped,
@@ -138,6 +145,14 @@ export function DepositFromWalletModal({
     token: token.address,
   })
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
+  const prompt = useWalletPrompt()
+  const stalled = useWalletPromptStall(phase === "depositing" && stage === "sending")
+  // Back to the confirm step; the transfer the wallet still holds is handled when it answers.
+  const cancelPrompt = () => {
+    prompt.cancel()
+    setStage(undefined)
+    setPhase("confirm")
+  }
 
   const parsed = parseAmount(amount)
   const minimum = 1
@@ -199,14 +214,20 @@ export function DepositFromWalletModal({
 
   const run = async () => {
     if (!canSubmit) return
+    if (prompt.openElsewhere) {
+      setPreflightNote(prompt.openElsewhere)
+      return
+    }
     setPhase("depositing")
     setSubmitUrl(undefined)
     const elapsed = lapTimer()
     // Once the transfer is broadcast the caller owns the UI; this modal is gone.
     let submitted = false
     let approving: string | undefined
+    let request: WalletPromptToken | undefined
     const { store, required } = capacity
     try {
+      request = prompt.begin()
       await getSipaDepositGateway().deposit({
         target: deposit,
         amountDisplay: charged!,
@@ -231,6 +252,7 @@ export function DepositFromWalletModal({
           }),
         onSubmitted: (txHash) => {
           submitted = true
+          prompt.settle(request)
           onSent({
             address: deposit.address,
             txHash,
@@ -247,10 +269,15 @@ export function DepositFromWalletModal({
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
     } catch (e) {
+      if (e instanceof WalletPromptOpenError) {
+        setPreflightNote(e.message)
+        setPhase("confirm")
+        return
+      }
       if (approving && !submitted && !(e instanceof DesktopSendUnresolvedError)) {
         onNotApproved(approving)
       }
-      if (!submitted && isWalletRejection(e)) {
+      if (!submitted && (prompt.cancelled(request) || isWalletRejection(e))) {
         setPhase("confirm")
         return
       }
@@ -285,6 +312,8 @@ export function DepositFromWalletModal({
       }
       setPhase("confirm")
       showReportableError(e, "deposit:send")
+    } finally {
+      prompt.settle(request)
     }
   }
 
@@ -492,6 +521,7 @@ export function DepositFromWalletModal({
           </p>
         )}
         {button}
+        {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
       </Modal>
       {aboutLimits && (
         <WalletAboutLimitsSheet

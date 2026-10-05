@@ -17,6 +17,7 @@ export const DEVICE_KEYS: ReadonlySet<string> = new Set([
   "webwallet.hide-balances",
   "webwallet.hide-deposit-privacy-disclaimer",
   "webwallet.hide-one-time-address-warning",
+  "webwallet.hide-paylink-info",
   "webwallet.hide-withdraw-privacy-disclaimer",
   "webwallet.passkeyEnv",
   "webwallet.handoff",
