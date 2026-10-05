@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { PHONE_HELP_COPY as COPY, currentUserAgentInfoSync } from "@obsidion/passkey-web"
+import type { CloseAnswer } from "../lib/metrics"
 import { type PhoneHelpCard, phoneHelpAnswer, phoneHelpAnswered } from "../lib/phoneHelpPings"
 import { GlassPill, GradientButton } from "./Chrome"
 
@@ -58,7 +59,7 @@ export function PhoneHelp({
   )
 }
 
-/** One tap answers; skipping sends nothing, and once answered the page load asks no more. */
+/** One pick answers; skipping sends nothing, and once answered the page load asks no more. */
 function WhatHappened({ card, windows }: { card: PhoneHelpCard; windows: boolean }) {
   const [ask, setAsk] = useState<"open" | "thanked" | "closed">(() =>
     phoneHelpAnswered() ? "closed" : "open",
@@ -74,27 +75,30 @@ function WhatHappened({ card, windows }: { card: PhoneHelpCard; windows: boolean
     )
   }
   return (
-    <div className="lcw-phone-help__ask" role="group" aria-labelledby="lcw-phone-help-ask">
-      <p className="lcw-phone-help__ask-title" id="lcw-phone-help-ask">
+    <div className="lcw-phone-help__ask">
+      <label className="lcw-phone-help__ask-title" htmlFor="lcw-phone-help-answer">
         {COPY.question.title}
-      </p>
-      <div className="lcw-phone-help__answers">
+      </label>
+      <select
+        id="lcw-phone-help-answer"
+        className="lcw-phone-help__select"
+        defaultValue=""
+        onChange={(event) => {
+          phoneHelpAnswer(card, event.currentTarget.value as CloseAnswer)
+          setAsk("thanked")
+        }}
+      >
+        <option value="" disabled>
+          {COPY.question.placeholder}
+        </option>
         {COPY.question.answers
           .filter((answer) => windows || !("windowsOnly" in answer))
           .map((answer) => (
-            <button
-              key={answer.value}
-              type="button"
-              className="lcw-phone-help__answer"
-              onClick={() => {
-                phoneHelpAnswer(card, answer.value)
-                setAsk("thanked")
-              }}
-            >
+            <option key={answer.value} value={answer.value}>
               {answer.label}
-            </button>
+            </option>
           ))}
-      </div>
+      </select>
     </div>
   )
 }

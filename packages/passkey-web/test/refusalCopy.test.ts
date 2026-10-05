@@ -225,6 +225,9 @@ describe("copy", () => {
     expect(question.answers.filter((a) => "windowsOnly" in a).map((a) => a.value)).toEqual([
       "windows_hello",
     ])
+    // A drop-down's rows are read in one glance; none opens with "I" or "My".
+    for (const { label } of question.answers) expect(label).not.toMatch(/^(I|My)\b/)
+    expect(question.placeholder).toMatch(/optional/)
   })
 
   it("the sign-in sheet names one action and promises no device", () => {

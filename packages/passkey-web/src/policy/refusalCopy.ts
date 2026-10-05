@@ -245,18 +245,15 @@ export const PHONE_HELP_COPY = {
   },
   question: {
     title: "What happened?",
+    placeholder: "Pick one (optional)",
     answers: [
-      { value: "no_phone", label: "I didn't have my phone with me" },
-      { value: "no_bluetooth", label: "Bluetooth is off, or this computer has none" },
-      {
-        value: "windows_hello",
-        label: "Windows asked for Windows Hello or a PIN",
-        windowsOnly: true,
-      },
-      { value: "phone_failed", label: "My phone didn't connect" },
+      { value: "no_phone", label: "Didn't have my phone" },
+      { value: "no_bluetooth", label: "Bluetooth is off or missing" },
+      { value: "windows_hello", label: "Windows asked for Windows Hello / PIN", windowsOnly: true },
+      { value: "phone_failed", label: "Phone didn't connect" },
       { value: "other", label: "Something else" },
     ],
-    thanks: "Thanks for telling us.",
+    thanks: "Thanks.",
   },
 } as const
 
