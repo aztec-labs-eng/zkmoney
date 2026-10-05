@@ -11,8 +11,14 @@ import {
   type SwapEscrowArgs,
 } from "@oxide/l1-contracts"
 import { unpackFieldsToBytes } from "@oxide/oxide-lib/field_bytes.js"
-import { L1OperationConditionKind } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal.js"
+import {
+  L1OperationCondition,
+  L1OperationConditionKind,
+} from "@oxide/oxide-lib/l1_operation_calldata.js"
+import {
+  decodePlainWithdrawalPayload,
+  encodePlainWithdrawalPayload,
+} from "@oxide/oxide-lib/plain_withdrawal.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -160,6 +166,39 @@ describe("planPayout", () => {
     ])
     expect(conditions[1].token.toString()).toBe(tuple.token)
     expect(conditions[1].recipient.equals(escrow)).toBe(true)
+  })
+
+  it("pays an escrow oxide-client built and pairs the release with the escrow's own run", async () => {
+    const factory = EthAddress.fromString(`0x${"aa".repeat(20)}`)
+    const userPayload = encodePlainWithdrawalPayload({ recipient: escrow, relayerTip: 3n })
+    const run = {
+      target: factory,
+      payoutToken: EthAddress.fromString(tuple.token),
+      calldata: Buffer.from("c0ffee", "hex"),
+      condition: L1OperationCondition.balance(EthAddress.fromString(tuple.token), escrow),
+    }
+    const escrowRun = { escrow, userPayload, l1Operation: run }
+
+    const planned = await planPayout(
+      wallet,
+      service,
+      token,
+      { ...burn, recipient: escrow },
+      { ...options, escrow: escrowRun },
+    )
+
+    expect(planned.userPayload).toBe(userPayload)
+    expect(decodeWithdrawMeta(planned.meta)).toEqual({ recipient: getAddress(escrow.toString()) })
+    const pair = planned.broadcasts[0] as unknown as { method: string; args: any[] }
+    expect(pair.method).toBe("broadcast_l1_operation_pair_2k")
+    const [targets, , bytesLens, fields, conditions] = pair.args
+    expect(targets.map(String)).toEqual([tuple.portal, factory.toString()])
+    expect(hex(unpackFieldsToBytes(bytesLens[1], fields[1]))).toBe("0xc0ffee")
+    expect(conditions[1].kind).toBe(L1OperationConditionKind.Balance)
+
+    await expect(
+      planPayout(wallet, service, token, burn, { ...options, escrow: escrowRun }),
+    ).rejects.toThrow("escrow differs from the withdrawal destination")
   })
 
   it("reads the contract service's current deployment when no tuple is given", async () => {

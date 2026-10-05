@@ -43,6 +43,11 @@ export interface WithdrawalOptions {
   portal: PortalWithdrawalState
   /** Swap-on-withdraw: the burn pays this escrow, and the escrow's swap broadcast rides the burn tx. */
   swap?: Pick<SwapOnWithdrawPlan, "escrowArgs" | "recovery">
+  /**
+   * An escrow oxide-client built (Sky savings): the burn pays `escrow` under its `userPayload`,
+   * and the escrow's `l1Operation` rides the burn tx paired with the release.
+   */
+  escrow?: { escrow: EthAddress; userPayload: Buffer; l1Operation: BroadcastL1Operation }
   /** Fresh-address withdrawal: which leg this burn is, stamped in its meta so a rescan pairs the legs. */
   group?: WithdrawGroupMeta
 }
@@ -77,8 +82,8 @@ export interface PlannedBurn {
 
 /**
  * Plan a burn of `amount` from `from` to `recipient`. The burn settles into the deployment's plain
- * withdrawal executor, and the same tx broadcasts the L1 operation that releases it. A swap
- * withdrawal pays the escrow `recipient` names and pairs the release with the escrow's swap.
+ * withdrawal executor, and the same tx broadcasts the L1 operation that releases it. A swap or
+ * escrow withdrawal pays the escrow `recipient` names and pairs the release with the escrow's run.
  */
 export async function planPayout(
   wallet: ObsidionWallet,
@@ -105,6 +110,21 @@ export async function planPayout(
     condition: L1OperationCondition.messageInOutbox(),
   }
   const plainWithdrawal = { executor, ...options.portal }
+
+  if (options.escrow) {
+    if (!options.escrow.escrow.equals(burn.recipient)) {
+      throw new Error("The escrow differs from the withdrawal destination")
+    }
+    return {
+      plainWithdrawal,
+      userPayload: options.escrow.userPayload,
+      meta: buildWithdrawMeta({
+        recipient: getAddress(options.escrow.escrow.toString()),
+        group: options.group,
+      }),
+      broadcasts: [broadcastL1OperationPair(broadcaster, [release, options.escrow.l1Operation])],
+    }
+  }
 
   if (!options.swap) {
     return {
