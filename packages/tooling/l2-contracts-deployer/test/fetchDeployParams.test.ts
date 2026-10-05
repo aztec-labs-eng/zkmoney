@@ -9,6 +9,8 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 const script = join(repoRoot, ".github/scripts/fetch-deploy-params.sh")
 const key = "0x" + "a1".repeat(32)
 const param = "/obsidion/dev/account-service/OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY"
+const otherSecret = "fake-admin-secret"
+const otherParam = "/obsidion/dev/deploy/ADMIN_SECRET_KEY"
 
 let dir: string
 
@@ -18,7 +20,13 @@ beforeEach(() => {
   const aws = join(dir, "bin", "aws")
   writeFileSync(
     aws,
-    `#!/usr/bin/env bash\n[ "$*" = "ssm get-parameter --region eu-west-2 --name ${param} --with-decryption --query Parameter.Value --output text" ] || exit 1\nprintf '%s\\n' '${key}'\n`,
+    `#!/usr/bin/env bash
+case "$*" in
+  "ssm get-parameter --region eu-west-2 --name ${param} --with-decryption --query Parameter.Value --output text") printf '%s\\n' '${key}' ;;
+  "ssm get-parameter --region eu-west-2 --name ${otherParam} --with-decryption --query Parameter.Value --output text") printf '%s\\n' '${otherSecret}' ;;
+  *) exit 1 ;;
+esac
+`,
   )
   chmodSync(aws, 0o755)
 })
@@ -30,7 +38,8 @@ const run = (inActions: boolean) => {
     ...process.env,
     PATH: `${join(dir, "bin")}:${process.env.PATH}`,
     GITHUB_ENV: join(dir, "github-env"),
-    PARAMS: "/obsidion/dev/account-service/ OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY",
+    PARAMS:
+      "/obsidion/dev/account-service/ OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY DOMAIN_OWNER_KEY_ALIAS\n/obsidion/dev/deploy/ ADMIN_SECRET_KEY",
   }
   if (inActions) env.GITHUB_ACTIONS = "true"
   else delete env.GITHUB_ACTIONS
@@ -38,17 +47,17 @@ const run = (inActions: boolean) => {
   const result = spawnSync("bash", [script], { env, encoding: "utf8" })
   expect(result.status, result.stderr).toBe(0)
   expect(readFileSync(env.GITHUB_ENV, "utf8")).toBe(
-    `OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY=${key}\n`,
+    `OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY=${key}\nDOMAIN_OWNER_KEY_ALIAS=${key}\nADMIN_SECRET_KEY=${otherSecret}\n`,
   )
   return result.stdout
 }
 
-describe("deploy parameter masking", () => {
+describe("domain-owner deploy parameter", () => {
   it("keeps the raw domain-owner key off local stdout", () => {
     expect(run(false)).toBe("")
   })
 
-  it("masks the raw domain-owner key in GitHub Actions", () => {
-    expect(run(true)).toBe(`::add-mask::${key}\n`)
+  it("keeps the raw domain-owner key off GitHub Actions stdout", () => {
+    expect(run(true)).toBe(`::add-mask::${otherSecret}\n`)
   })
 })

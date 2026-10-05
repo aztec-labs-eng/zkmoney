@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Load SSM parameters into GITHUB_ENV. Mask values in GitHub Actions; keep them off local stdout.
+# Load SSM parameters into GITHUB_ENV. Never print the domain-owner key.
+# Mask other values in GitHub Actions; keep them off local stdout.
 # Required ones fail the job when empty; optional ones warn for deploy scopes that don't need them.
 #
 # Each PARAMS line is `<path-prefix> <KEY> [ALIAS]` — the alias exists because a
@@ -26,7 +27,7 @@ read_param() {
 }
 
 publish() {
-  if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+  if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ "$3" != "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY" ]; then
     echo "::add-mask::$2"
   fi
   echo "$1=$2" >> "${GITHUB_ENV}"
@@ -41,8 +42,8 @@ while IFS= read -r line; do
     echo "::error::Parameter ${path}${key} is empty"
     exit 1
   fi
-  publish "${key}" "${v}"
-  if [ -n "${alias:-}" ]; then publish "${alias}" "${v}"; fi
+  publish "${key}" "${v}" "${key}"
+  if [ -n "${alias:-}" ]; then publish "${alias}" "${v}" "${key}"; fi
 done <<< "${PARAMS:?PARAMS must be set}"
 
 while IFS= read -r line; do
@@ -51,7 +52,7 @@ while IFS= read -r line; do
   why="${line#*|}"; spec="${line%%|*}"
   read -r path key <<< "$(echo "${spec}" | xargs)"
   if v=$(read_param "${path}${key}" 2>/dev/null) && [ -n "${v}" ]; then
-    publish "${key}" "${v}"
+    publish "${key}" "${v}" "${key}"
   else
     echo "::warning::${key} not in SSM — $(echo "${why}" | xargs)"
   fi
