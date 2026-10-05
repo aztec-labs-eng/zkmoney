@@ -91,7 +91,7 @@ resource "aws_lambda_function" "push_worker" {
     )
   }
 
-  # Staging/prod: joined to the campaign VPC for the private RDS (rds.tf); dev has no VPC.
+  # Joined to the campaign VPC for the private RDS (rds.tf).
   dynamic "vpc_config" {
     for_each = local.rds_enabled ? [1] : []
     content {

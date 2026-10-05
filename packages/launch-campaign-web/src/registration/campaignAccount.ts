@@ -44,6 +44,7 @@ import {
   type PasskeyRequestScope,
   type PrfSlot,
 } from "@obsidion/passkey-web"
+import type { NameClaimResponse } from "@obsidion/core/types"
 import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { PASSKEY_ENVIRONMENT_KEY } from "../lib/passkeyEnvironmentKey"
@@ -60,7 +61,6 @@ import {
   isTransientConflict,
   recoverReservation,
   reserveName as reserveNameOnAccountService,
-  type NameClaimResponse,
 } from "./accountServiceClient"
 
 /** Public material of the passkey this origin last used; a hand-off hint, never a create/assert

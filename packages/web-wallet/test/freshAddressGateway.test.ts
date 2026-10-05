@@ -332,6 +332,94 @@ describe("submitFreshAddressWithdrawal", () => {
   })
 })
 
+describe("submitFreshAddressWithdrawal — the per-withdrawal limit", () => {
+  const LIMIT = parseUnits("2500", 18)
+  const TIP = parseUnits("0.5", 18)
+  const DIRECT = {
+    relayerTip: 0n,
+    amountOut: 0n,
+    decimals: 18,
+    floorAtomic: parseUnits("0.35", 18),
+  }
+  const TIPPED = { ...FUNDS_QUOTE, proverTip: TIP, floorAtomic: FUNDS_QUOTE.floorAtomic + TIP }
+  // What the recipient should receive so that the leg burns `burn`, its floor on top.
+  const receiving = (burn: bigint, floorAtomic: bigint) => formatUnits(burn - floorAtomic, 18)
+
+  it.each([
+    ["a swap", INPUT.quotes.funds, "USDC"],
+    ["a direct DAI", DIRECT, "DAI"],
+    ["a Faster swap", TIPPED, "USDC"],
+  ] as const)(
+    "sends %s funds burn of exactly $2,500, whatever the gas leg adds",
+    async (_, funds, asset) => {
+      const d = deps()
+      const input = {
+        ...INPUT,
+        fundsAsset: asset,
+        fundsDisplay: receiving(LIMIT, funds.floorAtomic),
+        quotes: { ...INPUT.quotes, funds },
+      }
+      await submitFreshAddressWithdrawal(d, input, vi.fn())
+      expect(exitCalls(d).map(([, amount]) => amount)).toEqual([
+        GAS_BURN.toString(),
+        LIMIT.toString(),
+      ])
+    },
+  )
+
+  it.each([
+    ["the funds burn", { fundsDisplay: receiving(LIMIT + 1n, FUNDS_QUOTE.floorAtomic) }],
+    [
+      "the funds burn, once the Faster tip is on it",
+      {
+        fundsDisplay: receiving(LIMIT, FUNDS_QUOTE.floorAtomic),
+        quotes: { ...INPUT.quotes, funds: TIPPED },
+      },
+    ],
+    ["the gas burn", { gasDisplay: receiving(LIMIT + 1n, GAS_QUOTE.floorAtomic) }],
+  ])(
+    "refuses both legs before screening, signing or recording when %s is over",
+    async (_, over) => {
+      const d = deps()
+      const entries = bell.list().length
+      const run = submitFreshAddressWithdrawal(d, { ...INPUT, ...over }, vi.fn())
+      await expect(run).rejects.toThrow("This withdrawal is over the $2,500 limit, fees included.")
+      expect(d.screener.screen).not.toHaveBeenCalled()
+      expect(d.tokenService.authorizeSponsoredExits).not.toHaveBeenCalled()
+      expect(exitCalls(d)).toHaveLength(0)
+      expect(getWithdrawalStore().list()).toHaveLength(0)
+      expect(bell.list()).toHaveLength(entries)
+    },
+  )
+
+  it("resumes a funds burn of exactly $2,500, and refuses one atomic unit more before screening it", async () => {
+    const GROUP = `0x${"66".repeat(16)}` as Hex
+    await seed({ groupId: GROUP, groupLeg: "gas", l2TxHash: GAS_TX })
+    const exact = deps()
+    const input = {
+      ...INPUT,
+      groupId: GROUP,
+      fundsDisplay: receiving(LIMIT, FUNDS_QUOTE.floorAtomic),
+    }
+    await resumeFreshAddressFunds(exact, input, vi.fn())
+    expect(exitCalls(exact).map(([, amount]) => amount)).toEqual([LIMIT.toString()])
+
+    const OTHER = `0x${"67".repeat(16)}` as Hex
+    await seed({ groupId: OTHER, groupLeg: "gas", l2TxHash: GAS_TX })
+    const over = deps()
+    const fundsDisplay = receiving(LIMIT + 1n, FUNDS_QUOTE.floorAtomic)
+    const run = resumeFreshAddressFunds(over, { ...INPUT, groupId: OTHER, fundsDisplay }, vi.fn())
+    await expect(run).rejects.toThrow("This withdrawal is over the $2,500 limit, fees included.")
+    expect(over.screener.screen).not.toHaveBeenCalled()
+    expect(exitCalls(over)).toHaveLength(0)
+    expect(
+      getWithdrawalStore()
+        .list()
+        .filter((r) => r.groupId === OTHER),
+    ).toHaveLength(1)
+  })
+})
+
 describe("resumeFreshAddressFunds", () => {
   const GROUP = `0x${"77".repeat(16)}` as Hex
   const INPUT_RESUME = { ...INPUT, groupId: GROUP }

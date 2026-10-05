@@ -398,8 +398,8 @@ describe("POST /events", () => {
         },
       ])
 
-      // A landing view or a reservation reached from the card's link, or a reservation after
-      // "Try here anyway", forwards `via` and `in_app`; an unknown `via` is dropped.
+      // A landing view or a reservation reached from the card's link, or a reservation an old page
+      // marked try_anyway, forwards `via` and `in_app`; an unknown `via` is dropped.
       capture.mockClear()
       await post2({
         event: "campaign_landing_view",

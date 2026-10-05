@@ -3,7 +3,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseGwei, parseUnits } from "viem"
-import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
+import { ScreeningProvider, passThroughScreener, type AddressScreener } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
 import { showReportableError } from "../src/errors/errorModal"
 import { fireEvent } from "../src/lib/analytics"
@@ -152,12 +152,15 @@ describe("WithdrawFreshModal", () => {
   const fired = (event: string) =>
     vi.mocked(fireEvent).mock.calls.filter(([name]) => name === event).length
   // The recipient is screened before the CTA can enable.
-  const mount = async (resume?: Parameters<typeof sheet.WithdrawFreshModal>[0]["resume"]) => {
+  const mount = async (
+    resume?: Parameters<typeof sheet.WithdrawFreshModal>[0]["resume"],
+    screener: AddressScreener = passThroughScreener,
+  ) => {
     const props = { recipient: RECIPIENT, walletName: "Cold", resume, onClose: vi.fn(), onDone }
     await act(async () => root.render(null))
     await act(async () =>
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
+        <ScreeningProvider screener={screener}>
           <sheet.WithdrawFreshModal {...props} />
         </ScreeningProvider>,
       ),
@@ -547,6 +550,180 @@ describe("WithdrawFreshModal", () => {
     expect(fired("action_failed")).toBe(failures)
     await click("Withdraw privately")
     expect(fired("retry_clicked")).toBe(failures)
+  })
+
+  describe("the per-withdrawal limit", () => {
+    // Each burn is its own withdrawal: the funds burn, its floor included, may be $2,500, and the
+    // gas burn is a second withdrawal counted on its own.
+    const notice = () => container.querySelector('[data-testid="limit-notice"]')?.textContent
+    const OVER = "Over the $2,500 limit"
+    const rerender = async () => {
+      await click("$10")
+      await click("$5")
+    }
+
+    beforeEach(async () => {
+      walletAsset.balanceAtomic = parseUnits("10000", 18)
+      await mount()
+    })
+    afterEach(() => {
+      walletAsset.balanceAtomic = parseUnits("100", 18)
+    })
+
+    it("names the limit per withdrawal beside the amount, with its explanation", async () => {
+      const line = container.querySelector('[data-testid="operation-limits"]')!
+      expect(line.textContent).toBe("Min $1 · Max per withdrawal: $2,500 incl. fees")
+      const info = line.querySelector('[data-testid="about-limits-link"]')!
+      expect(info.getAttribute("aria-label")).toBe("About the withdrawal limit")
+    })
+
+    it.each([
+      ["DAI", "2499.9"],
+      ["USDC", "2499.65"],
+    ])(
+      "MAX on a large balance stops the %s funds burn, its floor included, at $2,500",
+      async (asset, max) => {
+        await pick(asset)
+        await click("MAX")
+        expect(input().value).toBe(max)
+        expect(routes[asset as Route].amounts.at(-1)).toBe(parseUnits("2500", 18))
+        expect(notice()).toBeUndefined()
+        await click("Review")
+        await click("Withdraw privately")
+        expect(submit.mock.calls[0][1]).toMatchObject({ fundsDisplay: max, gasDisplay: "5" })
+      },
+    )
+
+    it("MAX subtracts the funds fee as soon as it is priced, before the gas route answers", async () => {
+      routes.ETH.status = "unavailable"
+      await click("MAX")
+      expect(input().value).toBe("2499.9")
+      expect(notice()).toBeUndefined()
+    })
+
+    it("takes a funds burn of exactly $2,500 and refuses one cent more, offering the maximum", async () => {
+      await type("2499.9")
+      expect(notice()).toBeUndefined()
+      expect(button("Review").disabled).toBe(false)
+
+      await type("2499.91")
+      expect(notice()).toContain(OVER)
+      expect(button("Review").disabled).toBe(true)
+      expect(input().value).toBe("2499.91")
+      await click("Use maximum ($2,499.90)")
+      expect(input().value).toBe("2499.9")
+      expect(button("Review").disabled).toBe(false)
+    })
+
+    it("keeps MAX within the limit as the floor moves, and flags a typed amount it pushes over", async () => {
+      await pick("USDC")
+      await click("MAX")
+      expect(input().value).toBe("2499.65")
+      routes.USDC.floor = parseUnits("0.5", 18)
+      await rerender()
+      expect(input().value).toBe("2499.5")
+      expect(notice()).toBeUndefined()
+
+      // A typed amount, not MAX: the field must change for the edit to register.
+      await type("2499")
+      await type("2499.5")
+      routes.USDC.floor = parseUnits("0.6", 18)
+      await rerender()
+      expect(input().value).toBe("2499.5")
+      expect(notice()).toContain(OVER)
+      expect(button("Review").disabled).toBe(true)
+    })
+
+    it("says a moved fee put the reviewed burn over the limit, and holds Confirm", async () => {
+      await type("2499.9")
+      await click("Review")
+      routes.DAI.floor = parseUnits("0.2", 18)
+      // The same sheet renders again, as it does when its quotes refresh.
+      await act(async () =>
+        root.render(
+          <ScreeningProvider screener={passThroughScreener}>
+            <sheet.WithdrawFreshModal recipient={RECIPIENT} onClose={vi.fn()} onDone={onDone} />
+          </ScreeningProvider>,
+        ),
+      )
+      expect(row("Send")).toBe("$2499.90")
+      expect(notice()).toContain(OVER)
+      expect(button("Withdraw privately").disabled).toBe(true)
+    })
+
+    describe("Faster", () => {
+      const TIP = parseUnits("0.5", 18)
+      beforeEach(() => {
+        faster.offer = {
+          proverTip: TIP,
+          standardEtaSeconds: 44 * 60,
+          tippedEtaSeconds: 12 * 60,
+          worstSpeedupSeconds: 30 * 60,
+        }
+      })
+      const openSpeeds = async () => {
+        await act(async () => picker().click())
+        return Array.from(container.querySelectorAll<HTMLButtonElement>('[role="option"]'))
+      }
+
+      it("is blocked when its tip would put a typed amount's funds burn over the limit", async () => {
+        await type("2499.9")
+        await click("Review")
+        const [, fasterOption] = await openSpeeds()
+        expect(fasterOption!.disabled).toBe(true)
+        expect(fasterOption!.textContent).toBe(`Faster${sheet.LIMIT_TIP_BLOCKED_COPY}`)
+        await act(async () => picker().click())
+        await click("Withdraw privately")
+        expect(submit.mock.calls[0][1].quotes.funds.proverTip).toBe(0n)
+      })
+
+      it("lowers a maxed amount to fit its tip under the limit", async () => {
+        await click("MAX")
+        await click("Review")
+        const [, fasterOption] = await openSpeeds()
+        expect(fasterOption!.disabled).toBe(false)
+        await act(async () => fasterOption!.click())
+        expect(routes.DAI.amounts.at(-1)).toBe(parseUnits("2500", 18))
+        await click("Withdraw privately")
+        expect(submit.mock.calls[0][1]).toMatchObject({
+          fundsDisplay: "2499.4",
+          quotes: { funds: { proverTip: TIP, floorAtomic: routes.DAI.floor + TIP } },
+        })
+      })
+    })
+
+    it("resumes a funds leg of exactly $2,500, and refuses one cent more", async () => {
+      await mount({ groupId: GROUP, fundsDisplay: "2499.9", fundsAsset: "DAI" })
+      expect(notice()).toBeUndefined()
+      await click("Review")
+      await click("Send remaining funds")
+      expect(resumeSubmit.mock.calls[0][1]).toMatchObject({ fundsDisplay: "2499.9" })
+
+      await mount({ groupId: GROUP, fundsDisplay: "2499.91", fundsAsset: "DAI" })
+      expect(notice()).toContain(OVER)
+      expect(button("Review").disabled).toBe(true)
+    })
+
+    it("names the balance, not the limit, when an amount is over both", async () => {
+      walletAsset.balanceAtomic = parseUnits("100", 18)
+      await type("3000")
+      expect(notice()).toBeUndefined()
+      expect(container.textContent).toContain("Balance not enough")
+      expect(button("Review").disabled).toBe(true)
+    })
+
+    it("keeps screening the address: a blocked one holds Review for an amount within the limit", async () => {
+      const blocked: AddressScreener = {
+        screen: async () => ({
+          compliant: false,
+          reason: { code: "blocked", message: "Sanctioned address" },
+        }),
+      }
+      await mount(undefined, blocked)
+      await type("2499.9")
+      expect(container.textContent).toContain("Sanctioned address")
+      expect(button("Review").disabled).toBe(true)
+    })
   })
 
   it("resumes with the funds leg alone, in the asset the failed leg was to land", async () => {

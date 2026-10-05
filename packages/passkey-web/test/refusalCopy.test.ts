@@ -164,15 +164,13 @@ describe("copy", () => {
     expect(PHONE_STEPS_COPY.noPhone.keys).not.toMatch(/manager|iCloud|Google|1Password/i)
   })
 
-  it("the up-front in-app card names the problem, hedges only where a try is offered, and names no step", () => {
-    const { title, line, tryAnyway } = IN_APP_UP_FRONT_COPY
-    expect(title.leave).toBe("Passkeys don't work in this app's browser")
-    expect(title["leave-or-try"]).toBe("Passkeys may not work in this app's browser")
+  it("the up-front in-app card names the problem and names no step", () => {
+    const { title, line } = IN_APP_UP_FRONT_COPY
+    expect(title).toBe("Passkeys don't work in this app's browser")
     expect(line).toBe("zk.money uses a passkey to create and open your account.")
-    expect(tryAnyway).toBe("Try here anyway")
     // The way-out block under the title says what to do; a title that said "open" would be wrong
     // where there is nothing to open.
-    expect([title.leave, title["leave-or-try"]].join(" ")).not.toMatch(/open|tap|copy/i)
+    expect(title).not.toMatch(/open|tap|copy/i)
   })
 
   it("the laptop help card says what to check, and offers the key the steps sheet offers", () => {

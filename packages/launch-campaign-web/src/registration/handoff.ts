@@ -62,10 +62,6 @@ export function walletOrigin(): string {
  * passkey prompt. Hints only; the wallet's own `/domain/sign` decides. */
 export interface ReservationHint {
   handle: string
-  /** The claim carried a campaign fee waiver. */
-  free: boolean
-  /** NameClaim deadline, unix seconds. */
-  deadline?: string
   /** When the name was reserved, unix ms: the free-tag window runs from here when the claim
    * server reported no hold. */
   reservedAt?: number
@@ -117,11 +113,11 @@ function storedReservation(handle: string): ReservationHint | null {
  * `/claim/<handle>?entry=passkey&src=campaign[&fee=waived&until=…&cred=…&pk=…]` on the wallet's
  * origin. `entry` says the passkey exists; `src` is a constant cohort label for the wallet's
  * analytics entry breakdown (never a per-user id); the rest are the hints above, each omitted when
- * unknown. The wallet re-signs the schedule with the claim server, so no amounts ride the link.
+ * unknown, with `until` the hold's end in unix seconds. The wallet re-signs the schedule with the
+ * claim server, so no amounts ride the link.
  *
- * `tagEarned` says which route the user took. The free-tag hint rides on it, so the paid route
- * cannot hand the wallet a waiver: a reservation may carry a free quote from before the tag was
- * gated on earning it, and passing that through is what made the paid button register for nothing.
+ * `tagEarned` says which route the user took, and alone decides the free-tag hint, so the paid
+ * route cannot hand the wallet a waiver.
  */
 export function buildWalletHandoffUrl(
   base: string,
@@ -131,10 +127,11 @@ export function buildWalletHandoffUrl(
   tagEarned: boolean,
 ): string {
   const params = new URLSearchParams({ entry: "passkey", src: "campaign", rp: rpId() })
-  // Earning happens after reservation. Its old quote cannot suppress the earned-route hint;
-  // the wallet re-signs against account-service's entitlement before revealing a deposit address.
+  // The wallet re-signs against account-service's entitlement before revealing a deposit address.
   if (tagEarned) params.set("fee", "waived")
-  if (reservation?.deadline) params.set("until", reservation.deadline)
+  if (reservation?.holdEndsAt !== undefined) {
+    params.set("until", String(Math.floor(reservation.holdEndsAt / 1000)))
+  }
   if (passkey) {
     params.set("cred", passkey.credentialId)
     if (passkey.pubkeyHex) params.set("pk", passkey.pubkeyHex)

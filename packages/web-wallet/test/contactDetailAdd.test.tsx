@@ -322,12 +322,16 @@ describe("Inline request card", () => {
     await act(async () => requestButton()!.click())
     await typeAmount("1.234")
     expect(alertText()).toBe("Use up to 2 decimal places")
-    expect(container.querySelector("[data-card]")?.classList.contains("ww-chat__request-card--error")).toBe(true)
+    expect(
+      container.querySelector("[data-card]")?.classList.contains("ww-chat__request-card--error"),
+    ).toBe(true)
     expect(requestButton()!.disabled).toBe(true)
 
     await typeAmount("1.23")
     expect(alertText()).toBeUndefined()
-    expect(container.querySelector("[data-card]")?.classList.contains("ww-chat__request-card--error")).toBe(false)
+    expect(
+      container.querySelector("[data-card]")?.classList.contains("ww-chat__request-card--error"),
+    ).toBe(false)
     expect(requestButton()!.disabled).toBe(false)
   })
 

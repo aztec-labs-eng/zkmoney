@@ -137,6 +137,10 @@ if (
   )
   process.exit(1)
 }
+if (!preview && siteOrigin && siteOrigin.replace(/\/$/, "") !== siteUrl.replace(/\/$/, "")) {
+  console.error(`${env}: VITE_SITE_ORIGIN ${siteOrigin} does not match Terraform site ${siteUrl}`)
+  process.exit(1)
+}
 
 console.log(
   `${env}: ${files.length} files from ${dist} -> s3://${bucket}/${keyPrefix} (${region}), distribution ${distributionId}`,

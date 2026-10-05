@@ -8,7 +8,7 @@
 // documented queue-skip, so a registered name admits by itself.
 
 import { CAMPAIGN_ADMISSION_PREIMAGE_PREFIX, registrationFloor } from "@obsidion/core/constants"
-import type { PendingRegistrationRecord } from "@obsidion/front-core"
+import { fundsIn, type PendingRegistrationRecord } from "@obsidion/front-core"
 import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { useSyncExternalStore } from "react"
@@ -19,6 +19,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { askedTotal, signedSchedule } from "../onboarding/registrationAsk"
 import { loadRegistrationTerms } from "../onboarding/registrationTerms"
 import { getPendingStore } from "../onboarding/webRegistration"
+import { readRegistrationStage } from "../onboarding/openRegistration"
 import { loadWalletIdentity } from "./walletIdentity"
 
 /** Replicates launch-campaign-web/src/api/admissionVerify.ts byte-for-byte. */
@@ -186,24 +187,21 @@ export function admissionGateEnabled(): boolean {
 }
 
 /**
- * The deposit is the paid queue-skip, so it admits the moment L1 shows it at the SIPA. `fundedAt`
- * is stamped by the L1 watcher; the `funded` phase only follows once a detection tick promotes the
- * record, and waiting for that would hold a paying user outside their own wallet. Every one of the
- * identity's registrations counts, not just the newest: an earlier funded attempt still bought
- * entry, and so did a refunded one whose replacement carries it.
+ * The deposit is the paid queue-skip, so it admits the moment the registration's stage has funds
+ * in, and keeps admitting once paid: a funded attempt that lost the name race still bought entry.
+ * Every one of the identity's registrations counts, not just the newest, and so does a refunded
+ * one whose replacement carries it.
  */
 function depositAdmits(l2Address: string): boolean {
   return getPendingStore()
     .list()
-    .some(
-      (rec) =>
-        rec.l2Address === l2Address &&
-        (rec.fundedAt !== undefined ||
-          rec.phase === "funded" ||
-          rec.phase === "confirmed" ||
-          rec.refundedEntry !== undefined ||
-          hasDepositAdmission(rec)),
-    )
+    .some((rec) => {
+      if (rec.l2Address !== l2Address) return false
+      if (rec.fundedAt !== undefined || rec.refundedEntry !== undefined) return true
+      if (hasDepositAdmission(rec)) return true
+      const stage = readRegistrationStage(rec)
+      return stage === "registered" || fundsIn(stage)
+    })
 }
 
 /**

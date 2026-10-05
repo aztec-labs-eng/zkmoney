@@ -27,10 +27,14 @@ export function nominalValuationNote(symbol: string): string {
 
 type Operation = "deposit" | "withdrawal"
 
-/** The limit in the words of the amount it counts: a deposit's send, a withdrawal's debit. */
-export const LIMIT_LINE: Record<Operation | "address", string> = {
+/**
+ * The limit in the words of the amount it counts: a deposit's send, a withdrawal's debit. A
+ * fresh-address withdrawal is two burns, each its own withdrawal under the limit.
+ */
+export const LIMIT_LINE: Record<Operation | "address" | "eachWithdrawal", string> = {
   deposit: `Max sent: ${formatPublicLimit()} incl. fees`,
   withdrawal: `Max from balance: ${formatPublicLimit()} incl. fees`,
+  eachWithdrawal: `Max per withdrawal: ${formatPublicLimit()} incl. fees`,
   address: `Deposit limit: ${formatPublicLimit()} incl. fees`,
 }
 
@@ -92,19 +96,31 @@ export function LimitNotice({
       : problem === "public"
       ? `Over the ${formatPublicLimit()} limit`
       : `Over the network's maximum per ${operation}`
+  const label = maximum ? `Use maximum (${maximum})` : "Use maximum"
+  return <LimitReason reason={reason} action={onUseMaximum && { label, onSelect: onUseMaximum }} />
+}
+
+/** One blocking reason, with the action that resolves it when there is one. */
+export function LimitReason({
+  reason,
+  action,
+}: {
+  reason: string
+  action?: { label: string; onSelect: () => void }
+}) {
   return (
     <div className="ww-limit-reason" role="alert" data-testid="limit-notice">
       <span className="ww-limit-reason__text">
         <Icon name="alert-triangle" size={14} />
         {reason}
       </span>
-      {onUseMaximum && (
+      {action && (
         <button
           type="button"
           className="zkm-btn-reset ww-limit-reason__action"
-          onClick={onUseMaximum}
+          onClick={action.onSelect}
         >
-          {maximum ? `Use maximum (${maximum})` : "Use maximum"}
+          {action.label}
         </button>
       )}
     </div>

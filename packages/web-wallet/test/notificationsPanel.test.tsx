@@ -216,21 +216,36 @@ describe("NotificationsPanel", () => {
   it("uses a dismissible native sheet on phones and the existing panel on desktop", async () => {
     layout.phone = true
     const close = vi.fn()
-    await act(async () => root.render(<MemoryRouter><NotificationsPanel onClose={close} /></MemoryRouter>))
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <NotificationsPanel onClose={close} />
+        </MemoryRouter>,
+      ),
+    )
     const dialog = container.querySelector("dialog")!
     expect(dialog.open).toBe(true)
     expect(dialog.getAttribute("aria-label")).toBe("Notifications")
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Close notifications"]')!.click())
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Close notifications"]')!.click(),
+    )
     expect(close).toHaveBeenCalledOnce()
     close.mockClear()
-    await act(async () => dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })))
+    await act(async () =>
+      dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    )
     expect(close).toHaveBeenCalledOnce()
     layout.phone = false
-    await act(async () => root.render(<MemoryRouter><NotificationsPanel onClose={close} /></MemoryRouter>))
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <NotificationsPanel onClose={close} />
+        </MemoryRouter>,
+      ),
+    )
     expect(container.querySelector("dialog")).toBeNull()
     expect(container.querySelector('.ww-notifications[role="dialog"]')).not.toBeNull()
   })
-
 })
 
 describe("freshToasts", () => {

@@ -12,7 +12,6 @@ import {
 import { Fr } from "@aztec/aztec.js/fields"
 import {
   NameClaimStore,
-  PendingRegistrationStore,
   SIPADepositStore,
   composeWireNameHash,
   createPortalCapacityRegistry,
@@ -23,6 +22,11 @@ import {
   type SipaProcessingState,
 } from "@obsidion/front-core"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
+import {
+  freshPayloads,
+  getBroadcastLedger,
+  resetBroadcastsForTests,
+} from "../src/features/broadcasts/broadcasts"
 import type { WebWalletConfig } from "../src/config/env"
 import {
   getPendingStore,
@@ -42,6 +46,12 @@ import {
 import { saveWalletIdentity } from "../src/features/identity/walletIdentity"
 import { signOut } from "../src/features/identity/signOut"
 import { ticketSignupRegistration } from "../src/features/paylink/ticketContinuation"
+import {
+  DAI,
+  earnedTerms,
+  nameClaim,
+  resetRegistrationStores,
+} from "./support/registrationFixtures"
 
 const h = vi.hoisted(() => ({
   sign: vi.fn(),
@@ -149,7 +159,6 @@ const IMPL = `0x${"77".repeat(20)}` as Address
 const PORTAL = `0x${"88".repeat(20)}` as Address
 const L2 = `0x${"55".repeat(32)}` as Hex
 const HASH = `0x${"66".repeat(32)}` as Hex
-const DAI = 10n ** 18n
 /** Answers the recovery's holding read: `balance` of the first token asked for. */
 const held = (balance: bigint) => async () => balance
 const ENV = {
@@ -178,18 +187,27 @@ const old: PendingRegistrationRecord = {
   retries: 3,
   startTime: 1,
 }
-const claim = () => ({
-  nonce: "1",
-  deadline: "9999999999",
-  signature: "0xaa" as Hex,
-  terms: {
-    reduced: true,
-    fee: String(DAI / 2n),
-    minDeposit: String((45n * DAI) / 10n),
-    nonce: "1",
-    deadline: "9999999999",
-    signature: "0xbb" as Hex,
-  },
+/** The earned 0.5 + 4.5 claim the restart is quoted. */
+const claim = () => nameClaim({ signature: "0xaa", terms: earnedTerms() })
+/** A claim on the standard 10 + 5 schedule, which the earned restart cannot use. */
+const standardClaim = () =>
+  nameClaim({
+    terms: earnedTerms({ fee: String(10n * DAI), minDeposit: String(5n * DAI), reduced: false }),
+  })
+/** A refund receipt moving `amount` of the token off the old address. */
+const transfer = (amount: bigint) => ({
+  status: "success",
+  logs: [
+    {
+      address: TOKEN,
+      topics: encodeEventTopics({
+        abi: erc20Abi,
+        eventName: "Transfer",
+        args: { from: OLD, to: OWNER },
+      }),
+      data: encodeAbiParameters([{ type: "uint256" }], [amount]),
+    },
+  ],
 })
 const keys = {
   pubkeyHex: `0x${"11".repeat(64)}`,
@@ -197,10 +215,10 @@ const keys = {
   account: { getAddress: () => ({ toString: () => L2 }), getAuthProvider: () => ({}) },
 } as never
 beforeEach(async () => {
+  resetBroadcastsForTests()
   vi.clearAllMocks()
   localStorage.clear()
-  ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
-  ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
+  resetRegistrationStores()
   NameClaimStore.resetForTests()
   NameClaimStore.get(webStorage)
   h.config = {
@@ -230,7 +248,7 @@ beforeEach(async () => {
       startTime: 1,
     },
   )
-  await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 1 })
+  await signInPending(1)
   recordDepositAdmission(old, 5n * DAI)
   h.sign.mockResolvedValue(claim())
   h.redeem.mockReset().mockResolvedValue({ status: "created" })
@@ -239,20 +257,7 @@ beforeEach(async () => {
   h.cut.mockResolvedValue(0n)
   h.metadataRegistry.mockResolvedValue(OWNER)
   h.balance.mockResolvedValue(0n)
-  h.receipt.mockResolvedValue({
-    status: "success",
-    logs: [
-      {
-        address: TOKEN,
-        topics: encodeEventTopics({
-          abi: erc20Abi,
-          eventName: "Transfer",
-          args: { from: OLD, to: OWNER },
-        }),
-        data: encodeAbiParameters([{ type: "uint256" }], [5n * DAI]),
-      },
-    ],
-  })
+  h.receipt.mockResolvedValue(transfer(5n * DAI))
   h.derive.mockResolvedValue({
     sipaAddress: NEW,
     sipaArgs: {},
@@ -275,12 +280,56 @@ beforeEach(async () => {
   h.send.mockResolvedValue(HASH)
   h.wait.mockResolvedValue(true)
 })
+/** Restarts the registration from `refunded`, the address whose deposit was recovered. */
+const restart = (refunded = old) =>
+  claimTag("demo", keys, h.config, {} as never, undefined, true, refunded)
+/** Replaces `unfunded`, an address nothing reached, with one at the earned price. */
+const replace = (unfunded = old) =>
+  claimTag("demo", keys, h.config, {} as never, undefined, true, undefined, unfunded)
+/** The restarted record, its broadcast settled, with 5 DAI at its address. */
+const fundedReplacement = async () => {
+  const result = await restart()
+  if (result.kind !== "pending") throw new Error("expected new deposit")
+  h.balance.mockResolvedValue(5n * DAI)
+  return getPendingStore().get(OWNER)!
+}
+/** Drops the cached claim, so the next sweep asks the claim server again. */
+const forgetClaim = async () => {
+  NameClaimStore.resetForTests()
+  NameClaimStore.get(webStorage)
+  await NameClaimStore.get().remove(L2)
+}
+function signInPending(claimedAt: number) {
+  return saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt })
+}
+/** Recovers the old address's deposit off the activity list, in a send that lands as `txHash`. */
+const recoverOld = async (txHash: Hex) => {
+  const { recoverSipaDeposit } = await import("../src/features/deposit/sipaRecovery")
+  const rail = SIPADepositStore.get(webStorage)
+  const run = async () => {
+    await rail.upsert(OLD, { phase: "recovered", recoveryTxHash: txHash })
+    return txHash
+  }
+  return recoverSipaDeposit(rail.get(OLD)!, {
+    channel: { target: OWNER, sendTransaction: h.send, waitForReceipt: h.wait },
+    chainId: 11155111,
+    tokens: [{ address: TOKEN, symbol: "DAI", decimals: 18 }],
+    readBalance: held(DAI / 5n),
+    readEthBalance: async () => 0n,
+    readReceipt: (hash) => h.receipt({ hash }),
+    deployment: {} as never,
+    store: rail,
+    stealthKey: async () => ({} as never),
+    run,
+  })
+}
+
 describe("refund then restart the earned registration", () => {
   it("replaces the refunded commitment with 0.5 + 4.5 terms and retains access when broadcasting is spent", async () => {
-    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    const result = await restart()
     expect(result.kind).toBe("pending")
     if (result.kind !== "pending") throw new Error("expected new deposit")
-    expect(result.broadcastDone).toBeUndefined()
+    expect(freshPayloads.has(NEW.toLowerCase())).toBe(false)
     expect(h.broadcast).not.toHaveBeenCalled()
     const replacement = getPendingStore().get(OWNER)!
     expect(replacement).toMatchObject({
@@ -318,7 +367,7 @@ describe("refund then restart the earned registration", () => {
       blocker: { kind: "capacity", observedAt: 1 },
     }
     const replacement = async () => {
-      await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+      await restart()
       h.balance.mockResolvedValue(5n * DAI)
       return getPendingStore().get(OWNER)!
     }
@@ -390,9 +439,8 @@ describe("refund then restart the earned registration", () => {
       const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address
       /** 5.06 USDC, which clears the 4.5 DAI floor after the swap's allowed loss. */
       const stable = async () => {
-        const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+        const result = await restart()
         if (result.kind !== "pending") throw new Error("expected new deposit")
-        await result.broadcastDone
         h.config = { ...h.config, network: "mainnet" } as WebWalletConfig
         h.balance.mockImplementation(async ({ address }: { address: Address }) =>
           address === USDC ? 5_060_000n : 0n,
@@ -514,15 +562,15 @@ describe("refund then restart the earned registration", () => {
     await signOut()
     expect(hasDepositAdmission(old)).toBe(false)
     expect(hasWalletEntry()).toBe(false)
-    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
+    await signInPending(2)
     expect(hasWalletEntry()).toBe(false)
-    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    const result = await restart()
     expect(result.kind).toBe("pending")
     expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(NEW)
     expect(hasWalletEntry()).toBe(true)
   })
   it("keeps wallet entry through a later sign-out: the replacement carries the verified refund", async () => {
-    await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    await restart()
     expect(getPendingStore().get(OWNER)?.refundedEntry).toEqual({
       sipaAddress: OLD,
       recoveryTxHash: HASH,
@@ -530,7 +578,7 @@ describe("refund then restart the earned registration", () => {
     })
     await signOut()
     expect(hasWalletEntry()).toBe(false)
-    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 3 })
+    await signInPending(3)
     expect(hasWalletEntry()).toBe(true)
     expect(hasDepositAdmission(getPendingStore().get(OWNER)!)).toBe(false)
   })
@@ -538,8 +586,8 @@ describe("refund then restart the earned registration", () => {
     const rail = SIPADepositStore.get(webStorage)
     await rail.upsert(OLD, { phase: "recoverable", recoveryTxHash: HASH })
     await signOut()
-    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
-    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    await signInPending(2)
+    const result = await restart()
     expect(result.kind).toBe("pending")
     expect(rail.get(OLD)?.phase).toBe("recovered")
     expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(NEW)
@@ -547,9 +595,7 @@ describe("refund then restart the earned registration", () => {
   })
   it("keeps the verified refund on the replacement when the session dies after its checkpoint", async () => {
     h.metadataRegistry.mockRejectedValueOnce(new Error("rpc down"))
-    await expect(
-      claimTag("demo", keys, h.config, {} as never, undefined, true, old),
-    ).rejects.toThrow("rpc down")
+    await expect(restart()).rejects.toThrow("rpc down")
     const replacement = getPendingStore().get(OWNER)!
     expect(replacement.sipaAddress).toBe(NEW)
     expect(replacement.refundedEntry).toEqual({
@@ -558,7 +604,7 @@ describe("refund then restart the earned registration", () => {
       amount: String(5n * DAI),
     })
     await signOut()
-    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
+    await signInPending(2)
     expect(hasWalletEntry()).toBe(true)
     // The record no longer names the refunded address, so the plain earned claim resumes it.
     const result = await claimTag("demo", keys, h.config, {} as never, undefined, true)
@@ -570,7 +616,7 @@ describe("refund then restart the earned registration", () => {
     expect(hasWalletEntry()).toBe(true)
   })
   it("stamps no waiver for a claim that signed no schedule", async () => {
-    const { terms: _signed, ...unpriced } = claim()
+    const unpriced = nameClaim()
     h.sign.mockResolvedValue(unpriced)
     const result = await claimTag("demo", keys, h.config, {} as never)
     expect(result.kind).toBe("pending")
@@ -580,47 +626,18 @@ describe("refund then restart the earned registration", () => {
     expect(terms && "feeWaived" in terms).toBe(false)
   })
   it("keeps wallet entry when a funded registration is recovered from the activity list", async () => {
-    const { recoverSipaDeposit } = await import("../src/features/deposit/sipaRecovery")
     await signOut()
-    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
+    await signInPending(2)
     await getPendingStore().upsert(OWNER, { phase: "funded", fundedAt: 5, fundingTxHash: HASH })
     expect(hasDepositAdmission(old)).toBe(false)
     expect(hasWalletEntry()).toBe(true)
-    const rail = SIPADepositStore.get(webStorage)
-    await rail.upsert(OLD, { phase: "recoverable", recoveryTxHash: undefined })
-    const run = vi.fn(async () => {
-      await rail.upsert(OLD, { phase: "recovered", recoveryTxHash: HASH })
-      return HASH
+    await SIPADepositStore.get(webStorage).upsert(OLD, {
+      phase: "recoverable",
+      recoveryTxHash: undefined,
     })
     // The rest of the 15 DAI landed after the balance read; the receipt says what moved.
-    h.receipt.mockResolvedValue({
-      status: "success",
-      logs: [
-        {
-          address: TOKEN,
-          topics: encodeEventTopics({
-            abi: erc20Abi,
-            eventName: "Transfer",
-            args: { from: OLD, to: OWNER },
-          }),
-          data: encodeAbiParameters([{ type: "uint256" }], [15n * DAI]),
-        },
-      ],
-    })
-    await expect(
-      recoverSipaDeposit(rail.get(OLD)!, {
-        channel: { target: OWNER, sendTransaction: h.send, waitForReceipt: h.wait },
-        chainId: 11155111,
-        tokens: [{ address: TOKEN, symbol: "DAI", decimals: 18 }],
-        readBalance: held(DAI / 5n),
-        readEthBalance: async () => 0n,
-        readReceipt: (hash) => h.receipt({ hash }),
-        deployment: {} as never,
-        store: rail,
-        stealthKey: async () => ({} as never),
-        run,
-      }),
-    ).resolves.toBe(HASH)
+    h.receipt.mockResolvedValue(transfer(15n * DAI))
+    await expect(recoverOld(HASH)).resolves.toBe(HASH)
     expect(getPendingStore().get(OWNER)).toMatchObject({
       sipaAddress: OLD,
       phase: "awaiting_deposit",
@@ -629,10 +646,9 @@ describe("refund then restart the earned registration", () => {
     expect(getPendingStore().get(OWNER)?.fundedAt).toBeUndefined()
     expect(hasWalletEntry()).toBe(true)
     await signOut()
-    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 3 })
+    await signInPending(3)
     expect(hasWalletEntry()).toBe(true)
-    const refunded = getPendingStore().get(OWNER)!
-    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, refunded)
+    const result = await restart(getPendingStore().get(OWNER)!)
     expect(result.kind).toBe("pending")
     expect(getPendingStore().get(OWNER)).toMatchObject({
       sipaAddress: NEW,
@@ -641,83 +657,33 @@ describe("refund then restart the earned registration", () => {
     expect(hasWalletEntry()).toBe(true)
   })
   it("keeps a funded registration's entry when the recovery's receipt cannot be read after it confirmed", async () => {
-    const { recoverSipaDeposit } = await import("../src/features/deposit/sipaRecovery")
-    const { reconcileRegistrationRefund } = await import(
-      "../src/features/onboarding/registrationQuoteRecovery"
-    )
     await signOut()
-    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
+    await signInPending(2)
     await getPendingStore().upsert(OWNER, { phase: "funded", fundedAt: 5, fundingTxHash: HASH })
     const rail = SIPADepositStore.get(webStorage)
     await rail.upsert(OLD, { phase: "recoverable", recoveryTxHash: undefined })
     h.receipt.mockRejectedValue(new Error("rpc down"))
-    await expect(
-      recoverSipaDeposit(rail.get(OLD)!, {
-        channel: { target: OWNER, sendTransaction: h.send, waitForReceipt: h.wait },
-        chainId: 11155111,
-        tokens: [{ address: TOKEN, symbol: "DAI", decimals: 18 }],
-        readBalance: held(DAI / 5n),
-        readEthBalance: async () => 0n,
-        readReceipt: (hash) => h.receipt({ hash }),
-        deployment: {} as never,
-        store: rail,
-        stealthKey: async () => ({} as never),
-        run: vi.fn(async () => {
-          await rail.upsert(OLD, { phase: "recovered", recoveryTxHash: HASH })
-          return HASH
-        }),
-      }),
-    ).resolves.toBe(HASH)
+    await expect(recoverOld(HASH)).resolves.toBe(HASH)
     expect(getPendingStore().get(OWNER)).toMatchObject({ phase: "funded", fundedAt: 5 })
     expect(hasWalletEntry()).toBe(true)
     await signOut()
-    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 3 })
+    await signInPending(3)
     expect(hasWalletEntry()).toBe(true)
     // 0.2 DAI comes back and is recovered with a readable receipt while the 15 DAI one is not.
-    const refundOf = (amount: bigint) => ({
-      status: "success",
-      logs: [
-        {
-          address: TOKEN,
-          topics: encodeEventTopics({
-            abi: erc20Abi,
-            eventName: "Transfer",
-            args: { from: OLD, to: OWNER },
-          }),
-          data: encodeAbiParameters([{ type: "uint256" }], [amount]),
-        },
-      ],
-    })
     const later = `0x${"99".repeat(32)}` as Hex
     h.receipt.mockImplementation(async ({ hash }: { hash: Hex }) => {
       if (hash === HASH) throw new Error("rpc down")
-      return refundOf(DAI / 5n)
+      return transfer(DAI / 5n)
     })
     await rail.upsert(OLD, { phase: "recoverable" })
-    await expect(
-      recoverSipaDeposit(rail.get(OLD)!, {
-        channel: { target: OWNER, sendTransaction: h.send, waitForReceipt: h.wait },
-        chainId: 11155111,
-        tokens: [{ address: TOKEN, symbol: "DAI", decimals: 18 }],
-        readBalance: held(DAI / 5n),
-        readEthBalance: async () => 0n,
-        readReceipt: (hash) => h.receipt({ hash }),
-        deployment: {} as never,
-        store: rail,
-        stealthKey: async () => ({} as never),
-        run: vi.fn(async () => {
-          await rail.upsert(OLD, { phase: "recovered", recoveryTxHash: later })
-          return later
-        }),
-      }),
-    ).resolves.toBe(later)
+    await expect(recoverOld(later)).resolves.toBe(later)
     expect(getPendingStore().get(OWNER)).toMatchObject({ phase: "funded", fundedAt: 5 })
     await reconcileRegistrationRefund(getPendingStore().get(OWNER)!, h.config)
     expect(getPendingStore().get(OWNER)).toMatchObject({ phase: "funded", fundedAt: 5 })
     await signOut()
-    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 4 })
+    await signInPending(4)
     expect(hasWalletEntry()).toBe(true)
-    h.receipt.mockResolvedValue(refundOf(15n * DAI))
+    h.receipt.mockResolvedValue(transfer(15n * DAI))
     await reconcileRegistrationRefund(getPendingStore().get(OWNER)!, h.config)
     // The 0.2 DAI sized while the stamp stood pools with the 15 DAI that bought entry.
     expect(getPendingStore().get(OWNER)).toMatchObject({
@@ -729,11 +695,11 @@ describe("refund then restart the earned registration", () => {
       },
     })
     await signOut()
-    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 5 })
+    await signInPending(5)
     expect(hasWalletEntry()).toBe(true)
   })
   it("keeps wallet entry when the receipt that bought it is unreadable during the restart", async () => {
-    const { reconcileRegistrationRefund, registrationRefunded } = await import(
+    const { registrationRefunded } = await import(
       "../src/features/onboarding/registrationQuoteRecovery"
     )
     const later = `0x${"99".repeat(32)}` as Hex
@@ -745,73 +711,31 @@ describe("refund then restart the earned registration", () => {
     expect(registrationRefunded(old)).toBe(true)
     let failFirst = true
     h.receipt.mockImplementation(async ({ hash }: { hash: Hex }) => {
-      if (hash === later)
-        return {
-          status: "success",
-          logs: [
-            {
-              address: TOKEN,
-              topics: encodeEventTopics({
-                abi: erc20Abi,
-                eventName: "Transfer",
-                args: { from: OLD, to: OWNER },
-              }),
-              data: encodeAbiParameters([{ type: "uint256" }], [DAI / 5n]),
-            },
-          ],
-        }
+      if (hash === later) return transfer(DAI / 5n)
       if (failFirst) {
         failFirst = false
         throw new Error("rpc down")
       }
-      return {
-        status: "success",
-        logs: [
-          {
-            address: TOKEN,
-            topics: encodeEventTopics({
-              abi: erc20Abi,
-              eventName: "Transfer",
-              args: { from: OLD, to: OWNER },
-            }),
-            data: encodeAbiParameters([{ type: "uint256" }], [5n * DAI]),
-          },
-        ],
-      }
+      return transfer(5n * DAI)
     })
-    await expect(
-      claimTag("demo", keys, h.config, {} as never, undefined, true, old),
-    ).rejects.toThrow("could not be read")
+    await expect(restart()).rejects.toThrow("could not be read")
     expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
     expect(hasWalletEntry()).toBe(true)
-    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    const result = await restart()
     expect(result.kind).toBe("pending")
     expect(getPendingStore().get(OWNER)).toMatchObject({
       sipaAddress: NEW,
       refundedEntry: { sipaAddress: OLD, recoveryTxHash: HASH, amount: String(5n * DAI) },
     })
     await signOut()
-    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
+    await signInPending(2)
     expect(hasWalletEntry()).toBe(true)
   })
   it("restarts on a refund below the earned total without buying wallet entry", async () => {
     await signOut()
-    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
-    h.receipt.mockResolvedValue({
-      status: "success",
-      logs: [
-        {
-          address: TOKEN,
-          topics: encodeEventTopics({
-            abi: erc20Abi,
-            eventName: "Transfer",
-            args: { from: OLD, to: OWNER },
-          }),
-          data: encodeAbiParameters([{ type: "uint256" }], [DAI]),
-        },
-      ],
-    })
-    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    await signInPending(2)
+    h.receipt.mockResolvedValue(transfer(DAI))
+    const result = await restart()
     expect(result.kind).toBe("pending")
     const replacement = getPendingStore().get(OWNER)!
     expect(replacement.sipaAddress).toBe(NEW)
@@ -820,19 +744,10 @@ describe("refund then restart the earned registration", () => {
     expect(hasWalletEntry()).toBe(false)
   })
   it("replaces an unfunded old address at the earned price while it stays empty", async () => {
-    const result = await claimTag(
-      "demo",
-      keys,
-      h.config,
-      {} as never,
-      undefined,
-      true,
-      undefined,
-      old,
-    )
+    const result = await replace()
     expect(result.kind).toBe("pending")
     if (result.kind !== "pending") throw new Error("expected new deposit")
-    expect(result.broadcastDone).toBeUndefined()
+    expect(freshPayloads.has(NEW.toLowerCase())).toBe(false)
     expect(h.broadcast).not.toHaveBeenCalled()
     const replacement = getPendingStore().get(OWNER)!
     expect(replacement.sipaAddress).toBe(NEW)
@@ -888,7 +803,7 @@ describe("refund then restart the earned registration", () => {
     const legacy = getPendingStore().get(OWNER)!
     recordDepositAdmission(legacy, 5n * DAI)
     expect(hasDepositAdmission(legacy)).toBe(true)
-    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, legacy)
+    const result = await restart(legacy)
     expect(result.kind).toBe("pending")
     expect(h.broadcast).not.toHaveBeenCalled()
     expect(getPendingStore().get(OWNER)).toMatchObject({
@@ -928,81 +843,43 @@ describe("refund then restart the earned registration", () => {
   })
   it("archives the old record before the quote, so a refusal before the derivation keeps it", async () => {
     h.sign.mockRejectedValueOnce(new Error("rpc down"))
-    await expect(
-      claimTag("demo", keys, h.config, {} as never, undefined, true, undefined, old),
-    ).rejects.toThrow("rpc down")
+    await expect(replace()).rejects.toThrow("rpc down")
     expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
     expect(JSON.parse(walletStorage.getItem("webwallet.registration.replaced")!)).toMatchObject([
       { sipaAddress: OLD, phase: "failed_terminal" },
     ])
   })
-  it("leaves the broadcast to the relayer rail when the replaced address never used it", async () => {
-    await getPendingStore().upsert(OWNER, { broadcast: false })
-    const unbroadcast = getPendingStore().get(OWNER)!
-    const result = await claimTag(
-      "demo",
-      keys,
-      h.config,
-      {} as never,
-      undefined,
-      true,
-      undefined,
-      unbroadcast,
-    )
-    if (result.kind !== "pending") throw new Error("expected new deposit")
-    // A deferred broadcast proves only once the screen starts it.
-    void result.startBroadcast?.()
-    await result.broadcastDone
-    expect(h.broadcast).toHaveBeenCalledTimes(1)
-    expect(getPendingStore().get(OWNER)).toMatchObject({
-      sipaAddress: NEW,
-      replaced: { sipaAddress: OLD, refunded: false, broadcastSpent: false },
-    })
-  })
-  it("leaves the broadcast to the relayer rail when the refunded address never used it", async () => {
-    await getPendingStore().upsert(OWNER, { broadcast: false })
-    const result = await claimTag(
-      "demo",
-      keys,
-      h.config,
-      {} as never,
-      undefined,
-      true,
-      getPendingStore().get(OWNER)!,
-    )
-    if (result.kind !== "pending") throw new Error("expected new deposit")
-    // A deferred broadcast proves only once the screen starts it.
-    void result.startBroadcast?.()
-    await result.broadcastDone
-    expect(h.broadcast).toHaveBeenCalledTimes(1)
-    expect(getPendingStore().get(OWNER)).toMatchObject({
-      sipaAddress: NEW,
-      replaced: { sipaAddress: OLD, refunded: true, broadcastSpent: false },
-    })
-    expect(hasWalletEntry()).toBe(true)
-  })
+  it.each([
+    ["replaced", () => replace(getPendingStore().get(OWNER)!), false],
+    ["refunded", () => restart(getPendingStore().get(OWNER)!), true],
+  ])(
+    "leaves the broadcast to the relayer rail when the %s address never used it",
+    async (_, run, refunded) => {
+      await getPendingStore().upsert(OWNER, { broadcast: false })
+      const result = await run()
+      if (result.kind !== "pending") throw new Error("expected new deposit")
+      // The sheet that shows the new address owes it, on the payload the session kept; the old
+      // address is never owed.
+      expect(getBroadcastLedger().get(NEW)).toBeNull()
+      expect(freshPayloads.has(NEW.toLowerCase())).toBe(true)
+      expect(freshPayloads.has(OLD.toLowerCase())).toBe(false)
+      expect(getPendingStore().get(OWNER)).toMatchObject({
+        sipaAddress: NEW,
+        replaced: { sipaAddress: OLD, refunded, broadcastSpent: false },
+      })
+    },
+  )
   it("inherits a spent broadcast through a chain of replacements", async () => {
     const spent = { sipaAddress: TOKEN, refunded: false, broadcastSpent: true }
     await getPendingStore().upsert(OWNER, { broadcast: false, replaced: spent })
-    const result = await claimTag(
-      "demo",
-      keys,
-      h.config,
-      {} as never,
-      undefined,
-      true,
-      undefined,
-      getPendingStore().get(OWNER)!,
-    )
+    const result = await replace(getPendingStore().get(OWNER)!)
     if (result.kind !== "pending") throw new Error("expected new deposit")
     expect(h.broadcast).not.toHaveBeenCalled()
     expect(getPendingStore().get(OWNER)?.replaced).toEqual({ ...spent, sipaAddress: OLD })
   })
   it("keeps the replacement's quote and marker when a session dies past its checkpoint", async () => {
     h.metadataRegistry.mockRejectedValueOnce(new Error("rpc down"))
-    await expect(
-      claimTag("demo", keys, h.config, {} as never, undefined, true, undefined, old),
-    ).rejects.toThrow("rpc down")
+    await expect(replace()).rejects.toThrow("rpc down")
     expect(getPendingStore().get(OWNER)).toMatchObject({
       sipaAddress: NEW,
       fee: String(DAI / 2n),
@@ -1019,33 +896,18 @@ describe("refund then restart the earned registration", () => {
   it("aborts the replace and keeps the old record when a deposit reaches it during the quote fetch", async () => {
     // Empty when the screen checked, funded by the time the checkpoint would overwrite it.
     h.balance.mockResolvedValue(5n * DAI)
-    await expect(
-      claimTag("demo", keys, h.config, {} as never, undefined, true, undefined, old),
-    ).rejects.toThrow("A deposit reached this address")
+    await expect(replace()).rejects.toThrow("A deposit reached this address")
     expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
     expect(h.broadcast).not.toHaveBeenCalled()
   })
   it.each(["underfunded", "incompatible quote"])(
     "does not submit a manual sweep when %s",
     async (reason) => {
-      const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
-      if (result.kind !== "pending") throw new Error("expected new deposit")
-      await result.broadcastDone
-      const replacement = getPendingStore().get(OWNER)!
-      h.balance.mockResolvedValue(reason === "underfunded" ? DAI : 5n * DAI)
+      const replacement = await fundedReplacement()
+      if (reason === "underfunded") h.balance.mockResolvedValue(DAI)
       if (reason === "incompatible quote") {
-        NameClaimStore.resetForTests()
-        NameClaimStore.get(webStorage)
-        await NameClaimStore.get().remove(L2)
-        h.sign.mockResolvedValue({
-          ...claim(),
-          terms: {
-            ...claim().terms,
-            fee: String(10n * DAI),
-            minDeposit: String(5n * DAI),
-            reduced: false,
-          },
-        })
+        await forgetClaim()
+        h.sign.mockResolvedValue(standardClaim())
       }
       await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow(
         reason === "underfunded" ? "does not yet cover" : SWEEP_PRICE_COMMITTED,
@@ -1054,16 +916,9 @@ describe("refund then restart the earned registration", () => {
     },
   )
   it("treats a claim carrying no schedule as a quote to try again, not a committed price", async () => {
-    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
-    if (result.kind !== "pending") throw new Error("expected new deposit")
-    await result.broadcastDone
-    const replacement = getPendingStore().get(OWNER)!
-    h.balance.mockResolvedValue(5n * DAI)
-    NameClaimStore.resetForTests()
-    NameClaimStore.get(webStorage)
-    await NameClaimStore.get().remove(L2)
-    const { terms: _signed, ...unpriced } = claim()
-    h.sign.mockResolvedValue(unpriced)
+    const replacement = await fundedReplacement()
+    await forgetClaim()
+    h.sign.mockResolvedValue(nameClaim())
     h.schedule.mockClear()
     // The deployment's own fee is not this address's; a re-signed claim may yet price it.
     await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow(
@@ -1080,35 +935,20 @@ describe("refund then restart the earned registration", () => {
   })
   // The sweep credits an opening balance over the portal's cut, so a deposit that clears fee plus
   // minimum can still fall short of the floor the sweep enforces.
-  it("holds a deposit the portal's cut lifts the floor above", async () => {
-    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
-    if (result.kind !== "pending") throw new Error("expected new deposit")
-    await result.broadcastDone
-    const replacement = getPendingStore().get(OWNER)!
-    h.balance.mockResolvedValue(5n * DAI)
-    h.cut.mockResolvedValue(5n * DAI)
-    await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow(
-      "does not yet cover",
-    )
-    expect(h.send).not.toHaveBeenCalled()
-  })
-  it("signs nothing while the portal's cut is unread, since the floor is unknown", async () => {
-    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
-    if (result.kind !== "pending") throw new Error("expected new deposit")
-    await result.broadcastDone
-    const replacement = getPendingStore().get(OWNER)!
-    h.balance.mockResolvedValue(5n * DAI)
-    h.cut.mockRejectedValue(new Error("rpc down"))
-    await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow("Try again")
+  it.each([
+    ["the portal's cut lifts the floor above it", 5n * DAI, "does not yet cover"],
+    ["the portal's cut is unread, so the floor is unknown", undefined, "Try again"],
+  ])("signs nothing for a deposit while %s", async (_, cut, refusal) => {
+    const replacement = await fundedReplacement()
+    if (cut === undefined) h.cut.mockRejectedValue(new Error("rpc down"))
+    else h.cut.mockResolvedValue(cut)
+    await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow(refusal)
     expect(h.send).not.toHaveBeenCalled()
   })
   // The SIPA swaps a stable into DAI at up to 1% loss before the controller floors it, so a stable
   // that only meets the floor at parity is held; one that clears it after the loss sweeps.
   it("sweeps the stable a mainnet deposit holds once it clears the floor after the swap", async () => {
-    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
-    if (result.kind !== "pending") throw new Error("expected new deposit")
-    await result.broadcastDone
-    const replacement = getPendingStore().get(OWNER)!
+    const replacement = await fundedReplacement()
     h.config = { ...h.config, network: "mainnet" } as WebWalletConfig
     const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
     let usdc = 5_000_000n
@@ -1129,16 +969,14 @@ describe("refund then restart the earned registration", () => {
   it("refuses the restart while the portal's cut is unread, rather than losing the refund's entry", async () => {
     h.cut.mockRejectedValue(new Error("rpc down"))
 
-    await expect(
-      claimTag("demo", keys, h.config, {} as never, undefined, true, old),
-    ).rejects.toThrow("Try again")
+    await expect(restart()).rejects.toThrow("Try again")
 
     // Nothing was replaced, so the retry still has the refund to price an entry from.
     expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
     expect(h.broadcast).not.toHaveBeenCalled()
 
     h.cut.mockResolvedValue(0n)
-    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    const result = await restart()
     expect(result.kind).toBe("pending")
     expect(getPendingStore().get(OWNER)?.refundedEntry).toEqual({
       sipaAddress: OLD,
@@ -1150,20 +988,9 @@ describe("refund then restart the earned registration", () => {
     "preserves the old record when %s",
     async (reason) => {
       if (reason === "not refunded") h.balance.mockResolvedValue(5n * DAI)
-      if (reason === "standard quote")
-        h.sign.mockResolvedValue({
-          ...claim(),
-          terms: {
-            ...claim().terms,
-            fee: String(10n * DAI),
-            minDeposit: String(5n * DAI),
-            reduced: false,
-          },
-        })
+      if (reason === "standard quote") h.sign.mockResolvedValue(standardClaim())
       if (reason === "same address") h.derive.mockResolvedValue({ sipaAddress: OLD })
-      await expect(
-        claimTag("demo", keys, h.config, {} as never, undefined, true, old),
-      ).rejects.toThrow(
+      await expect(restart()).rejects.toThrow(
         reason === "not refunded"
           ? "refund is not complete"
           : reason === "standard quote"
@@ -1243,7 +1070,7 @@ describe("ticket redemption after registration preflight", () => {
     h.metadataRegistry.mockRejectedValueOnce(new Error("tab closed after the checkpoint"))
 
   it("keeps the link on the checkpoint, so a reopen resumes without another proof or claim", async () => {
-    h.sign.mockResolvedValue({ ...claim(), terms: { ...claim().terms, ticket: true } })
+    h.sign.mockResolvedValue(nameClaim({ terms: earnedTerms({ ticket: true }) }))
     closeTabAfterCheckpoint()
     await expect(register()).rejects.toThrow("tab closed after the checkpoint")
     expect(h.redeem).toHaveBeenCalledTimes(1)

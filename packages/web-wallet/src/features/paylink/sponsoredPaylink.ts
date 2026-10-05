@@ -73,6 +73,7 @@ import {
   committedProverTip,
   loadRegistrationTerms,
   PAYLINK_TICKET_REFUSED_MESSAGE,
+  quoteExpired,
   registrationOffer,
   signedSchedule,
 } from "../onboarding/registrationTerms"
@@ -95,6 +96,7 @@ import { emailLockedLinksEnabled } from "../../config/features"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
+import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import {
   claimSponsorContext,
   claimSponsorRail,
@@ -924,7 +926,7 @@ export async function registrationSlice(
   if (offer.blocked) {
     throw new RegistrationFundingError("blocked", PAYLINK_TICKET_REFUSED_MESSAGE)
   }
-  if (terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000) {
+  if (quoteExpired(terms, nowMs)) {
     throw new RegistrationFundingError(
       "expired",
       "the registration's reservation lapsed; renew it before the link funds it",
@@ -1195,8 +1197,10 @@ async function claimLinkToL1Flow(
   const svc = service(deps)
   // The burn spends the escrow note and the fee comes off it. A note that cannot clear the fee
   // would revert, or leave the recipient nothing — refuse up front, and take the mined burn's
-  // figures as the truth below.
+  // figures as the truth below. The whole note is the withdrawal the limit counts.
   const amount = note.amount
+  const decimals = tokenDecimalsForNetwork(network)
+  assertWithinWithdrawalLimit(amount, "link", decimals)
   const cut = await fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
   const fee = WITHDRAW_RELAYER_TIP + cut + proverTip
   if (amount <= fee) {
@@ -1216,7 +1220,6 @@ async function claimLinkToL1Flow(
   assertPaylinkSwapSource(swap, tuple)
   const withdrawal = await withdrawalOptions(tuple, swap)
   const token = await deps.tokenService.fetchTokenInformation()
-  const decimals = tokenDecimalsForNetwork(getConfig().network)
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
   await owePaylinkClaim(webStorage, paylinkId, {

@@ -1478,11 +1478,6 @@ describe("campaign dashboards", () => {
         "total",
         [expect.objectContaining({ key: "via", value: ["in_app_card"] })],
       ],
-      [
-        "campaign_reserved",
-        "total",
-        [expect.objectContaining({ key: "via", value: ["try_anyway"] })],
-      ],
     ])
   })
 

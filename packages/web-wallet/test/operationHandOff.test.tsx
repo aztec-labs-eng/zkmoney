@@ -133,8 +133,8 @@ it("leaves no screen its own hand-off state", () => {
       e.isDirectory()
         ? files(join(dir, e.name))
         : /\.tsx?$/.test(e.name)
-          ? [join(dir, e.name)]
-          : [],
+        ? [join(dir, e.name)]
+        : [],
     )
   const handOffState =
     /useBackgroundHandOff|handOff\.(reset|leave|handedOff|proving)|provingProgress\.on\("signing-end"/

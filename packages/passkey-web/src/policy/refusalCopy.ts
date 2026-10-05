@@ -78,15 +78,11 @@ export const OPEN_IN_BROWSER_COPY = {
 /**
  * The card shown in an app's built-in browser before any passkey request. The title names the
  * problem and the way-out block under it names the step, which differs by what the address can
- * carry. `title.leave` is certain (iOS); `title["leave-or-try"]` hedges, and the override is offered.
+ * carry.
  */
 export const IN_APP_UP_FRONT_COPY = {
-  title: {
-    "leave": "Passkeys don't work in this app's browser",
-    "leave-or-try": "Passkeys may not work in this app's browser",
-  },
+  title: "Passkeys don't work in this app's browser",
   line: "zk.money uses a passkey to create and open your account.",
-  tryAnyway: "Try here anyway",
 } as const
 
 /** What a screen keeps of a refusal: the error's stable name and its own words. */

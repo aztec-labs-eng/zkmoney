@@ -62,15 +62,14 @@ export function currentIsInAppBrowser(): boolean {
 }
 
 /**
- * What an app's own browser is told before any passkey request: `leave` on iOS, where a web view
- * refuses every request, or `leave-or-try` on Android, where an app can turn passkeys on in its
- * web view. Nothing in a real browser.
+ * What an app's own browser is told before any passkey request: `leave`, on iOS and Android alike.
+ * An Android app can turn passkeys on in its web view, but none that reaches the page does, so no
+ * way to try is offered. Nothing in a real browser.
  */
-export type InAppUpFront = "leave" | "leave-or-try"
+export type InAppUpFront = "leave"
 
 export function currentInAppUpFront(): InAppUpFront | undefined {
-  if (!currentIsInAppBrowser()) return undefined
-  return currentIsIosInAppBrowser() ? "leave" : "leave-or-try"
+  return currentIsInAppBrowser() ? "leave" : undefined
 }
 
 /** The way out for this device: on Android, or in an iOS in-app browser; nothing elsewhere. */

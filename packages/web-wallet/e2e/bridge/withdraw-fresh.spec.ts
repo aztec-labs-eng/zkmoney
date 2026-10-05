@@ -3,7 +3,7 @@ import { execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, test } from "@playwright/test"
-import { createPublicClient, erc20Abi, http, parseAbi, type Address } from "viem"
+import { createPublicClient, erc20Abi, getAbiItem, http, parseAbi, type Address } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { mineBlocks } from "../support/chain"
 import { depositIntoWallet, navigateTo } from "../support/wallet"
@@ -36,7 +36,7 @@ const WITHDRAWALS_KEY = "@obsidion/withdrawals/records"
 
 const SWAP_ESCROW_FACTORY_ABI = parseAbi([
   "function IMPLEMENTATION() view returns (address)",
-  "event SwapEscrowExecuted(address indexed escrow, address tipRecipient)",
+  "event EscrowExecuted(address indexed escrow, address tipRecipient)",
 ])
 const SWAP_ESCROW_ABI = parseAbi(["function USDC() view returns (address)"])
 
@@ -180,11 +180,11 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
   for (const leg of rows) {
     const [executed] = await l1.getLogs({
       address: factory!,
-      event: SWAP_ESCROW_FACTORY_ABI[1],
+      event: getAbiItem({ abi: SWAP_ESCROW_FACTORY_ABI, name: "EscrowExecuted" }),
       args: { escrow: leg.swapEscrow as Address },
       fromBlock: 0n,
     })
-    expect(executed, `no SwapEscrowExecuted for the ${leg.groupLeg} escrow`).toBeTruthy()
+    expect(executed, `no EscrowExecuted for the ${leg.groupLeg} escrow`).toBeTruthy()
     expect(executed!.transactionHash.toLowerCase()).toBe(leg.swapExecuteTxHash!.toLowerCase())
   }
   expect(await usdcBalance()).toBe(BigInt(funds.swapEstimatedOut!))

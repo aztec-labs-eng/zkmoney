@@ -12,6 +12,7 @@
 
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
+import type { NameClaimResponse, SignedTermsResponse } from "@obsidion/core/types"
 import { type Hex, encodeAbiParameters, keccak256, parseAbiParameters } from "viem"
 import type { PackedUserOperation } from "@oxide/l1-contracts"
 
@@ -44,20 +45,6 @@ export interface UserOpJson {
   signature: Hex
 }
 
-/** Operator-signed registration terms — the `SignedTerms` calldata struct `register()` reads. */
-export interface SignedTermsResponse {
-  /** Decimal-string wei amounts the signature DEFINES for this name. */
-  fee: string
-  minDeposit: string
-  nonce: string
-  deadline: string
-  signature: Hex
-  /** The reduced schedule: the tag price is waived and `fee` is at least the relayer's sweep fee. */
-  reduced?: boolean
-  /** A golden ticket bought the reduced schedule (no opening minimum); otherwise an earned tag. */
-  ticket?: boolean
-}
-
 export interface DomainInfoResponse {
   service: string
   registry: Hex
@@ -84,19 +71,6 @@ export interface GoldenTicketRedeemRequest {
 
 export interface GoldenTicketRedeemResponse {
   status: "created" | "repeat"
-}
-
-export interface NameClaimResponse {
-  signature: Hex
-  nonce: string
-  deadline: string
-  /**
-   * Present whenever the claim server signs terms (backend `SignNameOutput.terms`): the reduced
-   * schedule under the campaign policy, the standard one otherwise. The fields are exactly the
-   * `SignedTerms` struct the registration sweep forwards — passed straight through, never
-   * re-derived on the client. Absent, the contract's immutable schedule applies.
-   */
-  terms?: SignedTermsResponse
 }
 
 /**
