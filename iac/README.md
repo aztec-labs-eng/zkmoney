@@ -57,7 +57,7 @@ iac/
                               # any root or module may consume them, composition happens above:
                               #   ecs-service, eventbridge-cron-task, lambda-function,
                               #   cloudfront-origin, ecr-repo, service-secret,
-                              #   waf-managed (count/overrides, scoped rate rule, redacted logs),
+                              #   waf-managed (count/overrides/blocks, large-body route, scoped and route rate rules, redacted logs),
                               #   kms-signing-key, bastion, github-oidc-role
   accounts/                   # account setup — one root per AWS account (dev / Non-Production /
                               # Production), applied on its own cadence (see "Account infra")
@@ -79,7 +79,7 @@ iac/
                               # account root's zone; one root, `-var environment=dev|staging|prod`,
                               # one AWS account + state per environment (see launch-campaign/
                               # README.md). Not a tier: it hosts the campaign site and staging
-                              # PR previews on AWS; Vercel remains only for the dev tier).
+                              # PR previews on AWS; dev's Vercel host is cut over separately).
 ```
 
 ### Module layering
@@ -124,10 +124,10 @@ Two consequences for `accounts/staging/oidc.tf`:
 ## Infra CI
 
 CI plans and applies two roots. `zkmoney-app/` applies through `deploy-infra.yml`;
-`launch-campaign/` applies through its own `deploy-launch-campaign-infra.yml`, staging only for
-now. Two workflows per root, split on the credential boundary — `ci-infra.yml` (review time:
-`check` and the two `plan` jobs, `pull_request` only) and `deploy-infra.yml` /
-`deploy-launch-campaign-infra.yml` (`apply`, on push/dispatch, never reachable from a PR). Every
+`launch-campaign/` applies through `campaign-infra.yml`, the first layer of the whole-campaign
+deploy (`deploy-new-campaign.yml`, which staging CD calls on a push). Review time is
+`ci-infra.yml` (`check` and the two `plan` jobs, `pull_request` only); applies run on
+push/dispatch and are never reachable from a PR. Every
 `zkmoney-app/` job invokes `scripts/deployctl infra plan|deploy --target staging|prod
 [--root <root>]`, which passes the tier and root to `tf-plan.sh` / `tf-apply.sh`; the campaign
 apply job calls `tf-apply.sh` directly, since `deployctl` is the app tier's front door. Both

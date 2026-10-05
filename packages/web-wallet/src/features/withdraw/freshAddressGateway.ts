@@ -4,7 +4,7 @@
  * (the picked asset) starts only once the gas burn is mined, or PXE could select the same
  * notes twice. Each leg is its own operation and proof through `runSponsoredBurn`, and one
  * signature covers both; the group id sits on both records and in both burns' meta, so a rescan
- * pairs the legs again.
+ * pairs the legs again. Each burn is its own withdrawal under the per-withdrawal limit.
  */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { WithdrawalGroupLeg } from "@obsidion/core/types"
@@ -19,6 +19,7 @@ import {
 import type { Address, Hex } from "viem"
 import { parseUnits } from "viem"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import { runOperation, type OperationHandle } from "../operations/operations"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import {
@@ -41,6 +42,8 @@ export type FreshLeg = WithdrawalGroupLeg
 /** What one leg's confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
 export interface FreshLegQuote extends SwapCommit {
   floorAtomic: bigint
+  /** The leg's prover tip, inside `floorAtomic`. */
+  proverTip?: bigint
 }
 
 export interface FreshWithdrawalInput {
@@ -116,11 +119,17 @@ export function freshLegBurnAmount(display: string, floorAtomic: bigint): bigint
   return parseUnits(display, DEFAULT_DECIMALS) + floorAtomic
 }
 
+function legBurnAmount(input: FreshWithdrawalInput, leg: FreshLeg): bigint {
+  const display = leg === "gas" ? input.gasDisplay : input.fundsDisplay
+  return freshLegBurnAmount(display, input.quotes[leg].floorAtomic)
+}
+
 /**
- * Both legs, the gas leg first and the funds leg once the gas burn is mined. A gas leg that throws
- * never starts the funds leg. A gas leg left to chain ends the flow with `funds` absent, and a
- * funds leg that throws propagates with the gas leg already recorded: both leave the bell's entry
- * for the remaining funds.
+ * Both legs, the gas leg first and the funds leg once the gas burn is mined. Both burns are checked
+ * against the limit before either is screened or signed. A gas leg that throws never starts the
+ * funds leg. A gas leg left to chain ends the flow with `funds` absent, and a funds leg that throws
+ * propagates with the gas leg already recorded: both leave the bell's entry for the remaining
+ * funds.
  */
 export async function submitFreshAddressWithdrawal(
   deps: WithdrawDeps,
@@ -129,6 +138,8 @@ export async function submitFreshAddressWithdrawal(
 ): Promise<FreshWithdrawalResult> {
   const groupId = newWithdrawalGroupId()
   const gas = await runLeg(input, groupId, "gas", onStage, async (op, stage) => {
+    for (const leg of ["gas", "funds"] as const)
+      assertWithinWithdrawalLimit(legBurnAmount(input, leg))
     const ctx = await burnContext(deps, input.recipient)
     const recoverer = await ownSwapRecoverer(ctx.tuple)
     // Both burns are planned before anything persists, so a bad manifest or a locked wallet
@@ -171,7 +182,8 @@ export async function submitFreshAddressWithdrawal(
 
 /**
  * The funds leg alone, under an existing group whose gas leg went out: the "Send remaining funds"
- * path. Refuses, on a fresh read of the store, for the reason {@link remainingFundsRefusal} gives.
+ * path. Refuses, on a fresh read of the store, for the reason {@link remainingFundsRefusal} gives,
+ * and refuses a funds burn over the limit.
  */
 export async function resumeFreshAddressFunds(
   deps: WithdrawDeps,
@@ -188,6 +200,7 @@ export async function resumeFreshAddressFunds(
   if (refusal) throw new Error(refusal)
 
   const funds = await runLeg(input, groupId, "funds", onStage, async (op, stage) => {
+    assertWithinWithdrawalLimit(legBurnAmount(input, "funds"))
     const ctx = await burnContext(deps, input.recipient)
     const recoverer = await ownSwapRecoverer(ctx.tuple)
     const burn = await planLeg(deps, ctx, input, groupId, "funds", recoverer)
@@ -251,10 +264,19 @@ async function planLeg(
 ): Promise<SponsoredBurnInput> {
   const { recipient, recipientAlias } = input
   const quote = input.quotes[leg]
-  const display = leg === "gas" ? input.gasDisplay : input.fundsDisplay
-  const amount = freshLegBurnAmount(display, quote.floorAtomic)
+  const amount = legBurnAmount(input, leg)
   const asset = leg === "gas" ? "ETH" : input.fundsAsset
-  const swap = await planSwapLeg(deps.wallet, asset, recipient, amount, quote, recoverer, ctx.tuple)
+  const { proverTip = 0n } = quote
+  const swap = await planSwapLeg(
+    deps.wallet,
+    asset,
+    recipient,
+    amount,
+    quote,
+    recoverer,
+    ctx.tuple,
+    proverTip,
+  )
   const group = { record: { groupId, groupLeg: leg }, options: { group: { id: groupId, leg } } }
-  return { recipient, recipientAlias, amount, swap, swapCommit: swap && quote, ...group }
+  return { recipient, recipientAlias, amount, swap, swapCommit: swap && quote, proverTip, ...group }
 }

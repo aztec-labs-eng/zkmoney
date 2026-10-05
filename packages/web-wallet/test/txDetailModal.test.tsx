@@ -159,7 +159,12 @@ describe("TxDetailModal", () => {
     const onClose = vi.fn()
     await show(
       <TxDetailModal
-        row={{ ...plain, counterparty: "@pleaswork", counterpartyTag: "pleaswork", amount: "-$1.00" }}
+        row={{
+          ...plain,
+          counterparty: "@pleaswork",
+          counterpartyTag: "pleaswork",
+          amount: "-$1.00",
+        }}
         onClose={onClose}
       />,
     )

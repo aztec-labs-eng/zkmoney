@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
-import { swapEscrowERC20RecoveryDigest } from "@oxide/l1-contracts/swap_on_withdraw.js"
+import { escrowERC20RecoveryDigest } from "@oxide/l1-contracts/escrow.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 
 const mocks = vi.hoisted(() => ({
@@ -135,7 +135,7 @@ describe("runSwapEscrowRecovery", () => {
 
     expect(signAccount).toHaveBeenCalledWith(
       RECOVERY.account,
-      swapEscrowERC20RecoveryDigest(ESCROW, 11155111n, TARGET, DAI, RECOVERY_NONCE, DEADLINE),
+      escrowERC20RecoveryDigest(ESCROW, 11155111n, TARGET, DAI, RECOVERY_NONCE, DEADLINE),
     )
     expect(reader.isDeployed).toHaveBeenCalledWith(ESCROW)
     expect(mocks.buildSwapEscrowRecoverCall).toHaveBeenCalledWith({

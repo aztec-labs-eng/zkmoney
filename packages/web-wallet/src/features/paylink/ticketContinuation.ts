@@ -1,5 +1,6 @@
 import {
   PendingRegistrationStore,
+  fundsIn,
   isTerminalRegistrationPhase,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
@@ -7,10 +8,12 @@ import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
   loadRegistrationTerms,
   PAYLINK_TICKET_REFUSED_MESSAGE,
+  quoteExpired,
   registrationOffer,
   signedSchedule,
   type RegistrationTerms,
 } from "../onboarding/registrationTerms"
+import { readRegistrationStage } from "../onboarding/openRegistration"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
@@ -114,7 +117,7 @@ export function ticketSignupResumable(fragment: string): boolean {
  *   published, so the review may open.
  * - `blocked`: the last renewal quoted terms the link cannot pay. The link stays bound.
  * - `renew`: the terms lapsed or carry no schedule; the pending step's tick re-signs them.
- * - `unpublished`: the SIPA broadcast has not landed; the pending step retries it.
+ * - `unpublished`: the SIPA broadcast has not landed; Home's claim flow owes it to the ledger.
  * - `missing_link`: the bound link is not on this tab; the original link has to be reopened.
  *
  * Null for a registration no paylink funds.
@@ -136,16 +139,11 @@ function ticketState(
 ): TicketActivation | null {
   const offer = registrationOffer(terms)
   if (offer.funding !== "paylink") return null
-  const sipa = record.sipaAddress.toLowerCase()
-  const burning = withdrawals.some(
-    (w) => w.recipient.toLowerCase() === sipa && w.phase !== "failed",
-  )
-  if (burning || record.fundedAt !== undefined || record.sweptAt !== undefined) {
-    return { state: "submitted" }
-  }
+  const stage = readRegistrationStage(record, withdrawals)
+  if (stage === "funding" || fundsIn(stage)) return { state: "submitted" }
   if (offer.blocked) return { state: "blocked", stash }
   const schedule = signedSchedule(terms)
-  const lapsed = terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
+  const lapsed = quoteExpired(terms, nowMs)
   if (lapsed || !schedule) return { state: "renew", stash }
   if (!record.broadcast) return { state: "unpublished", stash }
   if (!stash) return { state: "missing_link" }
@@ -191,10 +189,7 @@ export function ticketSignupContinuation(
   const burnFunded = withdrawals.some(
     (w) => w.recipient.toLowerCase() === sipa && w.phase !== "failed",
   )
-  if (record.phase !== "awaiting_deposit" && !(burnFunded && record.phase === "funded")) {
-    return null
-  }
-  if ((record.fundedAt !== undefined || record.sweptAt !== undefined) && !burnFunded) return null
+  if (fundsIn(readRegistrationStage(record, withdrawals)) && !burnFunded) return null
   const terms = loadRegistrationTerms(record.account, record.tag)
   const stash = terms && markerFor(terms, fragment)
   if (!stash) return null

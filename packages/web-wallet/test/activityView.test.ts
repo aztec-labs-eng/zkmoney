@@ -14,6 +14,7 @@ import {
 import {
   buildActivityRows,
   depositAttribution,
+  depositGrossFigure,
   depositHeadline,
   depositRowAmount,
   isPendingActivityRow,
@@ -455,6 +456,10 @@ describe("isPendingActivityRow — what Home and Activity file under Pending", (
 
 describe("depositRowAmount", () => {
   const ONE = "1000000000000000000"
+  const eth = {
+    tokenAddress: "0x0000000000000000000000000000000000000000",
+    tokenSymbol: "ETH",
+  } as const
   function deposit(over: Partial<SIPADepositRecord>): SIPADepositRecord {
     return {
       sipaAddress: ETH_ADDR,
@@ -488,10 +493,32 @@ describe("depositRowAmount", () => {
   })
 
   it("shows ETH sent to a deposit address in ETH, not dollars", () => {
-    const eth = { tokenAddress: "0x0000000000000000000000000000000000000000", tokenSymbol: "ETH" } as const
     expect(depositRowAmount(deposit({ ...eth, phase: "recoverable", amount: "0.05" }), true)).toBe(
       "0.05 ETH",
     )
+  })
+
+  // A full-precision figure takes the row's width from its label on a phone.
+  it.each(["recoverable", "recovered"] as const)(
+    "bounds a %s ETH row's figure and keeps every digit for the detail sheet",
+    (phase) => {
+      const cases = [
+        ["0.05", "0.05 ETH", "0.05 ETH"],
+        ["0.123456789123456789", "0.12346 ETH", "0.123456789123456789 ETH"],
+        ["0.000000000000000001", "<0.00001 ETH", "0.000000000000000001 ETH"],
+      ]
+      for (const [amount, row, detail] of cases) {
+        const record = deposit({ ...eth, phase, amount })
+        expect(depositRowAmount(record, phase === "recoverable")).toBe(row)
+        expect(depositGrossFigure(record)).toBe(detail)
+      }
+    },
+  )
+
+  it("keeps a stablecoin's gross in dollars in the row and the detail sheet", () => {
+    const record = deposit({ phase: "recoverable", amount: "0.123456789123456789" })
+    expect(depositRowAmount(record, true)).toBe("$0.12")
+    expect(depositGrossFigure(record)).toBe("$0.12")
   })
 
   it("credits the net once a deposit is on its way into the balance", () => {

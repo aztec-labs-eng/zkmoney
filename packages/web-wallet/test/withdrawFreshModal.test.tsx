@@ -1,9 +1,9 @@
-/** The fresh-address sheet: chips, per-leg pricing, MAX, review, the hand-off, resume. */
+/** The fresh-address sheet: chips, per-leg pricing, MAX, review, speed, the hand-off, resume. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseGwei, parseUnits } from "viem"
-import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
+import { ScreeningProvider, passThroughScreener, type AddressScreener } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
 import { showReportableError } from "../src/errors/errorModal"
 import { fireEvent } from "../src/lib/analytics"
@@ -60,16 +60,19 @@ vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // stable routes pay out the burn less their floor, the ETH route that at $3000 an ether.
 vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/withdraw/withdrawQuote")>()),
-  useSwapSimulation: (args: { receiveAsset: Route; amountAtomic?: bigint }) => {
-    const { floor: floorAtomic, tip: swapRelayerTip, status, amounts } = routes[args.receiveAsset]
+  useSwapSimulation: (args: { receiveAsset: Route; amountAtomic?: bigint; proverTip?: bigint }) => {
+    const { floor, tip: swapRelayerTip, status, amounts } = routes[args.receiveAsset]
     amounts.push(args.amountAtomic)
     if (status === "unavailable") return { status }
     const swapGas = args.receiveAsset === "ETH" ? ETH_GAS : undefined
+    const proverTip = args.proverTip ?? 0n
+    const floorAtomic = floor + proverTip
     const fee = {
       withdrawalRelayerTip: 0n,
       fpcFundingCut: 0n,
       swapRelayerTip,
       swapGas,
+      proverTip,
       floorAtomic,
     }
     const net = (args.amountAtomic ?? 0n) - floorAtomic
@@ -80,6 +83,33 @@ vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => ({
   },
 }))
 
+// The faster option the review offers, and how many burns it was asked to cover.
+const faster = vi.hoisted(() => ({
+  offer: undefined as
+    | {
+        proverTip: bigint
+        standardEtaSeconds: number
+        tippedEtaSeconds: number
+        worstSpeedupSeconds: number
+      }
+    | undefined,
+  legs: [] as (number | undefined)[],
+  loading: false,
+}))
+vi.mock("../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/withdraw/useFasterWithdrawal")>()),
+  useFasterWithdrawal: ({ active, legs }: { active: boolean; legs?: number }) => {
+    if (!active) return { loading: false }
+    faster.legs.push(legs)
+    return { offer: faster.offer, loading: faster.loading }
+  },
+}))
+vi.mock("../src/features/withdraw/burnTiming", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/withdraw/burnTiming")>()),
+  recordBurnDuration: vi.fn(),
+}))
+
+const { recordBurnDuration } = await import("../src/features/withdraw/burnTiming")
 const { FEE_UNAVAILABLE_COPY } = await import("../src/features/withdraw/withdrawQuote")
 const sheet = await import("../src/features/withdraw/WithdrawFreshModal")
 
@@ -115,19 +145,22 @@ describe("WithdrawFreshModal", () => {
     Array.from(container.querySelectorAll(".ww-sheet__fact"))
       .find((f) => f.querySelector("span")?.textContent === label)
       ?.querySelector("b")?.textContent
-  const quote = (route: Route, amountOut: bigint, decimals: number) => {
-    const { tip: relayerTip, floor: floorAtomic } = routes[route]
-    return { relayerTip, amountOut, decimals, floorAtomic }
+  const quote = (route: Route, amountOut: bigint, decimals: number, proverTip = 0n) => {
+    const { tip: relayerTip, floor } = routes[route]
+    return { relayerTip, amountOut, decimals, floorAtomic: floor + proverTip, proverTip }
   }
   const fired = (event: string) =>
     vi.mocked(fireEvent).mock.calls.filter(([name]) => name === event).length
   // The recipient is screened before the CTA can enable.
-  const mount = async (resume?: Parameters<typeof sheet.WithdrawFreshModal>[0]["resume"]) => {
+  const mount = async (
+    resume?: Parameters<typeof sheet.WithdrawFreshModal>[0]["resume"],
+    screener: AddressScreener = passThroughScreener,
+  ) => {
     const props = { recipient: RECIPIENT, walletName: "Cold", resume, onClose: vi.fn(), onDone }
     await act(async () => root.render(null))
     await act(async () =>
       root.render(
-        <ScreeningProvider screener={passThroughScreener}>
+        <ScreeningProvider screener={screener}>
           <sheet.WithdrawFreshModal {...props} />
         </ScreeningProvider>,
       ),
@@ -143,6 +176,10 @@ describe("WithdrawFreshModal", () => {
   beforeEach(async () => {
     vi.mocked(fireEvent).mockClear()
     vi.mocked(showReportableError).mockClear()
+    vi.mocked(recordBurnDuration).mockClear()
+    faster.offer = undefined
+    faster.loading = false
+    faster.legs = []
     submit.mockReset().mockImplementation(() => new Promise(() => {}))
     resumeSubmit.mockReset().mockImplementation(() => new Promise(() => {}))
     onDone.mockReset()
@@ -277,6 +314,103 @@ describe("WithdrawFreshModal", () => {
     expect(fireEvent).toHaveBeenCalledWith("withdraw_confirmed")
   })
 
+  describe("speed", () => {
+    const TIP = parseUnits("0.5", 18)
+    const offer = {
+      proverTip: TIP,
+      standardEtaSeconds: 44 * 60,
+      tippedEtaSeconds: 12 * 60,
+      worstSpeedupSeconds: 30 * 60,
+    }
+    const speed = () => container.querySelector('[aria-haspopup="listbox"]')?.textContent
+    const openSpeeds = async () => {
+      await act(async () => picker().click())
+      return Array.from(container.querySelectorAll<HTMLButtonElement>('[role="option"]'))
+    }
+    const toReview = async (amount = "20") => {
+      await type(amount)
+      await click("Review")
+    }
+    const sentTips = () => {
+      const { quotes } = submit.mock.calls[0][1]
+      return [quotes.gas.proverTip, quotes.funds.proverTip]
+    }
+
+    it("says it is checking while the first Faster quote loads", async () => {
+      faster.loading = true
+      await toReview()
+      expect(speed()).toBeUndefined()
+      expect(container.querySelector('[aria-busy="true"]')?.textContent).toBe("SpeedChecking…")
+    })
+
+    it("offers Standard alone without a faster option", async () => {
+      await toReview()
+      expect(speed()).toBeUndefined()
+      await click("Withdraw privately")
+      expect(sentTips()).toEqual([0n, 0n])
+    })
+
+    it("asks for an offer covering both legs, and one leg on a resume", async () => {
+      await toReview()
+      expect(faster.legs.at(-1)).toBe(2)
+      await mount({ groupId: GROUP, fundsDisplay: "20" })
+      await click("Review")
+      expect(faster.legs.at(-1)).toBe(1)
+    })
+
+    it("shows Faster settled, with no tips, when a tip would not save a minute for certain", async () => {
+      faster.offer = { ...offer, worstSpeedupSeconds: 59 }
+      await toReview()
+      expect(speed()).toBe("Faster")
+      expect((picker() as HTMLButtonElement).disabled).toBe(true)
+      expect(container.textContent).not.toContain("The tip is paid either way")
+      expect(row("Withdrawal fee")).toBe("$0.55")
+      await click("Withdraw privately")
+      expect(sentTips()).toEqual([0n, 0n])
+    })
+
+    it("prices Faster at one tip, on the funds leg alone, and submits it", async () => {
+      faster.offer = offer
+      await toReview()
+      expect(speed()).toBe("Standard")
+      const options = await openSpeeds()
+      expect(options.map((o) => o.textContent)).toEqual([
+        "StandardAbout 44 min",
+        "FasterAbout 12 min · 0.5 DAI",
+      ])
+      await act(async () => options[1]!.click())
+      expect(speed()).toBe("Faster")
+      expect(routes.DAI.amounts.at(-1)).toBe(parseUnits("20.6", 18))
+      expect(routes.ETH.amounts.at(-1)).toBe(parseUnits("5.45", 18))
+      expect(row("Withdrawal fee")).toBe("$1.05")
+      expect(row("Sending total")).toBe("$26.05")
+      await click("Withdraw privately")
+      expect(submit.mock.calls[0][1].quotes).toEqual({
+        funds: quote("DAI", 20_000_000n, 6, TIP),
+        gas: quote("ETH", parseUnits("5", 18) / 3000n, 18),
+      })
+    })
+
+    it("disables Faster when the balance can't cover the tip", async () => {
+      // $25.55 at Standard leaves $74.45.
+      faster.offer = { ...offer, proverTip: parseUnits("75", 18) }
+      await toReview()
+      const [, fasterOption] = await openSpeeds()
+      expect(fasterOption!.disabled).toBe(true)
+      expect(fasterOption!.textContent).toBe(`Faster${sheet.BALANCE_TIP_BLOCKED_COPY}`)
+      await act(async () => picker().click())
+      await click("Withdraw privately")
+      expect(sentTips()).toEqual([0n, 0n])
+
+      await mount({ groupId: GROUP, fundsDisplay: "20" })
+      faster.offer = { ...offer, proverTip: parseUnits("74", 18) }
+      await click("Review")
+      const [, fits] = await openSpeeds()
+      expect(fits!.disabled).toBe(false)
+      expect(fits!.textContent).toBe("FasterAbout 12 min · 74 DAI")
+    })
+  })
+
   it("offers DAI as a direct withdrawal: its own floor, and no swap estimate to review", async () => {
     await pick("DAI")
     await click("MAX")
@@ -329,6 +463,23 @@ describe("WithdrawFreshModal", () => {
     expect(fired("proving_cancelled")).toBe(0)
     // The funds leg starts only once the gas leg has mined.
     expect(fired("withdraw_submitted")).toBe(mined)
+  })
+
+  it.each([
+    ["the full flow", undefined, "gas", "Withdraw privately"],
+    ["a resume", { groupId: GROUP, fundsDisplay: "20" }, "funds", "Send remaining funds"],
+  ] as const)("keeps the first leg's confirm → mined time: %s", async (_, resume, leg, cta) => {
+    const gateway = resume ? resumeSubmit : submit
+    gateway.mockImplementation(async (_deps, _input, onStage) => {
+      for (const l of resume ? ["funds"] : ["gas", "funds"]) {
+        for (const s of ["building", "proving", "submitting"])
+          onStage(stageOf(l as never, s as Stage))
+      }
+      return { groupId: GROUP, [leg]: MINED }
+    })
+    if (resume) await mount(resume)
+    await confirm(cta)
+    expect(recordBurnDuration).toHaveBeenCalledOnce()
   })
 
   it.each([
@@ -399,6 +550,180 @@ describe("WithdrawFreshModal", () => {
     expect(fired("action_failed")).toBe(failures)
     await click("Withdraw privately")
     expect(fired("retry_clicked")).toBe(failures)
+  })
+
+  describe("the per-withdrawal limit", () => {
+    // Each burn is its own withdrawal: the funds burn, its floor included, may be $2,500, and the
+    // gas burn is a second withdrawal counted on its own.
+    const notice = () => container.querySelector('[data-testid="limit-notice"]')?.textContent
+    const OVER = "Over the $2,500 limit"
+    const rerender = async () => {
+      await click("$10")
+      await click("$5")
+    }
+
+    beforeEach(async () => {
+      walletAsset.balanceAtomic = parseUnits("10000", 18)
+      await mount()
+    })
+    afterEach(() => {
+      walletAsset.balanceAtomic = parseUnits("100", 18)
+    })
+
+    it("names the limit per withdrawal beside the amount, with its explanation", async () => {
+      const line = container.querySelector('[data-testid="operation-limits"]')!
+      expect(line.textContent).toBe("Min $1 · Max per withdrawal: $2,500 incl. fees")
+      const info = line.querySelector('[data-testid="about-limits-link"]')!
+      expect(info.getAttribute("aria-label")).toBe("About the withdrawal limit")
+    })
+
+    it.each([
+      ["DAI", "2499.9"],
+      ["USDC", "2499.65"],
+    ])(
+      "MAX on a large balance stops the %s funds burn, its floor included, at $2,500",
+      async (asset, max) => {
+        await pick(asset)
+        await click("MAX")
+        expect(input().value).toBe(max)
+        expect(routes[asset as Route].amounts.at(-1)).toBe(parseUnits("2500", 18))
+        expect(notice()).toBeUndefined()
+        await click("Review")
+        await click("Withdraw privately")
+        expect(submit.mock.calls[0][1]).toMatchObject({ fundsDisplay: max, gasDisplay: "5" })
+      },
+    )
+
+    it("MAX subtracts the funds fee as soon as it is priced, before the gas route answers", async () => {
+      routes.ETH.status = "unavailable"
+      await click("MAX")
+      expect(input().value).toBe("2499.9")
+      expect(notice()).toBeUndefined()
+    })
+
+    it("takes a funds burn of exactly $2,500 and refuses one cent more, offering the maximum", async () => {
+      await type("2499.9")
+      expect(notice()).toBeUndefined()
+      expect(button("Review").disabled).toBe(false)
+
+      await type("2499.91")
+      expect(notice()).toContain(OVER)
+      expect(button("Review").disabled).toBe(true)
+      expect(input().value).toBe("2499.91")
+      await click("Use maximum ($2,499.90)")
+      expect(input().value).toBe("2499.9")
+      expect(button("Review").disabled).toBe(false)
+    })
+
+    it("keeps MAX within the limit as the floor moves, and flags a typed amount it pushes over", async () => {
+      await pick("USDC")
+      await click("MAX")
+      expect(input().value).toBe("2499.65")
+      routes.USDC.floor = parseUnits("0.5", 18)
+      await rerender()
+      expect(input().value).toBe("2499.5")
+      expect(notice()).toBeUndefined()
+
+      // A typed amount, not MAX: the field must change for the edit to register.
+      await type("2499")
+      await type("2499.5")
+      routes.USDC.floor = parseUnits("0.6", 18)
+      await rerender()
+      expect(input().value).toBe("2499.5")
+      expect(notice()).toContain(OVER)
+      expect(button("Review").disabled).toBe(true)
+    })
+
+    it("says a moved fee put the reviewed burn over the limit, and holds Confirm", async () => {
+      await type("2499.9")
+      await click("Review")
+      routes.DAI.floor = parseUnits("0.2", 18)
+      // The same sheet renders again, as it does when its quotes refresh.
+      await act(async () =>
+        root.render(
+          <ScreeningProvider screener={passThroughScreener}>
+            <sheet.WithdrawFreshModal recipient={RECIPIENT} onClose={vi.fn()} onDone={onDone} />
+          </ScreeningProvider>,
+        ),
+      )
+      expect(row("Send")).toBe("$2499.90")
+      expect(notice()).toContain(OVER)
+      expect(button("Withdraw privately").disabled).toBe(true)
+    })
+
+    describe("Faster", () => {
+      const TIP = parseUnits("0.5", 18)
+      beforeEach(() => {
+        faster.offer = {
+          proverTip: TIP,
+          standardEtaSeconds: 44 * 60,
+          tippedEtaSeconds: 12 * 60,
+          worstSpeedupSeconds: 30 * 60,
+        }
+      })
+      const openSpeeds = async () => {
+        await act(async () => picker().click())
+        return Array.from(container.querySelectorAll<HTMLButtonElement>('[role="option"]'))
+      }
+
+      it("is blocked when its tip would put a typed amount's funds burn over the limit", async () => {
+        await type("2499.9")
+        await click("Review")
+        const [, fasterOption] = await openSpeeds()
+        expect(fasterOption!.disabled).toBe(true)
+        expect(fasterOption!.textContent).toBe(`Faster${sheet.LIMIT_TIP_BLOCKED_COPY}`)
+        await act(async () => picker().click())
+        await click("Withdraw privately")
+        expect(submit.mock.calls[0][1].quotes.funds.proverTip).toBe(0n)
+      })
+
+      it("lowers a maxed amount to fit its tip under the limit", async () => {
+        await click("MAX")
+        await click("Review")
+        const [, fasterOption] = await openSpeeds()
+        expect(fasterOption!.disabled).toBe(false)
+        await act(async () => fasterOption!.click())
+        expect(routes.DAI.amounts.at(-1)).toBe(parseUnits("2500", 18))
+        await click("Withdraw privately")
+        expect(submit.mock.calls[0][1]).toMatchObject({
+          fundsDisplay: "2499.4",
+          quotes: { funds: { proverTip: TIP, floorAtomic: routes.DAI.floor + TIP } },
+        })
+      })
+    })
+
+    it("resumes a funds leg of exactly $2,500, and refuses one cent more", async () => {
+      await mount({ groupId: GROUP, fundsDisplay: "2499.9", fundsAsset: "DAI" })
+      expect(notice()).toBeUndefined()
+      await click("Review")
+      await click("Send remaining funds")
+      expect(resumeSubmit.mock.calls[0][1]).toMatchObject({ fundsDisplay: "2499.9" })
+
+      await mount({ groupId: GROUP, fundsDisplay: "2499.91", fundsAsset: "DAI" })
+      expect(notice()).toContain(OVER)
+      expect(button("Review").disabled).toBe(true)
+    })
+
+    it("names the balance, not the limit, when an amount is over both", async () => {
+      walletAsset.balanceAtomic = parseUnits("100", 18)
+      await type("3000")
+      expect(notice()).toBeUndefined()
+      expect(container.textContent).toContain("Balance not enough")
+      expect(button("Review").disabled).toBe(true)
+    })
+
+    it("keeps screening the address: a blocked one holds Review for an amount within the limit", async () => {
+      const blocked: AddressScreener = {
+        screen: async () => ({
+          compliant: false,
+          reason: { code: "blocked", message: "Sanctioned address" },
+        }),
+      }
+      await mount(undefined, blocked)
+      await type("2499.9")
+      expect(container.textContent).toContain("Sanctioned address")
+      expect(button("Review").disabled).toBe(true)
+    })
   })
 
   it("resumes with the funds leg alone, in the asset the failed leg was to land", async () => {

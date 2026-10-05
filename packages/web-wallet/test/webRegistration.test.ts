@@ -1012,20 +1012,18 @@ describe("the chooser exit and a pending registration", () => {
   })
 })
 
-describe("forced resume tick — re-broadcast wiring (the pending step's retry path)", () => {
+describe("forced resume tick — the spent-rail renewal (the pending step's retry path)", () => {
   const MASTER_SECRET = `0x${"11".repeat(32)}`
   const PIN = { account: ACCOUNT, nameHash: NAME_HASH }
 
-  /** The new OxideSignDeps: re-request the claim, re-derive to the SAME SIPA, re-publish. */
+  /** The OxideSignDeps: re-request the claim, re-derive to the SAME SIPA. */
   function makeSignDeps() {
-    const broadcast = vi.fn(async () => {})
     const signDomain = vi.fn(async () => ({
       signature: `0x${"cd".repeat(65)}` as Hex,
       nonce: "1",
       deadline: "9999999999",
     }))
     return {
-      broadcast,
       signDomain,
       sign: {
         masterSecret: MASTER_SECRET,
@@ -1036,7 +1034,6 @@ describe("forced resume tick — re-broadcast wiring (the pending step's retry p
           getUserOpHash: vi.fn(async () => `0x${"77".repeat(32)}` as Hex),
           readAccountMetadataRegistry: vi.fn(async () => OTHER),
         },
-        broadcast,
         deriveRegistrationSipa: vi.fn(async () => ({
           sipaAddress: SIPA,
           sipaArgs: {},
@@ -1057,28 +1054,11 @@ describe("forced resume tick — re-broadcast wiring (the pending step's retry p
     return { deps: { ...detectionDeps(store), getSignDeps } as WebDetectionDeps, getSignDeps }
   }
 
-  it("re-broadcasts an un-broadcast record on a forced tick, arming the retry budget", async () => {
-    const store = resetStore()
-    await store.upsert(ACCOUNT, {}, record({ broadcast: false }))
-    const sign = makeSignDeps()
-    const { deps, getSignDeps } = signingDeps(store, sign.sign)
+  const SPENT = { sipaAddress: OTHER, refunded: true, broadcastSpent: true }
 
-    expect(await runDetectionTick(deps, { force: true, expectedRecord: PIN })).toBe("pending")
-    expect(getSignDeps).toHaveBeenCalledTimes(1)
-    expect(sign.signDomain).toHaveBeenCalledTimes(1)
-    expect(sign.broadcast).toHaveBeenCalledTimes(1)
-    const rec = store.get(ACCOUNT)!
-    expect(rec.broadcast).toBe(true)
-    expect(rec.retries).toBe(1)
-  })
-
-  it("an escalated record reaches the re-broadcast branch only on a forced tick", async () => {
+  it("renews a spent-rail record's claim only on a forced tick, publishing nothing", async () => {
     const store = resetStore()
-    await store.upsert(
-      ACCOUNT,
-      {},
-      record({ broadcast: false, retries: 3, startTime: Date.now() - 60_000 }),
-    )
+    await store.upsert(ACCOUNT, {}, record({ broadcast: false, replaced: SPENT }))
     const sign = makeSignDeps()
     const { deps } = signingDeps(store, sign.sign)
 
@@ -1087,14 +1067,14 @@ describe("forced resume tick — re-broadcast wiring (the pending step's retry p
 
     expect(await runDetectionTick(deps, { force: true, expectedRecord: PIN })).toBe("pending")
     expect(sign.signDomain).toHaveBeenCalledTimes(1)
-    expect(store.get(ACCOUNT)?.broadcast).toBe(true)
+    expect(store.get(ACCOUNT)).toMatchObject({ broadcast: false, retries: 1 })
   })
 
-  it("a credential that expires between deps build and the tick blocks the cycle — zero budget", async () => {
+  it("a credential that expires between deps build and the tick blocks the renewal — zero budget", async () => {
     const store = resetStore()
-    await store.upsert(ACCOUNT, {}, record({ broadcast: false }))
+    await store.upsert(ACCOUNT, {}, record({ broadcast: false, replaced: SPENT }))
     // getSignDeps gates on a credential checked AT INVOCATION, proving it is only invoked lazily
-    // once a tick reaches the re-broadcast branch.
+    // once a forced tick reaches the renewal.
     const credential = { valid: true }
     const sign = makeSignDeps()
     const deps: WebDetectionDeps = {

@@ -14,6 +14,7 @@ import { shortAddr } from "../../ui/format"
 import { useBack } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
+import { Warning } from "../../ui/Warning"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { WithdrawToWalletModal } from "./WithdrawToWalletModal"
@@ -392,7 +393,7 @@ export function WithdrawScreen() {
                   <span>
                     {connected
                       ? `${l1.walletName ?? "Wallet"} · ${shortAddr(connected)}`
-                      : "Use WalletConnect, Rainbow, or MetaMask"}
+                      : "Use Rainbow, MetaMask, Rabby, or WalletConnect"}
                   </span>
                 </span>
                 <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
@@ -433,15 +434,9 @@ export function WithdrawScreen() {
                 </span>
               </div>
               <VerdictCard kind={chosen.kind} address={chosen.recipient} />
-              <div className="ww-withdraw__warning" data-tone="error" role="note">
-                <b className="ww-withdraw__warning-head">
-                  <Icon name="alert-triangle" size={18} />
-                  Address traceability
-                </b>
-                <p>
-                  Any action taken by this address can be tracked for as long as it remains in use.
-                </p>
-              </div>
+              <Warning title="Address traceability" tone="error" role="note">
+                Any action taken by this address can be tracked for as long as it remains in use.
+              </Warning>
             </div>
             <div className="ww-fund__fields">
               {freshOffered && (

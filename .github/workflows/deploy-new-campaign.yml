@@ -1,10 +1,10 @@
 name: Deploy Launch Campaign (AWS)
 
-# Campaign deployment entry point, called with every layer by a v-tag production release and
-# dispatchable directly with tick-what-you-ship inputs. Each layer — infra, backend, frontend — is
-# the same reusable workflow the CD path calls, so there is one job body per layer, not two.
+# Campaign deployment entry point: one reusable job body per layer — infra, backend, frontend. A v-tag
+# production release and staging CD on a push to next (deploy-launch-campaign.yml) call it with every
+# layer; a direct dispatch ticks what it ships.
 #
-# Direct dispatch is staging-only; a credential-free guard refuses production unless the caller
+# Direct dispatch accepts dev and staging; a credential-free guard refuses production unless the caller
 # is running from a release tag, and every credentialed job sits behind the target's GitHub
 # environment.
 #
@@ -45,7 +45,7 @@ on:
         description: "Deployment target (production runs only from release tags)"
         required: true
         type: choice
-        options: [staging]
+        options: [dev, staging]
       infra:
         description: "Infra — terraform apply of iac/launch-campaign"
         required: false
@@ -91,6 +91,9 @@ jobs:
           TARGET: ${{ inputs.target }}
         run: |
           case "$TARGET" in
+            dev)
+              [[ "$REF" == refs/heads/* ]] || { echo "::error::dev requires a branch ref"; exit 1; }
+              ;;
             staging) ;;
             prod)
               # Semver-exact, matching deploy-prod-release.yml's trigger: a `v*` glob would also
@@ -102,7 +105,7 @@ jobs:
               fi
               ;;
             *)
-              echo "::error::target must be staging or prod, got: $TARGET"
+              echo "::error::target must be dev, staging, or prod, got: $TARGET"
               exit 1
               ;;
           esac

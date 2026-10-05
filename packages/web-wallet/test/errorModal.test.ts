@@ -35,6 +35,31 @@ describe("showReportableError", () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
   })
 
+  it("tells the person to wait and reload for a WebAssembly memory failure, and keeps the report", async () => {
+    const reload = vi.fn()
+    vi.stubGlobal("location", { reload })
+    const error = Object.assign(new Error("Out of memory"), { name: "RangeError" })
+    const seen: ErrorModalPayload[] = []
+    const unsub = subscribeErrorModal((p) => seen.push(p))
+    showReportableError(error, "request-link:create", {
+      message: "The request link wasn't created — try again.",
+    })
+    unsub()
+
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({
+      title: "Not enough memory",
+      message:
+        "The browser could not give zk.money the memory it needs. Wait a few seconds, then reload the page.",
+      detail: error.stack,
+      showReport: true,
+      context: "request-link:create",
+    })
+    expect(seen[0]!.retry?.label).toBe("Reload page")
+    seen[0]!.retry!.run()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+  })
+
   it("offers a report for an unknown error", () => {
     expect(shown(new Error("boom"))).toMatchObject({ title: "Unexpected error", showReport: true })
   })
@@ -53,5 +78,53 @@ describe("errorModal emitter", () => {
     unsub()
     showErrorModal({ title: "after", message: "m" })
     expect(seen).toHaveLength(4)
+  })
+})
+
+describe("showReportableError with a value that is not an Error", () => {
+  function reported(raw: unknown): ErrorModalPayload {
+    let payload: ErrorModalPayload | undefined
+    const unsub = subscribeErrorModal((p) => (payload = p))
+    showReportableError(raw, "unhandled")
+    unsub()
+    return payload!
+  }
+
+  it.each([
+    [
+      { code: 4001, message: "User rejected the request." },
+      "User rejected the request. (code 4001)",
+    ],
+    [{ message: " ", shortMessage: "Request timed out" }, "Request timed out"],
+    [{ code: "ACTION_REJECTED", message: "Rejected" }, "Rejected (code ACTION_REJECTED)"],
+    [{ code: -32000 }, "Error code -32000"],
+    ["plain text", "plain text"],
+    [undefined, "undefined"],
+    [[4001, "0xsecret"], "Non-Error object with no named keys"],
+  ])("reads %j as %s", (raw, message) => {
+    expect(reported(raw).message).toBe(message)
+  })
+
+  it("still reports an object whose message getter throws", () => {
+    const raw = Object.defineProperty({}, "message", {
+      get: () => {
+        throw new Error("getter")
+      },
+    })
+    expect(reported(raw).message).toBe("Non-Error object that cannot be read")
+  })
+
+  it("names only the keys of an object with no message or code", () => {
+    const address = `0x${"ab".repeat(20)}`
+    const { message, detail } = reported({ data: "0xsecret", reason: 7, [address]: 1 })
+    expect(message).toBe("Non-Error object with keys: data, reason")
+    expect(`${message}\n${detail}`).not.toMatch(/0xsecret|0xabab|\[object Object\]/)
+  })
+
+  it("names at most ten keys", () => {
+    const raw = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`k${i}`, i]))
+    expect(reported(raw).message).toBe(
+      "Non-Error object with keys: k0, k1, k2, k3, k4, k5, k6, k7, k8, k9",
+    )
   })
 })

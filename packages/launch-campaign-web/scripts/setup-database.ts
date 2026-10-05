@@ -1,6 +1,6 @@
 // Run locally from packages/launch-campaign-web after Terraform has created the campaign DB/secrets.
-// Terminal 1: pnpm db:tunnel prod
-// Terminal 2: pnpm exec tsx scripts/setup-database.ts prod
+// Terminal 1: pnpm db:tunnel <env>
+// Terminal 2: pnpm exec tsx scripts/setup-database.ts <env>
 // Requires AWS CLI and a working SSO login. This does not apply Terraform or restart Lambdas.
 import { execFileSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
@@ -8,11 +8,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import pg from "pg"
-import { selectAwsProfile } from "./aws-profile"
+import { defaultRegion, selectAwsProfile } from "./aws-profile"
 
 type Secret = Record<string, unknown>
 class SetupError extends Error {}
-const region = "us-east-1"
+const region = defaultRegion(process.argv[2] ?? "staging")
 
 // The payload goes through a 0600 file, so passwords stay out of argv and the process list.
 // `file://` is resolved with an ordinary open, so /dev/stdin reads nothing from a pipe: the CLI
@@ -88,10 +88,11 @@ async function rdsCaBundle(): Promise<string> {
 async function main() {
   // 1. Refuse the wrong target/account before reading any credentials.
   const [tier, ...extra] = process.argv.slice(2)
-  if (extra.length || (tier !== "prod" && tier !== "staging"))
-    throw new SetupError("Usage: pnpm exec tsx scripts/setup-database.ts staging|prod")
+  const activateRds = tier === "dev" && extra.length === 1 && extra[0] === "--activate-rds"
+  if (!["dev", "staging", "prod"].includes(tier) || (extra.length && !activateRds))
+    throw new SetupError("Usage: pnpm exec tsx scripts/setup-database.ts dev|staging|prod [--activate-rds (dev only)]")
   selectAwsProfile(tier)
-  const expectedAccount = tier === "prod" ? "478111025638" : "482881544723"
+  const expectedAccount = tier === "dev" ? "537528034684" : tier === "prod" ? "478111025638" : "482881544723"
   if (aws("sts", "get-caller-identity").Account !== expectedAccount)
     throw new SetupError(`Wrong AWS account; expected ${expectedAccount}`)
   const db = aws("rds", "describe-db-instances", {
@@ -134,11 +135,19 @@ async function main() {
       worker = readSecret(workerName),
       proxy = readSecret(proxyName)
     const passwords: string[] = []
+    const replacesNeon = (value: unknown): boolean => {
+      if (!activateRds || typeof value !== "string") return false
+      try {
+        return new URL(value).hostname.endsWith(".neon.tech")
+      } catch {
+        return false
+      }
+    }
     for (const [name, secret] of [
       [apiName, api],
       [workerName, worker],
     ] as const) {
-      if (secret.DATABASE_URL === undefined) continue
+      if (secret.DATABASE_URL === undefined || replacesNeon(secret.DATABASE_URL)) continue
       try {
         const url = new URL(String(secret.DATABASE_URL))
         if (
@@ -206,14 +215,10 @@ async function main() {
       [apiName, api],
       [workerName, worker],
     ] as const) {
-      if (secret.DATABASE_URL === undefined)
+      if (secret.DATABASE_URL === undefined || replacesNeon(secret.DATABASE_URL))
         saveSecret(name, { ...secret, DATABASE_URL: databaseUrl })
     }
-    console.log(
-      passwords.length
-        ? "Database and secrets ready; existing passwords preserved. Deploy/recycle Lambdas separately to reload secrets."
-        : "Database and secrets ready. Deploy/recycle Lambdas separately to reload secrets.",
-    )
+    console.log("Database and secrets ready. Deploy/recycle Lambdas separately to reload secrets.")
   } finally {
     await admin.end() // Also releases the advisory lock, including on failure.
   }

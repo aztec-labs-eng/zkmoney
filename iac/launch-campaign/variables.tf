@@ -9,7 +9,7 @@ variable "environment" {
 }
 
 variable "aws_region" {
-  description = "Region for every regional resource in this root (API, queue, database, OG bucket). Null uses the per-environment default (main.tf): us-east-1 for staging and prod, whose database holds user emails and IPs that must reside in the US; eu-west-2 for dev, whose data lives in Neon. The app derives the public OG object URL from bucket + region, so changing it after launch invalidates already-shared card URLs wherever the CDN is off."
+  description = "Region for every regional resource in this root (API, queue, database, OG bucket). Null uses the per-environment default (main.tf): us-east-1 for staging and prod, eu-west-2 for dev. The app derives the public OG object URL from bucket + region, so changing it after launch invalidates already-shared card URLs wherever the CDN is off."
   type        = string
   default     = null
 
@@ -44,7 +44,7 @@ variable "cdn_domain" {
 }
 
 variable "web_domain" {
-  description = "Hostname of the Vercel-hosted front end, CNAMEd to web_vercel_target inside the environment's zone. Null uses the per-env default (dev/staging: launch.<env>.zk.money; none for prod); an empty string skips the record."
+  description = "Hostname of a Vercel-hosted front end, CNAMEd to web_vercel_target inside the environment's zone. No tier enables it by default; set it explicitly only during a cutover or rollback."
   type        = string
   default     = null
 }
@@ -56,7 +56,7 @@ variable "web_vercel_target" {
 }
 
 variable "site_domain" {
-  description = "Hostname of the AWS front end (frontend.tf), aliased to its CloudFront distribution inside the environment's zone, where its us-east-1 certificate is created. Null uses the per-env default: dev launch-aws.dev.zk.money, staging launch.staging.zk.money, prod launch.zk.money. An empty string skips custom DNS even where a default exists."
+  description = "Hostname of the AWS front end (frontend.tf), aliased to its CloudFront distribution inside the environment's zone, where its us-east-1 certificate is created. Null uses launch.<env>.zk.money for dev and staging, launch.zk.money for prod. An empty string skips custom DNS even where a default exists."
   type        = string
   default     = null
 }
@@ -85,21 +85,22 @@ variable "preview_domain" {
 }
 
 variable "invite_domain" {
-  description = "Hostname of the bare-domain invite host (invite.tf), the target of INVITE_LINK_BASE_URL. Null uses the per-env default (staging: invite.staging.zk.money; prod: invite.zk.money; dev: invite-aws.dev.zk.money, still parallel to Vercel). An empty string skips it. Needs site_domain: the certificate is shared."
+  description = "Hostname of the bare-domain invite host (invite.tf), the target of INVITE_LINK_BASE_URL. Null uses invite.dev.zk.money, invite.staging.zk.money, or invite.zk.money for its tier. An empty string skips it. Needs site_domain: the certificate is shared."
   type        = string
   default     = null
 }
 
 variable "basic_auth_required" {
-  description = "Whether the front end answers 503 without its KeyValueStore basic-auth key. Null requires the key on dev and staging, but permits its removal on prod. A present key still gates every environment."
+  description = "Whether the front end answers 503 without its KeyValueStore basic-auth key. Null requires the key on dev only. A present key still gates every environment."
   type        = bool
   default     = null
 }
 
 variable "waf_count_mode" {
-  description = "Count the managed rule groups and rate rule instead of blocking. Null blocks in prod and counts elsewhere; set explicitly for an emergency rollout override. Geo enforcement is controlled separately by the environment."
+  description = "Count the managed rule groups and rate rule instead of blocking. Set true for an emergency rollout override. Geo enforcement is the only per-environment WAF difference and is controlled separately."
   type        = bool
-  default     = null
+  default     = false
+  nullable    = false
 }
 
 variable "waf_rate_limit_per_5min" {
@@ -116,13 +117,13 @@ variable "rds_deletion_protection" {
 }
 
 variable "rds_proxy_enabled" {
-  description = "Creates the staging/prod RDS Proxy after its credential secret is populated. Null enables it wherever the campaign database exists; pass false for a greenfield first apply, whose credential secret is still empty, or for a rollback."
+  description = "Creates RDS Proxy after its credential secret is populated. Null enables it on staging and prod, and leaves dev on direct RDS. Pass false for a greenfield first apply or a rollback."
   type        = bool
   default     = null
 }
 
 variable "database_connection_mode" {
-  description = "Selects the Lambda database path. Null follows rds_proxy_enabled: IAM through the proxy where it exists, direct on dev."
+  description = "Selects the Lambda database path. Null follows rds_proxy_enabled: IAM through the proxy where it exists, direct otherwise."
   type        = string
   default     = null
 
@@ -134,8 +135,8 @@ variable "database_connection_mode" {
   # Only an explicit value needs checking: the null default follows rds_proxy_enabled, so it can
   # never select a path the proxy does not serve.
   validation {
-    condition     = var.database_connection_mode != "rds-proxy-iam" || (coalesce(var.rds_proxy_enabled, true) && var.environment != "dev")
-    error_message = "rds-proxy-iam requires rds_proxy_enabled and a campaign database, so staging or prod."
+    condition     = var.database_connection_mode != "rds-proxy-iam" || coalesce(var.rds_proxy_enabled, var.environment != "dev")
+    error_message = "rds-proxy-iam requires rds_proxy_enabled."
   }
 }
 

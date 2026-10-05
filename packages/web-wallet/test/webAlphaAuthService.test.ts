@@ -7,6 +7,7 @@ import { walletStorage } from "../src/platform/storage/walletStorage"
 import {
   type DevicePosture,
   NoPrfError,
+  PhoneRequiredError,
   type PasskeyAssertRequest,
   type PasskeyCeremony,
   type PasskeyRequestScope,
@@ -34,11 +35,13 @@ import { testWalletDbs } from "./support/fakeWalletDb"
 type ServiceOptions = FakeCeremonyOptions & {
   posture?: DevicePosture
   misreportsCrossDevice?: boolean
+  trustsAttachmentLabel?: boolean
 }
 
 function makeService({
   posture = "laptop",
   misreportsCrossDevice = false,
+  trustsAttachmentLabel = false,
   ...fake
 }: ServiceOptions = {}) {
   const ceremony = new FakePasskeyCeremony(fake)
@@ -49,6 +52,7 @@ function makeService({
     ceremony,
     posture: () => posture,
     misreportsCrossDevice: () => misreportsCrossDevice,
+    trustsAttachmentLabel: () => trustsAttachmentLabel,
   })
   return { service, ceremony, storage }
 }
@@ -61,6 +65,8 @@ const phone = (opts: FakeCeremonyOptions = {}) =>
   makeService({ posture: "phone", route: "local", ...opts })
 
 const msk = (bytes: Uint8Array) => deriveMskFromPrfOutput(bytes).toString()
+
+const WINDOWS_HELLO_AAGUID = "08987058-cadc-4b81-b6e1-30de50dcbe96"
 
 /** Address derivation that recognises exactly one master key under exactly one signing key. */
 const deriveFor =
@@ -552,8 +558,8 @@ describe("WebAlphaAuthService.createPasskey", () => {
     expect(result.pubkey).toHaveLength(128)
     const request = ceremony.creates[0]!
     expect(request.authenticatorAttachment).toBe("cross-platform")
-    // No hint: the browser's own sheet offers the phone and the security key alike.
-    expect(request.hints).toBeUndefined()
+    // No route picked: opens on the phone, and names a key so a manager's extension stands aside.
+    expect(request.hints).toEqual(["hybrid", "security-key"])
     expect(request.prfFirstSalt).toBeDefined()
     expect(request.prfSecondSalt).toBeDefined()
   })
@@ -562,6 +568,15 @@ describe("WebAlphaAuthService.createPasskey", () => {
     const { service, ceremony } = laptop()
     await service.createPasskey("@alice", undefined, { route: "security-key" })
     expect(ceremony.creates[0]!.hints).toEqual(["security-key"])
+  })
+
+  it("laptop: the phone route also names a security key, so a manager's extension stands aside", async () => {
+    const { service, ceremony } = laptop({ prfAtCreate: false, createAuthData: false })
+    await service.createPasskey("@alice", undefined, { route: "phone" })
+    expect(ceremony.creates[0]!.authenticatorAttachment).toBe("cross-platform")
+    expect(ceremony.creates[0]!.hints).toEqual(["hybrid", "security-key"])
+    // The follow-up that reads the key material is steered the same way.
+    expect(ceremony.assertRequests[0]!.hints).toEqual(["hybrid", "security-key"])
   })
 
   it("phone: a picked route changes nothing — a phone's own two classes are fixed", async () => {
@@ -585,10 +600,53 @@ describe("WebAlphaAuthService.createPasskey", () => {
 
   it("laptop: a passkey answered locally is refused before any further prompt", async () => {
     const { service, ceremony } = makeService({ posture: "laptop", route: "local" })
+    // A sign-up has no passkey yet: the refusal says where to create one.
     await expect(service.createPasskey("@alice")).rejects.toMatchObject({
       name: "PhoneRequiredError",
+      providerName: undefined,
+      message: new PhoneRequiredError({ ceremony: "create" }).message,
     })
     expect(ceremony.assertRequests).toHaveLength(0)
+  })
+
+  it("laptop: a refused local answer names Windows Hello only when the browser's label is trusted", async () => {
+    const windowsHello = {
+      posture: "laptop",
+      route: "local",
+      aaguid: WINDOWS_HELLO_AAGUID,
+    } as const
+    await expect(
+      makeService({ ...windowsHello, trustsAttachmentLabel: true }).service.createPasskey("@alice"),
+    ).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      providerName: "Windows Hello",
+      message: new PhoneRequiredError({ providerName: "Windows Hello" }).message,
+    })
+    await expect(makeService(windowsHello).service.createPasskey("@alice")).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+      providerName: undefined,
+    })
+  })
+
+  it("laptop: with no injected answer, the live browser decides whether a refusal names Windows Hello", async () => {
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+    })
+    try {
+      const service = new WebAlphaAuthService({
+        storage: new MemoryStorage(),
+        rpId: "localhost",
+        ceremony: new FakePasskeyCeremony({ route: "local", aaguid: WINDOWS_HELLO_AAGUID }),
+        posture: () => "laptop",
+        misreportsCrossDevice: () => false,
+      })
+      await expect(service.createPasskey("@alice")).rejects.toMatchObject({
+        providerName: "Windows Hello",
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it("phone: a passkey answered by another device is refused", async () => {

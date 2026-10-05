@@ -47,6 +47,7 @@ import {
 } from "./features/onboarding/webRegistration"
 import { campaignClaimSigner, walletResumeExtras } from "./features/onboarding/registrationResume"
 import { startCampaignClaimNoticeLoop } from "./features/identity/campaignClaimNotice"
+import { watchWalletPresence } from "./features/identity/walletPresence"
 import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
@@ -107,6 +108,7 @@ import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
 import { OperationsMount } from "./features/operations/OperationsMount"
+import { BroadcastsMount } from "./features/broadcasts/BroadcastsMount"
 
 /** What the active tab hands the app once it may run the wallet. */
 export interface ActiveTabBoot {
@@ -190,6 +192,7 @@ function RegistrationDetectionMount() {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
   useEffect(() => watchRegistrationRail(), [])
+  useEffect(() => watchWalletPresence(), [])
   useEffect(() => {
     const config = getConfig()
     return startDetectionLoop(
@@ -449,6 +452,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                 )}
                 <PxeBootProvider node={services.node} pxeBoot={activeTab.pxeBoot}>
                   <OperationsMount node={services.node} activeSince={activeTab.activeSince} />
+                  <BroadcastsMount />
                   <BrowserRouter>
                     {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                     <ScanNavigationProvider>

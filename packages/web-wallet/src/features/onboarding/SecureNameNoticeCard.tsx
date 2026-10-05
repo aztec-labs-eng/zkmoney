@@ -9,7 +9,8 @@ import {
   STUCK_SWEEP_MS,
   sipaDepositInflightLabel,
   sipaReasonShown,
-  type PendingRegistrationRecord,
+  depositOwed,
+  fundsIn,
 } from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
@@ -25,12 +26,13 @@ import { sipaProcessingObserver } from "../deposit/sipaProcessing"
 import { useDepositAdmission } from "../identity/admission"
 import {
   getPendingStore,
-  registrationSwept,
   useRegistrationEscalated,
   useRegistrationPublishStalled,
-  useTagPresentationPending,
 } from "./webRegistration"
+import { useOpenRegistration } from "./openRegistration"
 import {
+  quoteExpired,
+  reservedUntil,
   signedWithoutSchedule,
   termsUnpriced,
   useChainReadRetry,
@@ -44,21 +46,12 @@ import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrat
 
 const CLOCK_MS = 60_000
 
-/** The active wallet's registration whose deposit landed and whose claim is on the wire: the
- *  only state that is genuinely "claiming". An unfunded or unbroadcast record is still waiting. */
-function claimingRecord(): PendingRegistrationRecord | null {
-  const identity = loadWalletIdentity()
-  const record = getPendingStore().current()
-  if (!identity?.pending || !record || record.phase !== "funded" || !record.broadcast) return null
-  return record.l2Address.toLowerCase() === identity.address.toLowerCase() ? record : null
-}
-
 /**
  * Where the open registration's deposit is on the rail, as the bell's live row words it, or null
  * before the funds are seen and once they are credited. A deposit waiting for its sweep says why,
  * by the shared `sipaReasonShown` rule.
  */
-function railStage(): string | null {
+function railLabel(): string | null {
   const { deposit, shown } = railReason()
   if (!deposit) return null
   return shown
@@ -98,43 +91,20 @@ function subscribeRailStage(onChange: () => void): () => void {
   }
 }
 
-/** The active wallet's registration still waiting for its deposit, if any. */
-export function awaitingDepositRecord(): PendingRegistrationRecord | null {
-  const identity = loadWalletIdentity()
-  const record = getPendingStore().current()
-  if (!identity?.pending || !record || record.phase !== "awaiting_deposit") return null
-  return record.l2Address.toLowerCase() === identity.address.toLowerCase() ? record : null
-}
-
-/**
- * What the activation surfaces read off the open record, as one snapshot: the store hands out
- * fresh objects, which would never settle. The custody stamps are in because a sweep or a funding
- * observed between polls changes them and nothing else.
- */
-export function awaitingDepositKey(): string | null {
-  const open = getPendingStore().current()
-  if (!open) return null
-  return [open.account, open.phase, open.broadcast, open.fundedAt, open.sweptAt, open.sweepTxHash]
-    .map((v) => v ?? "")
-    .join(":")
-}
-
 /**
  * The standing reminder for a name entered before its deposit (registration-fee.md Campaign:
  * Free names enter at once, and a waived reload may enter early): that a deposit is owed and how
  * long the reservation holds. The amount and address are in the deposit prompt (`onActivate`),
- * else the pending step. Gone once the deposit is seen.
+ * else the pending step. Once funds are in it reads as claiming until the name registers.
  */
 export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void } = {}) {
   const navigate = useNavigate()
   const config = getConfig()
-  const claiming = useTagPresentationPending()
   const escalated = useRegistrationEscalated()
-  const key = useSyncExternalStore(
-    (onChange) => getPendingStore().onListChanged(onChange),
-    awaitingDepositKey,
-  )
-  const stage = useSyncExternalStore(subscribeRailStage, railStage)
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const open = useOpenRegistration()
+  const record = open?.record ?? null
+  const rail = useSyncExternalStore(subscribeRailStage, railLabel)
   const moment = useSyncExternalStore(subscribeRailStage, railWaitOpenEnded)
     ? ""
     : " This only takes a moment."
@@ -145,8 +115,6 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, stuckAt - Date.now()))
     return () => clearTimeout(timer)
   }, [stuckAt])
-  const account = key === null ? null : awaitingDepositRecord()?.account ?? null
-  const record = account === null ? null : awaitingDepositRecord()
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
   const publishStalled = useRegistrationPublishStalled(record)
@@ -171,52 +139,22 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
         deductions === undefined),
     retryReads,
   )
-  const [nowMs, setNowMs] = useState(() => Date.now())
   useEffect(() => {
     if (!record) return
     const timer = setInterval(() => setNowMs(Date.now()), CLOCK_MS)
     return () => clearInterval(timer)
   }, [record])
 
-  const identity = loadWalletIdentity()
-  // The claim is still in flight: the same hero, holding, rather than a separate line on Home.
-  // An escalated claim has no background driver left, so it says so and stays the way back in.
-  if (claiming && identity?.handle && claimingRecord()) {
-    return (
-      <button
-        type="button"
-        className="zkm-btn-reset ww-banner ww-banner--activate"
-        data-testid="claiming-notice"
-        aria-label={`Claiming @${identity.handle}`}
-        onClick={() => openTicketClaimReview() || navigate(`/claim/${identity.handle}`)}
-      >
-        <span className="ww-banner__text">
-          <span className="ww-banner__title">Claiming @{identity.handle}</span>
-          <span className="ww-banner__body">
-            {escalated
-              ? "This is taking longer than expected. Check on it."
-              : `${stage ?? "Securing your tag"}.${moment}`}
-          </span>
-        </span>
-        <img src={paylinkCoins} alt="" />
-        <span className="ww-banner__chevron">
-          <Spinner size={12} color="#fff" />
-        </span>
-      </button>
-    )
-  }
-
-  if (!record) return null
+  if (!open || !record) return null
+  const { stage } = open
   // A paylink-funded registration is never asked for an L1 deposit: its link's claim funds the
   // SIPA. What it needs is decided before any price: progress while the address publishes, this
   // page claims or the burn is on its way; the claim while the bound link is on this tab; else the
   // way back to the link or the renewal.
   const ticket = ticketActivation(record, terms, getWithdrawalStore().list(), nowMs)
   if (ticket) {
-    const reservedUntil =
-      terms?.deadline && terms.deadline > 0
-        ? ` until ${formatDateLabel(terms.deadline * 1000)}`
-        : ""
+    const holdEnds = reservedUntil(terms, nowMs)
+    const heldFor = holdEnds === undefined ? "" : ` until ${formatDateLabel(holdEnds)}`
     // The burn's record is written before its batch signs, so `submitted` alone would read as sent
     // too early: the page's own claim covers proving, the passkey and the send.
     const claimingLink = claimRunning && (ticket.state === "ready" || ticket.state === "submitted")
@@ -240,20 +178,20 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     const body = claimingLink
       ? "Claiming your payment. Approve with your passkey when asked."
       : ticket.state === "submitted"
-      ? stage
-        ? `${stage}. This only takes a moment.`
+      ? rail
+        ? `${rail}. This only takes a moment.`
         : `Payment claimed. @${record.tag} registers once the network sweeps the deposit. Nothing to send.`
       : publishing
       ? "Publishing your deposit address. The payment you were sent funds it next."
       : ticket.state === "ready"
-      ? `@${record.tag} is reserved${reservedUntil}. The payment you were sent funds it. Claim it to finish.`
+      ? `@${record.tag} is reserved${heldFor}. The payment you were sent funds it. Claim it to finish.`
       : ticket.state === "blocked"
       ? "The renewed price is not one the payment covers. Check on the registration."
       : ticket.state === "renew"
       ? `The reservation for @${record.tag} needs a fresh quote. Open it to renew.`
       : ticket.state === "unpublished"
       ? "Your deposit address was not published. Check on it to try again."
-      : `@${record.tag} is reserved${reservedUntil}. Open the payment link you were sent again to claim it and fund the tag.`
+      : `@${record.tag} is reserved${heldFor}. Open the payment link you were sent again to claim it and fund the tag.`
     return (
       <button
         type="button"
@@ -288,8 +226,9 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     deductions?.fpcCut,
   )
   // A past refund holds this hero only while the restart it calls for is still owed: a registration
-  // resumed under the corrected quote wants its deposit again.
-  if (depositAdmitted || needsRefund) {
+  // resumed under the corrected quote wants its deposit again. A funded one is the sweep's to finish
+  // unless its committed quote must be recovered first.
+  if (needsRefund || (record.phase === "awaiting_deposit" && depositAdmitted)) {
     return (
       <button
         type="button"
@@ -324,29 +263,52 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
       </button>
     )
   }
+  // Funds are in: the hero holds and spins until the name is registered. A deposit still waiting
+  // for its sweep after the background driver gave up says so and stays the way back in.
+  if (fundsIn(stage) || stage === "funding") {
+    const stuck = escalated && (stage === "received" || stage === "sweeping")
+    return (
+      <button
+        type="button"
+        className="zkm-btn-reset ww-banner ww-banner--activate"
+        data-testid="claiming-notice"
+        aria-label={`Claiming @${record.tag}`}
+        // The sheet holds a registration only while it awaits its deposit; a promoted one is
+        // followed on its pending step.
+        onClick={() =>
+          openTicketClaimReview() ||
+          (onActivate && record.phase === "awaiting_deposit"
+            ? onActivate()
+            : navigate(`/claim/${record.tag}`))
+        }
+      >
+        <span className="ww-banner__text">
+          <span className="ww-banner__title">Claiming @{record.tag}</span>
+          <span className="ww-banner__body">
+            {stuck
+              ? "This is taking longer than expected. Check on it."
+              : `${
+                  rail ?? (stage === "funding" ? "Securing your tag" : "Deposit received")
+                }.${moment}`}
+          </span>
+        </span>
+        <img src={paylinkCoins} alt="" />
+        <span className="ww-banner__chevron" data-testid="deposit-detected">
+          <Spinner size={12} color="#fff" />
+        </span>
+      </button>
+    )
+  }
+  if (!depositOwed(stage)) return null
   // An unpriced quote cannot waive a fee it never priced.
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
-  // A swept deposit is past its deadline and its publication: the sweep is what registers the name.
-  const swept = registrationSwept(record)
   // Past the stored deadline the resume path signs a fresh quote, so the banner leads back there.
-  const quoteStale = !swept && terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
+  const quoteStale = quoteExpired(terms, nowMs)
   const paused = unsignedFallback && chainAmounts === null
   // An unpublished address is not asked for: the pending step's retry publishes it first.
-  const stalled = !quoteStale && !paused && !swept && publishStalled
-  /**
-   * The deposit landed at the address, or was already swept from it, and no detection tick has
-   * promoted the record yet. The money is in: the hero reads as claiming and spins, rather than
-   * asking again for what was just sent.
-   */
-  // `stage` is the SIPA rail's own read of the deposit, which the bell shows too; it can see the
-  // funds land or the sweep begin before the record's detection tick stamps them. Reading it here
-  // keeps the hero in step with the bell: it spins and reads as claiming the moment either source
-  // shows money in, rather than asking for a deposit the bell already reports moving.
-  const detected =
-    !quoteStale && !paused && !stalled && (record.fundedAt !== undefined || swept || stage !== null)
-  // A live quote's deadline is the headline. The amount it holds is the sheet's to name.
-  const held =
-    !quoteStale && terms !== null && terms.deadline > 0 ? terms.deadline * 1000 : undefined
+  const stalled = !quoteStale && !paused && publishStalled
+  // The hold is the headline. The amount it holds is the sheet's to name.
+  const held = quoteStale ? undefined : reservedUntil(terms, nowMs)
   const heldLine =
     held === undefined
       ? undefined
@@ -371,8 +333,6 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
             ? "Refresh your deposit"
             : paused
             ? "Activation is paused"
-            : detected
-            ? `Claiming @${record.tag}`
             : "Activate account"}
         </span>
         <span className="ww-banner__body">
@@ -384,8 +344,6 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
             `${
               heldLine ? `${heldLine} ` : ""
             }Your deposit address was not published. Check on it to try again.`
-          ) : detected ? (
-            `${stage ?? "Deposit received"}.${moment}`
           ) : (
             <>
               {heldLine !== undefined && (
@@ -400,15 +358,8 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
         </span>
       </span>
       <img src={paylinkCoins} alt="" />
-      <span
-        className="ww-banner__chevron"
-        {...(detected ? { "data-testid": "deposit-detected" } : {})}
-      >
-        {detected ? (
-          <Spinner size={12} color="#fff" />
-        ) : (
-          <Icon name="chevron-right" size={8.5} color="#fff" />
-        )}
+      <span className="ww-banner__chevron">
+        <Icon name="chevron-right" size={8.5} color="#fff" />
       </span>
     </button>
   )

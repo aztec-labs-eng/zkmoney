@@ -1,19 +1,19 @@
 # Metrics environments
 
-Hosted wallet and campaign metrics have two destinations: staging for development, previews, and staging deployments; production for released products. Wallet, campaign, and paylink-page metrics share one PostHog project within each destination. The selected blockchain network and Vite's production build mode do not determine the metrics environment.
+Hosted wallet and campaign browser metrics have three ingest destinations: dev, staging, and production. Previews use staging; released products use production. The selected blockchain network and Vite's production build mode do not determine the metrics environment. Dev has its own analytics Postgres database; its server-side PostHog forwarding still uses the staging-named configuration fields, so use a distinct dev capture key and project when enabling it.
 
-ULT-829 identified the original pre-release database as staging. Production uses separate databases and a separate PostHog project. Environment separation is based on deployment configuration; event timestamps do not select or exclude an environment.
+ULT-829 identified the original pre-release database as staging; historical dev events already sent there stay there. Dev and production use separate databases and PostHog projects; no historical events are copied. Environment separation is based on deployment configuration; event timestamps do not select or exclude an environment.
 
 ## Routing
 
-| Producer | Staging destination | Production destination |
-| --- | --- | --- |
-| Hosted wallet, including error reports and paylink lifecycle events | Same-origin `/svc/usage`, through the staging proxy to staging `zkmoney-api` and its Postgres database | Same-origin `/svc/usage`, through the production proxy to production `zkmoney-api` and its Postgres database |
-| Campaign browser pings and reports | `https://wallet.staging.zk.money/svc/usage` | `https://wallet.zk.money/svc/usage` |
-| Paylink landing beacon and hop | Every host except `paylink.zk.money` uses the staging wallet proxy and forwards to `wallet.staging.zk.money` | `paylink.zk.money` uses the production wallet proxy and forwards to `wallet.zk.money` |
-| Campaign facts | Dev and staging campaign databases forward to staging PostHog when enabled | The production campaign database forwards facts to production PostHog |
+| Producer | Dev destination | Staging destination | Production destination |
+| --- | --- | --- | --- |
+| Hosted wallet, including error reports and paylink lifecycle events | Same-origin `/svc/usage`, through the dev proxy to dev `zkmoney-api` and Postgres | Same-origin `/svc/usage`, through the staging proxy to staging `zkmoney-api` and Postgres | Same-origin `/svc/usage`, through the production proxy to production `zkmoney-api` and Postgres |
+| Campaign browser pings and reports | `https://wallet.dev.zk.money/svc/usage` | `https://wallet.staging.zk.money/svc/usage` | `https://wallet.zk.money/svc/usage` |
+| Paylink landing beacon and hop | No dev paylink landing host | Every host except `paylink.zk.money` uses the staging wallet proxy and forwards to `wallet.staging.zk.money` | `paylink.zk.money` uses the production wallet proxy and forwards to `wallet.zk.money` |
+| Campaign facts | Dev RDS forwards with the dev tier's `POSTHOG_STAGING_*` values when enabled | Staging RDS forwards to staging PostHog when enabled | Production RDS forwards to production PostHog |
 
-The wallet edge admits unauthenticated `POST /svc/usage/events` and `POST /svc/usage/error-reports` on its exact configured wallet hostname. This lets campaign pings, campaign reports, and paylink landing beacons reach ingestion while wallet and preview pages remain protected. Other methods and service paths remain gated, including those two paths on wallet preview hosts and the bare CloudFront hostname. Campaign previews send metrics to the canonical staging wallet proxy, even when their campaign API uses production. The proxy still requires CloudFront’s origin credential, checks its route allowlist, and adds the environment’s ingest key server-side; the API retains its validation, rate limits, and export allowlists. No client ingest key, cookie, or basic-auth header is needed.
+The wallet edge admits unauthenticated `POST /svc/usage/events` and `POST /svc/usage/error-reports` on its exact configured wallet hostname. This lets campaign pings, campaign reports, and paylink landing beacons reach ingestion without opening wallet or preview pages. While a tier's `basic-auth` key exists, other methods and service paths stay gated, including those two paths on wallet preview hosts and the bare CloudFront hostname. Once that key is deleted, every path on the tier's wallet alias and its `wallet-pr-<n>` previews is public; the prod-backed preview host stays gated. Campaign previews send metrics to the canonical staging wallet proxy, even when their campaign API uses production. The proxy still requires CloudFront’s origin credential, checks its route allowlist, and adds the environment’s ingest key server-side; the API retains its validation, rate limits, and export allowlists. No client ingest key, cookie, or basic-auth header is needed.
 
 Campaign databases remain operational databases for their respective deployments. This change does not combine their users, invitations, or credentials. Error reports stay in the appropriate analytics Postgres database, and staff read them through the cloud-console. zkmoney-api does not export reports to PostHog, including when the environment’s capture key is configured. See [Error reports](./dashboards.md#error-reports-ult-827) for reading, retention and the dormant delivery schema. Wallet consent, demo suppression, anonymous IDs, event/property allowlists, paylink peppers, and the delayed/coarsened paylink export still apply.
 
@@ -29,10 +29,10 @@ The API derives its destination from `OBSIDION_TIER`: only `prod` selects produc
 | `POSTHOG_STAGING_HOST`, `POSTHOG_PRODUCTION_HOST` | Optional environment-specific overrides of the capture host. |
 | `POSTHOG_STAGING_PROJECT_ID` | Staging project ID for verification and dashboard seeding. |
 | `POSTHOG_PRODUCTION_PROJECT_ID` | New production project ID for verification and dashboard seeding. |
-| `VITE_METRICS_ENVIRONMENT` | `staging` or `production`, selected explicitly by hosted wallet deployment tooling. Campaign builds default to staging. |
+| `VITE_METRICS_ENVIRONMENT` | `dev`, `staging`, or `production`, selected explicitly by hosted wallet and campaign deployment tooling. Untargeted local campaign builds default to staging. |
 | `VITE_ZKMONEY_API_URL` | Wallet analytics endpoint; absent keeps wallet analytics disabled. Hosted wallets use `/svc/usage`. Builds with an explicit metrics environment require absolute overrides to use that tier's wallet proxy, or a localhost proxy for development. The reserved `http://analytics.e2e.invalid` endpoint is accepted only for staging wallet tests and cannot be published. |
 
-Store API values under `/obsidion/<staging|prod>/zkmoney-api/` in SSM. The dedicated hosted campaign facts worker reads its tier's capture key, project ID, and `POSTHOG_<ENVIRONMENT>_HOST` override or shared `POSTHOG_HOST` directly from that tree in `eu-west-2` on every invocation. It reads the facts UUID key from `/obsidion/<tier>/launch-campaign-facts/FACTS_UUID_KEY` in the same region. The dev API task and local campaign forwarder use the campaign secret or local environment for capture settings; the API task reads its UUID key from SSM. Tokens stay server-side. The project IDs are not credentials.
+Store API values under `/obsidion/<dev|staging|prod>/zkmoney-api/` in SSM. The dedicated hosted campaign facts worker reads its tier's capture key, project ID, and `POSTHOG_<ENVIRONMENT>_HOST` override or shared `POSTHOG_HOST` directly from that tree in `eu-west-2` on every invocation. It reads the facts UUID key from `/obsidion/<tier>/launch-campaign-facts/FACTS_UUID_KEY` in the same region. The dev API task and local campaign forwarder use the campaign secret or local environment for capture settings; the API task reads its UUID key from SSM. Tokens stay server-side. The project IDs are not credentials.
 
 Both PostHog senders stamp `metrics_environment` from deployment configuration. Client properties cannot override it. Forwarding uses the selected environment’s records and normal cursors, without a release-date filter. Campaign `--reset` replays facts after each stream's UUID adoption floor; `--reset --include-legacy` also replays earlier facts. Paylink exports keep their privacy delay and day-truncated timestamps, and move their cursor only over batches PostHog acknowledged (see [Paylink export delivery and recovery](./dashboards.md#paylink-export-delivery-and-recovery)).
 
@@ -61,7 +61,7 @@ The hosted facts schedule targets `launch-campaign-facts-<env>` with `{"lcwTask"
 
 ## Campaign delivery diagnostic
 
-The edge fix requires a staging infrastructure apply through `iac/zkmoney-app`; publishing a campaign or wallet bundle does not update the CloudFront function. Keep `basic_auth_required` enabled and keep both KVS credentials. After the apply, run this check from an operator shell. It sends the campaign's credential-free, CORS-simple POST shape with an intentionally invalid body. The expected API validation errors prove that both requests passed the edge and proxy authentication without adding analytics rows or error reports. They do not prove database writes or PostHog ingestion.
+The edge fix requires a staging infrastructure apply through `iac/zkmoney-app`; publishing a campaign or wallet bundle does not update the CloudFront function. After the apply, run this check from an operator shell. It sends the campaign's credential-free, CORS-simple POST shape with an intentionally invalid body. The expected API validation errors prove that both requests passed the edge and proxy authentication without adding analytics rows or error reports. They do not prove database writes or PostHog ingestion.
 
 ```sh
 # Repeat for the preview flavor under test:
@@ -84,13 +84,6 @@ for (const [path, expectedError] of [["events", "invalid event"], ["error-report
     throw new Error(`${path}: expected API validation error, got HTTP ${response.status}`)
   }
   console.log(`${path}: edge and proxy authentication passed`)
-}
-for (const url of [wallet, origin]) {
-  const response = await fetch(url, { credentials: "omit", signal: AbortSignal.timeout(15000) })
-  if (response.status !== 401 || !response.headers.has("www-authenticate")) {
-    throw new Error(`${url}: expected the page's basic-auth challenge, got HTTP ${response.status}`)
-  }
-  console.log(`${url}: page remains password-protected`)
 }
 JS
 ```

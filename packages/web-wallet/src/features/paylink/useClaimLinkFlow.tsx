@@ -14,6 +14,9 @@ import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { useDepositSkim, useSweepDeductions } from "../onboarding/registrationTerms"
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
+import { useRegistrationPublishStalled } from "../onboarding/webRegistration"
+import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
+import { useOweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
 import { getWithdrawalStore, type WithdrawStage } from "../withdraw/withdrawGateway"
 import { usePolledChainSeconds } from "./chainTime"
 import {
@@ -45,6 +48,13 @@ import { obtainEmailClaimProof } from "./emailClaim"
 import { GoogleSignInCancelled } from "./googleAuth"
 import { watchLink } from "./linkStatus"
 import { paylinkSignupQuote } from "./paylinkSignupQuote"
+import { useRegistrationSpeed } from "./registrationProverTip"
+import { SpeedRow } from "../withdraw/speedChoice"
+import {
+  commitRegistrationProverTip,
+  committedProverTip,
+  useRegistrationTerms,
+} from "../onboarding/registrationTerms"
 import {
   claimLinkToL1,
   planLinkClaimSwap,
@@ -410,7 +420,16 @@ export function useClaimLinkFlow(
   // offering Accept again. The withdrawal record's own live row reports the burn; the stash clears
   // only once it mined.
   const claimToL1 = (
-    { recipient, screener, walletName, receiveAsset, quote, zkProof, swap }: ClaimToL1Choice,
+    {
+      recipient,
+      screener,
+      walletName,
+      receiveAsset,
+      quote,
+      zkProof,
+      swap,
+      proverTip,
+    }: ClaimToL1Choice,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
     if (!fragment || !link || isClaimRunning(fragment)) return Promise.resolve()
@@ -433,6 +452,7 @@ export function useClaimLinkFlow(
       quote,
       zkProof,
       swap,
+      proverTip,
     )
       .then(() => clearClaimStash(owned))
       .finally(() => endClaim(owned))
@@ -443,9 +463,18 @@ export function useClaimLinkFlow(
     onDone()
   }
 
-  const hold = continuation
-    ? ticketHoldNotice(continuation.activation.state, continuation.record.tag)
-    : undefined
+  // Home claims a ticket's payment into the address once it is published, so this flow owes it.
+  useOweRegistrationBroadcast(
+    continuation?.record,
+    continuation?.activation.state === "unpublished",
+  )
+  const publishStalled = useRegistrationPublishStalled(continuation?.record ?? null)
+  // The ledger publishes the address on its own; only a stalled publish needs the registration page.
+  const publishing = continuation?.activation.state === "unpublished" && !publishStalled
+  const hold =
+    continuation && !publishing
+      ? ticketHoldNotice(continuation.activation.state, continuation.record.tag)
+      : undefined
   // The review's amount: the note as the signup read it, else as this prompt's own read has it.
   const paylinkAmount =
     continuation?.stash.amount !== undefined
@@ -469,6 +498,39 @@ export function useClaimLinkFlow(
       unreadable ||
       (link !== null && link.status !== "unclaimed") ||
       (fragment !== null && autoClaimed.has(fragment)))
+  // Only a ready signup has a fundable quote; the split it was offered stands in.
+  const reviewSchedule = !continuation
+    ? undefined
+    : continuation.activation.state === "ready"
+    ? continuation.activation.schedule
+    : {
+        fee: BigInt(continuation.stash.schedule.fee),
+        min: BigInt(continuation.stash.schedule.minDeposit),
+      }
+  // Home's own claim burns what the signup committed; only the review on screen quotes again.
+  const reviewShown =
+    reviewing && !!fragment && !!link && !l1Open && !(claiming && !requested) && !running
+  const reviewRecord = continuation?.record
+  const reviewTerms = useRegistrationTerms(reviewRecord?.account, reviewRecord?.tag)
+  const reviewSpeed = useRegistrationSpeed({
+    active: reviewShown,
+    node: obsidionWallet?.node,
+    noteAmount: paylinkAmount,
+    schedule: reviewSchedule,
+    cuts:
+      deductions === undefined
+        ? undefined
+        : { withdrawalCut: deductions.fpcCut, depositCut: deductions.fpcCut },
+    initialSpeed: reviewTerms?.speed,
+    onCommit: (tip, speed) => {
+      if (reviewRecord)
+        commitRegistrationProverTip(reviewRecord.account, reviewRecord.tag, tip, speed)
+    },
+    commitKey: reviewRecord && `${reviewRecord.account}:${reviewRecord.tag}`,
+  })
+  // A review opened over a running claim shows the tip that claim burns.
+  const proverTip =
+    reviewSpeed.proverTip ?? (reviewShown ? undefined : committedProverTip(reviewTerms))
 
   const modal =
     !fragment || !link ? null : l1Open ? (
@@ -478,11 +540,20 @@ export function useClaimLinkFlow(
         onClose={() => setL1Open(false)}
         onHandOff={onDone}
         onConfirm={claimToL1}
-        planSwap={(recipient, receiveAsset, quote, amount) =>
+        planSwap={(recipient, receiveAsset, quote, amount, proverTip) =>
           claimDeps
-            ? planLinkClaimSwap(claimDeps, fragment, amount, recipient, receiveAsset, quote)
+            ? planLinkClaimSwap(
+                claimDeps,
+                fragment,
+                amount,
+                recipient,
+                receiveAsset,
+                quote,
+                proverTip,
+              )
             : Promise.reject(new Error("The wallet is still loading — try again in a moment"))
         }
+        node={obsidionWallet?.node}
       />
     ) : claiming && !(continuation && requested) ? (
       <ClaimProvingModal
@@ -495,24 +566,19 @@ export function useClaimLinkFlow(
       // a claim runs on in the background, its status the review's word.
       <ClaimReviewStep
         quote={
-          deductions === undefined
+          deductions === undefined || !reviewSchedule || proverTip === undefined
             ? undefined
             : paylinkSignupQuote({
                 ...(paylinkAmount !== undefined ? { paylink: paylinkAmount } : {}),
-                // Only a ready signup has a fundable quote; the split it was offered stands in.
-                schedule:
-                  continuation.activation.state === "ready"
-                    ? continuation.activation.schedule
-                    : {
-                        fee: BigInt(continuation.stash.schedule.fee),
-                        min: BigInt(continuation.stash.schedule.minDeposit),
-                      },
+                schedule: reviewSchedule,
                 cuts: { withdrawalCut: deductions.fpcCut, depositCut: deductions.fpcCut },
                 sweepFee,
+                proverTip,
               })
         }
         tokenSymbol={WALLET_TOKEN_SYMBOL}
         tokenDecimals={tokenDecimalsForNetwork(config.network)}
+        speed={<SpeedRow choice={reviewSpeed.choice} outcome={reviewSpeed.outcome} />}
         memo={continuation.stash.memo ?? link.memo}
         busy={claiming}
         onHandOff={handOff}
@@ -522,6 +588,8 @@ export function useClaimLinkFlow(
           // the link and the sweep notice says what happens next.
           running
             ? undefined
+            : publishing
+            ? closedLinkMessage(link.status)
             : continuation.activation.state === "submitted"
             ? hold
             : closedLinkMessage(link.status) ??
@@ -535,7 +603,12 @@ export function useClaimLinkFlow(
                 : undefined)
         }
         notices={
-          hold && continuation.activation.state !== "submitted" ? (
+          publishing ? (
+            <BroadcastStatusRow
+              address={continuation.record.sipaAddress}
+              fallback="Publishing your deposit address. The payment funds it once that lands."
+            />
+          ) : hold && continuation.activation.state !== "submitted" ? (
             <button
               type="button"
               className="zkm-btn-reset ww-send-to__link"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Load SSM parameters into GITHUB_ENV, masked. Required ones fail the job when empty;
-# optional ones warn, for deploy scopes that don't need them.
+# Load SSM parameters into GITHUB_ENV. Mask values in GitHub Actions; keep them off local stdout.
+# Required ones fail the job when empty; optional ones warn for deploy scopes that don't need them.
 #
 # Each PARAMS line is `<path-prefix> <KEY> [ALIAS]` — the alias exists because a
 # step-level `env: X: ${{ env.Y }}` drops masked values. OPTIONAL_PARAMS lines take
@@ -26,7 +26,9 @@ read_param() {
 }
 
 publish() {
-  echo "::add-mask::$2"
+  if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+    echo "::add-mask::$2"
+  fi
   echo "$1=$2" >> "${GITHUB_ENV}"
 }
 

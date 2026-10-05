@@ -42,7 +42,11 @@ import {
 import { predictLegacySIPA } from "@oxide/l1-contracts/legacy_sipa.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { buildDepositIntent, deriveRecoveryAddress } from "@obsidion/sdk"
-import { runSipaRecovery, sipaDeployArgCandidates } from "../../src/oxide/sipaRecovery"
+import {
+  runSipaRecovery,
+  sipaDeployArgCandidates,
+  type SipaRecoveryDeps,
+} from "../../src/oxide/sipaRecovery"
 import { signAccountDigest } from "../../src/oxide/accountSignature"
 
 const deployer = privateKeyToAccount(
@@ -165,7 +169,7 @@ it("recovers a saved account deposit with both contracts initially undeployed, t
       record,
       stealthKey: stealth,
       target,
-      token,
+      tokens: [token],
       chainId: foundry.id,
       accountInitCode:
         attempt === 0 ? encodeAccountInitCode(accountFactory, bootstrap.address) : undefined,
@@ -209,7 +213,7 @@ it("recovers a saved account deposit with both contracts initially undeployed, t
   }
 })
 
-it("recovers ETH sent to an undeployed account deposit through recoverETH", async () => {
+it("recovers ETH and a token sent to an undeployed account deposit in one transaction", async () => {
   const account = await predictAccountAddress(client, accountFactory, bootstrap.address)
   const intentHash = keccak256(toBytes("eth-recovery"))
   const recoveryCommitment = deriveRecoveryCommitment(
@@ -252,13 +256,10 @@ it("recovers ETH sent to an undeployed account deposit through recoverETH", asyn
     }),
   )
   expect(await readDeployed(sipa)).toBe(false)
-  const before = await client.getBalance({ address: target })
-
-  await runSipaRecovery({
+  const deps: Omit<SipaRecoveryDeps, "tokens"> = {
     record,
     stealthKey: stealth,
     target,
-    token: zeroAddress,
     chainId: foundry.id,
     accountInitCode: (await readDeployed(account))
       ? undefined
@@ -291,10 +292,20 @@ it("recovers ETH sent to an undeployed account deposit through recoverETH", asyn
     sendTransaction,
     waitForReceipt,
     store: { get: () => undefined, upsert: vi.fn(async () => undefined) },
-  })
+  }
+  await expect(runSipaRecovery({ ...deps, tokens: [zeroAddress, token] })).rejects.toThrow()
+  expect(await client.getBalance({ address: sipa })).toBe(parseEther("0.5"))
+  expect(await readDeployed(sipa)).toBe(false)
+
+  await mint(sipa)
+  const before = await client.getBalance({ address: target })
+  const tokensBefore = await balance(target)
+  await runSipaRecovery({ ...deps, tokens: [zeroAddress, token] })
 
   expect(await client.getBalance({ address: sipa })).toBe(0n)
   expect(await client.getBalance({ address: target })).toBe(before + parseEther("0.5"))
+  expect(await balance(sipa)).toBe(0n)
+  expect(await balance(target)).toBe(tokensBefore + amount)
 })
 
 describe.each([false, true])("historical persisted deposit (resweepable=%s)", (resweepable) => {
@@ -365,7 +376,7 @@ describe.each([false, true])("historical persisted deposit (resweepable=%s)", (r
         record,
         stealthKey: stealth,
         target,
-        token,
+        tokens: [token],
         chainId: foundry.id,
         deployment: {
           readDeployed,

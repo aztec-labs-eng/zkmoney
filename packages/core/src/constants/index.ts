@@ -499,10 +499,10 @@ export const PUBLIC_TX_LIMIT_USD = 2_500
 export const WITHDRAW_RELAYER_TIP = 100_000_000_000_000_000n
 
 /**
- * What a golden-ticket registration withdrawal offers the prover for faster proving. Hardcoded ~$1
- * until live pricing exists. The portal deducts it before the relayer tip; SIPA receives the rest.
+ * The gas price a withdrawal's prover tip is quoted at, as a share of the price read now, in basis
+ * points: 1.5x. The prover decides minutes after the burn, and gas can rise in between.
  */
-export const GOLDEN_TICKET_PROVER_TIP = 10n ** 18n
+export const PROVER_TIP_GAS_PRICE_BUFFER_BPS = 15_000n
 
 /** "GOLD": separator for the golden ticket nullifier, so it never matches a note's own nullifier. */
 export const DOM_SEP__GOLDEN_TICKET = 0x474f4c44

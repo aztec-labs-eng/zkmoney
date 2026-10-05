@@ -13,11 +13,6 @@
 // passes the gate in place of the header. It is read only while a credential exists, so it never
 // arms or disarms the curtain, and replacing the credential revokes it.
 //
-// Preview hosts never disarm: they serve PR-authored bundles under the tier's passkey RP, so they
-// read their own key "preview-basic-auth" (falling back to "basic-auth" only while that key still
-// exists) and 503 without one regardless of BASIC_AUTH_REQUIRED. Deleting the canonical key at
-// launch therefore opens the canonical host alone.
-//
 // Link previews: a shared link lands in a chat as /link#… or /request#…, and the crawler behind
 // the card fetches the path alone with no way to answer a challenge. Wallet apps fetch the
 // WalletConnect icon the same way. GET and HEAD of exactly /link, /request, the card image /og.png
@@ -31,8 +26,9 @@
 // Other methods, service paths, and preview hosts keep their basic-auth gate.
 //
 // Preview hosts: a wallet-pr-<n>.<zone> host (reachable via the distribution's wildcard alias)
-// serves the bucket's previews/wallet-pr-<n>/ prefix — every URI except /svc/* is prefixed, so
-// the bundle's absolute /assets/ paths resolve inside the preview without a Vite base change.
+// shares the canonical gate and serves the bucket's previews/wallet-pr-<n>/ prefix — every URI
+// except /svc/* is prefixed, so the bundle's absolute /assets/ paths resolve inside the preview
+// without a Vite base change.
 // The wallet alias itself (and the bare *.cloudfront.net domain) serves the bucket root; any other
 // host the wildcard alias catches (a typo, a stray subdomain, one whose left-most label happens to
 // be "wallet") 404s rather than mirror the wallet on an arbitrary origin under the passkey RP.
@@ -50,8 +46,7 @@ const kvs = cf.kvs();
 const PREVIEW_LABEL = /^wallet-pr-\d+$/;
 const WALLET_HOSTNAME = '${wallet_hostname}';
 const BASIC_AUTH_REQUIRED = ${basic_auth_required};
-const CANONICAL_KEY = 'basic-auth';
-const PREVIEW_KEY = 'preview-basic-auth';
+const CREDENTIAL_KEY = 'basic-auth';
 // Name and derivation match viewer-response.js; viewer-request.test.mjs fails when they drift.
 const REMEMBER_COOKIE = '__Host-basic-auth';
 
@@ -59,22 +54,14 @@ function unavailable() {
   return { statusCode: 503, statusDescription: 'Service Unavailable' };
 }
 
-async function readCredential(key) {
+async function readCredential() {
   try {
-    if (!(await kvs.exists(key))) return { state: 'missing' };
-    const value = await kvs.get(key);
+    if (!(await kvs.exists(CREDENTIAL_KEY))) return { state: 'missing' };
+    const value = await kvs.get(CREDENTIAL_KEY);
     return value ? { state: 'present', value } : { state: 'unavailable' };
   } catch (e) {
     return { state: 'unavailable' };
   }
-}
-
-// A preview host's own key wins outright; the canonical key is only consulted while the preview
-// key is absent, so seeding it can precede the launch that deletes the canonical one.
-async function readBasicAuthCredential(preview) {
-  if (!preview) return readCredential(CANONICAL_KEY);
-  const own = await readCredential(PREVIEW_KEY);
-  return own.state === 'missing' ? readCredential(CANONICAL_KEY) : own;
 }
 
 function isLinkPreview(request) {
@@ -150,9 +137,9 @@ async function handler(event) {
   const servesWallet = (!!WALLET_HOSTNAME && host === WALLET_HOSTNAME) || preview;
   const publicPreview = servesWallet && isLinkPreview(request);
   if (!publicMetrics && !publicPreview) {
-    const credential = await readBasicAuthCredential(preview);
+    const credential = await readCredential();
     if (credential.state === 'unavailable') return unavailable();
-    if (credential.state === 'missing' && (BASIC_AUTH_REQUIRED || preview)) return unavailable();
+    if (credential.state === 'missing' && BASIC_AUTH_REQUIRED) return unavailable();
     if (credential.state === 'present') {
       const auth = request.headers.authorization;
       if (!(auth && auth.value === credential.value) && !remembered(request, credential.value)) {

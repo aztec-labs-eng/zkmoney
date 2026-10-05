@@ -11,6 +11,7 @@ import { Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   SWAP_QUOTE_REFRESH_MS,
   SwapFeeNote,
+  SwapGasWarning,
   swapFloorAtomic,
   swapTipIsHigh,
   useSwapSimulation,
@@ -30,6 +31,7 @@ const fee = (swapRelayerTip = TIP) => ({
   fpcFundingCut: CUT,
   swapRelayerTip,
   swapGas: SWAP_GAS,
+  proverTip: 0n,
   floorAtomic: WITHDRAW_RELAYER_TIP + CUT + swapRelayerTip,
 })
 const usdc = (amountOut: bigint): SwapQuote => ({
@@ -50,6 +52,7 @@ function Harness({
   sourceKey,
   simulate,
   readCut = readPortalCut,
+  proverTip,
   onState,
 }: {
   receiveAsset: WithdrawalReceiveAsset
@@ -58,6 +61,7 @@ function Harness({
   sourceKey?: string
   simulate: SimulateSwap
   readCut?: () => Promise<bigint>
+  proverTip?: bigint
   /** Every render's status, so a one-frame flash the DOM no longer holds is still catchable. */
   onState?: (state: WithdrawalQuoteState) => void
 }) {
@@ -69,13 +73,15 @@ function Harness({
     sourceKey,
     simulate,
     readCut,
+    proverTip,
     debounceMs: 300,
   })
   onState?.(state)
   return (
     <>
       <WithdrawalEstimate receiveAsset={receiveAsset} state={state} />
-      <SwapFeeNote state={state} amountAtomic={amountAtomic} />
+      <SwapFeeNote state={state} />
+      <SwapGasWarning state={state} amountAtomic={amountAtomic} />
       <output data-testid="floor">{swapFloorAtomic(state).toString()}</output>
     </>
   )
@@ -143,6 +149,7 @@ describe("useSwapSimulation", () => {
       output: "USDC",
       amountAtomic: 2_000_000_000_000_000_000n,
       recipient: RECIPIENT,
+      proverTip: 0n,
       previousTip: undefined,
     })
     await act(async () => pending.resolve(usdc(1_999_123n)))
@@ -165,6 +172,24 @@ describe("useSwapSimulation", () => {
     expect(container.textContent).toContain("2 DAI")
     expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT)
     expect(simulate).not.toHaveBeenCalled()
+  })
+
+  it("adds a prover tip to the direct route's floor", async () => {
+    await render({ receiveAsset: "DAI", simulate: vi.fn(), proverTip: 2n })
+    await tick(0)
+    expect(floor()).toBe(WITHDRAW_RELAYER_TIP + CUT + 2n)
+  })
+
+  it("simulates a swap net of the prover tip, and re-simulates when it changes", async () => {
+    const simulate = vi.fn<SimulateSwap>().mockResolvedValue(usdc(12n))
+    const props = { receiveAsset: "USDC" as const, amountAtomic: 100n * 10n ** 18n, simulate }
+    await render({ ...props, proverTip: 2n })
+    await tick(300)
+    expect(simulate.mock.lastCall?.[0].proverTip).toBe(2n)
+    await render({ ...props, proverTip: 5n })
+    await tick(300)
+    expect(simulate).toHaveBeenCalledTimes(2)
+    expect(simulate.mock.lastCall?.[0].proverTip).toBe(5n)
   })
 
   it("closes the direct route when the portal's cut cannot be read", async () => {

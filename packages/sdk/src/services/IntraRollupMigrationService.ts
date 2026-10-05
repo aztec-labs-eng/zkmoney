@@ -219,13 +219,14 @@ export class IntraRollupMigrationService {
 
   /**
    * Fetch the oxide env manifest and return the pinned deployment alongside the other deployments
-   * on its rollup. Every historic portal may still hold user funds — the historic tuples are the
-   * residual probe's inputs, and `historic.length === 0` is the steady state that costs nothing.
-   * No cache: unlike {@link detectMigration}, presence of other deployments is a manifest fact,
-   * not a diff.
+   * on its rollup whose portal escrows the same underlying. Every historic portal may still hold
+   * user funds — the historic tuples are the residual probe's inputs, and `historic.length === 0`
+   * is the steady state that costs nothing. An entry whose portal holds another asset (the Sky
+   * sUSDS portal) is a separate product, not an older generation. No cache: unlike
+   * {@link detectMigration}, presence of other deployments is a manifest fact, not a diff.
    */
   static async detectHistoricDeployments(
-    args: PinnedManifestArgs,
+    args: PinnedManifestArgs & { publicClient: PublicClient },
   ): Promise<{ current: OxideEnvTuple; historic: OxideEnvTuple[] }> {
     const fetchImpl = args.fetchImpl ?? fetch
     const res = await fetchImpl(args.manifestUrl)
@@ -236,7 +237,19 @@ export class IntraRollupMigrationService {
     }
     const manifest = await res.json()
     const current = extractPinnedOxideEnvTuple(manifest, args, pinnedEntryPolicy(args)).tuple
-    return { current, historic: migrationSources(manifest, current) }
+    const candidates = migrationSources(manifest, current)
+    if (candidates.length === 0) return { current, historic: [] }
+    const [pinned, ...others] = await Promise.all(
+      [current, ...candidates].map((tuple) =>
+        args.publicClient.readContract({
+          address: tuple.portal as Address,
+          abi: OxidePortalAbi,
+          functionName: "UNDERLYING",
+        }),
+      ),
+    )
+    const historic = candidates.filter((_, i) => others[i]!.toLowerCase() === pinned!.toLowerCase())
+    return { current, historic }
   }
 
   /**

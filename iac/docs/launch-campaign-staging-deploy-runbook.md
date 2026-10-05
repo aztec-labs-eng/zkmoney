@@ -6,7 +6,7 @@ Local prerequisites: `psql`, `jq`, and the SSM [Session Manager plugin](https://
 
 ## Day-to-day
 
-CI deploys code, runs migrations and publishes the site on relevant pushes to `next` (`deploy-launch-campaign.yml`; needs `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING` pointed at `ci_deploy_role_arn`). Secrets and infrastructure remain operator-managed. The manual commands, from `packages/launch-campaign-web`:
+On relevant pushes to `next`, CI applies infrastructure, deploys code, runs migrations and publishes the site, in that order (`deploy-launch-campaign.yml`; needs `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING` pointed at `ci_deploy_role_arn`). Secrets remain operator-managed. The manual commands, from `packages/launch-campaign-web`:
 
 - **Backend code**: `pnpm deploy:backend staging` builds both bundles, updates the API, push worker and origin authorizer, and runs migrations. `pnpm db:migrate:aws staging` reruns migrations alone.
 - **Front end**: `pnpm build:frontend staging` then `pnpm publish:frontend staging` builds with the GitHub environment's variables and publishes the canonical AWS site.
@@ -92,7 +92,7 @@ SQL
 echo "DATABASE_URL=postgres://campaign_app:$APP_PW@$(./iac/scripts/tf.sh staging launch-campaign output -raw rds_address):5432/launch_campaign?sslmode=no-verify"
 ```
 
-**Put the echoed `DATABASE_URL=` line into `.env.secrets.staging`** alongside the rest of the staging secrets (key list: the README's API-secret section; the basic-auth value lives in CloudFront KVS, not the API secret).
+**Put the echoed `DATABASE_URL=` line into `.env.secrets.staging`** alongside the rest of the staging secrets (key list: the README's API-secret section; the edge credentials live in CloudFront KVS, not the API secret).
 
 ### 6. Secrets, migrations, front end
 
@@ -109,4 +109,4 @@ Migrations answer `{"applied":[...]}` with the migration filenames; a second run
 
 ### 7. Smoke test
 
-Open https://launch.staging.zk.money (expect the basic-auth gate), complete a Sign in with X round trip, and check the invite card URL points at https://cdn.launch.staging.zk.money. If anything misbehaves, tail the API logs (day-to-day above).
+Open https://launch.staging.zk.money, complete a Sign in with X round trip, and check the invite card URL points at https://cdn.launch.staging.zk.money. If anything misbehaves, tail the API logs (day-to-day above).

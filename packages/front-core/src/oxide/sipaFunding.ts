@@ -77,6 +77,8 @@ export async function readSipaFunding(
     fpcFundingCut: bigint
     accepted?: (scaledBalance: bigint, token: SipaFundingToken) => boolean
     decided?: boolean
+    /** Balances already read, keyed by lowercased token; a missing one is read here. */
+    balances?: ReadonlyMap<string, bigint>
   },
 ): Promise<SipaFunding> {
   const decided = params.decided ?? true
@@ -90,6 +92,7 @@ export async function readSipaFunding(
       fee: params.fee,
       fpcFundingCut: params.fpcFundingCut,
       balanceScale: feeScale(params.feeToken, token),
+      balance: params.balances?.get(token.address.toLowerCase()),
     })
     const refused =
       status.sweepable && params.accepted && !params.accepted(status.scaledBalance, token)
@@ -151,6 +154,14 @@ export async function readFirstFunding(
       ),
     ),
   )
+  return firstFunding(perToken, fundingTokens)
+}
+
+/** The earliest of `perToken[i]`, the transfers of `fundingTokens[i]` into one SIPA. */
+export function firstFunding(
+  perToken: readonly SipaFundingTransfer[][],
+  fundingTokens: readonly SipaFundingToken[],
+): { transfer: SipaFundingTransfer; token: SipaFundingToken } | undefined {
   let first: { transfer: SipaFundingTransfer; token: SipaFundingToken } | undefined
   // List order breaks a tie on block number.
   perToken.forEach((transfers, i) => {

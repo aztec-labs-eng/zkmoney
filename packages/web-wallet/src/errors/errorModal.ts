@@ -48,12 +48,23 @@ function reportEnv(): PasskeyReportEnv | undefined {
   }
 }
 
+const OUT_OF_MEMORY = {
+  title: "Not enough memory",
+  message:
+    "The browser could not give zk.money the memory it needs. Wait a few seconds, then reload the page.",
+  retry: { label: "Reload page", run: () => void reloadPage() },
+}
+
 /** Normalize a caught value into the reportable modal used for unexpected failures. */
 export function showReportableError(
   raw: unknown,
   context: string,
   options: { title?: string; message?: string; retry?: ErrorModalPayload["retry"] } = {},
 ): void {
+  if (raw instanceof Error && raw.message === "Out of memory") {
+    showErrorModal({ ...OUT_OF_MEMORY, detail: raw.stack, showReport: true, context })
+    return
+  }
   const sponsorship = sponsorshipErrorCopy(raw, context)
   if (sponsorship) {
     showErrorModal({ ...sponsorship, context })
@@ -68,7 +79,7 @@ export function showReportableError(
     })
     return
   }
-  const error = raw instanceof Error ? raw : new Error(String(raw))
+  const error = raw instanceof Error ? raw : new Error(nonErrorMessage(raw))
   showErrorModal({
     title: options.title ?? "Unexpected error",
     message: options.message ?? error.message,
@@ -77,6 +88,28 @@ export function showReportableError(
     context,
     ...(options.retry ? { retry: options.retry } : {}),
   })
+}
+
+function nonErrorMessage(raw: unknown): string {
+  if (typeof raw !== "object" || raw === null) return String(raw)
+  try {
+    return objectMessage(raw as Record<string, unknown>)
+  } catch {
+    return "Non-Error object that cannot be read"
+  }
+}
+
+function objectMessage(raw: Record<string, unknown>): string {
+  const { message, shortMessage, code } = raw
+  const text = [message, shortMessage].find(
+    (v): v is string => typeof v === "string" && v.trim() !== "",
+  )
+  const codeText = typeof code === "number" || typeof code === "string" ? String(code) : undefined
+  if (text) return codeText ? `${text} (code ${codeText})` : text
+  if (codeText) return `Error code ${codeText}`
+  const keys = Object.keys(raw).filter((k) => /^[A-Za-z_$][\w$]{0,31}$/.test(k))
+  if (keys.length === 0) return "Non-Error object with no named keys"
+  return `Non-Error object with keys: ${keys.slice(0, 10).join(", ")}`
 }
 
 export function subscribeErrorModal(l: (payload: ErrorModalPayload) => void): () => void {

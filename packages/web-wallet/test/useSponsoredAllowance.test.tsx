@@ -24,6 +24,9 @@ vi.mock("../src/config/env", () => ({
   }),
 }))
 vi.mock("../src/features/allowance/readAllowance", () => ({ readSponsoredAllowance }))
+vi.mock("../src/features/allowance/readAllowanceUsage", () => ({
+  readAllowanceUsage: vi.fn(async () => undefined),
+}))
 
 const { useSponsoredAllowance } = await import("../src/features/allowance/useSponsoredAllowance")
 

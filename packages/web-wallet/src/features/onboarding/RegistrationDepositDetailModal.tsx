@@ -7,12 +7,17 @@ import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
+  depositOwed,
+  fundsIn,
+  isTerminalRegistrationPhase,
   sipaSweepAllowed,
   truncateMiddle,
   useAztecContext,
   useScreener,
   type PendingRegistrationRecord,
+  type RegistrationStage,
 } from "@obsidion/front-core"
+import { useRegistrationStage } from "./openRegistration"
 import { readSweepEvents } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
@@ -33,6 +38,13 @@ import {
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
+import {
+  useWalletPrompt,
+  useWalletPromptStall,
+  WalletPromptNote,
+  WalletPromptOpenError,
+  type WalletPromptToken,
+} from "../deposit/walletPrompt"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
 import { isPasskeyPolicyError, type PasskeyAttemptHandle } from "@obsidion/passkey-web"
@@ -41,11 +53,13 @@ import { reusePasskeyAccount } from "./oxideOnboarding"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
-import type { RegistrationTerms, SweepDeductions } from "./registrationTerms"
+import { reservedUntil, type RegistrationTerms, type SweepDeductions } from "./registrationTerms"
 import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
+import { SELF_SWEEP_PRIVACY } from "../deposit/DepositExitModal"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
+import { useOweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
 import {
   DepositAddressRow,
   DepositPayBlock,
@@ -55,22 +69,23 @@ import {
 import { ADDRESS_RECHECK_NOTE, AddressCapacityPanel } from "../deposit/AddressCapacity"
 import { PendingLimitsLink, WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../limits/capacitySources"
-import { DepositLimitRows } from "./steps/DepositTermsRows"
+import { DepositLimitRows, type DepositTerms } from "./steps/DepositTermsRows"
 import { InfoButton } from "../limits/InfoButton"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
 import type { RegistrationFunding } from "./registrationFunding"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
-export function registrationDepositStatus(record: PendingRegistrationRecord): {
+export function registrationDepositStatus(
+  tag: string,
+  stage: RegistrationStage,
+): {
   label: string
   badge: StatusBadgeStyle
 } {
-  if (record.phase === "confirmed")
-    return { label: "Registered, funds on the way", badge: "pending" }
-  if (record.sweptAt !== undefined) return { label: "Confirming on-chain", badge: "pending" }
-  if (record.phase === "funded" || record.fundedAt !== undefined) {
-    return { label: `Registering @${record.tag}`, badge: "pending" }
-  }
+  if (stage === "registered") return { label: "Registered, funds on the way", badge: "pending" }
+  if (stage === "claiming" || stage === "crediting")
+    return { label: "Confirming on-chain", badge: "pending" }
+  if (fundsIn(stage)) return { label: `Registering @${tag}`, badge: "pending" }
   return { label: "Deposit received, waiting for the sweep", badge: "pending" }
 }
 
@@ -139,11 +154,16 @@ export function RegistrationDepositDetailModal({
     total: bigint
     tokenSymbol: string
     kind?: RegistrationKind
+    /** The token already at the address; a top-up stays in it. */
+    heldToken?: Address
+    /** What `total` covers, for a first payment. */
+    terms?: DepositTerms
   }
   onClose: () => void
 }) {
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
+  const stage = useRegistrationStage(record)
   const needsRefund = registrationNeedsRefund(
     record,
     terms,
@@ -153,7 +173,10 @@ export function RegistrationDepositDetailModal({
   )
   const status = needsRefund
     ? { label: "Refund needed for earned price", badge: "pending" as const }
-    : registrationDepositStatus(record)
+    : registrationDepositStatus(record.tag, stage)
+  // The detail shows the address, so it owes the address's broadcast; one whose deposit must be
+  // recovered instead is not published.
+  useOweRegistrationBroadcast(record, !needsRefund)
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
   const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
@@ -166,11 +189,10 @@ export function RegistrationDepositDetailModal({
   // While the address still takes funds, its only copy is the pay block's, which the limits and
   // capacity gate; the record row shows the address without offering it. Every state that shows
   // the pay block is one of these.
-  const fundingOpen =
-    record.phase === "awaiting_deposit" &&
-    record.fundedAt === undefined &&
-    !depositAdmitted &&
-    !needsRefund
+  const fundingOpen = depositOwed(stage) && !depositAdmitted && !needsRefund
+  const holdEnds = isTerminalRegistrationPhase(record.phase)
+    ? undefined
+    : reservedUntil(terms, Date.now())
   return (
     <Modal variant="bare" label="Registration deposit details" onClose={close}>
       <div
@@ -237,11 +259,8 @@ export function RegistrationDepositDetailModal({
           value={<span data-testid="registration-detail-cut">{cutLabel}</span>}
         />
       )}
-      {terms && terms.deadline > 0 && (
-        <ConfirmationSheetDetailRow
-          label="Reserved until"
-          value={whenLabel(terms.deadline * 1000)}
-        />
+      {holdEnds !== undefined && (
+        <ConfirmationSheetDetailRow label="Reserved until" value={whenLabel(holdEnds)} />
       )}
       <ConfirmationSheetDetailRow
         label="Deposit address"
@@ -311,6 +330,8 @@ function PayAtAddress({
     total: bigint
     tokenSymbol: string
     kind?: RegistrationKind
+    heldToken?: Address
+    terms?: DepositTerms
   }
 }) {
   const { network } = getConfig()
@@ -360,6 +381,8 @@ function PayAtAddress({
         token={pay.token}
         chainId={pay.chainId}
         total={pay.total}
+        heldToken={pay.heldToken}
+        terms={pay.terms}
         overLimit={overLimit}
         funding={funding}
       />
@@ -411,6 +434,13 @@ export function ManualSweepAction({
   const [nudged, setNudged] = useState(false)
   const l1 = useL1Wallet()
   const busy = stage !== "idle" && stage !== "destination"
+  const prompt = useWalletPrompt()
+  const stalled = useWalletPromptStall(stage === "signing")
+  // Back to idle; the sweep the wallet still holds is handled when it answers.
+  const cancelPrompt = () => {
+    prompt.cancel()
+    setStage("idle")
+  }
   // Capacity gates the sweep live; recovery never waits on it.
   const { state: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
   const sweepBlocked = !sipaSweepAllowed(processing)
@@ -433,7 +463,18 @@ export function ManualSweepAction({
       setError("The wallet is still starting. Try again in a moment.")
       return
     }
+    if (prompt.openElsewhere) {
+      setError(prompt.openElsewhere)
+      return
+    }
+    let request: WalletPromptToken | undefined
+    // Confirming means the wallet answered; the slot frees before the receipt lands.
+    const onStage = (next: L1ExitStage) => {
+      setStage(next)
+      if (next === "confirming") prompt.settle(request)
+    }
     try {
+      request = prompt.begin()
       setStage("passkey")
       op.current?.abort()
       op.current = new AbortController()
@@ -450,19 +491,25 @@ export function ManualSweepAction({
         keys,
         ...opts,
         screen: (a) => screener.screen(a),
-        onStage: setStage,
+        onStage,
         onNotice: setNotice,
       })
       setStage("idle")
     } catch (err) {
       setStage("idle")
-      if (isGateCancelled(err)) return
+      if (err instanceof WalletPromptOpenError) {
+        setError(err.message)
+        return
+      }
+      if (isGateCancelled(err) || prompt.cancelled(request)) return
       fireEvent("action_failed", { action: "registration_deposit", code: failureCode(err) })
       if (isPasskeyPolicyError(err)) {
         setRefusal({ name: err.name, message: err.message })
         return
       }
       setError(err instanceof Error ? err.message.split("\n")[0] : "The sweep didn't go through.")
+    } finally {
+      prompt.settle(request)
     }
   }
 
@@ -519,6 +566,16 @@ export function ManualSweepAction({
               : SWEEP_STAGE_LABELS[stage as L1ExitStage]
             : "Sweep manually"}
         </button>
+      )}
+      {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
+      {!refusal && !busy && (
+        <p
+          className="zkm-type-body-sm"
+          data-testid="manual-sweep-privacy"
+          style={{ color: "var(--text-secondary)", marginTop: 6 }}
+        >
+          {SELF_SWEEP_PRIVACY}
+        </p>
       )}
       {refusal && (
         <PasskeyRefusal

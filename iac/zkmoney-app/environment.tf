@@ -94,7 +94,7 @@ module "app_tier" {
   origin_verify_enabled = var.environment != "staging"
   # The live tiers carry different strings; WAFv2 updates in place on description change.
   waf_description                 = "CloudFront WAF - covers ${var.environment} account-service and zkmoney-api"
-  backend_waf_count_mode          = coalesce(var.backend_waf_count_mode, var.environment != "prod")
+  backend_waf_count_mode          = var.backend_waf_count_mode
   backend_waf_log_retention_days  = var.environment == "prod" ? 30 : 7
   backend_waf_rate_limit_per_5min = var.backend_waf_rate_limit_per_5min
   backend_forwarded_viewer_proxy_ips = [
@@ -126,14 +126,15 @@ module "app_tier" {
   # the updated function is live. An accidental deletion while true therefore fails closed.
   web_wallet_basic_auth_required = {
     dev     = true
-    staging = true
+    staging = false
     prod    = false
   }[var.environment]
   # Preview hosts serve unreviewed PR bundles — never on prod; prod-BACKED previews are hosted on staging.
   enable_web_wallet_previews                  = var.environment == "staging"
+  enable_tag_redirect_distribution            = var.environment == "prod"
   web_wallet_prod_preview_zone                = var.environment == "staging" ? "preview.zk.money" : null
   web_wallet_prod_preview_campaign_api_domain = var.environment == "staging" ? "api.launch.zk.money" : null
-  web_wallet_waf_count_mode                   = coalesce(var.web_wallet_waf_count_mode, var.environment != "prod")
+  web_wallet_waf_count_mode                   = var.web_wallet_waf_count_mode
   web_wallet_waf_rate_limit_per_5min          = var.web_wallet_waf_rate_limit_per_5min
   web_wallet_geo_enforce                      = var.environment == "prod"
 

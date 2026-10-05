@@ -17,9 +17,10 @@ import {
   isWedgedTabError,
   onPasskeyRequest,
   passkeysSupported,
+  requestHeldMs,
 } from "../src/ceremony/passkeyCeremony.js"
 import { decodeUserHandle, encodeUserHandle } from "../src/ceremony/userHandle.js"
-import { RelatedOriginPasskeyError } from "../src/policy/passkeyErrors.js"
+import { RelatedOriginPasskeyError, isPasskeyCancelled } from "../src/policy/passkeyErrors.js"
 import { providerSlugFor } from "../src/policy/passkeyProviders.js"
 import { IOS_FLOOR_COPY } from "../src/policy/refusalCopy.js"
 import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony.js"
@@ -914,6 +915,48 @@ describe("FakePasskeyCeremony request hook", () => {
   })
 })
 
+describe("requestHeldMs", () => {
+  beforeEach(() => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(false)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("times a rejection from the request's issue, not from the wait for focus before it", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] })
+    const dismissed = new DOMException("not allowed", "NotAllowedError")
+    const create = vi.fn(async () => {
+      vi.setSystemTime(Date.now() + 40)
+      throw dismissed
+    })
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: { create, get: vi.fn() },
+    })
+    const result = new BrowserPasskeyCeremony({ ...timing, focusWaitMs: 5_000 })
+      .create({
+        rpId: "localhost",
+        rpName: "zk.money",
+        userName: "alice",
+        prfFirstSalt: new Uint8Array(32),
+      })
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      )
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await result).toBe(dismissed)
+    expect(requestHeldMs(dismissed)).toBe(40)
+  })
+
+  it("knows nothing of an error no request threw", () => {
+    expect(requestHeldMs(new DOMException("not allowed", "NotAllowedError"))).toBeUndefined()
+    expect(requestHeldMs("NotAllowedError")).toBeUndefined()
+    expect(requestHeldMs(undefined)).toBeUndefined()
+  })
+})
+
 describe("related-origin failures", () => {
   it.each(["create", "assert"] as const)("explains %s rejection without changing RP", async (operation) => {
     const browserError = new DOMException("RP not authorized", "SecurityError")
@@ -947,7 +990,7 @@ describe("related-origin failures", () => {
   })
 })
 
-describe("extension related-origin refusal", () => {
+describe("extension refusals", () => {
   const bitwardenRefusal = () => new Error("'rp.id' cannot be used with the current origin")
 
   async function rejection(operation: "create" | "assert", rpId: string, browserError: Error) {
@@ -1067,5 +1110,31 @@ describe("extension related-origin refusal", () => {
       const thrown = browserError()
       expect(await rejection("assert", "localhost", thrown)).toBe(thrown)
     })
+  })
+
+  const notAllowedMessage = "The operation either timed out or was not allowed."
+
+  it.each([
+    ["create", "localhost"],
+    ["assert", "localhost"],
+    ["create", "auth.zk.money"],
+    ["assert", "auth.zk.money"],
+  ] as const)(
+    "reports Bitwarden's %s rejection on %s as a closed prompt",
+    async (operation, rpId) => {
+      const error = await rejection(operation, rpId, new Error(notAllowedMessage))
+      expect((error as Error).name).toBe("NotAllowedError")
+      expect((error as Error).message).toBe(notAllowedMessage)
+      expect(isPasskeyCancelled(error)).toBe(true)
+    },
+  )
+
+  it.each([
+    ["a browser NotAllowedError", () => new DOMException(notAllowedMessage, "NotAllowedError")],
+    ["a TypeError with the same message", () => new TypeError(notAllowedMessage)],
+    ["a plain Error with a longer message", () => new Error(`${notAllowedMessage} Try again.`)],
+  ])("keeps %s", async (_, browserError) => {
+    const thrown = browserError()
+    expect(await rejection("assert", "localhost", thrown)).toBe(thrown)
   })
 })

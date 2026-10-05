@@ -32,6 +32,8 @@ import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission, type AdmissionCheck } from "../identity/admission"
 import { campaignSignedOutUrl } from "../identity/campaignReturn"
 import { type CeremonyGate, isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { InAppBrowserNotice } from "../identity/InAppBrowserNotice"
+import { walletInAppUpFront } from "../identity/inAppUpFront"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
   ADMISSION_UNAVAILABLE,
@@ -88,6 +90,7 @@ import {
 } from "./oxideOnboarding"
 import { openActivationPrompt } from "./activationPrompt"
 import { boundNameGrantOwner, reservedNameHashes } from "./recoveryProbes"
+import { probeNameAvailability } from "./nameAvailability"
 import { saveRegistrationTerms } from "./registrationTerms"
 import { InvitationChrome } from "./InvitationChrome"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
@@ -288,6 +291,8 @@ export function EnterAppScreen() {
   // The tag naming the claim: the URL's until a row or the field selects another.
   const [selectedTag, setSelectedTag] = useState(handle)
   const [start, setStart] = useState(false)
+  // An Android app's browser may be tried in spite of the card; the choice lasts while mounted.
+  const [tryingHere, setTryingHere] = useState(false)
   const [prepared, setPrepared] = useState<"pending" | "ready" | "failed">("pending")
   const [typed, setTyped] = useState("")
   const [found, setFound] = useState<Found>()
@@ -296,7 +301,11 @@ export function EnterAppScreen() {
   const [endpointsOpen, setEndpointsOpen] = useState(false)
   const { busy, run } = useAsyncAction()
   // The screen's own buttons are the tap before the first prompt; only the second prompt holds.
-  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate(currentDevicePosture, {
+  const {
+    gate,
+    state: gateState,
+    cancel: cancelGate,
+  } = useCeremonyGate(currentDevicePosture, {
     holdsSignIn: false,
   })
   // A sign-in reaches the gate only on its way to a prompt; a key this browser holds skips both.
@@ -485,9 +494,7 @@ export function EnterAppScreen() {
         ticket: null,
       }),
     )
-    // The address is valid before its broadcast lands: the proof runs behind the wallet, and a
-    // detection tick re-broadcasts one that never mined.
-    void outcome.startBroadcast?.()
+    // The activation sheet this opens shows the address and owes its broadcast.
     if (!live()) return
     setObsidionAccount(result.account)
     await saveWalletIdentity({ handle: tag, address, claimedAt: Date.now(), pending: true }, live)
@@ -639,7 +646,7 @@ export function EnterAppScreen() {
     void lookupPasskeyByTag(tag, { resolveTag: resolveTagViaRegistry }).then(
       (read) => {
         if (gen !== resolveGen.current) return
-        setResolving(false)
+        if (read.kind !== "notFound") setResolving(false)
         if (read.kind === "resolved") {
           setNotice(undefined)
           setFound({
@@ -652,7 +659,18 @@ export function EnterAppScreen() {
         }
         setFound(undefined)
         failByTag(read.kind)
-        setNotice({ kind: read.kind, tag })
+        if (read.kind !== "notFound") {
+          setNotice({ kind: read.kind, tag })
+          return
+        }
+        // No account on the network yet: a reserved name is one whose signup still waits for its
+        // deposit, and its way in is the passkey it was reserved with.
+        void probeNameAvailability(tag).then(({ status }) => {
+          if (gen !== resolveGen.current) return
+          setResolving(false)
+          const reserved = status === "reserved" || status === "blocked-reserved"
+          setNotice({ kind: reserved ? "reserved" : "notFound", tag })
+        })
       },
       () => {
         if (gen !== resolveGen.current) return
@@ -1254,6 +1272,25 @@ export function EnterAppScreen() {
       </InvitationChrome>
     )
   }
+  // An app's built-in browser is told before the first prompt, in place of the screen. The
+  // remembered-account rows are not the test: a nameless account, or one the screen hides, is
+  // still a passkey that worked here.
+  const inAppUpFront = walletInAppUpFront(config.rpId)
+  if (start && !confirming && inAppUpFront && !tryingHere) {
+    return (
+      <InvitationChrome>
+        <div className="ww-passkey-sheet">
+          <InAppBrowserNotice
+            mode={inAppUpFront}
+            onTryHere={() => setTryingHere(true)}
+            reportContext="enter"
+            testId="enter-in-app-notice"
+            exits={pill("Cancel sign-in", "enter-cancel", cancelSignIn)}
+          />
+        </div>
+      </InvitationChrome>
+    )
+  }
   if (start && !confirming) {
     return (
       <InvitationChrome>
@@ -1276,7 +1313,7 @@ export function EnterAppScreen() {
               prepared,
               onPrepareAgain: prepare,
               notice,
-              chooserFirst: chooser,
+              chooserFirst: chooser || notice?.kind === "reserved",
               busy,
               onEndpoints: () => setEndpointsOpen(true),
             }}
