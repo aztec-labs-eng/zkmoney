@@ -222,6 +222,19 @@ describe("laptop preflight", () => {
     )
   })
 
+  it("names the passkeys that work from the sheet, without starting a ceremony", async () => {
+    await render()
+    await signUp()
+    const steps = container.querySelector('[data-testid="phone-steps"]')!
+    const tip = steps.querySelector('[role="tooltip"]')!
+    expect(tip.textContent).toContain("1Password")
+    expect(tip.textContent).toContain("YubiKey 5")
+    const trigger = steps.querySelector<HTMLElement>(`[aria-describedby="${tip.id}"]`)!
+    expect(trigger.textContent).toBe("Supported passkeys")
+    await act(async () => trigger.click())
+    expect(account.select).not.toHaveBeenCalled()
+  })
+
   it("links the passkeys docs from the sheet without starting a ceremony", async () => {
     await render()
     await signUp()
@@ -260,6 +273,8 @@ describe("laptop preflight", () => {
     expect(container.querySelector('[data-testid="passkey-refused"]')).toBeNull()
     const steps = container.querySelector('[data-testid="phone-steps"]')!.textContent ?? ""
     expect(steps).toMatch(/security key/i)
+    // Which keys work is said here too, since the phone sheet's list is not shown.
+    expect(steps).toContain("YubiKey 5")
     // The route this browser lacks may be explained, never given as the instruction; and a key
     // keeps the only copy, so nothing here promises a backup.
     expect(steps).not.toMatch(/scan|QR|phone|backed up/i)

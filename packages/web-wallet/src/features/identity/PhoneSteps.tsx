@@ -7,11 +7,38 @@ import {
   type StepsHero,
   stepsCopyFor,
 } from "@obsidion/passkey-web"
-import type { ReactNode } from "react"
+import { useId, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import qrPreview from "../../assets/onboarding/passkey-qr-preview.png"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { routeForHints, type GateState } from "./ceremonyGate"
+
+/** The managers and keys that work, listed above the label while it is hovered or focused. */
+function SupportedPasskeys() {
+  const id = useId()
+  const { label, title, providers, refused } = PHONE_STEPS_COPY.supported
+  return (
+    <div className="ww-phone-steps__supported">
+      <button
+        type="button"
+        className="zkm-btn-reset ww-phone-steps__supported-label"
+        aria-describedby={id}
+      >
+        <Icon name="info-circle" size={14} />
+        {label}
+      </button>
+      <div className="ww-phone-steps__tip" role="tooltip" id={id}>
+        <strong>{title}</strong>
+        <ul>
+          {providers.map((name) => (
+            <li key={name}>{name}</li>
+          ))}
+        </ul>
+        <p>{refused}</p>
+      </div>
+    </div>
+  )
+}
 
 /** The device the steps ask for, drawn so the sheet reads at a glance for people who skip the words. */
 function DeviceGlyph({ glyph }: { glyph: StepsHero["glyph"] }) {
@@ -138,12 +165,15 @@ export function PhoneSteps({
                 </a>
                 .
               </p>
+              <SupportedPasskeys />
             </div>
           </div>
         </>
       ) : (
         <>
-          <p className="ww-phone-steps__hint">{PHONE_STEPS_COPY.noPhone.note}</p>
+          <p className="ww-phone-steps__hint">
+            {PHONE_STEPS_COPY.noPhone.note} {PHONE_STEPS_COPY.noPhone.keys}
+          </p>
           {details}
           <PrimaryGradientButton
             title={route.label}

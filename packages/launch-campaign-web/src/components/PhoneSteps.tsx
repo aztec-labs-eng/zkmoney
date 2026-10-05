@@ -4,11 +4,47 @@ import {
   type PasskeyHint,
   type PhoneReach,
 } from "@obsidion/passkey-web"
+import { useId } from "react"
 import iconKey from "../assets/icon-key.svg"
 import iconShield from "../assets/icon-shield-check.svg"
 import qrPreview from "../assets/passkey-qr-preview.png"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../links"
 import { GradientButton } from "./Chrome"
+
+function InfoMark() {
+  return (
+    <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden focusable="false">
+      <path
+        fillRule="evenodd"
+        fill="currentColor"
+        d="M8 1.25a6.75 6.75 0 1 0 0 13.5 6.75 6.75 0 0 0 0-13.5ZM8 4.4a.95.95 0 1 1 0 1.9.95.95 0 0 1 0-1.9ZM7.25 7.5h1.5v4.25h-1.5Z"
+      />
+    </svg>
+  )
+}
+
+/** The managers and keys that work, listed above the label while it is hovered or focused. */
+function SupportedPasskeys() {
+  const id = useId()
+  const { label, title, providers, refused } = PHONE_STEPS_COPY.supported
+  return (
+    <div className="lcw-phone-steps__supported">
+      <button type="button" className="lcw-phone-steps__supported-label" aria-describedby={id}>
+        <InfoMark />
+        {label}
+      </button>
+      <div className="lcw-phone-steps__tip" role="tooltip" id={id}>
+        <strong>{title}</strong>
+        <ul>
+          {providers.map((name) => (
+            <li key={name}>{name}</li>
+          ))}
+        </ul>
+        <p>{refused}</p>
+      </div>
+    </div>
+  )
+}
 
 /**
  * What a laptop sign-up gets before its ceremony. The words and routes come from the package, so
@@ -65,11 +101,14 @@ export function PhoneSteps({
               </a>
               .
             </p>
+            <SupportedPasskeys />
           </div>
         </div>
       ) : (
         <>
-          <p className="lcw-phone-steps__hint">{PHONE_STEPS_COPY.noPhone.note}</p>
+          <p className="lcw-phone-steps__hint">
+            {PHONE_STEPS_COPY.noPhone.note} {PHONE_STEPS_COPY.noPhone.keys}
+          </p>
           <GradientButton
             onClick={() => onChoose([route.hint])}
             className="lcw-phone-steps__continue"
