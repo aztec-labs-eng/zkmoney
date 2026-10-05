@@ -1,15 +1,13 @@
 /**
  * When this device's next burn lands on L1, from how long its recent burns took from confirm to
- * mined. Proving runs in the browser, so the time depends on the device.
+ * mined. A burn's L2 receipt means its checkpoint is on L1, so that is the whole wait. Proving runs
+ * in the browser, so the time depends on the device.
  */
 import type { BurnLanding, IStorageAdapter } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
 const KEY = "burnDurations"
 const MAX_SAMPLES = 10
-
-/** A mined L2 block reaches L1 with its checkpoint, up to one mainnet slot later. */
-export const CHECKPOINT_LAG_SECONDS = 72
 
 /** Before the device has a history: wide enough for a slow phone. */
 export const DEFAULT_BURN_LANDING: BurnLanding = { expected: 180, earliest: 60, latest: 600 }
@@ -40,10 +38,10 @@ export async function burnLanding(storage: IStorageAdapter = webStorage): Promis
   if (seconds.length === 0) return DEFAULT_BURN_LANDING
   const median = seconds[seconds.length >> 1]!
   return {
-    expected: median + CHECKPOINT_LAG_SECONDS / 2,
+    expected: median,
     earliest: seconds[0]!,
     // Few samples and a busy device run slower than the slowest seen.
-    latest: seconds[seconds.length - 1]! * 1.5 + CHECKPOINT_LAG_SECONDS,
+    latest: seconds[seconds.length - 1]! * 1.5,
   }
 }
 

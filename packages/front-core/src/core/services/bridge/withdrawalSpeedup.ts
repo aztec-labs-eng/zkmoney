@@ -8,7 +8,8 @@
  *   standard ≈ epochEnd(N) + fullProof
  *   tipped   ≈ max(landedAt + partialProof, provenAt(N−1))
  *
- * Epoch end is the start of the next epoch throughout.
+ * Epoch end is the start of the next epoch throughout. Both ETAs count from the burn's landing: the L2 confirmation
+ * ahead of it is the device's proving, not the chain's wait.
  */
 
 import { CheckpointNumber, EpochNumber } from "@aztec/foundation/branded-types"
@@ -76,9 +77,9 @@ export interface WithdrawalSpeedupEstimate {
   epoch: EpochNumber
   /** The burn's 1-based checkpoint index in its epoch: how many checkpoints its partial proof covers, which prices the tip. */
   checkpointIndex: number
-  /** Seconds from now until the burn is finalizable without a tip. */
+  /** Seconds from the burn's landing until it is finalizable without a tip. */
   standardEtaSeconds: number
-  /** Seconds from now until the burn is finalizable with a tip. */
+  /** Seconds from the burn's landing until it is finalizable with a tip. */
   tippedEtaSeconds: number
   speedupSeconds: number
   /**
@@ -126,10 +127,8 @@ export function estimateWithdrawalSpeedup(
   const { constants, now, landing } = input
   const earliest = now + Math.max(0, Math.min(landing.earliest, landing.expected))
   const latest = now + Math.max(landing.latest, landing.expected, 0)
-  const { epoch, checkpointIndex, standard, tipped } = estimateAt(
-    input,
-    now + Math.max(0, landing.expected),
-  )
+  const landsAt = now + Math.max(0, landing.expected)
+  const { epoch, checkpointIndex, standard, tipped } = estimateAt(input, landsAt)
   // Within an epoch the speedup only shrinks as the landing moves later, so its minimum over the
   // window sits at the window's end or just before an epoch boundary inside it.
   const ends = [latest]
@@ -145,8 +144,8 @@ export function estimateWithdrawalSpeedup(
   return {
     epoch,
     checkpointIndex,
-    standardEtaSeconds: standard - now,
-    tippedEtaSeconds: tipped - now,
+    standardEtaSeconds: standard - landsAt,
+    tippedEtaSeconds: tipped - landsAt,
     speedupSeconds: standard - tipped,
     worstSpeedupSeconds,
     confidence: input.calibration.confidence,

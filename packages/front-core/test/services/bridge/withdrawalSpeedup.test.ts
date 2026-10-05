@@ -42,8 +42,9 @@ describe("estimateWithdrawalSpeedup", () => {
       calibration: fallback,
     })
     expect(estimate.epoch).toBe(10)
-    expect(now + estimate.standardEtaSeconds).toBe(start(11) + 900)
-    expect(now + estimate.tippedEtaSeconds).toBe(start(10) + 900)
+    // Both ETAs run from the landing, 60 s out.
+    expect(now + 60 + estimate.standardEtaSeconds).toBe(start(11) + 900)
+    expect(now + 60 + estimate.tippedEtaSeconds).toBe(start(10) + 900)
     expect(estimate.speedupSeconds).toBe(EPOCH)
     expect(estimate.confidence).toBe("fallback")
   })
@@ -59,7 +60,7 @@ describe("estimateWithdrawalSpeedup", () => {
     })
     // Lands in the epoch's second slot; the partial proof follows the landing by its latency.
     expect(estimate.checkpointIndex).toBe(2)
-    expect(now + estimate.tippedEtaSeconds).toBe(start(10) + 132 + 180)
+    expect(now + 60 + estimate.tippedEtaSeconds).toBe(start(10) + 132 + 180)
     expect(estimate.speedupSeconds).toBe(start(11) + 900 - (start(10) + 312))
   })
 
@@ -111,7 +112,7 @@ describe("estimateWithdrawalSpeedup", () => {
       calibration: fallback,
     })
     expect(estimate.epoch).toBe(10)
-    expect(now + estimate.tippedEtaSeconds).toBe(start(11) - 10 + 180)
+    expect(now + 20 + estimate.tippedEtaSeconds).toBe(start(11) - 10 + 180)
     expect(estimate.speedupSeconds).toBe(900 - 170)
   })
 
@@ -124,9 +125,9 @@ describe("estimateWithdrawalSpeedup", () => {
       calibration: fallback,
     })
     expect(estimate.epoch).toBe(11)
-    expect(now + estimate.standardEtaSeconds).toBe(start(12) + 900)
+    expect(now + 120 + estimate.standardEtaSeconds).toBe(start(12) + 900)
     // Bound by epoch 10's full proof.
-    expect(now + estimate.tippedEtaSeconds).toBe(start(11) + 900)
+    expect(now + 120 + estimate.tippedEtaSeconds).toBe(start(11) + 900)
     expect(estimate.speedupSeconds).toBe(EPOCH)
   })
 })
@@ -287,7 +288,7 @@ describe("WithdrawalSpeedupEstimator", () => {
     )
     const provenEstimate = await proven.estimate(at(60))
     expect(provenEstimate.epoch).toBe(7)
-    expect(now + provenEstimate.tippedEtaSeconds).toBe(start(7) + 132 + 180)
+    expect(now + 60 + provenEstimate.tippedEtaSeconds).toBe(start(7) + 132 + 180)
 
     const unproven = new WithdrawalSpeedupEstimator(
       {
@@ -297,7 +298,7 @@ describe("WithdrawalSpeedupEstimator", () => {
       { now: () => 0 },
     )
     const unprovenEstimate = await unproven.estimate(at(60))
-    expect(now + unprovenEstimate.tippedEtaSeconds).toBe(start(7) + 900)
+    expect(now + 60 + unprovenEstimate.tippedEtaSeconds).toBe(start(7) + 900)
     expect(unprovenEstimate.confidence).toBe("fallback")
   })
 })
