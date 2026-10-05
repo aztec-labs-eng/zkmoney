@@ -4354,6 +4354,11 @@ details[open] .ww-withdraw__warning-chevron {
   text-align: center;
 }
 
+/* The reason and the leftover line under a refusal title: a step under the shared caption. */
+.ww-passkey-refusal__message {
+  font-size: 14px;
+}
+
 /* The way out of an app's built-in browser (OpenInBrowser.tsx), grouped apart from the retry. */
 .ww-escape {
   box-sizing: border-box;

@@ -31,8 +31,12 @@ export type RouteRefusal = RefusalState & {
 /** The line under a refusal that left a passkey behind: where it is and how to delete it. */
 function LeftoverPasskeyLine() {
   return (
-    <p className="ww-paylink-summary__caption" data-testid="passkey-leftover">
-      {LEFTOVER_PASSKEY_COPY.line}{" "}
+    <p
+      className="ww-paylink-summary__caption ww-passkey-refusal__message"
+      data-testid="passkey-leftover"
+    >
+      {LEFTOVER_PASSKEY_COPY.line}
+      <br />{" "}
       <a
         className="ww-invite__link"
         href={`${PASSKEYS_DOCS_URL}#${LEFTOVER_PASSKEY_COPY.anchor}`}
@@ -222,7 +226,7 @@ export function PasskeyRefusal({
     return (
       <div className="ww-invite-spinner" data-testid={testId} data-reason={error.name}>
         <h2 className="ww-passkey-refusal__title">{row.title}</h2>
-        <p role="alert" className="ww-paylink-summary__caption">
+        <p role="alert" className="ww-paylink-summary__caption ww-passkey-refusal__message">
           {row.message ?? error.message}
         </p>
         {error.leftover && <LeftoverPasskeyLine />}
@@ -249,7 +253,7 @@ export function PasskeyRefusal({
   return (
     <div className="ww-invite-spinner" data-testid={testId} data-reason={error.name}>
       <h2 className="ww-passkey-refusal__title">{row.title}</h2>
-      <p role="alert" className="ww-paylink-summary__caption">
+      <p role="alert" className="ww-paylink-summary__caption ww-passkey-refusal__message">
         {row.message ?? error.message}
       </p>
       {error.leftover && <LeftoverPasskeyLine />}
