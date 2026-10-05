@@ -66,6 +66,8 @@ export interface SandboxProfileInputs {
   /** Parsed sandbox oxide manifest. */
   manifest: unknown
   endpoints: SandboxEndpoints
+  /** A Sky deployment beside the DAI one: its portal in the manifest, and the escrow factory it lacks. */
+  savings?: { portal: string; skyEscrowFactory: string }
   now?: () => Date
   warn?: (message: string) => void
 }
@@ -126,11 +128,16 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
 
   const portal = envelope.oxide.portal
   const { tuple } = extractPinnedOxideEnvTuple(input.manifest, { portal })
-  const expectedGitSha =
-    /^[0-9a-f]{40}$/.test(tuple.gitSha) && !/^0{40}$/.test(tuple.gitSha) ? tuple.gitSha : undefined
-  const newest = (input.manifest as { deployments?: { portal?: unknown }[] }).deployments?.at(
-    -1,
-  )?.portal
+  const pinOf = (gitSha: string) =>
+    /^[0-9a-f]{40}$/.test(gitSha) && !/^0{40}$/.test(gitSha) ? gitSha : undefined
+  const expectedGitSha = pinOf(tuple.gitSha)
+  const savingsTuple =
+    input.savings &&
+    extractPinnedOxideEnvTuple(input.manifest, { portal: input.savings.portal }).tuple
+  // The Sky deployment is another asset, not a newer DAI one.
+  const newest = (input.manifest as { deployments?: { portal?: unknown }[] }).deployments
+    ?.filter((entry) => String(entry.portal).toLowerCase() !== savingsTuple?.portal.toLowerCase())
+    .at(-1)?.portal
   if (typeof newest !== "string" || newest.toLowerCase() !== portal.toLowerCase()) {
     throw new Error(
       `sandbox profile: the deploy envelope describes ${portal} but the newest sandbox deployment is ` +
@@ -183,6 +190,15 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     if (SKIPPED_ENVELOPE_ENTRIES.has(key) || key in CONTRACTS) continue
     warn(`sandbox profile: envelope contract "${key}" has no profile entry`)
   }
+  if (input.savings) contracts.skyEscrowFactory = { address: input.savings.skyEscrowFactory }
+  const pinned = (entry: { portal: string; gitSha: string }) => {
+    const sha = pinOf(entry.gitSha)
+    return { portal: entry.portal, ...(sha ? { expectedGitSha: sha } : {}) }
+  }
+  const assets = {
+    DAI: pinned({ portal, gitSha: tuple.gitSha }),
+    ...(savingsTuple ? { sUSDS: pinned(savingsTuple) } : {}),
+  }
 
   const publishedAt = (input.now?.() ?? new Date()).getTime()
   const document = {
@@ -214,6 +230,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
           portal,
           ...(expectedGitSha ? { expectedGitSha } : {}),
         },
+        assets,
         contracts,
         vkeys: envelope.vkeys,
       },
@@ -258,28 +275,38 @@ function parseArgs(argv: string[]): {
   envelopePath: string
   manifestPath: string
   outDir: string
+  savings?: { portal: string; skyEscrowFactory: string }
 } {
   let envelopePath: string | undefined
   let manifestPath = DEFAULT_MANIFEST_PATH
   let outDir = DEFAULT_OUTPUT_DIR
+  let savingsPortal: string | undefined
+  let skyEscrowFactory: string | undefined
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === "--") continue // pnpm forwards the script-arg separator verbatim
     if (arg === "--envelope") envelopePath = argv[++i]
     else if (arg === "--manifest") manifestPath = argv[++i]
     else if (arg === "--out-dir") outDir = argv[++i]
+    else if (arg === "--savings-portal") savingsPortal = argv[++i]
+    else if (arg === "--sky-escrow-factory") skyEscrowFactory = argv[++i]
     else throw new Error(`unknown argument: ${arg}`)
   }
   if (!envelopePath) throw new Error("--envelope <path> is required: the sandbox deploy's envelope")
-  return { envelopePath, manifestPath, outDir }
+  if (!savingsPortal !== !skyEscrowFactory)
+    throw new Error("--savings-portal and --sky-escrow-factory name one Sky deployment together")
+  const savings =
+    savingsPortal && skyEscrowFactory ? { portal: savingsPortal, skyEscrowFactory } : undefined
+  return { envelopePath, manifestPath, outDir, savings }
 }
 
 async function main() {
-  const { envelopePath, manifestPath, outDir } = parseArgs(process.argv.slice(2))
+  const { envelopePath, manifestPath, outDir, savings } = parseArgs(process.argv.slice(2))
   const profile = await buildSandboxProfile({
     envelope: readJson(envelopePath, "deployment manifest envelope"),
     manifest: readJson(manifestPath, "sandbox oxide manifest"),
     endpoints: sandboxEndpoints(),
+    savings,
   })
   // The file layer requires `<profileId>.json`, so the name is never an operator's choice.
   const path = join(outDir, `${profile.profileId}.json`)
