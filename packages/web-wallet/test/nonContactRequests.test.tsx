@@ -8,6 +8,7 @@ import type { PaymentRequest } from "@obsidion/front-core"
 const inbox = vi.hoisted(() => ({
   requests: [] as PaymentRequest[],
   allowed: true,
+  unavailable: false,
   setAllowed: vi.fn(),
 }))
 vi.mock("../src/features/requests/useNonContactRequests", () => ({
@@ -55,6 +56,7 @@ let root: Root
 beforeEach(() => {
   inbox.requests = [request("r1", "mina", "Dinner split"), request("r2", "paul_c")]
   inbox.allowed = true
+  inbox.unavailable = false
   declineRequestById.mockClear()
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -112,6 +114,27 @@ describe("NonContactRequestsScreen", () => {
         request: { id: "r1", tag: "mina", amount: 42, note: "Dinner split" },
       })}`,
     )
+  })
+
+  it("closes the detail sheet once its request leaves the list", async () => {
+    await mount("/requests/non-contacts", <NonContactRequestsScreen />)
+    await act(async () => buttons("View")[0].click())
+    expect(document.querySelector("dialog")).not.toBeNull()
+
+    inbox.requests = [request("r2", "paul_c")]
+    await mount("/requests/non-contacts", <NonContactRequestsScreen />)
+    expect(document.querySelector("dialog")).toBeNull()
+    expect(buttons("Send")).toHaveLength(0)
+  })
+
+  it("says the requests can't be loaded instead of listing none", async () => {
+    inbox.requests = []
+    inbox.unavailable = true
+    await mount("/requests/non-contacts", <NonContactRequestsScreen />)
+    expect(container.textContent).toContain(
+      "Requests sent to you can't be loaded right now. Trying again…",
+    )
+    expect(container.textContent).not.toContain("No requests from people outside your contacts.")
   })
 
   it("says the inbox is off and offers no Decline all", async () => {

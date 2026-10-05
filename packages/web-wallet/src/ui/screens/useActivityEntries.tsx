@@ -436,6 +436,8 @@ export interface ActivityEntriesState {
   entries: ActivityEntry[]
   /** True once every source has served its last-known state from storage. */
   hydrated: boolean
+  /** The contacts could not be read, so incoming requests are hidden. The directory retries. */
+  requestsUnavailable: boolean
   detailModals: ReactNode
 }
 
@@ -672,11 +674,12 @@ export function useActivityEntries(): ActivityEntriesState {
     [items],
   )
   const requestRows = useMemo(() => {
-    // Requests from non-contacts are listed on their own page (NonContactRequestsScreen).
+    // Requests from non-contacts are listed on their own page (NonContactRequestsScreen). Until the
+    // contacts load, no incoming request can be shown as from a contact.
     const contactTags = approvedContactTags(directory.contacts)
     return buildRequestRows(
-      withoutAnsweredRequests(requests, transactions).filter(
-        (r) => !isFromNonContact(r, contactTags),
+      withoutAnsweredRequests(requests, transactions).filter((r) =>
+        directory.hydrated ? !isFromNonContact(r, contactTags) : r.direction !== "incoming",
       ),
       Date.now(),
       sipaRecords,
@@ -686,7 +689,7 @@ export function useActivityEntries(): ActivityEntriesState {
     })
     // directory is a fresh object each render; contacts is the state that actually feeds lookup.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requests, transactions, sipaRecords, directory.contacts])
+  }, [requests, transactions, sipaRecords, directory.contacts, directory.hydrated])
   const paidLinkRows = useMemo(
     () => buildPaidLinkRows(requests, sipaRecords, transactions),
     [requests, sipaRecords, transactions],
@@ -1046,7 +1049,9 @@ export function useActivityEntries(): ActivityEntriesState {
       withdrawalsHydrated &&
       transactionsHydrated &&
       requestsHydrated &&
+      (directory.hydrated || directory.failed) &&
       !catchingUp,
+    requestsUnavailable: !directory.hydrated && directory.failed,
     detailModals: (
       <>
         {registrationDeposit?.modal}

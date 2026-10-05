@@ -2,8 +2,10 @@
 import { act, type ComponentProps } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { ContactRow, PaymentRequest } from "@obsidion/front-core"
+
+const directory = vi.hoisted(() => ({ hydrated: true, failed: false }))
 
 const ada: ContactRow = {
   id: "ada",
@@ -40,10 +42,14 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({}),
   useAssetContext: () => ({}),
-  useContactsDirectory: () => ({
-    contacts: [ada, jo],
-    lookup: (tag: string) => [ada, jo].find((c) => c.tag === tag),
-  }),
+  useContactsDirectory: () => {
+    const contacts = directory.hydrated ? [ada, jo] : []
+    return {
+      ...directory,
+      contacts,
+      lookup: (tag: string) => contacts.find((c) => c.tag === tag),
+    }
+  },
   useSyncCatchingUp: () => false,
   RequestStorage: {
     get: () => ({
@@ -74,9 +80,11 @@ vi.mock("../src/features/onboarding/useRegistrationDepositEntry", () => ({
 const { useActivityEntries } = await import("../src/ui/screens/useActivityEntries")
 
 function Feed() {
-  const { entries } = useActivityEntries()
+  const { entries, hydrated, requestsUnavailable } = useActivityEntries()
   return (
     <>
+      <output>{String(hydrated)}</output>
+      <data>{String(requestsUnavailable)}</data>
       {entries.map((e) => (
         <div key={e.id}>{e.node}</div>
       ))}
@@ -86,23 +94,57 @@ function Feed() {
 
 let container: HTMLDivElement
 let root: Root
-
-afterEach(async () => {
-  await act(async () => root.unmount())
-  container.remove()
-})
-
-it("lists a contact's request and leaves a non-contact's, or an auto-added sender's, to its inbox", async () => {
-  container = document.createElement("div")
-  document.body.appendChild(container)
-  root = createRoot(container)
-  await act(async () =>
+const render = () =>
+  act(async () =>
     root.render(
       <MemoryRouter>
         <Feed />
       </MemoryRouter>,
     ),
   )
-  const rows = [...container.querySelectorAll('[data-testid="row"]')].map((e) => e.textContent)
-  expect(rows).toEqual(["Ada"])
+const rows = () => [...container.querySelectorAll('[data-testid="row"]')].map((e) => e.textContent)
+const hydrated = () => container.querySelector("output")!.textContent
+const unavailable = () => container.querySelector("data")!.textContent
+
+beforeEach(() => {
+  Object.assign(directory, { hydrated: true, failed: false })
+  container = document.createElement("div")
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+})
+
+it("lists a contact's request and leaves a non-contact's, or an auto-added sender's, to its inbox", async () => {
+  await render()
+  expect(rows()).toEqual(["Ada"])
+})
+
+it("is not hydrated until the contacts load", async () => {
+  directory.hydrated = false
+  await render()
+  expect(hydrated()).toBe("false")
+
+  directory.hydrated = true
+  await render()
+  expect(hydrated()).toBe("true")
+  expect(rows()).toEqual(["Ada"])
+})
+
+it("reports a failed contacts read instead of an empty request list, until a read lands", async () => {
+  directory.hydrated = false
+  await render()
+  expect(unavailable()).toBe("false")
+
+  directory.failed = true
+  await render()
+  expect([hydrated(), unavailable()]).toEqual(["true", "true"])
+  expect(rows()).toEqual([])
+
+  Object.assign(directory, { hydrated: true, failed: false })
+  await render()
+  expect(unavailable()).toBe("false")
+  expect(rows()).toEqual(["Ada"])
 })

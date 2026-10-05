@@ -12,6 +12,7 @@ import { useBack } from "../../ui/hooks"
 import { requestAmountLabel } from "../../ui/format"
 import { declineRequestById } from "../contacts/requestActions"
 import { IncomingRequestDetailModal } from "./IncomingRequestDetailModal"
+import { RequestsUnavailableNotice } from "./RequestsUnavailableNotice"
 import {
   NON_CONTACT_REQUESTS_PATH,
   requestMeta,
@@ -104,8 +105,10 @@ function RequestRow({
 export function NonContactRequestsScreen() {
   const navigate = useNavigate()
   const back = useBack("/contacts")
-  const { requests, allowed } = useNonContactRequests()
-  const [detail, setDetail] = useState<PaymentRequest | null>(null)
+  const { requests, allowed, unavailable } = useNonContactRequests()
+  const [detailId, setDetailId] = useState<string | null>(null)
+  // Closes when the request leaves the list: expired, answered, declined, or no longer checkable.
+  const detail = requests.find((r) => r.id === detailId)
   const [decliningAll, setDecliningAll] = useState(false)
   const now = Date.now()
 
@@ -162,7 +165,9 @@ export function NonContactRequestsScreen() {
           These people are not in your contacts. Their requests stay here and never show in Activity
           or notifications. Paying a request adds the person to your contacts.
         </p>
-        {requests.length > 0 ? (
+        {unavailable ? (
+          <RequestsUnavailableNotice />
+        ) : requests.length > 0 ? (
           <div className="ww-contacts__group">
             {requests.map((request) => (
               <RequestRow
@@ -170,7 +175,7 @@ export function NonContactRequestsScreen() {
                 request={request}
                 now={now}
                 onDecline={() => decline(request.id)}
-                onView={() => setDetail(request)}
+                onView={() => setDetailId(request.id)}
               />
             ))}
           </div>
@@ -196,10 +201,10 @@ export function NonContactRequestsScreen() {
         <IncomingRequestDetailModal
           request={detail}
           fromNonContact
-          onClose={() => setDetail(null)}
+          onClose={() => setDetailId(null)}
           onDecline={() => {
             decline(detail.id)
-            setDetail(null)
+            setDetailId(null)
           }}
           onSend={() => pay(detail)}
         />

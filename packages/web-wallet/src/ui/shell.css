@@ -2833,6 +2833,23 @@
 .ww-noncontacts__settings > svg {
   flex: none;
 }
+.ww-requests-unavailable {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px rgba(245, 213, 71, 0.35);
+  font-size: 13px;
+  line-height: 1.45;
+  color: #f5d547;
+}
+.ww-requests-unavailable > svg {
+  flex: none;
+  margin-top: 2px;
+}
 .ww-noncontacts__empty {
   margin: 0;
   padding: 24px 0;

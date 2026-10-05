@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import {
+  ContactStorage,
   runQRHandshakeScan,
   withReentrancyGuard,
   buildScannedContact,
@@ -559,5 +560,44 @@ describe("buildScannedContact / navigateIdFor", () => {
     expect(c.name).toBe(SHARER_XMTP)
     expect(c.tag).toBeUndefined()
     expect(navigateIdFor(c)).toBe(SHARER_L2)
+  })
+})
+
+describe("runQRHandshakeScan over ContactStorage: a sender the wallet added from a transfer", () => {
+  const store = () => {
+    ContactStorage.resetForTests()
+    const data = new Map<string, string>()
+    return ContactStorage.get({
+      getItem: async (k) => data.get(k) ?? null,
+      setItem: async (k, v) => {
+        data.set(k, v)
+      },
+      removeItem: async (k) => {
+        data.delete(k)
+      },
+      clear: async () => data.clear(),
+    })
+  }
+
+  it("is approved by scanning their QR", async () => {
+    const contacts = store()
+    await contacts.addEntry({ name: "alice", tag: "alice", address: SHARER_L2, autoAdded: true })
+    const { deps } = makeDeps({ addOrMergeContact: (entry) => contacts.addOrMergeContact(entry) })
+    expect((await runQRHandshakeScan(CONNECT_LINK, deps)).kind).toBe("handshake")
+    expect(await contacts.getEntries()).toEqual([
+      { name: "alice", tag: "alice", address: SHARER_L2 },
+    ])
+  })
+
+  it("stays unapproved when an unverified QR at their address carries another tag", async () => {
+    const contacts = store()
+    const fromTransfer = { name: "old-tag", tag: "old-tag", address: SHARER_L2, autoAdded: true }
+    await contacts.addEntry(fromTransfer)
+    const { deps } = makeDeps({
+      verifyTag: async () => null,
+      addOrMergeContact: (entry) => contacts.addOrMergeContact(entry),
+    })
+    expect((await runQRHandshakeScan(CONNECT_LINK, deps)).kind).toBe("handshake")
+    expect(await contacts.getEntries()).toEqual([fromTransfer])
   })
 })

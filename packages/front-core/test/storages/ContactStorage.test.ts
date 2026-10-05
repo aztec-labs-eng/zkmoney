@@ -432,6 +432,66 @@ describe("ContactStorage (flat single-network shape)", () => {
       expect(result.autoAdded).toBeUndefined()
       expect(await contactStorage.getEntries()).toEqual([result])
     })
+
+    it("approves on a tag that differs only in case", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addOrMergeContact(fromTransfer)
+      await contactStorage.addEntry({ name: "jo", address: ADDR_A, tag: "Jo" })
+      expect((await contactStorage.getEntries())[0]?.autoAdded).toBeUndefined()
+    })
+
+    it("addEntry with another tag at that address replaces the row with the user's entry", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addOrMergeContact(fromTransfer)
+      const selected = { name: "selected", address: ADDR_A, verified: true, tag: "selected" }
+      await contactStorage.addEntry(selected)
+      expect(await contactStorage.getEntries()).toEqual([selected])
+    })
+
+    it("addEntry with another tag at that address still rejects a tag another row holds", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addOrMergeContact(fromTransfer)
+      await contactStorage.addEntry({ name: "Sam", address: ADDR_B, tag: "sam" })
+      await expect(
+        contactStorage.addEntry({ name: "sam2", address: ADDR_A, tag: "sam" }),
+      ).rejects.toThrow("Duplicate entry - tag")
+      expect((await contactStorage.getEntries())[0]).toEqual(fromTransfer)
+    })
+
+    it("addOrMergeContact with another tag at that address leaves the row unapproved", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addOrMergeContact(fromTransfer)
+      const result = await contactStorage.addOrMergeContact({
+        name: "selected",
+        address: ADDR_A,
+        tag: "selected",
+        provenance: "qr-scan",
+      })
+      expect(result).toEqual(fromTransfer)
+      expect(await contactStorage.getEntries()).toEqual([fromTransfer])
+    })
+
+    it("an entry the wallet adds never approves the row", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addOrMergeContact(fromTransfer)
+      await expect(contactStorage.addEntry({ ...fromTransfer, name: "jo2" })).rejects.toThrow(
+        "Duplicate entry - address",
+      )
+      expect(await contactStorage.getEntries()).toEqual([fromTransfer])
+    })
+
+    it("leaves a contact the user added at that address as it was", async () => {
+      const { contactStorage } = setup()
+      const saved = { name: "jo", address: ADDR_A, tag: "jo" }
+      await contactStorage.addEntry(saved)
+      await expect(
+        contactStorage.addEntry({ name: "other", address: ADDR_A, tag: "other" }),
+      ).rejects.toThrow("Duplicate entry - address")
+      expect(
+        await contactStorage.addOrMergeContact({ name: "other", address: ADDR_A, tag: "other" }),
+      ).toEqual(saved)
+      expect(await contactStorage.getEntries()).toEqual([saved])
+    })
   })
 
   describe("clear", () => {
