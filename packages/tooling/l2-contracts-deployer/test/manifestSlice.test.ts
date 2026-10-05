@@ -39,6 +39,7 @@ const CATALOG: Partial<Record<ContractName, ContractArtifact>> = Object.fromEntr
       "claimFpc",
       "paylinkDirect",
       "paylinkEmail",
+      "paylinkSplit",
       "obsidionAccountAlpha",
       "oxideToken",
     ] as const
@@ -57,6 +58,7 @@ const CLASS_IDS: Record<string, string> = {
   claimFpc: CLASS(6),
   paylinkDirect: CLASS(7),
   paylinkEmail: CLASS(8),
+  paylinkSplit: CLASS(10),
   obsidionAccountAlpha: CLASS(9),
 }
 
@@ -102,6 +104,7 @@ describe("manifest artifact mapping", () => {
       claimFpc: tagged("claimFpc"),
       paylinkDirect: tagged("paylinkDirect"),
       paylinkEmail: tagged("paylinkEmail"),
+      paylinkSplit: tagged("paylinkSplit"),
       obsidionAccountAlpha: tagged("obsidionAccountAlpha"),
     })
   })
@@ -134,6 +137,7 @@ describe("manifest slice", () => {
         passwordFPC: { address: L2(6), classId: CLASS(5) },
         paylinkDirect: { classId: CLASS(7) },
         paylinkEmail: { classId: CLASS(8) },
+        paylinkSplit: { classId: CLASS(10) },
         obsidionAccountAlpha: { classId: CLASS(9) },
       },
       vkeys: { zkJwtVkeyHash: hex(0x2e, 32) },
@@ -143,7 +147,7 @@ describe("manifest slice", () => {
   it("gives the class-only entries a class id and no address", () => {
     const { contracts } = buildManifestSlice(testnetInput())
 
-    for (const name of ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha"]) {
+    for (const name of ["paylinkDirect", "paylinkEmail", "paylinkSplit", "obsidionAccountAlpha"]) {
       expect(contracts[name]).not.toHaveProperty("address")
       expect(contracts[name]).toHaveProperty("classId")
     }

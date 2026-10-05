@@ -68,6 +68,7 @@ export function stagingDoc(): any {
           },
           paylinkDirect: { classId: F32(106) },
           paylinkEmail: { classId: F32(107) },
+          paylinkSplit: { classId: F32(108) },
         },
         vkeys: { zkJwtVkeyHash: F32(200) },
       },
