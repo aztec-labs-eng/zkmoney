@@ -5313,6 +5313,26 @@ details[open] .ww-withdraw__warning-chevron {
   line-height: 1.4;
   color: #f5d547;
 }
+/* Advice for the passkey prompt, on a working beat and above a review step's button. */
+.ww-pay__hint {
+  display: block;
+  max-width: 320px;
+  margin-inline: auto;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  text-align: center;
+}
+.zkm-btn-reset.ww-pay__hint-dismiss {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.zkm-btn-reset.ww-pay__hint-dismiss:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
 
 /* Transaction detail modal. */
 .ww-txd {
