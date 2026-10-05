@@ -2229,6 +2229,12 @@ button {
   margin-top: 4px;
 }
 
+/* The cleanup line under a refusal or help card: an inline link, not a control. */
+.lcw-result .lcw-leftover a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 /* Open in browser, with the manual route and a copyable link under it (OpenInBrowser.tsx). */
 
 /* One column: every row as wide as the main button. */

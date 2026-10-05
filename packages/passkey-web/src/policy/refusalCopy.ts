@@ -60,6 +60,16 @@ export const IN_APP_BROWSER_ROWS: Readonly<Record<string, RefusalRow>> = {
 }
 
 /**
+ * The line under a refusal whose error says a passkey was written (`passkeyWritten`). Each front
+ * builds the href from its passkeys docs URL and `anchor`.
+ */
+export const LEFTOVER_PASSKEY_COPY = {
+  line: "A passkey may have been saved.",
+  link: "How to delete it",
+  anchor: "leftover-passkey",
+} as const
+
+/**
  * The words around an Open in browser link. `hintAlone` stands where no link is shown. In X's app,
  * which drops the link, `xMenu` follows Copy link and `xMenuAlone` stands where no link is shown.
  */
@@ -208,7 +218,8 @@ export const PHONE_STEPS_COPY = {
 } as const
 
 /**
- * The card a laptop sign-up gets when the browser's sheet closed with nothing saved, and the panel
+ * The card a laptop sign-up gets when the browser's sheet closed before a passkey came back, and the
+ * panel
  * that hands the page to the phone. `quick` follows a request closed within 10 seconds, `slow` one
  * open longer; `noPhone` follows a closed security-key sheet on a computer that can't reach a phone.
  * Each answer carries the value its report sends.
@@ -221,8 +232,8 @@ export const PHONE_HELP_COPY = {
   slow: {
     title: "Your phone didn't connect",
     body:
-      "Nothing was saved. Check that Bluetooth is on for this computer and your phone, and that " +
-      "your phone is online, then try again.",
+      "Check that Bluetooth is on for this computer and your phone, and that your phone is " +
+      "online, then try again.",
   },
   noPhone: {
     title: "Sign up on your phone instead?",

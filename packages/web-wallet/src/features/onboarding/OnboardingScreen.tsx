@@ -63,6 +63,7 @@ import {
   currentOpenInBrowserHref,
   inAppBrowserRefusal,
   isPasskeyPolicyError,
+  passkeyWritten,
   type PasskeyAttemptContext,
   type PasskeyAttemptHandle,
   type PasskeyRequestScope,
@@ -889,12 +890,22 @@ export function OnboardingScreen({
           (lastAttempt.current === CREATE_PASSKEY || lastAttempt.current === HANDOFF_PASSKEY) &&
           !loadWalletIdentity()
         const unusable = portable ? inAppBrowserRefusal(err) : undefined
+        const leftover = passkeyWritten(err)
         if (unusable) {
-          setModalRefusal({ ...unusable, cause: err })
+          setModalRefusal({ ...unusable, cause: err, leftover })
           // Held while a hand-off's spinner waits, so the wait ends on the card rather than the terms.
           setStep("create")
         } else if (isPasskeyPolicyError(err)) {
-          setModalRefusal({ name: err.name, message: err.message })
+          setModalRefusal({ name: err.name, message: err.message, leftover })
+        } else if (leftover) {
+          // A passkey was saved before this failed, so the card that links the cleanup shows it.
+          const { name } = err as { name?: unknown }
+          setModalRefusal({
+            name: typeof name === "string" ? name : "Error",
+            message: passkeyErrorMessage(err),
+            cause: err,
+            leftover,
+          })
         } else {
           setModalError(mode === "create" ? passkeyErrorMessage(err) : enterErrorMessage(err))
         }

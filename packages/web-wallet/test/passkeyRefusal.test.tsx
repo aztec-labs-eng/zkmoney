@@ -118,6 +118,28 @@ describe("PasskeyRefusal", () => {
     expect(error.message).not.toBe(new errors.PhoneRequiredError().message)
   })
 
+  it("links the cleanup entry when the error says a passkey was written, and only then", async () => {
+    const e = new errors.UnsupportedProviderError("manager")
+    const written = { name: e.name, message: e.message, leftover: true }
+    await act(async () => root.render(<PasskeyRefusal error={written} onRetry={() => {}} />))
+    const lines = container.querySelectorAll('[data-testid="passkey-leftover"]')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]!.textContent).toBe("A passkey may have been saved. How to delete it.")
+    const link = lines[0]!.querySelector("a")!
+    expect(link.textContent).toBe("How to delete it")
+    expect(link.getAttribute("href")).toBe("https://docs.zk.money/docs/passkeys#leftover-passkey")
+    expect(link.target).toBe("_blank")
+    expect(link.closest("button")).toBeNull()
+    expect(container.querySelector("h2")?.textContent).toContain("isn't supported")
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(e.message)
+    expect(container.querySelector('[data-testid="passkey-retry"]')).not.toBeNull()
+
+    await act(async () =>
+      root.render(<PasskeyRefusal error={{ ...written, leftover: false }} onRetry={() => {}} />),
+    )
+    expect(container.querySelector('[data-testid="passkey-leftover"]')).toBeNull()
+  })
+
   it("hides the retry for a rotated credential", async () => {
     await act(async () =>
       root.render(
@@ -428,6 +450,17 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
     })
     expect(reports[2]).toMatchObject({ message: "bare", context: "passkey" })
     expect(reports.map((r) => r.message)).not.toContain("[object Object]")
+  })
+
+  it("links the cleanup entry beside the way out when the error says a passkey was written", async () => {
+    as(UA.android, "/enter")
+    await show(<PasskeyRefusal error={{ ...notSupported, leftover: true }} onRetry={() => {}} />)
+    expect(escape()).not.toBeNull()
+    expect(byTestId("passkey-leftover")?.querySelector("a")?.getAttribute("href")).toBe(
+      "https://docs.zk.money/docs/passkeys#leftover-passkey",
+    )
+    await show(<PasskeyRefusal error={notSupported} onRetry={() => {}} />)
+    expect(byTestId("passkey-leftover")).toBeNull()
   })
 
   it("leaves other refusals alone: no way out and no report link", async () => {

@@ -3,11 +3,14 @@ import { PHONE_HELP_COPY as COPY, currentUserAgentInfoSync } from "@obsidion/pas
 import type { CloseAnswer } from "../lib/metrics"
 import { type PhoneHelpCard, phoneHelpAnswer, phoneHelpAnswered } from "../lib/phoneHelpPings"
 import { GlassPill, GradientButton } from "./Chrome"
+import { LeftoverPasskeyLine } from "./LeftoverPasskeyLine"
 
 /**
- * What a laptop sign-up sees when the browser's sheet closed with nothing saved. After the phone
- * route: what to check, a retry, the phone link and the key, and an optional "What happened?".
- * After the key route on a computer that can't reach a phone: the phone link first.
+ * What a laptop sign-up sees when the browser's sheet closed before this computer received a
+ * passkey. After the phone route: what to check, a retry, the phone link and the key, and an
+ * optional "What happened?"; a sheet open long enough to scan may have left a passkey on the phone,
+ * so that card links the cleanup entry. After the key route on a computer that can't reach a
+ * phone: the phone link first.
  */
 export function PhoneHelp({
   card,
@@ -45,6 +48,7 @@ export function PhoneHelp({
     >
       <h2>{words.title}</h2>
       <p>{words.body}</p>
+      {words === COPY.slow && <LeftoverPasskeyLine />}
       {windows && <p className="lcw-phone-help__windows">{COPY.windows}</p>}
       <GradientButton onClick={onTryAgain}>{COPY.tryAgain}</GradientButton>
       <div className="lcw-result__actions">
