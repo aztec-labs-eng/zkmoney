@@ -253,12 +253,29 @@ describe("versions", () => {
       })
     })
 
+    it("finds an asset in a manifest of its own", () => {
+      const own = { ...sUSDS, manifestUrl: "https://manifest.example/relayed-bridges.json" }
+      expect(parseConfigProfile(withAssets({ DAI, sUSDS: own })).versions["0.0.2"]).toMatchObject({
+        assets: { sUSDS: own },
+      })
+    })
+
     it.each([
       ["leaves out oxide's deployment", { sUSDS }, /without oxide's own deployment/],
       [
         "pins oxide's deployment at another cut",
         { DAI: { ...DAI, expectedGitSha: "e".repeat(40) }, sUSDS },
         /assets\.DAI to oxide's deployment at another oxide cut/,
+      ],
+      [
+        "find oxide's deployment in another manifest",
+        { DAI: { ...DAI, manifestUrl: "https://manifest.example/relayed-bridges.json" }, sUSDS },
+        /assets\.DAI, oxide's deployment, in another manifest/,
+      ],
+      [
+        "serve a manifest over http",
+        { DAI, sUSDS: { ...sUSDS, manifestUrl: "http://manifest.example/relayed-bridges.json" } },
+        /assets\.sUSDS\.manifestUrl must be https/,
       ],
       ["has a malformed portal", { DAI, sUSDS: { portal: "0x1234" } }, /assets/],
     ])("refuses a version whose assets %s", (_, assets, error) => {

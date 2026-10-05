@@ -121,14 +121,19 @@ const versionSchema = z.strictObject({
     expectedGitSha: fullGitSha.optional(),
   }),
   /**
-   * Every asset the wallet holds, by token symbol, each a deployment in `oxide`'s manifest found by
-   * its portal. One is `oxide`'s own deployment, where names and registration live; `oxide` stays
-   * for clients that predate this field.
+   * Every asset the wallet holds, by token symbol, each a deployment found by its portal in
+   * `manifestUrl`, or in `oxide`'s manifest without one: oxide publishes a bridge with no name stack
+   * in a manifest of its own. One is `oxide`'s own deployment, where names and registration live;
+   * `oxide` stays for clients that predate this field.
    */
   assets: z
     .record(
       assetSymbol,
-      z.strictObject({ portal: l1Address, expectedGitSha: fullGitSha.optional() }),
+      z.strictObject({
+        portal: l1Address,
+        manifestUrl: httpUrl.optional(),
+        expectedGitSha: fullGitSha.optional(),
+      }),
     )
     .optional(),
   /**
@@ -313,6 +318,18 @@ export const configProfileSchema = baseSchema.check((ctx) => {
           path: ["versions", id, "assets", asset, "expectedGitSha"],
         })
       }
+      if (
+        isOxides(pin.portal) &&
+        pin.manifestUrl &&
+        pin.manifestUrl !== version.oxide.manifestUrl
+      ) {
+        ctx.issues.push({
+          code: "custom",
+          message: `version "${id}" finds assets.${asset}, oxide's deployment, in another manifest`,
+          input: pin,
+          path: ["versions", id, "assets", asset, "manifestUrl"],
+        })
+      }
     }
   }
 
@@ -328,6 +345,9 @@ export const configProfileSchema = baseSchema.check((ctx) => {
       urls.push([`versions.${id}.zkmoneyApiUrl`, version.zkmoneyApiUrl])
       urls.push([`versions.${id}.paylinkDomain`, version.paylinkDomain])
       urls.push([`versions.${id}.oxide.manifestUrl`, version.oxide.manifestUrl])
+      for (const [asset, pin] of Object.entries(version.assets ?? {}))
+        if (pin.manifestUrl)
+          urls.push([`versions.${id}.assets.${asset}.manifestUrl`, pin.manifestUrl])
     }
     for (const [path, url] of urls) {
       if (!url.startsWith("https://")) {
