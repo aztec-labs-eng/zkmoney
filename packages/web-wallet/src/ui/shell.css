@@ -4572,7 +4572,7 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-send-paylink {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 12px;
 }
 .zkm-btn-reset.ww-send-howto {
   display: flex;
