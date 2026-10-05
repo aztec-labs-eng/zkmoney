@@ -1947,6 +1947,8 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(refused?.querySelector('[role="alert"]')?.textContent).toBe(refusal.message)
     expect(container.textContent).not.toContain("passkey prompt was closed")
     expect(h.showReportableError).not.toHaveBeenCalled()
+    // The card's retry is the only way to try again: the sheet's own button steps aside.
+    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(false)
 
     h.claimTag.mockResolvedValue({
       kind: "custody",

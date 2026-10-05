@@ -2466,6 +2466,9 @@ export function OnboardingScreen({
   // included, since what it lands needs no prompt here.
   const inAppWait = inAppHold && modalBusy
   const inAppCard = inAppHold && !modalBusy && !(step === "create" && modalRefusal)
+  // The sheet's button stays beside a refusal card only where it is not a second retry: the in-app
+  // card borrows it as its retry, and a payment-link signup starts another passkey with it.
+  const refusalKeepsActions = !!refusalRow?.retry && (inAppRefusal || fromPaylink)
 
   // The ceremony's own surface, shared by the terms sheet and the ticket signup's welcome step:
   // refusals and errors above, then the CTA or whatever the ceremony shows in its place.
@@ -2647,8 +2650,8 @@ export function OnboardingScreen({
         cancelLabel="Cancel"
         onCancel={adopting ? undefined : cancelModalOp}
       />
-    ) : (modalRefusal && !refusalFor(modalRefusal).retry) || inAppCard ? null : ticketSheet ? (
-      // A refusal another attempt cannot fix, or the in-app card, leaves only its exit.
+    ) : (refusalRow && !refusalKeepsActions) || inAppCard ? null : ticketSheet ? (
+      // A refusal or the in-app card leaves only what the card itself offers.
       <PhoneSteps
         reach={sheetReach ?? "unknown"}
         details={ticketSplit}
