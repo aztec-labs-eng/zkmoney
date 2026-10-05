@@ -10,6 +10,7 @@ import { formatUnits, parseGwei, parseUnits, type Address } from "viem"
 import { Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   SWAP_QUOTE_REFRESH_MS,
+  settledFloor,
   SwapFeeNote,
   SwapGasWarning,
   swapFloorAtomic,
@@ -423,5 +424,31 @@ describe("swap fee helpers", () => {
     expect(swapTipIsHigh(priced, TIP * 5n - 1n)).toBe(true)
     expect(swapTipIsHigh(priced, undefined)).toBe(false)
     expect(swapTipIsHigh({ status: "loading" }, 1n)).toBe(false)
+  })
+})
+
+describe("settledFloor", () => {
+  const cent = 10n ** 16n
+
+  it("takes the first floor a route prices", () => {
+    expect(settledFloor(0n, 335n * cent)).toBe(335n * cent)
+  })
+
+  it("keeps the floor the burn carries while the quote stays within a cent of it", () => {
+    const floor = 335n * cent
+    expect(settledFloor(floor, floor + 1n)).toBe(floor)
+    expect(settledFloor(floor, floor - 1n)).toBe(floor)
+    expect(settledFloor(floor, floor + cent - 1n)).toBe(floor)
+  })
+
+  it("follows a fee that moved by a cent or more", () => {
+    const floor = 335n * cent
+    expect(settledFloor(floor, floor + cent)).toBe(floor + cent)
+    expect(settledFloor(floor, floor - cent)).toBe(floor - cent)
+  })
+
+  it("keeps the floor while the route is unpriced", () => {
+    expect(settledFloor(335n * cent, undefined)).toBe(335n * cent)
+    expect(settledFloor(0n, undefined)).toBe(0n)
   })
 })

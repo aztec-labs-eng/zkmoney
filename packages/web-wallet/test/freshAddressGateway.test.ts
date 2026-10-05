@@ -77,7 +77,7 @@ const { resumeFreshAddressFunds, submitFreshAddressWithdrawal } = gateway
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 
-type Withdrawal = { group: { id: Hex; leg: string }; swap?: unknown }
+type Withdrawal = { group?: { id: Hex; leg: string }; swap?: unknown }
 type ExitOpts = {
   operationId: string
   useRawAmount?: boolean
@@ -94,7 +94,7 @@ const groupsWhileRunning: (Hex | undefined)[] = []
 const exitMock = (failing?: string) =>
   vi.fn(async (_to: unknown, amount: string, _sponsor: unknown, opts: ExitOpts) => {
     groupsWhileRunning.push(gateway.groupOfOperation(opts.operationId))
-    const { leg } = opts.withdrawal.group
+    const leg = opts.withdrawal.group?.leg ?? "funds"
     if (leg === failing) throw new Error("proving failed")
     return {
       txHash: leg === "gas" ? GAS_TX : FUNDS_TX,
@@ -182,8 +182,8 @@ describe("submitFreshAddressWithdrawal", () => {
 
     expect(groupId).toMatch(/^0x[0-9a-f]{32}$/)
     expect(exitCalls(d)).toHaveLength(2)
-    expectLeg(gas!, exitCalls(d)[0]!, groupId, "gas")
-    expectLeg(funds!, exitCalls(d)[1]!, groupId, "funds")
+    expectLeg(gas!, exitCalls(d)[0]!, groupId!, "gas")
+    expectLeg(funds!, exitCalls(d)[1]!, groupId!, "funds")
     expect([gas!.swapOutput, funds!.swapOutput]).toEqual(["ETH", "USDT"])
     expect(gas!.swapEscrow).not.toBe(funds!.swapEscrow)
     expect(gas!.operationId).not.toBe(funds!.operationId)
@@ -207,7 +207,7 @@ describe("submitFreshAddressWithdrawal", () => {
     const input = { ...INPUT, fundsAsset: "DAI" as const, quotes }
     const { groupId, gas, funds } = await submitFreshAddressWithdrawal(d, input, vi.fn())
 
-    expectLeg(gas!, exitCalls(d)[0]!, groupId, "gas")
+    expectLeg(gas!, exitCalls(d)[0]!, groupId!, "gas")
     const burn = (parseUnits("120", 18) + floorAtomic).toString()
     expect(funds).toMatchObject({ groupId, groupLeg: "funds", phase: "l2_mined", rawAmount: burn })
     expect([funds!.swapOutput, funds!.swapEscrow]).toEqual([undefined, undefined])
@@ -216,6 +216,34 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(opts.withdrawal.group).toEqual({ id: groupId, leg: "funds" })
     expect(opts.withdrawal.swap).toBeUndefined()
     expect(opts.authorization).toBe(SHARES[1])
+  })
+
+  it("sends the funds alone, under its own signature and no group, at a $0 gas share", async () => {
+    const d = deps()
+    const onStage = vi.fn()
+    const none = { relayerTip: 0n, amountOut: 0n, decimals: 18, floorAtomic: 0n }
+    const input = { ...INPUT, gasDisplay: "0", quotes: { gas: none, funds: FUNDS_QUOTE } }
+    const { groupId, gas, funds } = await submitFreshAddressWithdrawal(d, input, onStage)
+
+    expect(groupId).toBeUndefined()
+    expect(gas).toBeUndefined()
+    expect(exitCalls(d)).toHaveLength(1)
+    expect(funds).toMatchObject({
+      phase: "l2_mined",
+      l2TxHash: FUNDS_TX,
+      rawAmount: FUNDS_BURN.toString(),
+      swapOutput: "USDC",
+    })
+    expect(funds!.groupId).toBeUndefined()
+    expect(funds!.groupLeg).toBeUndefined()
+    const [, amount, , opts] = exitCalls(d)[0]!
+    expect(amount).toBe(FUNDS_BURN.toString())
+    expect(opts.withdrawal.group).toBeUndefined()
+    expect(opts.authorization).toBeUndefined()
+    expect(d.tokenService.authorizeSponsoredExits).not.toHaveBeenCalled()
+    expect(stagesOf(onStage)).toEqual(["1:funds:building", "1:funds:proving", "1:funds:submitting"])
+    expect(groupsWhileRunning).toEqual([undefined])
+    expect(getWithdrawalStore().list()).toHaveLength(1)
   })
 
   it("takes one signature over both exits, each burn then running its share of it", async () => {
@@ -229,7 +257,7 @@ describe("submitFreshAddressWithdrawal", () => {
     const exits = burns.map(([l1Recipient, amount, , { withdrawal, proverTip }]) => {
       return { l1Recipient, amount, withdrawal, proverTip }
     })
-    expect(exits.map((exit) => exit.withdrawal.group.leg)).toEqual(["gas", "funds"])
+    expect(exits.map((exit) => exit.withdrawal.group!.leg)).toEqual(["gas", "funds"])
     const { authorizeSponsoredExits, exitToL1PrivateSponsored } = vi.mocked(d.tokenService)
     expect(authorizeSponsoredExits.mock.calls).toEqual([
       [exits, subscribing, { userAccount: d.account, useRawAmount: true }],

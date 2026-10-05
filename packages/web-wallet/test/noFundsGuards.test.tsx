@@ -149,6 +149,7 @@ describe.each([
     cta: (c: HTMLDivElement) =>
       Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Next")!,
     prep: async (_c: HTMLDivElement) => {},
+    upTo: "10",
   },
   {
     name: "WithdrawToWalletModal",
@@ -170,6 +171,8 @@ describe.each([
         await new Promise((r) => setTimeout(r, 350))
       })
     },
+    // The fee rides on top of the typed amount: the 0.1 relayer tip, with the portal's cut at 0.
+    upTo: "9.9",
   },
   {
     name: "ContactPayScreen (send)",
@@ -190,8 +193,9 @@ describe.each([
       })
       expect(c.querySelector("input")).toBeTruthy()
     },
+    upTo: "10",
   },
-])("$name — overspend gate", ({ render, amountInput, cta, prep }) => {
+])("$name — overspend gate", ({ render, amountInput, cta, prep, upTo }) => {
   let container: HTMLDivElement
   let root: Root
 
@@ -228,7 +232,7 @@ describe.each([
     balance.walletBalance = "10.00"
     await type("25")
     expect(cta(container).disabled).toBe(true)
-    await type("10")
+    await type(upTo)
     expect(cta(container).disabled).toBe(false)
     expect(container.textContent).not.toMatch(/Not enough funds|Balance not enough/)
   })

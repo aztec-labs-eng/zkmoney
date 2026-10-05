@@ -8,8 +8,6 @@ import { usePickerDismiss } from "./WithdrawalAssetPicker"
 
 export type WithdrawalSpeed = "standard" | "faster"
 
-export const FASTER_WITHDRAWAL_NOTE = "Usually faster, not guaranteed. The tip is paid either way."
-
 export const FASTER_WITHDRAWAL_SETTLED_NOTE = "Already as fast as it can be, so no tip is needed."
 
 export function etaLabel(seconds: number): string {
@@ -56,12 +54,17 @@ export function WithdrawalSpeedPicker({
   const anchorRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const tip = `${tokenAmount(formatUnits(faster.proverTip, DEFAULT_DECIMALS))} DAI`
+  // Both ETAs run from the burn's landing: the confirmation ahead of it is this device's proving.
   const options: { id: WithdrawalSpeed; name: string; detail: string; disabled?: boolean }[] = [
-    { id: "standard", name: "Standard", detail: etaLabel(faster.standardEtaSeconds) },
+    {
+      id: "standard",
+      name: "Standard",
+      detail: `${etaLabel(faster.standardEtaSeconds)} once confirmed`,
+    },
     {
       id: "faster",
       name: "Faster",
-      detail: fasterBlocked ?? `${etaLabel(faster.tippedEtaSeconds)} · ${tip}`,
+      detail: fasterBlocked ?? `${etaLabel(faster.tippedEtaSeconds)} once confirmed · ${tip}`,
       disabled: fasterBlocked !== undefined,
     },
   ]
@@ -117,13 +120,7 @@ export function WithdrawalSpeedPicker({
           </div>
         )}
       </div>
-      {settled ? (
-        <small className="ww-withdraw__fee-note">{FASTER_WITHDRAWAL_SETTLED_NOTE}</small>
-      ) : (
-        value === "faster" && (
-          <small className="ww-withdraw__fee-note">{FASTER_WITHDRAWAL_NOTE}</small>
-        )
-      )}
+      {settled && <small className="ww-withdraw__fee-note">{FASTER_WITHDRAWAL_SETTLED_NOTE}</small>}
     </>
   )
 }
