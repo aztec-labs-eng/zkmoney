@@ -363,6 +363,20 @@ describe("WithdrawToWalletModal", () => {
       expect(fasterOption!.textContent).toBe("FasterYour balance can't cover the tip")
     })
 
+    it("keeps a MAX amount and greys Faster out: no tip fits on top of MAX", async () => {
+      faster.offer = offer
+      await click("MAX")
+      expect(input().value).toBe("3.76")
+      await click("Review")
+      await settle()
+      expect(speed()).toBe("Standard")
+      const [, fasterOption] = await openSpeeds()
+      expect(fasterOption!.disabled).toBe(true)
+      expect(fasterOption!.textContent).toBe("FasterYour balance can't cover the tip")
+      expect(row("Send")).toBe("$3.76")
+      expect(row("Sending total")).toBe("$4.11")
+    })
+
     it("shows Faster settled, with no tip, when a tip would not save a minute for certain", async () => {
       faster.offer = { ...offer, worstSpeedupSeconds: 59 }
       await toConfirm("2")

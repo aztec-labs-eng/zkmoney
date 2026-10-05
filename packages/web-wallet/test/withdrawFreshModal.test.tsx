@@ -427,6 +427,18 @@ describe("WithdrawFreshModal", () => {
       })
     })
 
+    it("keeps a maxed amount and greys Faster out: no tip fits on top of MAX", async () => {
+      faster.offer = offer
+      await click("MAX")
+      expect(input().value).toBe("94.45")
+      await click("Review")
+      const [, fasterOption] = await openSpeeds()
+      expect(fasterOption!.disabled).toBe(true)
+      expect(fasterOption!.textContent).toBe(`Faster${speedCopy.BALANCE_TIP_BLOCKED_COPY}`)
+      expect(row("Send")).toBe("$94.45")
+      expect(row("Sending total")).toBe("$100")
+    })
+
     it("disables Faster when the balance can't cover the tip", async () => {
       // $25.55 at Standard leaves $74.45.
       faster.offer = { ...offer, proverTip: parseUnits("75", 18) }
@@ -713,17 +725,19 @@ describe("WithdrawFreshModal", () => {
         expect(submit.mock.calls[0][1].quotes.funds.proverTip).toBe(0n)
       })
 
-      it("lowers a maxed amount to fit its tip under the limit", async () => {
+      it("keeps a maxed amount and refuses the tip that would put it over the limit", async () => {
         await click("MAX")
+        expect(input().value).toBe("2499.9")
         await click("Review")
         const [, fasterOption] = await openSpeeds()
-        expect(fasterOption!.disabled).toBe(false)
-        await act(async () => fasterOption!.click())
-        expect(routes.DAI.amounts.at(-1)).toBe(parseUnits("2500", 18))
+        expect(fasterOption!.disabled).toBe(true)
+        expect(fasterOption!.textContent).toBe(`Faster${speedCopy.LIMIT_TIP_BLOCKED_COPY}`)
+        expect(row("Send")).toBe("$2499.90")
+        await act(async () => picker().click())
         await click("Withdraw privately")
         expect(submit.mock.calls[0][1]).toMatchObject({
-          fundsDisplay: "2499.4",
-          quotes: { funds: { proverTip: TIP, floorAtomic: routes.DAI.floor + TIP } },
+          fundsDisplay: "2499.9",
+          quotes: { funds: { proverTip: 0n } },
         })
       })
     })

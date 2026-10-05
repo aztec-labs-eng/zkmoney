@@ -209,20 +209,23 @@ export function WithdrawFreshModal({
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const overspent = assetsLoaded && complete && totalAtomic !== undefined && totalAtomic > balance
   // The gas and the fees ride on top, so MAX leaves room for them and keeps the funds burn within
-  // the limit; a fee not yet priced takes nothing until it lands. Under the $1 minimum there is
-  // nothing to send, and the sheet says why.
-  const room = balance - gasAtomic - (feeAtomic ?? 0n)
+  // the limit; a fee not yet priced takes nothing until it lands. The tip is not in MAX: a maxed
+  // amount never moves for it, and Faster is refused below when it would not fit. Under the $1
+  // minimum there is nothing to send, and the sheet says why.
+  const tipInFee = fundsQuote.fee?.proverTip ?? 0n
+  const untippedFee = feeAtomic === undefined ? undefined : feeAtomic - tipInFee
+  const room = balance - gasAtomic - (untippedFee ?? 0n)
   const minimum = parseUnits("1", DEFAULT_DECIMALS)
   const short =
-    assetsLoaded && feeAtomic !== undefined && walletAsset !== null && room < minimum
+    assetsLoaded && untippedFee !== undefined && walletAsset !== null && room < minimum
       ? `Your balance can't cover ${gasLeg ? "the gas share and fees" : "the fees"} (${dollars(
-          gasAtomic + feeAtomic,
+          gasAtomic + untippedFee,
         )}) plus the $1 minimum.`
       : undefined
   const max = walletAsset
     ? withdrawalMaxNet({
         spendableAtomic: balance - gasAtomic - learned.gas,
-        feeAtomic: learned.funds,
+        feeAtomic: learned.funds - tipInFee,
         decimals: DEFAULT_DECIMALS,
         valuation: NOMINAL_USD_VALUATION,
       })
@@ -234,13 +237,12 @@ export function WithdrawFreshModal({
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
   // Each burn carries its tip on top, so what can fall short is the balance or the limit. Judged
   // on the untipped fees, so the answer holds while a tipped quote loads.
-  const tipInFee = fundsQuote.fee?.proverTip ?? 0n
   let tipBlocked: string | undefined
   if (speed.offer && feeAtomic !== undefined && fundsAtomic !== undefined) {
     const extra = speed.offer.proverTip - tipInFee
-    const send = maxed ? minimum : fundsAtomic
-    if (balance - gasAtomic - (feeAtomic + extra) < send) tipBlocked = BALANCE_TIP_BLOCKED_COPY
-    else if (withdrawalLimitProblem(send + learned.funds + extra))
+    if (balance - gasAtomic - (feeAtomic + extra) < fundsAtomic)
+      tipBlocked = BALANCE_TIP_BLOCKED_COPY
+    else if (withdrawalLimitProblem(fundsAtomic + learned.funds + extra))
       tipBlocked = LIMIT_TIP_BLOCKED_COPY
   }
   const speedOutcome = useSpeedOutcome(

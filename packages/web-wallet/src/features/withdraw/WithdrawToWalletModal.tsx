@@ -156,11 +156,13 @@ export function WithdrawToWalletModal({
   // Checked apart from `valid`: an amount over both the balance and the limit names the balance.
   const overspent = assetsLoaded && burnAtomic !== undefined && burnAtomic > balance
   // The fee rides on top, so MAX leaves room for it and keeps the burn within the limit; a fee not
-  // yet priced takes nothing until it lands.
+  // yet priced takes nothing until it lands. The tip is not in MAX: a maxed amount never moves for
+  // it, and Faster is refused below when it would not fit.
+  const tipInFee = quote.fee?.proverTip ?? 0n
   const max = walletAsset
     ? withdrawalMaxNet({
         spendableAtomic: balance,
-        feeAtomic: learned,
+        feeAtomic: learned - tipInFee,
         decimals: DEFAULT_DECIMALS,
         valuation,
       })
@@ -174,18 +176,20 @@ export function WithdrawToWalletModal({
     feeAtomic === undefined ? "$--" : usdFigure(formatUnits(feeAtomic, DEFAULT_DECIMALS))
   // Under the $1 minimum there is nothing to send, and the sheet says why.
   const short =
-    assetsLoaded && walletAsset && feeAtomic !== undefined && balance - feeAtomic < minimum
+    assetsLoaded &&
+    walletAsset &&
+    feeAtomic !== undefined &&
+    balance - (feeAtomic - tipInFee) < minimum
       ? `Your balance can't cover the withdrawal fee (${feeFigure}) plus the $1 minimum.`
       : undefined
   // The tip rides on top too, so what can fall short is the balance or the limit. Judged on the
   // untipped fee, so the answer holds while a tipped quote loads.
-  const tipInFee = quote.fee?.proverTip ?? 0n
   let tipBlocked: string | undefined
   if (speed.offer && feeAtomic !== undefined && sendAtomic !== undefined) {
     const extra = speed.offer.proverTip - tipInFee
-    const send = maxed ? minimum : sendAtomic
-    if (balance - (feeAtomic + extra) < send) tipBlocked = BALANCE_TIP_BLOCKED_COPY
-    else if (withdrawalLimitProblem(send + learned + extra)) tipBlocked = LIMIT_TIP_BLOCKED_COPY
+    if (balance - (feeAtomic + extra) < sendAtomic) tipBlocked = BALANCE_TIP_BLOCKED_COPY
+    else if (withdrawalLimitProblem(sendAtomic + learned + extra))
+      tipBlocked = LIMIT_TIP_BLOCKED_COPY
   }
   const speedOutcome = useSpeedOutcome(
     speed,
