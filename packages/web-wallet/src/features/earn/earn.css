@@ -1325,7 +1325,18 @@
   color: #4aefb0;
   margin-left: 5px;
 }
-.ww-core-meta a {
+.ww-home-savings__view {
+  grid-column: 1 / -1;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-decoration: none;
+}
+.ww-home-savings__view:hover {
   color: var(--text-primary);
 }
 .ww-shared-account .ww-home-txns {

@@ -282,7 +282,6 @@ function HomeSavingsContent({ children }: { children: ReactNode }) {
                 <span>
                   Total earnings <b>{show(summary.growthAtomic ?? (summary.funded ? null : 0n))}</b>
                 </span>
-                <Link to="/earn">About Savings</Link>
               </div>
               {summary.attention.length > 0 && (
                 <p role="status">A transfer needs attention. Check its status below.</p>
@@ -307,6 +306,9 @@ function HomeSavingsContent({ children }: { children: ReactNode }) {
                 hydrated={hydrated}
                 onViewAll={() => navigate("/earn")}
               />
+              <Link className="ww-home-savings__view" to="/earn">
+                View Savings <span aria-hidden>→</span>
+              </Link>
             </div>
           )}
           {sheet && (
