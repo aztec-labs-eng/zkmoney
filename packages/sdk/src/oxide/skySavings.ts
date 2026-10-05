@@ -5,14 +5,26 @@
  */
 import {
   OperationExecutorAbi,
+  SkyEscrowFactoryAbi,
   WithdrawalSubsidyAbi,
+  encodeEscrowRecoverERC20,
   encodeSkyEscrowDeploy,
   predictSkyEscrowAddressLocally,
   type SkyEscrowArgs,
   type SkyRoute,
 } from "@oxide/l1-contracts"
 import { AGGREGATOR_V3_READ_ABI } from "@oxide/oxide-client/eth_usd_price_feed.js"
-import { encodeFunctionData, keccak256, numberToHex, type Address, type PublicClient } from "viem"
+import {
+  encodeFunctionData,
+  keccak256,
+  multicall3Abi,
+  numberToHex,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
+import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
+import type { SwapEscrowCall, SwapRecovery } from "./swapOnWithdraw.js"
 import {
   findBalanceOfSlot,
   mappingSlot,
@@ -112,4 +124,52 @@ export async function quoteSkyEscrowTip(
   if (args.escrowFunding <= tip.relayerTip)
     throw new SkyTipExceedsFundingError(tip, args.escrowFunding)
   return tip
+}
+
+/** Run a Sky escrow nobody relayed: `deployAndExecute(args)`, which pays the sender its tip. Any EOA can send it. */
+export function buildSkyEscrowRunCall(factory: Address, args: SkyEscrowArgs): SwapEscrowCall {
+  return { to: factory, data: encodeSkyEscrowDeploy(args) }
+}
+
+/**
+ * `recoverERC20` on a Sky escrow, signed by its recovery account. An escrow that never ran has no code,
+ * so the factory's deploy-only `deploy` and the recovery then ride one Multicall3 `aggregate3`, as the
+ * swap escrow's recovery does. Any EOA can send it.
+ */
+export function buildSkyEscrowRecoverCall(params: {
+  deployed: boolean
+  factory: Address
+  escrow: Address
+  args: SkyEscrowArgs
+  recovery: SwapRecovery
+  signature: Hex
+  target: Address
+  token: Address
+  nonce: Hex
+  /** Unix seconds after which the escrow refuses the signature. */
+  deadline: bigint
+}): SwapEscrowCall {
+  const recoverData = encodeEscrowRecoverERC20({
+    recoverySalt: params.recovery.salt.toString() as Hex,
+    account: params.recovery.account,
+    signature: params.signature,
+    target: params.target,
+    token: params.token,
+    nonce: params.nonce,
+    deadline: params.deadline,
+  })
+  if (params.deployed) return { to: params.escrow, data: recoverData }
+  const deploy = encodeFunctionData({
+    abi: SkyEscrowFactoryAbi,
+    functionName: "deploy",
+    args: [params.args],
+  })
+  const calls = [
+    { target: params.factory, allowFailure: false, callData: deploy },
+    { target: params.escrow, allowFailure: false, callData: recoverData },
+  ]
+  return {
+    to: MULTICALL3_ADDRESS,
+    data: encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] }),
+  }
 }

@@ -11,10 +11,20 @@ import {
   OperationExecutorAbi,
   SkyEscrowFactoryAbi,
   SkyRoute,
+  encodeEscrowRecoverERC20,
+  encodeSkyEscrowDeploy,
   predictSkyEscrowAddressLocally,
 } from "@oxide/l1-contracts"
+import { Fr } from "@aztec/foundation/curves/bn254"
+import { multicall3Abi } from "viem"
+import { MULTICALL3_ADDRESS } from "../../src/services/sipaClaim.js"
 import { ETH_USD_FEED_DECIMALS } from "@oxide/oxide-client/eth_usd_price_feed.js"
-import { SkyTipExceedsFundingError, quoteSkyEscrowTip } from "../../src/oxide/skySavings.js"
+import {
+  SkyTipExceedsFundingError,
+  buildSkyEscrowRecoverCall,
+  buildSkyEscrowRunCall,
+  quoteSkyEscrowTip,
+} from "../../src/oxide/skySavings.js"
 import { mappingSlot, relayerTipFromGas } from "../../src/oxide/swapOnWithdrawSimulator.js"
 
 const FACTORY = "0x00000000000000000000000000000000000fac70" as Address
@@ -112,5 +122,58 @@ describe("quoteSkyEscrowTip", () => {
 
   it("refuses a move whose escrow could not pay the tip", async () => {
     await expect(quote(fakeClient(), 1n)).rejects.toBeInstanceOf(SkyTipExceedsFundingError)
+  })
+})
+
+describe("Sky escrow exits", () => {
+  const args = {
+    route: SkyRoute.Unstake,
+    recipientCommitment: `0x${"ab".repeat(32)}` as Hex,
+    recoveryCommitment: `0x00${"cd".repeat(31)}` as Hex,
+    relayerTip: 7n,
+    nonce: `0x${"ef".repeat(32)}` as Hex,
+  }
+  const ESCROW = predictSkyEscrowAddressLocally(FACTORY, args)
+  const recover = {
+    escrow: ESCROW,
+    factory: FACTORY,
+    args,
+    recovery: { account: SENDER, salt: new Fr(42n) },
+    signature: "0x1234" as Hex,
+    target: SENDER,
+    token: DAI,
+    nonce: `0x${"01".repeat(32)}` as Hex,
+    deadline: 99n,
+  }
+  const recoverData = encodeEscrowRecoverERC20({
+    recoverySalt: recover.recovery.salt.toString() as Hex,
+    account: SENDER,
+    signature: recover.signature,
+    target: SENDER,
+    token: DAI,
+    nonce: recover.nonce,
+    deadline: 99n,
+  })
+
+  it("runs the escrow through the factory", () => {
+    expect(buildSkyEscrowRunCall(FACTORY, args)).toEqual({
+      to: FACTORY,
+      data: encodeSkyEscrowDeploy(args),
+    })
+  })
+
+  it("recovers from a deployed escrow directly, and deploys one that never ran in the same call", () => {
+    expect(buildSkyEscrowRecoverCall({ ...recover, deployed: true })).toEqual({
+      to: ESCROW,
+      data: recoverData,
+    })
+    const undeployed = buildSkyEscrowRecoverCall({ ...recover, deployed: false })
+    expect(undeployed.to).toBe(MULTICALL3_ADDRESS)
+    const [calls] = decodeFunctionData({ abi: multicall3Abi, data: undeployed.data }).args as [
+      { target: Address; callData: Hex }[],
+    ]
+    const deploy = decodeFunctionData({ abi: SkyEscrowFactoryAbi, data: calls[0]!.callData })
+    expect([deploy.functionName, deploy.args[0]]).toEqual(["deploy", args])
+    expect(calls[1]).toMatchObject({ target: ESCROW, callData: recoverData })
   })
 })
