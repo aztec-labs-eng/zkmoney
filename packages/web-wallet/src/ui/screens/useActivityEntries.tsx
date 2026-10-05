@@ -673,13 +673,14 @@ export function useActivityEntries(): ActivityEntriesState {
     () => items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
     [items],
   )
+  // Requests from non-contacts are listed on their own page (NonContactRequestsScreen). Without a
+  // current read of the contacts, no incoming request can be shown as from a contact.
+  const contactsCurrent = directory.hydrated && !directory.failed
   const requestRows = useMemo(() => {
-    // Requests from non-contacts are listed on their own page (NonContactRequestsScreen). Until the
-    // contacts load, no incoming request can be shown as from a contact.
     const contactTags = approvedContactTags(directory.contacts)
     return buildRequestRows(
       withoutAnsweredRequests(requests, transactions).filter((r) =>
-        directory.hydrated ? !isFromNonContact(r, contactTags) : r.direction !== "incoming",
+        contactsCurrent ? !isFromNonContact(r, contactTags) : r.direction !== "incoming",
       ),
       Date.now(),
       sipaRecords,
@@ -689,7 +690,7 @@ export function useActivityEntries(): ActivityEntriesState {
     })
     // directory is a fresh object each render; contacts is the state that actually feeds lookup.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requests, transactions, sipaRecords, directory.contacts, directory.hydrated])
+  }, [requests, transactions, sipaRecords, directory.contacts, contactsCurrent])
   const paidLinkRows = useMemo(
     () => buildPaidLinkRows(requests, sipaRecords, transactions),
     [requests, sipaRecords, transactions],
@@ -1051,7 +1052,7 @@ export function useActivityEntries(): ActivityEntriesState {
       requestsHydrated &&
       (directory.hydrated || directory.failed) &&
       !catchingUp,
-    requestsUnavailable: !directory.hydrated && directory.failed,
+    requestsUnavailable: directory.failed,
     detailModals: (
       <>
         {registrationDeposit?.modal}

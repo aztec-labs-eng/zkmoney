@@ -103,17 +103,18 @@ export function useNonContactRequests(): {
     return () => clearTimeout(timer)
   }, [all, clock])
 
-  const unavailable = allowed && (transactionsFailed || (!contactsHydrated && contactsFailed))
+  // Without a current read of the contacts a requester can be classified wrongly.
+  const contactsCurrent = contactsHydrated && !contactsFailed
+  const unavailable = allowed && (transactionsFailed || contactsFailed)
   const requests = useMemo(
-    // Before contacts load every requester reads as a non-contact, and without a good read of the
-    // sends an answered request reads as unanswered.
+    // Without a good read of the sends an answered request reads as unanswered.
     () =>
-      allowed && contactsHydrated && transactions && !transactionsFailed
+      allowed && contactsCurrent && transactions && !transactionsFailed
         ? nonContactInbox(all, transactions, approvedContactTags(contacts), Date.now())
         : [],
     // `clock` re-runs the expiry check.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allowed, contactsHydrated, all, transactions, transactionsFailed, contacts, clock],
+    [allowed, contactsCurrent, all, transactions, transactionsFailed, contacts, clock],
   )
   return { requests, unavailable, allowed, setAllowed }
 }

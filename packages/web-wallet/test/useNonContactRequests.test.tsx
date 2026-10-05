@@ -180,6 +180,21 @@ it("reports unavailable while the contacts cannot be read", async () => {
   expect([listed(), unavailable()]).toEqual(["", "true"])
 })
 
+it("lists nothing and reports unavailable when a contacts read fails after one succeeded, until a read lands", async () => {
+  state.contacts = []
+  state.transactions = async () => []
+  await render()
+  expect([listed(), unavailable()]).toEqual([request.id, "false"])
+
+  state.contactsFailed = true
+  await render()
+  expect([listed(), unavailable()]).toEqual(["", "true"])
+
+  state.contactsFailed = false
+  await render()
+  expect([listed(), unavailable()]).toEqual([request.id, "false"])
+})
+
 it("drops a request when it expires, with no other update", async () => {
   vi.useFakeTimers()
   state.contacts = []

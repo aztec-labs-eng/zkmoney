@@ -285,6 +285,27 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     expect(result.kind).toBe("handshake")
   })
 
+  it.each([
+    ["another tag", { name: "Alice", tag: "alice2", address: SHARER_L2 }],
+    ["no tag", { name: "alice", address: SHARER_L2 }],
+  ])(
+    "conflict: the stored row that matched has %s → conflict, no connect-back, nothing queued",
+    async (_, existing) => {
+      const enqueueFailedConnectBack = vi.fn(async () => {})
+      const { deps, sendConnectBack } = makeDeps({
+        addOrMergeContact: (async () => existing) as QRHandshakeScanDeps["addOrMergeContact"],
+        enqueueFailedConnectBack,
+      })
+
+      const result = await runQRHandshakeScan(CONNECT_LINK, deps)
+      await flush()
+
+      expect(result).toEqual({ kind: "conflict", contact: existing })
+      expect(sendConnectBack).not.toHaveBeenCalled()
+      expect(enqueueFailedConnectBack).not.toHaveBeenCalled()
+    },
+  )
+
   it("edge: self-scan (own xmtp handle) → ignored (no add, no connect-back)", async () => {
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
       decodeInline: (() =>
@@ -589,15 +610,26 @@ describe("runQRHandshakeScan over ContactStorage: a sender the wallet added from
     ])
   })
 
-  it("stays unapproved when an unverified QR at their address carries another tag", async () => {
-    const contacts = store()
-    const fromTransfer = { name: "old-tag", tag: "old-tag", address: SHARER_L2, autoAdded: true }
-    await contacts.addEntry(fromTransfer)
-    const { deps } = makeDeps({
-      verifyTag: async () => null,
-      addOrMergeContact: (entry) => contacts.addOrMergeContact(entry),
-    })
-    expect((await runQRHandshakeScan(CONNECT_LINK, deps)).kind).toBe("handshake")
-    expect(await contacts.getEntries()).toEqual([fromTransfer])
-  })
+  it.each([
+    ["an unverified", null],
+    ["a verified", { l2Address: SHARER_L2, xmtpAddress: SHARER_XMTP }],
+  ])(
+    "stays unapproved, and the scan reports a conflict, when %s QR at their address carries another tag",
+    async (_, record) => {
+      const contacts = store()
+      const fromTransfer = { name: "old-tag", tag: "old-tag", address: SHARER_L2, autoAdded: true }
+      await contacts.addEntry(fromTransfer)
+      const { deps, sendConnectBack } = makeDeps({
+        verifyTag: async () => record,
+        addOrMergeContact: (entry) => contacts.addOrMergeContact(entry),
+      })
+      expect(await runQRHandshakeScan(CONNECT_LINK, deps)).toEqual({
+        kind: "conflict",
+        contact: fromTransfer,
+      })
+      await flush()
+      expect(sendConnectBack).not.toHaveBeenCalled()
+      expect(await contacts.getEntries()).toEqual([fromTransfer])
+    },
+  )
 })

@@ -148,3 +148,18 @@ it("reports a failed contacts read instead of an empty request list, until a rea
   expect(unavailable()).toBe("false")
   expect(rows()).toEqual(["Ada"])
 })
+
+it("hides incoming requests and reports unavailable when a read fails after the contacts loaded", async () => {
+  await render()
+  expect(rows()).toEqual(["Ada"])
+
+  directory.failed = true
+  await render()
+  expect([hydrated(), unavailable()]).toEqual(["true", "true"])
+  expect(rows()).toEqual([])
+
+  directory.failed = false
+  await render()
+  expect(unavailable()).toBe("false")
+  expect(rows()).toEqual(["Ada"])
+})
