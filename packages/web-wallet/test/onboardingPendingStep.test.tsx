@@ -2291,7 +2291,7 @@ describe("signup in an app's built-in browser", () => {
   it("a not-supported failure after the passkey was written links the cleanup entry beside the way out", async () => {
     const { markPasskeyWritten } = await import("@obsidion/passkey-web")
     h.createAccount.mockRejectedValueOnce(markPasskeyWritten(unsupported()))
-    await toCreate(UA.android)
+    await toCreate(UA.androidChrome)
     expect(refused()?.dataset.reason).toBe("NotSupportedError")
     expect(escape()).not.toBeNull()
     expect(
