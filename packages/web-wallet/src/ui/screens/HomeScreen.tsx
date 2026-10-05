@@ -80,11 +80,28 @@ const QUICK_SLIDES = [
 ]
 
 /** The rail's promo slides, one per view. The row scrolls natively; the arrows only move it. */
-function QuickActions() {
+function QuickActions({ onShareTag }: { onShareTag: () => void }) {
   const navigate = useNavigate()
   const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable() === true
-  const slides = QUICK_SLIDES.filter((slide) => slide.id !== "fresh" || fresh)
+  const available = QUICK_SLIDES.filter((slide) => slide.id !== "fresh" || fresh)
+  const slides = earnEnabled
+    ? [
+        ...available.filter((slide) => slide.id !== "fresh"),
+        ...(fresh
+          ? available.filter((slide) => slide.id === "fresh")
+          : [
+              {
+                id: "share",
+                label: "Share your @tag",
+                title: "Share your @tag",
+                body: "Let your friends find you directly.",
+                art: shareTag,
+                path: "",
+              },
+            ]),
+      ]
+    : available
   const paged = slides.length > 1
   const scrollRow = (views: number) =>
     row.current?.scrollBy({ left: views * row.current.clientWidth, behavior: "smooth" })
@@ -121,7 +138,7 @@ function QuickActions() {
             type="button"
             className={`zkm-btn-reset ww-banner ww-quick__slide ww-quick__slide--${slide.id}`}
             aria-label={slide.label}
-            onClick={() => navigate(slide.path)}
+            onClick={() => (slide.id === "share" ? onShareTag() : navigate(slide.path))}
           >
             <span className="ww-banner__text">
               <span className="ww-banner__title">{slide.title}</span>
@@ -349,7 +366,7 @@ export function HomeScreen() {
 
         {!phone && (
           <aside className="ww-home__rail">
-            <QuickActions />
+            <QuickActions onShareTag={() => setShareTagOpen(true)} />
 
             <button
               type="button"
