@@ -50,6 +50,8 @@ const contractName = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9]{0,63}$/, "contract name: camelCase identifier")
 
+const assetSymbol = z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,15}$/, "asset: a token symbol")
+
 /**
  * L2 requires `classId` (`address` optional — a class can exist with no instance); L1 is
  * `{address}` alone, a separate shape so an L2 entry cannot omit its class and validate.
@@ -118,6 +120,17 @@ const versionSchema = z.strictObject({
     portal: l1Address,
     expectedGitSha: fullGitSha.optional(),
   }),
+  /**
+   * Every asset the wallet holds, by token symbol, each a deployment in `oxide`'s manifest found by
+   * its portal. One is `oxide`'s own deployment, where names and registration live; `oxide` stays
+   * for clients that predate this field.
+   */
+  assets: z
+    .record(
+      assetSymbol,
+      z.strictObject({ portal: l1Address, expectedGitSha: fullGitSha.optional() }),
+    )
+    .optional(),
   /**
    * Exact bytes at `artifacts/<generation>/<version>.json`; absent on profiles predating catalogs.
    * Pre-field clients prune this as an additive version key in their served-profile wire parser;
@@ -272,6 +285,34 @@ export const configProfileSchema = baseSchema.check((ctx) => {
         input: version.oxide,
         path: ["versions", id, "oxide", "expectedGitSha"],
       })
+    }
+    const assets = Object.entries(version.assets ?? {})
+    const isOxides = (portal: string) => portal.toLowerCase() === version.oxide.portal.toLowerCase()
+    if (version.assets && !assets.some(([, pin]) => isOxides(pin.portal))) {
+      ctx.issues.push({
+        code: "custom",
+        message: `version "${id}" lists assets without oxide's own deployment (${version.oxide.portal})`,
+        input: version.assets,
+        path: ["versions", id, "assets"],
+      })
+    }
+    for (const [asset, pin] of assets) {
+      if (p.network === "mainnet" && !pin.expectedGitSha) {
+        ctx.issues.push({
+          code: "custom",
+          message: `version "${id}" has no assets.${asset}.expectedGitSha — a mainnet document must pin the oxide cut`,
+          input: pin,
+          path: ["versions", id, "assets", asset, "expectedGitSha"],
+        })
+      }
+      if (isOxides(pin.portal) && pin.expectedGitSha !== version.oxide.expectedGitSha) {
+        ctx.issues.push({
+          code: "custom",
+          message: `version "${id}" pins assets.${asset} to oxide's deployment at another oxide cut`,
+          input: pin,
+          path: ["versions", id, "assets", asset, "expectedGitSha"],
+        })
+      }
     }
   }
 
