@@ -189,13 +189,14 @@ describe("laptop preflight", () => {
     )
     // The pictures are decoration; the button over the blurred one is what names the step.
     expect([...steps!.querySelectorAll("img")].map((img) => img.alt)).toEqual(["", "", "", ""])
-    expect(steps?.textContent).toContain(
-      "There is no account recovery. Lose your passkey, lose the wallet.",
-    )
-    // One quiet box, and the sheet took no focus of its own when it mounted.
-    const boxes = steps!.querySelectorAll(".lcw-passkey-warn")
-    expect(boxes).toHaveLength(1)
-    expect(boxes[0]!.hasAttribute("role")).toBe(false)
+    // The loss row sits under the supported row in the card, its reasons in its tooltip; this
+    // variant has no warn box. The sheet took no focus of its own when it mounted.
+    expect(steps?.textContent).toContain("Lose your passkey, lose the wallet.")
+    expect(steps?.textContent).not.toContain("There is no account recovery. Lose")
+    const tips = [...steps!.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent ?? "")
+    expect(tips.some((t) => t.includes("1Password"))).toBe(true)
+    expect(tips.some((t) => t.includes("second key"))).toBe(true)
+    expect(steps!.querySelectorAll(".lcw-passkey-warn")).toHaveLength(0)
     expect(steps!.contains(document.activeElement)).toBe(false)
     const show = [...steps!.querySelectorAll("button")].find(
       (b) => b.textContent === "Show QR Code",
@@ -255,6 +256,14 @@ describe("laptop preflight", () => {
     const trigger = steps.querySelector<HTMLElement>(`[aria-describedby="${tip.id}"]`)!
     expect(trigger.textContent).toBe("Supported passkeys")
     await act(async () => trigger.click())
+    // The loss row beside it: the same shape, with the reasons a one-liner cannot carry.
+    const lossTip = [...steps.querySelectorAll('[role="tooltip"]')].find((t) =>
+      t.textContent?.includes("second key"),
+    )!
+    expect(lossTip.textContent).toContain("no account recovery")
+    const lossTrigger = steps.querySelector<HTMLElement>(`[aria-describedby="${lossTip.id}"]`)!
+    expect(lossTrigger.textContent).toBe("Lose your passkey, lose the wallet.")
+    await act(async () => lossTrigger.click())
     expect(account.select).not.toHaveBeenCalled()
   })
 
@@ -266,7 +275,7 @@ describe("laptop preflight", () => {
     const steps = container.querySelector('[data-testid="phone-steps"]')!.textContent ?? ""
     expect(steps).toContain("Show QR Code")
     expect(steps).toContain("Why use the phone?")
-    expect(steps).toContain("There is no account recovery.")
+    expect(steps).toContain("Lose your passkey, lose the wallet.")
     expect(steps).not.toContain("Use my phone instead")
     expect(document.activeElement?.textContent).toBe("Show QR Code")
     expect(account.select).not.toHaveBeenCalled()

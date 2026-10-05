@@ -666,7 +666,7 @@ export function Register({ onClose }: { onClose: () => void }) {
         {/* A laptop reads this on its sheet; a phone has no sheet, so it reads it here. */}
         {currentDevicePosture() === "phone" && (
           <PasskeyWarn testId="passkey-loss-notice">
-            <p>{PHONE_STEPS_COPY.loss}</p>
+            <p>{PHONE_STEPS_COPY.loss.line}</p>
           </PasskeyWarn>
         )}
         <div className="lcw-sheet-form__actions">

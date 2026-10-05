@@ -124,13 +124,14 @@ describe("GateStep", () => {
     expect(text).toContain(PHONE_STEPS_COPY.why.title)
     expect(text).toContain(PHONE_STEPS_COPY.why.body)
     expect(text).toContain(PHONE_STEPS_COPY.supported.label)
-    expect(container.querySelector('[role="tooltip"]')!.textContent).toContain("1Password")
-    expect(text).toContain(PHONE_STEPS_COPY.loss)
+    expect(text).toContain(PHONE_STEPS_COPY.loss.label)
+    const tips = [...container.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent)
+    expect(tips[0]).toContain("1Password")
+    expect(tips[1]).toContain(PHONE_STEPS_COPY.loss.title)
+    expect(text).not.toContain(PHONE_STEPS_COPY.loss.line)
     expect(text).not.toContain(PHONE_STEPS_COPY.noPhone.note)
-    // One box, and a quiet one: it arrived with the sheet, not on a tap.
-    const boxes = container.querySelectorAll(".ww-passkey-warn")
-    expect(boxes).toHaveLength(1)
-    expect(boxes[0]!.hasAttribute("role")).toBe(false)
+    // The reasons live in the row's tooltip; this variant has no warn box.
+    expect(container.querySelectorAll(".ww-passkey-warn")).toHaveLength(0)
     expect(text).toContain("agree to the Terms & Conditions")
     // The blurred picture is decoration; the button over it is what names the step.
     const shot = container.querySelector(".ww-phone-steps__shot")!
@@ -154,7 +155,7 @@ describe("GateStep", () => {
     expect(keyText).toContain(PHONE_STEPS_COPY.noPhone.models)
     expect(keyText).toContain(PHONE_STEPS_COPY.noPhone.back)
     expect(keyText).not.toContain("Show QR Code")
-    expect(keyText).not.toContain(PHONE_STEPS_COPY.loss)
+    expect(keyText).not.toContain(PHONE_STEPS_COPY.loss.label)
     expect(container.querySelectorAll(".ww-passkey-warn")).toHaveLength(1)
     expect(container.querySelector(".ww-passkey-warn")!.getAttribute("role")).toBe("alert")
     expect(byTestId("phone-steps-security-key")).toBeNull()
@@ -176,7 +177,7 @@ describe("GateStep", () => {
     expect(proceed).not.toHaveBeenCalled()
     const text = container.textContent!
     expect(text).toContain("Show QR Code")
-    expect(text).toContain(PHONE_STEPS_COPY.loss)
+    expect(text).toContain(PHONE_STEPS_COPY.loss.label)
     expect(text).not.toContain(PHONE_STEPS_COPY.noPhone.note)
     expect(byTestId("phone-steps-back")).toBeNull()
     expect(document.activeElement).toBe(byTestId("phone-steps-continue"))

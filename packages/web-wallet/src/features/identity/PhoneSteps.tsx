@@ -13,30 +13,67 @@ import qrPreview from "../../assets/onboarding/passkey-qr-preview.png"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { routeForHints, type GateState } from "./ceremonyGate"
 
-/** The managers and keys that work, listed above the label while it is hovered or focused. */
-function SupportedPasskeys() {
+/** A label under the reason for the phone; its tooltip opens above the card while hovered or focused. */
+function TipRow({
+  mark,
+  label,
+  gold,
+  children,
+}: {
+  mark: ReactNode
+  label: string
+  /** The loss row: gold, as the warn box is. */
+  gold?: boolean
+  children: ReactNode
+}) {
   const id = useId()
-  const { label, title, providers, refused } = PHONE_STEPS_COPY.supported
   return (
-    <div className="ww-phone-steps__supported">
+    <div className="ww-phone-steps__tiprow">
       <button
         type="button"
-        className="zkm-btn-reset ww-phone-steps__supported-label"
+        className={
+          gold
+            ? "zkm-btn-reset ww-phone-steps__tiprow-label ww-phone-steps__tiprow-label--gold"
+            : "zkm-btn-reset ww-phone-steps__tiprow-label"
+        }
         aria-describedby={id}
       >
-        <Icon name="info-circle" size={14} />
+        {mark}
         {label}
       </button>
       <div className="ww-phone-steps__tip" role="tooltip" id={id}>
-        <strong>{title}</strong>
-        <ul>
-          {providers.map((name) => (
-            <li key={name}>{name}</li>
-          ))}
-        </ul>
-        <p>{refused}</p>
+        {children}
       </div>
     </div>
+  )
+}
+
+/** The managers and keys that work. */
+function SupportedPasskeys() {
+  const { label, title, providers, refused } = PHONE_STEPS_COPY.supported
+  return (
+    <TipRow mark={<Icon name="info-circle" size={14} />} label={label}>
+      <strong>{title}</strong>
+      <ul>
+        {providers.map((name) => (
+          <li key={name}>{name}</li>
+        ))}
+      </ul>
+      <p>{refused}</p>
+    </TipRow>
+  )
+}
+
+/** Why the passkey is the only way in, for a synced passkey and for a key. */
+function PasskeyLoss() {
+  const { label, title, body } = PHONE_STEPS_COPY.loss
+  return (
+    <TipRow gold mark={<Icon name="alert-triangle" size={14} />} label={label}>
+      <strong>{title}</strong>
+      {body.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </TipRow>
   )
 }
 
@@ -203,10 +240,8 @@ export function PhoneSteps({
                 .
               </p>
               <SupportedPasskeys />
+              <PasskeyLoss />
             </div>
-            <PasskeyWarn>
-              <p>{PHONE_STEPS_COPY.loss}</p>
-            </PasskeyWarn>
           </div>
         </>
       ) : (

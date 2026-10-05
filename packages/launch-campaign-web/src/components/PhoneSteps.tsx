@@ -24,26 +24,67 @@ function InfoMark() {
   )
 }
 
-/** The managers and keys that work, listed above the label while it is hovered or focused. */
-function SupportedPasskeys() {
+/** A label under the reason for the phone; its tooltip opens above the card while hovered or focused. */
+function TipRow({
+  mark,
+  label,
+  gold,
+  children,
+}: {
+  mark: ReactNode
+  label: string
+  /** The loss row: gold, as the warn box is. */
+  gold?: boolean
+  children: ReactNode
+}) {
   const id = useId()
-  const { label, title, providers, refused } = PHONE_STEPS_COPY.supported
   return (
-    <div className="lcw-phone-steps__supported">
-      <button type="button" className="lcw-phone-steps__supported-label" aria-describedby={id}>
-        <InfoMark />
+    <div className="lcw-phone-steps__tiprow">
+      <button
+        type="button"
+        className={
+          gold
+            ? "lcw-phone-steps__tiprow-label lcw-phone-steps__tiprow-label--gold"
+            : "lcw-phone-steps__tiprow-label"
+        }
+        aria-describedby={id}
+      >
+        {mark}
         {label}
       </button>
       <div className="lcw-phone-steps__tip" role="tooltip" id={id}>
-        <strong>{title}</strong>
-        <ul>
-          {providers.map((name) => (
-            <li key={name}>{name}</li>
-          ))}
-        </ul>
-        <p>{refused}</p>
+        {children}
       </div>
     </div>
+  )
+}
+
+/** The managers and keys that work. */
+function SupportedPasskeys() {
+  const { label, title, providers, refused } = PHONE_STEPS_COPY.supported
+  return (
+    <TipRow mark={<InfoMark />} label={label}>
+      <strong>{title}</strong>
+      <ul>
+        {providers.map((name) => (
+          <li key={name}>{name}</li>
+        ))}
+      </ul>
+      <p>{refused}</p>
+    </TipRow>
+  )
+}
+
+/** Why the passkey is the only way in, for a synced passkey and for a key. */
+function PasskeyLoss() {
+  const { label, title, body } = PHONE_STEPS_COPY.loss
+  return (
+    <TipRow gold mark={<img src={iconAlert} alt="" width={14} height={14} />} label={label}>
+      <strong>{title}</strong>
+      {body.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </TipRow>
   )
 }
 
@@ -142,10 +183,8 @@ export function PhoneSteps({
               .
             </p>
             <SupportedPasskeys />
+            <PasskeyLoss />
           </div>
-          <PasskeyWarn>
-            <p>{PHONE_STEPS_COPY.loss}</p>
-          </PasskeyWarn>
         </div>
       ) : (
         <>

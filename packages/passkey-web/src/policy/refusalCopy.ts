@@ -152,8 +152,22 @@ export const PHONE_STEPS_COPY = {
       "Other managers, such as Bitwarden, Proton Pass, LastPass or Windows Hello, aren't " +
       "supported yet.",
   },
-  /** On the phone variant and beside a phone's own sign-up button; the key variant says it in `noPhone.note`. */
-  loss: "There is no account recovery. Lose your passkey, lose the wallet.",
+  /**
+   * Under the supported list on the laptop sheet: a label whose tooltip says why the passkey is the
+   * only way in, for a synced passkey and for a key. `line` is the one-sentence form beside a
+   * phone's own sign-up button; the key variant says it in `noPhone.note`.
+   */
+  loss: {
+    label: "Lose your passkey, lose the wallet.",
+    line: "There is no account recovery. Lose your passkey, lose the wallet.",
+    title: "Your passkey is the only way in",
+    body: [
+      "There is no account recovery. zk.money cannot restore a wallet whose passkey is gone.",
+      "A passkey in a password manager syncs to your other devices. That sync is your backup.",
+      "A security key keeps the only copy. A second key can't be a backup, because two keys can't " +
+        "share one passkey's secret: lose the key, lose the wallet.",
+    ],
+  },
   routes: [
     { hint: "hybrid", label: "Show QR Code" },
     { hint: "security-key", label: SECURITY_KEY_INSTEAD },

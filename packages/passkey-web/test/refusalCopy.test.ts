@@ -156,11 +156,17 @@ describe("copy", () => {
   })
 
   it("tells every sign-up that the passkey is the only way in, and the key sheet what a key means", () => {
-    expect(PHONE_STEPS_COPY.loss).toBe(
-      "There is no account recovery. Lose your passkey, lose the wallet.",
-    )
-    expect(PHONE_STEPS_COPY.loss).toMatch(/recovery/)
-    expect(PHONE_STEPS_COPY.loss).toMatch(/lose/i)
+    const { loss } = PHONE_STEPS_COPY
+    expect(loss.label).toBe("Lose your passkey, lose the wallet.")
+    expect(loss.line).toBe("There is no account recovery. Lose your passkey, lose the wallet.")
+    expect(loss.title).toMatch(/only way in/)
+    // The tooltip says what the one sentence cannot: no recovery, the sync is the backup, and a
+    // second key is not one.
+    const tip = loss.body.join(" ")
+    expect(tip).toMatch(/no account recovery/)
+    expect(tip).toMatch(/sync.*backup/)
+    expect(tip).toMatch(/second key/i)
+    expect(tip).toMatch(/lose the key, lose the wallet/)
     const { note, models } = PHONE_STEPS_COPY.noPhone
     expect(note).toMatch(/only copy/)
     expect(note).toMatch(/second key/i)
