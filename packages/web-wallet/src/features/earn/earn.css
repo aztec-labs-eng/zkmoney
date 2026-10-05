@@ -662,24 +662,6 @@
   color: var(--accent-green);
   background: rgba(86, 231, 157, 0.1);
 }
-.ww-earn-preview__divider {
-  height: 1px;
-  background: rgba(255, 255, 255, 0.08);
-}
-.ww-earn-preview__history {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-earn-preview__history span {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--earn-muted);
-}
-
 /* Sheets: Add funds to Earn / Withdraw to Home. */
 .ww-modal.ww-earn-sheet {
   width: min(480px, calc(100vw - 32px));
@@ -1388,13 +1370,7 @@
 .ww-shared-account .ww-earn-row {
   padding: 12px;
 }
-.ww-savings-token {
-  border: 1px solid #d4b33866;
-  border-radius: 24px;
-  padding: 4px 10px;
-  color: #efd66d;
-  font-size: 10px;
-}
+
 .ww-earn-hero {
   position: relative;
   display: grid;
@@ -1477,3 +1453,13 @@
     font-size: 38px;
   }
 }
+
+.zkm-btn-reset.ww-earn-history__more {
+  align-self: center;
+  padding: 7px 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+.ww-earn-history__more:hover { background: rgba(255, 255, 255, 0.12); }

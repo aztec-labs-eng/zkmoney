@@ -162,6 +162,33 @@ describe("EarnHistoryCard", () => {
     expect(empty()).toBeUndefined()
   })
 
+  it("caps the list at five, expands on request and collapses when the period changes", async () => {
+    await render(
+      Array.from({ length: 8 }, (_, i) =>
+        move(`move-${i}`, {
+          startTime: NOW - (i + 1) * DAY,
+          endTime: NOW - (i + 1) * DAY,
+          inputAtomic: BigInt(i + 1) * WAD,
+        }),
+      ),
+    )
+    expect(rows()).toHaveLength(5)
+    expect(rows()[0].textContent).toContain("+$1.00")
+    expect(button("See all")?.getAttribute("aria-expanded")).toBe("false")
+    await act(async () => button("See all")!.click())
+    expect(rows()).toHaveLength(8)
+    await act(async () => button("Show less")!.click())
+    expect(rows()).toHaveLength(5)
+    await act(async () => button("See all")!.click())
+    await pickRange("7d")
+    expect(rows()).toHaveLength(5)
+    await act(async () => button("See all")!.click())
+    expect(rows()).toHaveLength(7)
+    await render([move("only")])
+    expect(button("See all")).toBeUndefined()
+    expect(button("Show less")).toBeUndefined()
+  })
+
   it("uses the mock speed's delayed threshold in history", async () => {
     await render(
       [

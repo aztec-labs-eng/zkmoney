@@ -3,7 +3,7 @@
  * their way first. Each row's view is derived here at render from `now` and the rail's health, so
  * the card keeps no clock and stores nothing. The range picker filters by when a move started.
  */
-import { useState } from "react"
+import { useId, useState } from "react"
 import {
   EARN_TERMINAL_PHASES,
   earnMoveView,
@@ -47,6 +47,8 @@ export function EarnHistoryCard({
   viewOptions,
 }: EarnHistoryCardProps) {
   const [range, setRange] = useState<Range>("all")
+  const [expanded, setExpanded] = useState(false)
+  const listId = useId()
   const rows = moves
     .filter((move) => now - move.startTime <= RANGE_MS[range])
     .map((move) =>
@@ -59,14 +61,15 @@ export function EarnHistoryCard({
   return (
     <section className="ww-earn-card ww-earn-history" aria-label="Savings history">
       <div className="ww-earn-history__controls">
-        {/* Holds the left of the row where the Figma's metric segment sat; styled as the hero's
-            heading until earn.css grows a history one. */}
         <span className="ww-earn-hero__head">History</span>
         <select
           className="ww-earn-range"
           aria-label="Period"
           value={range}
-          onChange={(e) => setRange(e.target.value as Range)}
+          onChange={(e) => {
+            setRange(e.target.value as Range)
+            setExpanded(false)
+          }}
         >
           {(Object.keys(RANGES) as Range[]).map((key) => (
             <option key={key} value={key}>
@@ -75,8 +78,8 @@ export function EarnHistoryCard({
           ))}
         </select>
       </div>
-      <div className="ww-earn-history__list">
-        {rows.map((view) => (
+      <div className="ww-earn-history__list" id={listId}>
+        {(expanded ? rows : rows.slice(0, 5)).map((view) => (
           <EarnMoveRow key={view.move.id} view={view} onCheckAgain={onCheckAgain} onExit={onExit} />
         ))}
         {rows.length === 0 && (
@@ -85,6 +88,17 @@ export function EarnHistoryCard({
           </span>
         )}
       </div>
+      {rows.length > 5 && (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-earn-history__more"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "Show less" : "See all"}
+        </button>
+      )}
     </section>
   )
 }

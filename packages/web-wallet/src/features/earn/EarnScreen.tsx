@@ -41,7 +41,6 @@ function EarnPage({ service }: { service: EarnService }) {
   const [calculatorStart, setCalculatorStart] = useState(1000)
   const { capabilities } = service
   const funded = summary.funded
-  // Nothing has ever moved: the preview stands where history will.
   const untouched = hydrated && !funded && moves.length === 0
   const streak = <EarnStreak summary={summary} hydrated={hydrated} />
   const mock = earnMockRailEnabled && isMockEarnService(service) ? service : null
@@ -60,16 +59,14 @@ function EarnPage({ service }: { service: EarnService }) {
         onAdd={() => setSheet("account")}
         onCheckAgain={onCheckAgain}
       />
+      <EarnHistoryCard
+        moves={moves}
+        health={snapshot.health}
+        now={now}
+        onCheckAgain={onCheckAgain}
+        viewOptions={viewOptions}
+      />
       {!untouched && streak}
-      {(funded || moves.length > 0) && (
-        <EarnHistoryCard
-          moves={moves}
-          health={snapshot.health}
-          now={now}
-          onCheckAgain={onCheckAgain}
-          viewOptions={viewOptions}
-        />
-      )}
       <EarningsCalculator
         start={calculatorStart}
         onStartChange={setCalculatorStart}

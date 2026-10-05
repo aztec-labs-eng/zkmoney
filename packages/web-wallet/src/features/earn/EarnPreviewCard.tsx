@@ -52,11 +52,6 @@ export function EarnPreviewCard({
         <span className="ww-earn-preview__unavailable">Rate unavailable</span>
       )}
       {children}
-      <div className="ww-earn-preview__divider" />
-      <div className="ww-earn-preview__history">
-        History
-        <span>No transactions yet</span>
-      </div>
     </section>
   )
 }
