@@ -1,10 +1,12 @@
 /**
  * How much a prover tip speeds up a withdrawal. A burn is finalizable on L1 once the proven checkpoint covers it.
- * Without a tip that is the full proof of its epoch N; a tip buys a partial proof of N's prefix up to the burn. Every
- * proof of N builds on the proven tip, so a partial proof cannot land before epoch N−1 is proven:
+ * Without a tip that is the full proof of its epoch N; a tip buys a partial proof of N's prefix up to the burn. The
+ * prover proves checkpoints as they land, so a partial proof follows the burn's checkpoint by a latency that does
+ * not grow with the prefix. Every proof of N builds on the proven tip, so it cannot land before epoch N−1 is
+ * proven:
  *
  *   standard ≈ epochEnd(N) + fullProof
- *   tipped   ≈ max(landedAt + partialProof(k), provenAt(N−1))      k = the burn's checkpoint index in N
+ *   tipped   ≈ max(landedAt + partialProof, provenAt(N−1))
  *
  * Epoch end is the start of the next epoch throughout.
  */
@@ -33,11 +35,8 @@ export type SpeedupRollupConstants = Pick<
 export interface ProofLatency {
   /** Epoch end → full epoch proof on L1. */
   fullProofSeconds: number
-  /**
-   * A partial proof of a k-checkpoint prefix lands `base + fullProof × k / epochDuration` after it is requested:
-   * proving scales with the prefix, so a whole-epoch prefix takes about as long as the full proof.
-   */
-  partialProofBaseSeconds: number
+  /** The burn's checkpoint landing → the partial proof covering it on L1, once the epoch before is proven. */
+  partialProofSeconds: number
 }
 
 /** `measured` when both latencies come from recent L1 proofs. */
@@ -49,7 +48,7 @@ export interface ProofCalibration extends ProofLatency {
 
 export const DEFAULT_PROOF_LATENCY: ProofLatency = {
   fullProofSeconds: 900,
-  partialProofBaseSeconds: 120,
+  partialProofSeconds: 180,
 }
 
 /** When the burn's checkpoint lands on L1, in seconds from now. */
@@ -75,7 +74,7 @@ export interface WithdrawalSpeedupInput {
 export interface WithdrawalSpeedupEstimate {
   /** The burn's epoch. */
   epoch: EpochNumber
-  /** The burn's 1-based checkpoint index in its epoch: how many checkpoints its partial proof covers. */
+  /** The burn's 1-based checkpoint index in its epoch: how many checkpoints its partial proof covers, which prices the tip. */
   checkpointIndex: number
   /** Seconds from now until the burn is finalizable without a tip. */
   standardEtaSeconds: number
@@ -116,10 +115,7 @@ function estimateAt(input: WithdrawalSpeedupInput, landsAt: number) {
     epochEnd(epoch, constants) + calibration.fullProofSeconds,
     predecessorProvenAt,
   )
-  const partial =
-    landsAt +
-    calibration.partialProofBaseSeconds +
-    (calibration.fullProofSeconds * checkpointIndex) / constants.epochDuration
+  const partial = landsAt + calibration.partialProofSeconds
   const tipped = Math.min(standard, Math.max(partial, predecessorProvenAt))
   return { epoch, checkpointIndex, standard, tipped }
 }
@@ -302,7 +298,7 @@ export class WithdrawalSpeedupEstimator {
         ? []
         : [{ checkpoint: Number(log.args.checkpointNumber), block: log.blockNumber }],
     )
-    if (proofs.length === 0) return this.fromSamples([], [], constants)
+    if (proofs.length === 0) return this.fromSamples([], [])
 
     const provenAt = new Map<bigint, number>()
     await Promise.all(
@@ -321,7 +317,7 @@ export class WithdrawalSpeedupEstimator {
     const byNumber = new Map(checkpoints.map((c) => [Number(c.checkpointNumber), c]))
 
     const full: number[] = []
-    const partial: { latency: number; index: number }[] = []
+    const partial: number[] = []
     let predecessor: { epoch: number; provenAt: number } | undefined
     for (const proof of proofs) {
       const checkpoint = byNumber.get(proof.checkpoint)
@@ -340,39 +336,21 @@ export class WithdrawalSpeedupEstimator {
         // A partial proof waits on the proof before it, so it is only measured when that one was read.
         const gate = predecessor.epoch < epoch ? predecessor.provenAt : 0
         const latency = at - Math.max(Number(checkpoint.l1.timestamp), gate)
-        const [firstSlot] = getSlotRangeForEpoch(epoch, constants)
-        const index = checkpoint.header.slotNumber - firstSlot + 1
-        if (latency > 0) partial.push({ latency, index })
+        if (latency > 0) partial.push(latency)
       }
       predecessor = { epoch, provenAt: at }
     }
-    return this.fromSamples(full, partial, constants)
+    return this.fromSamples(full, partial)
   }
 
-  private fromSamples(
-    full: number[],
-    partial: { latency: number; index: number }[],
-    constants: SpeedupRollupConstants,
-  ): ProofCalibration {
+  private fromSamples(full: number[], partial: number[]): ProofCalibration {
     const measuredFull = full.length >= this.minSamples ? median(full) : undefined
-    const fullProofSeconds = measuredFull ?? this.fallback.fullProofSeconds
-    const measuredBase =
-      partial.length >= this.minSamples
-        ? Math.max(
-            0,
-            median(
-              partial.map(
-                ({ latency, index }) =>
-                  latency - (fullProofSeconds * index) / constants.epochDuration,
-              ),
-            ),
-          )
-        : undefined
+    const measuredPartial = partial.length >= this.minSamples ? median(partial) : undefined
     return {
-      fullProofSeconds,
-      partialProofBaseSeconds: measuredBase ?? this.fallback.partialProofBaseSeconds,
+      fullProofSeconds: measuredFull ?? this.fallback.fullProofSeconds,
+      partialProofSeconds: measuredPartial ?? this.fallback.partialProofSeconds,
       confidence:
-        measuredFull !== undefined && measuredBase !== undefined ? "measured" : "fallback",
+        measuredFull !== undefined && measuredPartial !== undefined ? "measured" : "fallback",
     }
   }
 }

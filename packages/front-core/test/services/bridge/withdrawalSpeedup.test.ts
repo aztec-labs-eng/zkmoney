@@ -57,10 +57,10 @@ describe("estimateWithdrawalSpeedup", () => {
       predecessorProvenAt: now,
       calibration: fallback,
     })
-    // Lands in the epoch's second slot: 120 + 900 × 2/32 after landing.
+    // Lands in the epoch's second slot; the partial proof follows the landing by its latency.
     expect(estimate.checkpointIndex).toBe(2)
-    expect(now + estimate.tippedEtaSeconds).toBe(start(10) + 132 + 176.25)
-    expect(estimate.speedupSeconds).toBe(start(11) + 900 - (start(10) + 308.25))
+    expect(now + estimate.tippedEtaSeconds).toBe(start(10) + 132 + 180)
+    expect(estimate.speedupSeconds).toBe(start(11) + 900 - (start(10) + 312))
   })
 
   it("takes the worst speedup over a landing window inside one epoch", () => {
@@ -79,12 +79,12 @@ describe("estimateWithdrawalSpeedup", () => {
       predecessorProvenAt: now,
       calibration: fallback,
     })
-    expect(estimate.speedupSeconds).toBe(start(11) + 900 - (start(10) + 308.25))
+    expect(estimate.speedupSeconds).toBe(start(11) + 900 - (start(10) + 312))
     expect(estimate.worstSpeedupSeconds).toBe(atLatest.speedupSeconds)
     expect(estimate.worstSpeedupSeconds).toBeGreaterThan(0)
   })
 
-  it("buys nothing for certain when the window reaches the epoch's end", () => {
+  it("still buys the full proof's latency for certain when the window reaches the epoch's end", () => {
     const now = start(10) + EPOCH - 400
     const estimate = estimateWithdrawalSpeedup({
       constants,
@@ -96,10 +96,12 @@ describe("estimateWithdrawalSpeedup", () => {
     })
     expect(estimate.epoch).toBe(10)
     expect(estimate.speedupSeconds).toBeGreaterThan(0)
-    expect(estimate.worstSpeedupSeconds).toBe(0)
+    // The worst case lands in the epoch's last second: its partial proof lands 180 s later, the
+    // full proof 900 s after the epoch ends.
+    expect(estimate.worstSpeedupSeconds).toBe(900 - 179)
   })
 
-  it("gains nothing for a burn in the epoch's last slot", () => {
+  it("gains the full proof's latency for a burn in the epoch's last slot", () => {
     const now = start(10) + EPOCH - 30
     const estimate = estimateWithdrawalSpeedup({
       constants,
@@ -109,8 +111,8 @@ describe("estimateWithdrawalSpeedup", () => {
       calibration: fallback,
     })
     expect(estimate.epoch).toBe(10)
-    expect(estimate.speedupSeconds).toBe(0)
-    expect(estimate.tippedEtaSeconds).toBe(estimate.standardEtaSeconds)
+    expect(now + estimate.tippedEtaSeconds).toBe(start(11) - 10 + 180)
+    expect(estimate.speedupSeconds).toBe(900 - 170)
   })
 
   it("treats a burn landing after the epoch ends as early in the next one", () => {
@@ -199,8 +201,8 @@ describe("WithdrawalSpeedupEstimator", () => {
 
     expect(await estimator.calibrate()).toEqual({
       fullProofSeconds: 950,
-      // Median of 350 − 950 × 4/32, 550 − 950 × 25/32 and 330 − 950 × 1/32.
-      partialProofBaseSeconds: 231.25,
+      // Median of 350, 550 and 330.
+      partialProofSeconds: 350,
       confidence: "measured",
     })
     expect(publicClient.getContractEvents).toHaveBeenCalledWith(
@@ -252,7 +254,7 @@ describe("WithdrawalSpeedupEstimator", () => {
     )
     expect(await estimator.calibrate()).toEqual({
       fullProofSeconds: 1000,
-      partialProofBaseSeconds: 330 - 1000 / 32,
+      partialProofSeconds: 330,
       confidence: "measured",
     })
   })
@@ -285,7 +287,7 @@ describe("WithdrawalSpeedupEstimator", () => {
     )
     const provenEstimate = await proven.estimate(at(60))
     expect(provenEstimate.epoch).toBe(7)
-    expect(now + provenEstimate.tippedEtaSeconds).toBe(start(7) + 132 + 176.25)
+    expect(now + provenEstimate.tippedEtaSeconds).toBe(start(7) + 132 + 180)
 
     const unproven = new WithdrawalSpeedupEstimator(
       {
