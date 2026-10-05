@@ -215,6 +215,8 @@ export interface OxideEnvTuple {
   /** L1 SwapEscrowFactory for swap-on-withdraw. Deployment-coupled (`current` only); a swap
    *  withdrawal fails loudly at submit where the manifest hasn't published one yet. */
   swapEscrowFactory?: string
+  /** L1 SkyEscrowFactory that moves funds between this deployment and its Sky savings deployment. */
+  skyEscrowFactory?: string
   /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. The swap-on-withdraw
    *  tip is priced by simulating the relayer's exact `execute` call against it. */
   operationExecutor?: string

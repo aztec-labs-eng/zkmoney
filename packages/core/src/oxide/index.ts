@@ -163,6 +163,9 @@ export function assertProdOxideTuple(
     if (tuple.swapEscrowFactory !== undefined) {
       requireNonZeroL1Address(tuple.swapEscrowFactory, "swapEscrowFactory")
     }
+    if (tuple.skyEscrowFactory !== undefined) {
+      requireNonZeroL1Address(tuple.skyEscrowFactory, "skyEscrowFactory")
+    }
   }
   if (opts.expectedGitSha && tuple.gitSha !== opts.expectedGitSha) {
     throw new OxideManifestValidationError(
@@ -288,6 +291,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     frozenNotesRefundVkSha256: optionalString(entry.frozenNotesRefundVkSha256),
     frozenDepositRefundVkSha256: optionalString(entry.frozenDepositRefundVkSha256),
     swapEscrowFactory: optionalString(entry.swapEscrowFactory),
+    skyEscrowFactory: optionalString(entry.skyEscrowFactory),
     operationExecutor: optionalString(entry.operationExecutor),
     fpcFunder: optionalString(entry.fpcFunder),
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),
