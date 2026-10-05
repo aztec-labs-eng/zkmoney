@@ -15,7 +15,11 @@ import {
   runPasskeyCreation,
 } from "../src/policy/drivers.js"
 import { candidatesFrom } from "../src/policy/evidence.js"
-import { PhoneRequiredError } from "../src/policy/passkeyErrors.js"
+import {
+  PhoneRequiredError,
+  RelatedOriginPasskeyError,
+  passkeyWritten,
+} from "../src/policy/passkeyErrors.js"
 import { hmac } from "@noble/hashes/hmac"
 import { sha256 as nobleSha256 } from "@noble/hashes/sha256"
 import {
@@ -825,7 +829,7 @@ describe("security keys at creation", () => {
       name: "UnsupportedProviderError",
       kind: "security-key",
     })
-    await expect(run).rejects.toThrow(/FIDO2/)
+    await expect(run).rejects.toThrow(/YubiKey 5/)
   })
 
   it("gives a key whose transports were withheld the key's advice, not a manager's", async () => {
@@ -839,7 +843,177 @@ describe("security keys at creation", () => {
       name: "UnsupportedProviderError",
       kind: "security-key",
     })
-    await expect(run).rejects.toThrow(/FIDO2/)
+    await expect(run).rejects.toThrow(/YubiKey 5/)
+  })
+})
+
+describe("the written mark", () => {
+  const rejection = async (run: Promise<unknown>): Promise<unknown> => {
+    try {
+      await run
+    } catch (err) {
+      return err
+    }
+    throw new Error("expected a rejection")
+  }
+
+  it.each<[string, DevicePosture, FakeCeremonyOptions, string]>([
+    [
+      "another device answering a phone",
+      "phone",
+      { route: "cross-device" },
+      "LocalPasskeyRequiredError",
+    ],
+    [
+      "a laptop's own answer",
+      "laptop",
+      { route: "local", aaguid: UNMEASURED },
+      "PhoneRequiredError",
+    ],
+    [
+      "an unmeasured manager",
+      "laptop",
+      { route: "cross-device", aaguid: BITWARDEN },
+      "UnsupportedProviderError",
+    ],
+    [
+      "a single-salt provider",
+      "phone",
+      { route: "local", secondSlot: false },
+      "SingleSaltProviderError",
+    ],
+    [
+      "no backup flag",
+      "laptop",
+      { route: "cross-device", backupEligible: false },
+      "DeviceBoundPasskeyError",
+    ],
+    [
+      "no PRF on either prompt",
+      "laptop",
+      { route: "cross-device", prfAtCreate: false, prfAtAssert: false },
+      "NoPrfError",
+    ],
+    [
+      "a security key with no PRF",
+      "laptop",
+      {
+        route: "cross-device",
+        manager: "security-key",
+        transports: ["usb"],
+        backupEligible: false,
+        prfAtCreate: false,
+        prfAtAssert: false,
+      },
+      "SecurityKeyNoPrfError",
+    ],
+  ])("marks a refusal for %s: the passkey is already saved", async (_n, posture, fake, name) => {
+    const err = await rejection(create(posture, fake).run)
+    expect(err).toMatchObject({ name })
+    expect(passkeyWritten(err)).toBe(true)
+  })
+
+  it.each([
+    ["a blocked related-origin request", () => new RelatedOriginPasskeyError()],
+    ["the browser's cancel", () => new DOMException("Dismissed", "NotAllowedError")],
+    ["an extension's own error", () => new Error("Something went wrong.")],
+  ])("marks %s from the follow-up prompt, and keeps the error itself", async (_n, make) => {
+    const thrown = make()
+    const { ceremony, run } = create("laptop", {
+      route: "cross-device",
+      prfAtCreate: false,
+      assertOverride: () => {
+        throw thrown
+      },
+    })
+    const err = await rejection(run)
+    expect(err).toBe(thrown)
+    expect(passkeyWritten(err)).toBe(true)
+    expect(ceremony.assertRequests).toHaveLength(1)
+  })
+
+  it("marks a corrected laptop creation that came back incomplete", async () => {
+    const { run } = create(
+      "laptop",
+      {
+        route: "cross-device",
+        manager: "icloud",
+        aaguid: APPLE_ICLOUD_AAGUID,
+        transports: ["hybrid", "internal"],
+        attachment: "platform",
+        prfAtCreate: false,
+      },
+      { misreportsCrossDevice: true },
+    )
+    const err = await rejection(run)
+    expect(err).toMatchObject({ name: "IncompleteCreationError" })
+    expect(passkeyWritten(err)).toBe(true)
+  })
+
+  it("marks an observer's own error from the created phase", async () => {
+    const boom = new Error("observer")
+    const { run } = create(
+      "laptop",
+      { route: "cross-device" },
+      {
+        observe: ({ phase }) => {
+          if (phase === "created") throw boom
+        },
+      },
+    )
+    const err = await rejection(run)
+    expect(err).toBe(boom)
+    expect(passkeyWritten(err)).toBe(true)
+  })
+
+  it("marks nothing the first prompt itself threw", async () => {
+    const thrown = new RelatedOriginPasskeyError()
+    const ceremony = new FakePasskeyCeremony({ route: "cross-device" })
+    ceremony.create = async () => {
+      throw thrown
+    }
+    const err = await rejection(
+      runPasskeyCreation(ceremony, {
+        posture: "laptop",
+        rpId: "localhost",
+        rpName: "zk.money",
+        userName: "@alice",
+        challengeForChained: () => CHALLENGE,
+      }),
+    )
+    expect(err).toBe(thrown)
+    expect(passkeyWritten(err)).toBe(false)
+  })
+
+  it("marks nothing on the assertion side: the driver's refusal, or the one read from its result", async () => {
+    const assertion = async (posture: DevicePosture, fake: FakeCeremonyOptions) => {
+      const ceremony = new FakePasskeyCeremony(fake)
+      const created = await ceremony.create({
+        rpId: "localhost",
+        rpName: "zk.money",
+        userName: "@alice",
+        prfFirstSalt: new Uint8Array(32),
+      })
+      return runPasskeyAssertion(ceremony, {
+        posture,
+        rpId: "localhost",
+        challenge: CHALLENGE,
+        credentialIds: [created.credentialId],
+      })
+    }
+    const local = await rejection(assertion("laptop", { route: "local" }))
+    expect(local).toMatchObject({ name: "PhoneRequiredError" })
+    expect(passkeyWritten(local)).toBe(false)
+
+    const raw = await assertion("phone", { route: "local", backupEligible: false })
+    let bound: unknown
+    try {
+      candidatesFrom(raw)
+    } catch (err) {
+      bound = err
+    }
+    expect(bound).toMatchObject({ name: "DeviceBoundPasskeyError" })
+    expect(passkeyWritten(bound)).toBe(false)
   })
 })
 

@@ -47,28 +47,24 @@ export type CampaignEvent =
   // The help card after a laptop's passkey sheet closed with nothing saved — props: PhoneHelpProps.
   | "campaign_phone_help_shown" // every card shown
   | "campaign_phone_help_exit" // one of the card's controls tapped — props: + control
-  | "campaign_phone_help_answer" // the one-tap answer to "What happened?" — props: + close_answer
+  | "campaign_phone_help_answer" // the answer to "What happened?" — props: + close_answer
 
 export type CampaignProps = Record<string, string | number | boolean | undefined>
 
-/** When the in-app card showed: before any request, after a failed try in a browser the rule
- * matched, or after a failure in a browser the rule missed (Android only). */
-export type InAppCardWhen = "up_front" | "after_override" | "after_miss"
+/** When the in-app card showed: before any request, or after a failure in a browser the rule
+ * missed (Android only). */
+export type InAppCardWhen = "up_front" | "after_miss"
 /** The platform and app whose built-in browser showed the card. */
 export type InAppBrowser = "ios_x" | "ios_other" | "android_x" | "android_other"
-export type InAppCardControl = "open_link" | "copy_link" | "try_anyway"
+export type InAppCardControl = "open_link" | "copy_link"
 export type InAppCardProps = { when: InAppCardWhen; in_app: InAppBrowser }
 
 /**
  * How a page load relates to a card's link: reached from the in-app card's link outside an app's
- * browser (`in_app_card`, with the app it came from when the link named one), a reservation inside
- * a matched app's browser, which only "Try here anyway" leads to, or a phone reached from the
- * laptop help card's link (`phone_link`).
+ * browser (`in_app_card`, with the app it came from when the link named one), or a phone reached
+ * from the laptop help card's link (`phone_link`).
  */
-export type EscapeMark =
-  | { via: "in_app_card"; in_app?: InAppBrowser }
-  | { via: "try_anyway"; in_app: InAppBrowser }
-  | { via: "phone_link" }
+export type EscapeMark = { via: "in_app_card"; in_app?: InAppBrowser } | { via: "phone_link" }
 
 /** How long the closed passkey request was open, and the route chosen in the app before it. */
 export type PhoneHelpSheetOpen = "under_10s" | "10s_plus"

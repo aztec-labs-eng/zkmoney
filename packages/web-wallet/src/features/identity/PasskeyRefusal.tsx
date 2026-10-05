@@ -4,6 +4,7 @@ import {
   IN_APP_BROWSER_ROWS,
   isNoCredentialError,
   isPasskeyCancelled,
+  LEFTOVER_PASSKEY_COPY,
   MISMATCH_COPY,
   type RefusalRow,
   type RefusalState,
@@ -11,6 +12,7 @@ import {
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
+import { PASSKEYS_DOCS_URL } from "../../lib/links"
 import type { MismatchVerdict } from "../../platform/auth/WebAlphaAuthService"
 import { OpenInBrowser } from "./OpenInBrowser"
 
@@ -22,6 +24,30 @@ export type RouteRefusal = RefusalState & {
   verdict?: MismatchVerdict
   /** The browser's own error, sent when the user reports the refusal. */
   cause?: unknown
+  /** The error said a passkey was written before it, so the card links the cleanup entry. */
+  leftover?: boolean
+}
+
+/** The line under a refusal that left a passkey behind: where it is and how to delete it. */
+function LeftoverPasskeyLine() {
+  return (
+    <p
+      className="ww-paylink-summary__caption ww-passkey-refusal__message"
+      data-testid="passkey-leftover"
+    >
+      {LEFTOVER_PASSKEY_COPY.line}
+      <br />{" "}
+      <a
+        className="ww-invite__link"
+        href={`${PASSKEYS_DOCS_URL}#${LEFTOVER_PASSKEY_COPY.anchor}`}
+        target="_blank"
+        rel="noreferrer"
+      >
+        {LEFTOVER_PASSKEY_COPY.link}
+      </a>
+      .
+    </p>
+  )
 }
 
 /** This browser holds the account's record and the passkey no longer reproduces it. */
@@ -86,6 +112,8 @@ export const INCONCLUSIVE = "InconclusiveError"
 const WALLET_ROWS: Record<string, RefusalRow> = {
   ...IN_APP_BROWSER_ROWS,
   PasskeyMismatchError: { title: "This passkey opens a different account", retry: true },
+  // Reached only when the closed prompt followed a saved passkey; a closed first prompt is no card.
+  NotAllowedError: { title: "The passkey prompt was closed", retry: true },
   // The screen writes the messages of the by-tag rows: they name the tag and the device.
   [PASSKEY_NOT_OFFERED]: { title: "Your passkey wasn't offered", retry: true },
   [NO_PASSKEY_RECORDED]: { title: "No passkey recorded for this tag", retry: false },
@@ -198,9 +226,10 @@ export function PasskeyRefusal({
     return (
       <div className="ww-invite-spinner" data-testid={testId} data-reason={error.name}>
         <h2 className="ww-passkey-refusal__title">{row.title}</h2>
-        <p role="alert" className="ww-paylink-summary__caption">
+        <p role="alert" className="ww-paylink-summary__caption ww-passkey-refusal__message">
           {row.message ?? error.message}
         </p>
+        {error.leftover && <LeftoverPasskeyLine />}
         <OpenInBrowser
           path={escapePath}
           retry={canRetry ? { onClick: onRetry!, busy, testId: retryTestId } : undefined}
@@ -224,9 +253,10 @@ export function PasskeyRefusal({
   return (
     <div className="ww-invite-spinner" data-testid={testId} data-reason={error.name}>
       <h2 className="ww-passkey-refusal__title">{row.title}</h2>
-      <p role="alert" className="ww-paylink-summary__caption">
+      <p role="alert" className="ww-paylink-summary__caption ww-passkey-refusal__message">
         {row.message ?? error.message}
       </p>
+      {error.leftover && <LeftoverPasskeyLine />}
       {causes && (
         <section className="ww-passkey-causes" data-testid="passkey-causes">
           <h3 className="ww-passkey-causes__heading">What could have gone wrong?</h3>

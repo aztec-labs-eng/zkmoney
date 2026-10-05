@@ -15,15 +15,17 @@ vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
     title,
     testId,
+    className,
     isDisabled,
     onClick,
   }: {
     title: string
     testId?: string
+    className?: string
     isDisabled?: boolean
     onClick?: () => void
   }) => (
-    <button data-testid={testId} disabled={isDisabled} onClick={onClick}>
+    <button data-testid={testId} className={className} disabled={isDisabled} onClick={onClick}>
       {title}
     </button>
   ),
@@ -110,7 +112,7 @@ describe("GateStep", () => {
     expect(proceed).toHaveBeenCalledWith()
   })
 
-  it("a creation shows the campaign's sheet: the button opens on the phone, the link on the key", async () => {
+  it("a creation shows the campaign's sheet: the button opens on the phone, the link swaps to the key", async () => {
     const { state, proceed } = holding("phone-steps")
     await act(async () => root.render(<GateStep state={state} />))
     expect(byTestId("phone-steps")).not.toBeNull()
@@ -121,6 +123,15 @@ describe("GateStep", () => {
     expect(text).not.toContain("What you should see next")
     expect(text).toContain(PHONE_STEPS_COPY.why.title)
     expect(text).toContain(PHONE_STEPS_COPY.why.body)
+    expect(text).toContain(PHONE_STEPS_COPY.supported.label)
+    expect(text).toContain(PHONE_STEPS_COPY.loss.label)
+    const tips = [...container.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent)
+    expect(tips[0]).toContain("1Password")
+    expect(tips[1]).toContain(PHONE_STEPS_COPY.loss.title)
+    expect(text).not.toContain(PHONE_STEPS_COPY.loss.line)
+    expect(text).not.toContain(PHONE_STEPS_COPY.noPhone.note)
+    // The reasons live in the row's tooltip; this variant has no warn box.
+    expect(container.querySelectorAll(".ww-passkey-warn")).toHaveLength(0)
     expect(text).toContain("agree to the Terms & Conditions")
     // The blurred picture is decoration; the button over it is what names the step.
     const shot = container.querySelector(".ww-phone-steps__shot")!
@@ -130,10 +141,77 @@ describe("GateStep", () => {
     expect(byTestId("phone-steps-security-key")!.textContent).toBe(
       "Have a security key? Use it instead",
     )
+    // Nothing in the sheet took focus on its own when it mounted.
+    expect(byTestId("phone-steps")!.contains(document.activeElement)).toBe(false)
     await click("phone-steps-continue")
     expect(proceed).toHaveBeenLastCalledWith("phone")
+
+    // The link opens no prompt: it swaps the sheet to the key variant, whose button does.
     await click("phone-steps-security-key")
+    expect(proceed).toHaveBeenCalledTimes(1)
+    const keyText = container.textContent!
+    expect(keyText).toContain("Create account with your security key")
+    expect(keyText).toContain(PHONE_STEPS_COPY.noPhone.note)
+    expect(keyText).toContain(PHONE_STEPS_COPY.noPhone.models)
+    expect(keyText).toContain(PHONE_STEPS_COPY.noPhone.back)
+    expect(keyText).not.toContain("Show QR Code")
+    expect(keyText).not.toContain(PHONE_STEPS_COPY.loss.label)
+    expect(container.querySelectorAll(".ww-passkey-warn")).toHaveLength(1)
+    expect(container.querySelector(".ww-passkey-warn")!.getAttribute("role")).toBe("alert")
+    expect(byTestId("phone-steps-security-key")).toBeNull()
+    expect(byTestId("phone-steps-continue")!.textContent).toBe(
+      "Create account with my security key",
+    )
+    expect(document.activeElement).toBe(byTestId("phone-steps-continue"))
+    await click("phone-steps-continue")
+    expect(proceed).toHaveBeenCalledTimes(2)
     expect(proceed).toHaveBeenLastCalledWith("security-key")
+  })
+
+  it("the key variant's way back restores the phone variant without a prompt", async () => {
+    const { state, proceed } = holding("phone-steps")
+    await act(async () => root.render(<GateStep state={state} />))
+    await click("phone-steps-security-key")
+    expect(byTestId("phone-steps-back")!.textContent).toBe(PHONE_STEPS_COPY.noPhone.back)
+    await click("phone-steps-back")
+    expect(proceed).not.toHaveBeenCalled()
+    const text = container.textContent!
+    expect(text).toContain("Show QR Code")
+    expect(text).toContain(PHONE_STEPS_COPY.loss.label)
+    expect(text).not.toContain(PHONE_STEPS_COPY.noPhone.note)
+    expect(byTestId("phone-steps-back")).toBeNull()
+    expect(document.activeElement).toBe(byTestId("phone-steps-continue"))
+  })
+
+  it("a swap focuses the variant's primary button, not the split's control or Cancel", async () => {
+    const { state } = holding("phone-steps")
+    await act(async () =>
+      root.render(
+        <GateStep
+          state={state}
+          onCancel={() => {}}
+          details={
+            <p data-testid="split">
+              You keep $18 <button type="button">Speed</button>
+            </p>
+          }
+        />,
+      ),
+    )
+    await click("phone-steps-security-key")
+    expect(document.activeElement).toBe(byTestId("phone-steps-continue"))
+    expect(document.activeElement!.textContent).toBe("Create account with my security key")
+    await click("phone-steps-back")
+    expect(document.activeElement).toBe(byTestId("phone-steps-continue"))
+    expect(document.activeElement!.textContent).toBe("Show QR Code")
+  })
+
+  it("a key pick on a reach the probe left unknown still opens on the key", async () => {
+    const { state, proceed } = holding("phone-steps")
+    await act(async () => root.render(<GateStep state={{ ...state, reach: "unknown" }} />))
+    await click("phone-steps-security-key")
+    await click("phone-steps-continue")
+    expect(proceed).toHaveBeenCalledWith("security-key")
   })
 
   it("a creation links the passkeys docs from outside its button", async () => {
@@ -160,8 +238,10 @@ describe("GateStep", () => {
     expect(text).toContain("Create account with your security key")
     expect(text).toContain("One-time setup. About 20 seconds.")
     expect(text).toContain(PHONE_STEPS_COPY.noPhone.note)
+    expect(text).toContain(PHONE_STEPS_COPY.noPhone.models)
     expect(container.querySelector(".ww-phone-steps__preview")).toBeNull()
     expect(byTestId("phone-steps-security-key")).toBeNull()
+    expect(byTestId("phone-steps-back")).toBeNull()
     expect(text).not.toMatch(/scan|QR|phone/i)
     expect(byTestId("phone-steps-continue")!.textContent).toBe(
       "Create account with my security key",
@@ -186,7 +266,7 @@ describe("GateStep", () => {
     }
   })
 
-  it("a key-only creation keeps the split between its note and its button", async () => {
+  it("a key-only creation keeps the split between its warnings and its button", async () => {
     const { state } = holding("phone-steps")
     await act(async () =>
       root.render(
@@ -197,9 +277,9 @@ describe("GateStep", () => {
       ),
     )
     const split = byTestId("split")!
-    const note = container.querySelector(".ww-phone-steps__hint")!
+    const warn = container.querySelector(".ww-passkey-warn")!
     const button = byTestId("phone-steps-continue")!
-    expect(note.compareDocumentPosition(split) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(warn.compareDocumentPosition(split) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(split.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
@@ -217,5 +297,28 @@ describe("PhoneSteps", () => {
       link.click()
     })
     expect(onChoose).not.toHaveBeenCalled()
+  })
+
+  it("keeps a key pick through a hold, and holds the way back with it", async () => {
+    const onChoose = vi.fn()
+    await act(async () => root.render(<PhoneSteps reach="ok" onChoose={onChoose} />))
+    await click("phone-steps-security-key")
+    await act(async () => root.render(<PhoneSteps reach="ok" onChoose={onChoose} disabled />))
+    const button = byTestId("phone-steps-continue") as HTMLButtonElement
+    const back = byTestId("phone-steps-back") as HTMLButtonElement
+    expect(button.textContent).toBe("Create account with my security key")
+    expect(button.disabled).toBe(true)
+    expect(back.disabled).toBe(true)
+    await act(async () => {
+      button.click()
+      back.click()
+    })
+    expect(onChoose).not.toHaveBeenCalled()
+    await act(async () => root.render(<PhoneSteps reach="ok" onChoose={onChoose} />))
+    expect(byTestId("phone-steps-continue")!.textContent).toBe(
+      "Create account with my security key",
+    )
+    await click("phone-steps-continue")
+    expect(onChoose).toHaveBeenCalledWith(["security-key"])
   })
 })

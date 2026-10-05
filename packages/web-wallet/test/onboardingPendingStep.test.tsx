@@ -1934,6 +1934,20 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     )
   })
 
+  it("a create refused after the passkey was written links the cleanup entry", async () => {
+    const { UnsupportedProviderError, markPasskeyWritten } = await import("@obsidion/passkey-web")
+    h.createAccount.mockRejectedValueOnce(
+      markPasskeyWritten(new UnsupportedProviderError("manager")),
+    )
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    const refused = container.querySelector<HTMLElement>('[data-testid="create-refused"]')
+    expect(refused?.dataset.reason).toBe("UnsupportedProviderError")
+    const link = refused?.querySelector<HTMLAnchorElement>('[data-testid="passkey-leftover"] a')
+    expect(link?.getAttribute("href")).toBe("https://docs.zk.money/docs/passkeys#leftover-passkey")
+  })
+
   it("a policy refusal on create shows the refusal in the modal with a retry", async () => {
     const { PhoneRequiredError } = await import("@obsidion/passkey-web")
     const refusal = new PhoneRequiredError({ providerName: "Windows Hello" })
@@ -1946,7 +1960,11 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.textContent).toContain("Use your phone")
     expect(refused?.querySelector('[role="alert"]')?.textContent).toBe(refusal.message)
     expect(container.textContent).not.toContain("passkey prompt was closed")
+    // Refused before any passkey was written: nothing to clean up.
+    expect(refused?.querySelector('[data-testid="passkey-leftover"]')).toBeNull()
     expect(h.showReportableError).not.toHaveBeenCalled()
+    // The card's retry is the only way to try again: the sheet's own button steps aside.
+    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(false)
 
     h.claimTag.mockResolvedValue({
       kind: "custody",
@@ -2058,6 +2076,9 @@ describe("signup in an app's built-in browser", () => {
   const UA = {
     android:
       "Mozilla/5.0 (Linux; Android 16; Pixel 9 Build/BP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/154.0.0.0 Mobile Safari/537.36",
+    // Chrome itself: a browser the in-app rule misses, so a request runs and can fail there.
+    androidChrome:
+      "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
     iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
     laptop:
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
@@ -2084,11 +2105,9 @@ describe("signup in an app's built-in browser", () => {
     await render(path)
     await click("landing-signin")
   }
-  /** A signup at `path` in a browser with this user agent, up to its passkey request. An
-   * Android app's browser is told first and tries anyway. */
+  /** A signup at `path` in a browser with this user agent, up to its passkey request. */
   const toCreate = async (userAgent: string, path = "/claim/taga") => {
     await toSheet(userAgent, path)
-    if (notice()) await click("Try here anyway")
     await clickDeposit()
   }
   /** A granted-tag link with the campaign configured, so Back has somewhere real to go. */
@@ -2125,9 +2144,7 @@ describe("signup in an app's built-in browser", () => {
   it("in an iPhone app, the sheet opens on the card: no passkey button, no terms, a Back", async () => {
     await onGrantLink(async (assign) => {
       await toSheet(UA.iosX)
-      expect(notice()?.dataset.mode).toBe("leave")
       expect(notice()?.textContent).toContain("Passkeys don't work in this app's browser")
-      expect(container.querySelector('[data-testid="in-app-try-here"]')).toBeNull()
       expect(cta()).toBeUndefined()
       expect(container.textContent).not.toContain("Deposit")
       // X's app drops the link: Copy link leads, the app's own menu follows.
@@ -2153,40 +2170,18 @@ describe("signup in an app's built-in browser", () => {
     )
   })
 
-  it("in an Android web view, Try here anyway brings the terms and the button back", async () => {
+  it("in an Android web view, the sheet opens on the card too: no terms, no button, no way to try", async () => {
     await toSheet(UA.android)
-    expect(notice()?.dataset.mode).toBe("leave-or-try")
-    expect(notice()?.textContent).toContain("Passkeys may not work in this app's browser")
+    expect(notice()?.textContent).toContain("Passkeys don't work in this app's browser")
     expect(cta()).toBeUndefined()
-    await click("Try here anyway")
-    expect(notice()).toBeNull()
-    expect(cta()).toBeDefined()
-    h.claimTag.mockResolvedValue({
-      kind: "custody",
-      confirmed: false,
-      oxideAccount: ACCOUNT,
-      claim: CLAIM,
-    })
-    await clickDeposit()
-    expect(h.createAccount).toHaveBeenCalledTimes(1)
-  })
-
-  it("Start over after a failed try brings the card back on the same screen", async () => {
-    await onGrantLink(async () => {
-      h.createAccount.mockRejectedValueOnce(unsupported())
-      await toCreate(UA.android)
-      expect(refused()?.dataset.reason).toBe("NotSupportedError")
-      await click("Start over")
-      await act(async () => new Promise((r) => setTimeout(r, 0)))
-      await click("landing-signin")
-      expect(notice()?.dataset.mode).toBe("leave-or-try")
-      expect(cta()).toBeUndefined()
-    })
+    expect(container.textContent).not.toContain("Deposit")
+    expect(container.querySelector('[data-testid="open-in-browser-link"]')).not.toBeNull()
+    expect(h.createAccount).not.toHaveBeenCalled()
   })
 
   it("a fresh visit gets the card whatever the address claims: a resume, or a hand-off with no material", async () => {
     await toSheet(UA.iosX, "/claim/taga?resume=1")
-    expect(notice()?.dataset.mode).toBe("leave")
+    expect(notice()).not.toBeNull()
     expect(cta()).toBeUndefined()
 
     act(() => root.unmount())
@@ -2195,7 +2190,7 @@ describe("signup in an app's built-in browser", () => {
     ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(UA.iosX)
     await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
     await settleHandoff()
-    expect(notice()?.dataset.mode).toBe("leave")
+    expect(notice()).not.toBeNull()
     expect(cta()).toBeUndefined()
   })
 
@@ -2267,7 +2262,7 @@ describe("signup in an app's built-in browser", () => {
 
   it("a create refused as not supported shows the card and Chrome, and the sheet's own button stays the retry", async () => {
     h.createAccount.mockRejectedValueOnce(unsupported())
-    await toCreate(UA.android)
+    await toCreate(UA.androidChrome)
     expect(refused()?.dataset.reason).toBe("NotSupportedError")
     expect(container.textContent).toContain("open it in your phone's browser")
     expect(
@@ -2279,6 +2274,7 @@ describe("signup in an app's built-in browser", () => {
     expect(container.querySelector('[data-testid="create-start-over"]')).not.toBeNull()
     expect(container.textContent).not.toContain("Couldn't create your passkey")
     expect(cta()?.dataset.style).toBe("dark")
+    expect(refused()?.querySelector('[data-testid="passkey-leftover"]')).toBeNull()
     expect(h.showReportableError).not.toHaveBeenCalled()
     expect(events("action_failed")).toEqual([{ action: "create_account", code: "err" }])
 
@@ -2294,6 +2290,30 @@ describe("signup in an app's built-in browser", () => {
     expect(events("registration_terms_accepted")).toHaveLength(1)
   })
 
+  it("a not-supported failure after the passkey was written links the cleanup entry beside the way out", async () => {
+    const { markPasskeyWritten } = await import("@obsidion/passkey-web")
+    h.createAccount.mockRejectedValueOnce(markPasskeyWritten(unsupported()))
+    await toCreate(UA.androidChrome)
+    expect(refused()?.dataset.reason).toBe("NotSupportedError")
+    expect(escape()).not.toBeNull()
+    expect(
+      refused()?.querySelector('[data-testid="passkey-leftover"] a')?.getAttribute("href"),
+    ).toBe("https://docs.zk.money/docs/passkeys#leftover-passkey")
+  })
+
+  it("a reuse attempt's refusal on the create step gets no cleanup line: it wrote nothing", async () => {
+    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
+    h.hasRootBreadcrumb = true
+    saveWalletIdentity({ address: `0x${"aa".repeat(32)}`, claimedAt: 1 })
+    h.reusePasskeyAccount.mockRejectedValueOnce(new PhoneRequiredError())
+    await toSheet(UA.laptop)
+    await clickDeposit()
+    expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(1)
+    expect(h.createAccount).not.toHaveBeenCalled()
+    expect(refused()?.dataset.reason).toBe("PhoneRequiredError")
+    expect(refused()?.querySelector('[data-testid="passkey-leftover"]')).toBeNull()
+  })
+
   it("the same failure on a laptop has no way out, and the sheet's button keeps its usual look", async () => {
     h.createAccount.mockRejectedValueOnce(unsupported())
     await toCreate(UA.laptop)
@@ -2307,7 +2327,34 @@ describe("signup in an app's built-in browser", () => {
     await toCreate(UA.laptop)
     expect(refused()).toBeNull()
     expect(container.textContent).toContain("The passkey prompt was closed before it finished")
+    expect(container.textContent).toContain("Nothing was created.")
     expect(cta()).toBeDefined()
+  })
+
+  it("a closed follow-up prompt, after the passkey was written, gets the card with the cleanup link", async () => {
+    const { markPasskeyWritten } = await import("@obsidion/passkey-web")
+    h.createAccount.mockRejectedValueOnce(markPasskeyWritten(closedError()))
+    await toCreate(UA.laptop)
+    expect(refused()?.dataset.reason).toBe("NotAllowedError")
+    expect(refused()?.querySelector("h2")?.textContent).toBe("The passkey prompt was closed")
+    expect(refused()?.querySelector('[role="alert"]')?.textContent).toBe(
+      "The passkey prompt was closed before it finished. Try again when you're ready.",
+    )
+    expect(
+      refused()?.querySelector('[data-testid="passkey-leftover"] a')?.getAttribute("href"),
+    ).toBe("https://docs.zk.money/docs/passkeys#leftover-passkey")
+    expect(container.querySelector('[data-testid="create-retry"]')).not.toBeNull()
+  })
+
+  it("any other failure after the passkey was written gets the same card", async () => {
+    const { markPasskeyWritten } = await import("@obsidion/passkey-web")
+    h.createAccount.mockRejectedValueOnce(markPasskeyWritten(new Error("challenge fetch failed")))
+    await toCreate(UA.laptop)
+    expect(refused()?.dataset.reason).toBe("Error")
+    expect(refused()?.querySelector('[role="alert"]')?.textContent).toBe(
+      "Couldn't create your passkey. challenge fetch failed. Try again.",
+    )
+    expect(refused()?.querySelector('[data-testid="passkey-leftover"]')).not.toBeNull()
   })
 
   it("a browser that already holds an account gets no card and keeps the create error: that account can't travel", async () => {
@@ -5248,12 +5295,12 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(h.claimTag).toHaveBeenCalledTimes(1)
     })
 
-    it("in an app's browser, a refused create points back to the payment link, and its retry restarts the attempt", async () => {
+    it("in a phone browser the in-app rule misses, a refused create points back to the payment link, and its retry restarts the attempt", async () => {
       const startUrl = window.location.href
       const ua = vi
         .spyOn(navigator, "userAgent", "get")
         .mockReturnValue(
-          "Mozilla/5.0 (Linux; Android 16; Pixel 9 Build/BP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/154.0.0.0 Mobile Safari/537.36",
+          "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
         )
       window.history.replaceState(null, "", "/link#paylink-frag")
       try {
@@ -5265,13 +5312,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         await render("/claim")
         await typeTag("taga")
         await click("Claim tag")
-        // Told before any request; the visitor tries anyway.
-        expect(
-          container.querySelector<HTMLElement>('[data-testid="create-in-app-notice"]')?.dataset
-            .mode,
-        ).toBe("leave-or-try")
-        expect(button("Create account with passkey")).toBeUndefined()
-        await click("Try here anyway")
+        expect(container.querySelector('[data-testid="create-in-app-notice"]')).toBeNull()
         await click("Create account with passkey")
         const card = container.querySelector<HTMLElement>('[data-testid="create-refused"]')
         expect(card?.dataset.reason).toBe("NotSupportedError")
@@ -5331,8 +5372,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         await typeTag("taga")
         await click("Claim tag")
         await settleReads()
-        const card = container.querySelector<HTMLElement>('[data-testid="create-in-app-notice"]')
-        expect(card?.dataset.mode).toBe("leave")
+        expect(container.querySelector('[data-testid="create-in-app-notice"]')).not.toBeNull()
         // The payment lives in the address's fragment, which no link can carry: the app's menu.
         const escape = container.querySelector<HTMLElement>('[data-testid="open-in-browser"]')
         expect(escape?.dataset.escape).toBe("hint")
@@ -5340,7 +5380,6 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(container.textContent).not.toContain("Welcome taga!")
         expect(container.textContent).not.toContain("Pizza dinner")
         expect(button("Create account with passkey")).toBeUndefined()
-        expect(button("Try here anyway")).toBeUndefined()
         expect(h.createAccount).not.toHaveBeenCalled()
         expect(h.claimTag).not.toHaveBeenCalled()
       } finally {
@@ -5542,6 +5581,11 @@ describe("deposit terms step — before any passkey prompt", () => {
       await click("Claim tag")
       await settleReads()
       await click(label)
+      if (route === "security-key") {
+        // The link only swaps the sheet to its key variant; that variant's button creates.
+        expect(gate).not.toHaveBeenCalled()
+        await click("Create account with my security key")
+      }
       expect(gate.mock.calls[0]?.[0]).toMatchObject({ purpose: "create", unheld: route })
       expect(h.createAccount.mock.calls[0]?.[5]).toMatchObject({ route })
     })
@@ -5563,6 +5607,8 @@ describe("deposit terms step — before any passkey prompt", () => {
         container.querySelector<HTMLButtonElement>('[data-testid="phone-steps-security-key"]')
       expect(phone().disabled).toBe(true)
       expect(key()?.disabled).toBe(true)
+      // A laptop reads the loss line on the sheet itself, never as a second notice above it.
+      expect(container.querySelector('[data-testid="passkey-loss-notice"]')).toBeNull()
       // A browser that reaches no phone is offered its key alone, never a phone it cannot use.
       await act(async () => answer("no-hybrid"))
       expect(phone().disabled).toBe(false)
@@ -5571,7 +5617,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(h.createAccount).not.toHaveBeenCalled()
     })
 
-    it("a phone's own card starts the creation with no pick of its own", async () => {
+    it("a phone's own card warns of loss, then starts the creation with no pick of its own", async () => {
       const ua = vi
         .spyOn(navigator, "userAgent", "get")
         .mockReturnValue(
@@ -5583,8 +5629,16 @@ describe("deposit terms step — before any passkey prompt", () => {
         pendingClaim(TICKET_CLAIM)
         const gate = pickingGate()
         h.gateHook = () => ({ gate, state: { kind: "idle" }, cancel: () => {}, dismiss: () => {} })
-        await walkToPasskey()
+        await render("/claim")
+        await typeTag("taga")
+        await click("Claim tag")
+        await settleReads()
+        expectWelcomeStep()
+        // A phone has no sheet, so the loss line sits with its button, before any tap.
+        expect(container.querySelectorAll('[data-testid="passkey-loss-notice"]')).toHaveLength(1)
         expect(container.querySelector('[data-testid="phone-steps"]')).toBeNull()
+        expect(h.createAccount).not.toHaveBeenCalled()
+        await click("Create account with passkey")
         expect(pickOf(gate.mock.calls[0]?.[0])).toBeUndefined()
       } finally {
         ua.mockRestore()
@@ -5625,6 +5679,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await click("Claim tag")
       await settleReads()
       await click("Have a security key? Use it instead")
+      await click("Create account with my security key")
       await settleReads()
       expect(gate.mock.calls[0]?.[0]).toMatchObject({ purpose: "create", unheld: "security-key" })
       expect(container.querySelector('[data-testid="create-refused"]')).not.toBeNull()
@@ -6510,5 +6565,33 @@ describe("deposit terms step — before any passkey prompt", () => {
     // ask for once Home is up, so the wizard keeps no screen of its own.
     expect(container.textContent).toContain("all-set")
     expect(container.textContent).not.toContain("@taga is reserved for you")
+  })
+})
+
+describe("the loss line on an ordinary sign-up", () => {
+  const PHONE_UA =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1"
+  const notices = () => container.querySelectorAll('[data-testid="passkey-loss-notice"]').length
+
+  it("a phone reads it on the terms sheet before Deposit, which then starts the creation", async () => {
+    const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(PHONE_UA)
+    try {
+      await render("/claim/taga")
+      await click("landing-signin")
+      expect(notices()).toBe(1)
+      expect(container.textContent).toContain("Lose your passkey, lose the wallet.")
+      expect(h.createAccount).not.toHaveBeenCalled()
+      await clickDeposit()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+    } finally {
+      ua.mockRestore()
+    }
+  })
+
+  it("a laptop has no notice on the terms sheet: its creation sheet carries the line", async () => {
+    await render("/claim/taga")
+    await click("landing-signin")
+    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
+    expect(notices()).toBe(0)
   })
 })

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import {
+  PHONE_STEPS_COPY,
   type PasskeyAttemptHandle,
   type PasskeyHint as WebAuthnHint,
   PhoneUnreachableError,
@@ -10,6 +11,7 @@ import {
   isPasskeyPolicyError,
   isUnsupportedAlgorithmError,
   mayStartLaptopCeremony,
+  passkeyWritten,
   requestHeldMs,
 } from "@obsidion/passkey-web"
 import iconUserSearch from "../assets/icon-user-search.svg"
@@ -18,14 +20,16 @@ import { InAppBrowserNotice } from "../components/InAppBrowserNotice"
 import { IosFloorNotice } from "../components/IosFloorNotice"
 import { Modal, Spinner } from "../components/Modal"
 import {
+  FOLLOW_UP_CLOSED_REFUSAL,
   INSTANT_CLOSE_REFUSAL,
   PasskeyRefusal,
   type RefusalState,
   UNSUPPORTED_ALGORITHM_REFUSAL,
 } from "../components/PasskeyRefusal"
+import { LeftoverPasskeyLine } from "../components/LeftoverPasskeyLine"
 import { PhoneHelp } from "../components/PhoneHelp"
 import { PhoneLink } from "../components/PhoneLink"
-import { PhoneSteps } from "../components/PhoneSteps"
+import { PasskeyWarn, PhoneSteps } from "../components/PhoneSteps"
 import { ReportErrorLink } from "../components/ReportError"
 import { currentPhoneLinkUrl } from "../lib/browserEscapeUrl"
 import { pingOncePerVisit, type PhoneHelpControl } from "../lib/metrics"
@@ -72,15 +76,15 @@ const TRIED_MS = 10_000
 
 type Step =
   | { id: "pick" }
-  | { id: "phoneSteps"; reach: PhoneReach; handle: string }
+  | { id: "phoneSteps"; reach: PhoneReach; handle: string; keyFirst?: boolean }
   | { id: "phoneHelp"; card: PhoneHelpCard }
   | { id: "phoneLink"; card: PhoneHelpCard; url: string }
   | { id: "busy"; label: string; cancellable?: boolean }
   | { id: "taken"; handle: string }
   | { id: "blocked"; handle: string }
   | { id: "retry"; handle: string }
-  | { id: "refused"; reason: RefusalState; cause?: unknown }
-  | { id: "error"; message?: string; cause?: unknown }
+  | { id: "refused"; reason: RefusalState; cause?: unknown; leftover?: boolean }
+  | { id: "error"; message?: string; cause?: unknown; leftover?: boolean }
 
 function normalizeHandle(raw: string): string {
   return raw.trim().toLowerCase().replace(/^@/, "")
@@ -145,10 +149,8 @@ export function Register({ onClose }: { onClose: () => void }) {
       ? { id: "refused", reason: { name: devRefusalParam, message: "" } }
       : { id: "pick" },
   )
-  // An app's built-in browser is told before any request; "Try here anyway" lasts while the sheet
-  // is open (the sheet unmounts on close).
+  // An app's built-in browser is told before any request.
   const [inApp] = useState(currentInAppUpFront)
-  const [tryingHere, setTryingHere] = useState(false)
 
   /** The entry in flight: what a retry re-runs, and the passkey attempt it reports as. */
   const attempt = useRef<Entry | null>(null)
@@ -192,9 +194,9 @@ export function Register({ onClose }: { onClose: () => void }) {
   })
 
   /**
-   * The card after a laptop sign-up's sheet closed with nothing saved: on the phone route, or on
-   * the key route where the check found no route to a phone. Nothing for a close before any
-   * request, after a passkey was made, or from a run that no longer owns the screen.
+   * The card after a laptop sign-up's sheet closed before this computer received a passkey: on the
+   * phone route, or on the key route where the check found no route to a phone. Nothing for a close
+   * before any request, after a passkey came back, or from a run that no longer owns the screen.
    */
   const helpCardFor = (run: RunFacts): PhoneHelpCard | undefined => {
     const a = attempt.current
@@ -212,19 +214,31 @@ export function Register({ onClose }: { onClose: () => void }) {
   /**
    * A dismissed sheet surfaces as NotAllowedError: return to the name entry, quietly. On a phone,
    * one that came back too fast to be a person's dismissal gets a card, since no sheet was shown.
-   * A laptop sign-up may get the help card.
+   * A laptop sign-up may get the help card. A dismissed follow-up prompt gets a card either way:
+   * the first prompt saved a passkey.
    */
   const onCeremonyError = (err: unknown, r: ReserveAttempt | null, run?: RunFacts) => {
     const { name, message } = (err ?? {}) as { name?: string; message?: string }
     resume.current = () => void beginEntry(attempt.current!.entry)
+    const leftover = passkeyWritten(err)
     if (name === "NotAllowedError") {
       r?.failed("passkey_cancelled")
+      if (leftover) {
+        setStep({
+          id: "refused",
+          reason: { name: FOLLOW_UP_CLOSED_REFUSAL, message: message ?? "" },
+          cause: err,
+          leftover,
+        })
+        return
+      }
       const heldMs = requestHeldMs(err)
       if (currentDevicePosture() === "phone" && heldMs !== undefined && heldMs < INSTANT_CLOSE_MS) {
         setStep({
           id: "refused",
           reason: { name: INSTANT_CLOSE_REFUSAL, message: message ?? "" },
           cause: err,
+          leftover,
         })
         return
       }
@@ -239,7 +253,7 @@ export function Register({ onClose }: { onClose: () => void }) {
     }
     if (isPasskeyPolicyError(err)) {
       r?.failed("passkey_refused")
-      setStep({ id: "refused", reason: err })
+      setStep({ id: "refused", reason: err, leftover })
       return
     }
     if (isUnsupportedAlgorithmError(err)) {
@@ -248,19 +262,30 @@ export function Register({ onClose }: { onClose: () => void }) {
         id: "refused",
         reason: { name: UNSUPPORTED_ALGORITHM_REFUSAL, message: "" },
         cause: err,
+        leftover,
       })
       return
     }
     r?.failed("retry")
     if (isExtensionPasskeyError(err)) {
-      setStep({ id: "refused", reason: { name: "ExtensionError", message: "" }, cause: err })
+      setStep({
+        id: "refused",
+        reason: { name: "ExtensionError", message: "" },
+        cause: err,
+        leftover,
+      })
       return
     }
     if (name === "NotSupportedError") {
-      setStep({ id: "refused", reason: { name, message: message ?? "" }, cause: err })
+      setStep({ id: "refused", reason: { name, message: message ?? "" }, cause: err, leftover })
       return
     }
-    setStep({ id: "error", message: err instanceof Error ? err.message : undefined, cause: err })
+    setStep({
+      id: "error",
+      message: err instanceof Error ? err.message : undefined,
+      cause: err,
+      leftover,
+    })
   }
 
   const runComplete = async () => {
@@ -363,6 +388,28 @@ export function Register({ onClose }: { onClose: () => void }) {
   }
 
   /**
+   * The help card's key link after a closed QR prompt: this person has not read what a key means,
+   * so the sheet reopens on its key variant and that variant's button runs the ceremony. After a
+   * closed key prompt the card's retry runs it at once: that person read the key variant already.
+   */
+  const keyFromCard = (card: PhoneHelpCard) => {
+    if (card.sheet_route !== "phone_qr") {
+      retryFromCard(card, "security_key", ["security-key"])
+      return
+    }
+    const a = attempt.current
+    if (!a) return
+    phoneHelpTapped(card, "security_key")
+    // A fresh passkey attempt, as `beginEntry` starts one before its sheet: the closed prompt ended
+    // the last, and a sheet closed with nothing picked reports as a cancel on the current one.
+    const passkey = passkeyTelemetry.begin({ ceremony: "create" })
+    if (a.reach) passkey.notePhoneReach(a.reach)
+    attempt.current = { ...a, passkey }
+    report.current = beginReserveAttempt()
+    setStep({ id: "phoneSteps", reach: a.reach ?? "unknown", handle: a.handle, keyFirst: true })
+  }
+
+  /**
    * Every entry click starts here, and starts a reservation attempt. A laptop sign-up probes the
    * browser for a phone route and shows the steps; the ceremony runs only on a route click. A
    * phone, or a sign-in, runs it at once. A probe that resolves after a cancel, or on an unmounted
@@ -413,6 +460,15 @@ export function Register({ onClose }: { onClose: () => void }) {
     setStep({ id: "pick" })
   }
 
+  // The card takes every step, the `?refusal=` dev route's included: no request runs here.
+  if (inApp) {
+    return (
+      <Modal className="lcw-sheet--result" onClose={onClose}>
+        <InAppBrowserNotice onBack={onClose} />
+      </Modal>
+    )
+  }
+
   if (step.id === "busy") {
     return (
       <Modal onClose={step.cancellable ? cancelProbe : undefined}>
@@ -437,7 +493,11 @@ export function Register({ onClose }: { onClose: () => void }) {
     return (
       <Modal onClose={back}>
         <div className="lcw-sheet-form">
-          <PhoneSteps reach={step.reach} onChoose={(hints) => void runSelectAndReserve(hints)} />
+          <PhoneSteps
+            reach={step.reach}
+            keyFirst={step.keyFirst}
+            onChoose={(hints) => void runSelectAndReserve(hints)}
+          />
         </div>
       </Modal>
     )
@@ -450,7 +510,7 @@ export function Register({ onClose }: { onClose: () => void }) {
         <PhoneHelp
           card={card}
           onTryAgain={() => retryFromCard(card, "try_again", ["hybrid"])}
-          onSecurityKey={() => retryFromCard(card, "security_key", ["security-key"])}
+          onSecurityKey={() => keyFromCard(card)}
           onPhoneLink={() => {
             phoneHelpTapped(card, "phone_link")
             setStep({ id: "phoneLink", card, url: currentPhoneLinkUrl() })
@@ -480,6 +540,7 @@ export function Register({ onClose }: { onClose: () => void }) {
         <PasskeyRefusal
           error={step.reason}
           cause={step.cause}
+          leftover={step.leftover}
           onRetry={() => resume.current()}
           onBack={() => setStep({ id: "pick" })}
         />
@@ -529,6 +590,7 @@ export function Register({ onClose }: { onClose: () => void }) {
           </svg>
           <h2>Something went wrong</h2>
           <p>{step.message ?? "Couldn't reserve that name. Try again."}</p>
+          {step.leftover && <LeftoverPasskeyLine />}
           <GradientButton onClick={() => resume.current()}>Try again</GradientButton>
           <GlassPill onClick={() => setStep({ id: "pick" })}>Back</GlassPill>
           <ReportErrorLink
@@ -537,14 +599,6 @@ export function Register({ onClose }: { onClose: () => void }) {
             error={step.cause ?? step.message ?? "reserve failed"}
           />
         </div>
-      </Modal>
-    )
-  }
-
-  if (inApp && !tryingHere) {
-    return (
-      <Modal className="lcw-sheet--result" onClose={onClose}>
-        <InAppBrowserNotice mode={inApp} onTryHere={() => setTryingHere(true)} onBack={onClose} />
       </Modal>
     )
   }
@@ -637,6 +691,12 @@ export function Register({ onClose }: { onClose: () => void }) {
           {live.status === "blocked" && <p className="lcw-field__error">Tag not available</p>}
         </div>
         <IosFloorNotice />
+        {/* A laptop reads this on its sheet; a phone has no sheet, so it reads it here. */}
+        {currentDevicePosture() === "phone" && (
+          <PasskeyWarn testId="passkey-loss-notice">
+            <p>{PHONE_STEPS_COPY.loss.line}</p>
+          </PasskeyWarn>
+        )}
         <div className="lcw-sheet-form__actions">
           <GradientButton
             onClick={() => void beginEntry("create")}

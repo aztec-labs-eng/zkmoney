@@ -62,17 +62,10 @@ async function show(ui: ReactNode) {
 }
 
 describe("InAppBrowserNotice", () => {
-  it("on iPhone: the certain title, the line, a Safari link, no way to try, the exits, a report", async () => {
+  it("on iPhone: the title, the line, a Safari link, the exits, a report", async () => {
     as(UA.iosInstagram, "/enter?handle=alice")
-    await show(
-      <InAppBrowserNotice
-        mode="leave"
-        onTryHere={() => {}}
-        exits={<i>exit</i>}
-        reportContext="enter"
-      />,
-    )
-    expect(byTestId("in-app-notice")!.dataset.mode).toBe("leave")
+    await show(<InAppBrowserNotice exits={<i>exit</i>} reportContext="enter" />)
+    expect(byTestId("in-app-notice")).not.toBeNull()
     expect(container.textContent).toContain("Passkeys don't work in this app's browser")
     expect(container.textContent).toContain(
       "zk.money uses a passkey to create and open your account.",
@@ -80,27 +73,24 @@ describe("InAppBrowserNotice", () => {
     expect(link()!.getAttribute("href")).toBe(
       `x-safari-http://${window.location.host}/enter?handle=alice`,
     )
-    expect(byTestId("in-app-try-here")).toBeNull()
     expect(container.textContent).toContain("exit")
     expect(byTestId("passkey-report")).not.toBeNull()
   })
 
-  it("on Android: the hedged title and Try here anyway, which is the caller's to act on", async () => {
+  it("on Android: the same title and a Chrome link, with no way to try here", async () => {
     as(UA.android, "/enter")
-    const onTryHere = vi.fn()
-    await show(
-      <InAppBrowserNotice mode="leave-or-try" onTryHere={onTryHere} reportContext="enter" />,
-    )
-    expect(byTestId("in-app-notice")!.dataset.mode).toBe("leave-or-try")
-    expect(container.textContent).toContain("Passkeys may not work in this app's browser")
+    await show(<InAppBrowserNotice reportContext="enter" />)
+    expect(container.textContent).toContain("Passkeys don't work in this app's browser")
     expect(link()!.getAttribute("href")).toContain("intent://")
-    await act(async () => byTestId("in-app-try-here")!.click())
-    expect(onTryHere).toHaveBeenCalledTimes(1)
+    expect([...container.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      "Copy link",
+      "Report this issue",
+    ])
   })
 
   it("in X's app, Copy link leads and the app's menu follows", async () => {
     as(UA.iosX, "/enter")
-    await show(<InAppBrowserNotice mode="leave" onTryHere={() => {}} reportContext="enter" />)
+    await show(<InAppBrowserNotice reportContext="enter" />)
     expect(link()).toBeNull()
     expect(buttonNamed("Copy link")!.className).toContain("zkm-primary-btn--gradient")
     expect(escape()!.textContent).toContain("Or tap ⋮ next to the web address at the bottom")
@@ -108,7 +98,7 @@ describe("InAppBrowserNotice", () => {
 
   it("with a payment in the fragment, gives the menu hint instead of a link", async () => {
     as(UA.iosInstagram, "/link#secret-frag")
-    await show(<InAppBrowserNotice mode="leave" onTryHere={() => {}} reportContext="onboarding" />)
+    await show(<InAppBrowserNotice reportContext="onboarding" />)
     expect(escape()!.dataset.escape).toBe("hint")
     expect(link()).toBeNull()
     expect(container.innerHTML).not.toContain("secret")
@@ -117,7 +107,7 @@ describe("InAppBrowserNotice", () => {
   it("with a flow that lives in this browser's storage, says to open the link again", async () => {
     as(UA.iosInstagram, "/enter")
     stashClaimLink("frag-1")
-    await show(<InAppBrowserNotice mode="leave" onTryHere={() => {}} reportContext="enter" />)
+    await show(<InAppBrowserNotice reportContext="enter" />)
     expect(escape()!.dataset.escape).toBe("reopen")
     expect(link()).toBeNull()
     expect(container.textContent).toContain("Open the link you were sent again")
@@ -130,7 +120,7 @@ describe("InAppBrowserNotice", () => {
       reports.push(payload)
     })
     try {
-      await show(<InAppBrowserNotice mode="leave" onTryHere={() => {}} reportContext="enter" />)
+      await show(<InAppBrowserNotice reportContext="enter" />)
       await act(async () => byTestId("passkey-report")!.click())
       expect(reports).toHaveLength(1)
       expect(reports[0]).toMatchObject({

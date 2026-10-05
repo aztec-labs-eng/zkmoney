@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest"
 import { BrowserPasskeyCeremony, DEFAULT_CEREMONY_TIMING } from "../src/ceremony/passkeyCeremony.js"
-import { RelatedOriginPasskeyError, isExtensionPasskeyError } from "../src/policy/passkeyErrors.js"
+import {
+  RelatedOriginPasskeyError,
+  isExtensionPasskeyError,
+  markPasskeyWritten,
+  passkeyWritten,
+} from "../src/policy/passkeyErrors.js"
 
 const BITWARDEN_FRAME =
   "CredentialsContainer.<anonymous> (chrome-extension://nngceckbapebfimnlniiiahkandclblb/content/fido2-page-script.js:1259:27)"
@@ -45,5 +50,24 @@ describe("isExtensionPasskeyError", () => {
       .catch((e) => e)
     expect(error).toBe(thrown)
     expect(isExtensionPasskeyError(error)).toBe(true)
+  })
+})
+
+describe("the written mark", () => {
+  it("marks an error and gives it back, and reads it on the error or its cause", () => {
+    const refusal = new RelatedOriginPasskeyError()
+    expect(markPasskeyWritten(refusal)).toBe(refusal)
+    expect(passkeyWritten(refusal)).toBe(true)
+    expect(passkeyWritten(new Error("wrapped", { cause: refusal }))).toBe(true)
+    const browser = new DOMException("Dismissed", "NotAllowedError")
+    expect(passkeyWritten(markPasskeyWritten(browser))).toBe(true)
+  })
+
+  it("marks nothing by default, and never a value that is not an object", () => {
+    expect(passkeyWritten(new RelatedOriginPasskeyError())).toBe(false)
+    expect(passkeyWritten(new Error("plain", { cause: new Error("plain too") }))).toBe(false)
+    expect(passkeyWritten(undefined)).toBe(false)
+    expect(passkeyWritten("NotAllowedError")).toBe(false)
+    expect(markPasskeyWritten("x")).toBe("x")
   })
 })

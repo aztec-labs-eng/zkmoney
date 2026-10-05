@@ -1,7 +1,6 @@
 /**
- * A registration SIPA accepts every token the registration screen offers. On mainnet the SIPA swaps
- * USDC and USDT into DAI, so the broadcast must give the relayer one deploy-and-sweep operation for
- * each funding token. If an operation is missing, the relayer waits for a balance that never arrives.
+ * A registration SIPA accepts every token the registration screen offers, but the broadcast sweeps only the manifest
+ * token. The relayer copies that sweep for each other token it accepts.
  */
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -10,8 +9,6 @@ import { Network } from "@obsidion/core/constants"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 const MANIFEST_TOKEN = `0x${"d4".repeat(20)}` as Address
-const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
-const USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7"
 
 const TUPLE = {
   ensDomain: "zk.money",
@@ -149,14 +146,11 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
     expect(sendTx).not.toHaveBeenCalled()
   })
 
-  it("broadcasts a sweep for DAI, USDC and USDT on mainnet", async () => {
-    expect(await broadcastTokens(Network.MAINNET)).toEqual(
-      [MANIFEST_TOKEN, USDC, USDT].map((token) => token.toLowerCase()),
-    )
-    expect(sendTx).toHaveBeenCalledTimes(1)
-  })
-
-  it("broadcasts a sweep for the manifest token only on other networks", async () => {
-    expect(await broadcastTokens(Network.SANDBOX)).toEqual([MANIFEST_TOKEN.toLowerCase()])
-  })
+  it.each([Network.MAINNET, Network.SANDBOX])(
+    "broadcasts a sweep for the manifest token only on %s",
+    async (network) => {
+      expect(await broadcastTokens(network)).toEqual([MANIFEST_TOKEN.toLowerCase()])
+      expect(sendTx).toHaveBeenCalledTimes(1)
+    },
+  )
 })
