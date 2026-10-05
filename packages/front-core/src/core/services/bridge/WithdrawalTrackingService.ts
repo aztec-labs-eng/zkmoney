@@ -12,7 +12,7 @@
  *
  *   finalizing_l1 → swapping → done            (escrow emptied by the swap)
  *                 → swapping → recoverable       (funded, and `deployAndExecute` reverts: the route cannot deliver)
- *                            → recovered         (the user's recoverERC20 emptied it: the `SwapEscrowRecovered` log)
+ *                            → recovered         (the user's recoverERC20 emptied it: the escrow's recovery log)
  *
  * The hook (`useWithdrawFlow`) writes the pre-mine `submitting` row, submits the
  * burn, then `markMined` + `watch(record)` to arm this service. From there each

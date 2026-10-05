@@ -4,7 +4,7 @@ name: Deploy Launch Campaign (AWS)
 # production release and staging CD on a push to next (deploy-launch-campaign.yml) call it with every
 # layer; a direct dispatch ticks what it ships.
 #
-# Direct dispatch is staging-only; a credential-free guard refuses production unless the caller
+# Direct dispatch accepts dev and staging; a credential-free guard refuses production unless the caller
 # is running from a release tag, and every credentialed job sits behind the target's GitHub
 # environment.
 #
@@ -45,7 +45,7 @@ on:
         description: "Deployment target (production runs only from release tags)"
         required: true
         type: choice
-        options: [staging]
+        options: [dev, staging]
       infra:
         description: "Infra — terraform apply of iac/launch-campaign"
         required: false
@@ -91,6 +91,9 @@ jobs:
           TARGET: ${{ inputs.target }}
         run: |
           case "$TARGET" in
+            dev)
+              [[ "$REF" == refs/heads/* ]] || { echo "::error::dev requires a branch ref"; exit 1; }
+              ;;
             staging) ;;
             prod)
               # Semver-exact, matching deploy-prod-release.yml's trigger: a `v*` glob would also
@@ -102,7 +105,7 @@ jobs:
               fi
               ;;
             *)
-              echo "::error::target must be staging or prod, got: $TARGET"
+              echo "::error::target must be dev, staging, or prod, got: $TARGET"
               exit 1
               ;;
           esac

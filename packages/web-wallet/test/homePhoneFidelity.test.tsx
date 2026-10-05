@@ -133,6 +133,13 @@ vi.mock("../src/features/paylink/registrationProverTip", () => ({
   }),
 }))
 vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({ ClaimReviewStep: () => null }))
+vi.mock("../src/features/onboarding/webRegistration", () => ({
+  useRegistrationPublishStalled: () => false,
+}))
+vi.mock("../src/features/broadcasts/BroadcastStatusRow", () => ({ BroadcastStatusRow: () => null }))
+vi.mock("../src/features/broadcasts/useOweRegistrationBroadcast", () => ({
+  useOweRegistrationBroadcast: () => {},
+}))
 // Ethereum withdrawals and email verification have separate flow tests.
 vi.mock("../src/features/paylink/ClaimToL1Modal", () => ({ ClaimToL1Modal: () => null }))
 vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailClaimProof: vi.fn() }))

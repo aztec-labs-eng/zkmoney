@@ -52,6 +52,13 @@ import { isWalletRejection, useL1Wallet } from "./l1Wallet"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
 import { AlreadySweptError, selfSweep, SweepRefusedError } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
+import {
+  useWalletPrompt,
+  useWalletPromptStall,
+  WalletPromptNote,
+  WalletPromptOpenError,
+  type WalletPromptToken,
+} from "./walletPrompt"
 import { DepositProcessingNotice } from "./DepositProcessingNotice"
 import { useSipaProcessing } from "./sipaProcessing"
 import { heldDepositLine } from "./processingCopy"
@@ -159,6 +166,14 @@ export function DepositExitModal({
   const [txHash, setTxHash] = useState<Hex>()
   const [refused, setRefused] = useState<string>()
   const [nudged, setNudged] = useState(false)
+  const prompt = useWalletPrompt()
+  const stalled = useWalletPromptStall(phase === "working" && stage === "signing")
+  // Back to the form; the transaction the wallet still holds is handled when it answers.
+  const cancelPrompt = () => {
+    prompt.cancel()
+    setStage(undefined)
+    setPhase("form")
+  }
   const {
     state: processingState,
     shown: processing,
@@ -207,6 +222,10 @@ export function DepositExitModal({
 
   const submit = async (next: ExitAction) => {
     if (!ready) return
+    if (prompt.openElsewhere) {
+      setRefused(prompt.openElsewhere)
+      return
+    }
     if (next === "recover") recoveryStarted.current = true
     setAction(next)
     setRefusal(undefined)
@@ -216,11 +235,16 @@ export function DepositExitModal({
     setNotice(undefined)
     setSubmitUrl(undefined)
     const elapsed = lapTimer()
+    let request: WalletPromptToken | undefined
     const opts = {
       destination: bridgeMode ? (destination as Address) : undefined,
       from: l1.account ?? undefined,
       onHelperOpened: setSubmitUrl,
-      onStage: setStage,
+      // Confirming means the wallet answered; the slot frees before the receipt lands.
+      onStage: (next: L1ExitStage) => {
+        setStage(next)
+        if (next === "confirming") prompt.settle(request)
+      },
       stranded: stranded?.token,
     }
     // One passkey assertion recovers the keys the registration sweep re-derives and signs with.
@@ -245,6 +269,7 @@ export function DepositExitModal({
       return manualRegistrationSweep(reg, { keys, ...opts, onNotice: setNotice })
     }
     try {
+      request = prompt.begin()
       const hash =
         next === "recover"
           ? await recoverDeposit(record, opts)
@@ -262,6 +287,11 @@ export function DepositExitModal({
       else fireEvent("deposit_recovered", { duration_ms: elapsed(), reason: reason ?? "stuck" })
     } catch (e) {
       setPhase("form")
+      if (e instanceof WalletPromptOpenError) {
+        setRefused(e.message)
+        return
+      }
+      if (prompt.cancelled(request)) return
       if (isGateCancelled(e) || isPasskeyCancelled(e) || isWalletRejection(e)) return
       const scope = next === "sweep" ? "deposit:self-sweep" : "deposit:recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
@@ -289,6 +319,8 @@ export function DepositExitModal({
           title: next === "sweep" ? "Sweep failed" : "Recovery failed",
         },
       )
+    } finally {
+      prompt.settle(request)
     }
   }
 
@@ -536,6 +568,7 @@ export function DepositExitModal({
               {stage ? STAGE_LABEL[action][stage] : notice ?? "Preparing…"}
             </span>
           </div>
+          {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
           {stage === "awaiting-browser" && submitUrl && (
             <p
               style={{

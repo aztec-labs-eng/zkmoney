@@ -7,7 +7,7 @@ import {
   broadcastL1Operation,
   broadcastL1OperationPair,
 } from "@oxide/oxide-client/broadcaster_calls.js"
-import { buildSwapOnWithdraw } from "@oxide/oxide-client/swap_on_withdraw.js"
+import { buildSwapOnWithdraw } from "@oxide/oxide-client/withdraw_escrows/swap.js"
 import {
   L1OperationCondition,
   type BroadcastL1Operation,
@@ -131,6 +131,7 @@ export async function planPayout(
     amount: burn.amount,
     withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     proverTip: burn.proverTip ?? 0n,
+    fpcFundingCut: options.portal.fpcFundingCut,
     route: swap.route,
     l1Recipient: EthAddress.fromString(swap.recipient),
     recoveryAccount: EthAddress.fromString(recovery.account),

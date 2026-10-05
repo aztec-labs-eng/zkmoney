@@ -36,6 +36,7 @@ import {
   buildSipaDeployAndSweepOperation,
   encodeDeploySIPA,
   encodeSweep,
+  SipaIntent,
 } from "@oxide/l1-contracts"
 import { BroadcasterContract, getHardcodedArtifact } from "@obsidion/contracts"
 import {
@@ -150,6 +151,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
         buildSipaDeployAndSweepOperation({
           sipa: sipa.sipaAddress,
           sipaFactory,
+          intent: SipaIntent.Deposit,
           deployArgs: sipa.sipaArgs,
           sweepArgs: {
             token: sandbox.oxideStack.l1Deployment.testToken,

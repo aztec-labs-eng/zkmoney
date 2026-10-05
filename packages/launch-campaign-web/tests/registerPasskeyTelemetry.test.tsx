@@ -7,6 +7,7 @@ import {
   type FakeCeremonyOptions,
   FakePasskeyCeremony,
 } from "../../passkey-web/test/support/fakePasskeyCeremony"
+import { claimResponse, OXIDE_ACCOUNT, TEST_USER } from "./fixtures/claim"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -55,25 +56,11 @@ function stubFetch(available = { value: "available" }): Ping[] {
         case "/api/auth/siwe/verify":
           return json({})
         case "/api/registration/account":
-          return json({ account: "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921" })
+          return json({ account: OXIDE_ACCOUNT })
         case "/api/registration/reserve":
-          return json({
-            signature: `0x${"ab".repeat(65)}`,
-            nonce: "1",
-            deadline: "1790000000",
-            hold: { deadline: "1790000000" },
-          })
+          return json(claimResponse())
         case "/api/auth/update-user":
-          return json({
-            user: {
-              id: "u1",
-              name: "n",
-              image: null,
-              handle: "alice",
-              inviteCountGeneral: 0,
-              inviteCountShareOnX: 0,
-            },
-          })
+          return json({ user: TEST_USER })
         default:
           return json({}, 404)
       }

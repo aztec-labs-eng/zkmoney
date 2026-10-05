@@ -79,7 +79,7 @@ iac/
                               # account root's zone; one root, `-var environment=dev|staging|prod`,
                               # one AWS account + state per environment (see launch-campaign/
                               # README.md). Not a tier: it hosts the campaign site and staging
-                              # PR previews on AWS; Vercel remains only for the dev tier).
+                              # PR previews on AWS; dev's Vercel host is cut over separately).
 ```
 
 ### Module layering

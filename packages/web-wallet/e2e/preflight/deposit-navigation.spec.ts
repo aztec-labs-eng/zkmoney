@@ -4,7 +4,9 @@ import { waitForDepositAddress } from "../support/wallet"
 // Native dialogs make the navigation inert. Exercise the helper without a chain so this race
 // fails before a shard spends minutes onboarding, funding, and reaching its first deposit.
 for (const disclaimer of [true, false]) {
-  test(`delayed deposit entry permits navigation home (disclaimer: ${disclaimer})`, async ({ page }) => {
+  test(`delayed deposit entry permits navigation home (disclaimer: ${disclaimer})`, async ({
+    page,
+  }) => {
     await page.setContent(`
       <nav><button onclick="document.body.dataset.home = 'true'">Home</button></nav>
       <main>Finishing your registration</main>
@@ -12,12 +14,16 @@ for (const disclaimer of [true, false]) {
     await page.evaluate((showDisclaimer) => {
       setTimeout(() => {
         document.querySelector("main")!.innerHTML = `
-          <button data-testid="deposit-address" title="0xsipa">Deposit address</button>
-          ${showDisclaimer ? `
-            <dialog aria-label="Deposits are private by default">
+          <button class="ww-deposit__coin" onclick="const d = document.createElement('dialog'); d.setAttribute('aria-label', 'Deposit address'); d.innerHTML = '<span data-testid=deposit-address title=0xsipa>0xsipa</span><button aria-label=Close onclick=this.parentElement.remove()></button>'; document.body.append(d); d.showModal()">TEST</button>
+          ${
+            showDisclaimer
+              ? `
+            <dialog aria-label="How do private deposits work?">
               <button onclick="this.closest('dialog').remove()">Got it!</button>
             </dialog>
-          ` : ""}
+          `
+              : ""
+          }
         `
         // Modal opens in a passive effect after the deposit screen mounts.
         if (showDisclaimer) {
@@ -26,9 +32,11 @@ for (const disclaimer of [true, false]) {
       }, 100)
     }, disclaimer)
 
-    const address = await waitForDepositAddress(page)
-    await expect(address).toHaveAttribute("title", "0xsipa")
-    await page.getByRole("navigation").getByRole("button", { name: "Home" }).click({ timeout: 1_000 })
+    expect(await waitForDepositAddress(page)).toBe("0xsipa")
+    await page
+      .getByRole("navigation")
+      .getByRole("button", { name: "Home" })
+      .click({ timeout: 1_000 })
     await expect(page.locator("body")).toHaveAttribute("data-home", "true")
   })
 }

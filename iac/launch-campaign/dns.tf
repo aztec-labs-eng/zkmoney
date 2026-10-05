@@ -1,30 +1,27 @@
 # The campaign's DNS and certificates, in the zone the account root owns (iac/accounts/<env>, read
-# by name): the API's regional certificate, the CDN's and the parallel front end's us-east-1 ones,
-# their validation CNAMEs, the CAA records ACM needs beneath the Vercel CNAME, the Vercel front
-# end's CNAME, and the parallel host's alias records. The API and CDN alias records sit next to
-# their targets (api.tf, cdn.tf).
+# by name): the API's regional certificate, the CDN's and front end's us-east-1 ones,
+# their validation CNAMEs, CAA records, and the site's alias records. The API and CDN alias records
+# sit next to their targets (api.tf, cdn.tf).
 
 locals {
   zone_names = { dev = "dev.zk.money", staging = "staging.zk.money", prod = "zk.money" }
 
-  # Vercel still fronts the dev tier; staging cut over to its distribution on 2026-09-07.
-  default_web_domains = { dev = "launch.dev.zk.money" }
+  default_web_domains = {}
   web_domain = var.web_domain == "" ? null : (
     var.web_domain != null ? var.web_domain : lookup(local.default_web_domains, var.environment, null)
   )
 
-  # Staging/prod use their canonical names; dev keeps a parallel AWS host.
+  # Every tier serves its canonical campaign hostname from AWS.
   default_site_domains = {
-    dev     = "launch-aws.dev.zk.money"
+    dev     = "launch.dev.zk.money"
     staging = "launch.staging.zk.money"
     prod    = "launch.zk.money"
   }
-  # Staging and prod use their canonical names; the staging record and CloudFront alias win over the
-  # wallet previews' *.staging.zk.money in the same account. Dev still runs beside Vercel, so it
-  # keeps the -aws suffix. The invite host shares the site's KeyValueStore basic-auth curtain, so a
+  # The staging record and CloudFront alias win over the wallet previews' *.staging.zk.money in the
+  # same account. The invite host shares the site's KeyValueStore basic-auth curtain, so a
   # flagless apply can provision it before the curtain is deliberately removed at launch.
   default_invite_domains = {
-    dev     = "invite-aws.dev.zk.money"
+    dev     = "invite.dev.zk.money"
     staging = "invite.staging.zk.money"
     prod    = "invite.zk.money"
   }

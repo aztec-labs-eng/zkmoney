@@ -11,6 +11,7 @@ import { testWalletDbs } from "./support/fakeWalletDb"
 import {
   currentOperation,
   getOperationStore,
+  getOperationsInProgress,
   leavingLosesTransaction,
   runOperation,
   tabBoundOperation,
@@ -202,6 +203,28 @@ describe("currentOperation", () => {
     release()
     await parentDone
     expect(currentOperation(store.list())).toBeUndefined()
+  })
+})
+
+describe("a background operation", () => {
+  it("is listed in no notification, names no busy label, and leaving does not lose it", async () => {
+    const store = getOperationStore()
+    await store.begin({
+      operationId: "op-bg",
+      flow: "deposit",
+      summary: "Deposit address",
+      scope: null,
+      resumable: true,
+      background: true,
+    })
+    try {
+      expect(store.isLive("op-bg")).toBe(true)
+      expect(leavingLosesTransaction()).toBe(false)
+      expect(currentOperation(store.list())).toBeUndefined()
+      expect(getOperationsInProgress().map((r) => r.operationId)).not.toContain("op-bg")
+    } finally {
+      await store.remove("op-bg")
+    }
   })
 })
 

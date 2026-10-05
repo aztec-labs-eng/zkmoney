@@ -494,9 +494,7 @@ export function EnterAppScreen() {
         ticket: null,
       }),
     )
-    // The address is valid before its broadcast lands: the proof runs behind the wallet, and a
-    // detection tick re-broadcasts one that never mined.
-    void outcome.startBroadcast?.()
+    // The activation sheet this opens shows the address and owes its broadcast.
     if (!live()) return
     setObsidionAccount(result.account)
     await saveWalletIdentity({ handle: tag, address, claimedAt: Date.now(), pending: true }, live)

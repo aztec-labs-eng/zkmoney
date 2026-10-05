@@ -68,36 +68,17 @@ describe("inlinePanelState", () => {
     address: status === "found" ? ADDR_B : undefined,
   })
 
-  it("walks looking-up → add-offer for a registry hit", () => {
-    expect(inlinePanelState([], "bob", null)).toEqual({ kind: "looking-up", tag: "bob" })
-    expect(inlinePanelState([], "bob", resolved("resolving"))).toEqual({
-      kind: "looking-up",
-      tag: "bob",
-    })
-    expect(inlinePanelState([], "bob", resolved("found"))).toEqual({
-      kind: "add-offer",
-      tag: "bob",
-    })
-  })
-
-  it("walks looking-up → no-user-found for a miss", () => {
-    expect(inlinePanelState([], "bob", resolved("not_found"))).toEqual({
-      kind: "no-user-found",
-      tag: "bob",
-    })
-  })
-
   it.each([
-    [null, "looking-up"],
-    [true, "reserved"],
-    [false, "no-user-found"],
-  ] as const)("reads a miss by the claim server's answer (%s) as %s", (held, kind) => {
-    expect(inlinePanelState([], "bob", resolved("not_found"), undefined, held)).toEqual({
+    ["no resolution yet", null, false, "looking-up"],
+    ["a resolution in flight", resolved("resolving"), false, "looking-up"],
+    ["a registry hit", resolved("found"), false, "add-offer"],
+    ["a miss", resolved("not_found"), false, "no-user-found"],
+    ["a miss the claim server is still asked about", resolved("not_found"), null, "looking-up"],
+    ["a miss the claim server holds", resolved("not_found"), true, "reserved"],
+    ["a hit the claim server also holds", resolved("found"), true, "add-offer"],
+  ] as const)("names the panel for %s", (_, resolution, held, kind) => {
+    expect(inlinePanelState([], "bob", resolution, undefined, held)).toEqual({
       kind,
-      tag: "bob",
-    })
-    expect(inlinePanelState([], "bob", resolved("found"), undefined, held)).toEqual({
-      kind: "add-offer",
       tag: "bob",
     })
   })

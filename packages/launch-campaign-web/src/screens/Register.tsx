@@ -312,7 +312,6 @@ export function Register({ onClose }: { onClose: () => void }) {
     const holdEndsAt = Number(outcome.claim.hold.deadline) * 1000
     rememberReservation({
       handle: a.handle,
-      free,
       reservedAt: Date.now(),
       holdEndsAt: Number.isFinite(holdEndsAt) && holdEndsAt > 0 ? holdEndsAt : undefined,
     })

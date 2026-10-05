@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   writeContract: vi.fn(),
   /** What the fake token answers for balanceOf(sipa). */
   balance: 0n,
+  /** Holds balanceOf(sipa) until the test lands it. */
+  balanceRead: undefined as Promise<bigint> | undefined,
   /** The portal's cut off every credited deposit. */
   fpcCut: 0n,
   /** The relayer's sweep fee the registration SIPA implementation answers. */
@@ -84,7 +86,7 @@ vi.mock("../src/config/oxideTuple", () => ({
         ? h.depositFee
         : functionName === "FPC_FUNDING_CUT"
         ? h.fpcCut
-        : h.balance,
+        : h.balanceRead ?? h.balance,
   }),
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this suite is about surface + wiring.
@@ -139,6 +141,9 @@ const {
   closeActivationPrompt,
 } = await import("../src/features/onboarding/activationPrompt")
 const { saveRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
+const { getBroadcastLedger, resetBroadcastsForTests } = await import(
+  "../src/features/broadcasts/broadcasts"
+)
 const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
 const { recordDepositAdmission } = await import("../src/features/identity/admission")
@@ -208,6 +213,7 @@ beforeEach(async () => {
   await getPendingStore().load()
   h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
   h.balance = 0n
+  h.balanceRead = undefined
   h.fpcCut = 0n
   h.depositFee = 0n
   h.l1Account = null
@@ -490,18 +496,24 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
 
-  it("an unpublished registration still being re-sent in the background holds its address until it lands", async () => {
+  it("shows an unpublished registration's address at once, owes its broadcast, and shows its status until it lands", async () => {
+    resetBroadcastsForTests()
     await pendingName({ broadcast: false, retries: 1 })
     paidTerms()
     await render()
     await settleReads()
+    await vi.waitFor(() =>
+      expect(getBroadcastLedger().get(SIPA)).toMatchObject({ kind: "registration" }),
+    )
     expect(container.textContent).toContain(
       `Send at least ${ask("standard")} to claim your tag and activate your account.`,
     )
     expect(container.textContent).not.toContain("was not published")
-    expect(container.textContent).toContain("Getting your fresh deposit address ready.")
-    expect(container.innerHTML).not.toContain(SIPA)
-    expect(button("Connect your wallet")).toBeUndefined()
+    // Safe to fund now: the ledger publishes it, and funds wait at the address meanwhile.
+    expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
+    expect(
+      container.querySelector('[data-testid="registration-address-publishing"]'),
+    ).not.toBeNull()
     expect(button("Check registration")).toBeUndefined()
 
     await act(async () => {
@@ -509,7 +521,17 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     })
     await settleReads()
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
-    expect(container.textContent).not.toContain("Getting your fresh deposit address ready.")
+    expect(container.querySelector('[data-testid="registration-address-publishing"]')).toBeNull()
+  })
+
+  it("owes nothing for an address it does not show", async () => {
+    resetBroadcastsForTests()
+    await pendingName({ broadcast: false, retries: 3 })
+    paidTerms({ deadline: Math.floor((Date.now() - DAY) / 1000) })
+    await render()
+    await settleReads()
+    expect(container.textContent).toContain("Your reservation for @taga ended")
+    expect(getBroadcastLedger().get(SIPA)).toBeNull()
   })
 
   it("an unpublished registration whose reservation ended leads to registering again", async () => {
@@ -634,6 +656,55 @@ describe("RegistrationDepositPrompt — swept deposit", () => {
     const summary = container.querySelector(".ww-reg-sheet__summary")?.textContent
     expect(summary).toContain("$5.00 of $15.00 received. Send at least $10.00 more")
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
+  })
+})
+
+describe("RegistrationDepositPrompt: the waiting block", () => {
+  it("waits under the address with the balance there, and the pill reads the address again", async () => {
+    await pendingName()
+    paidTerms()
+    await render()
+    await settleReads()
+    await settleReads()
+    expect(container.querySelector(".ww-deposit-sheet__live")!.textContent).toContain(
+      "Waiting for deposit",
+    )
+    const line = () => container.querySelector('[data-testid="deposit-balance"]')!.textContent
+    expect(line()).toBe("Balance at this address: $0.00 · Last checked 0s ago")
+    h.balance = 5n * 10n ** 18n
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="deposit-check-again"]')!.click(),
+    )
+    await settleReads()
+    await settleReads()
+    expect(line()).toBe(
+      "$5.00 of $15.00 received · Send at least $10.00 more · Last checked 0s ago",
+    )
+  })
+
+  it("the pill stays busy until its read of the address lands", async () => {
+    await pendingName()
+    paidTerms()
+    await render()
+    await settleReads()
+    await settleReads()
+    const pill = () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="deposit-check-again"]')!
+    let land!: (balance: bigint) => void
+    h.balanceRead = new Promise((resolve) => (land = resolve))
+    await act(async () => pill().click())
+    await act(async () => new Promise((r) => setTimeout(r, 800)))
+    expect(pill().disabled).toBe(true)
+    expect(pill().textContent).toContain("Check again")
+    h.balanceRead = undefined
+    await act(async () => land(5n * 10n ** 18n))
+    await settleReads()
+    await settleReads()
+    expect(pill().disabled).toBe(false)
+    expect(pill().textContent).toBe("Checked")
+    expect(container.querySelector('[data-testid="deposit-balance"]')!.textContent).toContain(
+      "$5.00 of $15.00 received",
+    )
   })
 })
 

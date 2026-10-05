@@ -19,7 +19,7 @@ module "admin" {
   role_name = "github-actions-admin-dev"
   repo      = var.github_repo
 
-  allowed_refs = ["environment:dev"]
+  allowed_refs = ["environment:dev", "environment:launch-campaign-dev"]
 
   max_session_duration = 7200
 
