@@ -228,15 +228,13 @@ describe("captureEscapeArrival", () => {
     expect(window.location.search).toBe("")
   })
 
-  it("lets Try here anyway mark the reservation in an app's browser the phone link opened", () => {
+  it("in an app's browser the phone link opened, the way out marks the next load as an escape, not a phone link", () => {
     useUserAgent(
       "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36",
     )
     window.history.replaceState(null, "", "/?via=phone_link")
     captureEscapeArrival()
     expect(arrivalMark()).toEqual({ via: "phone_link" })
-    expect(reservationMark()).toEqual({ via: "try_anyway", in_app: "android_other" })
-    // Its way out marks the next load as an escape from an app's browser, not a phone link.
     expect(currentBrowserEscapeUrl()).toBe(`${PAGE}?via=in_app_card&in_app=android_other`)
   })
 
@@ -267,18 +265,18 @@ describe("captureEscapeArrival", () => {
     expect(window.location.search).toBe("")
   })
 
-  it("counts nothing in an app's browser, where the reservation can only follow Try here anyway", () => {
+  it("counts nothing in an app's browser", () => {
     useUserAgent(UA.iosX)
     window.history.replaceState(null, "", "/?via=in_app_card&in_app=ios_x")
     captureEscapeArrival()
     expect(arrivalMark()).toBeUndefined()
-    expect(reservationMark()).toEqual({ via: "try_anyway", in_app: "ios_x" })
+    expect(reservationMark()).toBeUndefined()
     expect(window.location.search).toBe("")
   })
 
-  it.each(["try_anyway", "other"])("counts nothing for via=%s, and removes it", (via) => {
+  it("counts nothing for an unknown via, and removes it", () => {
     useUserAgent(UA.iosSafari)
-    window.history.replaceState(null, "", `/?via=${via}&in_app=android_other`)
+    window.history.replaceState(null, "", "/?via=other&in_app=android_other")
     captureEscapeArrival()
     expect(arrivalMark()).toBeUndefined()
     expect(reservationMark()).toBeUndefined()

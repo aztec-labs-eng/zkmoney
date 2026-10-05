@@ -1411,6 +1411,9 @@ describe("EnterAppScreen in an app's built-in browser", () => {
   const UA = {
     android:
       "Mozilla/5.0 (Linux; Android 16; Pixel 9 Build/BP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/154.0.0.0 Mobile Safari/537.36",
+    // Chrome itself: a browser the in-app rule misses, so a request runs and can fail there.
+    androidChrome:
+      "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
     iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
     iosInstagram:
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0 (iPhone15,2; iOS 18_5; en_US; en; scale=3.00; 1179x2556; 000000000)",
@@ -1450,12 +1453,11 @@ describe("EnterAppScreen in an app's built-in browser", () => {
     h.fireEvent.mockClear()
   }
   /**
-   * The sign-in screen at `path`. A browser with no passkey record here is told first: on Android
-   * the visitor tries anyway; on iPhone the card is the end, so these cases record one.
+   * The sign-in screen at `path`. In an app's browser with no passkey record here the card is the
+   * end, so those cases record one.
    */
   const arrive = async (userAgent: string, path = "/enter?handle=alice") => {
     await open(userAgent, path)
-    if (byTestId("in-app-try-here")) await click("in-app-try-here")
     expect(screen()).not.toBeNull()
     h.fireEvent.mockClear()
   }
@@ -1479,11 +1481,9 @@ describe("EnterAppScreen in an app's built-in browser", () => {
 
   it("with no passkey record here, an iPhone app's browser gets the card instead of the screen", async () => {
     await open(UA.iosInstagram)
-    expect(notice()?.dataset.mode).toBe("leave")
     expect(container.textContent).toContain("Passkeys don't work in this app's browser")
     expect(screen()).toBeNull()
     expect(byTestId("sign-in-show-passkeys")).toBeNull()
-    expect(byTestId("in-app-try-here")).toBeNull()
     // The way out keeps the arrival tag; only the cache-only probe asked anything.
     expect(byTestId("open-in-browser-link")!.getAttribute("href")).toBe(
       "x-safari-https://wallet.test/enter?handle=alice",
@@ -1499,15 +1499,13 @@ describe("EnterAppScreen in an app's built-in browser", () => {
     expect(leftForSignInStart()).toBe(true)
   })
 
-  it("with no passkey record here, an Android web view gets the card, and Try here anyway the screen", async () => {
+  it("with no passkey record here, an Android web view gets the card instead of the screen too", async () => {
     await open(UA.android)
-    expect(notice()?.dataset.mode).toBe("leave-or-try")
-    expect(container.textContent).toContain("Passkeys may not work in this app's browser")
+    expect(notice()).not.toBeNull()
+    expect(container.textContent).toContain("Passkeys don't work in this app's browser")
+    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
     expect(screen()).toBeNull()
-    await click("in-app-try-here")
-    expect(notice()).toBeNull()
-    expect(screen()).not.toBeNull()
-    expect(byTestId("sign-in-show-passkeys")).not.toBeNull()
+    expect(byTestId("sign-in-show-passkeys")).toBeNull()
   })
 
   it("a payment link waiting in this browser gives the reopen line on the card, and no link", async () => {
@@ -1538,7 +1536,7 @@ describe("EnterAppScreen in an app's built-in browser", () => {
 
   it("?choose=1 skips the arrival probe and meets the same gate", async () => {
     await open(UA.iosInstagram, "/enter?choose=1")
-    expect(notice()?.dataset.mode).toBe("leave")
+    expect(notice()).not.toBeNull()
     expect(h.enterWithPasskey).not.toHaveBeenCalled()
 
     await act(async () => root.unmount())
@@ -1550,7 +1548,7 @@ describe("EnterAppScreen in an app's built-in browser", () => {
   })
 
   it("Show passkeys refused as not supported shows the card with Chrome, a retry and the exits", async () => {
-    await arrive(UA.android)
+    await arrive(UA.androidChrome)
     const error = unsupported()
     h.enterWithPasskey.mockRejectedValueOnce(error)
     await click("sign-in-show-passkeys")
@@ -1589,7 +1587,7 @@ describe("EnterAppScreen in an app's built-in browser", () => {
   })
 
   it("the pinned sign-in shows the same cards, with its own events", async () => {
-    await arriveFound(UA.android)
+    await arriveFound(UA.androidChrome)
     const error = unsupported()
     h.enterWithPasskey.mockRejectedValueOnce(error)
     await click("sign-in-login")
@@ -1611,7 +1609,7 @@ describe("EnterAppScreen in an app's built-in browser", () => {
 
   it("a payment link waiting in this browser asks for the link again instead of a button", async () => {
     h.claimStash = "paylink-frag"
-    await arrive(UA.android)
+    await arrive(UA.androidChrome)
     h.enterWithPasskey.mockRejectedValueOnce(unsupported())
     await click("sign-in-show-passkeys")
     expect(byTestId("open-in-browser")?.dataset.escape).toBe("reopen")
@@ -1645,7 +1643,7 @@ describe("EnterAppScreen in an app's built-in browser", () => {
   })
 
   it("a not-supported failure after the passkey committed keeps the re-probe card", async () => {
-    await arrive(UA.android)
+    await arrive(UA.androidChrome)
     h.enterWithPasskey.mockRejectedValueOnce(Object.assign(unsupported(), { committed: true }))
     await click("sign-in-show-passkeys")
     expect(refused()?.dataset.reason).toBe("error")
@@ -1654,7 +1652,7 @@ describe("EnterAppScreen in an app's built-in browser", () => {
   })
 
   it("any other failure still shows the network card and the report", async () => {
-    await arrive(UA.android)
+    await arrive(UA.androidChrome)
     h.enterWithPasskey.mockRejectedValueOnce(new Error("boom"))
     await click("sign-in-show-passkeys")
     expect(refused()?.dataset.reason).toBe("error")
