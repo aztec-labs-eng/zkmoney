@@ -242,6 +242,23 @@ describe("WithdrawFreshModal", () => {
     })
   })
 
+  it("hands the gateway the floor the burn was priced on, not a quote a hair off it", async () => {
+    await pick("USDC")
+    await type("20")
+    expect(routes.USDC.amounts.at(-1)).toBe(parseUnits("20.35", 18))
+    // The next quotes answer one atomic unit higher: the burn does not chase them.
+    routes.USDC.floor = parseUnits("0.35", 18) + 1n
+    await click("$10")
+    await click("$5")
+    expect(routes.USDC.amounts.at(-1)).toBe(parseUnits("20.35", 18))
+    await click("Review")
+    expect(row("Withdrawal fee")).toBe("$0.80")
+    await click("Withdraw privately")
+    const [, input] = submit.mock.calls[0]!
+    expect(input.quotes.funds.floorAtomic).toBe(parseUnits("0.35", 18))
+    expect(input.quotes.gas.floorAtomic).toBe(parseUnits("0.45", 18))
+  })
+
   it("prices each burn with its own floor on top", async () => {
     await pick("USDC")
     await type("20")

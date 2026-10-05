@@ -82,15 +82,17 @@ export const NO_SWAP_STACK_COPY =
 const dollars = (atomic?: bigint) =>
   atomic === undefined ? "$--" : usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
 
-/** What a leg commits to at confirm; undefined until its route has priced the exact burn. */
-const legQuote = ({ status, fee, estimate }: WithdrawalQuoteState): FreshLegQuote | undefined =>
+/**
+ * What a leg commits to at confirm; undefined until its route has priced the exact burn. The floor
+ * is the settled one the burn was priced on, not the quote's own: a quote a hair off it would send
+ * a burn the estimate was not simulated for.
+ */
+const legQuote = (
+  { status, fee, estimate }: WithdrawalQuoteState,
+  floorAtomic: bigint,
+): FreshLegQuote | undefined =>
   status === "ready" && fee && estimate
-    ? {
-        ...estimate,
-        relayerTip: fee.swapRelayerTip,
-        floorAtomic: fee.floorAtomic,
-        proverTip: fee.proverTip,
-      }
+    ? { ...estimate, relayerTip: fee.swapRelayerTip, floorAtomic, proverTip: fee.proverTip }
     : undefined
 
 /**
@@ -191,7 +193,10 @@ export function WithdrawFreshModal({
   }
   if (learned.funds !== floors.funds || learned.gas !== floors.gas) setFloors(learned)
 
-  const quotes = { funds: legQuote(fundsQuote), gas: gasLeg ? legQuote(ethQuote) : NO_GAS_QUOTE }
+  const quotes = {
+    funds: legQuote(fundsQuote, learned.funds),
+    gas: gasLeg ? legQuote(ethQuote, learned.gas) : NO_GAS_QUOTE,
+  }
   const priced = fundsQuote.fee && (!gasLeg || ethQuote.fee)
   const feeAtomic = priced ? learned.funds + learned.gas : undefined
   const totalAtomic =
