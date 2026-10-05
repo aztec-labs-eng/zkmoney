@@ -17,7 +17,8 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
-  recoverSponsoredLink: (...args: unknown[]) => asOperation(h.recoverSponsoredLink, "paylink-reclaim")(...args),
+  recoverSponsoredLink: (...args: unknown[]) =>
+    asOperation(h.recoverSponsoredLink, "paylink-reclaim")(...args),
 }))
 vi.mock("../src/errors/errorModal", () => ({
   showErrorModal: h.showErrorModal,

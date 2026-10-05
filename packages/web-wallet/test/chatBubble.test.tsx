@@ -118,10 +118,21 @@ describe("ChatBubble", () => {
     const render = (message: object) =>
       act(async () => {
         root.render(
-          <ChatBubble message={message as never} leftName="cyphergirl" rightName="me" onOpen={() => {}} />,
+          <ChatBubble
+            message={message as never}
+            leftName="cyphergirl"
+            rightName="me"
+            onOpen={() => {}}
+          />,
         )
       })
-    await render({ id: "0x1", role: "received-confirmed", amount: "+$5.00", timeLabel: "8:51", memo: "for pizza" })
+    await render({
+      id: "0x1",
+      role: "received-confirmed",
+      amount: "+$5.00",
+      timeLabel: "8:51",
+      memo: "for pizza",
+    })
     expect(container.querySelector(".ww-bubble__memo")?.textContent).toBe("for pizza")
     await render({ ...outgoingRequest, memo: "dinner" })
     expect(container.querySelector(".ww-bubble__memo")?.textContent).toBe("dinner")

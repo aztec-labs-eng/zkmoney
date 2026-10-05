@@ -14,7 +14,6 @@ name: CI — Launch Campaign Preview
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
-    branches: [next, "feature/**"]
 
 permissions:
   contents: read

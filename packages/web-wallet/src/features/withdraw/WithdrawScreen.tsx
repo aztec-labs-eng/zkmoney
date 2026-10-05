@@ -393,7 +393,7 @@ export function WithdrawScreen() {
                   <span>
                     {connected
                       ? `${l1.walletName ?? "Wallet"} · ${shortAddr(connected)}`
-                      : "Use WalletConnect, Rainbow, or MetaMask"}
+                      : "Use Rainbow, MetaMask, Rabby, or WalletConnect"}
                   </span>
                 </span>
                 <Icon name="chevron-right" size={16} color="var(--text-secondary)" />

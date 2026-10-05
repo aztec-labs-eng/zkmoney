@@ -22,6 +22,7 @@ import {
   passkeyEnvironmentPropsFor,
   passkeyReportEnvFor,
   passkeyRouteFor,
+  phoneReachFor,
   promptsBucketFor,
 } from "../src/policy/passkeyTelemetry.js"
 import {
@@ -605,6 +606,11 @@ describe("every mapped value is in the vocabulary", () => {
       listed("attempt", attemptBucketFor(n))
       listed("elapsed", elapsedBucketFor(n))
     }
+    for (const reach of ["ok", "no-hybrid", "unknown"] as const) {
+      listed("phone_reach", phoneReachFor(reach))
+    }
+    expect(phoneReachFor("below-floor")).toBeUndefined()
+    expect(phoneReachFor("__proto__" as never)).toBeUndefined()
   })
 
   it("classification", () => {

@@ -1,7 +1,7 @@
 /**
  * Minimal client for the claim server's `/domain/sign` (`packages/backend/account-service`,
- * registration-fee.md): reserves a name and returns its signed NameClaim (plus an optional campaign
- * fee waiver), or a typed refusal when the name is blocked or already held. Mirrors
+ * registration-fee.md): reserves a name and returns its signed NameClaim and terms, or a typed
+ * refusal when the name is blocked or already held. Mirrors
  * `@obsidion/front-core`'s `AccountServiceClient.signDomain`/`isNameReserved`/`isNameBlocked`
  * (registration-fee.md, PR #1174) without the rest of that client's a1/paymaster/bundler surface,
  * which this app never calls.
@@ -14,45 +14,11 @@
  */
 
 import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
+import type { NameClaimResponse } from "@obsidion/core/types"
 import { type Address, type Hex, isAddress, toHex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 
 export { BOOTSTRAP_SIGNATURE_HEADER }
-
-export interface FeeWaiverResponse {
-  signature: Hex
-  nonce: string
-  deadline: string
-}
-
-/**
- * The operator-signed `SignedTerms` struct `RegistrationController.register()` verifies. It DEFINES
- * this name's registration fee and minimum deposit, so it is the only authority on whether the tag
- * is earned (`reduced`). Passed through untouched; uint256s are decimal strings, since JSON has
- * no bigint. Absent when the deployment configures no controller, leaving the contract's own
- * immutable schedule to apply.
- */
-export interface SignedTermsResponse {
-  fee: string
-  minDeposit: string
-  nonce: string
-  deadline: string
-  signature: Hex
-  /** The reduced (earned) schedule: the tag price is waived and `fee` is the relayer's sweep fee. */
-  reduced?: boolean
-}
-
-export interface NameClaimResponse {
-  signature: Hex
-  nonce: string
-  deadline: string
-  /** Present when this name is fee-free under the campaign waiver policy (registration-fee.md). */
-  waiver?: FeeWaiverResponse
-  terms?: SignedTermsResponse
-  /** The reservation hold: the name frees for anyone past `deadline` (unix seconds). Absent from
-   * a claim server that predates it. */
-  hold?: { deadline: string }
-}
 
 /** Byte-identical to the backend's `DOMAIN_SIGN_PREIMAGE` / front-core's copy. */
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): string =>

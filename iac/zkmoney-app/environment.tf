@@ -126,11 +126,12 @@ module "app_tier" {
   # the updated function is live. An accidental deletion while true therefore fails closed.
   web_wallet_basic_auth_required = {
     dev     = true
-    staging = true
+    staging = false
     prod    = false
   }[var.environment]
   # Preview hosts serve unreviewed PR bundles — never on prod; prod-BACKED previews are hosted on staging.
   enable_web_wallet_previews                  = var.environment == "staging"
+  enable_tag_redirect_distribution            = var.environment == "prod"
   web_wallet_prod_preview_zone                = var.environment == "staging" ? "preview.zk.money" : null
   web_wallet_prod_preview_campaign_api_domain = var.environment == "staging" ? "api.launch.zk.money" : null
   web_wallet_waf_count_mode                   = var.web_wallet_waf_count_mode
@@ -162,9 +163,10 @@ module "app_tier" {
   # 120 for prod's long onboarding/proving requests (= this account's current "Response timeout
   # per origin" quota; AWS max 180 by increase); null = cloudfront-origin default (30).
   account_service_origin_read_timeout = var.environment == "prod" ? 120 : null
-  # Each tier holds the domainOwner in KMS (AWS-managed). Cutting a tier over from raw is a
-  # ceremony, not just this apply — see the staging runbook's "domainOwner KMS cutover".
-  domain_owner_key_mode = "kms"
+  # Staging and prod hold the domainOwner in KMS (AWS-managed). Dev signs with a raw key: the dev
+  # Registry's existing domainOwner. Cutting a tier over from raw is a ceremony, not just this apply
+  # — see the staging runbook's "domainOwner KMS cutover".
+  domain_owner_key_mode = var.environment == "dev" ? "raw" : "kms"
 
   zkmoney_api_image_tag = var.zkmoney_api_image_tag
   zkmoney_api_cpu       = var.environment == "prod" ? 512 : 256

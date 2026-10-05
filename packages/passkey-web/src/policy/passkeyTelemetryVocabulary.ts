@@ -106,6 +106,13 @@ export type PasskeyAttempt = (typeof PASSKEY_ATTEMPTS)[number]
 export const PASSKEY_ELAPSED = ["under_1s", "1_10s", "10_60s", "over_60s"] as const
 export type PasskeyElapsed = (typeof PASSKEY_ELAPSED)[number]
 
+/**
+ * What a laptop's phone-route check answered, on a creation it let start. A browser below the
+ * floor is refused, and its row says so in `reason`.
+ */
+export const PASSKEY_PHONE_REACHES = ["ok", "no_hybrid", "unknown"] as const
+export type PasskeyPhoneReach = (typeof PASSKEY_PHONE_REACHES)[number]
+
 export const PASSKEY_DEVICE_CLASSES = ["phone", "laptop"] as const
 export type PasskeyDeviceClass = (typeof PASSKEY_DEVICE_CLASSES)[number]
 
@@ -161,6 +168,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS = {
   prompts: PASSKEY_PROMPTS,
   attempt: PASSKEY_ATTEMPTS,
   elapsed: PASSKEY_ELAPSED,
+  phone_reach: PASSKEY_PHONE_REACHES,
   device_class: PASSKEY_DEVICE_CLASSES,
   os: PASSKEY_OS_FAMILIES,
   browser: PASSKEY_BROWSER_FAMILIES,

@@ -493,6 +493,123 @@ describe("POST /events", () => {
         },
       ])
 
+      // The laptop help card: shown, tapped and answered forward their closed props; a value
+      // outside a set is dropped and the event still forwards.
+      capture.mockClear()
+      const help = { platform: "campaign-web", app_version: "1" }
+      await post2({
+        event: "campaign_phone_help_shown",
+        ...help,
+        props: { sheet_open: "10s_plus", sheet_route: "phone_qr", os: "windows" },
+      })
+      await post2({
+        event: "campaign_phone_help_exit",
+        ...help,
+        props: {
+          sheet_open: "under_10s",
+          sheet_route: "security_key",
+          os: "macos",
+          control: "phone_link",
+        },
+      })
+      await post2({
+        event: "campaign_phone_help_exit",
+        ...help,
+        props: {
+          sheet_open: "10s_plus",
+          sheet_route: "phone_qr",
+          os: "linux",
+          control: "try_again",
+        },
+      })
+      await post2({
+        event: "campaign_phone_help_answer",
+        ...help,
+        props: {
+          sheet_open: "under_10s",
+          sheet_route: "phone_qr",
+          os: "windows",
+          close_answer: "windows_hello",
+        },
+      })
+      await post2({
+        event: "campaign_phone_help_answer",
+        ...help,
+        props: {
+          sheet_open: "5s",
+          sheet_route: "phone_qr",
+          os: "windows 11",
+          close_answer: "my phone died",
+          control: "back",
+        },
+      })
+      // A phone's page load reached from the card's link, and its reservation.
+      await post2({
+        event: "campaign_landing_view",
+        ...help,
+        props: { source: "invite", page: "invite", via: "phone_link" },
+      })
+      await post2({
+        event: "campaign_reserved",
+        ...help,
+        props: { fee_waived: true, attempt: "1", via: "phone_link" },
+      })
+      expect(capture.mock.calls.map((c) => c[0])).toEqual([
+        {
+          event: "campaign_phone_help_shown",
+          distinctId: "anonymous",
+          properties: { sheet_open: "10s_plus", sheet_route: "phone_qr", os: "windows", ...help },
+        },
+        {
+          event: "campaign_phone_help_exit",
+          distinctId: "anonymous",
+          properties: {
+            sheet_open: "under_10s",
+            sheet_route: "security_key",
+            os: "macos",
+            control: "phone_link",
+            ...help,
+          },
+        },
+        {
+          event: "campaign_phone_help_exit",
+          distinctId: "anonymous",
+          properties: {
+            sheet_open: "10s_plus",
+            sheet_route: "phone_qr",
+            os: "linux",
+            control: "try_again",
+            ...help,
+          },
+        },
+        {
+          event: "campaign_phone_help_answer",
+          distinctId: "anonymous",
+          properties: {
+            sheet_open: "under_10s",
+            sheet_route: "phone_qr",
+            os: "windows",
+            close_answer: "windows_hello",
+            ...help,
+          },
+        },
+        {
+          event: "campaign_phone_help_answer",
+          distinctId: "anonymous",
+          properties: { sheet_route: "phone_qr", ...help },
+        },
+        {
+          event: "campaign_landing_view",
+          distinctId: "anonymous",
+          properties: { source: "invite", page: "invite", via: "phone_link", ...help },
+        },
+        {
+          event: "campaign_reserved",
+          distinctId: "anonymous",
+          properties: { fee_waived: true, attempt: "1", via: "phone_link", ...help },
+        },
+      ])
+
       // The reservation attempt and the wallet hand-off forward their closed props; a value
       // outside a prop's set, or a key no campaign event sends, stays in Postgres.
       capture.mockClear()
@@ -802,6 +919,7 @@ describe("POST /events", () => {
         prompts: "1",
         attempt: "3+",
         elapsed: "10_60s",
+        phone_reach: "no_hybrid",
         device_class: "laptop",
         os: "macos",
         os_major: 15,
@@ -841,6 +959,7 @@ describe("POST /events", () => {
         prompts: "1",
         attempt: "1",
         elapsed: "1_10s",
+        phone_reach: "ok",
         device_class: "phone",
         os: "ios",
         os_major: 18,
@@ -1117,6 +1236,7 @@ describe("POST /events", () => {
             credentialId,
             provider: "lastpass",
             route: { same_device: true },
+            phone_reach: "below_floor",
             constructor: "create",
             os_major: major,
             browser_major: major,

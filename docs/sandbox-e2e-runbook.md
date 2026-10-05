@@ -150,7 +150,7 @@ The burn names a counterfactual `SwapEscrow` as its payload's recipient, and the
 
 ### Finishing the swap by hand (fallback)
 
-Expect the relayer to complete the swap on its own within a couple of L1-operation polls (30s each) of the release, taking the committed tip. Confirm that first — `SwapEscrowExecuted` on the factory, per **Verify the L1 payout** below — and only reach for the script if it has not fired.
+Expect the relayer to complete the swap on its own within a couple of L1-operation polls (30s each) of the release, taking the committed tip. Confirm that first — `EscrowExecuted` on the factory, per **Verify the L1 payout** below — and only reach for the script if it has not fired.
 
 The relayer can only do that because the sandbox deploy etches a mock ETH/USD feed at the mainnet Chainlink proxy address answering $1 (`etchRelayerPriceFeed` in `deploySandboxOxide.ts`). `l1-operations` enforce a USD gas floor with **no** `--allow-unprofitable` bypass, and the relayer's ChainlinkPriceOracle prices any devnet chain with that mainnet address: without code there every swap operation defers with `evaluation_error`. The wallet prices the tip off the escrow's own feed ($3,000 on the sandbox), so its tip clears the relayer's $1 floor by a wide margin here; on mainnet both read the same Chainlink proxy. A tip below the relayer's floor is deferred as `unprofitable` and re-quoted every poll — it delays the swap, it never fails it, and a self-run (below) still pays out. On a stack deployed before the etch existed, the escape hatch below is how a stuck escrow gets finished.
 
@@ -182,7 +182,7 @@ RPC=http://127.0.0.1:8545
 FACTORY=$(jq -r '.deployments[-1].swapEscrowFactory' packages/backend/config-service/generated/oxide/sandbox.json)
 
 # Did the swap run at all, and against which escrow?
-cast logs --from-block 0 --address "$FACTORY" 'SwapEscrowExecuted(address,address)' --rpc-url $RPC
+cast logs --from-block 0 --address "$FACTORY" 'EscrowExecuted(address,address)' --rpc-url $RPC
 
 # What the escrow actually paid out — the internal transfer, not an inferred balance delta.
 cast run <EXECUTION_TX> --rpc-url $RPC | grep -E 'fallback\{value|transfer\('

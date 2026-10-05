@@ -58,9 +58,11 @@ Via `module.app_tier`, per tier: VPC, RDS Postgres, ECS cluster + services
 (account-service everywhere; oidc-jwk-cron, zkmoney-api, config-service where the
 tier's enable flags say so), ALB, the shared-backend and canonical-wallet CloudFront WAFs, public DNS/ACM-cert wiring, the
 address-registry and config-service static stores, the staging-only prod-backed wallet preview
-host (`web_wallet_prod_preview_zone`), and the SSM parameter layer — REPLACE
+host (`web_wallet_prod_preview_zone`), the prod-only `*.zk.money` tag redirect distribution, and the SSM parameter layer — REPLACE
 shells created by Terraform on staging (`create_secret_parameters = true`), created entirely
 out-of-band by the seeder on prod so no secret value ever enters TF state.
+
+The production tag redirect distribution is selected by `enable_tag_redirect_distribution = var.environment == "prod"` in `environment.tf`. When `publish_dns` is true, wildcard A and AAAA records send unclaimed single-label hosts to it. It sends `alice.zk.money/` to `https://invite.zk.money/@alice`; that invite endpoint resolves the campaign link, serves its preview card, and redirects unknown tags to the launch site. Exact service DNS records keep their own hosts. Staging's `*.staging.zk.money` remains assigned to wallet previews.
 
 The GitHub Actions OIDC roles live in the account roots, not here: dev's in `iac/accounts/dev`, staging's in
 `iac/accounts/staging`, prod's admin deploy role in `iac/accounts/prod/deploy-role.tf`. The one
@@ -80,14 +82,15 @@ on `*.cloudfront.net` only; the wildcard ACM cert is still issued and visible in
 
 `environment.tf` keeps `web_wallet_basic_auth_required` as a checked-in map with one entry per tier. While an entry is `true`, the edge returns `503` for gated requests if the `basic-auth` KeyValueStore value is missing or unreadable; a configured value challenges unauthorized requests with `401`.
 
-Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` also bypass basic auth on the exact configured wallet alias, so credential-free campaign metrics and reports can reach the server-side proxy. Every other method and path retains the gate. Campaign previews use the canonical staging wallet metrics destination; their own pages and service paths stay protected. See [Metrics environments](../../docs/analytics/environments.md#campaign-delivery-diagnostic) for the delivery diagnostic.
+Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` also bypass basic auth on the exact configured wallet alias, so credential-free campaign metrics and reports can reach the server-side proxy. While the key exists, every other method and path retains the gate. Campaign previews use the canonical staging wallet metrics destination. See [Metrics environments](../../docs/analytics/environments.md#campaign-delivery-diagnostic) for the delivery diagnostic.
 
 Making a tier public is deliberately two-step. First, review and apply a change setting only that
 tier's map entry to `false` while leaving its KVS value present, so the existing curtain continues
 to return `401`. After verifying the new CloudFront function is live, delete the obsolete
 `basic-auth` key; only that second operation opens the wallet. To re-arm, put the key first (which
 immediately restores the challenge even while the setting is false), then change the tier entry
-back to `true`.
+back to `true`. Staging's `wallet-pr-<n>` preview hosts share the gate, so the deletion opens them
+too; the prod-backed preview host keeps its own `preview-basic-auth` gate.
 
 ### First-time apply: chicken-and-egg with ECR
 

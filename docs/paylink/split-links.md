@@ -254,9 +254,11 @@ family per member.
   the escrow as `user`, the member's own L1 account as the recovery account, and the slot read off
   the escrow's `SIPA` events under that member's key. Each request is a fresh slot: nothing is
   pooled or cached for a pot.
-- **Announcement.** The member's account broadcasts `notify_sipa_recipient` with the escrow as
-  recipient, under their own ClaimFPC subscription. The `SIPA` event lands on the escrow, whose keys
-  every link holder registers.
+- **Announcement.** The address is owed to the wallet's broadcast ledger like any deposit address
+  (source `pot`, which names the link, the member and the slot), so the member's account broadcasts
+  `notify_sipa_recipient` with the escrow as recipient under their own ClaimFPC subscription, one
+  broadcast at a time, retried until it lands, across reloads. The `SIPA` event lands on the escrow,
+  whose keys every link holder registers.
 - **Attribution.** Every wallet matches the escrow's announced salts to members by replaying each
   member's slots over the last 60 days (`potDeposits.ts`, memoised on the event count and the day).
   The deposit sync pass then runs once per pot per member with announcements, with the escrow as

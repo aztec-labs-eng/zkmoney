@@ -57,7 +57,7 @@ iac/
                               # any root or module may consume them, composition happens above:
                               #   ecs-service, eventbridge-cron-task, lambda-function,
                               #   cloudfront-origin, ecr-repo, service-secret,
-                              #   waf-managed (count/overrides, large-body route, scoped rate rule, redacted logs),
+                              #   waf-managed (count/overrides/blocks, large-body route, scoped and route rate rules, redacted logs),
                               #   kms-signing-key, bastion, github-oidc-role
   accounts/                   # account setup — one root per AWS account (dev / Non-Production /
                               # Production), applied on its own cadence (see "Account infra")
@@ -79,7 +79,7 @@ iac/
                               # account root's zone; one root, `-var environment=dev|staging|prod`,
                               # one AWS account + state per environment (see launch-campaign/
                               # README.md). Not a tier: it hosts the campaign site and staging
-                              # PR previews on AWS; Vercel remains only for the dev tier).
+                              # PR previews on AWS; dev's Vercel host is cut over separately).
 ```
 
 ### Module layering

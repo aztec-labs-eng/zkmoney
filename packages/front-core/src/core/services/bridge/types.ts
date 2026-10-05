@@ -128,7 +128,7 @@ export interface WithdrawalRecord {
   /** DAI tip the escrow pays the relayer that runs the swap (bigint serialized as string). */
   swapRelayerTip?: string
 
-  /** L1 tx of the `SwapEscrowExecuted` that paid the recipient (set at `done` on a swap). */
+  /** L1 tx of the escrow execution that paid the recipient (set at `done` on a swap). */
   swapExecuteTxHash?: Hex
 
   /** L1 tx of the `recoverERC20` that moved the escrow's DAI to `recoveryTarget`. */

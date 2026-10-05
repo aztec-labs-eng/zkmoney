@@ -134,8 +134,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Move funds moves 
     // `SIPA` event alone.
     await waitForDepositPool(page)
     await navigateTo(page, "Deposit")
-    const addrButton = await waitForDepositAddress(page)
-    const sipa = (await addrButton.getAttribute("title"))!
+    const sipa = await waitForDepositAddress(page)
     await navigateTo(page, "Home")
 
     // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.

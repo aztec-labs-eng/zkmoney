@@ -26,7 +26,10 @@ vi.mock("../src/features/deposit/capacityStore", async () =>
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
 }))
-vi.mock("uqr", () => ({ renderSVG: (value: string) => `<svg data-uri="${value}"></svg>` }))
+vi.mock("uqr", () => ({
+  renderSVG: (value: string) => `<svg data-uri="${value}"></svg>`,
+  encode: () => ({ size: 21, data: Array.from({ length: 21 }, () => Array(21).fill(false)) }),
+}))
 // About limits reads the manifest for its policy section. The allowance hook is NOT mocked: the request page has no
 // AccountProvider, so the sheet must not reach useSponsoredAllowance here.
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({

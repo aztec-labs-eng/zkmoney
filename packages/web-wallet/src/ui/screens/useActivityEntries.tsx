@@ -15,6 +15,7 @@ import {
   type StatusLabel,
 } from "@obsidion/web-ds"
 import {
+  isAwaitingSweep,
   isFundsLegUnsent,
   WITHDRAWAL_FUNDS_UNSENT,
   ActivityFeed,
@@ -126,7 +127,8 @@ function getActivityFeed(): ActivityFeed {
 /**
  * The exit a deposit row offers, or null where it offers none. A sweep may still land on a stuck
  * deposit, so it stays pending and only says so in the subline; one no sweep can move is a state of
- * its own. "Sweep manually" opens the two-exit sheet, "Recover" the recover-only one.
+ * its own. An unfunded address offers neither. "Sweep manually" opens the two-exit sheet, "Recover"
+ * the recover-only one.
  *
  * `canSweep` is whether the sheet offers the sweep. A confirmed capacity blocker withholds it
  * until a later read clears it; the deposit still waits, and recovery never depends on capacity.
@@ -142,6 +144,7 @@ export function depositExitOffer(
   waiting: boolean
   title: string
 } | null {
+  if (isUnfundedSipaDeposit(record)) return null
   const reason = recoveryReasonFor(record)
   // A registration-backed deposit follows the registration's own gate on the rail's stuck clock;
   // see registrationRecordForSipa for why the plain sweep can never move one.
@@ -156,17 +159,17 @@ export function depositExitOffer(
 }
 
 /**
- * The detail sheet's offer: the row's clocked offer when it exists, else a manual sweep for any
- * still-pending deposit that carries its derived pair — opening the detail IS the "I want to act
- * now" signal, so the sheet never makes the user wait out the row's stuck clock.
+ * The detail sheet's offer: the row's clocked offer when it exists, else a manual sweep for funds
+ * still at the address with no sweep seen — opening the detail IS the "I want to act now" signal,
+ * so the sheet never makes the user wait out the row's stuck clock.
  */
-function depositDetailOffer(
+export function depositDetailOffer(
   record: SIPADepositRecord,
   processing?: SipaProcessingState,
 ): ReturnType<typeof depositExitOffer> {
   const clocked = depositExitOffer(record, processing)
   if (clocked) return clocked
-  if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") return null
+  if (!isAwaitingSweep(record)) return null
   if (!record.recipientHash || (!record.recoveryAddress && !record.origin)) return null
   const registration = registrationRecordForSipa(record.sipaAddress)
   if (registration && !canManualRegistrationSweep(registration)) return null

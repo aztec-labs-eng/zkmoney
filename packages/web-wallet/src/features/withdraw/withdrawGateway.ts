@@ -63,6 +63,7 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { slowWhenHidden } from "../../platform/visibilityScheduler"
+import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
 /** Progress stages the modal's proving view renders. */
@@ -208,9 +209,9 @@ export interface WithdrawDeps {
 }
 
 /**
- * Run a sponsored withdrawal end to end: screen the recipient, then {@link runBurn} through the
- * ClaimFPC batch. The record is the source of truth from there: oxide's relayer finalizes on L1 and
- * the tracker walks the phases to `done`.
+ * Run a sponsored withdrawal end to end: refuse an amount over the per-withdrawal limit, screen the
+ * recipient, then {@link runBurn} through the ClaimFPC batch. The record is the source of truth
+ * from there: oxide's relayer finalizes on L1 and the tracker walks the phases to `done`.
  */
 export function submitSponsoredWithdrawal(
   deps: WithdrawDeps,
@@ -442,8 +443,9 @@ async function submitSponsoredWithdrawalFlow(
   proverTip = 0n,
 ): Promise<WithdrawalRecord> {
   onStage("building")
-  const ctx = await burnContext(deps, recipient)
   const amount = parseUnits(amountDisplay, DEFAULT_DECIMALS)
+  assertWithinWithdrawalLimit(amount)
+  const ctx = await burnContext(deps, recipient)
   const swap = await planSwapLeg(
     deps.wallet,
     receiveAsset,

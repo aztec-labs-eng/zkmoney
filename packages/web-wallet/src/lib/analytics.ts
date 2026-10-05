@@ -79,8 +79,8 @@ export type AnalyticsEvent =
   | "withdrawal_swap_executed"
   | "withdrawal_swap_recovered"
   // ── SIPA deposit funnel (ULT-502) ── `deposit_address_shown` fires when an address becomes
-  // visible (`pooled` separates the instant pool hit from the Generate fallback); the resolve pair
-  // times the fallback's derivation and the publish pair the sponsored broadcast behind it. Stage
+  // visible (`pooled` separates a landed pool entry from an address still publishing); the resolve
+  // pair times the address's resolve and the publish pair the sponsored broadcast behind it. Stage
   // laps ride deposit_resolve_stage. No event ever carries the address.
   | "deposit_sheet_opened"
   | "deposit_address_shown"

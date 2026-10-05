@@ -14,6 +14,7 @@ import {
   isWedgedTabError,
 } from "../ceremony/passkeyCeremony.js"
 import type { DevicePosture } from "./devicePosture.js"
+import type { PhoneReach } from "./passkeyCapabilities.js"
 import { providerSlugFor } from "./passkeyProviders.js"
 import {
   PASSKEY_BROWSER_FAMILIES,
@@ -32,6 +33,7 @@ import {
   type PasskeyElapsed,
   type PasskeyFailureReason,
   type PasskeyOs,
+  type PasskeyPhoneReach,
   type PasskeyPrompts,
   type PasskeyProvider,
   type PasskeyRefusalReason,
@@ -254,6 +256,17 @@ export function elapsedBucketFor(ms: number): PasskeyElapsed {
   if (ms < 60_000) return "10_60s"
   return "over_60s"
 }
+
+const PHONE_REACH_VALUES: Readonly<Record<PhoneReach, PasskeyPhoneReach | undefined>> = {
+  "ok": "ok",
+  "no-hybrid": "no_hybrid",
+  "unknown": "unknown",
+  "below-floor": undefined,
+}
+
+/** The check's answer as sent; a below-floor browser is refused, and its reason already says so. */
+export const phoneReachFor = (reach: PhoneReach): PasskeyPhoneReach | undefined =>
+  Object.hasOwn(PHONE_REACH_VALUES, reach) ? PHONE_REACH_VALUES[reach] : undefined
 
 export const promptsBucketFor = (count: number): PasskeyPrompts =>
   count >= 2 ? "2+" : count >= 1 ? "1" : "0"

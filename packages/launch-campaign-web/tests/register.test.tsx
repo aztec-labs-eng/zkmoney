@@ -10,6 +10,7 @@ import {
   NoWalletForPasskeyError,
   PhoneRequiredError,
 } from "@obsidion/passkey-web"
+import { claimResponse, HOLD_END_MS, reducedTerms, TEST_USER } from "./fixtures/claim"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -83,6 +84,8 @@ const { arrivedSignedOut } = await import("../src/signedOut")
 const { captureTrafficSource } = await import("../src/lib/trafficSource")
 const { captureInviteParam } = await import("../src/invites")
 const { captureEscapeArrival, resetEscapeArrivalForTests } = await import("../src/lib/escapeMark")
+const { passkeyTelemetry } = await import("../src/lib/passkeyTelemetry")
+const { resetPhoneHelpForTests } = await import("../src/lib/phoneHelpPings")
 
 let container: HTMLDivElement
 let root: Root
@@ -95,22 +98,10 @@ beforeEach(() => {
   account.select.mockReset().mockResolvedValue({ address: "0xabc" })
   account.reserve.mockReset().mockResolvedValue({
     kind: "reserved",
-    claim: {
-      signature: "0x",
-      nonce: "1",
-      deadline: "1790000000",
-      terms: { fee: "500000000000000000", reduced: true },
-    },
+    claim: claimResponse({ terms: reducedTerms }),
   })
-  account.complete.mockReset().mockResolvedValue({
-    id: "u1",
-    name: "n",
-    image: null,
-    handle: "alice",
-    inviteCountGeneral: 0,
-    inviteCountShareOnX: 0,
-    tagEarned: false,
-  })
+  account.complete.mockReset().mockResolvedValue(TEST_USER)
+  handoff.rememberReservation.mockReset()
   metrics.ping.mockReset()
   resetReserveAttemptsForTests()
   join.mockReset()
@@ -583,6 +574,27 @@ describe("refusals and cancels", () => {
     expect(join).toHaveBeenCalled()
   })
 
+  it("an extension's own passkey error says to turn it off, not that the reserve failed", async () => {
+    posture.device = "phone"
+    const err = new Error("Something went wrong.")
+    err.stack =
+      "Error: Something went wrong.\n    at get (chrome-extension://abc/content/fido2-page-script.js:1:1)"
+    account.select.mockRejectedValueOnce(err)
+    await render()
+    await signUp()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    expect(pane?.getAttribute("data-reason")).toBe("ExtensionError")
+    expect(pane?.textContent).toContain("another passkey manager")
+    expect(container.textContent).not.toContain("Something went wrong")
+
+    await act(async () => clickText("Report this issue"))
+    expect(report).toHaveBeenCalledWith({
+      context: "campaign:reserve",
+      title: "Passkey refused: ExtensionError",
+      error: err,
+    })
+  })
+
   it("another browser error keeps the generic sheet", async () => {
     posture.device = "phone"
     account.select.mockRejectedValueOnce(
@@ -698,6 +710,9 @@ describe("reservation attempt pings", () => {
     await signUp()
     expect(join).toHaveBeenCalled()
     expect(campaignPings()).toEqual([attempted("1"), started("1"), reserved("1")])
+    expect(handoff.rememberReservation).toHaveBeenCalledWith(
+      expect.objectContaining({ handle: "alice", holdEndsAt: HOLD_END_MS }),
+    )
   })
 
   it("counts a laptop attempt refused below the browser floor, before any ceremony", async () => {
@@ -1383,6 +1398,385 @@ describe("the in-app card's mark on a reservation", () => {
       ],
     ])
   })
+})
+
+describe("the laptop help card after a closed sheet", () => {
+  const WINDOWS =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+  const clock = { now: 0 }
+
+  type Sheet = {
+    /** Waits before the browser issues the request (focus, tab slot). */
+    issueAfter?: number
+    /** The browser issues the same request again this long after the first issue. */
+    reissueAfter?: number
+    /** How long the request stays open after its first issue. */
+    openFor: number
+    /** A passkey came back before the close: the follow-up prompt was closed. */
+    created?: boolean
+    hold?: Promise<unknown>
+  }
+
+  /** The browser's sheet for one ceremony, reporting through the page's own tracker. */
+  const sheet =
+    (s: Sheet) =>
+    async (_entry: string, _handle: string, _hints: unknown, own: (c: unknown) => unknown) => {
+      const inner = {
+        create: async (request: object) => {
+          clock.now += s.issueAfter ?? 0
+          passkeyTelemetry.requestHook({ phase: "issued", kind: "create", request } as never)
+          if (s.reissueAfter !== undefined) {
+            clock.now += s.reissueAfter
+            passkeyTelemetry.requestHook({ phase: "issued", kind: "create", request } as never)
+            clock.now += s.openFor - s.reissueAfter
+          } else {
+            clock.now += s.openFor
+          }
+          await s.hold
+          if (s.created) {
+            passkeyTelemetry.requestHook({
+              phase: "answered",
+              kind: "create",
+              request,
+              evidence: {},
+            } as never)
+          }
+          throw dismissed()
+        },
+        assert: async () => {
+          throw new Error("no assertion in these tests")
+        },
+      }
+      return (own(inner) as typeof inner).create({ rpId: "localhost" })
+    }
+
+  const help = () => container.querySelector<HTMLElement>('[data-testid="phone-help"]')
+  const helpPings = () =>
+    campaignPings().filter(([event]) => String(event).startsWith("campaign_phone_help_"))
+  const passkeyRows = () =>
+    metrics.ping.mock.calls
+      .filter(([event]) => event === "passkey_ceremony")
+      .map(([, props]) => props as Record<string, unknown>)
+
+  /** A laptop sign-up through the steps sheet's `route`, its sheet scripted by `s`. */
+  async function closeOnLaptop(s: Sheet, route = "Show QR Code") {
+    account.select.mockImplementationOnce(sheet(s))
+    await render()
+    await signUp()
+    await act(async () => clickText(route))
+    await flush()
+    await flush()
+    await flush()
+  }
+
+  beforeEach(() => {
+    clock.now = 0
+    vi.spyOn(performance, "now").mockImplementation(() => clock.now)
+    resetPhoneHelpForTests()
+    useUserAgent(UA.macSafari)
+  })
+
+  it("says what the next prompt shows after a quick close, and counts the card", async () => {
+    await closeOnLaptop({ openFor: 3_000 })
+    expect(help()?.dataset.card).toBe("under_10s")
+    expect(help()?.textContent).toContain("Create your passkey with your phone")
+    expect(help()?.textContent).not.toContain("Bluetooth is on")
+    expect(helpPings()).toEqual([
+      [
+        "campaign_phone_help_shown",
+        { sheet_open: "under_10s", sheet_route: "phone_qr", os: "macos" },
+      ],
+    ])
+    expect(campaignPings()).toContainEqual([
+      "campaign_reserve_failed",
+      { code: "passkey_cancelled", attempt: "1" },
+    ])
+  })
+
+  it("says the phone didn't connect after a long wait", async () => {
+    await closeOnLaptop({ openFor: 25_000 })
+    expect(help()?.dataset.card).toBe("10s_plus")
+    expect(help()?.textContent).toContain("Your phone didn't connect")
+    expect(help()?.textContent).toContain("Nothing was saved.")
+  })
+
+  it("reads exactly 10 seconds as a long wait", async () => {
+    await closeOnLaptop({ openFor: 10_000 })
+    expect(help()?.dataset.card).toBe("10s_plus")
+  })
+
+  it("times the request from its first issue, not from the click", async () => {
+    await closeOnLaptop({ issueAfter: 10_000, openFor: 3_000 })
+    expect(help()?.dataset.card).toBe("under_10s")
+  })
+
+  it("keeps the first issue time when the browser issues the request again", async () => {
+    await closeOnLaptop({ reissueAfter: 9_000, openFor: 12_000 })
+    expect(help()?.dataset.card).toBe("10s_plus")
+    expect(passkeyRows()).toEqual([expect.objectContaining({ prompts: "1", elapsed: "10_60s" })])
+  })
+
+  it("adds the Windows line and the Windows Hello answer on Windows only", async () => {
+    useUserAgent(WINDOWS)
+    await closeOnLaptop({ openFor: 25_000 })
+    expect(help()?.textContent).toContain('choose "iPhone, iPad or Android device" instead')
+    expect(buttonNamed("Windows asked for Windows Hello or a PIN")).toBeDefined()
+    expect(helpPings()[0]![1]).toMatchObject({ os: "windows" })
+  })
+
+  it("leaves both out on a Mac", async () => {
+    await closeOnLaptop({ openFor: 25_000 })
+    expect(help()?.textContent).not.toContain("Windows Hello")
+    expect(buttonNamed("Windows asked for Windows Hello or a PIN")).toBeUndefined()
+  })
+
+  it("keeps today's return to the name field after a close of the follow-up prompt", async () => {
+    await closeOnLaptop({ openFor: 4_000, created: true })
+    expect(help()).toBeNull()
+    expect(container.textContent).toContain("Choose your zk.money")
+    expect(helpPings()).toEqual([])
+  })
+
+  it("keeps today's return after a closed security key sheet where a phone is reachable", async () => {
+    await closeOnLaptop({ openFor: 4_000 }, "Have a security key? Use it instead")
+    expect(help()).toBeNull()
+    expect(container.textContent).toContain("Choose your zk.money")
+  })
+
+  it("keeps today's return on a phone", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.iosSafari)
+    account.select.mockImplementationOnce(sheet({ openFor: 25_000 }))
+    await render()
+    await signUp()
+    expect(help()).toBeNull()
+    expect(container.textContent).toContain("Choose your zk.money")
+    expect(helpPings()).toEqual([])
+  })
+
+  it("offers the phone link first on a computer that can't reach a phone", async () => {
+    posture.reach = "no-hybrid"
+    await closeOnLaptop({ openFor: 25_000 }, "Create account with my security key")
+    expect(help()?.dataset.card).toBe("no-phone")
+    expect(help()?.textContent).toContain("Sign up on your phone instead?")
+    expect(help()?.textContent).not.toMatch(/Windows Hello|What happened/)
+    expect(helpPings()).toEqual([
+      [
+        "campaign_phone_help_shown",
+        { sheet_open: "10s_plus", sheet_route: "security_key", os: "macos" },
+      ],
+    ])
+
+    account.select.mockImplementationOnce(sheet({ openFor: 2_000 }))
+    await act(async () => clickText("Try again with my security key"))
+    await flush()
+    await flush()
+    expect(account.select).toHaveBeenLastCalledWith(
+      "create",
+      "alice",
+      ["security-key"],
+      expect.any(Function),
+    )
+    expect(helpPings()).toContainEqual([
+      "campaign_phone_help_exit",
+      { sheet_open: "10s_plus", sheet_route: "security_key", os: "macos", control: "security_key" },
+    ])
+  })
+
+  it("Try again opens the browser's QR prompt again, as a new attempt with no second check", async () => {
+    await closeOnLaptop({ openFor: 3_000 })
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    expect(account.select).toHaveBeenLastCalledWith(
+      "create",
+      "alice",
+      ["hybrid"],
+      expect.any(Function),
+    )
+    expect(attempts()).toBe(2)
+    expect(join).toHaveBeenCalled()
+    expect(helpPings()).toContainEqual([
+      "campaign_phone_help_exit",
+      { sheet_open: "under_10s", sheet_route: "phone_qr", os: "macos", control: "try_again" },
+    ])
+  })
+
+  it("shows the card again, with its own timing, after a second close", async () => {
+    await closeOnLaptop({ openFor: 3_000 })
+    account.select.mockImplementationOnce(sheet({ openFor: 30_000 }))
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    await flush()
+    expect(help()?.dataset.card).toBe("10s_plus")
+    expect(helpPings().filter(([event]) => event === "campaign_phone_help_shown")).toHaveLength(2)
+  })
+
+  it("runs the security key from the card's link", async () => {
+    await closeOnLaptop({ openFor: 3_000 })
+    await act(async () => clickText("Have a security key? Use it instead"))
+    await flush()
+    await flush()
+    expect(account.select).toHaveBeenLastCalledWith(
+      "create",
+      "alice",
+      ["security-key"],
+      expect.any(Function),
+    )
+  })
+
+  it("hands the page to the phone, and Back returns to the same card", async () => {
+    rememberInviteFor()
+    await closeOnLaptop({ openFor: 25_000 })
+    await act(async () => clickText("Sign up on your phone instead"))
+    const panel = container.querySelector('[data-testid="phone-link"]')!
+    expect(panel.textContent).toContain("Your invite is kept.")
+    expect(panel.querySelector(".lcw-escape__url")!.textContent).toBe(
+      "https://launch.zk.money/?invite=bcd2345&via=phone_link",
+    )
+    expect(panel.querySelector('[role="img"] svg')).not.toBeNull()
+    const writeText = vi.fn(() => Promise.resolve())
+    useClipboard({ writeText })
+    await act(async () => clickText("Copy link"))
+    expect(writeText).toHaveBeenCalledWith("https://launch.zk.money/?invite=bcd2345&via=phone_link")
+    await act(async () => clickText("Back"))
+    expect(help()?.dataset.card).toBe("10s_plus")
+    expect(
+      helpPings().map(([event, props]) => [event, (props as { control?: string }).control]),
+    ).toEqual([
+      ["campaign_phone_help_shown", undefined],
+      ["campaign_phone_help_exit", "phone_link"],
+      ["campaign_phone_help_exit", "copy_link"],
+    ])
+  })
+
+  it("returns to the name field with the typed tag on Back", async () => {
+    await closeOnLaptop({ openFor: 3_000 })
+    await act(async () => clickText("Back"))
+    expect(help()).toBeNull()
+    expect(container.querySelector<HTMLInputElement>("input")!.value).toBe("alice")
+  })
+
+  it("asks What happened? once: a tap answers and thanks, and a later card asks no more", async () => {
+    await closeOnLaptop({ openFor: 25_000 })
+    await act(async () => clickText("Bluetooth is off, or this computer has none"))
+    expect(help()?.textContent).toContain("Thanks for telling us.")
+    expect(buttonNamed("Something else")).toBeUndefined()
+    expect(helpPings()).toContainEqual([
+      "campaign_phone_help_answer",
+      {
+        sheet_open: "10s_plus",
+        sheet_route: "phone_qr",
+        os: "macos",
+        close_answer: "no_bluetooth",
+      },
+    ])
+
+    account.select.mockImplementationOnce(sheet({ openFor: 3_000 }))
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    await flush()
+    expect(help()?.dataset.card).toBe("under_10s")
+    expect(help()?.textContent).not.toContain("What happened?")
+  })
+
+  it("sends nothing for a skipped question, and Try again works without an answer", async () => {
+    await closeOnLaptop({ openFor: 25_000 })
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    expect(helpPings().some(([event]) => event === "campaign_phone_help_answer")).toBe(false)
+    expect(join).toHaveBeenCalled()
+  })
+
+  it("asks no more after the name sheet is closed and opened again", async () => {
+    await closeOnLaptop({ openFor: 25_000 })
+    await act(async () => clickText("My phone didn't connect"))
+    act(() => root.unmount())
+    root = createRoot(container)
+    await closeOnLaptop({ openFor: 25_000 })
+    expect(help()).not.toBeNull()
+    expect(help()?.textContent).not.toContain("What happened?")
+    expect(helpPings().filter(([event]) => event === "campaign_phone_help_answer")).toHaveLength(1)
+  })
+
+  it("shows no card for a run that settles after its screen went away", async () => {
+    let release!: () => void
+    const hold = new Promise<void>((resolve) => (release = resolve))
+    account.select.mockImplementationOnce(sheet({ openFor: 25_000, hold }))
+    await render()
+    await signUp()
+    await act(async () => clickText("Show QR Code"))
+    act(() => root.unmount())
+    root = createRoot(container)
+    await act(async () => release())
+    await flush()
+    expect(helpPings()).toEqual([])
+  })
+
+  it("keeps an older run's answer out of the newer run's card", async () => {
+    let releaseA!: () => void
+    const holdA = new Promise<void>((resolve) => (releaseA = resolve))
+    account.select.mockImplementationOnce(sheet({ openFor: 2_000, created: true, hold: holdA }))
+    await render()
+    await signUp()
+    await act(async () => clickText("Show QR Code"))
+    act(() => root.unmount())
+    root = createRoot(container)
+
+    let releaseB!: () => void
+    const holdB = new Promise<void>((resolve) => (releaseB = resolve))
+    account.select.mockImplementationOnce(sheet({ openFor: 25_000, hold: holdB }))
+    await render()
+    await signUp()
+    await act(async () => clickText("Show QR Code"))
+    await act(async () => releaseA())
+    await flush()
+    await act(async () => releaseB())
+    await flush()
+    await flush()
+    expect(help()?.dataset.card).toBe("10s_plus")
+    expect(helpPings()).toEqual([
+      [
+        "campaign_phone_help_shown",
+        { sheet_open: "10s_plus", sheet_route: "phone_qr", os: "macos" },
+      ],
+    ])
+  })
+
+  it("puts the phone check on laptop creation rows only", async () => {
+    posture.reach = "unknown"
+    await closeOnLaptop({ openFor: 3_000 })
+    expect(passkeyRows()).toEqual([
+      expect.objectContaining({
+        ceremony: "create",
+        reason: "prompt_closed",
+        phone_reach: "unknown",
+      }),
+    ])
+    metrics.ping.mockClear()
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    // Try again's own row carries the same check; it reserved without a request here.
+    expect(passkeyRows().every((row) => row.phone_reach === "unknown")).toBe(true)
+  })
+
+  it("names no phone check on a phone", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.iosSafari)
+    account.select.mockImplementationOnce(sheet({ openFor: 3_000 }))
+    await render()
+    await signUp()
+    expect(passkeyRows()).toEqual([expect.objectContaining({ reason: "prompt_closed" })])
+    expect(passkeyRows()[0]).not.toHaveProperty("phone_reach")
+  })
+
+  function rememberInviteFor() {
+    document.cookie = "lcw_invite=bcd2345; path=/"
+  }
 })
 
 describe("iOS floor notice", () => {

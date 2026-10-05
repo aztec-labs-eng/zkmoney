@@ -21,6 +21,7 @@
 #
 # Usage:
 #   ./run.sh [--rebuild | --build-only] [extra relayer args…]
+#   OXIDE_RELAYER_DRY=1 ./run.sh   (pnpm start:dry) runs the relayer with submission disabled
 #   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts,
 #   which sets OXIDE_RELAYER_MODES=l1-operations — the mode submits broadcast L1
 #   operations such as withdrawal completions and swap-on-withdraw escrow deploys,
@@ -29,8 +30,10 @@
 #   without one; start-servers-sandbox.sh --with-enclave registers the mock TEE).
 #
 # Env (any of these can live in .env.sandbox instead of the command line):
-#   L1_PRIVATE_KEY         required — the relayer EOA key (a local anvil key;
-#                          any key boots with --disable-submission true)
+#   L1_PRIVATE_KEY         required — the relayer EOA key (a local anvil key);
+#                          optional for a dry run, which then simulates from a random key
+#   OXIDE_RELAYER_DRY      optional — 1 runs every check but sends nothing and records each
+#                          skipped send as executed, so it keeps its own state DB
 #   OXIDE_ENV_REGISTRY_URL required — the local sandbox manifest URL/path
 #                          (config-service's /oxide/sandbox.json); no default,
 #                          so a missing sandbox manifest fails loudly here
@@ -80,8 +83,24 @@ while [[ "${1:-}" == "--rebuild" || "${1:-}" == "--build-only" ]]; do
   shift
 done
 
-if [[ "$BUILD_ONLY" == "0" ]]; then
-  : "${L1_PRIVATE_KEY:?set L1_PRIVATE_KEY (any key works with --disable-submission true)}"
+# run.sh owns the state DB and the submission mode, so a dry run cannot write the real state DB and a
+# real run cannot turn dry.
+DRY="${OXIDE_RELAYER_DRY:-0}"
+for arg in "$@"; do
+  case "$arg" in
+    --state | --state=* | --disable-submission | --disable-submission=*)
+      echo "ERROR: run.sh sets ${arg%%=*} itself; OXIDE_RELAYER_DRY=1 (pnpm start:dry) runs dry" >&2
+      exit 1
+      ;;
+  esac
+done
+if [[ "$DRY" != "1" && -n "${DISABLE_SUBMISSION:-}" ]]; then
+  echo "ERROR: DISABLE_SUBMISSION is set; OXIDE_RELAYER_DRY=1 (pnpm start:dry) runs dry" >&2
+  exit 1
+fi
+
+if [[ "$BUILD_ONLY" == "0" && "$DRY" != "1" ]]; then
+  : "${L1_PRIVATE_KEY:?set L1_PRIVATE_KEY (a dry run, OXIDE_RELAYER_DRY=1, needs none)}"
 fi
 
 [[ -f "$RESOLVER_PINNED_JSON" && -f "$RESOLVER_PINNED_VK" ]] || {
@@ -157,11 +176,11 @@ echo "== state db tag: $DEPLOYMENT_TAG =="
 # The flag also removes the floor for l1-operations, and there it is currently HARMFUL: the
 # submitter accepts a zero-payout quote, so it fires the escrow `deploy` while the withdrawal is
 # still in flight. That call is a balance-gated no-op, mines successfully, and the operation is
-# marked `executed` for good — so the swap never runs once the funds land. It cannot simply be
-# turned off either: ChainlinkPriceOracle resolves to the MAINNET feed address on a local devnet
-# and nothing etches a stub there, so pricing a minPayout would throw. The fix is upstream (defer a
-# zero-payout operation under every policy); until the pin carries it, complete a sandbox swap by
-# calling SwapEscrowFactory.deploy yourself.
+# marked `executed` for good — so the swap never runs once the funds land. The fix is upstream (defer
+# a zero-payout operation under every policy); until the pin carries it, complete a sandbox swap by
+# calling SwapEscrowFactory.deploy yourself. Without the flag, the relayer prices each minPayout off
+# the ETH/USD stub deploySandboxOxide.ts etches at the mainnet feed address. That stub answers $1
+# while the swap escrow's own feed answers $3,000, so align the two before such a run.
 #
 # l1-operations is the only mode the sandbox needs; it requires a registered enclave.
 MODES="${OXIDE_RELAYER_MODES:-l1-operations}"
@@ -170,11 +189,20 @@ ARGS=(run
   --read-l1-rpc "${L1_RPC_URL:-http://localhost:8545}"
   --aztec-node "${AZTEC_NODE_URL:-http://localhost:8080}"
   --modes "$MODES"
-  --signer env --private-key-env L1_PRIVATE_KEY
-  --allow-unprofitable "${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}"
-  # {portal} is resolved per deployment by the relayer: one manifest can serve several
-  # (a roll appends the new portal beside the retired ones), and it refuses to let them
-  # share a database. The l2Token tag still scopes the whole set to one anvil run.
-  --state "$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.{portal}.sqlite3")
+  --allow-unprofitable "${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}")
+# {portal} is resolved per deployment by the relayer: one manifest can serve several (a roll
+# appends the new portal beside the retired ones), and it refuses to let them share a database.
+# The l2Token tag still scopes the whole set to one anvil run.
+STATE="$WORKDIR/oxide-relayer.$DEPLOYMENT_TAG.{portal}.sqlite3"
+if [[ -n "${L1_PRIVATE_KEY:-}" ]]; then
+  ARGS+=(--signer env --private-key-env L1_PRIVATE_KEY)
+fi
+if [[ "$DRY" == "1" ]]; then
+  STATE="${STATE%.sqlite3}.dry.sqlite3"
+  # sandbox-up.sh's SDN fixture, so a dry run from a fresh shell does not download the live list.
+  export OXIDE_RELAYER_SDN_URL="${OXIDE_RELAYER_SDN_URL:-http://127.0.0.1:5097/SDN.XML}"
+  ARGS+=(--disable-submission true)
+fi
+ARGS+=(--state "$STATE")
 
 exec node "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" "${ARGS[@]}" "$@"

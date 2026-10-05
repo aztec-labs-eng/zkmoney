@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect } from "react"
 import { OPEN_IN_BROWSER_COPY as COPY, currentAppDropsOpenLink } from "@obsidion/passkey-web"
 import { carryEscapeParams } from "../lib/browserEscapeUrl"
 import { inAppCardShown, inAppCardTapped } from "../lib/inAppPings"
 import type { InAppCardWhen } from "../lib/metrics"
 import { GlassPill, GradientButton } from "./Chrome"
-
-type CopyState = "idle" | "copied" | "failed"
+import { useCopyLink } from "./useCopyLink"
 
 /**
  * The way out of an app's built-in browser: a link to the phone's browser, and beside it the
@@ -22,39 +21,19 @@ export function OpenInBrowser({
   url: string
   when: InAppCardWhen
 }) {
-  const [copy, setCopy] = useState<CopyState>("idle")
-  const revertTimer = useRef<number>(undefined)
-  /** Bumped per copy and on unmount, so only the latest copy on a mounted pane reports. */
-  const latestCopy = useRef(0)
+  const copied = useCopyLink(url)
   useEffect(() => carryEscapeParams(url), [url])
   useEffect(() => inAppCardShown(when), [when])
-  useEffect(
-    () => () => {
-      latestCopy.current++
-      clearTimeout(revertTimer.current)
-    },
-    [],
-  )
 
-  const copyLink = async () => {
+  const copyLink = () => {
     inAppCardTapped(when, "copy_link")
-    const mine = ++latestCopy.current
-    clearTimeout(revertTimer.current)
-    let result: CopyState = "copied"
-    try {
-      await navigator.clipboard.writeText(url)
-    } catch {
-      result = "failed"
-    }
-    if (mine !== latestCopy.current) return
-    setCopy(result)
-    if (result === "copied") revertTimer.current = window.setTimeout(() => setCopy("idle"), 2000)
+    void copied.copyLink()
   }
 
-  const copyLabel = copy === "copied" ? COPY.copied : COPY.copyLink
+  const copyLabel = copied.label
   const status = (
     <p className="lcw-escape__status" aria-live="polite">
-      {copy === "copied" ? COPY.copiedStatus : copy === "failed" ? COPY.copyFailed : ""}
+      {copied.status}
     </p>
   )
   // Where the app drops the link, Copy link leads and the app's own menu follows.
@@ -62,7 +41,7 @@ export function OpenInBrowser({
     return (
       <div className="lcw-escape" data-testid="open-in-browser">
         <p className="lcw-escape__url">{url}</p>
-        <GradientButton className="lcw-escape__primary" onClick={() => void copyLink()}>
+        <GradientButton className="lcw-escape__primary" onClick={copyLink}>
           {copyLabel}
         </GradientButton>
         {status}
@@ -82,7 +61,7 @@ export function OpenInBrowser({
       <p className="lcw-escape__hint">{COPY.hint}</p>
       <div className="lcw-escape__field">
         <p className="lcw-escape__url">{url}</p>
-        <GlassPill onClick={() => void copyLink()}>{copyLabel}</GlassPill>
+        <GlassPill onClick={copyLink}>{copyLabel}</GlassPill>
       </div>
       {status}
     </div>

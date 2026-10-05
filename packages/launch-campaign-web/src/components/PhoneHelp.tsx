@@ -1,0 +1,100 @@
+import { useState } from "react"
+import { PHONE_HELP_COPY as COPY, currentUserAgentInfoSync } from "@obsidion/passkey-web"
+import { type PhoneHelpCard, phoneHelpAnswer, phoneHelpAnswered } from "../lib/phoneHelpPings"
+import { GlassPill, GradientButton } from "./Chrome"
+
+/**
+ * What a laptop sign-up sees when the browser's sheet closed with nothing saved. After the phone
+ * route: what to check, a retry, the phone link and the key, and an optional "What happened?".
+ * After the key route on a computer that can't reach a phone: the phone link first.
+ */
+export function PhoneHelp({
+  card,
+  onTryAgain,
+  onSecurityKey,
+  onPhoneLink,
+  onBack,
+}: {
+  card: PhoneHelpCard
+  onTryAgain: () => void
+  onSecurityKey: () => void
+  onPhoneLink: () => void
+  onBack: () => void
+}) {
+  if (card.sheet_route === "security_key") {
+    return (
+      <div className="lcw-result lcw-result--refusal" data-testid="phone-help" data-card="no-phone">
+        <h2>{COPY.noPhone.title}</h2>
+        <p>{COPY.noPhone.body}</p>
+        <GradientButton onClick={onPhoneLink}>{COPY.phoneLink}</GradientButton>
+        <div className="lcw-result__actions">
+          <GlassPill onClick={onSecurityKey}>{COPY.noPhone.retry}</GlassPill>
+          <GlassPill onClick={onBack}>Back</GlassPill>
+        </div>
+      </div>
+    )
+  }
+  const words = card.sheet_open === "under_10s" ? COPY.quick : COPY.slow
+  const windows = currentUserAgentInfoSync().osFamily === "windows"
+  return (
+    <div
+      className="lcw-result lcw-result--refusal"
+      data-testid="phone-help"
+      data-card={card.sheet_open}
+    >
+      <h2>{words.title}</h2>
+      <p>{words.body}</p>
+      {windows && <p className="lcw-phone-help__windows">{COPY.windows}</p>}
+      <GradientButton onClick={onTryAgain}>{COPY.tryAgain}</GradientButton>
+      <div className="lcw-result__actions">
+        <GlassPill onClick={onPhoneLink}>{COPY.phoneLink}</GlassPill>
+        <GlassPill onClick={onBack}>Back</GlassPill>
+      </div>
+      <button type="button" className="lcw-phone-steps__alt" onClick={onSecurityKey}>
+        {COPY.securityKey}
+      </button>
+      <WhatHappened card={card} windows={windows} />
+    </div>
+  )
+}
+
+/** One tap answers; skipping sends nothing, and once answered the page load asks no more. */
+function WhatHappened({ card, windows }: { card: PhoneHelpCard; windows: boolean }) {
+  const [ask, setAsk] = useState<"open" | "thanked" | "closed">(() =>
+    phoneHelpAnswered() ? "closed" : "open",
+  )
+  if (ask === "closed") return null
+  if (ask === "thanked") {
+    return (
+      <div className="lcw-phone-help__ask">
+        <p className="lcw-phone-help__thanks" role="status">
+          {COPY.question.thanks}
+        </p>
+      </div>
+    )
+  }
+  return (
+    <div className="lcw-phone-help__ask" role="group" aria-labelledby="lcw-phone-help-ask">
+      <p className="lcw-phone-help__ask-title" id="lcw-phone-help-ask">
+        {COPY.question.title}
+      </p>
+      <div className="lcw-phone-help__answers">
+        {COPY.question.answers
+          .filter((answer) => windows || !("windowsOnly" in answer))
+          .map((answer) => (
+            <button
+              key={answer.value}
+              type="button"
+              className="lcw-phone-help__answer"
+              onClick={() => {
+                phoneHelpAnswer(card, answer.value)
+                setAsk("thanked")
+              }}
+            >
+              {answer.label}
+            </button>
+          ))}
+      </div>
+    </div>
+  )
+}

@@ -9,7 +9,11 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
-import { REGISTRATION_ASK_DEPOSIT_TOTAL, registrationFloor } from "@obsidion/core/constants"
+import {
+  REGISTRATION_ASK_DEPOSIT_TOTAL,
+  SIPA_SWAP_MAX_SLIPPAGE_BPS,
+  registrationFloor,
+} from "@obsidion/core/constants"
 import type { RegistrationKind, RegistrationSchedule } from "@obsidion/core/types"
 
 const OXIDE = resolve(__dirname, "../../../../vendor/oxide")
@@ -70,6 +74,10 @@ describe("the registration ask against the schedule the manifest defaults", () =
     expect(() =>
       swapSlippageBps(threePoolLibSource.replace("SWAP_MAX_SLIPPAGE_BPS", "RENAMED_SLIPPAGE_BPS")),
     ).toThrow("no longer declares SWAP_MAX_SLIPPAGE_BPS")
+  })
+
+  it("prices the swap with the slippage bound ThreePoolLib enforces", () => {
+    expect(SIPA_SWAP_MAX_SLIPPAGE_BPS).toBe(oxidePolicy.slippageBps)
   })
 
   it("uses one portal cut across all Oxide deployments", () => {

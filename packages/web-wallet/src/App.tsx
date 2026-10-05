@@ -117,6 +117,7 @@ import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
 import { OperationsMount } from "./features/operations/OperationsMount"
+import { BroadcastsMount } from "./features/broadcasts/BroadcastsMount"
 
 /** What the active tab hands the app once it may run the wallet. */
 export interface ActiveTabBoot {
@@ -462,6 +463,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                 )}
                 <PxeBootProvider node={services.node} pxeBoot={activeTab.pxeBoot}>
                   <OperationsMount node={services.node} activeSince={activeTab.activeSince} />
+                  <BroadcastsMount />
                   <BrowserRouter>
                     {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                     <ScanNavigationProvider>

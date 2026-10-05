@@ -1,8 +1,8 @@
 /**
- * The tip a swap withdrawal commits to is whatever this simulation says the relayer's floor is, times the
- * margin. What is pinned: the relayer's exact arithmetic (its fee ceiling, minimum priority fee, rounding and
- * feed rules; drifting from them under-tips every swap), the storage-slot discovery that funds the
- * counterfactual escrow, and that the simulated transaction is the one the relayer sends.
+ * The tip a swap withdrawal commits to is this simulation's bound on the relayer's floor, times the margin.
+ * What is pinned: that the bound stays above the relayer's arithmetic (its fee ceiling, priority fee, gas and
+ * feed rules; a relayer that prices above it under-tips every swap), the storage-slot discovery that funds
+ * the counterfactual escrow, and that the simulated transaction is the one the relayer sends.
  */
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
@@ -19,7 +19,6 @@ import {
   type PublicClient,
   type StateOverride,
 } from "viem"
-import { defaultL1TxUtilsConfig } from "@aztec/ethereum/l1-tx-utils/config"
 import {
   OperationExecutorAbi,
   SwapEscrowFactoryAbi,
@@ -30,12 +29,17 @@ import {
   ETH_USD_FEED_DECIMALS,
   ETH_USD_MAX_PRICE_AGE_SECONDS,
 } from "@oxide/oxide-client/eth_usd_price_feed.js"
+import {
+  DEFAULT_MAX_FEE_HEADROOM_PERCENT,
+  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
+  estimateL1OperationFeeValues,
+  simulateL1Operation,
+} from "@oxide/oxide-client/l1_operation_quote.js"
+import { MAX_PRIORITY_FEE_WEI } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import { SWAP_ON_WITHDRAW_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import { MULTICALL3_ADDRESS } from "../../src/services/sipaClaim.js"
 import {
-  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
-  RELAYER_FEE_CEILING_BUMP,
-  RELAYER_MIN_PRIORITY_FEE_GWEI,
+  TIP_FEE_CEILING_BUMP,
   SwapOnWithdrawSimulator,
   SwapTipExceedsInputError,
   findBalanceOfSlot,
@@ -53,76 +57,45 @@ const fresh = (answer: bigint) => ({ answer, updatedAt: NOW })
 const ceilDiv = (a: bigint, b: bigint) => (a + b - 1n) / b
 
 describe("relayerTipFromGas", () => {
-  /** The relayer's max fee for a market fee: `L1TxUtils`' quote under its 12.5% ceiling, floored. */
-  const ceiling = (marketFee: bigint) => (marketFee * RELAYER_FEE_CEILING_BUMP) / 1_000n
-
-  it("prices the relayer's floor: raw estimate plus calldata gas, market fee under its ceiling, then the margin", () => {
+  it("prices the relayer's floor: raw estimate plus calldata gas, base fee under its ceiling plus the priority cap, then the margin", () => {
     const tip = relayerTipFromGas({
       gasEstimate: 100_000n,
       baseFee: parseGwei("10"),
-      priorityFee: parseGwei("1"),
       ethUsd: fresh(3000n * FEED_SCALE),
       blockTimestamp: NOW,
     })
-    // The relayer sends its raw estimate plus the non-zero minPayout calldata gas: no L1TxUtils buffer.
     expect(tip.gasLimit).toBe(100_000n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS)
-    // No base-fee growth (it prices with stallTimeMs 0); priority fee bumped 20%; the whole fee under the ceiling.
-    expect(tip.maxFeePerGas).toBe(ceiling(parseGwei("10") + parseGwei("1.2")))
-    expect(tip.maxFeePerGas).toBe(parseGwei("12.6"))
+    expect(tip.maxFeePerGas).toBe(parseGwei("11.25") + MAX_PRIORITY_FEE_WEI)
+    expect(tip.maxFeePerGas).toBe(parseGwei("11.35"))
     expect(tip.ethUsd).toBe(3000n * FEED_SCALE)
     expect(tip.breakEven).toBe(tip.gasLimit * tip.maxFeePerGas * 3000n)
     expect(tip.relayerTip).toBe((tip.breakEven * SWAP_ON_WITHDRAW_TIP_MARGIN_BPS) / 10_000n)
-    // The inputs come back raw, for the fee note.
+    // For the fee note.
     expect(tip).toMatchObject({
       gasEstimate: 100_000n,
       baseFee: parseGwei("10"),
-      priorityFee: parseGwei("1"),
+      priorityFee: MAX_PRIORITY_FEE_WEI,
     })
-  })
-
-  it("floors the priority fee at the relayer's minimum before bumping it", () => {
-    const tip = relayerTipFromGas({
-      gasEstimate: 100_000n,
-      baseFee: parseGwei("10"),
-      priorityFee: parseGwei("0.01"),
-      ethUsd: fresh(3000n * FEED_SCALE),
-      blockTimestamp: NOW,
-    })
-    expect(tip.maxFeePerGas).toBe(ceiling(parseGwei("10") + parseGwei("0.12")))
-    expect(tip.priorityFee).toBe(parseGwei("0.01"))
   })
 
   it("rounds the conversions up, so the tip never lands below the relayer's own figure", () => {
     const tip = relayerTipFromGas({
       gasEstimate: 1n,
       baseFee: 1n,
-      priorityFee: parseGwei("0.1"),
       ethUsd: fresh(1n),
       blockTimestamp: NOW,
     })
     expect(tip.gasLimit).toBe(1n + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS)
-    // The ceiling floors, the way the relayer floors it.
-    expect(tip.maxFeePerGas).toBe(ceiling(1n + parseGwei("0.12")))
-    expect(tip.maxFeePerGas).toBe(135_000_001n)
+    // The ceiling floors, the way the relayer floors its headroom.
+    expect(tip.maxFeePerGas).toBe(1n + MAX_PRIORITY_FEE_WEI)
     const wei = tip.gasLimit * tip.maxFeePerGas
     expect(tip.breakEven).toBe(ceilDiv(wei * 1n, FEED_SCALE))
     expect(tip.breakEven * FEED_SCALE).toBeGreaterThan(wei)
     expect(tip.relayerTip).toBe(ceilDiv(tip.breakEven * SWAP_ON_WITHDRAW_TIP_MARGIN_BPS, 10_000n))
   })
 
-  it("caps the market fee where L1TxUtils caps it, then applies the relayer's ceiling", () => {
-    const tip = relayerTipFromGas({
-      gasEstimate: 100_000n,
-      baseFee: parseGwei("3000"),
-      priorityFee: parseGwei("100"),
-      ethUsd: fresh(FEED_SCALE),
-      blockTimestamp: NOW,
-    })
-    expect(tip.maxFeePerGas).toBe(ceiling(parseGwei(String(defaultL1TxUtilsConfig.maxGwei))))
-  })
-
   it("refuses a stale or non-positive feed, like the relayer's oracle", () => {
-    const inputs = { gasEstimate: 100_000n, baseFee: 1n, priorityFee: 1n, blockTimestamp: NOW }
+    const inputs = { gasEstimate: 100_000n, baseFee: 1n, blockTimestamp: NOW }
     expect(() =>
       relayerTipFromGas({
         ...inputs,
@@ -139,30 +112,70 @@ describe("relayerTipFromGas", () => {
     expect(() => relayerTipFromGas({ ...inputs, ethUsd: fresh(-1n) })).toThrow(/answered -1/)
   })
 
-  // The floor is the relayer's, so its constants are pinned to the vendored relayer sources.
-  it("mirrors the vendored relayer's pricing constants", () => {
-    expect(vendored("oxide-relayer/src/l1_utils.ts")).toMatch(
-      new RegExp(`EXECUTOR_MIN_PAYOUT_CALLDATA_GAS = ${EXECUTOR_MIN_PAYOUT_CALLDATA_GAS}n`),
+  // The floor is the relayer's, so oxide's quote must price at or below the bound.
+  it("bounds the relayer's max fee at any market priority fee", async () => {
+    expect(BigInt(Math.round(DEFAULT_MAX_FEE_HEADROOM_PERCENT * 100))).toBeLessThanOrEqual(
+      (TIP_FEE_CEILING_BUMP - 1_000n) * 10n,
     )
+    for (const baseFee of [0n, 1n, parseGwei("0.3"), parseGwei("10"), parseGwei("3000")]) {
+      for (const marketPriorityFee of [0n, parseGwei("0.01"), parseGwei("1"), parseGwei("120")]) {
+        const relayer = await estimateL1OperationFeeValues({
+          getBlock: vi.fn(async () => ({ baseFeePerGas: baseFee })),
+          estimateMaxPriorityFeePerGas: vi.fn(async () => marketPriorityFee),
+        } as unknown as Parameters<typeof estimateL1OperationFeeValues>[0])
+        const tip = relayerTipFromGas({
+          gasEstimate: 100_000n,
+          baseFee,
+          ethUsd: fresh(FEED_SCALE),
+          blockTimestamp: NOW,
+        })
+        expect(tip.maxFeePerGas).toBeGreaterThanOrEqual(relayer.maxFeePerGas)
+      }
+    }
+  })
+
+  it("bounds the relayer's cost on the gas the transaction uses", async () => {
+    const baseFee = parseGwei("10")
+    const gasUsed = 180_000n
+    const client = {
+      getBlock: vi.fn(async () => ({ number: 1n, baseFeePerGas: baseFee })),
+      estimateMaxPriorityFeePerGas: vi.fn(async () => parseGwei("120")),
+      simulateBlocks: vi.fn(async () => [{ calls: [{ status: "success", gasUsed, result: 0n }] }]),
+    } as unknown as Parameters<typeof simulateL1Operation>[0] &
+      Parameters<typeof estimateL1OperationFeeValues>[0]
+    const address = `0x${"11".repeat(20)}` as Address
+    const simulation = await simulateL1Operation(client, {
+      executor: address,
+      sender: address,
+      operation: { target: address, calldata: "0x", payoutToken: address },
+      feeValues: await estimateL1OperationFeeValues(client),
+    })
+    expect(simulation.status).toBe("success")
+    // The wallet's gas estimate bounds the gas used.
+    const tip = relayerTipFromGas({
+      gasEstimate: gasUsed,
+      baseFee,
+      ethUsd: fresh(FEED_SCALE),
+      blockTimestamp: NOW,
+    })
+    expect(tip.gasLimit * tip.maxFeePerGas).toBeGreaterThanOrEqual(
+      (simulation as { costWei: bigint }).costWei,
+    )
+  })
+
+  it("is the rule the vendored relayer prices with", () => {
     expect(vendored("oxide-relayer/src/price_oracle/chainlink_price_oracle.ts")).toMatch(
       /readUsdPerEth\(this\.client, this\.feed\)/,
     )
-    const submitter = vendored("oxide-relayer/src/l1_operations/submitter.ts")
-    expect(RELAYER_FEE_CEILING_BUMP).toBe(1_125n)
-    expect(submitter).toMatch(/FEE_CEILING_BUMP = 1_125n;/)
-    expect(submitter).toMatch(/\(price\.maxFeePerGas \* FEE_CEILING_BUMP\) \/ 1_000n/)
-    // No base-fee growth blocks: the relayer prices its floor with no stall window.
-    expect(submitter).toMatch(/getGasPrice\(\{ stallTimeMs: 0 \}\)/)
-    expect(submitter).toMatch(/gasLimit = estimatedGas \+ EXECUTOR_MIN_PAYOUT_CALLDATA_GAS/)
-    expect(submitter).toMatch(/weiToUSD\(gasLimit \* gasPrice\.maxFeePerGas\)/)
-    const config = vendored("oxide-relayer/src/l1_tx_utils_config.ts")
-    expect(config).toMatch(/gasLimitBufferPercentage: 0,/)
-    expect(config).toMatch(
-      new RegExp(`DEFAULT_L1_MIN_PRIORITY_FEE_GWEI = ${RELAYER_MIN_PRIORITY_FEE_GWEI};`),
+    expect(vendored("oxide-relayer/src/cli/options.ts")).toMatch(
+      /defaultValue: DEFAULT_MAX_FEE_HEADROOM_PERCENT,/,
     )
-    expect(config).toMatch(/minimumPriorityFeePerGas: DEFAULT_L1_MIN_PRIORITY_FEE_GWEI,/)
-    // The priority-fee bump and the fee cap are not overridden, so the aztec defaults are what it sends with.
-    expect(config).not.toMatch(/priorityFeeBumpPercentage|maxGwei/)
+    const submitter = vendored("oxide-relayer/src/l1_operations/submitter.ts")
+    expect(submitter).toMatch(
+      /estimateL1OperationFeeValues\(this\.deps\.client, this\.deps\.config\.maxFeeHeadroomPercent\)/,
+    )
+    expect(submitter).toMatch(/gasLimit = estimatedGas \+ EXECUTOR_MIN_PAYOUT_CALLDATA_GAS/)
+    expect(submitter).toMatch(/priceOracle\.weiToUSD\(gasSimulation\.costWei\)/)
   })
 })
 
@@ -228,7 +241,6 @@ describe("SwapOnWithdrawSimulator", () => {
   const RECIPIENT = "0x0000000000000000000000000000000000000b0b" as Address
   const DAI_BALANCE_SLOT = 2n
   const BASE_FEE = parseGwei("10")
-  const PRIORITY_FEE = parseGwei("1")
   const GAS_ESTIMATE = 250_000n
   const ETH_USD = 3000n * FEED_SCALE
 
@@ -274,7 +286,6 @@ describe("SwapOnWithdrawSimulator", () => {
     const client = {
       readContract,
       getBlock: vi.fn(async () => ({ baseFeePerGas: BASE_FEE, timestamp: NOW })),
-      estimateMaxPriorityFeePerGas: vi.fn(async () => PRIORITY_FEE),
       estimateGas: vi.fn(async () => GAS_ESTIMATE),
       call: vi.fn(async () => ({
         data: encodeFunctionResult({
@@ -317,7 +328,6 @@ describe("SwapOnWithdrawSimulator", () => {
     relayerTipFromGas({
       gasEstimate: GAS_ESTIMATE,
       baseFee: BASE_FEE,
-      priorityFee: PRIORITY_FEE,
       ethUsd: fresh(ETH_USD),
       blockTimestamp: NOW,
     })

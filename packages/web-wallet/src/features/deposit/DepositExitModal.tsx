@@ -16,6 +16,7 @@ import {
   sipaSweepAllowed,
   useAztecContext,
   type SIPADepositRecord,
+  type SipaFundingToken,
 } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -26,7 +27,7 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { getConfig, l1ChainFor } from "../../config/env"
-import { showReportableError } from "../../errors/errorModal"
+import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -49,8 +50,15 @@ import {
 } from "../onboarding/registrationSweep"
 import { isWalletRejection, useL1Wallet } from "./l1Wallet"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
-import { selfSweep, SweepRefusedError } from "./sipaSweep"
+import { AlreadySweptError, selfSweep, SweepRefusedError } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
+import {
+  useWalletPrompt,
+  useWalletPromptStall,
+  WalletPromptNote,
+  WalletPromptOpenError,
+  type WalletPromptToken,
+} from "./walletPrompt"
 import { DepositProcessingNotice } from "./DepositProcessingNotice"
 import { useSipaProcessing } from "./sipaProcessing"
 import { heldDepositLine } from "./processingCopy"
@@ -93,6 +101,9 @@ const REGISTRATION_SWEEP_DETAIL = `"Sweep now" sends it on from your Ethereum wa
 
 const RECOVER_SECONDARY_COPY = "Or send the funds back out to an Ethereum address instead."
 
+const STRANDED_COPY =
+  "Recovery sends this token, and any deposit token still at the address, out to an Ethereum address. It requires ETH for gas."
+
 const UNSWEEPABLE_RECOVER_COPY =
   "Recovery sends the funds back out to an Ethereum address. It requires ETH for gas."
 
@@ -110,6 +121,7 @@ export function DepositExitModal({
   reason,
   canSweep: offered,
   sweepable = false,
+  stranded,
   onClose,
 }: {
   record: SIPADepositRecord
@@ -119,6 +131,8 @@ export function DepositExitModal({
   canSweep: boolean
   /** A sweep could land but for capacity: a recovery sheet offers it once a read clears that. */
   sweepable?: boolean
+  /** A token named in Settings, with its balance at the address; the sheet recovers it. */
+  stranded?: { token: SipaFundingToken; balance: string }
   onClose: () => void
 }) {
   const config = getConfig()
@@ -152,6 +166,14 @@ export function DepositExitModal({
   const [txHash, setTxHash] = useState<Hex>()
   const [refused, setRefused] = useState<string>()
   const [nudged, setNudged] = useState(false)
+  const prompt = useWalletPrompt()
+  const stalled = useWalletPromptStall(phase === "working" && stage === "signing")
+  // Back to the form; the transaction the wallet still holds is handled when it answers.
+  const cancelPrompt = () => {
+    prompt.cancel()
+    setStage(undefined)
+    setPhase("form")
+  }
   const {
     state: processingState,
     shown: processing,
@@ -174,7 +196,9 @@ export function DepositExitModal({
   // deposit source and withdrawal recipient are.
   const { verdict, cleared, rescreen } = useScreenedAddress(target, "deposit-exit")
   const gross = depositAmounts(record).grossDisplay
-  const amount = `${gross} ${record.tokenSymbol}`
+  const amount = stranded
+    ? `${stranded.balance} ${stranded.token.symbol}`
+    : `${gross} ${record.tokenSymbol}`
   const ready = !!target && (bridgeMode || !l1.wrongChain) && cleared
   // Held only for the wallet: the exits look disabled but a click says what to do first.
   const needsWallet = !bridgeMode && (!l1.account || l1.wrongChain)
@@ -198,6 +222,10 @@ export function DepositExitModal({
 
   const submit = async (next: ExitAction) => {
     if (!ready) return
+    if (prompt.openElsewhere) {
+      setRefused(prompt.openElsewhere)
+      return
+    }
     if (next === "recover") recoveryStarted.current = true
     setAction(next)
     setRefusal(undefined)
@@ -207,11 +235,17 @@ export function DepositExitModal({
     setNotice(undefined)
     setSubmitUrl(undefined)
     const elapsed = lapTimer()
+    let request: WalletPromptToken | undefined
     const opts = {
       destination: bridgeMode ? (destination as Address) : undefined,
       from: l1.account ?? undefined,
       onHelperOpened: setSubmitUrl,
-      onStage: setStage,
+      // Confirming means the wallet answered; the slot frees before the receipt lands.
+      onStage: (next: L1ExitStage) => {
+        setStage(next)
+        if (next === "confirming") prompt.settle(request)
+      },
+      stranded: stranded?.token,
     }
     // One passkey assertion recovers the keys the registration sweep re-derives and signs with.
     // The registration is re-read at submit: the detection tick can settle it (swept, failed_taken)
@@ -235,6 +269,7 @@ export function DepositExitModal({
       return manualRegistrationSweep(reg, { keys, ...opts, onNotice: setNotice })
     }
     try {
+      request = prompt.begin()
       const hash =
         next === "recover"
           ? await recoverDeposit(record, opts)
@@ -252,6 +287,11 @@ export function DepositExitModal({
       else fireEvent("deposit_recovered", { duration_ms: elapsed(), reason: reason ?? "stuck" })
     } catch (e) {
       setPhase("form")
+      if (e instanceof WalletPromptOpenError) {
+        setRefused(e.message)
+        return
+      }
+      if (prompt.cancelled(request)) return
       if (isGateCancelled(e) || isPasskeyCancelled(e) || isWalletRejection(e)) return
       const scope = next === "sweep" ? "deposit:self-sweep" : "deposit:recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
@@ -261,6 +301,11 @@ export function DepositExitModal({
       }
       if (e instanceof SweepRefusedError) {
         setRefused(e.message)
+        return
+      }
+      if (e instanceof AlreadySweptError) {
+        onClose()
+        showErrorModal({ title: "Deposit already swept", message: e.message })
         return
       }
       showReportableError(
@@ -274,6 +319,8 @@ export function DepositExitModal({
           title: next === "sweep" ? "Sweep failed" : "Recovery failed",
         },
       )
+    } finally {
+      prompt.settle(request)
     }
   }
 
@@ -284,6 +331,8 @@ export function DepositExitModal({
         : "Deposit recovered"
       : canSweep
       ? "Deposit taking too long"
+      : stranded
+      ? `Recover ${stranded.token.symbol}`
       : "Recover deposit"
 
   return (
@@ -342,6 +391,8 @@ export function DepositExitModal({
               ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
               : reason === "unsweepable"
               ? unsweepableCopy(record)
+              : stranded
+              ? STRANDED_COPY
               : permanent
               ? UNSWEEPABLE_RECOVER_COPY
               : STUCK_COPY}
@@ -517,6 +568,7 @@ export function DepositExitModal({
               {stage ? STAGE_LABEL[action][stage] : notice ?? "Preparing…"}
             </span>
           </div>
+          {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
           {stage === "awaiting-browser" && submitUrl && (
             <p
               style={{

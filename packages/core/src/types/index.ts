@@ -525,6 +525,10 @@ export type {
   RegistrationKind,
   RegistrationSchedule,
   RegistrationPricing,
+  SignedTermsResponse,
+  NameHold,
+  NameClaimResponse,
+  NameReservationResponse,
 } from "./registration.js"
 
 // ── Local config ─────────────────────────────────────────────────────

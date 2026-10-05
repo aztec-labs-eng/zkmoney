@@ -1,7 +1,6 @@
 /**
- * The wallet-bound half of a detection tick: what lets the background loop re-broadcast a
- * registration SIPA whose broadcast never mined, and tell that case from a slow relayer.
- * Detection itself stays credential-free; these arm only once the wallet is unlocked.
+ * The wallet-bound half of a detection tick, and what tells whether a registration's broadcast
+ * mined. Detection itself stays credential-free; these arm only once the wallet is unlocked.
  */
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { Address } from "viem"
@@ -70,19 +69,18 @@ export async function registrationBroadcastSeen(
   return events.some((event) => event.sharedSecretSalt.toString().toLowerCase() === wanted)
 }
 
-/** Resume deps that reach the re-broadcast branch, for a record this session's wallet owns. */
+/** Resume deps that renew a spent-rail record's claim, for a record this session's wallet owns. */
 export function walletResumeExtras(
   config: WebWalletConfig,
   wallet: ObsidionWallet,
-): Pick<OxideResumeDeps, "getSignDeps" | "broadcastSeen"> {
+): Pick<OxideResumeDeps, "getSignDeps"> {
   return {
-    broadcastSeen: (record) => registrationBroadcastSeen(record, config, wallet),
     getSignDeps: async (record) => {
       const keys = await unlockedSessionKeys(wallet)
       if (!keys) return null
       const owned =
         keys.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()
-      return owned ? buildRetrySignDeps(record.tag, keys, config, wallet) : null
+      return owned ? buildRetrySignDeps(record.tag, keys, config) : null
     },
   }
 }
