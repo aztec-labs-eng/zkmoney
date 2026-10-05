@@ -83,11 +83,14 @@ jobs:
             --zip-file "fileb://$PKG_DIR/dist-lambda/api-lambda.zip" >/dev/null
           aws lambda update-function-code --function-name "launch-campaign-push-worker-$TARGET_ENV" \
             --zip-file "fileb://$PKG_DIR/dist-lambda/push-lambda.zip" >/dev/null
-          aws lambda update-function-code --function-name "launch-campaign-facts-$TARGET_ENV" \
-            --zip-file "fileb://$PKG_DIR/dist-lambda/facts-lambda.zip" >/dev/null
           aws lambda wait function-updated --function-name "launch-campaign-api-$TARGET_ENV"
           aws lambda wait function-updated --function-name "launch-campaign-push-worker-$TARGET_ENV"
-          aws lambda wait function-updated --function-name "launch-campaign-facts-$TARGET_ENV"
+          # facts.tf provisions the facts worker on staging and prod only.
+          if [ "$TARGET_ENV" != dev ]; then
+            aws lambda update-function-code --function-name "launch-campaign-facts-$TARGET_ENV" \
+              --zip-file "fileb://$PKG_DIR/dist-lambda/facts-lambda.zip" >/dev/null
+            aws lambda wait function-updated --function-name "launch-campaign-facts-$TARGET_ENV"
+          fi
 
       - name: Run database migrations
         if: ${{ !inputs.dry_run }}
