@@ -1,7 +1,10 @@
-/** Requests from people outside the contact book stay out of the Activity feed (and so Home). */
+/**
+ * Requests from people outside the contact book stay out of the Activity feed (and so Home), and an
+ * open request sheet closes while its row is hidden.
+ */
 import { act, type ComponentProps } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { ContactRow, PaymentRequest } from "@obsidion/front-core"
 
@@ -65,7 +68,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   ActivityListRow: (p: ComponentProps<typeof import("@obsidion/web-ds").ActivityListRow>) => (
-    <p data-testid="row">{p.counterparty}</p>
+    <button data-testid="row" onClick={p.onClick}>
+      {p.counterparty}
+    </button>
   ),
   TopNavIconButton: () => null,
 }))
@@ -80,11 +85,13 @@ vi.mock("../src/features/onboarding/useRegistrationDepositEntry", () => ({
 const { useActivityEntries } = await import("../src/ui/screens/useActivityEntries")
 
 function Feed() {
-  const { entries, hydrated, requestsUnavailable } = useActivityEntries()
+  const { entries, hydrated, requestsUnavailable, detailModals } = useActivityEntries()
   return (
     <>
       <output>{String(hydrated)}</output>
       <data>{String(requestsUnavailable)}</data>
+      <var>{useLocation().pathname}</var>
+      {detailModals}
       {entries.map((e) => (
         <div key={e.id}>{e.node}</div>
       ))}
@@ -105,8 +112,22 @@ const render = () =>
 const rows = () => [...container.querySelectorAll('[data-testid="row"]')].map((e) => e.textContent)
 const hydrated = () => container.querySelector("output")!.textContent
 const unavailable = () => container.querySelector("data")!.textContent
+const path = () => container.querySelector("var")!.textContent
+const sheet = () => document.querySelector('[role="dialog"][aria-label="Payment request"]')
+const click = (element: Element) => act(async () => (element as HTMLElement).click())
+const openAdaRequest = () => click(container.querySelector('[data-testid="row"]')!)
+const send = () =>
+  click([...document.querySelectorAll("button")].find((b) => b.textContent === "Send")!)
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
   Object.assign(directory, { hydrated: true, failed: false })
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -115,6 +136,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
+  vi.unstubAllGlobals()
 })
 
 it("lists a contact's request and leaves a non-contact's, or an auto-added sender's, to its inbox", async () => {
@@ -162,4 +184,29 @@ it("hides incoming requests and reports unavailable when a read fails after the 
   await render()
   expect(unavailable()).toBe("false")
   expect(rows()).toEqual(["Ada"])
+})
+
+it("pays from an open request sheet", async () => {
+  await render()
+  await openAdaRequest()
+  await send()
+  expect([path(), sheet()]).toEqual(["/contacts/ada/send", null])
+})
+
+it("closes an open request sheet when a failed contacts read hides its row, and keeps it closed", async () => {
+  await render()
+  await openAdaRequest()
+  expect(sheet()).not.toBeNull()
+
+  directory.failed = true
+  await render()
+  expect([rows(), unavailable(), sheet()]).toEqual([[], "true", null])
+
+  directory.failed = false
+  await render()
+  expect([rows(), unavailable(), sheet()]).toEqual([["Ada"], "false", null])
+
+  await openAdaRequest()
+  await send()
+  expect([path(), sheet()]).toEqual(["/contacts/ada/send", null])
 })

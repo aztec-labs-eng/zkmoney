@@ -520,7 +520,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
   const [cancelRequestId, setCancelRequestId] = useState<string | null>(null)
   const [removeLinkId, setRemoveLinkId] = useState<string | null>(null)
-  const [incomingDetail, setIncomingDetail] = useState<PaymentRequest | null>(null)
+  const [incomingDetailId, setIncomingDetailId] = useState<string | null>(null)
   // Held by value, unlike the details above: a submitted exit advances its record straight out of
   // the filtered list, and a sheet mid-submit must not go with it.
   const [exit, setExit] = useState<BridgeExit | null>(null)
@@ -691,6 +691,14 @@ export function useActivityEntries(): ActivityEntriesState {
     // directory is a fresh object each render; contacts is the state that actually feeds lookup.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requests, transactions, sipaRecords, directory.contacts, contactsCurrent])
+  // The sheet closes when its row is hidden, so it offers no Send, and stays closed if the row returns.
+  const incomingDetailRow = incomingDetailId
+    ? requestRows.find((r) => r.kind === "incoming" && r.id === incomingDetailId)
+    : undefined
+  const incomingDetail = incomingDetailRow && requestsById.get(incomingDetailRow.id)
+  useEffect(() => {
+    if (incomingDetailId && !incomingDetailRow) setIncomingDetailId(null)
+  }, [incomingDetailId, incomingDetailRow])
   const paidLinkRows = useMemo(
     () => buildPaidLinkRows(requests, sipaRecords, transactions),
     [requests, sipaRecords, transactions],
@@ -823,7 +831,7 @@ export function useActivityEntries(): ActivityEntriesState {
             row.kind === "outgoingLink"
               ? () => openLinkDetail(row.id)
               : row.kind === "incoming"
-              ? () => setIncomingDetail(requestsById.get(row.id) ?? null)
+              ? () => setIncomingDetailId(row.id)
               : row.contactTag
               ? () => navigate(`/contacts/${encodeURIComponent(row.contactTag!)}`)
               : undefined
@@ -1157,18 +1165,17 @@ export function useActivityEntries(): ActivityEntriesState {
             onClose={() => setExit(null)}
           />
         )}
-        {incomingDetail && (
+        {incomingDetailRow && incomingDetail && (
           <IncomingRequestDetailModal
             request={incomingDetail}
-            onClose={() => setIncomingDetail(null)}
+            onClose={() => setIncomingDetailId(null)}
             onDecline={() => {
-              setIncomingDetail(null)
+              setIncomingDetailId(null)
               onDecline(incomingDetail.id)
             }}
             onSend={() => {
-              const row = requestRows.find((r) => r.id === incomingDetail.id)
-              setIncomingDetail(null)
-              if (row) onSend(row)
+              setIncomingDetailId(null)
+              onSend(incomingDetailRow)
             }}
           />
         )}
