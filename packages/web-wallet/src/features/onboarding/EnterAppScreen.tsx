@@ -90,6 +90,7 @@ import {
 } from "./oxideOnboarding"
 import { openActivationPrompt } from "./activationPrompt"
 import { boundNameGrantOwner, reservedNameHashes } from "./recoveryProbes"
+import { probeNameAvailability } from "./nameAvailability"
 import { saveRegistrationTerms } from "./registrationTerms"
 import { InvitationChrome } from "./InvitationChrome"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
@@ -493,9 +494,7 @@ export function EnterAppScreen() {
         ticket: null,
       }),
     )
-    // The address is valid before its broadcast lands: the proof runs behind the wallet, and a
-    // detection tick re-broadcasts one that never mined.
-    void outcome.startBroadcast?.()
+    // The activation sheet this opens shows the address and owes its broadcast.
     if (!live()) return
     setObsidionAccount(result.account)
     await saveWalletIdentity({ handle: tag, address, claimedAt: Date.now(), pending: true }, live)
@@ -647,7 +646,7 @@ export function EnterAppScreen() {
     void lookupPasskeyByTag(tag, { resolveTag: resolveTagViaRegistry }).then(
       (read) => {
         if (gen !== resolveGen.current) return
-        setResolving(false)
+        if (read.kind !== "notFound") setResolving(false)
         if (read.kind === "resolved") {
           setNotice(undefined)
           setFound({
@@ -660,7 +659,18 @@ export function EnterAppScreen() {
         }
         setFound(undefined)
         failByTag(read.kind)
-        setNotice({ kind: read.kind, tag })
+        if (read.kind !== "notFound") {
+          setNotice({ kind: read.kind, tag })
+          return
+        }
+        // No account on the network yet: a reserved name is one whose signup still waits for its
+        // deposit, and its way in is the passkey it was reserved with.
+        void probeNameAvailability(tag).then(({ status }) => {
+          if (gen !== resolveGen.current) return
+          setResolving(false)
+          const reserved = status === "reserved" || status === "blocked-reserved"
+          setNotice({ kind: reserved ? "reserved" : "notFound", tag })
+        })
       },
       () => {
         if (gen !== resolveGen.current) return
@@ -1303,7 +1313,7 @@ export function EnterAppScreen() {
               prepared,
               onPrepareAgain: prepare,
               notice,
-              chooserFirst: chooser,
+              chooserFirst: chooser || notice?.kind === "reserved",
               busy,
               onEndpoints: () => setEndpointsOpen(true),
             }}

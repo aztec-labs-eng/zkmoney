@@ -27,8 +27,7 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
 import { createAndStoreRequestLink } from "../requests/requestLinkCreation"
 import { parseRequestAmount } from "./receiveView"
-import { runUserFlow, useUserFlowActive } from "../provingGate"
-import { runOperation } from "../operations/operations"
+import { useUserFlowActive } from "../provingGate"
 
 const MS_PER_DAY = 86_400_000
 
@@ -92,25 +91,18 @@ export function RequestPaylinkModal({
     setError(undefined)
     try {
       const token = await deps.tokenService.fetchTokenInformation()
-      // The gate covers the derive too, so a refill proof cannot start under it.
-      const { address } = await runUserFlow(async () => {
+      const { address } = await (async () => {
         const next = await getSipaDepositGateway().depositAddress(
           deps.obsidionWallet,
           deps.contractService,
           deps.handle,
-          { fresh: true, onStage: setStage },
+          { onStage: setStage },
         )
-        // The link is written only once the address is live, so the broadcast's hash is not saved
-        // and the operation stays tab-bound until it lands.
+        // The link is written only once the address is live.
         const { publish } = next
-        if (publish) {
-          const operationId = `request-link_${crypto.randomUUID()}`
-          await runOperation({ operationId, flow: "request-link", summary: "Request link" }, () =>
-            publish({ operationId }),
-          )
-        }
+        if (publish) await publish()
         return next
-      })
+      })()
       const minted = await createAndStoreRequestLink(
         {
           requestId: Fr.random().toString(),

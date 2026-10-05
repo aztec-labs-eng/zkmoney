@@ -14,6 +14,9 @@ import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { useDepositSkim, useSweepDeductions } from "../onboarding/registrationTerms"
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
+import { useRegistrationPublishStalled } from "../onboarding/webRegistration"
+import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
+import { useOweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
 import { getWithdrawalStore, type WithdrawStage } from "../withdraw/withdrawGateway"
 import { usePolledChainSeconds } from "./chainTime"
 import {
@@ -460,9 +463,18 @@ export function useClaimLinkFlow(
     onDone()
   }
 
-  const hold = continuation
-    ? ticketHoldNotice(continuation.activation.state, continuation.record.tag)
-    : undefined
+  // Home claims a ticket's payment into the address once it is published, so this flow owes it.
+  useOweRegistrationBroadcast(
+    continuation?.record,
+    continuation?.activation.state === "unpublished",
+  )
+  const publishStalled = useRegistrationPublishStalled(continuation?.record ?? null)
+  // The ledger publishes the address on its own; only a stalled publish needs the registration page.
+  const publishing = continuation?.activation.state === "unpublished" && !publishStalled
+  const hold =
+    continuation && !publishing
+      ? ticketHoldNotice(continuation.activation.state, continuation.record.tag)
+      : undefined
   // The review's amount: the note as the signup read it, else as this prompt's own read has it.
   const paylinkAmount =
     continuation?.stash.amount !== undefined
@@ -576,6 +588,8 @@ export function useClaimLinkFlow(
           // the link and the sweep notice says what happens next.
           running
             ? undefined
+            : publishing
+            ? closedLinkMessage(link.status)
             : continuation.activation.state === "submitted"
             ? hold
             : closedLinkMessage(link.status) ??
@@ -589,7 +603,12 @@ export function useClaimLinkFlow(
                 : undefined)
         }
         notices={
-          hold && continuation.activation.state !== "submitted" ? (
+          publishing ? (
+            <BroadcastStatusRow
+              address={continuation.record.sipaAddress}
+              fallback="Publishing your deposit address. The payment funds it once that lands."
+            />
+          ) : hold && continuation.activation.state !== "submitted" ? (
             <button
               type="button"
               className="zkm-btn-reset ww-send-to__link"

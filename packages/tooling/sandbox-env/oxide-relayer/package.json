@@ -6,6 +6,6 @@
   "scripts": {
     "build": "./run.sh --build-only",
     "start": "./run.sh",
-    "start:dry": "./run.sh --disable-submission true"
+    "start:dry": "OXIDE_RELAYER_DRY=1 ./run.sh"
   }
 }

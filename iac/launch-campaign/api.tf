@@ -164,8 +164,7 @@ resource "aws_lambda_function" "api" {
     )
   }
 
-  # Staging/prod: joined to the campaign VPC so the private RDS is reachable (rds.tf); egress
-  # runs through the NAT gateway. Dev has no VPC.
+  # Joined to the campaign VPC so the private RDS is reachable (rds.tf); egress runs through NAT.
   dynamic "vpc_config" {
     for_each = local.rds_enabled ? [1] : []
     content {

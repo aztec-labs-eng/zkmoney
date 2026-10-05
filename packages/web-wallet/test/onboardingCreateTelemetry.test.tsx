@@ -3,7 +3,6 @@
  * stays the user's cancel even when the next attempt finishes first, and each way out of the
  * wizard marks the attempt it ends before the gate goes.
  */
-import { PendingRegistrationStore } from "@obsidion/front-core"
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -18,6 +17,7 @@ import {
   passkeyEvents,
   passkeyTelemetryHarness,
 } from "./support/passkeyTelemetryHarness"
+import { nameClaim, resetRegistrationStores } from "./support/registrationFixtures"
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -174,7 +174,7 @@ const CUSTODY = {
   kind: "custody",
   confirmed: false,
   oxideAccount: ACCOUNT,
-  claim: { signature: "0x", nonce: "1", deadline: "4102444800" },
+  claim: nameClaim(),
 }
 
 let container: HTMLDivElement
@@ -237,7 +237,7 @@ async function toCreateRequest() {
 beforeEach(async () => {
   vi.clearAllMocks()
   localStorage.clear()
-  ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+  resetRegistrationStores()
   await getPendingStore().load()
   // A fresh page load's tracker: attempt numbers and once-per-page events start over.
   __resetPasskeyTelemetryForTests()

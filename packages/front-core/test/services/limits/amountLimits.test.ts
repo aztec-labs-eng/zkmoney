@@ -7,10 +7,12 @@ import {
   checkPublicLimit,
   depositLimits,
   depositTokenValuation,
+  floorToTypeable,
   NOMINAL_USD_VALUATION,
   publicLimitAtomic,
   withdrawalLimits,
   withdrawalMax,
+  withdrawalMaxNet,
   type UsdValuation,
 } from "../../../src/core/services/limits/amountLimits"
 
@@ -219,5 +221,52 @@ describe("withdrawal limits", () => {
       protocolCeiling: "over",
     })
     expect(check("5")).toEqual({ publicLimit: "valuation-unavailable", protocolCeiling: "within" })
+  })
+})
+
+describe("withdrawalMaxNet", () => {
+  const max = (spendable: string, fee: string, valuation: UsdValuation | null = PAR) =>
+    withdrawalMaxNet({
+      spendableAtomic: dai(spendable),
+      feeAtomic: dai(fee),
+      decimals: 18,
+      valuation: valuation ?? undefined,
+    })
+
+  it("leaves room for a fee burned on top, so the debit is exactly the published limit", () => {
+    expect(max("10000", "0.35")).toEqual({
+      status: "available",
+      atomic: dai("2499.65"),
+      bound: "public-limit",
+    })
+  })
+
+  it("is bound by the balance when the balance is smaller, rounded down to what can be typed", () => {
+    expect(max("100.009", "0.35")).toEqual({
+      status: "available",
+      atomic: dai("99.65"),
+      bound: "balance",
+    })
+    expect(max("100", "0.355")).toMatchObject({ atomic: dai("99.64") })
+  })
+
+  it("never exceeds the protocol ceiling, whatever the valuation allows", () => {
+    expect(max("10000", "1", price(9n, 10n))).toEqual({
+      status: "available",
+      atomic: floorToTypeable(TX_AMOUNT_CAP - dai("1"), 18),
+      bound: "protocol-ceiling",
+    })
+  })
+
+  it("is zero when the fee fills the bound, and matches withdrawalMax with no fee", () => {
+    expect(max("0.3", "0.35")).toMatchObject({ atomic: 0n, bound: "balance" })
+    expect(max("-5", "0.35")).toMatchObject({ atomic: 0n, bound: "balance" })
+    expect(max("1234.5678", "0")).toEqual(
+      withdrawalMax({ spendableAtomic: dai("1234.5678"), decimals: 18, valuation: PAR }),
+    )
+  })
+
+  it("has no MAX without a valuation", () => {
+    expect(max("10", "1", null)).toEqual({ status: "valuation-unavailable" })
   })
 })

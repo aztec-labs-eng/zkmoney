@@ -17,6 +17,7 @@ import { NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
+  assertSubsidySweepsSipa,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildSipaSweepBroadcasts,
@@ -24,6 +25,7 @@ import {
   encodeRegistrationProofs,
   encodeLegacyRegistrationProofs,
   BroadcasterContract,
+  OxideSipaIntent,
   ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -53,17 +55,28 @@ export interface WebRegistrationBroadcasterDeps {
 }
 
 /**
- * A {@link RegistrationBroadcaster} bound to this session's wallet + account. Returns after the
- * broadcast tx is submitted; the session machine treats a throw as resumable (the deposit address
- * stays valid and a later tick re-broadcasts), so this never swallows failures.
+ * A {@link RegistrationBroadcaster} bound to this session's wallet + account. Resolves with the tx
+ * hash once the node took it; a throw is the ledger's to retry, so this never swallows failures.
  */
 export function createWebRegistrationBroadcaster(
   deps: WebRegistrationBroadcasterDeps,
 ): RegistrationBroadcaster {
   const { wallet, account, contractService, config, handle } = deps
-  return async (payload: RegistrationBroadcastPayload) => {
+  return async (payload: RegistrationBroadcastPayload, attempt = {}) => {
     const tuple = await getOxideTuple(config)
     const address = account.getAddress()
+    const deployed = await readSipaDeployed(l1PublicClient(config), payload.sipaAddress)
+    if (!deployed && !("recoveryAddress" in payload.sipaArgs)) {
+      await assertSubsidySweepsSipa(l1PublicClient(config), {
+        depositSubsidy: requireTupleField(tuple, "depositSubsidy") as Address,
+        portal: requireTupleField(tuple, "portal") as Address,
+        sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+        intent: OxideSipaIntent.Registration,
+        deployArgs: payload.sipaArgs,
+        intentData: payload.registrationData,
+        sipa: payload.sipaAddress,
+      })
+    }
 
     // Cache the fresh claim so `claimSponsorContext`'s subscribe leg finds it: the name is not yet
     // registered, so it cannot be recovered from the Registry's NameClaimed log.
@@ -128,8 +141,9 @@ export function createWebRegistrationBroadcaster(
       resweepable: payload.sipaArgs.resweepable,
       intentHash: payload.sipaArgs.intentHash,
       sipa: payload.sipaAddress,
-      deployed: await readSipaDeployed(l1PublicClient(config), payload.sipaAddress),
+      deployed,
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+      intent: OxideSipaIntent.Registration,
       deployArgs: payload.sipaArgs,
       intentData: payload.registrationData,
       proofs: ("recoveryAddress" in payload.sipaArgs
@@ -167,13 +181,18 @@ export function createWebRegistrationBroadcaster(
       ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
       : await buildClaimSponsorPayload(common)
 
-    // NO_FROM: eligibility is the entrypoint's subscription, not a user signature over the broadcast.
-    // The subscribe leg reads this account's notes, and the `SIPA` event is sent to it.
-    await wallet.sendTx(txPayload, {
+    const { operationId, onTxHash } = attempt
+    // NO_FROM: eligibility is the entrypoint's subscription, not a user signature over the
+    // broadcast. The subscribe leg reads this account's notes, and the `SIPA` event is sent to it.
+    // Resolves once mined, so the next scheduler step finds it included.
+    const { receipt } = await wallet.sendTx(txPayload, {
+      ...(operationId ? { operationId } : {}),
+      ...(onTxHash ? { onTxHash } : {}),
       from: NO_FROM,
       sendMessagesAs: address,
       additionalScopes: [address],
       fee: claimFpcSponsoredFee(policy, common.innerCalls),
     })
+    return receipt.txHash.toString()
   }
 }

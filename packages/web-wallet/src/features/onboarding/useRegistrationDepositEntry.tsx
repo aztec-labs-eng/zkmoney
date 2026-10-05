@@ -3,6 +3,8 @@ import { formatUnits, type Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   SIPADepositStore,
+  depositOwed,
+  fundsIn,
   isUnfundedSipaDeposit,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
@@ -38,6 +40,7 @@ import {
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { useDepositWatch } from "./useDepositWatch"
 import { getPendingStore } from "./webRegistration"
+import { useRegistrationStage } from "./openRegistration"
 
 /** The feed's placeholder, re-exported: the registration surfaces speak the same words as the rail. */
 export { DETECTING_AMOUNT }
@@ -132,6 +135,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     },
   )
   const record = key === null ? null : registrationForFeed()
+  const stage = useRegistrationStage(record)
   const depositAdmitted = useDepositAdmission(record)
   // Cross-session funnel laps observed from the durable record (the onboarding tab may be gone);
   // the reporters latch per address/account, so re-renders and reloads never double-count.
@@ -163,7 +167,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   // funding transfer do.
   const watch = useDepositWatch(
     config,
-    record && record.phase === "awaiting_deposit"
+    record && stage !== null && depositOwed(stage)
       ? { token: record.depositToken as never, address: record.sipaAddress as never }
       : null,
   )
@@ -185,7 +189,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     retryReads,
   )
   const [open, setOpen] = useState(false)
-  if (!record) return null
+  if (!record || stage === null) return null
   const gross = registrationDepositGross(
     live,
     funding === undefined ? undefined : funding?.normalized ?? 0n,
@@ -193,12 +197,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   )
   const returned = refundedAwaitingPayment(record)
   const seen =
-    returned ||
-    depositAdmitted ||
-    record.phase === "confirmed" ||
-    (gross ?? 0n) > 0n ||
-    record.fundedAt !== undefined ||
-    record.sweptAt !== undefined
+    returned || depositAdmitted || stage === "registered" || fundsIn(stage) || (gross ?? 0n) > 0n
   if (!seen) return null
   const decimals = tokenDecimalsForNetwork(config.network)
   const committedFee = record.fee !== undefined ? BigInt(record.fee) : undefined
@@ -248,8 +247,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     quote !== undefined &&
     // A deployment that prices no registration a sweep could take has nothing to ask for.
     !(unsignedFallback && chainAmounts === null) &&
-    record.phase === "awaiting_deposit" &&
-    record.fundedAt === undefined &&
+    depositOwed(stage) &&
     !depositAdmitted
       ? {
           token: record.depositToken as Address,

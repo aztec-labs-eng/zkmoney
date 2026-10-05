@@ -11,9 +11,9 @@ import {
   NameClaimStore,
   withClaimRetry,
   type NameClaimRecord,
-  type NameClaimResponse,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
+import type { NameClaimResponse } from "@obsidion/core/types"
 import { getConfig } from "../../config/env"
 import { accountServiceFor, type OnboardingKeys } from "./oxideOnboarding"
 import { rememberReissuedClaim } from "./registrationTerms"

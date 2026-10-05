@@ -39,7 +39,7 @@ output "push_lambda_name" {
 }
 
 output "rds_address" {
-  description = "Hostname of the staging/prod campaign Postgres (null on dev, which uses Neon) for composing DATABASE_URL; private, reachable only from the Lambdas."
+  description = "Hostname of the campaign Postgres for composing DATABASE_URL; private, reachable only from the Lambdas."
   value       = local.rds_enabled ? aws_db_instance.campaign[0].address : null
 }
 
@@ -49,7 +49,7 @@ output "rds_master_secret_arn" {
 }
 
 output "rds_proxy_auth_secret_name" {
-  description = "Secret to populate manually with the database username and password; null on dev."
+  description = "Secret holding the campaign_app credential; RDS Proxy uses it where enabled."
   value       = local.rds_enabled ? aws_secretsmanager_secret.db_proxy_auth[0].name : null
 }
 
@@ -69,12 +69,12 @@ output "ci_plan_role_arn" {
 }
 
 output "bastion_instance_id" {
-  description = "SSM target for the operator DB tunnel (aws ssm start-session, README's database section); null on dev."
+  description = "SSM target for the operator DB tunnel (aws ssm start-session, README's database section)."
   value       = local.rds_enabled ? aws_instance.bastion[0].id : null
 }
 
 output "site_url" {
-  description = "The parallel AWS front end (frontend.tf); the custom hostname when set, else the CloudFront one."
+  description = "The AWS front end (frontend.tf); the custom hostname when set, else the CloudFront one."
   value       = "https://${local.site_host}"
 }
 

@@ -185,6 +185,14 @@ export function TagSearchBar({
               leading={<IconCircle name="user-unfollow" glyphSize={24} />}
             />
           )}
+          {panel.kind === "reserved" && (
+            <ListRow
+              className="ww-search__row ww-search__row--static"
+              title={`@${panel.tag} is reserved`}
+              subtitle="Not active yet, so it can't receive payments"
+              leading={<IconCircle name="user-unfollow" glyphSize={24} />}
+            />
+          )}
         </div>
       )}
     </div>

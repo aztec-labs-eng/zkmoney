@@ -5,7 +5,8 @@
  * Nothing here touches an account. The escrow's keys come from the link, the fee comes from the
  * voucher its creator gifted it, and the enclave co-signs the burn as it does every token
  * operation. What the link cannot supply is the destination, so the address is screened at the
- * commit point exactly as the wallet's own withdraw screens it.
+ * commit point exactly as the wallet's own withdraw screens it. The burn spends the whole escrow,
+ * so a link over the per-withdrawal limit cannot be cashed out.
  *
  * The burn lands in the shared withdrawal store, so oxide's relayer finalizes it and the tracker
  * walks it to `done` like any other. Its provenance says nobody here owns the destination.
@@ -45,6 +46,7 @@ import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { linkIdentity } from "./linkIdentity"
 import { historicTeeSigner } from "../migration/historicTokenContext"
+import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
   currentDeployment,
@@ -188,6 +190,8 @@ async function cashOutLinkFlow(
 
   const { params, note, tuple, ...voucher } = await voucherDeps(deps, fragment)
   const { amount } = note
+  const decimals = tokenDecimalsForNetwork(network)
+  assertWithinWithdrawalLimit(amount, "link", decimals)
   const cut = await fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
   if (amount <= WITHDRAW_RELAYER_TIP + cut) {
     throw new Error("This link holds too little to cover the withdrawal fee")
@@ -201,7 +205,6 @@ async function cashOutLinkFlow(
   assertPaylinkSwapSource(swap, tuple)
   const withdrawal = await withdrawalOptions(tuple, swap)
 
-  const decimals = tokenDecimalsForNetwork(getConfig().network)
   const net = formatUnits(cashOutNet(amount, cut), decimals)
   op.describe(`$${net} to Ethereum`)
   const paylinkId = paylinkIdentity(params)

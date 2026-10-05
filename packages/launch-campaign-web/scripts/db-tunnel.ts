@@ -1,6 +1,6 @@
 // Ad-hoc Postgres tunnel: SSM port forwarding through the environment's bastion to RDS, serving
 // psql at 127.0.0.1:15432 (README's database section). Bastion and endpoint are resolved live by
-// their stable names, so resource recreation never stales this. Dev has no bastion (Neon).
+// their stable names, so resource recreation never stales this.
 // Needs the aws CLI and the Session Manager plugin.
 //   pnpm db:tunnel staging
 
@@ -8,8 +8,8 @@ import { execSync, spawnSync } from "node:child_process"
 import { defaultRegion, selectAwsProfile } from "./aws-profile"
 
 const [env] = process.argv.slice(2)
-if (!env || !["staging", "prod"].includes(env)) {
-  console.error("Usage: pnpm db:tunnel <staging|prod>")
+if (!env || !["dev", "staging", "prod"].includes(env)) {
+  console.error("Usage: pnpm db:tunnel <dev|staging|prod>")
   process.exit(1)
 }
 selectAwsProfile(env)

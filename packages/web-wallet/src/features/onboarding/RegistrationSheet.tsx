@@ -2,10 +2,11 @@ import { useState, type ReactNode } from "react"
 import type { Address } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { Network, RegistrationKind } from "@obsidion/core/types"
-import { Icon, Spinner } from "@obsidion/web-ds"
+import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import type { PaylinkSignupQuote } from "../paylink/paylinkSignupQuote"
 import { OnboardingCard } from "./OnboardingCard"
+import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
 import {
   DepositAddressRow,
   DepositPayBlock,
@@ -13,6 +14,7 @@ import {
   useRegistrationFunding,
 } from "./steps/DepositAddress"
 import { ADDRESS_RECHECK_NOTE, AddressCapacityPanel } from "../deposit/AddressCapacityPanel"
+import { CheckAgainPill, WaitingBlock } from "../deposit/WaitingBlock"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../limits/capacitySources"
 import { InfoButton } from "../limits/InfoButton"
@@ -30,13 +32,23 @@ import ethIcon from "../../assets/deposit/ethereum.webp"
 
 const PUBLISHING_NOTE = "Getting your fresh deposit address ready."
 
+/** The caller's check of the registration, run from the pill under the address. */
+export interface RegistrationCheck {
+  /** When the registration was last checked, unix ms. */
+  lastCheckedAt?: number
+  busy: boolean
+  onCheck: () => void
+  /** Sits beside the pill: the claim's retry, when the caller offers one. */
+  action?: ReactNode
+}
+
 export interface RegistrationSheetProps {
   /** Bare tag, rendered as the @tag pill. */
   tag: string
   /** Sheet heading. "Activate account" wherever a reservation is waiting on its deposit. */
   title: string
-  /** How long the quoted amounts stand, unix seconds. Past it the quote is re-signed on resume. */
-  deadline?: number
+  /** When the name's hold ends, unix ms. */
+  reservedUntil?: number
   /** State prose the design has no slot for: expired, wrong chain, queued. */
   note?: ReactNode
   /** What to send. The address half is absent until the claim returns one. */
@@ -61,7 +73,7 @@ export interface RegistrationSheetProps {
     tokenDecimals: number
     /** The reserved address, once the claim has returned one. */
     address?: Address
-    /** The address's broadcast has not landed: nothing sweeps a deposit there, so it is not shown. */
+    /** The address's broadcast has not landed: its status shows under it until the ledger lands it. */
     publishing?: boolean
     token?: Address
     chainId?: number
@@ -71,8 +83,8 @@ export interface RegistrationSheetProps {
     receivedToken?: Address
     /** The machine has the deposit: report rather than ask. */
     funded?: boolean
-    /** "Checked just now · Check again · Retry", under the address. */
-    checkNote?: ReactNode
+    /** The waiting block under the address: the balance there, the last check, the pill. */
+    check?: RegistrationCheck
   }
   /** Paylink-funded signup: split the note instead of asking for an L1 deposit. The quote is
    *  absent while the cut that prices it is unread. */
@@ -101,7 +113,7 @@ export interface RegistrationSheetProps {
 export function RegistrationSheet({
   tag,
   title,
-  deadline,
+  reservedUntil,
   note,
   payment,
   settlement,
@@ -127,9 +139,9 @@ export function RegistrationSheet({
             <strong>@{tag}</strong>
             <span>.zk.money</span>
           </span>
-          {deadline !== undefined && deadline > 0 && (
+          {reservedUntil !== undefined && (
             <span className="ww-reserved-until">
-              Reserved until {formatDateLabel(deadline * 1000)}, {formatTimeLabel(deadline * 1000)}
+              Reserved until {formatDateLabel(reservedUntil)}, {formatTimeLabel(reservedUntil)}
             </span>
           )}
         </div>
@@ -160,12 +172,12 @@ function RegistrationSheetPayment({
   received,
   receivedToken,
   funded,
-  checkNote,
+  check,
   floor,
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
   const { total, sweepFee, fpcCut, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
-  const address = publishing ? undefined : reserved
+  const address = reserved
   const free = kind === "earned_tag"
   // The relayer's sweep fee and the portal's cut are the network's, on every schedule: one figure.
   const funding = sweepFee === undefined || fpcCut === undefined ? undefined : sweepFee + fpcCut
@@ -200,10 +212,22 @@ function RegistrationSheetPayment({
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   if (funded || covered) {
     return (
-      <div className="ww-deposit-panel ww-deposit-panel--funded">
-        <Icon name="check-circle" size={20} color="var(--accent-green)" />
-        <span>Deposit received{seen ? `: ${got(seen)}` : ""}. Confirming your name.</span>
-      </div>
+      <>
+        <div className="ww-deposit-panel ww-deposit-panel--funded">
+          <Icon name="check-circle" size={20} color="var(--accent-green)" />
+          <span>Deposit received{seen ? `: ${got(seen)}` : ""}. Confirming your name.</span>
+        </div>
+        {check && (
+          <div className="ww-send-to__note">
+            <CheckAgainPill
+              checking={check.busy}
+              onClick={check.onCheck}
+              testId="deposit-check-again"
+            />
+            {check.action}
+          </div>
+        )}
+      </>
     )
   }
 
@@ -269,26 +293,38 @@ function RegistrationSheetPayment({
       </p>
 
       <div className="ww-reg-sheet__details">
-        {publishing && (
-          <>
-            <div className="ww-send-to" data-testid="registration-address-publishing">
-              <div className="ww-send-to__copy" style={{ justifyContent: "center" }}>
-                <Spinner size={12} />
-              </div>
-            </div>
-            <div className="ww-send-to__note">{checkNote ?? PUBLISHING_NOTE}</div>
-          </>
-        )}
         {address && (
           <>
             <DepositAddressRow
               address={address}
               kind={kind}
-              note={checkNote}
+              note={
+                check && (
+                  <WaitingBlock
+                    line={
+                      remaining
+                        ? `${got(seen!)} of ${due(total!)} received · Send at least ${due(
+                            remaining,
+                          )} more`
+                        : `Balance at this address: ${got(seen ?? 0n)}`
+                    }
+                    lastReadAt={check.lastCheckedAt}
+                    checking={check.busy}
+                    onCheck={check.onCheck}
+                    action={check.action}
+                  />
+                )
+              }
               overLimit={overLimit}
               capacityHold={registration.hold}
               capacityWarning={registration.capacityWarning}
             />
+            {/* Safe to fund now: the ledger publishes it, and funds wait at the address until then. */}
+            {publishing && (
+              <div data-testid="registration-address-publishing">
+                <BroadcastStatusRow address={address} fallback={PUBLISHING_NOTE} />
+              </div>
+            )}
             <AddressCapacityPanel
               view={registration.view}
               onRetry={registration.capacity.retry}

@@ -30,7 +30,9 @@ vi.mock("../src/config/features", () => ({
 }))
 vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
   RegistrationDepositPrompt: () => null,
-  useAwaitingDepositRecord: () => null,
+}))
+vi.mock("../src/features/onboarding/openRegistration", () => ({
+  useRegistrationDepositOwed: () => false,
 }))
 vi.mock("@obsidion/front-core", () => ({
   INTERRUPTED_ERRORS: {},
@@ -55,21 +57,30 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   Spinner: () => null,
-  TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => <button aria-label={ariaLabel} onClick={onClick} />,
+  TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => (
+    <button aria-label={ariaLabel} onClick={onClick} />
+  ),
   ZkMoneyRoot: ({ children }: { children: ReactNode }) => children,
 }))
 vi.mock("../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: state.handle, address: "0x123", pending: state.pending }),
-  loadOnboardedIdentity: () => state.onboarded ? { handle: state.handle, address: "0x123", pending: state.pending } : null,
+  loadOnboardedIdentity: () =>
+    state.onboarded ? { handle: state.handle, address: "0x123", pending: state.pending } : null,
 }))
 vi.mock("../src/features/identity/admission", () => ({ hasWalletEntry: () => state.admitted }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => new Uint8Array([1]) }),
 }))
-vi.mock("../src/platform/desktopBridge", () => ({ getDesktopL1Bridge: () => state.launcher ? { l1SubmitPath: "/bridge" } : null }))
+vi.mock("../src/platform/desktopBridge", () => ({
+  getDesktopL1Bridge: () => (state.launcher ? { l1SubmitPath: "/bridge" } : null),
+}))
 vi.mock("../src/features/scan/ScannerModal", () => ({
-  ScannerModal: ({ onClose }: { onClose: () => void }) => <div role="dialog" aria-label="Scan QR code"><button onClick={onClose}>Close scanner</button></div>,
+  ScannerModal: ({ onClose }: { onClose: () => void }) => (
+    <div role="dialog" aria-label="Scan QR code">
+      <button onClick={onClose}>Close scanner</button>
+    </div>
+  ),
 }))
 vi.mock("../src/features/scan/scanPayload", () => ({ scanPayload: vi.fn() }))
 vi.mock("../src/features/identity/logout", () => ({ logout: state.logout }))
@@ -77,7 +88,15 @@ vi.mock("../src/features/onboarding/webRegistration", () => ({
   isLogoutBlockedByRegistration: () => state.blocked,
 }))
 vi.mock("../src/features/contacts/TagSearchBar", () => ({
-  TagSearchBar: ({ autoFocus, onDismiss, placeholder }: { autoFocus?: boolean; onDismiss?: () => void; placeholder?: string }) => (
+  TagSearchBar: ({
+    autoFocus,
+    onDismiss,
+    placeholder,
+  }: {
+    autoFocus?: boolean
+    onDismiss?: () => void
+    placeholder?: string
+  }) => (
     <input
       aria-label="Search @tag"
       autoFocus={autoFocus}
@@ -88,7 +107,9 @@ vi.mock("../src/features/contacts/TagSearchBar", () => ({
 }))
 vi.mock("../src/features/contacts/ShareTagModal", () => ({
   ShareTagModal: ({ onScan }: { onScan?: () => void }) => (
-    <div role="dialog" aria-label="Share @tag">{onScan && <button onClick={onScan}>Scan instead</button>}</div>
+    <div role="dialog" aria-label="Share @tag">
+      {onScan && <button onClick={onScan}>Scan instead</button>}
+    </div>
   ),
 }))
 vi.mock("../src/ui/LogoutModal", () => ({
@@ -133,18 +154,33 @@ const click = (label: string) =>
     button(label).click()
   })
 const menu = () => host.querySelector<HTMLDialogElement>("dialog")
-const render = (path = "/", mobilePageHeaderPaths: readonly string[] = [], autoFocusContacts = false, enablePhoneScan = false) =>
+const render = (
+  path = "/",
+  mobilePageHeaderPaths: readonly string[] = [],
+  autoFocusContacts = false,
+  enablePhoneScan = false,
+) =>
   act(() => {
     root.render(
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route element={<SidebarLayout mobilePageHeaderPaths={mobilePageHeaderPaths} enablePhoneScan={enablePhoneScan} />}>
-            <Route path="contacts" element={
-              <>
-                {autoFocusContacts && <input aria-label="Contacts search" autoFocus />}
-                <Page />
-              </>
-            } />
+          <Route
+            element={
+              <SidebarLayout
+                mobilePageHeaderPaths={mobilePageHeaderPaths}
+                enablePhoneScan={enablePhoneScan}
+              />
+            }
+          >
+            <Route
+              path="contacts"
+              element={
+                <>
+                  {autoFocusContacts && <input aria-label="Contacts search" autoFocus />}
+                  <Page />
+                </>
+              }
+            />
             <Route path="*" element={<Page />} />
           </Route>
         </Routes>
@@ -165,7 +201,9 @@ beforeEach(() => {
   state.markAllRead.mockClear()
   state.logout.mockClear()
   vi.stubGlobal("matchMedia", () => ({
-    get matches() { return state.phone },
+    get matches() {
+      return state.phone
+    },
     addEventListener: (_: string, fn: () => void) => state.listeners.add(fn),
     removeEventListener: (_: string, fn: () => void) => state.listeners.delete(fn),
   }))
@@ -194,9 +232,17 @@ describe("phone shell", () => {
     state.phone = phone
     render()
     if (phone) click("Open menu")
-    expect([...host.querySelectorAll(".ww-sidebar__menu .ww-nav-item")].map((b) => b.textContent)).toEqual([
-      "Home", "Contacts", "Deposit", ...(phone ? ["Receive", "Send"] : ["Send", "Receive"]),
-      "Withdraw", "Savings", "Activity", "Settings",
+    expect(
+      [...host.querySelectorAll(".ww-sidebar__menu .ww-nav-item")].map((b) => b.textContent),
+    ).toEqual([
+      "Home",
+      "Contacts",
+      "Deposit",
+      ...(phone ? ["Receive", "Send"] : ["Send", "Receive"]),
+      "Withdraw",
+      "Savings",
+      "Activity",
+      "Settings",
     ])
   })
   it.each([true, false])("ships no Earn entry without its flag when phone=%s", (phone) => {
@@ -209,8 +255,13 @@ describe("phone shell", () => {
     )
     expect(labels).not.toContain("Earn")
     expect(labels).toEqual([
-      "Home", "Contacts", "Deposit", ...(phone ? ["Receive", "Send"] : ["Send", "Receive"]),
-      "Withdraw", "Activity", "Settings",
+      "Home",
+      "Contacts",
+      "Deposit",
+      ...(phone ? ["Receive", "Send"] : ["Send", "Receive"]),
+      "Withdraw",
+      "Activity",
+      "Settings",
     ])
   })
   it("scopes the new Home composition to the exact phone Home route", () => {
@@ -227,7 +278,13 @@ describe("phone shell", () => {
   it("shows the tab bar on phone Home and navigates through it", () => {
     render()
     const tabs = [...host.querySelectorAll<HTMLButtonElement>(".ww-tabbar button")]
-    expect(tabs.map((b) => b.textContent)).toEqual(["Home", "Deposit", "Receive", "Send", "Withdraw"])
+    expect(tabs.map((b) => b.textContent)).toEqual([
+      "Home",
+      "Deposit",
+      "Receive",
+      "Send",
+      "Withdraw",
+    ])
     expect(tabs[0].getAttribute("aria-current")).toBe("page")
     expect(host.querySelector(".ww-shell--tabbar")).not.toBeNull()
     act(() => tabs[3].click())
@@ -360,7 +417,12 @@ describe("phone shell", () => {
     }
     render()
     await act(async () => {
-      await store.begin({ operationId: "op-toast", flow: "send", summary: "$2 to @bo", scope: null })
+      await store.begin({
+        operationId: "op-toast",
+        flow: "send",
+        summary: "$2 to @bo",
+        scope: null,
+      })
       await store.settle("op-toast", "0x02")
     })
     const toasts = () => host.querySelectorAll('[data-testid="toast"]')
@@ -395,9 +457,9 @@ describe("phone shell", () => {
   })
   it("keeps phone focus order aligned with the visible header", () => {
     render()
-    expect([...host.querySelectorAll(".ww-topbar button")].map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Notifications", "Open menu",
-    ])
+    expect(
+      [...host.querySelectorAll(".ww-topbar button")].map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["Notifications", "Open menu"])
     expect(button("Open menu").hasAttribute("aria-controls")).toBe(false)
     click("Open menu")
     expect(host.querySelector(`#${button("Open menu").getAttribute("aria-controls")}`)).toBe(menu())
@@ -416,17 +478,27 @@ describe("phone shell", () => {
       this.open = false
       queueMicrotask(() => this.dispatchEvent(new Event("close")))
     }
-    await act(async () => root.render(
-      <StrictMode><MobileMenu onClose={close}><button aria-label="Close menu" /><dialog aria-label="Nested test" /></MobileMenu></StrictMode>,
-    ))
+    await act(async () =>
+      root.render(
+        <StrictMode>
+          <MobileMenu onClose={close}>
+            <button aria-label="Close menu" />
+            <dialog aria-label="Nested test" />
+          </MobileMenu>
+        </StrictMode>,
+      ),
+    )
     expect(menu()!.open).toBe(true)
     expect(close).not.toHaveBeenCalled()
-    act(() => host.querySelector('[aria-label="Nested test"]')!.dispatchEvent(new Event("close", { bubbles: true })))
+    act(() =>
+      host
+        .querySelector('[aria-label="Nested test"]')!
+        .dispatchEvent(new Event("close", { bubbles: true })),
+    )
     expect(close).not.toHaveBeenCalled()
     await act(async () => menu()!.close())
     expect(close).toHaveBeenCalledOnce()
   })
-
 })
 
 describe("phone scanner entry guards", () => {
@@ -443,18 +515,21 @@ describe("phone scanner entry guards", () => {
     click("Scan instead")
     expect(host.querySelector('[role="dialog"][aria-label="Scan QR code"]')).not.toBeNull()
   })
-  it.each(["phone", "unlocked", "onboarded", "admitted", "handle", "pending", "launcher"] as const)("does not expose Scan when %s fails its gate", (gate) => {
-    if (gate === "handle") state.handle = undefined
-    else if (gate === "pending" || gate === "launcher") state[gate] = true
-    else state[gate] = false
-    render("/", [], false, true)
-    if (state.phone) click("Open menu")
-    expect(button("Scan QR code")).toBeUndefined()
-    expect(button("Page Scan")).toBeUndefined()
-    click("Page Share")
-    expect(host.querySelector('[role="dialog"][aria-label="Share @tag"]')).not.toBeNull()
-    expect(button("Scan instead")).toBeUndefined()
-  })
+  it.each(["phone", "unlocked", "onboarded", "admitted", "handle", "pending", "launcher"] as const)(
+    "does not expose Scan when %s fails its gate",
+    (gate) => {
+      if (gate === "handle") state.handle = undefined
+      else if (gate === "pending" || gate === "launcher") state[gate] = true
+      else state[gate] = false
+      render("/", [], false, true)
+      if (state.phone) click("Open menu")
+      expect(button("Scan QR code")).toBeUndefined()
+      expect(button("Page Scan")).toBeUndefined()
+      click("Page Share")
+      expect(host.querySelector('[role="dialog"][aria-label="Share @tag"]')).not.toBeNull()
+      expect(button("Scan instead")).toBeUndefined()
+    },
+  )
   it("closes an active scanner when the wallet locks", () => {
     render("/", [], false, true)
     click("Page Scan")

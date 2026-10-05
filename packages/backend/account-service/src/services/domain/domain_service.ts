@@ -11,6 +11,7 @@
  */
 
 import { createHash, randomBytes } from "crypto"
+import type { NameClaimResponse, NameReservationResponse } from "@obsidion/core/types"
 import { buildNameClaimTypedData, predictAccountAddressLocally } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 
@@ -48,40 +49,6 @@ export interface SignNameInput {
   credentialSubject?: Address
   /** Single-use token. Waives the blocklist for this name only. */
   grantToken?: string
-}
-
-export interface SignNameOutput {
-  signature: Hex
-  nonce: string
-  deadline: string
-  /** The reservation hold: the name frees for anyone past `deadline` (unix seconds). Anchored at
-   * the holder's first reserve, so a re-sign inside a live hold reports the same end. */
-  hold: { deadline: string }
-  /**
-   * Present whenever terms signing is configured (OXIDE_REGISTRATION_CONTROLLER). Exactly the
-   * operator-signed `SignedTerms` struct `register()` verifies — it DEFINES the registration fee
-   * and minimum deposit for this name (the reduced schedule for free-first-Y grants, the standard
-   * one otherwise); the caller passes it straight through. Absent, the contract's immutable
-   * schedule applies. Amounts and uint256s are decimal strings — JSON has no bigint. `reduced`
-   * says which schedule was quoted, so the wallet never infers it from the amounts.
-   */
-  terms?: {
-    fee: string
-    minDeposit: string
-    nonce: string
-    deadline: string
-    signature: Hex
-    /** The reduced schedule: the tag price is waived and `fee` is at least the relayer's sweep fee. */
-    reduced: boolean
-    /** A golden ticket bought this reduced schedule (no opening minimum); otherwise an earned tag. */
-    ticket: boolean
-  }
-}
-
-/** One entry of /domain/reservation's `issued`: a live hold whose claim was signed. */
-export interface IssuedHoldOutput {
-  nameHash: Hex
-  hold: { deadline: string }
 }
 
 export class DomainService {
@@ -218,7 +185,7 @@ export class DomainService {
    * whose sign never completed must not appear, nor a lapsed one: past its deadline the name is
    * anyone's.
    */
-  async issuedHolds(keyId: string): Promise<IssuedHoldOutput[]> {
+  async issuedHolds(keyId: string): Promise<NameReservationResponse["issued"]> {
     const nowSeconds = await this.nowSeconds()
     let holds: IssuedHold[]
     try {
@@ -232,7 +199,7 @@ export class DomainService {
     }))
   }
 
-  async signName(input: SignNameInput): Promise<SignNameOutput> {
+  async signName(input: SignNameInput): Promise<NameClaimResponse> {
     const nowSeconds = await this.nowSeconds()
 
     // The global name-availability gate runs FIRST, ahead of the per-device claim ledger: a
@@ -475,7 +442,7 @@ export class DomainService {
     owner: Address,
     deadline: bigint,
     sign: { earned: boolean; nowSeconds: number; keyId: string; ticket?: TicketBinding },
-  ): Promise<SignNameOutput["terms"]> {
+  ): Promise<NameClaimResponse["terms"]> {
     const registrationController = this.config.registrationController
     if (!registrationController) return undefined
     try {

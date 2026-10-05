@@ -2,10 +2,8 @@ import { GradientInitialAvatar, Icon, ZkMoneyRoot } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { ShareTagModal } from "../features/contacts/ShareTagModal"
-import {
-  RegistrationDepositPrompt,
-  useAwaitingDepositRecord,
-} from "../features/onboarding/RegistrationDepositPrompt"
+import { RegistrationDepositPrompt } from "../features/onboarding/RegistrationDepositPrompt"
+import { useRegistrationDepositOwed } from "../features/onboarding/openRegistration"
 import { openActivationPrompt } from "../features/onboarding/activationPrompt"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadOnboardedIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
@@ -122,7 +120,7 @@ export function SidebarLayout({
   const navigate = useNavigate()
   const location = useLocation()
   const identity = loadWalletIdentity()
-  const awaitingActivation = useAwaitingDepositRecord() !== null
+  const awaitingActivation = useRegistrationDepositOwed()
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()

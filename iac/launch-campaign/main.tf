@@ -23,8 +23,8 @@ terraform {
   }
 }
 
-# Staging and prod keep user emails and IPs in RDS, which must reside in the US. Dev's data lives in
-# Neon, so its AWS pieces stay in London.
+# Each tier keeps campaign data in its own RDS. The dev stack stays in London, preserving its
+# existing AWS resources; staging and prod run in the US.
 locals {
   default_regions = { dev = "eu-west-2", staging = "us-east-1", prod = "us-east-1" }
   region          = coalesce(var.aws_region, local.default_regions[var.environment])

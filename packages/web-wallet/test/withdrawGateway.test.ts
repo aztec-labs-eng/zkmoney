@@ -275,6 +275,28 @@ describe("submitSponsoredWithdrawal", () => {
     expect((plainExit.mock.calls[0]![3] as { proverTip?: bigint }).proverTip).toBe(0n)
     expect(untipped.proverTip).toBeUndefined()
   })
+
+  // A stale sheet or a direct caller reaches the gateway with whatever amount it holds.
+  it("burns exactly $2,500 and refuses one atomic unit more before screening, recording or burning", async () => {
+    const exact = deps()
+    await submitSponsoredWithdrawal(exact, RECIPIENT, "2500", vi.fn())
+    const exit = exact.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>
+    expect(exit.mock.calls[0]![1]).toBe(parseUnits("2500", 18).toString())
+    await getWithdrawalStore().clearAll()
+
+    const over = deps()
+    const screen = vi.spyOn(over.screener, "screen")
+    const run = submitSponsoredWithdrawal(over, RECIPIENT, "2500.000000000000000001", vi.fn())
+    await expect(run).rejects.toThrow("This withdrawal is over the $2,500 limit, fees included.")
+    expect(screen).not.toHaveBeenCalled()
+    expect(over.tokenService.exitToL1PrivateSponsored).not.toHaveBeenCalled()
+    expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect(
+      getOperationStore()
+        .list()
+        .filter((op) => op.state === "local"),
+    ).toHaveLength(0)
+  })
 })
 
 describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
