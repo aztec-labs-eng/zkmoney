@@ -171,8 +171,8 @@ const ZERO_L1 = "0x0000000000000000000000000000000000000000"
 // came to 5e11 raw units, a fraction of a single token, and every realistic deposit reverted
 // `Caps__GlobalLimitSurpassed`. 1 token/s, 500k global.
 const ONE_TOKEN = 10n ** 18n
-const CAPS_RATE = ONE_TOKEN
-const CAPS_GLOBAL_LIMIT = 500_000n * ONE_TOKEN
+export const CAPS_RATE = ONE_TOKEN
+export const CAPS_GLOBAL_LIMIT = 500_000n * ONE_TOKEN
 
 // PCR0 for the sandbox's MockNitroValidator-backed TEE registration path. Sha384's 48-byte output
 // matches the enclave-attestation PCR0 slot exactly; this is the single source of truth the

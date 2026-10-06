@@ -159,6 +159,88 @@ export function sandboxManifest(deployments: SandboxDeployment[]): SandboxManife
   return { schemaVersion: "4", deployments }
 }
 
+export const SKY_LABEL = "sky"
+
+export type SkySandboxOutputs = {
+  portal: string
+  /** sUSDS, which the portal holds. */
+  underlying: string
+  deployedAtBlock: string
+  l2Token: string
+  l2Broadcaster: string
+  /** The SkyWithdrawalExecutor, which redeems a withdrawal's shares to DAI. */
+  plainWithdrawalExecutor: string
+  withdrawalSubsidy: string
+  proverSubsidy: string
+  skyEscrowFactory: string
+}
+
+/**
+ * Sky savings' entry, laid out as staging's: it shares the DAI entry's chain, enclave image, verifiers and operation
+ * executor, and its `token` is the environment's DAI while its portal holds sUSDS.
+ */
+export function skyDeployment(
+  dai: SandboxDeployment,
+  sky: SkySandboxOutputs,
+  enclaveUrl: string,
+): SandboxDeployment {
+  const now = new Date().toISOString()
+  const shared = [
+    "gitSha",
+    "rollupVersion",
+    "chainId",
+    "token",
+    "pcr0",
+    "certManager",
+    "nitroValidator",
+    "frozenNotesRefundVerifier",
+    "frozenDepositRefundVerifier",
+    "unprocessedDepositRefundVerifier",
+    "frozenNotesRefundVkSha256",
+    "frozenDepositRefundVkSha256",
+    "unprocessedDepositRefundVkSha256",
+    "operationExecutor",
+    "fpcFunder",
+    "fpcBeneficiary",
+    "fpcBeneficiarySalt",
+  ]
+  return {
+    ...Object.fromEntries(shared.map((key) => [key, dai[key]])),
+    portal: sky.portal,
+    label: SKY_LABEL,
+    deployedAt: now,
+    updatedAt: now,
+    deployedAtBlock: sky.deployedAtBlock,
+    withdrawalProtocol: "l1-operation",
+    underlying: sky.underlying,
+    l2Token: sky.l2Token,
+    l2Broadcaster: sky.l2Broadcaster,
+    enclaveUrl,
+    plainWithdrawalExecutor: sky.plainWithdrawalExecutor,
+    withdrawalSubsidy: sky.withdrawalSubsidy,
+    proverSubsidy: sky.proverSubsidy,
+  }
+}
+
+/**
+ * The manifest with `sky` replacing any earlier Sky entry and the escrow factory on the DAI entry, as staging names it.
+ * Sky goes first, so DAI's stays the newest entry.
+ */
+export function withSkyDeployment(
+  manifest: SandboxManifest,
+  daiPortal: string,
+  sky: SandboxDeployment,
+  skyEscrowFactory: string,
+): SandboxManifest {
+  if (!manifest.deployments.some((d) => samePortal(d.portal, daiPortal))) {
+    throw new Error(`sandbox manifest has no deployment ${daiPortal} to add Sky savings beside`)
+  }
+  const rest = manifest.deployments
+    .filter((d) => d.label !== SKY_LABEL && !samePortal(d.portal, sky.portal))
+    .map((d) => (samePortal(d.portal, daiPortal) ? { ...d, skyEscrowFactory } : d))
+  return sandboxManifest([sky, ...rest])
+}
+
 const samePortal = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
 
 const MUTABLE_FIELDS = new Set([
