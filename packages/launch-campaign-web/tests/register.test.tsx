@@ -213,7 +213,13 @@ describe("laptop preflight", () => {
     await flush()
     await flush()
     // The button is the phone route, so the browser's sheet opens on the QR code.
-    expect(account.select).toHaveBeenCalledWith("create", "alice", ["hybrid"], expect.any(Function))
+    expect(account.select).toHaveBeenCalledWith(
+      "create",
+      "alice",
+      ["hybrid"],
+      expect.any(Function),
+      expect.any(AbortSignal),
+    )
     expect(account.reserve).toHaveBeenCalled()
     expect(join).toHaveBeenCalled()
   })
@@ -248,6 +254,7 @@ describe("laptop preflight", () => {
       "alice",
       ["security-key"],
       expect.any(Function),
+      expect.any(AbortSignal),
     )
   })
 
@@ -378,6 +385,7 @@ describe("laptop preflight", () => {
       "alice",
       ["security-key"],
       expect.any(Function),
+      expect.any(AbortSignal),
     )
   })
 
@@ -424,7 +432,13 @@ describe("phone posture", () => {
     // No steps, so no route: a phone's own passkey is the only one it can use, and its sheet is
     // never steered.
     expect(account.select).toHaveBeenCalledTimes(1)
-    expect(account.select).toHaveBeenCalledWith("create", "alice", undefined, expect.any(Function))
+    expect(account.select).toHaveBeenCalledWith(
+      "create",
+      "alice",
+      undefined,
+      expect.any(Function),
+      expect.any(AbortSignal),
+    )
     expect(account.reserve).toHaveBeenCalled()
     expect(join).toHaveBeenCalled()
   })
@@ -1735,6 +1749,7 @@ describe("the laptop help card after a closed sheet", () => {
       "alice",
       ["security-key"],
       expect.any(Function),
+      expect.any(AbortSignal),
     )
     expect(helpPings()).toContainEqual([
       "campaign_phone_help_exit",
@@ -1752,6 +1767,7 @@ describe("the laptop help card after a closed sheet", () => {
       "alice",
       ["hybrid"],
       expect.any(Function),
+      expect.any(AbortSignal),
     )
     expect(attempts()).toBe(2)
     expect(join).toHaveBeenCalled()
@@ -1802,6 +1818,7 @@ describe("the laptop help card after a closed sheet", () => {
       "alice",
       ["security-key"],
       expect.any(Function),
+      expect.any(AbortSignal),
     )
   })
 
@@ -1929,6 +1946,29 @@ describe("the laptop help card after a closed sheet", () => {
     await act(async () => release())
     await flush()
     expect(helpPings()).toEqual([])
+  })
+
+  it("ends the passkey request when its screen goes away, reserving and reporting nothing", async () => {
+    let signal: AbortSignal | undefined
+    account.select.mockImplementationOnce(
+      (...args: unknown[]) =>
+        new Promise((_, reject) => {
+          signal = args[4] as AbortSignal
+          signal.addEventListener("abort", () => reject(signal!.reason))
+        }),
+    )
+    await render()
+    await signUp()
+    await act(async () => clickText("Show QR Code"))
+    expect(signal?.aborted).toBe(false)
+    act(() => root.unmount())
+    root = createRoot(container)
+    await flush()
+    expect(signal?.aborted).toBe(true)
+    expect(account.reserve).not.toHaveBeenCalled()
+    expect(
+      metrics.ping.mock.calls.filter(([event]) => event === "campaign_reserve_failed"),
+    ).toEqual([])
   })
 
   it("keeps an older run's answer out of the newer run's card", async () => {

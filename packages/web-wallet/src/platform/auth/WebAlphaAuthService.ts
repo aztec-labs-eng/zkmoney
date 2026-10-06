@@ -590,7 +590,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
   async createPasskey(
     accountName: string,
     updateStatus?: (status: string) => void,
-    opts?: { mode?: "combined" | "platform" | "security-key"; route?: SignInRoute },
+    opts?: {
+      mode?: "combined" | "platform" | "security-key"
+      route?: SignInRoute
+      signal?: AbortSignal
+    },
   ): Promise<{
     authProvider: AlphaAuthProvider
     credentialId: string
@@ -618,6 +622,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       extraProviders: this.extraProviders,
       misreportsCrossDevice: this.misreportsCrossDevice(),
       attachmentLabelTrusted: this.trustsAttachmentLabel(),
+      ...(opts?.signal ? { signal: opts.signal } : {}),
       challengeForChained: async () => {
         updateStatus?.("Reading key material…")
         return new Uint8Array(randomChallenge())

@@ -570,6 +570,14 @@ describe("WebAlphaAuthService.createPasskey", () => {
     expect(ceremony.creates[0]!.hints).toEqual(["security-key"])
   })
 
+  it("laptop: waits five minutes, under the signal its caller can end", async () => {
+    const { service, ceremony } = laptop()
+    const controller = new AbortController()
+    await service.createPasskey("@alice", undefined, { signal: controller.signal })
+    expect(ceremony.creates[0]!.timeoutMs).toBe(300_000)
+    expect(ceremony.creates[0]!.signal).toBe(controller.signal)
+  })
+
   it("laptop: the phone route also names a security key, so a manager's extension stands aside", async () => {
     const { service, ceremony } = laptop({ prfAtCreate: false, createAuthData: false })
     await service.createPasskey("@alice", undefined, { route: "phone" })
