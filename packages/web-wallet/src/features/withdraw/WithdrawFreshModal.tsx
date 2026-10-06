@@ -10,7 +10,7 @@ import {
   useAztecContext,
   useBalance,
   useContractServiceContext,
-  withdrawalMaxNet,
+  withdrawalMax,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -209,13 +209,12 @@ export function WithdrawFreshModal({
     walletAsset !== null &&
     (room < minimum || room <= fundsFee - tipInFee)
       ? `Your balance can't cover ${
-          gasLeg ? `the gas share (${dollars(gasAtomic)}) and ` : ""
+          gasLeg ? `the gas share (${dollars(gasAtomic)}), ` : ""
         }the $1 minimum and the withdrawal fee (${dollars(fundsFee - tipInFee)}).`
       : undefined
   const max = walletAsset
-    ? withdrawalMaxNet({
+    ? withdrawalMax({
         spendableAtomic: room,
-        feeAtomic: 0n,
         decimals: DEFAULT_DECIMALS,
         valuation: NOMINAL_USD_VALUATION,
       })

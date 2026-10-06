@@ -264,7 +264,7 @@ describe("WithdrawFreshModal", () => {
       await click("MAX")
       expect(input().value).toBe("")
       expect(container.textContent).toContain(
-        "Your balance can't cover the gas share ($5) and the $1 minimum and the withdrawal fee ($0.10).",
+        "Your balance can't cover the gas share ($5), the $1 minimum and the withdrawal fee ($0.10).",
       )
       expect(button("Review").disabled).toBe(true)
     } finally {

@@ -10,7 +10,7 @@ import {
   useAztecContext,
   useBalance,
   useContractServiceContext,
-  withdrawalMaxNet,
+  withdrawalMax,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -149,12 +149,7 @@ export function WithdrawToWalletModal({
   const overspent = assetsLoaded && burnAtomic !== undefined && burnAtomic > balance
   const tipInFee = quote.fee?.proverTip ?? 0n
   const max = walletAsset
-    ? withdrawalMaxNet({
-        spendableAtomic: balance,
-        feeAtomic: 0n,
-        decimals: DEFAULT_DECIMALS,
-        valuation,
-      })
+    ? withdrawalMax({ spendableAtomic: balance, decimals: DEFAULT_DECIMALS, valuation })
     : undefined
   const maxAtomic = max?.status === "available" ? floorToSigFigs(max.atomic) : undefined
   const maxAmount =
