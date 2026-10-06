@@ -11,10 +11,15 @@
  */
 
 import { createHash, randomBytes } from "crypto"
-import type { NameClaimResponse, NameReservationResponse } from "@obsidion/core/types"
+import type {
+  DrawnNameResponse,
+  NameClaimResponse,
+  NameReservationResponse,
+} from "@obsidion/core/types"
 import { buildNameClaimTypedData, predictAccountAddressLocally } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 
+import { composeWireNameHash } from "../../db/seed/wireNameHash.js"
 import { HttpError } from "../../httpError.js"
 import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../../stores/PgClaimStore.js"
@@ -23,6 +28,7 @@ import {
   NameRegisteredError,
   TicketBoundError,
   type AvailabilityResult,
+  type GrantKind,
   type IssuedHold,
   type PgNamePolicyStore,
   type ReservationOutcome,
@@ -31,6 +37,7 @@ import {
   type TicketBinding,
 } from "../../stores/PgNamePolicyStore.js"
 import type { DomainConfig } from "./config.js"
+import { randomDrawnTag } from "./drawnNames.js"
 import { buildSignedTermsTypedData } from "./registrationTerms.js"
 
 // A chain-read blip clears in a block or two, so the client should come straight back.
@@ -39,6 +46,10 @@ const RETRY_AFTER_CLOCK_SEC = 15
 const CLOCK_STALENESS_WINDOW_MS = 60_000
 /** The unauthenticated availability probe reuses a chain read this young, so a flood costs one L1 call, not one each. */
 const PROBE_CLOCK_FRESH_MS = 5_000
+/** How long an unspent draw holds its name. Wall time: the sweep revokes on the database clock. */
+const DRAWN_GRANT_TTL_SECONDS = 86_400
+/** Names tried per draw before giving up; each miss is a name someone else holds. */
+const DRAW_ATTEMPTS = 8
 
 export interface SignNameInput {
   keyId: string
@@ -199,6 +210,49 @@ export class DomainService {
     }))
   }
 
+  /**
+   * A random free name for a wallet that has no passkey yet. The name's grant is minted here, so
+   * only names this service drew are priced as drawn: a chosen name presented with no grant is
+   * paid, with one is whatever that grant says. The wire domain is the caller's, since a deployment
+   * may leave it to the app; one the profile pins must match.
+   */
+  async drawName(ensDomain: string): Promise<DrawnNameResponse> {
+    const pinned = this.config.ensDomain
+    if (pinned && pinned.toLowerCase() !== ensDomain.toLowerCase()) {
+      throw new HttpError(403, "ensDomain is not this deployment's wire domain", {
+        details: { reason: "domain_mismatch" },
+      })
+    }
+    const nowSeconds = await this.nowSeconds(PROBE_CLOCK_FRESH_MS)
+    const expiresAt = new Date(Date.now() + DRAWN_GRANT_TTL_SECONDS * 1000)
+    for (let attempt = 0; attempt < DRAW_ATTEMPTS; attempt++) {
+      const tag = randomDrawnTag()
+      const nameHash = composeWireNameHash(tag, ensDomain)
+      const grantToken = randomBytes(24).toString("base64url")
+      const tokenHash = createHash("sha256").update(grantToken, "utf8").digest()
+      let minted: boolean
+      try {
+        const open = await this.policy.checkAvailability(nameHash, nowSeconds)
+        minted =
+          open.status === "available" &&
+          (await this.policy.mintDrawnGrant(tokenHash, nameHash, expiresAt))
+      } catch {
+        throw new HttpError(503, "name policy store unavailable")
+      }
+      if (minted) {
+        return {
+          tag,
+          nameHash,
+          grantToken,
+          expiresAt: Math.floor(expiresAt.getTime() / 1000),
+        }
+      }
+    }
+    throw new HttpError(503, "no free name could be drawn", {
+      retryAfterSec: RETRY_AFTER_CLOCK_SEC,
+    })
+  }
+
   async signName(input: SignNameInput): Promise<NameClaimResponse> {
     const nowSeconds = await this.nowSeconds()
 
@@ -213,13 +267,17 @@ export class DomainService {
     // reservation. That identity may retry it after a later failure, while another identity cannot
     // take it over. A token presented against any other name is refused without being bound.
     let allowBlocked = false
+    let drawn = false
     if (input.grantToken) {
       const tokenHash = createHash("sha256").update(input.grantToken, "utf8").digest()
+      let kind: GrantKind | undefined
       try {
-        allowBlocked = await this.policy.claimNameGrant(tokenHash, input.nameHash, input.keyId)
+        kind = await this.policy.claimNameGrant(tokenHash, input.nameHash, input.keyId)
       } catch {
         throw new HttpError(503, "name policy store unavailable")
       }
+      allowBlocked = kind !== undefined
+      drawn = kind === "drawn"
     }
 
     let availability: ReservationOutcome
@@ -245,8 +303,9 @@ export class DomainService {
       })
     }
 
-    // The reduced path is decided before the claim ledger so its refusals spend no attempt.
-    const earned = await this.earnedReducedTerms(input.credentialSubject)
+    // The reduced path is decided before the claim ledger so its refusals spend no attempt. A drawn
+    // name is free on its own: it spends no entitlement and binds no ticket.
+    const earned = !drawn && (await this.earnedReducedTerms(input.credentialSubject))
     let ticket: TicketBinding | undefined
     if (earned) {
       this.assertOwnerIsSubject(input.userAddress, input.credentialSubject!)
@@ -337,6 +396,7 @@ export class DomainService {
 
     const terms = await this.maybeSignTerms(input.nameHash, input.userAddress, claim.deadline, {
       earned,
+      drawn,
       nowSeconds,
       keyId: input.keyId,
       ticket,
@@ -441,7 +501,13 @@ export class DomainService {
     nameHash: Hex,
     owner: Address,
     deadline: bigint,
-    sign: { earned: boolean; nowSeconds: number; keyId: string; ticket?: TicketBinding },
+    sign: {
+      earned: boolean
+      drawn: boolean
+      nowSeconds: number
+      keyId: string
+      ticket?: TicketBinding
+    },
   ): Promise<NameClaimResponse["terms"]> {
     const registrationController = this.config.registrationController
     if (!registrationController) return undefined
@@ -463,6 +529,7 @@ export class DomainService {
             ticket: sign.ticket,
             termsConsumed: this.termsConsumed,
           },
+          sign.drawn,
         )
       } catch (err) {
         if (err instanceof TicketBoundError) {

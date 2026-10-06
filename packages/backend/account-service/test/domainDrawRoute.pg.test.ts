@@ -1,0 +1,172 @@
+/**
+ * /domain/draw as the wire sees it, then the drawn name through the real /domain/sign gate: the
+ * grant the draw minted prices the name reduced with the earned cap closed, and an expired draw
+ * prices it standard and stays unspent.
+ */
+import { createHash } from "node:crypto"
+import express, { type Express } from "express"
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { privateKeyToAccount } from "viem/accounts"
+import type { Address, Hex } from "viem"
+
+import { createPool } from "../src/db/pool.js"
+import { composeWireNameHash } from "../src/db/seed/wireNameHash.js"
+import { PgClaimStore } from "../src/stores/PgClaimStore.js"
+import { PgNamePolicyStore } from "../src/stores/PgNamePolicyStore.js"
+import { IdentityHasher } from "../src/stores/identityHash.js"
+import type { DomainConfig } from "../src/services/domain/config.js"
+import { DomainService } from "../src/services/domain/domain_service.js"
+import { DRAWN_TAG_SHAPE } from "../src/services/domain/drawnNames.js"
+import { DOMAIN_SIGN_PREIMAGE, createDomainRouter } from "../src/services/domain/router.js"
+import {
+  BOOTSTRAP_SIGNATURE_HEADER,
+  BootstrapKeyCredential,
+} from "../src/gating/bootstrapKeyCredential.js"
+import type { OperatorSigner } from "../src/signers/OperatorSigner.js"
+import { disabledLimiters } from "./harness/limiters.js"
+import { withServer } from "./harness/withServer.js"
+
+const USER = `0x${"22".repeat(20)}` as Address
+const SIG = `0x${"cc".repeat(65)}` as Hex
+const bootstrapAccount = privateKeyToAccount(`0x${"42".repeat(32)}` as Hex)
+const SUBJECT = bootstrapAccount.address.toLowerCase()
+
+const pool = createPool()
+const hasher = new IdentityHasher("test-pepper")
+const policy = new PgNamePolicyStore(pool)
+
+/** Terms signing on, with the reduced cap closed: only a drawn name can price reduced here. */
+const CONFIG: DomainConfig = {
+  registry: `0x${"11".repeat(20)}` as Address,
+  chainId: 31337n,
+  validityWindowSeconds: 3600,
+  reservationLeaseSeconds: 120,
+  reservationHoldSeconds: 604_800,
+  maxClaimAttempts: 5,
+  registrationController: `0x${"33".repeat(20)}` as Address,
+  registrationFee: 1_000n,
+  registrationMin: 10_000n,
+  registrationSweepFee: 500n,
+  earnedFee: 500n,
+  earnedMin: 4_400n,
+  ticketFee: 500n,
+  ticketMin: 0n,
+  earnedTagMax: 0,
+}
+
+function buildApp(config: DomainConfig = CONFIG): Express {
+  const signer = {
+    signTypedData: vi.fn(async () => SIG),
+    address: USER,
+  } as unknown as OperatorSigner
+  const service = new DomainService(config, signer, new PgClaimStore(pool, hasher), policy)
+  const app = express()
+  app.use(express.json())
+  app.use(
+    "/domain",
+    createDomainRouter(
+      service,
+      { testMode: false, verifiers: [new BootstrapKeyCredential()] },
+      disabledLimiters(),
+    ),
+  )
+  return app
+}
+
+const draw = (base: string, ensDomain = "zk.money"): Promise<Response> =>
+  fetch(`${base}/domain/draw`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ensDomain }),
+  })
+
+async function postSign(
+  base: string,
+  body: { nameHash: Hex; grantToken?: string },
+): Promise<Response> {
+  const clientDataHash = createHash("sha256")
+    .update(DOMAIN_SIGN_PREIMAGE(body.nameHash, USER))
+    .digest()
+  const signature = await bootstrapAccount.sign({
+    hash: `0x${clientDataHash.toString("hex")}` as Hex,
+  })
+  return fetch(`${base}/domain/sign`, {
+    method: "POST",
+    headers: { "content-type": "application/json", [BOOTSTRAP_SIGNATURE_HEADER]: signature },
+    body: JSON.stringify({ keyId: SUBJECT, userAddress: USER, ...body }),
+  })
+}
+
+beforeEach(async () => {
+  await pool.query("TRUNCATE domain_claims")
+  await pool.query("TRUNCATE name_reservations")
+  await pool.query("TRUNCATE name_blocklist")
+  await pool.query("TRUNCATE name_grants")
+  await pool.query("TRUNCATE terms_grants, golden_tickets, entitlements")
+})
+
+afterAll(async () => {
+  await pool.end()
+})
+
+describe("POST /domain/draw", () => {
+  it("draws a tag under the caller's domain, with a grant that prices it reduced past the cap", async () => {
+    await withServer(buildApp(), async (base) => {
+      const res = await draw(base)
+      expect(res.status).toBe(200)
+      const drawn = await res.json()
+      expect(drawn.tag).toMatch(DRAWN_TAG_SHAPE)
+      expect(drawn.nameHash).toBe(composeWireNameHash(drawn.tag, "zk.money"))
+      expect(drawn.expiresAt).toBeGreaterThan(Math.floor(Date.now() / 1000))
+
+      const signed = await postSign(base, {
+        nameHash: drawn.nameHash,
+        grantToken: drawn.grantToken,
+      })
+      expect(signed.status).toBe(200)
+      const claim = await signed.json()
+      expect(claim.terms).toMatchObject({
+        reduced: true,
+        ticket: false,
+        fee: "500",
+        minDeposit: "4400",
+      })
+
+      const grant = await pool.query("SELECT kind, used_by FROM name_grants")
+      expect(grant.rows).toEqual([{ kind: "drawn", used_by: `bootstrap-key:${SUBJECT}` }])
+      const terms = await pool.query("SELECT reduced, drawn FROM terms_grants")
+      expect(terms.rows).toEqual([{ reduced: true, drawn: true }])
+    })
+  })
+
+  it("prices an expired draw standard and leaves its grant unspent for the sweep", async () => {
+    await withServer(buildApp(), async (base) => {
+      const drawn = await (await draw(base)).json()
+      await pool.query("UPDATE name_grants SET expires_at = now() - interval '1 minute'")
+
+      const signed = await postSign(base, {
+        nameHash: drawn.nameHash,
+        grantToken: drawn.grantToken,
+      })
+      expect(signed.status).toBe(200)
+      expect((await signed.json()).terms).toMatchObject({ reduced: false, fee: "1000" })
+      expect((await pool.query("SELECT used_at FROM name_grants")).rows).toEqual([
+        { used_at: null },
+      ])
+
+      expect(await policy.revokeExpiredDrawnGrants()).toBe(1)
+      const again = await (await draw(base)).json()
+      expect(again.tag).not.toBe(drawn.tag)
+    })
+  })
+
+  it("refuses a domain the profile does not pin, and a malformed one", async () => {
+    await withServer(buildApp({ ...CONFIG, ensDomain: "zk.money" }), async (base) => {
+      const other = await draw(base, "other.eth")
+      expect(other.status).toBe(403)
+      expect((await other.json()).reason).toBe("domain_mismatch")
+      expect((await draw(base, "ZK.money")).status).toBe(400)
+      expect((await draw(base)).status).toBe(200)
+    })
+  })
+})

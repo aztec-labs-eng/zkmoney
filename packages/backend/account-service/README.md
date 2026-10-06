@@ -30,6 +30,9 @@ the registration fee and minimum deposit for that name.
   boot fails. `terms_grants` persists nonce and amounts per name, so a re-sign reproduces the
   original quote under a fresh deadline rather than minting a second live nonce — the contract's
   nonce is single-use and a separate namespace from the domain-auth nonce.
+- ✅ **drawn names** (`src/services/domain/drawnNames.ts`) — `POST /domain/draw` hands a wallet
+  with no passkey yet a random tag and the grant that prices it at the earned schedule outside the
+  cap. See "Drawn names" below.
 - ✅ **bootstrap-key credential gate** (`src/gating/bootstrapKeyCredential.ts`) — the sole
   `/domain/sign` gate. The wallet's own bootstrap key signs the request preimage directly (a raw
   ECDSA signature recovered with `viem`'s `recoverAddress`); no session mint, no stored key
@@ -64,6 +67,25 @@ earned one. The row is keyed by the bootstrap address the credential gate recove
 the person rather than one name, and survives them picking a different tag. A standard quote
 upgrades to reduced once the row appears (nonce preserved, never the reverse), because the campaign
 reserves a name before anything is earned.
+
+## Drawn names (random tags)
+
+A wallet entering with no passkey yet asks `POST /domain/draw { ensDomain }` for a random tag of
+the form `<adjective>-<noun>-<two digits>`. The service picks a name nobody holds, mints a
+`name_grants` row of kind `drawn` for it (token hash only, one day to spend) and answers with the
+tag, its node, the bearer token and the expiry. The wallet puts the tag in the passkey it creates
+next, then presents the token on `/domain/sign` the way a `?grant=` token is presented: the grant
+binds to the signing key, and the name is quoted the earned schedule outside
+`ACCOUNT_FREE_WAIVER_MAX`, spending no entitlement and binding no golden ticket. Only a name this
+service drew prices that way; a chosen name carries no grant and pays.
+
+An unspent draw past its expiry no longer binds: presented, it prices the name standard and stays
+unspent, and the retention sweep revokes it so the name frees for another draw. A spent one keeps
+binding for its key, like any grant.
+
+`ensDomain` is the caller's because a deployment may leave the wire domain to the app; where the
+profile pins one, another is a `403 domain_mismatch`. The first label is always the drawn tag, so
+the domain cannot steer a draw onto a chosen name. The route shares the availability budget.
 
 **`POST /domain/entitlements` needs a bearer token, and is unmounted without one.** The campaign
 writes the row server-to-server when a user reaches a qualifying state; no user request reaches this

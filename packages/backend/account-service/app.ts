@@ -262,6 +262,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     retentionTimer = setInterval(() => {
       void sweep("domain-claims", () => claimStore.cleanupExpired())
       void sweep("name-reservations", () => namePolicyStore.cleanupExpiredReservations())
+      void sweep("drawn-names", () => namePolicyStore.revokeExpiredDrawnGrants())
     }, RETENTION_SWEEP_INTERVAL_MS)
     retentionTimer.unref()
   }

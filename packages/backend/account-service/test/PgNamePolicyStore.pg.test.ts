@@ -154,7 +154,10 @@ describe("PgNamePolicyStore.markIssued / issuedHoldsFor", () => {
 
 describe("PgNamePolicyStore.availability", () => {
   it("is available for an unknown name", async () => {
-    expect(await store.checkAvailability(NAME, NOW)).toEqual({ status: "available", blocked: false })
+    expect(await store.checkAvailability(NAME, NOW)).toEqual({
+      status: "available",
+      blocked: false,
+    })
   })
 
   it("is reserved while any key_id holds a live reservation, available once it lapses", async () => {
@@ -334,8 +337,8 @@ async function mint(token: string, name: Hex): Promise<void> {
 describe("PgNamePolicyStore.claimNameGrant", () => {
   it("binds a minted grant to the first identity", async () => {
     await mint("tok", NAME)
-    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-1")).toBe(true)
-    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-2")).toBe(false)
+    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-1")).toBe("operator")
+    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-2")).toBeUndefined()
     const rows = await pool.query("SELECT used_by FROM name_grants WHERE name_hash = $1", [
       buf(NAME),
     ])
@@ -344,13 +347,13 @@ describe("PgNamePolicyStore.claimNameGrant", () => {
 
   it("refuses a grant presented against another name, and leaves it unspent", async () => {
     await mint("tok", NAME)
-    expect(await store.claimNameGrant(hashOf("tok"), OTHER_NAME, "device-1")).toBe(false)
+    expect(await store.claimNameGrant(hashOf("tok"), OTHER_NAME, "device-1")).toBeUndefined()
     // Still good for the name it was minted against: a wrong guess must not burn it.
-    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-1")).toBe(true)
+    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-1")).toBe("operator")
   })
 
   it("refuses a token that was never minted", async () => {
-    expect(await store.claimNameGrant(hashOf("nope"), NAME, "device-1")).toBe(false)
+    expect(await store.claimNameGrant(hashOf("nope"), NAME, "device-1")).toBeUndefined()
   })
 
   it("only one of two simultaneous presentations of the same token wins", async () => {
@@ -360,6 +363,100 @@ describe("PgNamePolicyStore.claimNameGrant", () => {
       store.claimNameGrant(hashOf("tok"), NAME, "device-2"),
     ])
     expect(results.filter(Boolean)).toHaveLength(1)
+  })
+})
+
+describe("PgNamePolicyStore drawn grants", () => {
+  const soon = new Date(Date.now() + 60_000)
+  const past = new Date(Date.now() - 60_000)
+
+  it("mints one live grant per name, and again once the last one is revoked", async () => {
+    expect(await store.mintDrawnGrant(hashOf("a"), NAME, soon)).toBe(true)
+    expect(await store.mintDrawnGrant(hashOf("b"), NAME, soon)).toBe(false)
+    await mint("op", OTHER_NAME)
+    expect(await store.mintDrawnGrant(hashOf("c"), OTHER_NAME, soon)).toBe(false)
+    await pool.query("UPDATE name_grants SET revoked_at = now() WHERE name_hash = $1", [buf(NAME)])
+    expect(await store.mintDrawnGrant(hashOf("b"), NAME, soon)).toBe(true)
+  })
+
+  it("binds as drawn, while an unspent draw past its expiry no longer binds", async () => {
+    await store.mintDrawnGrant(hashOf("live"), NAME, soon)
+    await store.mintDrawnGrant(hashOf("stale"), OTHER_NAME, past)
+    expect(await store.claimNameGrant(hashOf("live"), NAME, "device-1")).toBe("drawn")
+    expect(await store.claimNameGrant(hashOf("stale"), OTHER_NAME, "device-1")).toBeUndefined()
+    expect(await store.checkAvailability(OTHER_NAME, NOW, hashOf("stale"))).toMatchObject({
+      grantValid: false,
+    })
+  })
+
+  it("keeps a spent draw binding past its expiry, for its identity only", async () => {
+    await store.mintDrawnGrant(hashOf("tok"), NAME, soon)
+    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-1")).toBe("drawn")
+    await pool.query("UPDATE name_grants SET expires_at = $1", [past])
+    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-1")).toBe("drawn")
+    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-2")).toBeUndefined()
+  })
+
+  it("revokes expired unspent draws only", async () => {
+    await store.mintDrawnGrant(hashOf("stale"), NAME, past)
+    await store.mintDrawnGrant(hashOf("live"), OTHER_NAME, soon)
+    const spent = ("0x" + "33".repeat(32)) as Hex
+    await store.mintDrawnGrant(hashOf("spent"), spent, soon)
+    await store.claimNameGrant(hashOf("spent"), spent, "device-1")
+    await pool.query("UPDATE name_grants SET expires_at = $1 WHERE token_hash = $2", [
+      past,
+      hashOf("spent"),
+    ])
+    expect(await store.revokeExpiredDrawnGrants()).toBe(1)
+    const rows = await pool.query(
+      "SELECT revoked_at IS NOT NULL AS revoked FROM name_grants ORDER BY name_hash",
+    )
+    expect(rows.rows).toEqual([{ revoked: true }, { revoked: false }, { revoked: false }])
+  })
+})
+
+describe("PgNamePolicyStore.getOrCreateTerms — drawn names", () => {
+  const STANDARD = { fee: 1_000n, minDeposit: 10_000n }
+  const REDUCED = { fee: 500n, minDeposit: 4_400n }
+
+  it("prices a drawn name reduced with the cap closed, and spends none of it", async () => {
+    expect(
+      await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 0, false, undefined, true),
+    ).toEqual({
+      nonce: 1n,
+      fee: REDUCED.fee,
+      minDeposit: REDUCED.minDeposit,
+      reduced: true,
+      drawn: true,
+    })
+    // One earned slot, still open after the drawn name.
+    expect(await store.getOrCreateTerms(OTHER_NAME, 2n, STANDARD, REDUCED, 1, true)).toMatchObject({
+      reduced: true,
+    })
+  })
+
+  it("upgrades a standard row to drawn, keeping the nonce, and keeps it on a plain re-sign", async () => {
+    expect((await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 0, false)).reduced).toBe(
+      false,
+    )
+    const drawn = await store.getOrCreateTerms(
+      NAME,
+      2n,
+      STANDARD,
+      REDUCED,
+      0,
+      false,
+      undefined,
+      true,
+    )
+    expect(drawn).toEqual({
+      nonce: 1n,
+      fee: REDUCED.fee,
+      minDeposit: REDUCED.minDeposit,
+      reduced: true,
+      drawn: true,
+    })
+    expect(await store.getOrCreateTerms(NAME, 3n, STANDARD, REDUCED, 0, false)).toEqual(drawn)
   })
 })
 
