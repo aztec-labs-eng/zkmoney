@@ -142,6 +142,37 @@ describe("SavingsMoveDetailModal", () => {
   })
 })
 
+describe("SavingsMoveDetailModal, failed", () => {
+  it("says why the burn failed: a drop by the network, or a local error, and when", () => {
+    const dropped = {
+      ...burn("failed"),
+      droppedBurn: true,
+      burnDroppedAt: 1_700_000_200_000,
+      endTime: 1_700_000_260_000,
+      error: "Tx dropped by P2P node\n    at sendTx (…)",
+    } as WithdrawalRecord
+    act(() =>
+      root.render(<SavingsMoveDetailModal move={move()} burn={dropped} onClose={() => {}} />),
+    )
+    const note = [...host.querySelectorAll(".ww-sheet__note")].map((n) => n.textContent)
+    expect(
+      note.some((n) => /^Dropped by the network .*: Tx dropped by P2P node$/.test(n ?? "")),
+    ).toBe(true)
+    expect(host.textContent).toContain("Failed")
+    expect(host.textContent).not.toContain("Check again")
+
+    const local = {
+      ...burn("failed"),
+      l2TxHash: undefined,
+      error: "Balance not enough",
+    } as WithdrawalRecord
+    act(() => root.render(<SavingsMoveDetailModal move={move()} burn={local} onClose={() => {}} />))
+    const notes = [...host.querySelectorAll(".ww-sheet__note")].map((n) => n.textContent)
+    expect(notes.some((n) => /^Failed .*: Balance not enough$/.test(n ?? ""))).toBe(true)
+    expect(host.textContent).not.toContain("Dropped")
+  })
+})
+
 describe("SavingsMoveRow", () => {
   it("carries the time left in its subline, and keeps the last check for the sheet", () => {
     act(() =>

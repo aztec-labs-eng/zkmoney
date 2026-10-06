@@ -1,6 +1,7 @@
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
+  claimRefusalMessage,
   savingsMoveLabel,
   savingsValue,
   type SavingsMoveEta,
@@ -29,6 +30,26 @@ function moveStatus(
   if (status === "Failed") return { label: "Failed", badge: "failed" }
   if (status === undefined) return { label: "Credited", badge: "awaitingClaim" }
   return { label: savingsMoveLabel(move.direction), badge: "pending" }
+}
+
+/**
+ * Why a failed burn failed, for the sheet: a drop by the network (the tracker or the reorg monitor
+ * read the burn as dropped) or a local error before or at sending, with the error's first line and
+ * when it was recorded.
+ */
+export function burnFailureNote(burn: WithdrawalRecord): string | undefined {
+  if (burn.phase !== "failed") return undefined
+  const dropped =
+    burn.droppedBurn === true ||
+    burn.burnDroppedAt !== undefined ||
+    /dropped/i.test(burn.error ?? "")
+  const at = burn.endTime ?? burn.burnDroppedAt ?? burn.phaseEnteredAt ?? burn.startTime
+  const reason = burn.error
+    ? claimRefusalMessage(burn.error)
+    : dropped
+    ? "the network dropped the transaction"
+    : "no reason recorded"
+  return `${dropped ? "Dropped by the network" : "Failed"} ${rowTimestamp(at)}: ${reason}`
 }
 
 /** A move between Main and Savings: its legs, figures and status, with its burn and escrow as links. */
@@ -157,6 +178,9 @@ export function SavingsMoveDetailModal({
         <p className="ww-sheet__note">
           Last check {rowTimestamp(move.lastCheck.at)}: {move.lastCheck.message}
         </p>
+      )}
+      {burn && status.badge === "failed" && (
+        <p className="ww-sheet__note">{burnFailureNote(burn)}</p>
       )}
       <TabLine operationId={burn?.operationId} />
       {crediting && onCheckAgain && (
