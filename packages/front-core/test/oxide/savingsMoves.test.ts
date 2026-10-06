@@ -39,8 +39,10 @@ function deps(opts: { deposit?: boolean; claimFails?: boolean; head?: bigint } =
     opts.deposit === false ? [] : [{ args: { index: 12n, amount: 34n } }],
   )
   const getBlockNumber = vi.fn(async () => opts.head ?? 100n)
+  // A block is final 64 blocks behind the head.
+  const getBlock = vi.fn(async () => ({ number: (opts.head ?? 100n) - 64n }))
   const settleDeps: SavingsMoveSettleDeps = {
-    publicClient: { getContractEvents, getBlockNumber } as never,
+    publicClient: { getContractEvents, getBlockNumber, getBlock } as never,
     masterSecret,
     recipient,
     main: { portal: MAIN, fromBlock: 3n, claimer: claimer("main") },
@@ -82,11 +84,11 @@ describe("settleSavingsMove", () => {
     expect(claims.savings).not.toHaveBeenCalled()
   })
 
-  it("waits while the escrow has not deposited, and searches on from near the head next time", async () => {
+  it("waits while the escrow has not deposited, and searches again from the first block not yet final", async () => {
     const { settleDeps, claims } = deps({ deposit: false })
     const pending = move("in")
     expect(await settleSavingsMove(pending, settleDeps)).toEqual({
-      move: { ...pending, depositScanFrom: "69" },
+      move: { ...pending, depositScanFrom: "37" },
     })
     expect(claims.savings).not.toHaveBeenCalled()
   })
@@ -107,7 +109,7 @@ describe("settleSavingsMove", () => {
       [11_000n, 20_999n],
       [21_000n, 25_000n],
     ])
-    expect(settled.depositScanFrom).toBe("24969")
+    expect(settled.depositScanFrom).toBe("24937")
   })
 
   it("resumes a long search on the next sync", async () => {

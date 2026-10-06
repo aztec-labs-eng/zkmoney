@@ -44,7 +44,7 @@ export interface SavingsMoveDestination {
 }
 
 export interface SavingsMoveSettleDeps {
-  publicClient: Pick<PublicClient, "getContractEvents" | "getBlockNumber">
+  publicClient: Pick<PublicClient, "getContractEvents" | "getBlockNumber" | "getBlock">
   masterSecret: Fr
   recipient: AztecAddress
   /** A move out lands on Main's deployment, a move in on Savings'. */
@@ -75,8 +75,6 @@ export function savingsMoveOfWithdrawal(record: WithdrawalRecord): SavingsMove |
 const DEPOSIT_SCAN_WINDOW = 10_000n
 /** Windows one sync searches, so a long-idle move catches up over several syncs. */
 const DEPOSIT_SCAN_WINDOWS_PER_SYNC = 20
-/** Blocks each search repeats, for a provider whose log index trails its head. */
-const DEPOSIT_SCAN_OVERLAP = 32n
 
 /**
  * Finds the move's deposit and claims it. A claim that fails, usually because the deposit's message has not reached L2
@@ -114,13 +112,20 @@ export async function settleSavingsMove(
 
 type SavingsDeposit = NonNullable<SavingsMove["deposit"]>
 
-/** Searches the destination portal a window at a time from the move's cursor; returns where the next search starts. */
+/**
+ * Searches the destination portal a window at a time from the move's cursor, up to the head, and returns where the
+ * next search starts. The cursor stops at the first block that is not final, so a block a provider has not indexed
+ * yet, or that a reorg replaces, is searched again.
+ */
 async function findDeposit(
   move: SavingsMove,
   destination: SavingsMoveDestination,
   client: SavingsMoveSettleDeps["publicClient"],
 ): Promise<{ deposit?: SavingsDeposit; scanFrom: string }> {
-  const head = await client.getBlockNumber()
+  const [head, finalized] = await Promise.all([
+    client.getBlockNumber(),
+    client.getBlock({ blockTag: "finalized" }).then((block) => block.number),
+  ])
   const start =
     move.depositScanFrom !== undefined ? BigInt(move.depositScanFrom) : destination.fromBlock ?? 0n
   let from = start
@@ -144,6 +149,6 @@ async function findDeposit(
     }
     from = to + 1n
   }
-  const next = from > head ? head + 1n - DEPOSIT_SCAN_OVERLAP : from
+  const next = from < finalized + 1n ? from : finalized + 1n
   return { scanFrom: (next > start ? next : start).toString() }
 }
