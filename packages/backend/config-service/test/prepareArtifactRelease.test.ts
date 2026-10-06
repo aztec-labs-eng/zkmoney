@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto"
 import { describe, expect, it } from "vitest"
-import { prepareArtifactRelease } from "../src/prepareArtifactRelease.ts"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import {
+  adminAccountArtifactSource,
+  prepareArtifactRelease,
+} from "../src/prepareArtifactRelease.ts"
 import { stagingDoc } from "./helpers.ts"
 
 const digest = (body: string) => createHash("sha256").update(body).digest("hex")
@@ -103,6 +107,32 @@ describe("prepareArtifactRelease", () => {
     )
     expect(Object.keys(result.manifest.classes)).toEqual([NEW_CLASS])
     expect(result.skipped.map((item) => item.name)).toEqual(["PaylinkDirect", "TestOnlyContract"])
+  })
+
+  it("includes Aztec's admin account class in a new generation and carries its encoding", async () => {
+    const input = fixture()
+    const source = adminAccountArtifactSource()
+    const classId = (await getContractClassFromArtifact(source.value as never)).id.toString()
+    input.profile.versions[input.profile.current].contracts = { adminAccount: { classId } }
+    const first = await prepareArtifactRelease({
+      profile: input.profile,
+      compiledArtifacts: [source],
+    })
+    expect(first.manifest.classes[classId].artifact).toEqual({
+      sha256: digest(source.body),
+      encoding: "aztec-contract-artifact",
+    })
+
+    const next = structuredClone(first.profile)
+    next.current = "0.3.0"
+    next.versions = { "0.3.0": { ...next.versions["0.2.0"], gitSha: "c".repeat(40) } }
+    delete next.versions["0.3.0"].artifactManifestSha256
+    const carried = await prepareArtifactRelease({
+      profile: next,
+      previous: { profile: first.profile, manifestBody: first.manifestBody },
+      compiledArtifacts: [],
+    })
+    expect(carried.manifest.classes[classId].artifact.encoding).toBe("aztec-contract-artifact")
   })
 
   it("refuses to lose a class required by the new profile", async () => {

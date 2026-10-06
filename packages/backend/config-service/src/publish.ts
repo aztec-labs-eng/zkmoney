@@ -5,6 +5,7 @@ import { resolve } from "path"
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
 import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront"
 import { readFileSync } from "fs"
+import { assertProfileL1RpcSimulates } from "./checkL1Rpc.ts"
 import { loadProfileFile } from "./profiles.ts"
 import {
   type ArtifactManifest,
@@ -400,6 +401,7 @@ async function main() {
     )
     return
   }
+  if (!artifactsOnly) await assertProfileL1RpcSimulates(plan.profile)
   await executePublish(plan, {
     s3: new S3Client({}),
     cloudfront: distributionId ? new CloudFrontClient({}) : undefined,

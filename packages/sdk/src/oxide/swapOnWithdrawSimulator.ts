@@ -1,30 +1,19 @@
 /**
- * Prices a swap-on-withdraw by simulating the exact L1 transaction oxide's relayer will send —
- * `OperationExecutor.execute(factory, deployAndExecute(args), DAI, minPayout)` — against current L1 state,
- * with the counterfactual escrow funded by a state override. The relayer executes only when the escrow's
- * tip covers its own break-even (gas used x max fee, converted through the Chainlink ETH/USD feed). The
- * tip is committed before the relayer runs it, so it is priced at a bound on that break-even, plus a
- * margin. An operation whose tip is short is re-quoted every relayer poll: a low tip delays the swap, it
- * never fails it.
+ * Prices a swap-on-withdraw: the relayer tip its escrow commits to, quoted on the exact L1 operation the relayer
+ * will send, `OperationExecutor.execute(factory, deployAndExecute(args), DAI, minPayout)`, with the counterfactual
+ * escrow funded by a state override.
  *
  * The same simulation runs the swap, so the payout estimate is the executed route (3pool for the stables,
  * 3pool + Universal Router for ETH) on the live pools, exact to the wei at simulation time.
  */
 import {
-  OperationExecutorAbi,
   SwapEscrowAbi,
   SwapEscrowFactoryAbi,
   encodeSwapEscrowDeploy,
   predictSwapEscrowAddressLocally,
   type SwapEscrowArgs,
 } from "@oxide/l1-contracts"
-import {
-  AGGREGATOR_V3_READ_ABI,
-  ETH_USD_FEED_DECIMALS,
-  ETH_USD_MAX_PRICE_AGE_SECONDS,
-} from "@oxide/oxide-client/eth_usd_price_feed.js"
-import { EXECUTOR_MIN_PAYOUT_CALLDATA_GAS } from "@oxide/oxide-client/l1_operation_quote.js"
-import { MAX_PRIORITY_FEE_WEI } from "@oxide/oxide-lib/oxide_constants.gen.js"
+import { quoteL1Operation } from "@oxide/oxide-client/l1_operation_quote.js"
 import {
   decodeAbiParameters,
   decodeFunctionResult,
@@ -34,21 +23,16 @@ import {
   keccak256,
   multicall3Abi,
   numberToHex,
+  slice,
   type Address,
   type Hex,
   type PublicClient,
   type StateOverride,
 } from "viem"
-import { SWAP_ON_WITHDRAW_TIP_MARGIN_BPS } from "@obsidion/core/constants"
+import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import type { SwapOnWithdrawOutput } from "@obsidion/core/types"
 import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
 import { swapRouteForOutput, type SwapDeductions } from "./swapOnWithdraw.js"
-
-/**
- * The fee ceiling the tip is priced at, over the latest base fee, per mille. The relayer's own headroom is an
- * operator setting (6.25% by default); 12.5% covers one block of base-fee growth before it runs the swap.
- */
-export const TIP_FEE_CEILING_BUMP = 1_125n
 
 const MULTICALL3_ETH_BALANCE_ABI = [
   {
@@ -76,35 +60,35 @@ const SIMULATION_NONCE = keccak256(new TextEncoder().encode("obsidion.swap-on-wi
 const SIMULATION_RECOVERY_COMMITMENT = keccak256(
   new TextEncoder().encode("obsidion.swap-on-withdraw.simulation-recovery"),
 )
+/**
+ * The tip the quote simulates with. Gas depends on whether each tip transfer writes a nonzero balance, not on the
+ * amount, so 1 wei prices any committed tip.
+ */
+const SIMULATION_TIP = 1n
+/**
+ * Sends the simulated `execute`, as the relayer sends from its own EOA. The recipient as sender would be warm and
+ * funded, pricing its gas low.
+ */
+const SIMULATION_SENDER = slice(
+  keccak256(new TextEncoder().encode("obsidion.swap-on-withdraw.simulation-sender")),
+  12,
+) as Address
 
-export interface RelayerTipInputs {
-  /** Raw `eth_estimateGas` of the relayer's `OperationExecutor.execute`. */
-  gasEstimate: bigint
-  /** Base fee of the latest block, wei. */
-  baseFee: bigint
-  /** The ETH/USD feed's latest round: the answer in `ETH_USD_FEED_DECIMALS` and when it was updated. */
-  ethUsd: { answer: bigint; updatedAt: bigint }
-  /** Timestamp of the latest block, the clock the feed's age is measured on. */
-  blockTimestamp: bigint
-}
-
-/** A bound on the relayer's own quote for the transaction, and the tip that clears it. All DAI figures are 18-dec. */
+/** The relayer's quote for the swap, and the tip that clears it. DAI figures are 18-dec. */
 export interface RelayerTipEstimate {
   /** DAI the escrow will commit to paying whoever runs the swap. */
   relayerTip: bigint
-  /** DAI the relayer's `minPayout` can demand at most for this exact transaction. */
-  breakEven: bigint
-  /** The gas limit the relayer will send with. */
-  gasLimit: bigint
-  /** The max fee per gas the tip is priced at, wei. */
+  /** DAI the relayer's `minPayout` demands for this exact transaction now. */
+  minPayout: bigint
+  /** Gas the transaction used in the simulation, after refunds. */
+  gasUsed: bigint
+  /** The max fee per gas the relayer would send with, wei. */
   maxFeePerGas: bigint
-  /** The ETH/USD answer the break-even was converted at, in `ETH_USD_FEED_DECIMALS`. */
-  ethUsd: bigint
-  /** The raw gas estimate the gas limit was built from. */
-  gasEstimate: bigint
-  /** The base fee the max fee was priced on, wei. */
+  /** The ETH/USD feed answer, 8 decimals. */
+  usdPerEth: bigint
+  /** The base fee the quote was simulated at, wei. */
   baseFee: bigint
-  /** The priority fee the max fee was priced on, wei: oxide's `MAX_PRIORITY_FEE_WEI`, the most the relayer pays. */
+  /** The priority fee the relayer would sign, wei. */
   priorityFee: bigint
 }
 
@@ -122,64 +106,6 @@ export class SwapTipExceedsInputError extends RangeError {
       `swap-on-withdraw: the relayer tip ${tip.relayerTip} leaves nothing of the ${escrowFunding} the escrow ` +
         "would receive",
     )
-  }
-}
-
-const ceilDiv = (numerator: bigint, denominator: bigint): bigint =>
-  (numerator + denominator - 1n) / denominator
-
-/**
- * The gas limit the relayer sends with: its raw estimate plus the `minPayout` calldata gas. The relayer prices on
- * the gas the tx uses, which this bounds.
- */
-export function relayerGasLimit(gasEstimate: bigint): bigint {
-  return gasEstimate + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS
-}
-
-/**
- * The max fee per gas the tip is priced at: the base fee under `TIP_FEE_CEILING_BUMP`, plus `MAX_PRIORITY_FEE_WEI`.
- * The relayer signs with its headroom over the base fee and a priority fee capped at `MAX_PRIORITY_FEE_WEI`, so this
- * bounds its max fee whatever priority fee the market quotes it.
- */
-export function relayerMaxFeePerGas(baseFee: bigint): bigint {
-  return (baseFee * TIP_FEE_CEILING_BUMP) / 1_000n + MAX_PRIORITY_FEE_WEI
-}
-
-/** The feed answer the relayer would price with, or a throw where it would refuse to. */
-export function requireFreshEthUsd(
-  ethUsd: RelayerTipInputs["ethUsd"],
-  blockTimestamp: bigint,
-): bigint {
-  if (ethUsd.answer <= 0n) {
-    throw new Error(`ETH/USD feed answered ${ethUsd.answer}; the relayer refuses to price with it`)
-  }
-  const age = blockTimestamp - ethUsd.updatedAt
-  if (age > ETH_USD_MAX_PRICE_AGE_SECONDS) {
-    throw new Error(
-      `ETH/USD feed is stale: answer is ${age}s old, the relayer prices with at most ${ETH_USD_MAX_PRICE_AGE_SECONDS}s`,
-    )
-  }
-  return ethUsd.answer
-}
-
-/** A bound on the relayer's floor (its `minPayout`) for a simulated `execute`, and the tip that clears it by the margin. */
-export function relayerTipFromGas(inputs: RelayerTipInputs): RelayerTipEstimate {
-  const { gasEstimate, baseFee } = inputs
-  const ethUsd = requireFreshEthUsd(inputs.ethUsd, inputs.blockTimestamp)
-  const gasLimit = relayerGasLimit(gasEstimate)
-  const maxFeePerGas = relayerMaxFeePerGas(baseFee)
-  // wei x (USD per ETH in feed decimals) / feed scale = 18-dec USD, which is DAI at par.
-  const breakEven = ceilDiv(gasLimit * maxFeePerGas * ethUsd, 10n ** ETH_USD_FEED_DECIMALS)
-  const relayerTip = ceilDiv(breakEven * SWAP_ON_WITHDRAW_TIP_MARGIN_BPS, 10_000n)
-  return {
-    relayerTip,
-    breakEven,
-    gasLimit,
-    maxFeePerGas,
-    ethUsd,
-    gasEstimate,
-    baseFee,
-    priorityFee: MAX_PRIORITY_FEE_WEI,
   }
 }
 
@@ -224,10 +150,8 @@ export interface SwapSimulationArgs {
   amount: bigint
   /** What the portal takes out of the burn before the escrow sees it. */
   deductions: Omit<SwapDeductions, "relayerTip">
-  /** Final L1 recipient of the swap output. Also the simulated sender, so the payout is measured on it. */
+  /** Final L1 recipient of the swap output. The payout is measured on it. */
   recipient: Address
-  /** The last simulated tip. Gas is estimated with it committed, so the estimate converges on the real send. */
-  previousTip?: bigint
 }
 
 export class SwapOnWithdrawSimulator {
@@ -257,34 +181,32 @@ export class SwapOnWithdrawSimulator {
       throw new RangeError("swap-on-withdraw: the amount does not cover the withdrawal fees")
     }
 
-    const [deployment, balanceOfSlot, block] = await Promise.all([
+    const [deployment, balanceOfSlot] = await Promise.all([
       this.readDeployment(),
       this.readBalanceOfSlot(),
-      this.client.getBlock({ blockTag: "latest" }),
     ])
-    const [, answer, , updatedAt] = await this.client.readContract({
-      address: deployment.ethUsdFeed,
-      abi: AGGREGATOR_V3_READ_ABI,
-      functionName: "latestRoundData",
+    const simulatedArgs = this.escrowArgs(args, SIMULATION_TIP)
+    const quote = await quoteL1Operation(this.client, {
+      executor: this.tuple.operationExecutor,
+      sender: SIMULATION_SENDER,
+      ethUsdFeed: deployment.ethUsdFeed,
+      payout: SIMULATION_TIP,
+      operation: {
+        target: this.tuple.swapEscrowFactory,
+        calldata: encodeSwapEscrowDeploy(simulatedArgs),
+        payoutToken: this.tuple.token,
+      },
+      stateOverrides: this.fundingOverride(simulatedArgs, escrowFunding, balanceOfSlot),
     })
-
-    // The factory only executes an escrow funded above its tip, so a carried-over tip the amount cannot
-    // cover would estimate the no-op instead of the swap.
-    const seedTip =
-      args.previousTip !== undefined && args.previousTip < escrowFunding ? args.previousTip : 0n
-    const seedArgs = this.escrowArgs(args, seedTip)
-    const gasEstimate = await this.client.estimateGas({
-      account: args.recipient,
-      to: this.tuple.operationExecutor,
-      data: this.executeCalldata(seedArgs),
-      stateOverride: this.fundingOverride(seedArgs, escrowFunding, balanceOfSlot),
-    })
-    const tip = relayerTipFromGas({
-      gasEstimate,
-      baseFee: block.baseFeePerGas ?? 0n,
-      ethUsd: { answer, updatedAt },
-      blockTimestamp: block.timestamp,
-    })
+    const tip: RelayerTipEstimate = {
+      relayerTip: (quote.minPayout * L1_OPERATION_TIP_MARGIN_BPS + 9_999n) / 10_000n,
+      minPayout: quote.minPayout,
+      gasUsed: quote.gasUsed,
+      maxFeePerGas: quote.maxFeePerGas,
+      usdPerEth: quote.usdPerEth,
+      baseFee: quote.baseFeePerGas,
+      priorityFee: quote.maxPriorityFeePerGas,
+    }
     if (escrowFunding <= tip.relayerTip) throw new SwapTipExceedsInputError(tip, escrowFunding)
 
     const finalArgs = this.escrowArgs(args, tip.relayerTip)
@@ -306,19 +228,6 @@ export class SwapOnWithdrawSimulator {
       relayerTip,
       nonce: SIMULATION_NONCE,
     }
-  }
-
-  private executeCalldata(escrowArgs: SwapEscrowArgs): Hex {
-    return encodeFunctionData({
-      abi: OperationExecutorAbi,
-      functionName: "execute",
-      args: [
-        this.tuple.swapEscrowFactory,
-        encodeSwapEscrowDeploy(escrowArgs),
-        this.tuple.token,
-        0n,
-      ],
-    })
   }
 
   /** The escrow holding what the portal will release to it, before anything is deployed. */

@@ -96,14 +96,17 @@ jobs:
           [ -n "${VITE_WALLET_URL:-}" ] || { echo "::error::VITE_WALLET_URL is not set on this environment"; exit 1; }
           # Without it the queue page never sees a registered tag and never hands it to the wallet.
           [ -n "${VITE_CONFIG_PROFILE_URL:-}" ] || { echo "::error::VITE_CONFIG_PROFILE_URL is not set on this environment"; exit 1; }
+          # Must equal the API's VITE_ENS_DOMAIN (iac/launch-campaign/api.tf); the client default is staging's.
+          [ -n "${VITE_ENS_DOMAIN:-}" ] || { echo "::error::VITE_ENS_DOMAIN is not set on this environment"; exit 1; }
           if [ "$TARGET_ENV" = dev ]; then
             [ "$VITE_SITE_ORIGIN" = https://launch.dev.zk.money ] || { echo "::error::dev campaign must use launch.dev.zk.money"; exit 1; }
             [ "$VITE_WALLET_URL" = https://wallet.dev.zk.money ] || { echo "::error::dev campaign must use wallet.dev.zk.money"; exit 1; }
+            [ "$VITE_ENS_DOMAIN" = oxidepoc.eth ] || { echo "::error::dev campaign must hash names under oxidepoc.eth"; exit 1; }
           fi
           baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
           baked "$VITE_WALLET_URL" VITE_WALLET_URL
           baked "$VITE_CONFIG_PROFILE_URL" VITE_CONFIG_PROFILE_URL
-          [ -z "${VITE_ENS_DOMAIN:-}" ] || baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
+          baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
           pnpm --filter "$PKG_NAME" assert:eligibility-artifact
 
       - name: Assume the deploy role

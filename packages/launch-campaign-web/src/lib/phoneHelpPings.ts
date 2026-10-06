@@ -24,7 +24,7 @@ let answered = false
 
 export const phoneHelpAnswered = (): boolean => answered
 
-/** The one-tap answer to "What happened?"; only the page load's first is sent. */
+/** The answer to "What happened?"; only the page load's first is sent. */
 export function phoneHelpAnswer(card: PhoneHelpCard, answer: CloseAnswer): void {
   if (answered) return
   answered = true

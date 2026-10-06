@@ -270,6 +270,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "mismatch",
     "profile-skew",
     "l1-unavailable",
+    "l1-rpc-no-simulate",
     "unreachable",
     "other",
   ),

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { IStorageAdapter } from "@obsidion/front-core"
 import {
-  CHECKPOINT_LAG_SECONDS,
   DEFAULT_BURN_LANDING,
   burnLanding,
   recordBurnDuration,
@@ -27,9 +26,9 @@ describe("burnLanding", () => {
     const storage = memoryStorage()
     for (const ms of [90_000, 60_000, 120_000]) await recordBurnDuration(ms, storage)
     expect(await burnLanding(storage)).toEqual({
-      expected: 90 + CHECKPOINT_LAG_SECONDS / 2,
+      expected: 90,
       earliest: 60,
-      latest: 120 * 1.5 + CHECKPOINT_LAG_SECONDS,
+      latest: 120 * 1.5,
     })
   })
 
@@ -40,7 +39,7 @@ describe("burnLanding", () => {
     for (let i = 1; i <= 12; i++) await recordBurnDuration(i * 10_000, storage)
     const landing = await burnLanding(storage)
     expect(landing.earliest).toBe(30)
-    expect(landing.latest).toBe(120 * 1.5 + CHECKPOINT_LAG_SECONDS)
+    expect(landing.latest).toBe(120 * 1.5)
   })
 
   it("falls back to the default on a corrupt record", async () => {

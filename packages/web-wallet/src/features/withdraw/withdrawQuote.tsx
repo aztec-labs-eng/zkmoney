@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { DEFAULT_DECIMALS, Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -67,13 +67,27 @@ export type SimulateSwap = (args: {
   amountAtomic?: bigint
   /** Absent prices against a placeholder recipient. */
   recipient?: Address
-  /** The tip the previous simulation produced, so the gas estimate runs with it committed. */
-  previousTip?: bigint
   proverTip?: bigint
 }) => Promise<SwapQuote>
 
 /** How often a priced route is re-simulated: the relayer's own re-quote cadence. */
 export const SWAP_QUOTE_REFRESH_MS = 30_000
+
+/** A floor that moves by less than this between quotes is kept: one cent of the wallet asset. */
+export const FLOOR_SETTLE_ATOMIC = 10n ** 16n
+
+/**
+ * The floor a burn carries once a route has priced it. The burn is the typed amount plus the floor,
+ * and the floor comes from pricing that very burn, so each quote could re-key the next; a swap tip
+ * that jitters by atomic units (the simulator feeds the last tip into its gas estimate) would then
+ * never settle. A move under {@link FLOOR_SETTLE_ATOMIC} keeps the floor the burn already carries;
+ * an unpriced route keeps it too, so an unavailable state can settle instead of restarting the read.
+ */
+export function settledFloor(previous: bigint, learned: bigint | undefined): bigint {
+  if (learned === undefined || previous === 0n) return learned ?? previous
+  const delta = learned > previous ? learned - previous : previous - learned
+  return delta < FLOOR_SETTLE_ATOMIC ? previous : learned
+}
 
 /** Priced when there is no amount yet. Gas does not depend on the swap size, so any fillable amount serves. */
 const REFERENCE_AMOUNT = 1_000n * 10n ** 18n
@@ -143,7 +157,6 @@ export async function simulateSwapForTuple(
       amount: exact ?? REFERENCE_AMOUNT,
       deductions: { withdrawalRelayerTip: WITHDRAW_RELAYER_TIP, proverTip, fpcFundingCut: cut },
       recipient: args.recipient ?? REFERENCE_RECIPIENT,
-      previousTip: args.previousTip,
     })
     return {
       fee: fee(simulation),
@@ -161,9 +174,9 @@ export async function simulateSwapForTuple(
 /**
  * Live pricing for one receive asset: the route's fee and, for an amount, its output estimate. The
  * direct route needs only the portal's cut, so it is priced off that one read. A swap route runs the
- * simulator on the debounced amount, re-runs it every {@link SWAP_QUOTE_REFRESH_MS} while it stays
- * selected, and feeds each tip back into the next run. A simulation that fails leaves the route
- * unavailable — there is no fallback tip to offer the relayer.
+ * simulator on the debounced amount and re-runs it every {@link SWAP_QUOTE_REFRESH_MS} while it stays
+ * selected. A simulation that fails leaves the route unavailable — there is no fallback tip to offer
+ * the relayer.
  */
 export function useSwapSimulation({
   receiveAsset,
@@ -207,9 +220,6 @@ export function useSwapSimulation({
     asset: WithdrawalReceiveAsset
     state: WithdrawalQuoteState
   }>({ key: requestKey, scope, asset: receiveAsset, state: { status: "idle" } })
-  const lastTip = useRef<{ scope: string; asset: WithdrawalReceiveAsset; tip: bigint } | undefined>(
-    undefined,
-  )
 
   useEffect(() => {
     const setState = (state: WithdrawalQuoteState) =>
@@ -268,13 +278,8 @@ export function useSwapSimulation({
           amountAtomic: amount,
           recipient,
           proverTip,
-          previousTip:
-            lastTip.current?.scope === scope && lastTip.current.asset === receiveAsset
-              ? lastTip.current.tip
-              : undefined,
         })
         if (!active) return
-        lastTip.current = { scope, asset: receiveAsset, tip: quote.fee.swapRelayerTip }
         setState({ status: "ready", ...quote })
       } catch {
         if (active) setState({ status: "unavailable" })

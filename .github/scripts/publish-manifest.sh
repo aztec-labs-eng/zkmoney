@@ -292,6 +292,9 @@ if [ "${ACTION}" = finalize ]; then
   abs_out="$(cd "$(dirname "${OUT_FILE}")" && pwd)/$(basename "${OUT_FILE}")"
   pnpm --dir packages/backend/config-service --silent validate "${abs_out}" ||
     { echo "finalize: composed profile fails validation — refusing to publish" >&2; exit 1; }
+  # Live, so not part of validate: a wallet without a baked L1 RPC dials this one.
+  pnpm --dir packages/backend/config-service --silent check:l1-rpc "${abs_out}" ||
+    { echo "finalize: the profile's L1 RPC cannot price swaps — refusing to publish" >&2; exit 1; }
 
   if [ "${CS_BUCKET}" = NONE ]; then
     echo "::warning::config-service infra disabled for ${TARGET} — profile composed at ${OUT_FILE} but NOT persisted"

@@ -96,8 +96,8 @@ export function providerSlugFor(aaguid: string | undefined): PasskeyProvider {
 /**
  * Which refusal a rejected id deserves. The class decides the gate, but the copy follows the id:
  * a browser that named a security key while withholding its transports is classed as a phone, and
- * telling that user to delete a passkey from a manager they never used sends them nowhere. The
- * orphan is on the key either way, so the key's wording is the one that helps.
+ * telling that user which managers work sends them nowhere. They are holding a key, so the key's
+ * wording is the one that helps.
  */
 export function refusalKindFor(
   aaguid: string | undefined,

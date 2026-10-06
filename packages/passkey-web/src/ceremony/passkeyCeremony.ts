@@ -5,7 +5,7 @@
  * fake and Playwright exercises the real one.
  */
 
-import { RelatedOriginPasskeyError } from "../policy/passkeyErrors.js"
+import { RelatedOriginPasskeyError, markPasskeyWritten } from "../policy/passkeyErrors.js"
 import { encodeUserHandle } from "./userHandle.js"
 import { isRpDomainSuffix } from "../policy/relyingParty.js"
 import { iosBelowFloor, parseUserAgent } from "../policy/userAgentInfo.js"
@@ -643,44 +643,49 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       return withRpError(request.rpId, () => navigator.credentials.create({ signal, publicKey }))
     }, this.timing)) as PublicKeyCredential | null
     if (!credential) throw new Error(NO_CREATED_CREDENTIAL_MESSAGE)
-    notify(this.onRequest, () => ({
-      phase: "answered",
-      kind: "create",
-      request,
-      evidence: creationEvidence(credential),
-    }))
+    // The authenticator has saved the passkey: anything thrown from here leaves it behind.
+    try {
+      notify(this.onRequest, () => ({
+        phase: "answered",
+        kind: "create",
+        request,
+        evidence: creationEvidence(credential),
+      }))
 
-    const response = credential.response as AuthenticatorAttestationResponse
-    // The attestation object is the one source the spec guarantees; the accessor methods are
-    // the browser's own parse of it, and a browser that cannot parse a given shape answers them
-    // with defaults instead of errors. Each accessor is tried first and the raw bytes stand in.
-    const attestation = new Uint8Array(response.attestationObject)
-    const authData =
-      typeof response.getAuthenticatorData === "function"
-        ? new Uint8Array(response.getAuthenticatorData())
-        : authDataFromAttestation(attestation)
-    const spki = readSpki(response)
-    const pubkey =
-      (spki && p256FromSpki(spki)) ?? (authData && p256FromAuthData(authData)) ?? undefined
-    if (!pubkey) {
-      // Only ES256 was offered, so a key that is not P-256 means the authenticator ignored the
-      // request. The refusal names what the browser reported and who answered, so a report of
-      // it says which of those it was.
-      const alg = readAlgorithm(response)
-      const provider = readAaguid(authData) ?? "unknown provider"
-      throw new Error(`${NOT_ES256_PREFIX}${String(alg)} by ${provider}${NOT_ES256_SUFFIX}`)
-    }
+      const response = credential.response as AuthenticatorAttestationResponse
+      // The attestation object is the one source the spec guarantees; the accessor methods are
+      // the browser's own parse of it, and a browser that cannot parse a given shape answers them
+      // with defaults instead of errors. Each accessor is tried first and the raw bytes stand in.
+      const attestation = new Uint8Array(response.attestationObject)
+      const authData =
+        typeof response.getAuthenticatorData === "function"
+          ? new Uint8Array(response.getAuthenticatorData())
+          : authDataFromAttestation(attestation)
+      const spki = readSpki(response)
+      const pubkey =
+        (spki && p256FromSpki(spki)) ?? (authData && p256FromAuthData(authData)) ?? undefined
+      if (!pubkey) {
+        // Only ES256 was offered, so a key that is not P-256 means the authenticator ignored the
+        // request. The refusal names what the browser reported and who answered, so a report of
+        // it says which of those it was.
+        const alg = readAlgorithm(response)
+        const provider = readAaguid(authData) ?? "unknown provider"
+        throw new Error(`${NOT_ES256_PREFIX}${String(alg)} by ${provider}${NOT_ES256_SUFFIX}`)
+      }
 
-    const extensions = credential.getClientExtensionResults() as { prf?: { results?: unknown } }
-    return {
-      credentialId: credential.id,
-      pubkey,
-      prfFirst: decodePrfSlot(extensions.prf?.results, "first"),
-      prfSecond: decodePrfSlot(extensions.prf?.results, "second"),
-      authenticatorAttachment: toAttachment(credential.authenticatorAttachment),
-      backupEligible: readBackupEligible(authData),
-      aaguid: readAaguid(authData),
-      transports: readTransports(response),
+      const extensions = credential.getClientExtensionResults() as { prf?: { results?: unknown } }
+      return {
+        credentialId: credential.id,
+        pubkey,
+        prfFirst: decodePrfSlot(extensions.prf?.results, "first"),
+        prfSecond: decodePrfSlot(extensions.prf?.results, "second"),
+        authenticatorAttachment: toAttachment(credential.authenticatorAttachment),
+        backupEligible: readBackupEligible(authData),
+        aaguid: readAaguid(authData),
+        transports: readTransports(response),
+      }
+    } catch (err) {
+      throw markPasskeyWritten(err)
     }
   }
 

@@ -112,6 +112,7 @@ vi.mock("../src/features/withdraw/burnTiming", async (importOriginal) => ({
 const { recordBurnDuration } = await import("../src/features/withdraw/burnTiming")
 const { FEE_UNAVAILABLE_COPY } = await import("../src/features/withdraw/withdrawQuote")
 const sheet = await import("../src/features/withdraw/WithdrawFreshModal")
+const speedCopy = await import("../src/features/withdraw/speedChoice")
 
 const RECIPIENT = "0x1111111111111111111111111111111111111111" as const
 const GROUP = "0x0102030405060708090a0b0c0d0e0f10" as const
@@ -203,6 +204,59 @@ describe("WithdrawFreshModal", () => {
     await click("$1")
     expect(button("$1").getAttribute("aria-pressed")).toBe("true")
     expect(button("Review").disabled).toBe(false)
+  })
+
+  it("sends the funds alone at a $0 gas share: one withdrawal, the funds floor as the fee, no ETH", async () => {
+    await click("$0")
+    expect(button("$0").getAttribute("aria-pressed")).toBe("true")
+    expect(container.textContent).toContain(
+      "No separate gas withdrawal. The address needs ETH from elsewhere before it can spend.",
+    )
+    // Funds landing as ETH are the address's gas: the note says so instead.
+    await pick("ETH")
+    expect(container.textContent).toContain(
+      "No separate gas withdrawal. The funds arrive as ETH, so the address can spend them.",
+    )
+    await pick("DAI")
+    const ethCalls = routes.ETH.amounts.length
+    await type("20")
+    // The funds route alone prices a burn; the ETH route is not asked for one.
+    expect(routes.DAI.amounts).toContain(parseUnits("20.1", 18))
+    expect(routes.ETH.amounts).toHaveLength(ethCalls)
+    expect(row("Withdrawal fee")).toBe("$0.10")
+    await click("Review")
+    expect(row("Arrives as gas")).toBeUndefined()
+    expect(row("Send")).toBe("$20")
+    expect(row("Sending total")).toBe("$20.10")
+    expect(row("Network")).toBe("Ethereum · 1 withdrawal")
+    expect(faster.legs.at(-1)).toBe(1)
+    await click("Withdraw privately")
+    expect(submit).toHaveBeenCalledTimes(1)
+    const [, input] = submit.mock.calls[0]!
+    expect(input).toMatchObject({ gasDisplay: "0", fundsDisplay: "20", fundsAsset: "DAI" })
+    expect(input.quotes.gas).toEqual({
+      relayerTip: 0n,
+      amountOut: 0n,
+      decimals: 18,
+      floorAtomic: 0n,
+    })
+  })
+
+  it("hands the gateway the floor the burn was priced on, not a quote a hair off it", async () => {
+    await pick("USDC")
+    await type("20")
+    expect(routes.USDC.amounts.at(-1)).toBe(parseUnits("20.35", 18))
+    // The next quotes answer one atomic unit higher: the burn does not chase them.
+    routes.USDC.floor = parseUnits("0.35", 18) + 1n
+    await click("$10")
+    await click("$5")
+    expect(routes.USDC.amounts.at(-1)).toBe(parseUnits("20.35", 18))
+    await click("Review")
+    expect(row("Withdrawal fee")).toBe("$0.80")
+    await click("Withdraw privately")
+    const [, input] = submit.mock.calls[0]!
+    expect(input.quotes.funds.floorAtomic).toBe(parseUnits("0.35", 18))
+    expect(input.quotes.gas.floorAtomic).toBe(parseUnits("0.45", 18))
   })
 
   it("prices each burn with its own floor on top", async () => {
@@ -363,7 +417,6 @@ describe("WithdrawFreshModal", () => {
       await toReview()
       expect(speed()).toBe("Faster")
       expect((picker() as HTMLButtonElement).disabled).toBe(true)
-      expect(container.textContent).not.toContain("The tip is paid either way")
       expect(row("Withdrawal fee")).toBe("$0.55")
       await click("Withdraw privately")
       expect(sentTips()).toEqual([0n, 0n])
@@ -375,8 +428,8 @@ describe("WithdrawFreshModal", () => {
       expect(speed()).toBe("Standard")
       const options = await openSpeeds()
       expect(options.map((o) => o.textContent)).toEqual([
-        "StandardAbout 44 min",
-        "FasterAbout 12 min · 0.5 DAI",
+        "StandardAbout 44 min once confirmed",
+        "FasterAbout 12 min once confirmed · 0.5 DAI",
       ])
       await act(async () => options[1]!.click())
       expect(speed()).toBe("Faster")
@@ -391,13 +444,25 @@ describe("WithdrawFreshModal", () => {
       })
     })
 
+    it("keeps a maxed amount and greys Faster out: no tip fits on top of MAX", async () => {
+      faster.offer = offer
+      await click("MAX")
+      expect(input().value).toBe("94.45")
+      await click("Review")
+      const [, fasterOption] = await openSpeeds()
+      expect(fasterOption!.disabled).toBe(true)
+      expect(fasterOption!.textContent).toBe(`Faster${speedCopy.BALANCE_TIP_BLOCKED_COPY}`)
+      expect(row("Send")).toBe("$94.45")
+      expect(row("Sending total")).toBe("$100")
+    })
+
     it("disables Faster when the balance can't cover the tip", async () => {
       // $25.55 at Standard leaves $74.45.
       faster.offer = { ...offer, proverTip: parseUnits("75", 18) }
       await toReview()
       const [, fasterOption] = await openSpeeds()
       expect(fasterOption!.disabled).toBe(true)
-      expect(fasterOption!.textContent).toBe(`Faster${sheet.BALANCE_TIP_BLOCKED_COPY}`)
+      expect(fasterOption!.textContent).toBe(`Faster${speedCopy.BALANCE_TIP_BLOCKED_COPY}`)
       await act(async () => picker().click())
       await click("Withdraw privately")
       expect(sentTips()).toEqual([0n, 0n])
@@ -407,7 +472,7 @@ describe("WithdrawFreshModal", () => {
       await click("Review")
       const [, fits] = await openSpeeds()
       expect(fits!.disabled).toBe(false)
-      expect(fits!.textContent).toBe("FasterAbout 12 min · 74 DAI")
+      expect(fits!.textContent).toBe("FasterAbout 12 min once confirmed · 74 DAI")
     })
   })
 
@@ -671,23 +736,25 @@ describe("WithdrawFreshModal", () => {
         await click("Review")
         const [, fasterOption] = await openSpeeds()
         expect(fasterOption!.disabled).toBe(true)
-        expect(fasterOption!.textContent).toBe(`Faster${sheet.LIMIT_TIP_BLOCKED_COPY}`)
+        expect(fasterOption!.textContent).toBe(`Faster${speedCopy.LIMIT_TIP_BLOCKED_COPY}`)
         await act(async () => picker().click())
         await click("Withdraw privately")
         expect(submit.mock.calls[0][1].quotes.funds.proverTip).toBe(0n)
       })
 
-      it("lowers a maxed amount to fit its tip under the limit", async () => {
+      it("keeps a maxed amount and refuses the tip that would put it over the limit", async () => {
         await click("MAX")
+        expect(input().value).toBe("2499.9")
         await click("Review")
         const [, fasterOption] = await openSpeeds()
-        expect(fasterOption!.disabled).toBe(false)
-        await act(async () => fasterOption!.click())
-        expect(routes.DAI.amounts.at(-1)).toBe(parseUnits("2500", 18))
+        expect(fasterOption!.disabled).toBe(true)
+        expect(fasterOption!.textContent).toBe(`Faster${speedCopy.LIMIT_TIP_BLOCKED_COPY}`)
+        expect(row("Send")).toBe("$2499.90")
+        await act(async () => picker().click())
         await click("Withdraw privately")
         expect(submit.mock.calls[0][1]).toMatchObject({
-          fundsDisplay: "2499.4",
-          quotes: { funds: { proverTip: TIP, floorAtomic: routes.DAI.floor + TIP } },
+          fundsDisplay: "2499.9",
+          quotes: { funds: { proverTip: 0n } },
         })
       })
     })

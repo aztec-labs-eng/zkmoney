@@ -10,6 +10,7 @@ import {
   SingleSaltProviderError,
   UnsupportedProviderError,
   deriveMskHexFromPrf,
+  passkeyWritten,
   type PasskeyCeremony,
   type PasskeyRequestHook,
   type PasskeyRequestScope,
@@ -267,6 +268,9 @@ describe("only measured providers may create a campaign account", () => {
     await expect(selectCampaignIdentity("create", "alice")).rejects.toThrow(/Bitwarden/)
     expect(currentCampaignIdentity()).toBeUndefined()
     expect(localStorage.getItem("lcw.passkey-hint")).toBeNull()
+    // The refusal reaches the screen as the driver threw it: marked as written.
+    const refused = await selectCampaignIdentity("create", "alice").catch((e: unknown) => e)
+    expect(passkeyWritten(refused)).toBe(true)
   })
 
   it("admits a measured manager and an all-zero id", async () => {

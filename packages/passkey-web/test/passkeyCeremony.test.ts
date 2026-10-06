@@ -20,7 +20,11 @@ import {
   requestHeldMs,
 } from "../src/ceremony/passkeyCeremony.js"
 import { decodeUserHandle, encodeUserHandle } from "../src/ceremony/userHandle.js"
-import { RelatedOriginPasskeyError, isPasskeyCancelled } from "../src/policy/passkeyErrors.js"
+import {
+  RelatedOriginPasskeyError,
+  isPasskeyCancelled,
+  passkeyWritten,
+} from "../src/policy/passkeyErrors.js"
 import { providerSlugFor } from "../src/policy/passkeyProviders.js"
 import { IOS_FLOOR_COPY } from "../src/policy/refusalCopy.js"
 import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony.js"
@@ -640,14 +644,17 @@ describe("BrowserPasskeyCeremony create", () => {
       authData.set(bad, 56)
       return authData
     })()
-    await expect(
-      stubCreate({
-        attestationObject: attestationOf(notP256).buffer,
-        getPublicKeyAlgorithm: () => -257,
-        getPublicKey: () => null,
-        getAuthenticatorData: () => notP256.buffer,
-      }),
-    ).rejects.toThrow(/algorithm -257 by fbfc3007-154e-4ecc-8c0b-6e020557d7bd, not ES256/)
+    const error = await stubCreate({
+      attestationObject: attestationOf(notP256).buffer,
+      getPublicKeyAlgorithm: () => -257,
+      getPublicKey: () => null,
+      getAuthenticatorData: () => notP256.buffer,
+    }).catch((e: unknown) => e)
+    expect((error as Error).message).toMatch(
+      /algorithm -257 by fbfc3007-154e-4ecc-8c0b-6e020557d7bd, not ES256/,
+    )
+    // The authenticator saved the key before the wallet could refuse it.
+    expect(passkeyWritten(error)).toBe(true)
   })
 
   it("names an unreported algorithm and an unknown provider when nothing can be read", async () => {
@@ -778,6 +785,7 @@ describe("BrowserPasskeyCeremony create", () => {
         { onRequest: hook },
       )
       await expect(failing).rejects.toBe(accessorError)
+      expect(passkeyWritten(accessorError)).toBe(true)
       expect(phases()).toEqual(["issued", "answered"])
       expect(answeredEvidence(heard)).toMatchObject({
         backupEligible: true,
@@ -797,6 +805,7 @@ describe("BrowserPasskeyCeremony create", () => {
         { onRequest: hook },
       )
       await expect(failing).rejects.toBe(extensionError)
+      expect(passkeyWritten(extensionError)).toBe(true)
       expect(phases()).toEqual(["issued", "answered"])
       expect(providerSlugFor(answeredEvidence(heard).aaguid)).toBe("icloud_keychain")
     })
@@ -854,6 +863,7 @@ describe("BrowserPasskeyCeremony create", () => {
         .catch((e: unknown) => e)
       expect(phases()).toEqual(["issued"])
       expect(isNoCredentialError(error)).toBe(true)
+      expect(passkeyWritten(error)).toBe(false)
     })
   })
 })
@@ -1136,5 +1146,12 @@ describe("extension refusals", () => {
   ])("keeps %s", async (_, browserError) => {
     const thrown = browserError()
     expect(await rejection("assert", "localhost", thrown)).toBe(thrown)
+  })
+
+  it("a first prompt's own rejection is passed through unmarked: nothing was saved", async () => {
+    const thrown = new DOMException("Dismissed", "NotAllowedError")
+    const error = await rejection("create", "localhost", thrown)
+    expect(error).toBe(thrown)
+    expect(passkeyWritten(error)).toBe(false)
   })
 })

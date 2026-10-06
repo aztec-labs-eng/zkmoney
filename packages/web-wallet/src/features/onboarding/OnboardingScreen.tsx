@@ -55,13 +55,15 @@ import {
   type RefusalState,
   type RouteRefusal,
 } from "../identity/PasskeyRefusal"
-import { GateStep, PhoneSteps } from "../identity/PhoneSteps"
+import { GateStep, PasskeyWarn, PhoneSteps } from "../identity/PhoneSteps"
 import { signOut } from "../identity/signOut"
 import {
+  PHONE_STEPS_COPY,
   currentDevicePosture,
   currentOpenInBrowserHref,
   inAppBrowserRefusal,
   isPasskeyPolicyError,
+  passkeyWritten,
   type PasskeyAttemptContext,
   type PasskeyAttemptHandle,
   type PasskeyRequestScope,
@@ -888,12 +890,22 @@ export function OnboardingScreen({
           (lastAttempt.current === CREATE_PASSKEY || lastAttempt.current === HANDOFF_PASSKEY) &&
           !loadWalletIdentity()
         const unusable = portable ? inAppBrowserRefusal(err) : undefined
+        const leftover = passkeyWritten(err)
         if (unusable) {
-          setModalRefusal({ ...unusable, cause: err })
+          setModalRefusal({ ...unusable, cause: err, leftover })
           // Held while a hand-off's spinner waits, so the wait ends on the card rather than the terms.
           setStep("create")
         } else if (isPasskeyPolicyError(err)) {
-          setModalRefusal({ name: err.name, message: err.message })
+          setModalRefusal({ name: err.name, message: err.message, leftover })
+        } else if (leftover) {
+          // A passkey was saved before this failed, so the card that links the cleanup shows it.
+          const { name } = err as { name?: unknown }
+          setModalRefusal({
+            name: typeof name === "string" ? name : "Error",
+            message: passkeyErrorMessage(err),
+            cause: err,
+            leftover,
+          })
         } else {
           setModalError(mode === "create" ? passkeyErrorMessage(err) : enterErrorMessage(err))
         }
@@ -2466,6 +2478,9 @@ export function OnboardingScreen({
   // included, since what it lands needs no prompt here.
   const inAppWait = inAppHold && modalBusy
   const inAppCard = inAppHold && !modalBusy && !(step === "create" && modalRefusal)
+  // The sheet's button stays beside a refusal card only where it is not a second retry: the in-app
+  // card borrows it as its retry, and a payment-link signup starts another passkey with it.
+  const refusalKeepsActions = !!refusalRow?.retry && (inAppRefusal || fromPaylink)
 
   // The ceremony's own surface, shared by the terms sheet and the ticket signup's welcome step:
   // refusals and errors above, then the CTA or whatever the ceremony shows in its place.
@@ -2647,8 +2662,8 @@ export function OnboardingScreen({
         cancelLabel="Cancel"
         onCancel={adopting ? undefined : cancelModalOp}
       />
-    ) : (modalRefusal && !refusalFor(modalRefusal).retry) || inAppCard ? null : ticketSheet ? (
-      // A refusal another attempt cannot fix, or the in-app card, leaves only its exit.
+    ) : (refusalRow && !refusalKeepsActions) || inAppCard ? null : ticketSheet ? (
+      // A refusal or the in-app card leaves only what the card itself offers.
       <PhoneSteps
         reach={sheetReach ?? "unknown"}
         details={ticketSplit}
@@ -2660,6 +2675,12 @@ export function OnboardingScreen({
       />
     ) : (
       <div className="ww-deposit-actions">
+        {/* A laptop reads this on its sheet; a phone has no sheet, so it reads it with its button. */}
+        {currentDevicePosture() === "phone" && (
+          <PasskeyWarn testId="passkey-loss-notice">
+            <p>{PHONE_STEPS_COPY.loss.line}</p>
+          </PasskeyWarn>
+        )}
         <PrimaryGradientButton
           title={
             fromPaylink
