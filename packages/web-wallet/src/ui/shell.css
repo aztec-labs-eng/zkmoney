@@ -381,17 +381,17 @@
   font-weight: 500;
 }
 
-/* Home: 434px wallet card beside a 346px banner rail; the rail hides ≤1180px. */
+/* Home: the wallet card over a row of promo tiles. */
 .ww-home {
   display: flex;
-  align-items: flex-start;
-  gap: 32px;
+  flex-direction: column;
+  gap: 24px;
 }
 .ww-home > * {
   min-width: 0;
 }
 .ww-home__wallet {
-  flex: 1 1 434px;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -401,12 +401,6 @@
   border-radius: var(--radius-16);
   background: var(--surface-faint);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-}
-.ww-home__rail {
-  flex: 0 1 346px;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
 }
 .ww-home__balance {
   width: 100%;
@@ -615,29 +609,7 @@
   text-align: left;
   cursor: pointer;
 }
-/* Home rail "Quick actions": one slide per view in a native snap scroller. */
-.ww-quick {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.ww-quick__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 20px;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--text-primary);
-}
-.ww-quick__arrows {
-  display: flex;
-  gap: 16px;
-}
-.ww-quick__arrows button:first-child svg {
-  transform: scaleX(-1);
-}
+/* Home promos: one tile per view in a native snap scroller. */
 .ww-quick__slides {
   display: flex;
   gap: 16px;
@@ -693,31 +665,6 @@
   left: 229px;
   width: 169px;
   transform: rotate(-21.3deg);
-}
-.ww-quick__stepper {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.5;
-  letter-spacing: -0.132px;
-}
-.ww-quick__track {
-  width: 62px;
-  height: 12px;
-  overflow: hidden;
-  border-radius: var(--radius-full);
-  background: rgba(253, 253, 253, 0.2);
-}
-.ww-quick__track span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: rgba(253, 253, 253, 0.7);
-}
-.ww-shell .ww-banner--row {
-  padding: 24px 16px;
 }
 /* The one registration sheet (Figma 10788:26927 / 10788:27111). The sheet sizes to its content up
    to the viewport, then clips while the card inside it scrolls, which keeps the close button in
@@ -1007,11 +954,6 @@
     display: none;
   }
 }
-.ww-shell .ww-banner--row img {
-  width: 64px;
-  height: 64px;
-  flex: none;
-}
 .ww-banner__text {
   flex: 1;
   min-width: 0;
@@ -1029,8 +971,7 @@
   line-height: 1.2;
   opacity: 0.75;
 }
-.ww-banner__chevron,
-.ww-shell .ww-quick__arrows button {
+.ww-banner__chevron {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1040,113 +981,8 @@
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.3);
 }
-.ww-shell .ww-banner--ios {
-  padding-left: 120px;
-  cursor: default;
-}
-.ww-shell .ww-banner--ios img {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 104px;
-  height: 104px;
-}
-
-.ww-invite-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 24px;
-  box-sizing: border-box;
-  border-radius: var(--radius-16);
-  background: var(--surface-faint);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-}
-.ww-invite-card__title {
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-  color: var(--text-primary);
-}
-.ww-invite-card__art {
-  width: 80px;
-  height: 80px;
-}
-.ww-shell .ww-invite-card__close {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.12);
-  color: rgba(255, 255, 255, 0.6);
-  cursor: pointer;
-}
-.ww-invite-card__field {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  height: 48px;
-  padding: 12px;
-  box-sizing: border-box;
-  border-radius: var(--radius-12);
-  background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-.ww-invite-card__field > button {
-  display: inline-flex;
-}
-.ww-invite-card__field code {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: right;
-  font: inherit;
-  color: var(--text-primary);
-}
-.ww-invite-card__buttons {
-  width: 100%;
-  display: flex;
-  gap: 8px;
-}
-.ww-shell .ww-invite-card__buttons button {
-  flex: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 12px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-  color: #fff;
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 24px;
-  cursor: pointer;
-}
 
 @media (max-width: 1180px) {
-  .ww-home__rail {
-    display: none;
-  }
-  .ww-home__wallet {
-    flex: 1;
-    width: 100%;
-  }
   .ww-content {
     padding: 32px 32px 64px;
   }
@@ -1482,10 +1318,6 @@
   }
   .ww-shell--home .ww-content {
     gap: 39px;
-  }
-  .ww-home {
-    flex-direction: column;
-    gap: 24px;
   }
   .ww-home__wallet {
     padding: 0;
@@ -6406,4 +6238,674 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 13px;
   line-height: 1.5;
   color: var(--accent-pink);
+}
+
+/* Home promos row and the Savings tile. */
+.ww-home__promos {
+  width: 100%;
+}
+.ww-shell .ww-quick__slide--savings {
+  background: linear-gradient(90deg, #7c3aed 0%, #2563eb 100%);
+}
+.ww-quick__slide--savings img {
+  top: 12px;
+  left: 226px;
+  width: 130px;
+}
+.ww-shell .ww-quick__slide--savings .ww-banner__body {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* The account pill on Home and its menu. */
+.ww-account-switcher {
+  position: relative;
+}
+.ww-shell .ww-account-switcher__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(111, 162, 255, 0.16);
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 500;
+}
+.ww-shell .ww-account-switcher__trigger[aria-expanded="true"] {
+  background: linear-gradient(110deg, #a600ff, #009cff);
+}
+.ww-account-switcher__menu {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 0;
+  z-index: 20;
+  width: min(374px, calc(100vw - 64px));
+  padding: 12px;
+  box-sizing: border-box;
+  border-radius: var(--radius-12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #141419;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  color: var(--text-primary);
+  font-size: 13px;
+  text-align: left;
+}
+.ww-account-switcher__menu > small {
+  display: block;
+  padding-bottom: 10px;
+  color: var(--text-secondary);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.ww-shell .ww-account-switcher__menu > button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px;
+  margin-top: 8px;
+  border-radius: 9px;
+  color: inherit;
+  text-align: left;
+}
+.ww-shell .ww-account-switcher__menu > button[aria-selected="true"],
+.ww-shell .ww-account-switcher__menu > button:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-account-switcher__menu button > span:nth-child(2) {
+  display: grid;
+  gap: 2px;
+}
+.ww-account-switcher__menu small {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.ww-account-switcher__menu strong {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.ww-account-switcher__check {
+  width: 14px;
+  color: #56e79d;
+}
+.ww-account-switcher__avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: linear-gradient(130deg, #a600ff, #009cff);
+  color: #fff;
+  font-weight: 600;
+}
+.ww-account-switcher__total {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding: 10px 8px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  color: var(--text-secondary);
+}
+.ww-account-switcher__total b {
+  color: var(--text-primary);
+}
+
+/* Small labels: the rate, the token, a state. */
+.ww-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.ww-pill--green {
+  background: rgba(86, 231, 157, 0.12);
+  color: #56e79d;
+}
+.ww-pill--green::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ww-pill--gold {
+  background: rgba(238, 208, 78, 0.12);
+  color: #eed04e;
+}
+.ww-shell .ww-pill--muted {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+}
+.ww-home__balance .ww-pill {
+  align-self: flex-start;
+}
+
+/* The Savings page. */
+.ww-savings {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.ww-savings__hero {
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 25px;
+}
+.ww-savings__hero .ww-home__balance {
+  width: auto;
+}
+.ww-savings__hero .ww-home__balance-label {
+  gap: 10px;
+}
+.ww-savings__stats {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-savings__stats b {
+  color: var(--text-primary);
+}
+.ww-shell .ww-savings__stats button {
+  color: #56e79d;
+}
+.ww-savings__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.ww-savings__actions .zkm-quick-actions {
+  width: auto;
+}
+.ww-savings__actions small {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.ww-savings__columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  align-items: start;
+}
+.ww-savings__col {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.ww-savings__card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 21px;
+  box-sizing: border-box;
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+.ww-savings__card h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-savings__card h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-shell .ww-savings__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.ww-savings__glyph {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(238, 208, 78, 0.14);
+  color: #eed04e;
+  font-size: 18px;
+  font-weight: 600;
+}
+.ww-savings__glyph--small {
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+}
+.ww-savings__token {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.ww-savings__token > span:nth-child(2) {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+.ww-savings__token small,
+.ww-savings__token-rate small {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.ww-savings__token-rate {
+  display: grid;
+  gap: 2px;
+  text-align: right;
+}
+.ww-savings__token-rate b {
+  color: #56e79d;
+}
+.ww-savings__points {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.ww-savings__points li::marker {
+  color: #56e79d;
+}
+.ww-savings__other {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.ww-savings__other em {
+  flex: 1;
+  font-style: normal;
+  font-size: 12px;
+  color: #56e79d;
+}
+
+/* The calculator, on the page card and in its sheet. */
+.ww-calc {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+}
+.ww-calc__fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.ww-calc[data-detailed] .ww-calc__fields {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+.ww-calc__field {
+  display: grid;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.ww-calc__box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 13px;
+  border-radius: var(--radius-12);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.ww-calc__box input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  outline: none;
+}
+.ww-calc__box small {
+  flex: none;
+  font-size: 11px;
+}
+.ww-calc__horizon {
+  display: flex;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-shell .ww-calc__horizon button {
+  flex: 1;
+  padding: 5px;
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-shell .ww-calc__horizon button[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.ww-calc__result {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-calc__result b {
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-calc__result em {
+  font-style: normal;
+  color: #56e79d;
+}
+.ww-calc__legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.ww-calc__legend i,
+.ww-calc i[data-kind] {
+  display: inline-block;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.25);
+}
+.ww-calc__legend i {
+  width: 10px;
+  height: 10px;
+}
+.ww-calc i[data-kind="earned"] {
+  background: #56e79d;
+}
+.ww-calc__split {
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: #56e79d;
+  overflow: hidden;
+}
+.ww-calc__split i {
+  display: block;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.25);
+}
+.ww-calc__bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 190px;
+}
+.ww-calc__bar {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 48px;
+  font-size: 11px;
+  text-align: center;
+}
+.ww-calc__bar > span,
+.ww-calc__bar > small {
+  flex: none;
+  padding: 2px 0;
+  color: var(--text-secondary);
+}
+.ww-calc__bar > i {
+  display: block;
+  min-height: 2px;
+  border-radius: 0;
+}
+.ww-calc__bar > i[data-kind="earned"] {
+  border-radius: 4px 4px 0 0;
+}
+.ww-calc__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-calc__table th {
+  font-weight: 500;
+  text-align: right;
+}
+.ww-calc__table th:first-child,
+.ww-calc__table td:first-child {
+  text-align: left;
+}
+.ww-calc__table td {
+  padding: 8px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  text-align: right;
+  color: var(--text-primary);
+}
+.ww-calc__table em {
+  font-style: normal;
+  color: #56e79d;
+}
+
+/* The Savings sheets: details, choose how to earn, the calculator. */
+.ww-modal.ww-savings-sheet {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  align-items: stretch;
+  gap: 20px;
+  padding: 32px;
+  text-align: left;
+}
+.ww-savings-sheet__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ww-savings-sheet__head > span:last-child {
+  display: grid;
+  gap: 2px;
+}
+.ww-savings-sheet__head small {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-savings-sheet__rate {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.ww-savings-sheet__rate b {
+  margin-right: 8px;
+  font-size: 32px;
+  font-weight: 600;
+  color: #56e79d;
+}
+.ww-savings-sheet__section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 13px;
+}
+.ww-savings-sheet__section h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-savings-sheet__history {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  height: 150px;
+}
+.ww-savings-sheet__history > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  justify-content: flex-end;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.ww-savings-sheet__history i {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.15);
+}
+.ww-savings-sheet__history > div[data-current] i {
+  background: #56e79d;
+}
+.ww-savings-sheet__history > div[data-current] > span {
+  color: #56e79d;
+}
+.ww-savings-sheet__sources {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+}
+.ww-savings-sheet__sources i {
+  border-radius: 5px;
+}
+.ww-savings-sheet__sources i:nth-child(1) {
+  background: #3b82f6;
+}
+.ww-savings-sheet__sources i:nth-child(2) {
+  background: #a855f7;
+}
+.ww-savings-sheet__sources i:nth-child(3) {
+  background: #56e79d;
+}
+.ww-savings-sheet__legend {
+  display: flex;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-savings-sheet__question {
+  padding: 10px 14px;
+  border-radius: var(--radius-12);
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-savings-sheet__question summary {
+  cursor: pointer;
+  color: var(--text-primary);
+}
+.ww-savings-sheet__question p {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.ww-savings-options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ww-savings-option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--radius-12);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 13px;
+}
+.ww-savings-option[data-active] {
+  border-color: rgba(86, 231, 157, 0.5);
+}
+.ww-savings-option__text {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+.ww-savings-option__text em {
+  margin-left: 6px;
+  font-style: normal;
+  color: #56e79d;
+}
+.ww-savings-option__text small,
+.ww-savings-option__side small {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.ww-savings-option__side {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+.ww-savings-option__side label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+/* The Move sheet's direction strip. */
+.ww-move__route {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--radius-12);
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-move__route > span {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.ww-move__route small {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.ww-shell .ww-move__swap {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+@media (max-width: 640px) {
+  .ww-savings__hero {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ww-savings__actions {
+    align-items: stretch;
+  }
+  .ww-savings__actions .zkm-quick-actions {
+    width: 100%;
+  }
+  .ww-savings__columns,
+  .ww-calc[data-detailed] .ww-calc__fields {
+    grid-template-columns: 1fr;
+  }
 }

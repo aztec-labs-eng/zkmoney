@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
   markAllRead: vi.fn(),
   logout: vi.fn(),
 }))
+// Savings reads the booted profile, which this suite never boots.
+vi.mock("../src/features/savings/savingsGateway", () => ({ savingsConfigured: () => false }))
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
 )

@@ -26,6 +26,7 @@ import { useNotificationsPanelOpen } from "./NotificationsPanel"
 import { NotificationsBell } from "./NotificationsBell"
 import { ContactStorage, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { isDemoMode } from "../dev/demoFlag"
+import { savingsConfigured } from "../features/savings/savingsGateway"
 import { createContext, useContext, useMemo } from "react"
 import "./shell.css"
 
@@ -52,6 +53,7 @@ const NAV_MAIN: NavItem[] = [
   { label: "Send", icon: "send", path: "/send" },
   { label: "Receive", icon: "arrow-down", path: "/receive" },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
+  { label: "Savings", icon: "earn", path: "/savings" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
 const NAV_PHONE: NavItem[] = [
@@ -61,13 +63,17 @@ const NAV_PHONE: NavItem[] = [
   { label: "Receive", icon: "arrow-down", path: "/receive" },
   { label: "Send", icon: "send", path: "/send" },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
+  { label: "Savings", icon: "earn", path: "/savings" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
 const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
 /** Phone tab bar: Home and the four payment actions, in the menu's order. */
 const NAV_TABS: NavItem[] = NAV_PHONE.filter(
-  ({ path }) => path !== "/contacts" && path !== "/activity",
+  ({ path }) => path !== "/contacts" && path !== "/activity" && path !== "/savings",
 )
+/** Savings shows only where the profile lists its asset. */
+const navItems = (items: NavItem[]) =>
+  items.filter((item) => item.path !== "/savings" || savingsConfigured())
 /** Routes that move money: with a name still waiting for its deposit they raise the activation sheet. */
 const ACTIVATION_GATED = new Set(["/deposit", "/send", "/receive", "/withdraw"])
 
@@ -287,7 +293,7 @@ export function SidebarLayout({
       </div>
       <hr className="ww-divider" />
       <div className="ww-sidebar__menu">
-        {(phone ? NAV_PHONE : NAV_MAIN).map(navButton)}
+        {navItems(phone ? NAV_PHONE : NAV_MAIN).map(navButton)}
         <hr className="ww-divider" />
         {navButton(NAV_SETTINGS)}
       </div>

@@ -5,6 +5,7 @@ import {
   createArtifactPinResolver,
   resolveWalletProfile,
   type ConfigProfileErrorCode,
+  type ConfigVersion,
   type WalletProfileBoot,
   type ResolveWalletProfileInput,
 } from "@obsidion/config-client"
@@ -33,6 +34,9 @@ import { http } from "viem"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
 export type EndpointSource = "settings" | "default"
+
+/** An asset the profile lists: an oxide deployment in the same manifest as the wallet token's. */
+export type ProfileAsset = NonNullable<ConfigVersion["assets"]>[number]
 
 /** Who chose an endpoint's URL, and whether it normalizes to the build/profile default's. */
 export interface EndpointProvenance {
@@ -119,6 +123,8 @@ export type WebWalletConfig = {
    * policy oxide's relayer enforces, or the client verdict and the relayer's disagree.
    */
   predicate?: PredicateScreeningConfig
+  /** The version's assets, the wallet token among them. Empty where the profile lists none. */
+  assets: ProfileAsset[]
 }
 
 const XMTP_ENVS = ["local", "dev", "production"] as const
@@ -287,7 +293,7 @@ export function resolveNetwork(env: Record<string, string | undefined>): Network
  */
 export type BaseWebWalletConfig = Omit<
   WebWalletConfig,
-  "oxideProfile" | "endpoints" | "nodeEndpointDigest" | "profileRollupVersion"
+  "oxideProfile" | "endpoints" | "nodeEndpointDigest" | "profileRollupVersion" | "assets"
 >
 
 /** The campaign URL as baked, once its origin has passed the hand-off's rule (see campaignOrigin.ts). */
@@ -436,6 +442,7 @@ function mergeProfileConfig(
     xmtpEnv: env.VITE_XMTP_ENV ? base.xmtpEnv : boot.profile.shared.xmtpEnv,
     oxideProfile,
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
+    assets: boot.version.assets ?? [],
   }
 }
 

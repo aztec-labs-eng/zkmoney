@@ -1,0 +1,271 @@
+/**
+ * Savings for the browser: the profile's sUSDS asset composed over the rails a withdrawal uses. A
+ * move burns into a Sky escrow through `runBurn`; Main's relayer releases and runs the escrow; the
+ * settle pass claims its deposit on the destination token. Nothing here calls a contract itself.
+ */
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import {
+  TokenService,
+  nextOperationId,
+  readPortalWithdrawalState,
+  registerBroadcaster,
+  type ContractService,
+  type ObsidionAccount,
+  type ObsidionWallet,
+} from "@obsidion/sdk"
+import {
+  buildSavingsMove,
+  createOxideTeeSignerSource,
+  quoteSavingsMove,
+  readSavingsPosition,
+  readSavingsVault,
+  resolveSkyFactory,
+  settleSavingsMoves,
+  tupleField,
+  type SavingsDeployments,
+  type SavingsDirection,
+  type SavingsMoveRecord,
+  type SavingsMoveStage,
+  type SavingsPosition,
+  type SavingsSource,
+  type SkyFactory,
+} from "@obsidion/front-core"
+import { formatUnits, type Address, type Hex } from "viem"
+import { getConfig, type ProfileAsset, type WebWalletConfig } from "../../config/env"
+import { getAssetTuple, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
+import { maybeRefuelFpc } from "../fees/fpcRefuel"
+import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
+import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
+import { RAIL_REGISTERED } from "../onboarding/rails"
+import { runOperation, type OperationHandle } from "../operations/operations"
+import { getWithdrawalStore, ownSwapRecoverer, runBurn } from "../withdraw/withdrawGateway"
+import { getSavingsMoveStore } from "./savingsMoveStore"
+
+export const SAVINGS_ASSET = "sUSDS"
+
+/** The profile's savings asset; undefined where the profile lists none. */
+export const savingsAsset = (config: WebWalletConfig): ProfileAsset | undefined =>
+  config.assets.find((asset) => asset.symbol === SAVINGS_ASSET)
+
+/** Whether the booted profile lists a savings asset: what shows the Savings surfaces at all. */
+export const savingsConfigured = (): boolean => !!savingsAsset(getConfig())
+
+export interface SavingsDeps {
+  wallet: ObsidionWallet
+  account: ObsidionAccount
+  contractService: ContractService
+  /** Main's token service: the source of a move in, and what claims a move out. */
+  tokenService: TokenService
+}
+
+/** How long one position read answers for; Home and the Savings page read together. */
+const READ_TTL_MS = 5_000
+
+/** A promise kept until it fails, so one read serves every caller and a failure is retried. */
+function once<T>(make: () => Promise<T>): () => Promise<T> {
+  let pending: Promise<T> | undefined
+  return () => {
+    if (!pending) {
+      const made = make()
+      pending = made
+      made.catch(() => {
+        if (pending === made) pending = undefined
+      })
+    }
+    return pending
+  }
+}
+
+export function createSavingsSource(deps: SavingsDeps): SavingsSource {
+  const config = getConfig()
+  const savingsTuple = getAssetTuple(config, SAVINGS_ASSET)
+  if (!savingsTuple) throw new Error(`The profile lists no ${SAVINGS_ASSET} asset`)
+  const client = l1PublicClient(config)
+  const moves = getSavingsMoveStore()
+  const deployments = once<SavingsDeployments>(async () => {
+    const [main, savings] = await Promise.all([getOxideTuple(config), savingsTuple])
+    return { main, savings }
+  })
+  const factory = once<SkyFactory>(async () => resolveSkyFactory(client, await deployments()))
+  const savingsToken = once<TokenService>(async () => {
+    const { savings } = await deployments()
+    const l2Token = AztecAddress.fromStringUnsafe(savings.l2Token)
+    const service = await TokenService.create(deps.wallet, deps.account, l2Token)
+    const signer = await createOxideTeeSignerSource({
+      l1RpcUrl: config.l1RpcUrl,
+      l1Chain: config.l1Chain,
+      transformEnclaveUrl: (url) => (config.enclaveUrl ? `${config.enclaveUrl}/rpc` : url),
+      getNode: () => deps.wallet.node,
+      getTokenAddress: async () => l2Token,
+      getTuple: () => savings,
+    }).load()
+    if (signer) service.setTeeSigner(signer)
+    else
+      console.warn("[savingsGateway] the Savings co-signer is not reachable; moves out will fail")
+    return service
+  })
+  const vault = once<Address>(async () =>
+    readSavingsVault(client, tupleField((await deployments()).savings, "portal")),
+  )
+  let lastRead: { at: number; value: Promise<SavingsPosition> } | undefined
+
+  const read = () => {
+    const now = Date.now()
+    if (lastRead && now - lastRead.at < READ_TTL_MS) return lastRead.value
+    const value = (async () => {
+      const [token, address] = await Promise.all([savingsToken(), vault()])
+      return readSavingsPosition(client, address, await token.getBalance())
+    })()
+    lastRead = { at: now, value }
+    value.catch(() => {
+      if (lastRead?.value === value) lastRead = undefined
+    })
+    return value
+  }
+
+  const quote = async (direction: SavingsDirection, amount: bigint) =>
+    quoteSavingsMove(
+      {
+        client,
+        deployments: await deployments(),
+        factory: await factory(),
+        cutOf: (portal) => fpcFundingCut(client, portal),
+      },
+      direction,
+      amount,
+    )
+
+  const moveFlow = async (
+    op: OperationHandle,
+    direction: SavingsDirection,
+    amount: bigint,
+    onStage: (stage: SavingsMoveStage) => void,
+  ): Promise<SavingsMoveRecord> => {
+    onStage("building")
+    const { main, savings } = await deployments()
+    const source = direction === "in" ? main : savings
+    const sourceToken = direction === "in" ? deps.tokenService : await savingsToken()
+    if (direction === "in") assertWithinWithdrawalLimit(amount)
+    if ((await sourceToken.getBalance()) < amount) throw new Error("Balance not enough")
+    const priced = await quote(direction, amount)
+    const recoverer = await ownSwapRecoverer(main)
+    const broadcaster = await registerBroadcaster(
+      deps.wallet,
+      deps.contractService,
+      tupleField(main, "l2Broadcaster"),
+    )
+    const build = await buildSavingsMove(
+      {
+        broadcaster,
+        deployments: { main, savings },
+        factory: await factory(),
+        masterSecret: recoverer.secret,
+        recipient: deps.account.getAddress(),
+        recoveryAccount: recoverer.account,
+      },
+      priced,
+    )
+    const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
+    const portal = await readPortalWithdrawalState(client, tupleField(source, "portal"))
+    const token = await sourceToken.fetchTokenInformation()
+    // The escrow's deposit lands after the burn, so its search starts here.
+    const depositScanFrom = (await client.getBlockNumber()).toString()
+    const { record, result } = await runBurn({
+      op,
+      wallet: deps.wallet,
+      record: {
+        recipient: build.escrow,
+        recipientProvenance: "saved-recipient",
+        recipientAlias: direction === "in" ? "Savings" : "Main",
+        amount: formatUnits(amount, DEFAULT_DECIMALS),
+        rawAmount: amount.toString(),
+        relayerTip: priced.releaseTip.toString(),
+        fpcFundingCut: priced.sourceCut.toString(),
+        tokenSymbol: token.symbol,
+        phase: "submitting",
+        startTime: Date.now(),
+        deployment: { portal: source.portal as Hex, l2Token: source.l2Token },
+        skyMove: build.skyMove,
+      },
+      burn: () => {
+        onStage("proving")
+        return sourceToken.exitToL1PrivateSponsored(
+          build.escrowOptions.escrow,
+          amount.toString(),
+          sponsor,
+          {
+            operationId: op.operationId,
+            userAccount: deps.account,
+            useRawAmount: true,
+            withdrawal: { tuple: source, portal, escrow: build.escrowOptions },
+          },
+        )
+      },
+    })
+    const move = await moves.put({
+      direction,
+      withdrawalLocalId: record.localId,
+      escrow: build.escrow,
+      nonce: build.nonce,
+      recipientCommitment: build.recipientCommitment,
+      amount: amount.toString(),
+      releaseTip: priced.releaseTip.toString(),
+      escrowTip: priced.escrowTip.toString(),
+      depositScanFrom,
+      startTime: record.startTime,
+      value: priced.value.toString(),
+      net: priced.net.toString(),
+    })
+    if (!result) return move
+    onStage("submitting")
+    try {
+      if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
+      maybeRefuelFpc({
+        ...deps,
+        fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
+      })
+    } catch (err) {
+      console.warn("[savingsGateway] move mined; sponsor bookkeeping failed:", err)
+    }
+    return move
+  }
+
+  const move: SavingsSource["move"] = (direction, amount, onStage) => {
+    const figure = `$${formatUnits(amount, DEFAULT_DECIMALS)}`
+    const summary = direction === "in" ? `${figure} to Savings` : `${figure} to Main`
+    return runOperation(
+      { operationId: nextOperationId("withdraw"), flow: "savings", summary },
+      (op) => moveFlow(op, direction, amount, onStage),
+    )
+  }
+
+  const settle = async () => {
+    const masterSecret = await getAuthService().getSecretKey()
+    if (!masterSecret) return
+    const { main, savings } = await deployments()
+    const destination = (tuple: OxideEnvTuple, claimer: () => Promise<TokenService>) => ({
+      portal: tupleField(tuple, "portal"),
+      fromBlock: BigInt(tuple.deployedAtBlock ?? 0),
+      claimer,
+    })
+    const withdrawals = getWithdrawalStore()
+    await withdrawals.load()
+    await settleSavingsMoves(
+      moves,
+      {
+        publicClient: client,
+        masterSecret,
+        recipient: deps.account.getAddress(),
+        main: destination(main, async () => deps.tokenService),
+        savings: destination(savings, savingsToken),
+      },
+      withdrawals.list(),
+    )
+  }
+
+  return { moves, read, quote, move, settle }
+}
