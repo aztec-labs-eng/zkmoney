@@ -100,7 +100,9 @@ describe("SavingsMoveDetailModal", () => {
     expect(text).toContain("Move fee-$1.65")
     expect(text).toContain("Savings receives$24.61")
     expect(text).toContain("Shares23 sUSDS")
-    expect(text).toContain("claim refused: No L1 to L2 message found")
+    expect(text).toContain("Last check")
+    expect(text).toContain("Deposit found, waiting for it to reach Aztec")
+    expect(text).not.toContain("claim refused")
     expect(text).not.toContain("To0x")
     act(() =>
       [...host.querySelectorAll("button")].find((b) => b.textContent === "Check again")!.click(),
@@ -149,14 +151,16 @@ describe("SavingsMoveDetailModal, failed", () => {
       droppedBurn: true,
       burnDroppedAt: 1_700_000_200_000,
       endTime: 1_700_000_260_000,
-      error: "Tx dropped by P2P node\n    at sendTx (…)",
+      error: `Tx dropped by P2P node: 0x${"17".repeat(32)}\n    at sendTx (…)`,
     } as WithdrawalRecord
     act(() =>
       root.render(<SavingsMoveDetailModal move={move()} burn={dropped} onClose={() => {}} />),
     )
     const note = [...host.querySelectorAll(".ww-sheet__note")].map((n) => n.textContent)
     expect(
-      note.some((n) => /^Dropped by the network .*: Tx dropped by P2P node$/.test(n ?? "")),
+      note.some((n) =>
+        /^Dropped by the network .*: Tx dropped by P2P node: 0x1717…1717$/.test(n ?? ""),
+      ),
     ).toBe(true)
     expect(host.textContent).toContain("Failed")
     expect(host.textContent).not.toContain("Check again")

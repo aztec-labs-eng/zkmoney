@@ -506,7 +506,7 @@ export function demoTransactions(now: number): Transaction[] {
  */
 const DEMO_SKY_FACTORY = "0x00000000000000000000000000000000000000f1"
 
-/** Three moves into Savings: one credited, one whose claim keeps being refused, one still releasing. */
+/** Four moves: one credited, one whose claim keeps being refused, one still releasing, one back to Main that failed. */
 export function demoSavingsMoves(now: number): {
   burns: WithdrawalRecord[]
   moves: SavingsMoveRecord[]
@@ -562,10 +562,19 @@ export function demoSavingsMoves(now: number): {
     endTime: undefined,
     finalizeTxHash: undefined,
   }
+  const failed: WithdrawalRecord = {
+    ...burn("wdraw_demo_sky_4", l1Recipient("e4"), "50", now - 2 * 3_600_000),
+    phase: "failed",
+    endTime: now - 2 * 3_600_000 + 90_000,
+    finalizeTxHash: undefined,
+    error: `Tx dropped by P2P node: 0x${"17".repeat(32)}`,
+    skyMove: { ...burn("x", l1Recipient("e4"), "50", 0).skyMove, direction: "out" as const },
+  }
   return {
-    burns: [credited, crediting, releasing],
+    burns: [credited, crediting, releasing, failed],
     moves: [
       move(releasing, "40", {}),
+      { ...move(failed, "50", {}), direction: "out" },
       move(credited, "500", {
         deposit: { inboxIndex: "103874560", amount: atomic("494.9034"), claimed: true },
         endTime: credited.endTime! + 5 * 60_000,
@@ -573,7 +582,12 @@ export function demoSavingsMoves(now: number): {
       }),
       move(crediting, "25", {
         deposit: { inboxIndex: "103781376", amount: atomic("23.2492"), claimed: false },
-        lastCheck: { at: now - 30_000, message: "claim refused: No L1 to L2 message found" },
+        lastCheck: {
+          at: now - 30_000,
+          message: `claim refused: Assertion failed: Balance too low for 0x${"35".repeat(
+            32,
+          )} at 0x${"1f".repeat(20)}`,
+        },
       }),
     ],
   }

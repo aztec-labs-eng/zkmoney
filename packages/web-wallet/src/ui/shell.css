@@ -4043,6 +4043,12 @@
   line-height: 1.5;
   color: var(--text-secondary);
 }
+/* A check or failure line under the facts: aligned with them, wrapping anywhere a long error needs. */
+.ww-sheet__note--check {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
 
 .ww-fund {
   gap: 24px;

@@ -36,6 +36,10 @@
     },
     { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true },
     { "action": "click", "role": "button", "name": "Open move details", "nth": 1 },
+    { "action": "waitFor", "text": "Dropped by the network" },
+    { "action": "screenshot", "file": "move-detail-failed.png", "state": "Move detail sheet, failed" },
+    { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true },
+    { "action": "click", "role": "button", "name": "Open move details", "nth": 2 },
     { "action": "waitFor", "text": "Last check" },
     { "action": "screenshot", "file": "move-detail.png", "state": "Move detail sheet, crediting" },
     { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true }

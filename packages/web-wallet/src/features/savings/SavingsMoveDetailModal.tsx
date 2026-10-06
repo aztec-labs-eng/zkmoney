@@ -1,9 +1,11 @@
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
+  claimCheckCopy,
   claimRefusalMessage,
   savingsMoveLabel,
   savingsValue,
+  shortHex,
   type SavingsMoveEta,
   type SavingsMoveRecord,
   type WithdrawalRecord,
@@ -45,7 +47,7 @@ export function burnFailureNote(burn: WithdrawalRecord): string | undefined {
     /dropped/i.test(burn.error ?? "")
   const at = burn.endTime ?? burn.burnDroppedAt ?? burn.phaseEnteredAt ?? burn.startTime
   const reason = burn.error
-    ? claimRefusalMessage(burn.error)
+    ? shortHex(claimRefusalMessage(burn.error))
     : dropped
     ? "the network dropped the transaction"
     : "no reason recorded"
@@ -175,12 +177,12 @@ export function SavingsMoveDetailModal({
       </div>
 
       {crediting && move.lastCheck && (
-        <p className="ww-sheet__note">
-          Last check {rowTimestamp(move.lastCheck.at)}: {move.lastCheck.message}
+        <p className="ww-sheet__note ww-sheet__note--check">
+          Last check {rowTimestamp(move.lastCheck.at)}: {claimCheckCopy(move.lastCheck.message)}
         </p>
       )}
       {burn && status.badge === "failed" && (
-        <p className="ww-sheet__note">{burnFailureNote(burn)}</p>
+        <p className="ww-sheet__note ww-sheet__note--check">{burnFailureNote(burn)}</p>
       )}
       <TabLine operationId={burn?.operationId} />
       {crediting && onCheckAgain && (
