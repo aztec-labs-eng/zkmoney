@@ -192,7 +192,7 @@ describe("the live browser", () => {
     expect(currentIsInAppBrowser()).toBe(false)
   })
 
-  it("tells an app's browser to leave on iPhone, to leave or try on Android, and nothing elsewhere", () => {
+  it("tells an app's browser to leave on iPhone and on Android, and nothing elsewhere", () => {
     // Every fixture is a published shape, not a device capture.
     for (const userAgent of [
       UA.iosX,
@@ -200,17 +200,12 @@ describe("the live browser", () => {
       UA.iosFacebook,
       UA.iosWebView,
       UA.iosLinkedIn,
-    ]) {
-      vi.stubGlobal("navigator", { userAgent })
-      expect(currentInAppUpFront()).toBe("leave")
-    }
-    for (const userAgent of [
       UA.androidWebView,
       `${UA.androidWebView} TwitterAndroid`,
       UA.androidLinkedIn,
     ]) {
       vi.stubGlobal("navigator", { userAgent })
-      expect(currentInAppUpFront()).toBe("leave-or-try")
+      expect(currentInAppUpFront()).toBe("leave")
     }
     for (const userAgent of [
       UA.iosSafari,

@@ -1297,12 +1297,8 @@ export function OnboardingScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reacts to the op ending, read fresh
   }, [awaitingEntry, modalBusy, obsidionWallet, contractService, holdExpired])
 
-  // An app's built-in browser is told before the first prompt; an Android one may be tried in
-  // spite of the card, a choice that lasts while the screen is mounted and ends with Start over.
-  const inAppUpFront = walletInAppUpFront(config.rpId)
-  const [tryingHere, setTryingHere] = useState(false)
-  /** No passkey action starts in this browser until the visitor chooses to try anyway. */
-  const inAppHold = !!inAppUpFront && !tryingHere
+  // An app's built-in browser is told before the first prompt, and no passkey action starts there.
+  const inAppHold = walletInAppUpFront(config.rpId) !== undefined
 
   const leaveTerms = (wantsDeposit: boolean) => {
     if (ticketHeldRef.current || inAppHold) return
@@ -2417,7 +2413,6 @@ export function OnboardingScreen({
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
-    setTryingHere(false)
     // Steering can leave for the campaign, so it waits until the sign-out is saved.
     void signOut({ keepPointers: true }).then(
       () => {
@@ -2478,8 +2473,6 @@ export function OnboardingScreen({
     <>
       {inAppCard && (
         <InAppBrowserNotice
-          mode={inAppUpFront}
-          onTryHere={() => setTryingHere(true)}
           reportContext="onboarding"
           testId="create-in-app-notice"
           exits={

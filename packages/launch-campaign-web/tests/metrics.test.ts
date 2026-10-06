@@ -99,14 +99,14 @@ describe("pingOncePerVisit", () => {
     const calls = stubFetch()
     pingOncePerVisit("campaign_in_app_shown", { when: "up_front" }, "up_front")
     pingOncePerVisit("campaign_in_app_shown", { when: "up_front" }, "up_front")
-    pingOncePerVisit("campaign_in_app_shown", { when: "after_override" }, "after_override")
+    pingOncePerVisit("campaign_in_app_shown", { when: "after_miss" }, "after_miss")
     pingOncePerVisit("campaign_queue_viewed")
     resetPingDedupe()
     pingOncePerVisit("campaign_in_app_shown", { when: "up_front" }, "up_front")
     pingOncePerVisit("campaign_queue_viewed")
     expect(calls.map((c) => JSON.parse(String(c.init.body)).props.when)).toEqual([
       "up_front",
-      "after_override",
+      "after_miss",
       undefined,
       "up_front",
       undefined,

@@ -43,6 +43,17 @@ export interface WithdrawalOptions {
   portal: PortalWithdrawalState
   /** Swap-on-withdraw: the burn pays this escrow, and the escrow's swap broadcast rides the burn tx. */
   swap?: Pick<SwapOnWithdrawPlan, "escrowArgs" | "recovery">
+  /**
+   * An escrow oxide-client built (Sky savings): the burn pays `escrow` under its `userPayload`,
+   * and the escrow's `l1Operation` rides the burn tx. `broadcaster` is the L2 broadcaster of the
+   * deployment whose relayer runs it; absent, the run pairs with the release on the source's.
+   */
+  escrow?: {
+    escrow: EthAddress
+    userPayload: Buffer
+    l1Operation: BroadcastL1Operation
+    broadcaster?: string
+  }
   /** Fresh-address withdrawal: which leg this burn is, stamped in its meta so a rescan pairs the legs. */
   group?: WithdrawGroupMeta
 }
@@ -54,7 +65,7 @@ export interface PlannedPayout {
   userPayload: Buffer
   /** Withdraw meta naming the payee (and the swap on a swap-on-withdraw). */
   meta: Fr[]
-  /** The L1 operations that release the burn (and run the swap), broadcast in the burn tx. */
+  /** The L1 operations that release the burn (and run its escrow), broadcast in the burn tx. */
   broadcasts: ContractFunctionInteraction[]
 }
 
@@ -77,8 +88,8 @@ export interface PlannedBurn {
 
 /**
  * Plan a burn of `amount` from `from` to `recipient`. The burn settles into the deployment's plain
- * withdrawal executor, and the same tx broadcasts the L1 operation that releases it. A swap
- * withdrawal pays the escrow `recipient` names and pairs the release with the escrow's swap.
+ * withdrawal executor, and the same tx broadcasts the L1 operation that releases it. A swap or
+ * escrow withdrawal pays the escrow `recipient` names and broadcasts the escrow's run too.
  */
 export async function planPayout(
   wallet: ObsidionWallet,
@@ -105,6 +116,25 @@ export async function planPayout(
     condition: L1OperationCondition.messageInOutbox(),
   }
   const plainWithdrawal = { executor, ...options.portal }
+
+  if (options.escrow) {
+    const { escrow, userPayload, l1Operation: run, broadcaster: runner } = options.escrow
+    if (!escrow.equals(burn.recipient)) {
+      throw new Error("The escrow differs from the withdrawal destination")
+    }
+    const paired = !runner || runner.toLowerCase() === tuple.l2Broadcaster.toLowerCase()
+    return {
+      plainWithdrawal,
+      userPayload,
+      meta: buildWithdrawMeta({ recipient: getAddress(escrow.toString()), group: options.group }),
+      broadcasts: paired
+        ? [broadcastL1OperationPair(broadcaster, [release, run])]
+        : [
+            broadcastL1Operation(broadcaster, release),
+            broadcastL1Operation(await registerBroadcaster(wallet, service, runner), run),
+          ],
+    }
+  }
 
   if (!options.swap) {
     return {

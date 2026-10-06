@@ -155,24 +155,6 @@ describe("the in-app browser card's counts", () => {
     ])
   })
 
-  it("orders a try-anyway visit: shown up front, the tap, then the card after the failure", async () => {
-    account.select.mockRejectedValueOnce(
-      new DOMException("Error connecting to Web Authentication service.", "NotSupportedError"),
-    )
-    await open(UA.androidWebView)
-    await act(async () => clickText("Try here anyway"))
-    await flush()
-    await signUp()
-    expect(sent).toEqual([
-      ["campaign_in_app_shown", { when: "up_front", in_app: "android_other" }],
-      [
-        "campaign_in_app_exit",
-        { when: "up_front", in_app: "android_other", control: "try_anyway" },
-      ],
-      ["campaign_in_app_shown", { when: "after_override", in_app: "android_other" }],
-    ])
-  })
-
   it("counts a browser the rule missed only after its failure, as after_miss", async () => {
     account.select.mockRejectedValueOnce(
       new DOMException("Error connecting to Web Authentication service.", "NotSupportedError"),

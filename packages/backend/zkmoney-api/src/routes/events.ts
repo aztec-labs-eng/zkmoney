@@ -281,7 +281,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "other",
   ),
   choice: enumOf("account", "ethereum"),
-  // campaign_in_app_exit and campaign_phone_help_exit: the control tapped on the card.
+  // campaign_in_app_exit and campaign_phone_help_exit: the control tapped on the card. `try_anyway`
+  // is accepted for cached old pages only; no current page sends it.
   control: enumOf(
     "open_link",
     "copy_link",
@@ -420,12 +421,12 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   trigger: enumOf("click", "auto"),
   user_witgen_ms: INT,
   // campaign_landing_view / campaign_reserved: a page load reached from the in-app card's link
-  // outside an app's browser, a reservation inside one after "Try here anyway", or a phone's page
-  // load reached from the laptop help card's link.
+  // outside an app's browser, or a phone's page load reached from the laptop help card's link.
+  // `try_anyway` is accepted for cached old pages only; no current page sends it.
   via: enumOf("in_app_card", "try_anyway", "phone_link"),
   viewport: enumOf("sm", "md", "lg"),
-  // campaign_in_app_*: before any passkey request, after a request failed although the visitor
-  // chose to try in an app's browser, or after a request failed in a browser the rule missed.
+  // campaign_in_app_*: before any passkey request, or after a request failed in a browser the rule
+  // missed. `after_override` is accepted for cached old pages only; no current page sends it.
   when: enumOf("up_front", "after_override", "after_miss"),
 }
 
