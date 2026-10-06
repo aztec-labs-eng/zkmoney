@@ -128,12 +128,14 @@ export function WithdrawToWalletModal({
   const problem: LimitProblem | undefined =
     burnAtomic !== undefined ? withdrawalLimitProblem(burnAtomic) : undefined
   // A route that cannot be priced has no fee to charge and no tip to commit to, so it never
-  // validates; nor does a burn its own fee consumes.
+  // validates; nor does a burn its own fee consumes, and the sheet says so.
+  const consumed =
+    parsed >= 1 && burnAtomic !== undefined && feeAtomic !== undefined && burnAtomic <= feeAtomic
   const valid =
     burnAtomic !== undefined &&
     parsed >= 1 &&
     feeAtomic !== undefined &&
-    burnAtomic > feeAtomic &&
+    !consumed &&
     !problem &&
     !roundProblem
   // The tip the burn commits to is the one on screen: a swap confirms only off a settled simulation.
@@ -347,6 +349,11 @@ export function WithdrawToWalletModal({
             )}
             {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
             {roundProblem && <span className="ww-pay__error">{roundProblem}</span>}
+            {consumed && (
+              <span className="ww-pay__error">
+                The withdrawal fee ({feeFigure}) would use up this amount.
+              </span>
+            )}
             <div className="ww-deposit__input ww-sheet__fact">
               <span>Withdrawal fee</span>
               <b style={{ fontSize: 14 }}>{feeFigure}</b>

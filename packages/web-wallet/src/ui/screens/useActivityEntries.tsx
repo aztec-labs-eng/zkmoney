@@ -1089,7 +1089,7 @@ export function useActivityEntries(): ActivityEntriesState {
           <WithdrawFreshModal
             recipient={(resume.legs.gas ?? resume.records[0]).recipient}
             walletName={resume.legs.gas?.recipientAlias}
-            // No amount prefill: a failed leg's `amount` holds the floor, which the sheet adds again.
+            // No amount prefill: the funds figure is typed again, round like any other.
             resume={{
               groupId: resume.groupId,
               // A funds leg recorded without a swap is a DAI one.

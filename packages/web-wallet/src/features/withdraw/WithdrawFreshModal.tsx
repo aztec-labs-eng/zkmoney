@@ -184,9 +184,17 @@ export function WithdrawFreshModal({
     charged !== undefined && parsed >= 1 && quotes.funds !== undefined && quotes.gas !== undefined
   // The gas chips are under the limit on their own.
   const problem = fundsAtomic !== undefined ? withdrawalLimitProblem(fundsAtomic) : undefined
-  // A burn its own fee consumes sends nothing.
-  const valid =
-    complete && !problem && !roundProblem && fundsFee !== undefined && fundsAtomic! > fundsFee
+  // A burn its own fee consumes sends nothing, and the sheet says so; the ETH route gives such a
+  // chip no estimate, which is what holds `complete`.
+  const consumed =
+    parsed >= 1 && fundsAtomic !== undefined && fundsFee !== undefined && fundsAtomic <= fundsFee
+      ? `The withdrawal fee (${dollars(fundsFee)}) would use up this amount.`
+      : gasLeg && gasFee !== undefined && gasAtomic <= gasFee
+      ? `The ETH route's fee (${dollars(gasFee)}) would use up the ${dollars(
+          gasAtomic,
+        )} gas share. Pick a larger share.`
+      : undefined
+  const valid = complete && !problem && !roundProblem && fundsFee !== undefined && !consumed
   const balance = walletAsset?.balanceAtomic ?? 0n
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const overspent = assetsLoaded && complete && totalAtomic !== undefined && totalAtomic > balance
@@ -408,6 +416,7 @@ export function WithdrawFreshModal({
             )}
             {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
             {roundProblem && <span className="ww-pay__error">{roundProblem}</span>}
+            {consumed && <span className="ww-pay__error">{consumed}</span>}
             {!resuming && (
               <div className="ww-sheet__facts">
                 <div className="ww-sheet__fact">

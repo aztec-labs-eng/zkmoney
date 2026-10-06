@@ -207,6 +207,9 @@ describe("WithdrawFreshModal", () => {
     await click("$1")
     expect(button("$1").getAttribute("aria-pressed")).toBe("true")
     expect(button("Review").disabled).toBe(true)
+    expect(container.textContent).toContain(
+      "The ETH route's fee ($4) would use up the $1 gas share. Pick a larger share.",
+    )
   })
 
   it("refuses a funds amount of more than two significant figures, and says why", async () => {
