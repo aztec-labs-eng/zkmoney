@@ -1,7 +1,5 @@
+# Who to ask for review, by path. GitHub does not read this file; /iac/ and /.github/ are in CODEOWNERS.
 # Last matching pattern wins, so nested paths below override their parent package.
-
-/iac/ @randyquaye @michaelelliot @porco-rosso-j @madztheo
-/.github/ @randyquaye @michaelelliot @porco-rosso-j @madztheo
 
 /.design-sync/ @michaelelliot
 /docs/ @madztheo @porco-rosso-j @Cheetah0x

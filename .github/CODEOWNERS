@@ -1,0 +1,4 @@
+# GitHub requests these owners on every PR that touches these trees. Owners of other paths: CODEOWNERSHIP.
+
+/iac/ @randyquaye @michaelelliot @porco-rosso-j @madztheo
+/.github/ @randyquaye @michaelelliot @porco-rosso-j @madztheo
