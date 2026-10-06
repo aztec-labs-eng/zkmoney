@@ -15,9 +15,6 @@ the sdk's
 [`L1WithdrawalFinalizationReader`](../../packages/sdk/src/oxide/withdrawalFinalization.ts), and
 [`buildWithdrawFinalizationCall`](../../packages/sdk/src/oxide/withdrawFinalizationCall.ts).
 
-## Oxide source revision
-
-The repository commits `vendor/oxide` as gitlink [`9d8858e4b6fd0f1d7d8024fbe532b0659a12f236`](https://github.com/aztec-labs-eng/oxide/tree/9d8858e4b6fd0f1d7d8024fbe532b0659a12f236). All Oxide behavior in this document was checked against that pin, including [`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/9d8858e4b6fd0f1d7d8024fbe532b0659a12f236/l1-contracts/src/core/OxidePortal.sol), [`PlainWithdrawalExecutor.sol`](https://github.com/aztec-labs-eng/oxide/blob/9d8858e4b6fd0f1d7d8024fbe532b0659a12f236/l1-contracts/src/periphery/PlainWithdrawalExecutor.sol), [`WithdrawalSubsidy.sol`](https://github.com/aztec-labs-eng/oxide/blob/9d8858e4b6fd0f1d7d8024fbe532b0659a12f236/l1-contracts/src/periphery/WithdrawalSubsidy.sol), [`Caps.sol`](https://github.com/aztec-labs-eng/oxide/blob/9d8858e4b6fd0f1d7d8024fbe532b0659a12f236/l1-contracts/src/core/Caps.sol), and the token's [`withdraw`](https://github.com/aztec-labs-eng/oxide/blob/9d8858e4b6fd0f1d7d8024fbe532b0659a12f236/noir-projects/oxide_token_contract/src/main.nr) and [published withdrawal log](https://github.com/aztec-labs-eng/oxide/blob/9d8858e4b6fd0f1d7d8024fbe532b0659a12f236/noir-projects/oxide_token_contract/src/withdrawal.nr). The protocol design is [`engineering-design-docs/withdraw_and_execute.md`](https://github.com/aztec-labs-eng/oxide/blob/9d8858e4b6fd0f1d7d8024fbe532b0659a12f236/engineering-design-docs/withdraw_and_execute.md) and the relayer's is [`engineering-design-docs/relayer.md`](https://github.com/aztec-labs-eng/oxide/blob/9d8858e4b6fd0f1d7d8024fbe532b0659a12f236/engineering-design-docs/relayer.md). The client phase machine and tip policy come from the wallet code in this repository.
 
 ## End-to-end flow
 
