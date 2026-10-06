@@ -92,7 +92,8 @@ describe("SavingsMoveDetailModal", () => {
     )
     const text = host.textContent!
     expect(text).toContain("Main → Savings")
-    expect(text).toContain("Claiming the deposit")
+    expect(text).toContain("Moving to Savings")
+    expect(text).not.toContain("Claiming")
     expect(text).toContain("Amount moved$25.00")
     expect(text).toContain("Move fee-$1.65")
     expect(text).toContain("Savings receives$24.61")
@@ -140,7 +141,7 @@ describe("SavingsMoveDetailModal", () => {
 })
 
 describe("SavingsMoveRow", () => {
-  it("notes how long the move still takes, and the last check while it credits", () => {
+  it("notes how long the move still takes, and keeps the last check for the sheet", () => {
     act(() =>
       root.render(
         <SavingsMoveRow
@@ -158,8 +159,12 @@ describe("SavingsMoveRow", () => {
       ),
     )
     const notes = [...host.querySelectorAll(".ww-move__note")].map((n) => n.textContent)
-    expect(notes[0]).toBe("Usually about 3 min")
-    expect(notes[1]).toMatch(/^Last check .*: claim refused: No L1 to L2 message found$/)
+    expect(notes).toEqual(["Usually about 3 min"])
+    expect(host.textContent).toContain("Moving to Savings")
+    expect(host.textContent).not.toContain("Last check")
+    expect([...host.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(
+      "Check again",
+    )
     act(() =>
       root.render(
         <SavingsMoveRow

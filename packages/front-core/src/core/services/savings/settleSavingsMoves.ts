@@ -33,6 +33,9 @@ export function claimRefusalMessage(error: unknown): string {
   return line.length > 160 ? `${line.slice(0, 157)}…` : line
 }
 
+const laterBlock = (a?: string, b?: string): string | undefined =>
+  a === undefined ? b : b === undefined ? a : BigInt(a) > BigInt(b) ? a : b
+
 /** The pass running on each store, so a caller during a pass joins it. */
 const passes = new WeakMap<SavingsMoveStorage, Promise<void>>()
 
@@ -71,11 +74,13 @@ async function settlePass(
     if (!isSavingsMovePending(record)) continue
     if (withdrawals.find((w) => w.localId === record.withdrawalLocalId)?.phase === "failed")
       continue
-    const { move, claimError } = await settleSavingsMove(record, deps)
+    const { move, claimError } = await settleSavingsMove(record, deps, record.startTime)
     if (claimError) onClaimError(record, claimError)
-    // A claim another writer recorded meanwhile stands; it is never written back to unclaimed.
+    // A claim another writer recorded meanwhile stands, and so does a later cursor: neither is
+    // written back.
     const current = store.get(record.withdrawalLocalId) ?? record
     const deposit = current.deposit?.claimed ? current.deposit : move.deposit
+    const depositScanFrom = laterBlock(current.depositScanFrom, move.depositScanFrom)
     const lastCheck = {
       at: now(),
       message: deposit?.claimed
@@ -84,14 +89,13 @@ async function settlePass(
         ? `claim refused: ${claimRefusalMessage(claimError)}`
         : deposit
         ? "deposit found, claim pending"
-        : `no deposit on the destination portal yet, searched to block ${
-            move.depositScanFrom ?? record.depositScanFrom ?? "0"
-          }`,
+        : `no deposit on the destination portal yet, searched to block ${depositScanFrom ?? "0"}`,
     }
     await store.put({
       ...current,
       ...move,
       ...(deposit ? { deposit } : {}),
+      ...(depositScanFrom !== undefined ? { depositScanFrom } : {}),
       lastCheck,
       ...(deposit?.claimed ? { endTime: current.endTime ?? now() } : {}),
     })

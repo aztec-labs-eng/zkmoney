@@ -221,7 +221,8 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
     const portal = await readPortalWithdrawalState(client, tupleField(source, "portal"))
     const token = await sourceToken.fetchTokenInformation()
-    // The escrow's deposit lands after the burn, so its search starts here.
+    // The escrow's deposit lands after the burn, so its search starts here; the burn's meta carries
+    // it too, so a move rebuilt from the burn keeps it.
     const depositScanFrom = (await client.getBlockNumber()).toString()
     const { record, result } = await runBurn({
       op,
@@ -238,7 +239,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         phase: "submitting",
         startTime: Date.now(),
         deployment: { portal: source.portal as Hex, l2Token: source.l2Token },
-        skyMove: build.skyMove,
+        skyMove: { ...build.skyMove, depositScanFrom },
       },
       burn: () => {
         onStage("proving")

@@ -1009,7 +1009,6 @@ export function useActivityEntries(): ActivityEntriesState {
                     setNotice(undefined)
                     setSavingsDetailId(item.record.localId)
                   }}
-                  onCheckAgain={settleSavings}
                 />
               ),
             },
@@ -1104,7 +1103,6 @@ export function useActivityEntries(): ActivityEntriesState {
       setNotice(undefined)
       setSavingsDetailId(localId)
     },
-    settleSavings,
     savingsSharePrice,
     savingsEtaFor,
   )

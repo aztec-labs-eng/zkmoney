@@ -1,6 +1,5 @@
 import { ActivityListRow, type StatusLabel } from "@obsidion/web-ds"
 import {
-  WITHDRAWAL_PHASE_COPY,
   savingsMoveLabel,
   savingsValue,
   type SavingsMoveEta,
@@ -20,25 +19,14 @@ const LABEL: Record<SavingsAccount, Record<SavingsMoveRecord["direction"], strin
 export const isSavingsMoveSettled = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
   !!move.deposit?.claimed || burn?.phase === "failed"
 
-/** The burn's phases a withdrawal calls "Releasing to Ethereum"; a move calls them by its destination. */
-const RELEASING: ReadonlySet<WithdrawalRecord["phase"]> = new Set([
-  "l2_mined",
-  "awaiting_proven",
-  "finalizing_l1",
-])
-
-/** The burn's leg while it is in flight, then the wait for the deposit's claim; nothing once claimed. */
+/** One state from submit until the destination claims the deposit, like a deposit's row; nothing once claimed. */
 export function savingsMoveStatus(
   move: SavingsMoveRecord,
   burn?: WithdrawalRecord,
 ): StatusLabel | undefined {
   if (burn?.phase === "failed") return "Failed"
   if (move.deposit?.claimed) return undefined
-  if (burn && burn.phase !== "done") {
-    if (RELEASING.has(burn.phase)) return savingsMoveLabel(move.direction)
-    return (WITHDRAWAL_PHASE_COPY[burn.phase].pill as StatusLabel | undefined) ?? "Pending"
-  }
-  return "Crediting"
+  return savingsMoveLabel(move.direction)
 }
 
 /**
@@ -71,7 +59,6 @@ export function SavingsMoveRow({
   sharePrice,
   eta,
   onOpen,
-  onCheckAgain,
 }: {
   move: SavingsMoveRecord
   /** The burn's record, for its leg and a failure. */
@@ -82,18 +69,11 @@ export function SavingsMoveRow({
   /** How long the move still takes, while it is in flight. */
   eta?: SavingsMoveEta
   onOpen: () => void
-  /** Runs a settle pass now; offered once the burn is released and the deposit is not yet claimed. */
-  onCheckAgain?: () => void
 }) {
   const credit = (move.direction === "in") === (perspective === "savings")
   const figure = savingsMoveFigure(move, perspective, sharePrice)
   const status = savingsMoveStatus(move, burn)
-  const notes = [
-    ...(eta && status && status !== "Failed" ? [savingsEtaCopy(eta)] : []),
-    ...(status === "Crediting" && move.lastCheck
-      ? [`Last check ${rowTimestamp(move.lastCheck.at)}: ${move.lastCheck.message}`]
-      : []),
-  ]
+  const note = eta && status && status !== "Failed" ? savingsEtaCopy(eta) : undefined
   const row = (
     <ActivityListRow
       counterparty={LABEL[perspective][move.direction]}
@@ -105,22 +85,13 @@ export function SavingsMoveRow({
       avatarIcon="earn"
       onClick={onOpen}
       ariaLabel="Open move details"
-      actions={
-        status === "Crediting" && onCheckAgain
-          ? [{ title: "Check again", onClick: onCheckAgain }]
-          : []
-      }
     />
   )
-  if (notes.length === 0) return row
+  if (!note) return row
   return (
     <div className="ww-move">
       {row}
-      {notes.map((note) => (
-        <small key={note} className="ww-move__note">
-          {note}
-        </small>
-      ))}
+      <small className="ww-move__note">{note}</small>
     </div>
   )
 }
@@ -130,7 +101,6 @@ export function savingsMoveEntries(
   moves: SavingsMoveRecord[],
   burns: Map<string, WithdrawalRecord>,
   onOpen: (withdrawalLocalId: string) => void,
-  onCheckAgain?: () => void,
   sharePrice?: bigint,
   etaFor?: (move: SavingsMoveRecord, burn?: WithdrawalRecord) => SavingsMoveEta | undefined,
 ): ActivityEntry[] {
@@ -150,7 +120,6 @@ export function savingsMoveEntries(
           sharePrice={sharePrice}
           eta={etaFor?.(move, burn)}
           onOpen={() => onOpen(move.withdrawalLocalId)}
-          onCheckAgain={onCheckAgain}
         />
       ),
     }

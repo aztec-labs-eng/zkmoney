@@ -54,19 +54,23 @@ describe("savingsEtaCopy", () => {
 })
 
 describe("savingsMoveStatus", () => {
-  it("names the burn's leg until the release, then the wait for the claim, then nothing", () => {
-    expect(savingsMoveStatus(move(), burn("submitting"))).toBe("Pending")
-    for (const phase of ["l2_mined", "awaiting_proven", "finalizing_l1"] as const) {
+  it("keeps one state from submit until the deposit is claimed, then nothing", () => {
+    for (const phase of [
+      "submitting",
+      "l2_mined",
+      "awaiting_proven",
+      "finalizing_l1",
+      "done",
+    ] as const) {
       expect(savingsMoveStatus(move(), burn(phase))).toBe("Moving to Savings")
       expect(savingsMoveStatus(move({ direction: "out" }), burn(phase))).toBe("Moving to Main")
     }
-    expect(savingsMoveStatus(move(), burn("done"))).toBe("Crediting")
     expect(
       savingsMoveStatus(
         move({ deposit: { inboxIndex: "1", amount: "2", claimed: false } }),
         burn("done"),
       ),
-    ).toBe("Crediting")
+    ).toBe("Moving to Savings")
     expect(
       savingsMoveStatus(
         move({ deposit: { inboxIndex: "1", amount: "2", claimed: true } }),
@@ -80,8 +84,8 @@ describe("savingsMoveStatus", () => {
     expect(checked.lastCheck?.message).toContain("claim refused")
   })
 
-  it("reads a failed burn as failed, and a move with no burn record as crediting", () => {
+  it("reads a failed burn as failed, and a move with no burn record as still moving", () => {
     expect(savingsMoveStatus(move(), burn("failed"))).toBe("Failed")
-    expect(savingsMoveStatus(move())).toBe("Crediting")
+    expect(savingsMoveStatus(move())).toBe("Moving to Savings")
   })
 })

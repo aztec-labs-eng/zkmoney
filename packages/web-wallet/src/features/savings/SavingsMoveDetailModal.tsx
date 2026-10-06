@@ -1,6 +1,7 @@
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
+  savingsMoveLabel,
   savingsValue,
   type SavingsMoveEta,
   type SavingsMoveRecord,
@@ -19,7 +20,7 @@ import { TabLine } from "../operations/TabLine"
 import { savingsMoveFigure, savingsMoveStatus } from "./SavingsMoveRow"
 import { savingsEtaCopy } from "./savingsMoveTiming"
 
-/** The detail sheet's status: the row's word, or what the claim did once the release is in. */
+/** The sheet's status: the row's one state, or the done state once the deposit is claimed. */
 function moveStatus(
   move: SavingsMoveRecord,
   burn?: WithdrawalRecord,
@@ -27,13 +28,7 @@ function moveStatus(
   const status = savingsMoveStatus(move, burn)
   if (status === "Failed") return { label: "Failed", badge: "failed" }
   if (status === undefined) return { label: "Credited", badge: "awaitingClaim" }
-  if (status === "Crediting") {
-    return {
-      label: move.deposit ? "Claiming the deposit" : "Waiting for the deposit",
-      badge: "pending",
-    }
-  }
-  return { label: status, badge: "pending" }
+  return { label: savingsMoveLabel(move.direction), badge: "pending" }
 }
 
 /** A move between Main and Savings: its legs, figures and status, with its burn and escrow as links. */
@@ -78,6 +73,7 @@ export function SavingsMoveDetailModal({
       ? `${tokenAmount(formatUnits(BigInt(move.deposit.amount), DEFAULT_DECIMALS))} sUSDS`
       : undefined
   const escrowUrl = l1AddressUrl(move.escrow)
+  // Once the burn is out, what remains is the settle pass: its last check and a way to run it now.
   const crediting = status.badge === "pending" && burn?.phase === "done"
   return (
     <Modal

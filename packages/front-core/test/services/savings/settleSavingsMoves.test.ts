@@ -54,7 +54,11 @@ function harness(deposit = true) {
   const publicClient = {
     getContractEvents: vi.fn(async () => (deposit ? [{ args: { index: 12n, amount: 34n } }] : [])),
     getBlockNumber: vi.fn(async () => 100n),
-    getBlock: vi.fn(async () => ({ number: 36n })),
+    getBlock: vi.fn(async (arg: { blockTag?: string; blockNumber?: bigint }) =>
+      arg.blockNumber !== undefined
+        ? { number: arg.blockNumber, timestamp: 1_000_000n - (100n - arg.blockNumber) * 12n }
+        : { number: 36n },
+    ),
   }
   const store = new SavingsMoveStorage(new InMemoryStorageAdapter())
   const deps = {
@@ -179,6 +183,28 @@ describe("settleSavingsMoves", () => {
       endTime: 4_000,
       lastCheck: { at: 9_000, message: "claimed" },
     })
+  })
+
+  it("keeps the cursor of a move adopted while its burn still proves", async () => {
+    const { store, deps, publicClient } = harness(false)
+    await settleSavingsMoves(store, deps, [
+      burn({ phase: "submitting", skyMove: { ...burn().skyMove!, depositScanFrom: "90" } }),
+    ])
+    expect(publicClient.getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ fromBlock: 90n }),
+    )
+    expect(BigInt(store.get("w1")!.depositScanFrom!)).toBeGreaterThanOrEqual(37n)
+  })
+
+  it("keeps the later cursor when the move flow's put lands during a pass", async () => {
+    const { store, deps, publicClient } = harness(false)
+    publicClient.getContractEvents.mockImplementation(async () => {
+      // The flow records the move with the head it read at the burn.
+      await store.put(move({ depositScanFrom: "95" }))
+      return []
+    })
+    await settleSavingsMoves(store, deps, [burn({ phase: "submitting" })])
+    expect(store.get("w1")?.depositScanFrom).toBe("95")
   })
 
   it("keeps the scan cursor between passes when nothing has landed", async () => {

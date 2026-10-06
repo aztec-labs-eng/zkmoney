@@ -270,7 +270,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     await producer.flush()
     expect(notifications.list().map((n) => [n.title, n.description])).toContainEqual([
       "Moving to Savings",
-      "$4 · Crediting",
+      "$4",
     ])
 
     feed.emit([

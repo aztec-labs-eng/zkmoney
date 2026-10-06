@@ -36,7 +36,7 @@
     },
     { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true },
     { "action": "click", "role": "button", "name": "Open move details", "nth": 1 },
-    { "action": "waitFor", "text": "Claiming the deposit" },
+    { "action": "waitFor", "text": "Last check" },
     { "action": "screenshot", "file": "move-detail.png", "state": "Move detail sheet, crediting" },
     { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true }
   ],

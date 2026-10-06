@@ -287,8 +287,8 @@ function descriptionForItem(
     if (item.record.phase === "recovered") {
       return `${amountDisplay} returned to your wallet`
     }
-    // The move's release is in; the destination still credits it.
-    if (savingsMoveOf(item)) return `${amountDisplay} · Crediting`
+    // The move's release is in; the move itself finishes when the destination claims the deposit.
+    if (savingsMoveOf(item)) return amountDisplay
     return item.kind === "bridge.withdrawal"
       ? `${amountDisplay} sent to Ethereum`
       : `${amountDisplay} arrived`

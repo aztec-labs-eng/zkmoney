@@ -69,6 +69,7 @@ export function savingsMoveOfWithdrawal(record: WithdrawalRecord): SavingsMove |
     ...(record.relayerTip ? { releaseTip: record.relayerTip } : {}),
     escrowTip: sky.relayerTip,
     ...(record.proverTip && BigInt(record.proverTip) > 0n ? { proverTip: record.proverTip } : {}),
+    ...(sky.depositScanFrom !== undefined ? { depositScanFrom: sky.depositScanFrom } : {}),
   }
 }
 
@@ -76,21 +77,25 @@ export function savingsMoveOfWithdrawal(record: WithdrawalRecord): SavingsMove |
 const DEPOSIT_SCAN_WINDOW = 10_000n
 /** Windows one sync searches, so a long-idle move catches up over several syncs. */
 const DEPOSIT_SCAN_WINDOWS_PER_SYNC = 20
+/** Blocks the block time is measured over, for a move whose cursor was lost. */
+const BLOCK_TIME_SPAN = 1_000n
 
 /**
  * Finds the move's deposit and claims it. A claim that fails, usually because the deposit's message has not reached L2
  * yet, leaves the move unclaimed for the next sync and comes back as `claimError`. A claim the token refuses as already
- * stored or spent was made by an earlier pass whose record was lost, so the move is claimed.
+ * stored or spent was made by an earlier pass whose record was lost, so the move is claimed. `startedAtMs` is when the
+ * burn began; a move with no cursor searches from the L1 block of that time rather than the chain's start.
  */
 export async function settleSavingsMove(
   move: SavingsMove,
   deps: SavingsMoveSettleDeps,
+  startedAtMs?: number,
 ): Promise<{ move: SavingsMove; claimError?: unknown }> {
   if (!isSavingsMovePending(move)) return { move }
   const destination = move.direction === "in" ? deps.savings : deps.main
   let deposit = move.deposit
   if (!deposit) {
-    const found = await findDeposit(move, destination, deps.publicClient)
+    const found = await findDeposit(move, destination, deps.publicClient, startedAtMs)
     if (!found.deposit) {
       return found.scanFrom === move.depositScanFrom
         ? { move }
@@ -125,13 +130,18 @@ async function findDeposit(
   move: SavingsMove,
   destination: SavingsMoveDestination,
   client: SavingsMoveSettleDeps["publicClient"],
+  startedAtMs?: number,
 ): Promise<{ deposit?: SavingsDeposit; scanFrom: string }> {
   const [head, finalized] = await Promise.all([
     client.getBlockNumber(),
     client.getBlock({ blockTag: "finalized" }).then((block) => block.number),
   ])
   const start =
-    move.depositScanFrom !== undefined ? BigInt(move.depositScanFrom) : destination.fromBlock ?? 0n
+    move.depositScanFrom !== undefined
+      ? BigInt(move.depositScanFrom)
+      : startedAtMs !== undefined
+      ? await blockAround(client, head, startedAtMs, destination.fromBlock ?? 0n)
+      : destination.fromBlock ?? 0n
   let from = start
   for (let window = 0; window < DEPOSIT_SCAN_WINDOWS_PER_SYNC && from <= head; window++) {
     const to = from + DEPOSIT_SCAN_WINDOW - 1n < head ? from + DEPOSIT_SCAN_WINDOW - 1n : head
@@ -155,4 +165,30 @@ async function findDeposit(
   }
   const next = from < finalized + 1n ? from : finalized + 1n
   return { scanFrom: (next > start ? next : start).toString() }
+}
+
+/**
+ * A block at or before `atMs`, from the head's time and the block time measured over the last
+ * {@link BLOCK_TIME_SPAN} blocks, with a tenth of the span and a hundred blocks of margin; never
+ * before `floor`.
+ */
+async function blockAround(
+  client: SavingsMoveSettleDeps["publicClient"],
+  head: bigint,
+  atMs: number,
+  floor: bigint,
+): Promise<bigint> {
+  const earlier = head > BLOCK_TIME_SPAN ? head - BLOCK_TIME_SPAN : 0n
+  const [latest, past] = await Promise.all([
+    client.getBlock({ blockNumber: head }),
+    client.getBlock({ blockNumber: earlier }),
+  ])
+  const blockSeconds = Number(latest.timestamp - past.timestamp) / Number(head - earlier || 1n)
+  const back = Math.max(
+    0,
+    Math.ceil((Number(latest.timestamp) - atMs / 1000) / Math.max(blockSeconds, 1)),
+  )
+  const margin = Math.ceil(back / 10) + 100
+  const block = head - BigInt(back + margin)
+  return block > floor ? block : floor
 }
