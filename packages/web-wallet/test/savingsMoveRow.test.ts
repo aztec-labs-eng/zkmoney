@@ -46,7 +46,10 @@ describe("savingsMoveFigure", () => {
 describe("savingsMoveStatus", () => {
   it("names the burn's leg until the release, then the wait for the claim, then nothing", () => {
     expect(savingsMoveStatus(move(), burn("submitting"))).toBe("Pending")
-    expect(savingsMoveStatus(move(), burn("awaiting_proven"))).toBe("Releasing")
+    for (const phase of ["l2_mined", "awaiting_proven", "finalizing_l1"] as const) {
+      expect(savingsMoveStatus(move(), burn(phase))).toBe("Moving to Savings")
+      expect(savingsMoveStatus(move({ direction: "out" }), burn(phase))).toBe("Moving to Main")
+    }
     expect(savingsMoveStatus(move(), burn("done"))).toBe("Crediting")
     expect(
       savingsMoveStatus(

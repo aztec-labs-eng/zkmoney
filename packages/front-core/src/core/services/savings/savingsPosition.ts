@@ -1,3 +1,4 @@
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import { OxidePortalAbi } from "@oxide/l1-contracts"
 import { erc4626Abi, type Address, type PublicClient } from "viem"
 import { SHARE, apyFromSsr } from "./savingsMath"
@@ -23,12 +24,19 @@ export const readSavingsVault = (client: Reader, portal: Address): Promise<Addre
     functionName: "UNDERLYING",
   }) as Promise<Address>
 
-/** What `shares` of the vault are worth, the vault's share price, and the rate they grow at. */
+/** The yearly rate shown off mainnet where the vault publishes none, so the rate surfaces can be tested. */
+export const TEST_SAVINGS_APY = 0.045
+
+/**
+ * What `shares` of the vault are worth, the vault's share price, and the rate they grow at. A vault
+ * with no `ssr` gives `TEST_SAVINGS_APY` on a chain other than mainnet and no rate on mainnet, so a
+ * failed read never shows an invented rate there.
+ */
 export async function readSavingsPosition(
   client: Reader,
   vault: Address,
   shares: bigint,
-  now: number = Date.now(),
+  { l1ChainId, now = Date.now() }: { l1ChainId?: number; now?: number } = {},
 ): Promise<SavingsPosition> {
   const toAssets = (amount: bigint) =>
     client.readContract({
@@ -44,11 +52,11 @@ export async function readSavingsPosition(
       .readContract({ address: vault, abi: ssrAbi, functionName: "ssr" })
       .catch(() => undefined),
   ])
-  return {
-    shares,
-    value,
-    sharePrice,
-    ...(ssr === undefined ? {} : { apy: apyFromSsr(ssr) }),
-    readAt: now,
-  }
+  const apy =
+    ssr !== undefined
+      ? apyFromSsr(ssr)
+      : l1ChainId !== undefined && l1ChainId !== L1_CHAIN_ID.MAINNET
+      ? TEST_SAVINGS_APY
+      : undefined
+  return { shares, value, sharePrice, ...(apy === undefined ? {} : { apy }), readAt: now }
 }

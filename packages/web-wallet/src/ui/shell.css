@@ -6543,10 +6543,6 @@ details[open] .ww-withdraw__warning-chevron {
   background: rgba(238, 208, 78, 0.12);
   color: #eed04e;
 }
-.ww-shell .ww-pill--muted {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text-secondary);
-}
 .ww-home__balance .ww-pill {
   align-self: flex-start;
 }
@@ -6620,11 +6616,6 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 18px;
   font-weight: 600;
 }
-.ww-savings__glyph--small {
-  width: 28px;
-  height: 28px;
-  font-size: 13px;
-}
 .ww-savings__token {
   display: flex;
   align-items: center;
@@ -6659,18 +6650,6 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-secondary);
 }
 .ww-savings__points li::marker {
-  color: #56e79d;
-}
-.ww-savings__other {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-}
-.ww-savings__other em {
-  flex: 1;
-  font-style: normal;
-  font-size: 12px;
   color: #56e79d;
 }
 
@@ -6836,7 +6815,7 @@ details[open] .ww-withdraw__warning-chevron {
   color: #56e79d;
 }
 
-/* The Savings sheets: details, choose how to earn, the calculator. Phones keep the wallet's sheet
+/* The Savings sheets: the details and the calculator. Phones keep the wallet's sheet
    shape; only the content alignment is theirs. */
 .ww-modal.ww-savings-sheet {
   align-items: stretch;
@@ -6957,51 +6936,6 @@ details[open] .ww-withdraw__warning-chevron {
   margin: 8px 0 0;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--text-secondary);
-}
-.ww-savings-options {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.ww-savings-option {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px;
-  border-radius: var(--radius-12);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.03);
-  font-size: 13px;
-}
-.ww-savings-option[data-active] {
-  border-color: rgba(86, 231, 157, 0.5);
-}
-.ww-savings-option__text {
-  flex: 1;
-  display: grid;
-  gap: 2px;
-}
-.ww-savings-option__text em {
-  margin-left: 6px;
-  font-style: normal;
-  color: #56e79d;
-}
-.ww-savings-option__text small,
-.ww-savings-option__side small {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-.ww-savings-option__side {
-  display: grid;
-  justify-items: end;
-  gap: 6px;
-}
-.ww-savings-option__side label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
   color: var(--text-secondary);
 }
 

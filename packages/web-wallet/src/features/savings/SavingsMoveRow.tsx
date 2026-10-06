@@ -1,6 +1,7 @@
 import { ActivityListRow, type StatusLabel } from "@obsidion/web-ds"
 import {
   WITHDRAWAL_PHASE_COPY,
+  savingsMoveLabel,
   savingsValue,
   type SavingsMoveRecord,
   type WithdrawalRecord,
@@ -17,6 +18,13 @@ const LABEL: Record<SavingsAccount, Record<SavingsMoveRecord["direction"], strin
 export const isSavingsMoveSettled = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
   !!move.deposit?.claimed || burn?.phase === "failed"
 
+/** The burn's phases a withdrawal calls "Releasing to Ethereum"; a move calls them by its destination. */
+const RELEASING: ReadonlySet<WithdrawalRecord["phase"]> = new Set([
+  "l2_mined",
+  "awaiting_proven",
+  "finalizing_l1",
+])
+
 /** The burn's leg while it is in flight, then the wait for the deposit's claim; nothing once claimed. */
 export function savingsMoveStatus(
   move: SavingsMoveRecord,
@@ -25,6 +33,7 @@ export function savingsMoveStatus(
   if (burn?.phase === "failed") return "Failed"
   if (move.deposit?.claimed) return undefined
   if (burn && burn.phase !== "done") {
+    if (RELEASING.has(burn.phase)) return savingsMoveLabel(move.direction)
     return (WITHDRAWAL_PHASE_COPY[burn.phase].pill as StatusLabel | undefined) ?? "Pending"
   }
   return "Crediting"

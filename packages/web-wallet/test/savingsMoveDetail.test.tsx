@@ -113,7 +113,8 @@ describe("SavingsMoveDetailModal", () => {
         <SavingsMoveDetailModal move={move()} burn={burn("awaiting_proven")} onClose={() => {}} />,
       ),
     )
-    expect(host.textContent).toContain("Releasing")
+    expect(host.textContent).toContain("Moving to Savings")
+    expect(host.textContent).not.toContain("Ethereum")
     expect(host.textContent).toContain("Savings receives≈ $23.35")
   })
 })

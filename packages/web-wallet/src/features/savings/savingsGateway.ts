@@ -165,7 +165,9 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     if (lastRead && now - lastRead.at < READ_TTL_MS) return lastRead.value
     const value = (async () => {
       const [token, address] = await Promise.all([savingsToken(), vault()])
-      return readSavingsPosition(client, address, await token.getBalance())
+      return readSavingsPosition(client, address, await token.getBalance(), {
+        l1ChainId: config.l1ChainId,
+      })
     })()
     lastRead = { at: now, value }
     value.catch(() => {

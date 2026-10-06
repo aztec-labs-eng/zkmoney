@@ -1,7 +1,6 @@
 import { useState } from "react"
 import type { SavingsDirection } from "@obsidion/front-core"
 import { Icon } from "@obsidion/web-ds"
-import { ChooseEarnSheet, COMING_EARN_OPTIONS } from "./ChooseEarnSheet"
 import { EarningsCalculator, apyPercent } from "./EarningsCalculator"
 import { SavingsDetailsSheet } from "./SavingsDetailsSheet"
 
@@ -11,7 +10,7 @@ const HOW_IT_WORKS = [
   "No lock-up. Move back to Main or withdraw at any time.",
 ]
 
-/** Under Home's card on the Savings account: what it earns on, the calculator, the other options. */
+/** Under Home's card on the Savings account: what it earns on, and the calculator. */
 export function SavingsCards({
   apy,
   value,
@@ -24,7 +23,7 @@ export function SavingsCards({
   onMove: (direction: SavingsDirection, amount?: string) => void
   onCalculator: () => void
 }) {
-  const [sheet, setSheet] = useState<"details" | "choose" | null>(null)
+  const [sheet, setSheet] = useState<"details" | null>(null)
   const apyLabel = apy === undefined ? undefined : `${apyPercent(apy)} APY`
   return (
     <>
@@ -67,43 +66,12 @@ export function SavingsCards({
         </h3>
         <EarningsCalculator apy={apy} onMove={(amount) => onMove("in", String(amount))} />
       </section>
-      <section className="ww-savings__card">
-        <h3>
-          Other ways to earn
-          <button
-            type="button"
-            className="zkm-btn-reset ww-savings__link"
-            onClick={() => setSheet("choose")}
-          >
-            Compare all <Icon name="chevron-right" size={10} />
-          </button>
-        </h3>
-        {COMING_EARN_OPTIONS.map((option) => (
-          <div className="ww-savings__other" key={option.id}>
-            <span className="ww-savings__glyph ww-savings__glyph--small" aria-hidden>
-              {option.glyph}
-            </span>
-            <b>{option.name}</b>
-            <em>{option.rate}</em>
-            <button
-              type="button"
-              className="zkm-btn-reset ww-pill ww-pill--muted"
-              onClick={() => setSheet("choose")}
-            >
-              Soon · Notify me
-            </button>
-          </div>
-        ))}
-      </section>
       {sheet === "details" && (
         <SavingsDetailsSheet
           apy={apy}
           onAddFunds={() => onMove("in")}
           onClose={() => setSheet(null)}
         />
-      )}
-      {sheet === "choose" && (
-        <ChooseEarnSheet apy={apy} earning={value} onClose={() => setSheet(null)} />
       )}
     </>
   )
