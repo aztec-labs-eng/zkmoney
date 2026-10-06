@@ -10,7 +10,6 @@ import {
   type StateOverride,
 } from "viem"
 import {
-  OperationExecutorAbi,
   SkyEscrowFactoryAbi,
   SkyRoute,
   WithdrawalSubsidyAbi,
@@ -20,9 +19,13 @@ import {
 } from "@oxide/l1-contracts"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { multicall3Abi } from "viem"
+import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import { MULTICALL3_ADDRESS } from "../../src/services/sipaClaim.js"
-import { ETH_USD_FEED_DECIMALS } from "@oxide/oxide-client/eth_usd_price_feed.js"
-import { MAX_PRIORITY_FEE_WEI } from "@oxide/oxide-lib/oxide_constants.gen.js"
+import { ETH_USD_FEED_DECIMALS, weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
+import {
+  EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
+  estimateL1OperationFeeValues,
+} from "@oxide/oxide-client/l1_operation_quote.js"
 import {
   SKY_RELEASE_GAS,
   SkyTipExceedsFundingError,
@@ -31,7 +34,7 @@ import {
   quoteSkyEscrowTip,
   quoteSkyReleaseTip,
 } from "../../src/oxide/skySavings.js"
-import { mappingSlot, relayerTipFromGas } from "../../src/oxide/swapOnWithdrawSimulator.js"
+import { mappingSlot } from "../../src/oxide/swapOnWithdrawSimulator.js"
 
 const FACTORY = "0x00000000000000000000000000000000000fac70" as Address
 const EXECUTOR = "0x0000000000000000000000000000000000e0e0e0" as Address
@@ -42,13 +45,24 @@ const SENDER = "0x0000000000000000000000000000000000000b0b" as Address
 const DAI_BALANCE_SLOT = 2n
 const NOW = 1_800_000_000n
 const BASE_FEE = parseGwei("10")
-const GAS_ESTIMATE = 300_000n
+const PRIORITY_FEE = parseGwei("1")
+const FEES = await estimateL1OperationFeeValues({
+  getBlock: async () => ({ baseFeePerGas: BASE_FEE }),
+  estimateMaxPriorityFeePerGas: async () => PRIORITY_FEE,
+} as unknown as PublicClient)
+const GAS_USED = 300_000n
 const ETH_USD = 3000n * 10n ** ETH_USD_FEED_DECIMALS
 const deployment = {
   skyEscrowFactory: FACTORY,
   operationExecutor: EXECUTOR,
   dai: DAI,
   withdrawalSubsidy: SUBSIDY,
+}
+
+/** The relayer's floor for `gas` at the fakes' fees, with the wallet's margin. */
+const floorFor = (gas: bigint) => {
+  const minPayout = weiToUSD((gas + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * FEES.maxFeePerGas, ETH_USD)
+  return { minPayout, tip: (minPayout * L1_OPERATION_TIP_MARGIN_BPS + 9_999n) / 10_000n }
 }
 
 function fakeClient() {
@@ -78,8 +92,11 @@ function fakeClient() {
         }
       },
     ),
-    getBlock: vi.fn(async () => ({ baseFeePerGas: BASE_FEE, timestamp: NOW })),
-    estimateGas: vi.fn(async (_request: unknown) => GAS_ESTIMATE),
+    getBlock: vi.fn(async () => ({ number: 7n, baseFeePerGas: BASE_FEE, timestamp: NOW })),
+    estimateMaxPriorityFeePerGas: vi.fn(async () => PRIORITY_FEE),
+    simulateBlocks: vi.fn(async (_request: unknown) => [
+      { calls: [{ status: "success", result: 0n, gasUsed: GAS_USED, data: "0x", logs: [] }] },
+    ]),
   }
 }
 
@@ -97,28 +114,41 @@ describe("quoteSkyEscrowTip", () => {
 
     const tip = await quote(client, funding)
 
-    expect(tip).toEqual(
-      relayerTipFromGas({
-        gasEstimate: GAS_ESTIMATE,
-        baseFee: BASE_FEE,
-        ethUsd: { answer: ETH_USD, updatedAt: NOW },
-        blockTimestamp: NOW,
-      }),
-    )
-    const estimate = client.estimateGas.mock.calls[0]![0] as {
-      to: Address
-      data: Hex
-      stateOverride: StateOverride
+    const { minPayout, tip: relayerTip } = floorFor(GAS_USED)
+    expect(tip).toEqual({
+      relayerTip,
+      minPayout,
+      gasUsed: GAS_USED,
+      maxFeePerGas: FEES.maxFeePerGas,
+      usdPerEth: ETH_USD,
+      baseFee: BASE_FEE,
+      priorityFee: FEES.maxPriorityFeePerGas,
+    })
+    const { blocks } = client.simulateBlocks.mock.calls[0]![0] as {
+      blocks: {
+        stateOverrides: StateOverride
+        calls: { to: Address; functionName: string; args: readonly unknown[] }[]
+      }[]
     }
-    expect(estimate.to).toBe(EXECUTOR)
-    const execute = decodeFunctionData({ abi: OperationExecutorAbi, data: estimate.data })
-    const [target, runCalldata, payoutToken] = execute.args as [Address, Hex, Address, bigint]
+    const call = blocks[0]!.calls[0]!
+    expect([call.to, call.functionName]).toEqual([EXECUTOR, "execute"])
+    const [target, runCalldata, payoutToken, simulatedPayout] = call.args as [
+      Address,
+      Hex,
+      Address,
+      bigint,
+    ]
     expect([target.toLowerCase(), payoutToken.toLowerCase()]).toEqual([FACTORY, DAI])
     const run = decodeFunctionData({ abi: SkyEscrowFactoryAbi, data: runCalldata })
     expect(run.functionName).toBe("deployAndExecute")
     const args = run.args[0] as Parameters<typeof predictSkyEscrowAddressLocally>[1]
     expect(args.route).toBe(SkyRoute.Stake)
-    expect(estimate.stateOverride[0]!.stateDiff).toEqual([
+    // Like the relayer's run, the simulation demands the committed tip as its payout.
+    expect(simulatedPayout).toBe(args.relayerTip)
+    const daiOverride = blocks[0]!.stateOverrides.find(
+      (entry) => entry.address.toLowerCase() === DAI,
+    )
+    expect(daiOverride?.stateDiff).toEqual([
       {
         slot: mappingSlot(predictSkyEscrowAddressLocally(FACTORY, args), DAI_BALANCE_SLOT),
         value: `0x${funding.toString(16).padStart(64, "0")}`,
@@ -134,7 +164,7 @@ describe("quoteSkyEscrowTip", () => {
 describe("quoteSkyReleaseTip", () => {
   const subsidized = (subsidy: bigint) => ({
     ...fakeClient(),
-    call: vi.fn(async () => ({
+    call: vi.fn(async (_request: unknown) => ({
       data: encodeFunctionResult({
         abi: WithdrawalSubsidyAbi,
         functionName: "quoteSubsidy",
@@ -142,13 +172,7 @@ describe("quoteSkyReleaseTip", () => {
       }),
     })),
   })
-  const floor = (route: SkyRoute) =>
-    relayerTipFromGas({
-      gasEstimate: SKY_RELEASE_GAS[route],
-      baseFee: BASE_FEE,
-      ethUsd: { answer: ETH_USD, updatedAt: NOW },
-      blockTimestamp: NOW,
-    }).relayerTip
+  const floor = (route: SkyRoute) => floorFor(SKY_RELEASE_GAS[route]).tip
   const releaseTip = (client: ReturnType<typeof subsidized>, route: SkyRoute) =>
     quoteSkyReleaseTip(client as unknown as PublicClient, SUBSIDY, route)
 
@@ -158,6 +182,7 @@ describe("quoteSkyReleaseTip", () => {
     const tip = await releaseTip(client, SkyRoute.Unstake)
 
     expect(tip.relayerTip).toBe(floor(SkyRoute.Unstake) - 10n ** 15n)
+    expect(tip.gasUsed).toBe(SKY_RELEASE_GAS[SkyRoute.Unstake])
     expect(client.call).toHaveBeenCalledWith({
       to: SUBSIDY,
       data: encodeFunctionData({
@@ -165,7 +190,7 @@ describe("quoteSkyReleaseTip", () => {
         functionName: "quoteSubsidy",
         args: [0],
       }),
-      gasPrice: BASE_FEE + MAX_PRIORITY_FEE_WEI,
+      gasPrice: BASE_FEE + FEES.maxPriorityFeePerGas,
     })
   })
 
