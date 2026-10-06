@@ -179,10 +179,28 @@ export const PHONE_STEPS_COPY = {
     ],
   },
   /**
-   * Shown where a password manager's extension answers passkeys in the page. A manager on the phone
-   * is accepted, so the line names this computer's. Closing a manager's window can end the sign-up
-   * and managers word their way past differently, so the line says what not to do and leaves the
-   * rest conditional.
+   * A gold label in the card, shown where something on this computer can answer a sign-up that
+   * needs the phone: a password manager's extension, or Windows Hello. Its tooltip says what to
+   * pick instead; `extension` is the part for a browser where an extension answers.
+   */
+  thisComputer: {
+    label: "Don't save the passkey on this computer",
+    title: "Use your phone or security key",
+    extension: [
+      "Password manager extensions such as Bitwarden, Proton Pass or Dashlane can pop up and " +
+        "offer to save your passkey on this computer. Don't save it there: choose the " +
+        "extension's option to use another device or hardware key, and your browser's prompt " +
+        "takes over.",
+      "Closing the pop-up can cancel the sign-up. If your browser's prompt doesn't appear, leave " +
+        "full screen and try again.",
+    ],
+    refused: "A passkey saved on this computer is refused.",
+  },
+  /**
+   * The one-sentence form, where there is no card: the security-key sheet and the campaign's help
+   * card. A manager on the phone is accepted, so it names this computer's. Closing a manager's
+   * window can end the sign-up and managers word their way past differently, so it says what not
+   * to do and leaves the rest conditional.
    */
   extension:
     "If a password manager pops up on this computer, don't save the passkey there. Choose " +

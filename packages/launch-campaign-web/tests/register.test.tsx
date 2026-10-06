@@ -2082,9 +2082,11 @@ describe("the laptop help card after a closed sheet", () => {
 
 describe("the laptop sheet's lines before the prompt", () => {
   const line = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+  const THIS_COMPUTER = "phone-steps-this-computer"
   const EXTENSION = "phone-steps-extension"
-  const WINDOWS_IN_CARD = "phone-steps-windows-in-card"
   const WINDOWS_UNDER_BUTTON = "phone-steps-windows-under-button"
+  const ALL = [THIS_COMPUTER, EXTENSION, WINDOWS_UNDER_BUTTON]
+  const tip = () => line(THIS_COMPUTER)?.querySelector('[role="tooltip"]')?.textContent ?? ""
   const native = () => Promise.resolve.bind(Promise, null)
   const useCredentials = (value: { get: unknown; create: unknown }) =>
     Object.defineProperty(navigator, "credentials", { value, configurable: true })
@@ -2106,25 +2108,27 @@ describe("the laptop sheet's lines before the prompt", () => {
     useExtension(false)
     await openSheet(UA.macSafari)
     expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
-    for (const id of [EXTENSION, WINDOWS_IN_CARD, WINDOWS_UNDER_BUTTON]) expect(line(id)).toBeNull()
+    for (const id of ALL) expect(line(id)).toBeNull()
   })
 
-  it("tells a browser with a password manager's extension not to save the passkey there", async () => {
+  it("warns a browser with a password manager's extension, in a row whose tooltip names it", async () => {
     useExtension(true)
     await openSheet(UA.macSafari)
-    expect(line(EXTENSION)?.textContent).toBe(PHONE_STEPS_COPY.extension)
-    // A manager on the phone is accepted, so the line names this computer's.
-    expect(line(EXTENSION)?.textContent).toContain("on this computer")
-    expect(line(EXTENSION)?.closest(".lcw-phone-steps__why")).not.toBeNull()
-    expect(line(WINDOWS_IN_CARD)).toBeNull()
+    const row = line(THIS_COMPUTER)!
+    expect(row.closest(".lcw-phone-steps__why")).not.toBeNull()
+    expect(row.querySelector("button")?.textContent).toBe(PHONE_STEPS_COPY.thisComputer.label)
+    expect(row.querySelector("button")?.className).toContain("--gold")
+    for (const sentence of PHONE_STEPS_COPY.thisComputer.extension)
+      expect(tip()).toContain(sentence)
+    expect(tip()).toContain("Bitwarden")
+    expect(tip()).not.toContain("Windows Hello")
     expect(line(WINDOWS_UNDER_BUTTON)).toBeNull()
   })
 
-  it("tells Windows which device to choose, in the card", async () => {
+  it("tells Windows which device to choose, in the row's tooltip", async () => {
     await openSheet(UA.windowsChrome)
-    expect(line(WINDOWS_IN_CARD)?.textContent).toBe(PHONE_HELP_COPY.windows)
-    expect(line(WINDOWS_IN_CARD)?.closest(".lcw-phone-steps__why")).not.toBeNull()
-    expect(line(EXTENSION)).toBeNull()
+    expect(tip()).toContain(PHONE_HELP_COPY.windows)
+    expect(tip()).not.toContain("Bitwarden")
   })
 
   it("tells Windows which device to choose, under the QR button", async () => {
@@ -2132,57 +2136,48 @@ describe("the laptop sheet's lines before the prompt", () => {
     const under = line(WINDOWS_UNDER_BUTTON)!
     expect(under.textContent).toBe(PHONE_HELP_COPY.windows)
     expect(under.closest(".lcw-phone-steps__why")).toBeNull()
+    expect(under.tagName).toBe("P")
+    expect(under.querySelector("button, a, [tabindex]")).toBeNull()
     const shot = container.querySelector(".lcw-phone-steps__shot")!
     expect(shot.compareDocumentPosition(under) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it("keeps the Windows lines off Linux", async () => {
+  it("keeps the row and the Windows line off a Linux browser that answers itself", async () => {
     await openSheet(UA.linuxChrome)
-    expect(line(WINDOWS_IN_CARD)).toBeNull()
-    expect(line(WINDOWS_UNDER_BUTTON)).toBeNull()
+    for (const id of ALL) expect(line(id)).toBeNull()
   })
 
-  it("puts the extension line before the Windows line in the card", async () => {
+  it("names the extension before Windows Hello in one tooltip, the card's third", async () => {
     useExtension(true)
     await openSheet(UA.windowsChrome)
-    const extension = line(EXTENSION)!
-    const windows = line(WINDOWS_IN_CARD)!
-    expect(
-      extension.compareDocumentPosition(windows) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-  })
-
-  it("adds no control: the lines are text, and the card keeps its two tooltips", async () => {
-    useExtension(true)
-    await openSheet(UA.windowsChrome)
+    const text = tip()
+    expect(text.indexOf("Bitwarden")).toBeGreaterThan(-1)
+    expect(text.indexOf(PHONE_HELP_COPY.windows)).toBeGreaterThan(text.indexOf("Bitwarden"))
     const steps = container.querySelector('[data-testid="phone-steps"]')!
-    for (const id of [EXTENSION, WINDOWS_IN_CARD, WINDOWS_UNDER_BUTTON]) {
-      expect(line(id)?.tagName).toBe("P")
-      expect(line(id)?.querySelector("button, a, [tabindex]")).toBeNull()
-    }
-    expect(steps.querySelectorAll('[role="tooltip"]')).toHaveLength(2)
+    expect(steps.querySelectorAll('[role="tooltip"]')).toHaveLength(3)
     expect(account.select).not.toHaveBeenCalled()
   })
 
-  it("keeps the extension line on the security-key variant, which a manager can answer too", async () => {
+  it("says it in one line on the security-key variant, which a manager can answer too", async () => {
     useExtension(true)
     await openSheet(UA.windowsChrome)
     await act(async () => clickText("Have a security key? Use it instead"))
     expect(line(EXTENSION)?.textContent).toBe(PHONE_STEPS_COPY.extension)
-    for (const id of [WINDOWS_IN_CARD, WINDOWS_UNDER_BUTTON]) expect(line(id)).toBeNull()
+    expect(line(EXTENSION)?.textContent).toContain("on this computer")
+    for (const id of [THIS_COMPUTER, WINDOWS_UNDER_BUTTON]) expect(line(id)).toBeNull()
   })
 
   it("shows none of them on the security-key variant of a browser that answers itself", async () => {
     useExtension(false)
     await openSheet(UA.windowsChrome)
     await act(async () => clickText("Have a security key? Use it instead"))
-    for (const id of [EXTENSION, WINDOWS_IN_CARD, WINDOWS_UNDER_BUTTON]) expect(line(id)).toBeNull()
+    for (const id of ALL) expect(line(id)).toBeNull()
   })
 
-  it("reads a manager's script over sign-in alone as no reason for the line", async () => {
+  it("reads a manager's script over sign-in alone as no reason for the row", async () => {
     useCredentials({ get: async () => null, create: native() })
     await openSheet(UA.macSafari)
-    expect(line(EXTENSION)).toBeNull()
+    expect(line(THIS_COMPUTER)).toBeNull()
   })
 })
 

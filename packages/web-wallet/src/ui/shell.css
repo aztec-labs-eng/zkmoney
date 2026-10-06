@@ -4901,9 +4901,6 @@ details[open] .ww-withdraw__warning-chevron {
   flex: none;
   margin-top: 1px;
 }
-.ww-phone-steps__why .ww-phone-steps__note {
-  margin-top: 6px;
-}
 /* The gold box on a sign-up step: what losing the passkey, or the key, means. */
 .ww-passkey-warn {
   box-sizing: border-box;

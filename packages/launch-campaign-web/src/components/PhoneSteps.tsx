@@ -32,17 +32,19 @@ function TipRow({
   mark,
   label,
   gold,
+  testId,
   children,
 }: {
   mark: ReactNode
   label: string
-  /** The loss row: gold, as the warn box is. */
+  /** A warning row: gold, as the warn box is. */
   gold?: boolean
+  testId?: string
   children: ReactNode
 }) {
   const id = useId()
   return (
-    <div className="lcw-phone-steps__tiprow">
+    <div className="lcw-phone-steps__tiprow" data-testid={testId}>
       <button
         type="button"
         className={
@@ -87,6 +89,24 @@ function PasskeyLoss() {
       {body.map((line) => (
         <p key={line}>{line}</p>
       ))}
+    </TipRow>
+  )
+}
+
+/** What to pick when this computer offers to save the passkey: an extension's pop-up, Windows Hello. */
+function ThisComputer({ extension, windows }: { extension: boolean; windows: boolean }) {
+  const { label, title, extension: lines, refused } = PHONE_STEPS_COPY.thisComputer
+  return (
+    <TipRow
+      gold
+      testId="phone-steps-this-computer"
+      mark={<img src={iconAlert} alt="" width={14} height={14} />}
+      label={label}
+    >
+      <strong>{title}</strong>
+      {extension && lines.map((line) => <p key={line}>{line}</p>)}
+      {windows && <p>{PHONE_HELP_COPY.windows}</p>}
+      <p>{refused}</p>
     </TipRow>
   )
 }
@@ -156,9 +176,7 @@ export function PhoneSteps({
   const copy = keyPicked ? PHONE_STEPS_COPY.noPhone : reachCopy
   const [route, alt] = copy.routes
   const phone = route.hint === "hybrid"
-  const extensionNote = extensionAnswersPasskeys("create") && (
-    <StepsNote testId="phone-steps-extension">{PHONE_STEPS_COPY.extension}</StepsNote>
-  )
+  const extension = extensionAnswersPasskeys("create")
   const windows = currentUserAgentInfoSync().osFamily === "windows"
   return (
     <div
@@ -187,7 +205,7 @@ export function PhoneSteps({
               <span className="lcw-phone-steps__pill">{route.label}</span>
             </button>
           </div>
-          {/* The Windows line shows twice: under the button here, and in the card below. */}
+          {/* The Windows line shows twice: under the button here, and in the card's tooltip below. */}
           {windows && (
             <StepsNote testId="phone-steps-windows-under-button">
               {PHONE_HELP_COPY.windows}
@@ -207,10 +225,7 @@ export function PhoneSteps({
             </p>
             <SupportedPasskeys />
             <PasskeyLoss />
-            {extensionNote}
-            {windows && (
-              <StepsNote testId="phone-steps-windows-in-card">{PHONE_HELP_COPY.windows}</StepsNote>
-            )}
+            {(extension || windows) && <ThisComputer extension={extension} windows={windows} />}
           </div>
         </div>
       ) : (
@@ -219,7 +234,9 @@ export function PhoneSteps({
             <p>{PHONE_STEPS_COPY.noPhone.note}</p>
             <p>{PHONE_STEPS_COPY.noPhone.models}</p>
           </PasskeyWarn>
-          {extensionNote}
+          {extension && (
+            <StepsNote testId="phone-steps-extension">{PHONE_STEPS_COPY.extension}</StepsNote>
+          )}
           <GradientButton
             onClick={() => onChoose([route.hint])}
             className="lcw-phone-steps__continue lcw-phone-steps__primary"

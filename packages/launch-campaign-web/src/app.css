@@ -1599,10 +1599,6 @@ button {
   margin-top: 1px;
 }
 
-.lcw-phone-steps__why .lcw-phone-steps__note {
-  margin-top: 6px;
-}
-
 /* Full width; a label that still does not fit wraps rather than clips. */
 .lcw-phone-steps .lcw-btn-gradient {
   width: 100%;

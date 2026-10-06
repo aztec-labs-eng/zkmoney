@@ -291,10 +291,11 @@ describe("the creation sheet's lines before the prompt", () => {
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
   const LINUX =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+  const THIS_COMPUTER = "phone-steps-this-computer"
   const EXTENSION = "phone-steps-extension"
-  const WINDOWS_IN_CARD = "phone-steps-windows-in-card"
   const WINDOWS_UNDER_BUTTON = "phone-steps-windows-under-button"
-  const LINES = [EXTENSION, WINDOWS_IN_CARD, WINDOWS_UNDER_BUTTON]
+  const LINES = [THIS_COMPUTER, EXTENSION, WINDOWS_UNDER_BUTTON]
+  const tip = () => byTestId(THIS_COMPUTER)?.querySelector('[role="tooltip"]')?.textContent ?? ""
   const native = () => Promise.resolve.bind(Promise, null)
 
   /** The sheet on `userAgent`: the browser's own passkey functions, or a manager's `create`. */
@@ -318,20 +319,22 @@ describe("the creation sheet's lines before the prompt", () => {
     for (const id of LINES) expect(byTestId(id)).toBeNull()
   })
 
-  it("tells a browser with a password manager's extension not to save the passkey there", async () => {
+  it("warns a browser with a password manager's extension, in a row whose tooltip names it", async () => {
     await open(MAC, true)
-    expect(byTestId(EXTENSION)!.textContent).toBe(PHONE_STEPS_COPY.extension)
-    expect(byTestId(EXTENSION)!.textContent).toContain("on this computer")
-    expect(byTestId(EXTENSION)!.closest(".ww-phone-steps__why")).not.toBeNull()
-    expect(byTestId(WINDOWS_IN_CARD)).toBeNull()
+    const row = byTestId(THIS_COMPUTER)!
+    expect(row.closest(".ww-phone-steps__why")).not.toBeNull()
+    expect(row.querySelector("button")!.textContent).toBe(PHONE_STEPS_COPY.thisComputer.label)
+    expect(row.querySelector("button")!.className).toContain("--gold")
+    for (const sentence of PHONE_STEPS_COPY.thisComputer.extension)
+      expect(tip()).toContain(sentence)
+    expect(tip()).not.toContain("Windows Hello")
     expect(byTestId(WINDOWS_UNDER_BUTTON)).toBeNull()
   })
 
-  it("tells Windows which device to choose, in the card", async () => {
+  it("tells Windows which device to choose, in the row's tooltip", async () => {
     await open(WINDOWS, false)
-    expect(byTestId(WINDOWS_IN_CARD)!.textContent).toBe(PHONE_HELP_COPY.windows)
-    expect(byTestId(WINDOWS_IN_CARD)!.closest(".ww-phone-steps__why")).not.toBeNull()
-    expect(byTestId(EXTENSION)).toBeNull()
+    expect(tip()).toContain(PHONE_HELP_COPY.windows)
+    expect(tip()).not.toContain("Bitwarden")
   })
 
   it("tells Windows which device to choose, under the QR button", async () => {
@@ -339,35 +342,30 @@ describe("the creation sheet's lines before the prompt", () => {
     const under = byTestId(WINDOWS_UNDER_BUTTON)!
     expect(under.textContent).toBe(PHONE_HELP_COPY.windows)
     expect(under.closest(".ww-phone-steps__why")).toBeNull()
+    expect(under.tagName).toBe("P")
+    expect(under.querySelector("button, a, [tabindex]")).toBeNull()
     const shot = container.querySelector(".ww-phone-steps__shot")!
     expect(shot.compareDocumentPosition(under) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it("keeps the Windows lines off Linux", async () => {
+  it("keeps the row and the Windows line off a Linux browser that answers itself", async () => {
     await open(LINUX, false)
-    expect(byTestId(WINDOWS_IN_CARD)).toBeNull()
-    expect(byTestId(WINDOWS_UNDER_BUTTON)).toBeNull()
+    for (const id of LINES) expect(byTestId(id)).toBeNull()
   })
 
-  it("puts the extension line before the Windows line in the card, and adds no control", async () => {
+  it("names the extension before Windows Hello in one tooltip, the card's third", async () => {
     await open(WINDOWS, true)
-    const extension = byTestId(EXTENSION)!
-    expect(
-      extension.compareDocumentPosition(byTestId(WINDOWS_IN_CARD)!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    for (const id of LINES) {
-      expect(byTestId(id)!.tagName).toBe("P")
-      expect(byTestId(id)!.querySelector("button, a, [tabindex]")).toBeNull()
-    }
-    expect(container.querySelectorAll('[role="tooltip"]')).toHaveLength(2)
+    const text = tip()
+    expect(text.indexOf("Bitwarden")).toBeGreaterThan(-1)
+    expect(text.indexOf(PHONE_HELP_COPY.windows)).toBeGreaterThan(text.indexOf("Bitwarden"))
+    expect(container.querySelectorAll('[role="tooltip"]')).toHaveLength(3)
   })
 
-  it("keeps the extension line on the security-key variant, which a manager can answer too", async () => {
+  it("says it in one line on the security-key variant, which a manager can answer too", async () => {
     await open(WINDOWS, true)
     await click("phone-steps-security-key")
     expect(byTestId(EXTENSION)!.textContent).toBe(PHONE_STEPS_COPY.extension)
-    expect(byTestId(WINDOWS_IN_CARD)).toBeNull()
+    expect(byTestId(THIS_COMPUTER)).toBeNull()
     expect(byTestId(WINDOWS_UNDER_BUTTON)).toBeNull()
   })
 
