@@ -6921,19 +6921,6 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-secondary);
 }
 
-/* A pending move's row and what its last settle pass found. */
-.ww-move {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.ww-move__note {
-  padding: 0 16px;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--text-secondary);
-  overflow-wrap: anywhere;
-}
 
 /* The Move sheet's direction strip. */
 .ww-move__route {

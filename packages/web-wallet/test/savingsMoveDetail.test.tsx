@@ -10,15 +10,17 @@ vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
   ActivityListRow: ({
     counterparty,
+    timestamp,
     statusLabel,
     amount,
   }: {
     counterparty: string
+    timestamp: string
     statusLabel?: string
     amount: string
   }) => (
-    <div>
-      {counterparty} {statusLabel} {amount}
+    <div className="row">
+      {counterparty} <small>{timestamp}</small> {statusLabel} {amount}
     </div>
   ),
   Spinner: () => null,
@@ -141,7 +143,7 @@ describe("SavingsMoveDetailModal", () => {
 })
 
 describe("SavingsMoveRow", () => {
-  it("notes how long the move still takes, and keeps the last check for the sheet", () => {
+  it("carries the time left in its subline, and keeps the last check for the sheet", () => {
     act(() =>
       root.render(
         <SavingsMoveRow
@@ -158,8 +160,9 @@ describe("SavingsMoveRow", () => {
         />,
       ),
     )
-    const notes = [...host.querySelectorAll(".ww-move__note")].map((n) => n.textContent)
-    expect(notes).toEqual(["Usually about 3 min"])
+    // The note sits inside the row, in its subline, with nothing wrapped around the card.
+    expect(host.firstElementChild?.className).toBe("row")
+    expect(host.querySelector("small")?.textContent).toMatch(/^Usually about 3 min · /)
     expect(host.textContent).toContain("Moving to Savings")
     expect(host.textContent).not.toContain("Last check")
     expect([...host.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(
@@ -175,6 +178,6 @@ describe("SavingsMoveRow", () => {
         />,
       ),
     )
-    expect(host.querySelector(".ww-move__note")).toBeNull()
+    expect(host.querySelector("small")?.textContent).toMatch(/^Main → Savings · /)
   })
 })

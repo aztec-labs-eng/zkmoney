@@ -298,8 +298,8 @@ export function MoveFundsSheet({
             </div>
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
             <p className="ww-sheet__note">
-              The move settles on Ethereum and can take up to 40 minutes. Once signed, it runs in
-              the background and the bell tracks it.
+              The move settles via Ethereum and can take up to 40 minutes. Once signed, it sends in
+              the background, click notifications to check on progress.
             </p>
           </div>
           <SponsoredActionNotice reason={unsponsored} />
