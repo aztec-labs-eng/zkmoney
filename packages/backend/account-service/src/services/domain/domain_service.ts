@@ -571,6 +571,7 @@ export class DomainService {
         signature,
         reduced: grant.reduced,
         ticket: grant.ticket ?? false,
+        drawn: grant.drawn ?? false,
       }
     } catch (err) {
       if (err instanceof HttpError) throw err

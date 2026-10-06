@@ -128,6 +128,7 @@ describe("POST /domain/draw", () => {
       expect(claim.terms).toMatchObject({
         reduced: true,
         ticket: false,
+        drawn: true,
         fee: "500",
         minDeposit: "4400",
       })
@@ -149,7 +150,11 @@ describe("POST /domain/draw", () => {
         grantToken: drawn.grantToken,
       })
       expect(signed.status).toBe(200)
-      expect((await signed.json()).terms).toMatchObject({ reduced: false, fee: "1000" })
+      expect((await signed.json()).terms).toMatchObject({
+        reduced: false,
+        drawn: false,
+        fee: "1000",
+      })
       expect((await pool.query("SELECT used_at FROM name_grants")).rows).toEqual([
         { used_at: null },
       ])

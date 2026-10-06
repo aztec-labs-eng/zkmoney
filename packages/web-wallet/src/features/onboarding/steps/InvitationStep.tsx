@@ -23,6 +23,7 @@ export function InvitationStep({
   grant,
   resuming = false,
   boundGrantOwner = false,
+  choosing = false,
   onBoundGrant,
   onUnlock,
   onLogIn,
@@ -43,6 +44,8 @@ export function InvitationStep({
    */
   resuming?: boolean
   boundGrantOwner?: boolean
+  /** An entered account replacing its pending tag with a name of its own. */
+  choosing?: boolean
   onBoundGrant?: (handle: string) => void
   onUnlock: (handle: string) => void
   /** Returning-user footer link; omitted on the post-passkey "type your handle" pass. */
@@ -145,9 +148,13 @@ export function InvitationStep({
 
   return (
     <div className="ww-invite__content">
-      <h1 className="ww-invite__title">You're in!</h1>
+      <h1 className="ww-invite__title">{choosing ? "Choose your tag" : "You're in!"}</h1>
       <p className="ww-invite__subtitle">
-        {valid ? "Start interacting with zk.money" : "Create your zk.money account"}
+        {choosing
+          ? "The name people pay you by."
+          : valid
+          ? "Start interacting with zk.money"
+          : "Create your zk.money account"}
       </p>
       <form className="ww-invite__inputrow" onSubmit={submit}>
         <input
@@ -180,6 +187,8 @@ export function InvitationStep({
             <Spinner size={14} color="#fff" />
           ) : recoverBoundGrant ? (
             <>Continue with passkey &rarr;</>
+          ) : choosing ? (
+            <>Choose this tag &rarr;</>
           ) : (
             <>Activate account &rarr;</>
           )}

@@ -56,6 +56,8 @@ export interface RegistrationTerms {
    *  sweep fee. Stored, not derived, so pre-terms records stay readable. Absent where no signed
    *  schedule has named a kind, which is not the same as one signed on the standard schedule. */
   feeWaived?: boolean
+  /** The claim server drew this tag; Home offers a name of the user's own while it is unfunded. */
+  drawn?: boolean
   /** A paylink's golden ticket bought this schedule; the link's claim funds the SIPA. */
   paylinkFunded?: boolean
   /** That link, as `linkIdentity` names it: never the fragment, whose secret spends the link. Only
@@ -79,7 +81,7 @@ export interface RegistrationTerms {
 /** What a NameClaim states about its registration: the reservation's end and, when signed, its schedule. */
 export function claimTerms(
   claim: Pick<NameClaimResponse, "hold" | "terms">,
-): Pick<RegistrationTerms, "deadline" | "fee" | "minDeposit" | "feeWaived"> {
+): Pick<RegistrationTerms, "deadline" | "fee" | "minDeposit" | "feeWaived" | "drawn"> {
   return {
     deadline: Number(claim.hold.deadline),
     ...(claim.terms
@@ -87,6 +89,7 @@ export function claimTerms(
           fee: claim.terms.fee,
           minDeposit: claim.terms.minDeposit,
           feeWaived: claim.terms.reduced,
+          ...(claim.terms.drawn ? { drawn: true } : {}),
         }
       : {}),
   }

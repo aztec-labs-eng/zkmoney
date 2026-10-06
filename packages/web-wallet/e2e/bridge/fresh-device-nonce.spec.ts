@@ -115,7 +115,7 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   await wipeBrowserData(context, page)
   forwardBrowserProblems(page, "device B")
   await page.goto("/")
-  await expect(page.getByTestId("unlock-access")).toBeVisible({ timeout: 180_000 })
+  await expect(page.getByTestId("create-wallet")).toBeVisible({ timeout: 180_000 })
   await page.goto("/enter")
   await continueSignIn(page, 180_000)
   await afterOnePrompt(page, page.getByText("Balance", { exact: true }), 180_000)

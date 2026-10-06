@@ -73,3 +73,5 @@ identity's address (never a second passkey). Tag surfaces degrade explicitly rat
 SIPA deposit address (derived from the tag), no ClaimFPC sponsorship (needs a NameClaim), no XMTP
 identity, no tag-embedded request-link sharing, until a name is registered. `/enter` with no
 Registry record re-enters nameless when admission allows, instead of always bouncing to /claim.
+
+A visitor with nothing on the device starts on a drawn tag instead: "Create wallet" asks the claim server for a random name (`POST /domain/draw`), the terms sheet holds it at the free price, and the signup enters at once or deposits first like any earned tag. Home offers a name of the user's own while the drawn tag's deposit is still owed; that claim reuses the passkey and replaces the unfunded record, since a funded tag is on the Registry and only a rename changes it.

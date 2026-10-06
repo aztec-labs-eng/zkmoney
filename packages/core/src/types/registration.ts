@@ -92,6 +92,8 @@ export interface SignedTermsResponse {
   reduced: boolean
   /** A golden ticket bought the reduced schedule (no opening minimum); otherwise an earned tag. */
   ticket: boolean
+  /** The reduced schedule prices a name the claim server drew. Absent from a server without draws. */
+  drawn?: boolean
 }
 
 /** The claim server's hold on a name: anyone may reserve it past `deadline` (unix seconds). */

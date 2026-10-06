@@ -254,6 +254,11 @@ describe("the reservation's deadline", () => {
     }
     expect(claimTerms(claim).deadline).toBe(hold)
     expect(reservedUntil(claimTerms(claim), NOW)).toBe(hold * 1000)
+    // A chosen name carries no drawn mark; a drawn one does.
+    expect(claimTerms(claim).drawn).toBeUndefined()
+    expect(
+      claimTerms({ ...claim, terms: { ...claim.terms!, reduced: true, drawn: true } }).drawn,
+    ).toBe(true)
   })
 
   it("names the reservation's end only while it holds", () => {

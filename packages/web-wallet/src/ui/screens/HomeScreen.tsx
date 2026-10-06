@@ -19,6 +19,7 @@ import quickFresh from "../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../assets/home/quick-paylink.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { DrawnTagCard } from "../../features/onboarding/DrawnTagCard"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
 import { useRegistrationDepositOwed } from "../../features/onboarding/openRegistration"
 import { openActivationPrompt } from "../../features/onboarding/activationPrompt"
@@ -253,6 +254,7 @@ export function HomeScreen() {
       <HighGasNotice />
       <LostRegistrationNoticeCard />
       <SecureNameNoticeCard onActivate={openActivationPrompt} />
+      <DrawnTagCard />
       <RegisterNameCard />
       <div className="ww-home">
         <section className="ww-home__wallet">

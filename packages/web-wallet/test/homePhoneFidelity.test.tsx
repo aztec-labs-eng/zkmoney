@@ -69,6 +69,7 @@ vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
 }))
 vi.mock("../src/features/onboarding/openRegistration", () => ({
   useRegistrationDepositOwed: () => false,
+  useOpenRegistration: () => null,
 }))
 vi.mock("../src/features/onboarding/SecureNameNoticeCard", () => ({
   SecureNameNoticeCard: () => <div>Secure name</div>,

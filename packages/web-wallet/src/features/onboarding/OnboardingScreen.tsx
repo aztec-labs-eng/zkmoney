@@ -1,4 +1,3 @@
-import { leavePage } from "../../platform/storage/walletStorage"
 import { ModalFrame } from "../../ui/Modal"
 import {
   useCallback,
@@ -136,8 +135,8 @@ import {
   type OnboardingKeys,
   type PasskeyHints,
 } from "./oxideOnboarding"
-import { clearNameGrant, scopeNameGrant } from "./nameGrant"
-import { routeGrantIsCurrent } from "./nameAvailability"
+import { clearNameGrant, scopeNameGrant, stashDrawnGrant } from "./nameGrant"
+import { drawTag, routeGrantIsCurrent } from "./nameAvailability"
 import {
   abandonPendingRegistration,
   buildWebDetectionDeps,
@@ -153,6 +152,7 @@ import { noteRegistrationDepositSeen } from "./registrationRailSync"
 import { useRegistrationStage } from "./openRegistration"
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { InvitationChrome } from "./InvitationChrome"
+import { CreateWalletStep } from "./steps/CreateWalletStep"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
 import { ConnectPendingNotice } from "../contacts/ConnectPendingNotice"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
@@ -340,6 +340,9 @@ export function OnboardingScreen({
   const boundGrantOwner =
     resuming && (state as { boundGrantOwner?: string } | null)?.boundGrantOwner === routeHandle
   const recoveryVisit = params.get("recovery") === "1"
+  // `pick=1` (Home's "Choose your name"): the open registration's tag is up for replacement, so
+  // the wizard opens on the field instead of that registration's deposit step.
+  const pickTag = params.get("pick") === "1"
   // The rest of the hand-off contract, all optional: `fee=waived` (the campaign's reservation
   // carried a fee waiver; a hint for the terms step, the claim after the passkey decides),
   // `until=<unix s>` (the reservation deadline), and `cred`/`pk` (the credential id and its raw
@@ -437,10 +440,26 @@ export function OnboardingScreen({
       : ownRecord(getPendingStore().current()),
   )
   const [mock] = useState(mockOnboarding)
+  // A visitor with nothing here yet: no account, no record, no link naming a tag. They start on a
+  // drawn tag; every other arrival picks or resumes one.
+  const [freshStart] = useState(
+    () =>
+      !mock &&
+      !embedded &&
+      !fromPaylink &&
+      !routeHandle &&
+      !openRecord &&
+      !resuming &&
+      !recoveryVisit &&
+      !hasRouteGrant &&
+      !loadWalletIdentity(),
+  )
+  // This signup's tag was drawn: the claim must come back at the free price.
+  const [drawn, setDrawn] = useState(false)
   const [step, setStepState] = useState<Step>(
     () =>
       mock?.step ??
-      (openRecord
+      (openRecord && !pickTag
         ? "pending"
         : passkeyEntry
         ? "entering"
@@ -687,22 +706,6 @@ export function OnboardingScreen({
     intoWallet()
   }
 
-  /** Fresh signup starts on the campaign; grants, active registrations and entered accounts stay here. */
-  const leaveForCampaign = (): boolean => {
-    if (mock || embedded || hasRouteGrant || !config.campaignUrl) return false
-    try {
-      void leavePage(config.campaignUrl)
-    } catch {
-      return false
-    }
-    return true
-  }
-  useEffect(() => {
-    if (passkeyEntry || openRecord || recoveryVisit || resuming) return
-    if (loadWalletIdentity()) return
-    leaveForCampaign()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- retry only when the route grant is cleared
-  }, [hasRouteGrant])
   const checkRouteGrant = Boolean(
     routeHandle &&
       routeGrantToken &&
@@ -712,8 +715,7 @@ export function OnboardingScreen({
       !openRecord &&
       !recoveryVisit &&
       !resuming &&
-      !loadWalletIdentity() &&
-      config.campaignUrl,
+      !loadWalletIdentity(),
   )
   useEffect(() => {
     if (!checkRouteGrant || !routeHandle || !routeGrantToken) return
@@ -797,6 +799,27 @@ export function OnboardingScreen({
   const cancelUnlock = () => {
     inviteGen.current++
     setInviteBusy(false)
+  }
+
+  /** "Create wallet": the claim server draws the tag, and the terms sheet holds it at the free price. */
+  const createDrawnWallet = async () => {
+    setInviteNotice(undefined)
+    setInviteBusy(true)
+    const gen = ++inviteGen.current
+    try {
+      const { tag, grantToken } = await drawTag()
+      if (gen !== inviteGen.current) return
+      stashDrawnGrant(tag, grantToken)
+      setHandle(tag)
+      setDrawn(true)
+      setStep("terms")
+    } catch (err) {
+      if (gen !== inviteGen.current) return
+      fireEvent("action_failed", { action: "draw_tag", code: failureCode(err) })
+      setInviteNotice({ kind: "error", message: "Couldn't pick a tag for you. Try again." })
+    } finally {
+      if (gen === inviteGen.current) setInviteBusy(false)
+    }
   }
 
   /** Every ticket claim retry must use its durable account binding and loaded account stores. */
@@ -920,10 +943,11 @@ export function OnboardingScreen({
 
   /**
    * A new ticket signup creates a passkey; an interrupted one recovers only its bound account.
-   * Ordinary signup can reuse a nameless identity, pinned to the identity's account,
-   * instead of minting a second one — the claimed name must land on the account that entered. With
-   * no identity at all, a key this tab still holds for a passkey with a record (a signup that died
-   * between its commit and its account record) reuses that account the same way, with no ceremony.
+   * Ordinary signup can reuse a nameless identity, or one replacing its pending tag, pinned to the
+   * identity's account, instead of minting a second one — the claimed name must land on the account
+   * that entered. With no identity at all, a key this tab still holds for a passkey with a record
+   * (a signup that died between its commit and its account record) reuses that account the same
+   * way, with no ceremony.
    */
   const createAccountStep = () => {
     if (mock) {
@@ -932,7 +956,8 @@ export function OnboardingScreen({
     }
     if (ticketHeldRef.current) return
     const identity = loadWalletIdentity()
-    const namelessAddress = identity && !identity.handle ? identity.address : undefined
+    const reuseAddress =
+      identity && (!identity.handle || identity.pending) ? identity.address : undefined
     retryRef.current = createAccountStep
     return acquireAndClaim(async (gen, signal) => {
       const ticket = fromPaylink ? peekTicketSignup() : null
@@ -985,7 +1010,7 @@ export function OnboardingScreen({
         const keys = await fromCache()
         if (keys) return keys
       }
-      if (!fromPaylink && namelessAddress) {
+      if (!fromPaylink && reuseAddress) {
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
         // The identity's own passkey is the one the session pointers name; a browser with several
         // roots must not be pinned to the newest. A session with no passkey opens the chooser; only
@@ -996,9 +1021,9 @@ export function OnboardingScreen({
           ? credentialId
             ? { credentialId }
             : { discover: true, chooser: true }
-          : { credentialId: await getAuthService()?.rootCredentialId?.(namelessAddress) }
+          : { credentialId: await getAuthService()?.rootCredentialId?.(reuseAddress) }
         const keys = await passkeyAttempt(REUSE_PASSKEY, gen, (own) =>
-          reusePasskeyAccount(obsidionWallet, namelessAddress, hints, gate, signal, own),
+          reusePasskeyAccount(obsidionWallet, reuseAddress, hints, gate, signal, own),
         )
         if (gen === opGen.current) setObsidionAccount(keys.account)
         return keys
@@ -1118,6 +1143,17 @@ export function OnboardingScreen({
   const claimWithAnalytics = (keys: OnboardingKeys) => {
     const elapsed = lapTimer()
     const lap = lapTimer()
+    // This account's pending tag, when the claim is for another name: its unfunded record is
+    // archived under the new one, which re-checks the old address is still empty before it writes.
+    const replaced =
+      record &&
+      record.tag !== handle &&
+      !fromPaylink &&
+      record.phase === "awaiting_deposit" &&
+      !hasCustody(record) &&
+      record.l2Address.toLowerCase() === keys.account.getAddress().toString().toLowerCase()
+        ? record
+        : undefined
     return claimTag(
       handle,
       keys,
@@ -1126,7 +1162,7 @@ export function OnboardingScreen({
       (stage) => fireEvent("onboarding_oxide_stage", { stage, prev_stage_ms: lap() }),
       expectedEarned,
       undefined,
-      undefined,
+      replaced,
       fromPaylink ? peekTicketSignup() : null,
     ).then((outcome) => {
       // `onboarding_tag_claimed` means CONFIRMED on-chain — an already-registered name proves it
@@ -1515,12 +1551,10 @@ export function OnboardingScreen({
     setModalBusy(false)
     setCreateBusyPhase("passkey")
     setModalRefusal(undefined)
-    // A notice and a grant link stay here; other fresh signups return to the campaign.
-    if (!notice && leaveForCampaign()) return
     setInviteNotice(notice)
     setStep(fromPaylink ? "tag" : "invite")
     if (pathname.startsWith("/claim")) {
-      let invitePath = resuming ? "/claim?resume=1" : "/claim"
+      let invitePath = resuming ? "/claim?resume=1" : pickTag ? "/claim?pick=1" : "/claim"
       if (hasRouteGrant && routeHandle) {
         invitePath = `/claim/${encodeURIComponent(routeHandle)}${resuming ? "?resume=1" : ""}`
       }
@@ -2053,7 +2087,12 @@ export function OnboardingScreen({
       restartAfterLoss(current.tag)
     }
   }
-  const expectedEarned = freeHint || terms?.earnedExpected === true || depositAdmitted
+  // A record's expectation is its own tag's: a name replacing it is priced afresh.
+  const expectedEarned =
+    freeHint ||
+    (terms?.earnedExpected === true && (!record || record.tag === handle)) ||
+    depositAdmitted ||
+    drawn
   useEffect(() => {
     if (!freeHint || !record) return
     const saved = loadRegistrationTerms(record.account, record.tag)
@@ -3066,20 +3105,31 @@ export function OnboardingScreen({
           <LostRegistrationNoticeCard onlyTag={passkeyEntry ? routeHandle : undefined} />
         </>
       )}
-      <InvitationStep
-        initialHandle={routeHandle ?? openRecord?.tag ?? undefined}
-        busy={inviteBusy}
-        header={inviteHeader}
-        notice={step === "invite" ? inviteNotice : undefined}
-        checkAvailability={step === "invite" && !passkeyEntry}
-        grant={routeGrant}
-        resuming={resuming}
-        boundGrantOwner={boundGrantOwner}
-        onBoundGrant={(tag) => go(`/enter?handle=${encodeURIComponent(tag)}&bound=1`)}
-        onUnlock={(h) => void unlockAccess(h)}
-        onLogIn={logIn}
-        onCancelSignIn={cancelUnlock}
-      />
+      {freshStart ? (
+        <CreateWalletStep
+          busy={inviteBusy}
+          notice={step === "invite" ? inviteNotice : undefined}
+          onCreate={() => void createDrawnWallet()}
+          onLogIn={logIn}
+          onCancel={cancelUnlock}
+        />
+      ) : (
+        <InvitationStep
+          initialHandle={routeHandle ?? openRecord?.tag ?? undefined}
+          busy={inviteBusy}
+          header={inviteHeader}
+          notice={step === "invite" ? inviteNotice : undefined}
+          checkAvailability={step === "invite" && !passkeyEntry}
+          grant={routeGrant}
+          resuming={resuming}
+          boundGrantOwner={boundGrantOwner}
+          choosing={pickTag}
+          onBoundGrant={(tag) => go(`/enter?handle=${encodeURIComponent(tag)}&bound=1`)}
+          onUnlock={(h) => void unlockAccess(h)}
+          onLogIn={logIn}
+          onCancelSignIn={cancelUnlock}
+        />
+      )}
     </>
   )
 
