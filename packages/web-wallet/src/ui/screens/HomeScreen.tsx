@@ -159,7 +159,7 @@ export function HomeScreen() {
     ? [
         { ...receive, icon: "receive" },
         send,
-        { title: "Move", icon: "payments-arrows", run: () => setSheet("in") },
+        { title: "Save", icon: "payments-arrows", run: () => setSheet("in") },
         withdraw,
       ]
     : phone
