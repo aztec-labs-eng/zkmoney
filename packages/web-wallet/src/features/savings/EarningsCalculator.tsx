@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { projectSavings } from "@obsidion/front-core"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { Modal } from "../../ui/Modal"
 
 export const CALCULATOR_HORIZONS = [1, 5, 10, 20] as const
 export type CalculatorHorizon = (typeof CALCULATOR_HORIZONS)[number]
@@ -165,5 +166,33 @@ export function EarningsCalculator({
         style={{ width: "100%" }}
       />
     </div>
+  )
+}
+
+/** The calculator's year-by-year sheet. `onMove` carries the start amount into a move. */
+export function EarningsCalculatorSheet({
+  apy,
+  onMove,
+  onClose,
+}: {
+  apy: number | undefined
+  onMove: (amount: number) => void
+  onClose: () => void
+}) {
+  return (
+    <Modal
+      variant="bare"
+      label="Earnings calculator"
+      className="ww-deposit-warning ww-sheet--detail ww-savings-sheet"
+      onClose={onClose}
+    >
+      <div className="ww-deposit-warning__close">
+        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+      </div>
+      <GradientText size={24} weight={700}>
+        Earnings calculator
+      </GradientText>
+      <EarningsCalculator apy={apy} detailed onMove={onMove} />
+    </Modal>
   )
 }

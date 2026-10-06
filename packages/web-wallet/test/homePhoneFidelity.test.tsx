@@ -75,6 +75,7 @@ vi.mock("../src/features/onboarding/SecureNameNoticeCard", () => ({
   SecureNameNoticeCard: () => <div>Secure name</div>,
   RegisterNameCard: () => <div>Register name</div>,
 }))
+vi.mock("../src/features/contacts/ShareTagModal", () => ({ ShareTagModal: () => null }))
 // The Move sheet has its own suite; its import graph reads front-core constants this mock lacks.
 vi.mock("../src/features/savings/MoveFundsSheet", () => ({ MoveFundsSheet: () => null }))
 vi.mock("../src/config/env", () => ({
@@ -233,10 +234,35 @@ describe("phone Home rail alternatives", () => {
         host.textContent!.indexOf("Deposit funds"),
       )
       expectNoLegacyClaim()
-      expect(host.textContent!.includes("Send money to anyone via paylink")).toBe(!phone)
-      expect(host.querySelector(".ww-home__promos") !== null).toBe(!phone)
+      for (const text of [
+        "Invite friends",
+        "iOS app release",
+        "Quick actions",
+        "Send money to anyone via paylink",
+        "Share your @tag",
+      ]) {
+        expect(host.textContent!.includes(text)).toBe(!phone)
+      }
+      expect(host.querySelector(".ww-home__rail") !== null).toBe(!phone)
     },
   )
+
+  it("the invite card confirms a copied link, and Share falls back to the clipboard", async () => {
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
+    const press = (label: string) =>
+      act(async () => {
+        ;[...host.querySelectorAll("button")].find((b) => b.textContent === label)!.click()
+      })
+    await renderHome(false)
+    await press("Copy link")
+    expect(writeText).toHaveBeenCalledWith("https://invite.zk.money/@alice")
+    expect(host.textContent).toContain("Copied!")
+
+    await press("Share")
+    expect(writeText).toHaveBeenCalledTimes(2)
+    expect(host.textContent).toContain("Link copied!")
+  })
 
   it.each([true, false])(
     "dismisses the real claim modal without a rail reminder with phone=%s",
@@ -244,7 +270,7 @@ describe("phone Home rail alternatives", () => {
       state.claimFragment = "claim"
       await renderHome(phone)
       expect(host.querySelector('[role="dialog"][aria-label="Claim your payment"]')).not.toBeNull()
-      expect(host.querySelector(".ww-home__promos")?.querySelector('[role="dialog"]')).toBeFalsy()
+      expect(host.querySelector(".ww-home__rail")?.querySelector('[role="dialog"]')).toBeFalsy()
       expectNoLegacyClaim()
 
       click("Decline")
@@ -304,26 +330,56 @@ describe("phone Home rail alternatives", () => {
   )
 })
 
-describe("Home promos", () => {
+describe("Home quick actions", () => {
   const FRESH = "Withdraw to a fresh address"
   const PAYLINK = "Create payment link"
 
-  it.each([false, undefined])("shows the paylink tile alone with fresh=%s", async (fresh) => {
-    state.fresh = fresh
+  it.each([false, undefined])(
+    "shows the paylink slide alone, unpaged, with fresh=%s",
+    async (fresh) => {
+      state.fresh = fresh
+      await renderHome(false)
+      expect(labeled(FRESH)).toBeNull()
+      expect(labeled("Scroll back")).toBeNull()
+      expect(labeled("Scroll forward")).toBeNull()
+      expect(labeled(PAYLINK)!.textContent).not.toContain("1/1")
+      act(() => labeled(PAYLINK)!.click())
+      expect(state.navigate).toHaveBeenLastCalledWith("/links/new")
+    },
+  )
+
+  it("leads with the fresh-address slide when the deployment offers it", async () => {
+    state.fresh = true
     await renderHome(false)
-    expect(labeled(FRESH)).toBeNull()
-    expect(labeled("Open Savings")).toBeNull()
+    const labels = [...host.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))
+    expect(labels.filter((l) => l === FRESH || l === PAYLINK)).toEqual([FRESH, PAYLINK])
+    expect(labeled("Scroll back")).not.toBeNull()
+    expect(labeled("Scroll forward")).not.toBeNull()
+    expect(labeled(FRESH)!.textContent).toContain("1/2")
+    expect(labeled(PAYLINK)!.textContent).toContain("2/2")
+
+    act(() => labeled(FRESH)!.click())
+    expect(state.navigate).toHaveBeenLastCalledWith("/withdraw/fresh")
     act(() => labeled(PAYLINK)!.click())
     expect(state.navigate).toHaveBeenLastCalledWith("/links/new")
   })
 
-  it("adds the fresh-address tile after the paylink when the deployment offers it", async () => {
-    state.fresh = true
-    await renderHome(false)
-    const labels = [...host.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))
-    expect(labels.filter((l) => l === FRESH || l === PAYLINK)).toEqual([PAYLINK, FRESH])
-    act(() => labeled(FRESH)!.click())
-    expect(state.navigate).toHaveBeenLastCalledWith("/withdraw/fresh")
+  it("moves the row one slide per arrow click", async () => {
+    // jsdom has no scrollBy and no layout.
+    const proto = HTMLElement.prototype as { scrollBy?: unknown; clientWidth?: number }
+    const scrollBy = vi.fn()
+    proto.scrollBy = scrollBy
+    Object.defineProperty(proto, "clientWidth", { configurable: true, get: () => 346 })
+    try {
+      state.fresh = true
+      await renderHome(false)
+      act(() => labeled("Scroll forward")!.click())
+      act(() => labeled("Scroll back")!.click())
+      expect(scrollBy.mock.calls.map(([to]) => to.left)).toEqual([346, -346])
+    } finally {
+      delete proto.scrollBy
+      delete proto.clientWidth
+    }
   })
 })
 
