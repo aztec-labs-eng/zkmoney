@@ -1,0 +1,105 @@
+import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
+import { Buffer32 } from "@aztec/foundation/buffer"
+import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import { SignatureBudget } from "@oxide/tee-enclave/signature_budget.js"
+import { BroadcasterContract, DEFAULT_CONTRACTS, getBroadcasterArtifact } from "@obsidion/sdk"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { TokenService } from "../../../../sdk/src/services/TokenService.js"
+import type { ObsidionAccount } from "../../../../sdk/src/obsidion/alpha/account/ObsidionAccount.js"
+import { deployHarnessTeePortalStack } from "../../../../sdk/test/migration/oxideStackHarness.js"
+import {
+  initializePortalAndRegisterTeeForOxideToken,
+  l1DepositAndClaimPrivateBalance,
+  type OxideTokenSandbox,
+} from "../../../../sdk/test/utils/oxideTokenSandbox.js"
+
+/** A second live portal on the destination rollup, holding the user's funds. The fixture never freezes it. */
+export async function prepareLiveMetadataSource(sandbox: OxideTokenSandbox, user: ObsidionAccount) {
+  const { wallet, node, contractService, sponsoredFeePaymentMethod, accounts } = sandbox
+  const secret = Buffer32.random()
+  let teeSigner = new LocalTeeSigner(
+    secret,
+    {
+      l1Portal: EthAddress.ZERO,
+      l1ChainId: 31337n,
+      l2Portal: AztecAddress.ZERO,
+      rollupVersion: sandbox.rollupVersion,
+    },
+    SignatureBudget.create(),
+  )
+  const stack = await deployHarnessTeePortalStack(
+    node,
+    teeSigner,
+    sandbox.oxideStack.relayerPrivateKey,
+    sandbox.oxideStack.l1Deployment.testToken,
+  )
+  const tokenService = await TokenService.create(wallet, user, undefined, teeSigner)
+  const token = await tokenService.deployToken(
+    EthAddress.fromString(stack.l1Deployment.tokenPortal),
+    "Source DAI",
+    "DAI",
+    18,
+    { deployerAccount: accounts[0]! },
+  )
+  teeSigner = teeSigner.withPortalContext({
+    l1Portal: EthAddress.fromString(stack.l1Deployment.tokenPortal),
+    l1ChainId: 31337n,
+    l2Portal: token.address,
+    rollupVersion: sandbox.rollupVersion,
+  })
+  tokenService.setTeeSigner(teeSigner)
+  await initializePortalAndRegisterTeeForOxideToken({
+    teeSigner,
+    oxideStack: stack,
+    l2BridgeAddress: token.address,
+    wallet,
+    relayerAccount: accounts[0]!,
+    feePaymentMethod: sponsoredFeePaymentMethod,
+    bridgeArtifact: await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken),
+  })
+  const total = 50n * 10n ** 18n
+  await l1DepositAndClaimPrivateBalance({
+    oxideStack: stack,
+    wallet,
+    feePaymentMethod: sponsoredFeePaymentMethod,
+    claimSender: accounts[0]!,
+    recipient: user.getAddress(),
+    amount: total,
+    sharedSecretFr: Fr.random(),
+    l1ChainId: 31337n,
+    teeSigner,
+    tokenContract: token,
+  })
+  // The relayer releases source withdrawals from the source's own broadcaster.
+  const { contract: broadcaster } = await BroadcasterContract.deploy(
+    wallet,
+    await getBroadcasterArtifact(),
+  ).send({ from: accounts[0]!.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
+  // Each service retains its own token; restore the composition root's default to the destination.
+  await contractService.setContractAddress(
+    DEFAULT_CONTRACTS.oxideToken,
+    sandbox.tokenContract.address,
+  )
+  const d = stack.l1Deployment
+  const tuple = {
+    portal: d.tokenPortal,
+    token: d.testToken,
+    l2Token: token.address.toString(),
+    plainWithdrawalExecutor: d.plainWithdrawalExecutor,
+    l2Broadcaster: broadcaster.address.toString(),
+    rollupVersion: String(sandbox.rollupVersion),
+  } as OxideEnvTuple
+  return {
+    total,
+    tokenService,
+    portal: d.portal,
+    tuple,
+    teeSigner: {
+      secret: secret.toString(),
+      portal: d.tokenPortal,
+      l2Token: token.address.toString(),
+      rollupVersion: sandbox.rollupVersion,
+    },
+  }
+}
