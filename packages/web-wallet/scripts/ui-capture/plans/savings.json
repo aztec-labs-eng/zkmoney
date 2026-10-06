@@ -14,6 +14,9 @@
     { "action": "click", "role": "button", "name": "Add funds", "exact": true },
     { "action": "waitFor", "label": "Amount to move" },
     { "action": "screenshot", "file": "move-sheet.png", "state": "Move funds sheet" },
+    { "action": "click", "role": "button", "name": "MAX", "exact": true },
+    { "action": "wait", "ms": 700 },
+    { "action": "screenshot", "file": "move-sheet-max.png", "state": "Move funds sheet at MAX" },
     { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true },
     { "action": "click", "role": "button", "name": "Calculator", "exact": true },
     { "action": "waitFor", "label": "Rate" },
@@ -37,7 +40,11 @@
     { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true },
     { "action": "click", "role": "button", "name": "Open move details", "nth": 1 },
     { "action": "waitFor", "text": "Dropped by the network" },
-    { "action": "screenshot", "file": "move-detail-failed.png", "state": "Move detail sheet, failed" },
+    {
+      "action": "screenshot",
+      "file": "move-detail-failed.png",
+      "state": "Move detail sheet, failed"
+    },
     { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true },
     { "action": "click", "role": "button", "name": "Open move details", "nth": 2 },
     { "action": "waitFor", "text": "Last check" },

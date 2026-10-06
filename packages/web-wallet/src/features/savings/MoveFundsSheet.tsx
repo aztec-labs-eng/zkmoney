@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { formatUnits, parseUnits } from "viem"
+import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   SavingsFeeError,
@@ -14,7 +14,14 @@ import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { amountError, decimalInput, parseAmount, usdAtomic, usdFigure } from "../../ui/format"
+import {
+  amountError,
+  decimalInput,
+  floorToCents,
+  parseAmount,
+  usdAtomic,
+  usdFigure,
+} from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
 import { DepositFact } from "../../ui/screens/DepositFact"
@@ -77,9 +84,18 @@ export function MoveFundsSheet({
   const parsed = parseAmount(amount)
   const valueAtomic =
     !amountError(amount) && parsed > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : undefined
+  // MAX shows the balance to the cent, rounded down; while it stands, the move takes the whole
+  // balance, so a move out leaves no share behind and a move in none of the DAI past the cent.
+  const maxAmount =
+    availableKnown && available > 0n ? floorToCents(available, DEFAULT_DECIMALS) : undefined
+  if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
   // What the burn removes: DAI moving in, shares moving out.
   const burnAtomic =
-    valueAtomic === undefined
+    maxed && maxAmount !== undefined
+      ? direction === "in"
+        ? available
+        : position?.shares
+      : valueAtomic === undefined
       ? undefined
       : direction === "in"
       ? valueAtomic
@@ -87,9 +103,6 @@ export function MoveFundsSheet({
       ? sharesFor(position, valueAtomic)
       : undefined
   const overspent = availableKnown && valueAtomic !== undefined && valueAtomic > available
-  const maxAmount =
-    availableKnown && available > 0n ? formatUnits(available, DEFAULT_DECIMALS) : undefined
-  if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
   const key = burnAtomic === undefined ? "" : `${direction}:${burnAtomic}`
 
   useEffect(() => {

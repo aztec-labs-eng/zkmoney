@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   } | null,
   quote: vi.fn(),
   move: vi.fn(),
+  balance: 50n * 10n ** 18n,
 }))
 vi.mock("@obsidion/front-core", () => ({
   SavingsFeeError: class SavingsFeeError extends Error {
@@ -20,10 +21,10 @@ vi.mock("@obsidion/front-core", () => ({
     }
   },
   useSavings: () => ({ position: state.position, quote: state.quote, move: state.move }),
-  useBalance: () => ({ walletAsset: { balanceAtomic: 50n * 10n ** 18n }, assetsLoaded: true }),
+  useBalance: () => ({ walletAsset: { balanceAtomic: state.balance }, assetsLoaded: true }),
   normalizeAmountInput: (v: string) => v,
   tokenAmount: (v: string) => v,
-  AMOUNT_MAX_DECIMALS: 18,
+  AMOUNT_MAX_DECIMALS: 2,
   decimalPlaces: (v: string) => (v.split(".")[1] ?? "").length,
   formatDateLabel: () => "Today",
   formatTimeLabel: () => "14:32",
@@ -55,7 +56,12 @@ vi.mock("../src/ui/Modal", () => ({
   Modal: ({ children }: { children: ReactNode }) => <div role="dialog">{children}</div>,
 }))
 vi.mock("../src/ui/hooks", () => ({
-  useProvingOutcome: () => ({ start: vi.fn(), updateStage: vi.fn(), finish: vi.fn(), cancel: vi.fn() }),
+  useProvingOutcome: () => ({
+    start: vi.fn(),
+    updateStage: vi.fn(),
+    finish: vi.fn(),
+    cancel: vi.fn(),
+  }),
 }))
 vi.mock("../src/features/operations/operations", () => ({ useBusyLabel: () => "Busy" }))
 vi.mock("../src/features/operations/OperationHandOff", () => ({
@@ -73,6 +79,8 @@ import { MoveFundsSheet, sharesFor } from "../src/features/savings/MoveFundsShee
 let host: HTMLDivElement
 let root: Root
 beforeEach(() => {
+  state.position = { shares: 100n * 10n ** 18n, value: 105n * 10n ** 18n, apy: 0.055, readAt: 1 }
+  state.balance = 50n * 10n ** 18n
   host = document.createElement("div")
   document.body.append(host)
   root = createRoot(host)
@@ -121,17 +129,38 @@ describe("MoveFundsSheet", () => {
     expect(state.move).toHaveBeenCalledWith("in", 10n * ONE, expect.any(Function))
   })
 
-  it("moves out in shares worth the typed dollars, and all of them for MAX", async () => {
+  it("moves out in shares worth the typed dollars, and every share for MAX", async () => {
+    // A position worth $714.287899…: MAX shows the cents, rounded down, and takes every share.
+    state.position = { shares: 700n * ONE, value: 714287899390558444472n, apy: 0.055, readAt: 1 }
     act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
     expect(host.textContent).toContain("Move to Main")
-    expect(host.textContent).toContain("Available: $105.00")
-    type("21")
-    await settle()
-    expect(state.quote).toHaveBeenCalledWith("out", 20n * ONE)
+    expect(host.textContent).toContain("Available: $714.29")
     act(() => button("MAX").click())
     await settle()
-    expect(input().value).toBe("105")
-    expect(state.quote).toHaveBeenLastCalledWith("out", 100n * ONE)
+    expect(input().value).toBe("714.28")
+    expect(host.textContent).toContain("$714.28")
+    expect(host.textContent).not.toContain("Use up to 2 decimal places")
+    expect(state.quote).toHaveBeenLastCalledWith("out", 700n * ONE)
+    expect(button("Review").disabled).toBe(false)
+    // An edited amount takes the shares its dollars are worth.
+    type("21")
+    await settle()
+    expect(state.quote).toHaveBeenLastCalledWith(
+      "out",
+      (21n * ONE * 700n * ONE) / 714287899390558444472n,
+    )
+  })
+
+  it("moves in the whole DAI balance for MAX, past the cent the field shows", async () => {
+    state.balance = 50n * ONE + (129999n * ONE) / 1_000_000n
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => button("MAX").click())
+    await settle()
+    expect(input().value).toBe("50.12")
+    expect(state.quote).toHaveBeenLastCalledWith("in", state.balance)
+    act(() => button("Review").click())
+    await act(async () => button("Confirm move").click())
+    expect(state.move).toHaveBeenCalledWith("in", state.balance, expect.any(Function))
   })
 
   it("refuses more than the balance and swaps direction in place", async () => {
