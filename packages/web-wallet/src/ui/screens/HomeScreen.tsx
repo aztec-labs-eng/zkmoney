@@ -153,13 +153,13 @@ export function HomeScreen() {
     ? [
         { title: "Add funds", icon: "receive", phoneIcon: "arrow-down", run: () => setSheet("in") },
         { title: "Move to Main", icon: "payments-arrows", run: () => setSheet("out") },
-        { title: "Calculator", icon: "earn", run: () => setSheet("calculator") },
+        { title: "Calculator", icon: "calculator", run: () => setSheet("calculator") },
       ]
     : savings.available
     ? [
         { ...receive, icon: "receive" },
         send,
-        { title: "Save", icon: "payments-arrows", run: () => setSheet("in") },
+        { title: "Save", icon: "earn", run: () => setSheet("in") },
         withdraw,
       ]
     : phone

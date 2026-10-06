@@ -31,6 +31,7 @@ export type IconName =
   | "clock-outline"
   | "history-clock"
   | "earn"
+  | "calculator"
   | "copy"
   | "file-copy"
   | "diamond"
@@ -340,6 +341,12 @@ const ICONS: Record<IconName, IconDef> = {
         fillRule="evenodd"
         d="M10.5 0C16.299 0 21 4.701 21 10.5C21 16.299 16.299 21 10.5 21C4.701 21 0 16.299 0 10.5C0 4.701 4.701 0 10.5 0ZM10.5 3C9.879 3 9.375 3.504 9.375 4.125L9.375 10.5C9.375 11.121 9.879 11.625 10.5 11.625L15.375 11.625C15.996 11.625 16.5 11.121 16.5 10.5C16.5 9.879 15.996 9.375 15.375 9.375L11.625 9.375L11.625 4.125C11.625 3.504 11.121 3 10.5 3Z"
       />
+    ),
+  },
+  // Remix "calculator-fill": the Calculator tile.
+  "calculator": {
+    content: (
+      <path d="M4 2H20C20.5523 2 21 2.44772 21 3V21C21 21.5523 20.5523 22 20 22H4C3.44772 22 3 21.5523 3 21V3C3 2.44772 3.44772 2 4 2ZM7 12V14H9V12H7ZM7 16V18H9V16H7ZM11 12V14H13V12H11ZM11 16V18H13V16H11ZM15 12V18H17V12H15ZM7 6V10H17V6H7Z" />
     ),
   },
   // Remix "funds-fill": the Savings glyph.
