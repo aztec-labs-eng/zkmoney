@@ -24,6 +24,7 @@ import {
   DEFAULT_CONTRACTS,
   OxideTokenContract,
   OxideTupleUnresolvedError,
+  ensureContractRegisteredInPXE,
   type Transfer as TransferEvent,
 } from "@obsidion/contracts"
 import {
@@ -148,6 +149,13 @@ export class TokenService extends ServiceContractBase {
     await service.ensureContractsRegistered()
 
     if (contractAddress) {
+      // Another asset's token, or a retired deployment's, can be new to this PXE.
+      await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, contractAddress, () =>
+        service.contractService.getArtifactForContract(
+          DEFAULT_CONTRACTS.oxideToken,
+          contractAddress,
+        ),
+      )
       service.contractAddress = contractAddress
     } else {
       // Try to resolve existing address

@@ -2,17 +2,20 @@ import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { getAddress, type Address, type Hex } from "viem"
+import { SkyRoute, predictSkyEscrowAddressLocally } from "@oxide/experiments/sky/sky_savings.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { WITHDRAW_META_LEN, emptyWithdrawMeta } from "@obsidion/core/constants"
 import { planSwapOnWithdraw } from "../src/oxide/swapOnWithdraw.js"
 import {
   buildWithdrawMeta,
   decodeWithdrawMeta,
+  type SkyWithdrawMeta,
   type SwapWithdrawMeta,
   type WithdrawGroupMeta,
 } from "../src/services/withdrawMeta.js"
 import {
   createWithdrawEventSource,
+  skyMetaForEscrow,
   swapMetaForEscrow,
 } from "../src/services/withdrawEventSource.js"
 import type { ObsidionWallet } from "../src/obsidion/ObsidionWallet.js"
@@ -45,6 +48,37 @@ const SWAP: SwapWithdrawMeta = {
 }
 
 const GROUP: WithdrawGroupMeta = { id: `0x${"c1".repeat(16)}` as Hex, leg: "funds" }
+
+const SKY: SkyWithdrawMeta = {
+  route: SkyRoute.Unstake,
+  factory: getAddress(`0x${"fb".repeat(20)}`),
+  recipientCommitment: `0x${"2c".repeat(32)}` as Hex,
+  recoveryCommitment: SWAP.recoveryCommitment,
+  relayerTip: 3n * 10n ** 18n,
+  nonce: `0x${"88".repeat(32)}` as Hex,
+}
+const SKY_ESCROW = predictSkyEscrowAddressLocally(SKY.factory, SKY)
+/** Byte length of the Sky entries: the route (2 + 1), the factory (2 + 20) and four words. */
+const SKY_ENTRIES_LEN = 3 + 22 + 34 * 4
+
+/** The stream `buildWithdrawMeta({ sky: SKY })` lays out, with `route` as the route byte. */
+function skyStream(route: number = SKY.route): Uint8Array {
+  const entries: [number, number[]][] = [
+    [0x0a, [route]],
+    [0x03, hex(SKY.factory)],
+    [0x0b, hex(SKY.recipientCommitment)],
+    [0x04, hex(SKY.recoveryCommitment)],
+    [0x05, hex(`0x${SKY.relayerTip.toString(16).padStart(64, "0")}`)],
+    [0x06, hex(SKY.nonce)],
+  ]
+  let stream = emptyStream()
+  let pos = 1
+  for (const [type, value] of entries) {
+    stream = withEntry(stream, type, value, pos)
+    pos += 2 + value.length
+  }
+  return stream
+}
 
 const hex = (s: string) => [...Buffer.from(s.slice(2), "hex")]
 
@@ -278,6 +312,39 @@ describe("withdrawMeta", () => {
     expect(() => buildWithdrawMeta({ swap: { ...SWAP, relayerTip: -1n } })).toThrow(/tip/)
     expect(() => buildWithdrawMeta({ recipient: "0x12" as Address })).toThrow(/recipient/)
     expect(() => buildWithdrawMeta({ group: { ...GROUP, id: "0x77" as Hex } })).toThrow(/group id/)
+    expect(() => buildWithdrawMeta({ sky: { ...SKY, route: 7 as SkyRoute } })).toThrow(/Sky route/)
+    expect(() =>
+      buildWithdrawMeta({ sky: { ...SKY, recipientCommitment: "0x2c" as Hex } }),
+    ).toThrow(/recipientCommitment/)
+  })
+
+  it("round-trips a Sky move and its escrow, using 184 of the 217 bytes", () => {
+    const meta = buildWithdrawMeta({ recipient: SKY_ESCROW, sky: SKY })
+    const stream = withRecipient(skyStream(), SKY_ESCROW, 1 + SKY_ENTRIES_LEN)
+    expect(meta).toEqual(packRaw(stream))
+    expect(decodeWithdrawMeta(meta)).toEqual({ recipient: SKY_ESCROW, sky: SKY })
+    expect(usedBytes(stream)).toBe(184)
+    const stake = { ...SKY, route: SkyRoute.Stake }
+    expect(decodeWithdrawMeta(buildWithdrawMeta({ sky: stake }))).toEqual({ sky: stake })
+  })
+
+  it("decodes a Sky move only with a known route and every entry", () => {
+    expect(decodeWithdrawMeta(packRaw(skyStream(7)))).toEqual({})
+    const noCommitment = withEntry(skyStream(), 0x0c, hex(SKY.recipientCommitment), 1 + 3 + 22)
+    expect(decodeWithdrawMeta(packRaw(noCommitment))).toEqual({})
+    // A swap route beside it makes the stream a swap's, which this one is not.
+    const besideSwap = withEntry(skyStream(), 0x01, [0], 1 + SKY_ENTRIES_LEN)
+    expect(decodeWithdrawMeta(packRaw(besideSwap))).toEqual({})
+  })
+})
+
+describe("skyMetaForEscrow", () => {
+  it("keeps the meta whose args derive the escrow the burn paid, and drops any other", () => {
+    expect(skyMetaForEscrow(SKY, SKY_ESCROW)).toEqual(SKY)
+    expect(skyMetaForEscrow(SKY, SKY_ESCROW.toLowerCase() as Address)).toEqual(SKY)
+    expect(skyMetaForEscrow({ ...SKY, nonce: SWAP.nonce }, SKY_ESCROW)).toBe(undefined)
+    expect(skyMetaForEscrow({ ...SKY, route: SkyRoute.Stake }, SKY_ESCROW)).toBe(undefined)
+    expect(skyMetaForEscrow(undefined, SKY_ESCROW)).toBe(undefined)
   })
 })
 
