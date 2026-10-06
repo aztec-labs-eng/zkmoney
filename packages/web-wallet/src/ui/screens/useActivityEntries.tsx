@@ -57,6 +57,7 @@ import {
   useSyncCatchingUp,
   WITHDRAWAL_PHASE_COPY,
   savingsMoveOfWithdrawal,
+  useSavingsSource,
   type SavingsMoveRecord,
 } from "@obsidion/front-core"
 import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
@@ -502,6 +503,12 @@ export function useActivityEntries(): ActivityEntriesState {
   const { tokenService } = useAssetContext()
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const { records: savingsMoves } = useCachedRecords(useMemo(getSavingsMoveStore, []))
+  const savingsSource = useSavingsSource()
+  const settleSavings = useCallback(
+    () =>
+      void savingsSource?.settle().catch((err) => console.warn("[savings] settle failed:", err)),
+    [savingsSource],
+  )
   const paylinkDeps = usePaylinkDeps()
   const feed = useMemo(getActivityFeed, [])
   const registrationDeposit = useRegistrationDepositEntry()
@@ -982,6 +989,7 @@ export function useActivityEntries(): ActivityEntriesState {
                     setNotice(undefined)
                     setWithdrawalDetailId(item.record.localId)
                   }}
+                  onCheckAgain={settleSavings}
                 />
               ),
             },
@@ -1069,10 +1077,15 @@ export function useActivityEntries(): ActivityEntriesState {
   ].sort((a, b) => b.ts - a.ts)
 
   const burns = new Map(withdrawalRecords.map((record) => [record.localId, record] as const))
-  const savingsEntries = savingsMoveEntries(savingsMoves, burns, (localId) => {
-    setNotice(undefined)
-    setWithdrawalDetailId(localId)
-  })
+  const savingsEntries = savingsMoveEntries(
+    savingsMoves,
+    burns,
+    (localId) => {
+      setNotice(undefined)
+      setWithdrawalDetailId(localId)
+    },
+    settleSavings,
+  )
 
   return {
     entries,

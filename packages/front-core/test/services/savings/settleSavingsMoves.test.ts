@@ -72,7 +72,13 @@ describe("settleSavingsMoves", () => {
     const { store, deps, claims } = harness()
     await store.load()
     await store.put(move())
-    await settleSavingsMoves(store, deps, [], () => 5_000)
+    await settleSavingsMoves(
+      store,
+      deps,
+      [],
+      () => {},
+      () => 5_000,
+    )
     expect(claims.savings).toHaveBeenCalledTimes(1)
     expect(store.get("w1")).toMatchObject({
       deposit: { inboxIndex: "12", amount: "34", claimed: true },
@@ -100,6 +106,27 @@ describe("settleSavingsMoves", () => {
     expect(publicClient.getContractEvents).not.toHaveBeenCalled()
     expect(claims.main).not.toHaveBeenCalled()
     expect(claims.savings).not.toHaveBeenCalled()
+  })
+
+  it("reports a refused claim and keeps the found deposit for the next pass", async () => {
+    const { store, deps, publicClient } = harness()
+    deps.savings.claimer = async () => ({
+      claimSweptDeposit: async () => {
+        throw new Error("No L1 to L2 message found")
+      },
+    })
+    await store.load()
+    await store.put(move())
+    const refused = vi.fn()
+    await settleSavingsMoves(store, deps, [], refused)
+    expect(refused).toHaveBeenCalledWith(
+      expect.objectContaining({ withdrawalLocalId: "w1" }),
+      expect.objectContaining({ message: "No L1 to L2 message found" }),
+    )
+    expect(store.get("w1")?.deposit).toEqual({ inboxIndex: "12", amount: "34", claimed: false })
+    // The next pass claims without searching again.
+    await settleSavingsMoves(store, deps, [], refused)
+    expect(publicClient.getContractEvents).toHaveBeenCalledTimes(1)
   })
 
   it("keeps the scan cursor between passes when nothing has landed", async () => {

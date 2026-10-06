@@ -135,6 +135,8 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     const { savings } = await deployments()
     const l2Token = AztecAddress.fromStringUnsafe(savings.l2Token)
     const service = await TokenService.create(deps.wallet, deps.account, l2Token)
+    // Reads and claims need no co-signer; only a burn out of Savings does. A failed connect is
+    // reported, not fatal.
     const signer = await createOxideTeeSignerSource({
       l1RpcUrl: config.l1RpcUrl,
       l1Chain: config.l1Chain,
@@ -142,7 +144,12 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       getNode: () => deps.wallet.node,
       getTokenAddress: async () => l2Token,
       getTuple: () => savings,
-    }).load()
+    })
+      .load()
+      .catch((err: unknown) => {
+        console.warn("[savingsGateway] the Savings co-signer connect failed:", err)
+        return undefined
+      })
     if (signer) service.setTeeSigner(signer)
     else
       console.warn("[savingsGateway] the Savings co-signer is not reachable; moves out will fail")
@@ -304,6 +311,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         savings: destination(savings, savingsToken),
       },
       withdrawals.list(),
+      (move, err) => console.warn(`[savingsGateway] claim for move ${move.escrow} refused:`, err),
     )
   }
 

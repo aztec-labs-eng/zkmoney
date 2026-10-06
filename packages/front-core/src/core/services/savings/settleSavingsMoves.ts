@@ -31,6 +31,8 @@ export async function settleSavingsMoves(
   store: SavingsMoveStorage,
   deps: SavingsMoveSettleDeps,
   withdrawals: WithdrawalRecord[] = [],
+  /** A found deposit the claim refused; the next pass tries again. */
+  onClaimError: (move: SavingsMoveRecord, error: unknown) => void = () => {},
   now: () => number = Date.now,
 ): Promise<void> {
   await store.load()
@@ -39,7 +41,8 @@ export async function settleSavingsMoves(
     if (!isSavingsMovePending(record)) continue
     if (withdrawals.find((w) => w.localId === record.withdrawalLocalId)?.phase === "failed")
       continue
-    const { move } = await settleSavingsMove(record, deps)
+    const { move, claimError } = await settleSavingsMove(record, deps)
+    if (claimError) onClaimError(record, claimError)
     if (move === record) continue
     await store.put({ ...record, ...move, ...(move.deposit?.claimed ? { endTime: now() } : {}) })
   }

@@ -102,7 +102,6 @@ const ProfilePanel =
   import.meta.env.VITE_PROFILER === "true"
     ? lazy(() => import("./profiling/ProfilePanel").then((m) => ({ default: m.ProfilePanel })))
     : null
-import { SavingsScreen } from "./features/savings/SavingsScreen"
 import { WebSavingsProvider } from "./features/savings/SavingsProvider"
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen"
@@ -525,7 +524,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                       <Route element={<WalletGate />}>
                                         <Route index element={<HomeScreen />} />
                                         <Route path="activity" element={<ActivityScreen />} />
-                                        <Route path="savings" element={<SavingsScreen />} />
+                                        <Route path="savings" element={<HomeScreen />} />
                                         <Route path="settings" element={<SettingsScreen />} />
                                         <Route path="receive" element={<ReceiveScreen />} />
                                         <Route path="contacts" element={<ContactsScreen />} />
