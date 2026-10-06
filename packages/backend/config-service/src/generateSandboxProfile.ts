@@ -2,7 +2,12 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join, resolve } from "path"
 import { fileURLToPath } from "url"
 import { z } from "zod"
-import { CONTRACT_SERVICE_VERSION, Network, SERVICE_PORTS } from "@obsidion/core/constants"
+import {
+  CONTRACT_SERVICE_VERSION,
+  Network,
+  SERVICE_PORTS,
+  WALLET_TOKEN_SYMBOL,
+} from "@obsidion/core/constants"
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import {
   type ConfigContractEntry,
@@ -195,10 +200,10 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     const sha = pinOf(entry.gitSha)
     return { portal: entry.portal, ...(sha ? { expectedGitSha: sha } : {}) }
   }
-  const assets = {
-    DAI: pinned({ portal, gitSha: tuple.gitSha }),
-    ...(savingsTuple ? { sUSDS: pinned(savingsTuple) } : {}),
-  }
+  const assets = [
+    { symbol: WALLET_TOKEN_SYMBOL, ...pinned({ portal, gitSha: tuple.gitSha }) },
+    ...(savingsTuple ? [{ symbol: "sUSDS", ...pinned(savingsTuple) }] : []),
+  ]
 
   const publishedAt = (input.now?.() ?? new Date()).getTime()
   const document = {

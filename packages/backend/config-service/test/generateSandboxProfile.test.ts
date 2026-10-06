@@ -410,7 +410,7 @@ describe("assets", () => {
   }
 
   it("lists the pinned DAI deployment", async () => {
-    expect(liveVersion(await build()).assets).toEqual({ DAI: { portal: PORTAL } })
+    expect(liveVersion(await build()).assets).toEqual([{ symbol: "DAI", portal: PORTAL }])
   })
 
   it("adds the Sky deployment and its escrow factory, which is not a newer DAI deployment", async () => {
@@ -420,10 +420,10 @@ describe("assets", () => {
         savings: { portal: SKY_PORTAL, skyEscrowFactory: SKY_FACTORY },
       }),
     )
-    expect(version.assets).toEqual({
-      DAI: { portal: PORTAL },
-      sUSDS: { portal: SKY_PORTAL, expectedGitSha: "d".repeat(40) },
-    })
+    expect(version.assets).toEqual([
+      { symbol: "DAI", portal: PORTAL },
+      { symbol: "sUSDS", portal: SKY_PORTAL, expectedGitSha: "d".repeat(40) },
+    ])
     expect(version.contracts.skyEscrowFactory).toEqual({ address: SKY_FACTORY })
   })
 

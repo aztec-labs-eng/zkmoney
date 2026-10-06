@@ -122,17 +122,15 @@ const versionSchema = z.strictObject({
     expectedGitSha: fullGitSha.optional(),
   }),
   /**
-   * Every asset the wallet holds, by token symbol, each a deployment found by its portal in
-   * `manifestUrl`, or in `oxide`'s manifest without one: oxide publishes a bridge with no name stack
-   * in a manifest of its own. The wallet token (DAI) is `oxide`'s own deployment, where names and
-   * registration live, and no other asset is; `oxide` stays for clients that predate this field.
+   * Every asset the wallet holds: its token symbol and its deployment, found by portal in `oxide`'s
+   * manifest. The wallet token (DAI) is `oxide`'s own deployment, where names and registration
+   * live, and no other asset is; `oxide` stays for clients that predate this field.
    */
   assets: z
-    .record(
-      assetSymbol,
+    .array(
       z.strictObject({
+        symbol: assetSymbol,
         portal: l1Address,
-        manifestUrl: httpUrl.optional(),
         expectedGitSha: fullGitSha.optional(),
       }),
     )
@@ -292,55 +290,46 @@ export const configProfileSchema = baseSchema.check((ctx) => {
         path: ["versions", id, "oxide", "expectedGitSha"],
       })
     }
-    const assets = Object.entries(version.assets ?? {})
+    const assets = version.assets ?? []
     const isOxides = (portal: string) => portal.toLowerCase() === version.oxide.portal.toLowerCase()
-    const walletToken = version.assets?.[WALLET_TOKEN_SYMBOL]
+    const walletToken = assets.find((asset) => asset.symbol === WALLET_TOKEN_SYMBOL)
     if (version.assets && !(walletToken && isOxides(walletToken.portal))) {
       ctx.issues.push({
         code: "custom",
-        message: `version "${id}" lists no assets.${WALLET_TOKEN_SYMBOL} at oxide's own deployment (${version.oxide.portal})`,
+        message: `version "${id}" lists no ${WALLET_TOKEN_SYMBOL} asset at oxide's own deployment (${version.oxide.portal})`,
         input: version.assets,
-        path: ["versions", id, "assets", WALLET_TOKEN_SYMBOL],
+        path: ["versions", id, "assets"],
       })
     }
-    for (const [asset, pin] of assets) {
-      if (asset !== WALLET_TOKEN_SYMBOL && isOxides(pin.portal)) {
+    const symbols = new Set<string>()
+    const portals = new Set<string>()
+    assets.forEach((asset, index) => {
+      const at = (field: string) => ["versions", id, "assets", index, field]
+      const issue = (message: string, field: string) =>
         ctx.issues.push({
           code: "custom",
-          message: `version "${id}" puts assets.${asset} at oxide's own deployment, which is assets.${WALLET_TOKEN_SYMBOL}`,
-          input: pin,
-          path: ["versions", id, "assets", asset, "portal"],
+          message: `version "${id}" ${message}`,
+          input: asset,
+          path: at(field),
         })
-      }
-      if (p.network === "mainnet" && !pin.expectedGitSha) {
-        ctx.issues.push({
-          code: "custom",
-          message: `version "${id}" has no assets.${asset}.expectedGitSha — a mainnet document must pin the oxide cut`,
-          input: pin,
-          path: ["versions", id, "assets", asset, "expectedGitSha"],
-        })
-      }
-      if (isOxides(pin.portal) && pin.expectedGitSha !== version.oxide.expectedGitSha) {
-        ctx.issues.push({
-          code: "custom",
-          message: `version "${id}" pins assets.${asset} to oxide's deployment at another oxide cut`,
-          input: pin,
-          path: ["versions", id, "assets", asset, "expectedGitSha"],
-        })
-      }
-      if (
-        isOxides(pin.portal) &&
-        pin.manifestUrl &&
-        pin.manifestUrl !== version.oxide.manifestUrl
-      ) {
-        ctx.issues.push({
-          code: "custom",
-          message: `version "${id}" finds assets.${asset}, oxide's deployment, in another manifest`,
-          input: pin,
-          path: ["versions", id, "assets", asset, "manifestUrl"],
-        })
-      }
-    }
+      if (symbols.has(asset.symbol)) issue(`lists the ${asset.symbol} asset twice`, "symbol")
+      if (portals.has(asset.portal.toLowerCase()))
+        issue(`lists the portal ${asset.portal} for two assets`, "portal")
+      symbols.add(asset.symbol)
+      portals.add(asset.portal.toLowerCase())
+      if (asset.symbol !== WALLET_TOKEN_SYMBOL && isOxides(asset.portal))
+        issue(
+          `puts ${asset.symbol} at oxide's own deployment, which is ${WALLET_TOKEN_SYMBOL}'s`,
+          "portal",
+        )
+      if (p.network === "mainnet" && !asset.expectedGitSha)
+        issue(
+          `has no expectedGitSha for ${asset.symbol} — a mainnet document must pin the oxide cut`,
+          "expectedGitSha",
+        )
+      if (isOxides(asset.portal) && asset.expectedGitSha !== version.oxide.expectedGitSha)
+        issue(`pins ${asset.symbol} to oxide's deployment at another oxide cut`, "expectedGitSha")
+    })
   }
 
   // Every network but sandbox serves real users, so every endpoint must be https — keyed on
@@ -355,9 +344,6 @@ export const configProfileSchema = baseSchema.check((ctx) => {
       urls.push([`versions.${id}.zkmoneyApiUrl`, version.zkmoneyApiUrl])
       urls.push([`versions.${id}.paylinkDomain`, version.paylinkDomain])
       urls.push([`versions.${id}.oxide.manifestUrl`, version.oxide.manifestUrl])
-      for (const [asset, pin] of Object.entries(version.assets ?? {}))
-        if (pin.manifestUrl)
-          urls.push([`versions.${id}.assets.${asset}.manifestUrl`, pin.manifestUrl])
     }
     for (const [path, url] of urls) {
       if (!url.startsWith("https://")) {
