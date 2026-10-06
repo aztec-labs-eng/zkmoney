@@ -128,6 +128,20 @@ export interface WithdrawalRecord {
   /** DAI tip the escrow pays the relayer that runs the swap (bigint serialized as string). */
   swapRelayerTip?: string
 
+  /**
+   * The Sky savings move a rebuilt burn funds: what its escrow, `recipient`, commits to, read off
+   * the burn's `Withdraw` event. `savingsMoveOfWithdrawal` turns it back into the move.
+   */
+  skyMove?: {
+    direction: "in" | "out"
+    factory: Address
+    recipientCommitment: Hex
+    recoveryCommitment: Hex
+    /** DAI tip the escrow pays whoever runs it (bigint serialized as string). */
+    relayerTip: string
+    nonce: Hex
+  }
+
   /** L1 tx of the escrow execution that paid the recipient (set at `done` on a swap). */
   swapExecuteTxHash?: Hex
 

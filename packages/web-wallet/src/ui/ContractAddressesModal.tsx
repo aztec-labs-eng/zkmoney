@@ -55,6 +55,7 @@ const OXIDE_CHAIN = {
   proverSubsidy: "L1",
   plainWithdrawalExecutor: "L1",
   swapEscrowFactory: "L1",
+  skyEscrowFactory: "L1",
   operationExecutor: "L1",
   certManager: "L1",
   nitroValidator: "L1",
