@@ -29,6 +29,10 @@ const MANIFEST_URL = "https://env-registry.example/staging.v4.json"
 const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 const TIMESTAMP = "2026-08-19T12:00:00Z"
 const PROFILE = `${TARGET}-v5.json`
+const SKY_PORTAL: string = JSON.parse(
+  readFileSync(join(REPO_ROOT, "targets", `${TARGET}.json`), "utf8"),
+).assets[0].portal
+const SKY_SHA = "5".repeat(40)
 
 const envelope = (overrides: Record<string, unknown> = {}) => ({
   network: NETWORK,
@@ -95,6 +99,22 @@ beforeEach(() => {
   // any aws call at all would mean the publish reached past the boundary under test.
   stub(join(dir, "bin", "read-ssm-facts.sh"), "echo NONE\necho NONE")
   stub(join(dir, "bin", "aws"), 'echo "unexpected aws call: $*" >&2\nexit 1')
+  // Staging lists sUSDS, so the publish reads the manifest to pin it: the DAI entry as the deploy
+  // read it, and the Sky entry.
+  const manifest = join(dir, "staging.v4.json")
+  writeFileSync(
+    manifest,
+    JSON.stringify({
+      deployments: [
+        { label: "v12", portal: PORTAL, updatedAt: TIMESTAMP },
+        { label: "v12-sky", portal: SKY_PORTAL, gitSha: SKY_SHA },
+      ],
+    }),
+  )
+  stub(
+    join(dir, "bin", "curl"),
+    `[ "\${@: -1}" = "${MANIFEST_URL}" ] || { echo "unexpected curl: $*" >&2; exit 1; }\ncat "${manifest}"`,
+  )
 })
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
@@ -233,6 +253,10 @@ describe("contracts publish: composition", () => {
     expect(version.contracts).toEqual(envelope().contracts)
     expect(version.vkeys).toEqual(envelope().vkeys)
     expect(version.oxide).toEqual({ manifestUrl: MANIFEST_URL, portal: PORTAL })
+    expect(version.assets).toEqual([
+      { symbol: "DAI", portal: PORTAL },
+      { symbol: "sUSDS", portal: SKY_PORTAL, expectedGitSha: SKY_SHA },
+    ])
   })
 
   it("pins the entry's commit too when the envelope names one", () => {
@@ -251,6 +275,11 @@ describe("contracts publish: composition", () => {
     expect(status, stderr).toBe(0)
     expect(composed().versions["0.1.0"].oxide).toEqual({
       manifestUrl: MANIFEST_URL,
+      portal: PORTAL,
+      expectedGitSha: oxideSha,
+    })
+    expect(composed().versions["0.1.0"].assets[0]).toEqual({
+      symbol: "DAI",
       portal: PORTAL,
       expectedGitSha: oxideSha,
     })
@@ -273,6 +302,7 @@ describe("contracts publish: composition", () => {
     expect(version).not.toHaveProperty("network")
     expect(version).not.toHaveProperty("slot")
     expect(Object.keys(version).sort()).toEqual([
+      "assets",
       "contracts",
       "deployedAt",
       "gitSha",
