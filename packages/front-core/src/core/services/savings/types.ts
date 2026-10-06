@@ -11,6 +11,8 @@ export interface SavingsPosition {
   shares: bigint
   /** DAI the shares redeem for at Sky's current price. */
   value: bigint
+  /** DAI one `SHARE` redeems for; prices a deposit's shares before they are claimed. */
+  sharePrice: bigint
   /** Yearly yield from Sky's savings rate; absent where the vault publishes none. */
   apy?: number
   readAt: number

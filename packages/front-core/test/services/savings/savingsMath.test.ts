@@ -1,11 +1,25 @@
 import { describe, expect, it } from "vitest"
-import { apyFromSsr, projectSavings } from "../../../src/core/services/savings/savingsMath"
+import {
+  SHARE,
+  apyFromSsr,
+  projectSavings,
+  savingsValue,
+} from "../../../src/core/services/savings/savingsMath"
 
 describe("apyFromSsr", () => {
   it("compounds Sky's per-second ray over a year", () => {
     // 1.000000001547125957863212448e27 is the ray Sky publishes for a 5% rate.
     expect(apyFromSsr(1000000001547125957863212448n)).toBeCloseTo(0.05, 4)
     expect(apyFromSsr(10n ** 27n)).toBe(0)
+  })
+})
+
+describe("savingsValue", () => {
+  it("prices shares at the vault's assets per share", () => {
+    const price = (107n * SHARE) / 100n
+    expect(savingsValue((232492n * SHARE) / 10000n, price)).toBe((24876644n * SHARE) / 1000000n)
+    expect(savingsValue(0n, price)).toBe(0n)
+    expect(savingsValue(5n * SHARE, SHARE)).toBe(5n * SHARE)
   })
 })
 

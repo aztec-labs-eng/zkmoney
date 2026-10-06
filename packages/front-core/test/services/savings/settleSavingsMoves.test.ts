@@ -130,6 +130,57 @@ describe("settleSavingsMoves", () => {
     expect(publicClient.getContractEvents).toHaveBeenCalledTimes(1)
   })
 
+  it("runs one pass at a time: a caller during a pass joins it", async () => {
+    const { store, deps, claims } = harness()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    deps.savings.claimer = async () => ({
+      claimSweptDeposit: async (params: unknown) => {
+        claims.savings(params)
+        await gate
+      },
+    })
+    await store.load()
+    await store.put(move())
+    const first = settleSavingsMoves(store, deps)
+    const second = settleSavingsMoves(store, deps)
+    expect(second).toBe(first)
+    release()
+    await Promise.all([first, second])
+    expect(claims.savings).toHaveBeenCalledTimes(1)
+    expect(store.get("w1")?.deposit?.claimed).toBe(true)
+    // The next call after the pass is a new pass.
+    await store.put(move({ withdrawalLocalId: "w2" }))
+    await settleSavingsMoves(store, deps)
+    expect(claims.savings).toHaveBeenCalledTimes(2)
+  })
+
+  it("never writes a claim back to unclaimed when another writer recorded it during the pass", async () => {
+    const { store, deps } = harness()
+    deps.savings.claimer = async () => ({
+      claimSweptDeposit: async () => {
+        await store.put(
+          move({ deposit: { inboxIndex: "12", amount: "34", claimed: true }, endTime: 4_000 }),
+        )
+        throw new Error("Assertion failed: deposit already stored")
+      },
+    })
+    await store.load()
+    await store.put(move())
+    await settleSavingsMoves(
+      store,
+      deps,
+      [],
+      () => {},
+      () => 9_000,
+    )
+    expect(store.get("w1")).toMatchObject({
+      deposit: { inboxIndex: "12", amount: "34", claimed: true },
+      endTime: 4_000,
+      lastCheck: { at: 9_000, message: "claimed" },
+    })
+  })
+
   it("keeps the scan cursor between passes when nothing has landed", async () => {
     const { store, deps, publicClient } = harness(false)
     await store.load()

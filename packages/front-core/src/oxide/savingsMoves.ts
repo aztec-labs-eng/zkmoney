@@ -11,6 +11,7 @@ import { OxidePortalAbi } from "@oxide/l1-contracts"
 import { parseUnits, type Address, type Hex, type PublicClient } from "viem"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import { deriveSkyEscrowSalts } from "./oxideAccountKeys"
+import { isAlreadyClaimedError } from "./depositClaimErrors"
 
 export interface SavingsMove {
   direction: "in" | "out"
@@ -78,7 +79,8 @@ const DEPOSIT_SCAN_WINDOWS_PER_SYNC = 20
 
 /**
  * Finds the move's deposit and claims it. A claim that fails, usually because the deposit's message has not reached L2
- * yet, leaves the move unclaimed for the next sync and comes back as `claimError`.
+ * yet, leaves the move unclaimed for the next sync and comes back as `claimError`. A claim the token refuses as already
+ * stored or spent was made by an earlier pass whose record was lost, so the move is claimed.
  */
 export async function settleSavingsMove(
   move: SavingsMove,
@@ -106,6 +108,8 @@ export async function settleSavingsMove(
     })
     return { move: { ...move, deposit: { ...deposit, claimed: true } } }
   } catch (claimError) {
+    if (isAlreadyClaimedError(claimError))
+      return { move: { ...move, deposit: { ...deposit, claimed: true } } }
     return { move: { ...move, deposit }, claimError }
   }
 }

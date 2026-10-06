@@ -135,6 +135,18 @@ describe("settleSavingsMove", () => {
     expect(claimError).toBeInstanceOf(Error)
   })
 
+  it("reads a claim the token already stored as claimed, with no error", async () => {
+    const { settleDeps } = deps()
+    settleDeps.savings.claimer = async () => ({
+      claimSweptDeposit: async () => {
+        throw new Error("Assertion failed: deposit already stored")
+      },
+    })
+    const { move: settled, claimError } = await settleSavingsMove(move("in"), settleDeps)
+    expect(claimError).toBeUndefined()
+    expect(settled.deposit).toEqual({ inboxIndex: "12", amount: "34", claimed: true })
+  })
+
   it("leaves a claimed or recovered move alone", async () => {
     const { settleDeps, getContractEvents } = deps()
     const claimed = move("in", { deposit: { inboxIndex: "1", amount: "1", claimed: true } })

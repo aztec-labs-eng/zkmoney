@@ -28,6 +28,7 @@ vi.mock("../src/features/operations/TabLine", () => ({ TabLine: () => null }))
 import { SavingsMoveDetailModal } from "../src/features/savings/SavingsMoveDetailModal"
 
 const ONE = 10n ** 18n
+const PRICE = (107n * ONE) / 100n
 const move = (extra: Partial<SavingsMoveRecord> = {}): SavingsMoveRecord =>
   ({
     direction: "in",
@@ -69,6 +70,7 @@ describe("SavingsMoveDetailModal", () => {
         <SavingsMoveDetailModal
           move={crediting}
           burn={burn("done")}
+          sharePrice={PRICE}
           onCheckAgain={onCheckAgain}
           onClose={() => {}}
         />,
@@ -79,7 +81,8 @@ describe("SavingsMoveDetailModal", () => {
     expect(text).toContain("Claiming the deposit")
     expect(text).toContain("Amount moved$25.00")
     expect(text).toContain("Move fee-$1.65")
-    expect(text).toContain("Savings receives23 sUSDS")
+    expect(text).toContain("Savings receives$24.61")
+    expect(text).toContain("Shares23 sUSDS")
     expect(text).toContain("claim refused: No L1 to L2 message found")
     expect(text).not.toContain("To0x")
     act(() =>
@@ -96,13 +99,14 @@ describe("SavingsMoveDetailModal", () => {
             deposit: { inboxIndex: "1", amount: (23n * ONE).toString(), claimed: true },
           })}
           burn={burn("done")}
+          sharePrice={PRICE}
           onCheckAgain={() => {}}
           onClose={() => {}}
         />,
       ),
     )
     expect(host.textContent).toContain("Credited")
-    expect(host.textContent).toContain("Savings received23 sUSDS")
+    expect(host.textContent).toContain("Savings received$24.61")
     expect(host.textContent).not.toContain("Check again")
     act(() =>
       root.render(

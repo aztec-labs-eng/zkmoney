@@ -1,10 +1,47 @@
 import { describe, expect, it } from "vitest"
 import type { SavingsMoveRecord, WithdrawalRecord } from "@obsidion/front-core"
-import { savingsMoveStatus } from "../src/features/savings/SavingsMoveRow"
+import { savingsMoveFigure, savingsMoveStatus } from "../src/features/savings/SavingsMoveRow"
 
 const move = (extra: Partial<SavingsMoveRecord> = {}) =>
   ({ direction: "in", withdrawalLocalId: "w1", startTime: 1, ...extra } as SavingsMoveRecord)
 const burn = (phase: WithdrawalRecord["phase"]) => ({ localId: "w1", phase } as WithdrawalRecord)
+
+const ONE = 10n ** 18n
+const PRICE = (107n * ONE) / 100n
+
+describe("savingsMoveFigure", () => {
+  it("prices a landed deposit's shares at the vault's share price, never as a count", () => {
+    const landed = move({
+      amount: (25n * ONE).toString(),
+      value: (25n * ONE).toString(),
+      net: ((2335n * ONE) / 100n).toString(),
+      deposit: { inboxIndex: "1", amount: (23n * ONE).toString(), claimed: true },
+    })
+    expect(savingsMoveFigure(landed, "savings", PRICE)).toBe((2461n * ONE) / 100n)
+    // Main gave up the quote's DAI value, whatever the shares are worth.
+    expect(savingsMoveFigure(landed, "main", PRICE)).toBe(25n * ONE)
+    // Without a price yet, the quote's estimate stands in.
+    expect(savingsMoveFigure(landed, "savings")).toBe((2335n * ONE) / 100n)
+  })
+
+  it("prices a move out: the shares at the vault's price on Savings, the DAI that lands on Main", () => {
+    const out = move({ direction: "out", amount: (10n * ONE).toString() })
+    expect(savingsMoveFigure(out, "savings", PRICE)).toBe((107n * ONE) / 10n)
+    expect(savingsMoveFigure(out, "savings")).toBeUndefined()
+    const quoted = move({
+      ...out,
+      value: ((1070n * ONE) / 100n).toString(),
+      net: (9n * ONE).toString(),
+    })
+    expect(savingsMoveFigure(quoted, "savings", PRICE)).toBe((107n * ONE) / 10n)
+    expect(savingsMoveFigure(quoted, "main", PRICE)).toBe(9n * ONE)
+    const landed = move({
+      ...quoted,
+      deposit: { inboxIndex: "2", amount: ((95n * ONE) / 10n).toString(), claimed: false },
+    })
+    expect(savingsMoveFigure(landed, "main", PRICE)).toBe((95n * ONE) / 10n)
+  })
+})
 
 describe("savingsMoveStatus", () => {
   it("names the burn's leg until the release, then the wait for the claim, then nothing", () => {

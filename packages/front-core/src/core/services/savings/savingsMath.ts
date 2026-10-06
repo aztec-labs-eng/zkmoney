@@ -2,6 +2,12 @@
 
 const RAY = 10n ** 27n
 const SECONDS_PER_YEAR = 365 * 24 * 60 * 60
+/** One sUSDS share, 18 decimals; a share price is the assets this many shares redeem for. */
+export const SHARE = 10n ** 18n
+
+/** What `shares` redeem for at `sharePrice`, the vault's assets per `SHARE`. */
+export const savingsValue = (shares: bigint, sharePrice: bigint): bigint =>
+  (shares * sharePrice) / SHARE
 
 /** Sky's per-second savings rate (a ray) compounded over a year. */
 export const apyFromSsr = (ssr: bigint): number =>

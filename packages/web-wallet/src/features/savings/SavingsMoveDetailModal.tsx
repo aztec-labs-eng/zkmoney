@@ -1,6 +1,6 @@
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { type SavingsMoveRecord, type WithdrawalRecord } from "@obsidion/front-core"
+import { savingsValue, type SavingsMoveRecord, type WithdrawalRecord } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
@@ -11,7 +11,7 @@ import { DepositFact } from "../../ui/screens/DepositFact"
 import { DepositHashFact } from "../../ui/screens/DepositHashFact"
 import { DepositStatusValue } from "../../ui/screens/DepositStatusValue"
 import { TabLine } from "../operations/TabLine"
-import { savingsMoveStatus } from "./SavingsMoveRow"
+import { savingsMoveFigure, savingsMoveStatus } from "./SavingsMoveRow"
 
 /** The detail sheet's status: the row's word, or what the claim did once the release is in. */
 function moveStatus(
@@ -34,12 +34,15 @@ function moveStatus(
 export function SavingsMoveDetailModal({
   move,
   burn,
+  sharePrice,
   onCheckAgain,
   onClose,
 }: {
   move: SavingsMoveRecord
   /** The burn's withdrawal record, for its leg and its transactions. */
   burn?: WithdrawalRecord
+  /** The vault's share price; prices the shares a move into Savings lands. */
+  sharePrice?: bigint
   onCheckAgain?: () => void
   onClose: () => void
 }) {
@@ -51,12 +54,20 @@ export function SavingsMoveDetailModal({
   const value = move.value ? usdAtomic(BigInt(move.value)) : undefined
   const net = move.net ? usdAtomic(BigInt(move.net)) : undefined
   const fee = move.value && move.net ? usdAtomic(BigInt(move.value) - BigInt(move.net)) : undefined
-  // What the escrow deposited at the destination: sUSDS shares moving in, DAI moving back.
-  const landed = move.deposit
-    ? `${tokenAmount(formatUnits(BigInt(move.deposit.amount), DEFAULT_DECIMALS))} ${
-        into ? "sUSDS" : "DAI"
-      }`
+  // What the source gave up, in dollars: the quote's value, else the shares at the vault's price.
+  const moved = savingsMoveFigure(move, into ? "main" : "savings", sharePrice)
+  // What the destination gets, in dollars: the deposit at the vault's price once found, the quote's estimate before.
+  const received = move.deposit
+    ? into
+      ? sharePrice === undefined
+        ? undefined
+        : usdAtomic(savingsValue(BigInt(move.deposit.amount), sharePrice))
+      : usdAtomic(BigInt(move.deposit.amount))
     : undefined
+  const shares =
+    into && move.deposit
+      ? `${tokenAmount(formatUnits(BigInt(move.deposit.amount), DEFAULT_DECIMALS))} sUSDS`
+      : undefined
   const escrowUrl = l1AddressUrl(move.escrow)
   const crediting = status.badge === "pending" && burn?.phase === "done"
   return (
@@ -71,7 +82,7 @@ export function SavingsMoveDetailModal({
       </span>
       <div className="ww-sheet__title">
         <GradientText size={32} weight={700}>
-          {value ?? usdAtomic(BigInt(move.amount))}
+          {moved === undefined ? "—" : usdAtomic(moved)}
         </GradientText>
         <small>
           {from} → {to} · {whenLabel(move.endTime ?? move.startTime)}
@@ -100,8 +111,13 @@ export function SavingsMoveDetailModal({
         )}
         <hr className="ww-divider" />
         <DepositFact label={move.deposit?.claimed ? `${to} received` : `${to} receives`}>
-          <b>{landed ?? (net ? `≈ ${net}` : "--")}</b>
+          <b>{received ?? (net ? `≈ ${net}` : "--")}</b>
         </DepositFact>
+        {shares && (
+          <DepositFact label="Shares">
+            <b>{shares}</b>
+          </DepositFact>
+        )}
         {burn?.l2TxHash && (
           <DepositHashFact
             label="Aztec tx"

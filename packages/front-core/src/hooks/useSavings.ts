@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react"
-import { useSavingsSource } from "../contexts/useSavingsContext"
+import { useCallback } from "react"
+import { useSavingsPosition, useSavingsSource } from "../contexts/useSavingsContext"
 import type {
   SavingsDirection,
   SavingsMoveRecord,
@@ -9,7 +9,7 @@ import type {
 } from "../core/services/savings/types"
 import { useCachedRecords, type CachedRecordSource } from "./useCachedRecords"
 
-export const SAVINGS_READ_INTERVAL_MS = 60_000
+export { SAVINGS_READ_INTERVAL_MS } from "../contexts/useSavingsContext"
 
 const NO_MOVES: CachedRecordSource<SavingsMoveRecord> = {
   load: async () => {},
@@ -34,29 +34,11 @@ export interface SavingsState {
   ): Promise<SavingsMoveRecord>
 }
 
-/** The Savings position and moves over the composed source, re-read on a cadence and after each claim. */
+/** The Savings position and moves over the composed source. */
 export function useSavings(): SavingsState {
   const source = useSavingsSource()
+  const { position, hydrated, refresh } = useSavingsPosition()
   const { records: moves } = useCachedRecords(source?.moves ?? NO_MOVES)
-  const [position, setPosition] = useState<SavingsPosition | null>(null)
-  const [hydrated, setHydrated] = useState(false)
-  const refresh = useCallback(async () => {
-    if (!source) return
-    try {
-      setPosition(await source.read())
-    } catch (err) {
-      console.warn("[useSavings] position read failed:", err)
-    } finally {
-      setHydrated(true)
-    }
-  }, [source])
-  const claimed = moves.filter((move) => move.deposit?.claimed).length
-  useEffect(() => {
-    if (!source) return
-    void refresh()
-    const timer = setInterval(() => void refresh(), SAVINGS_READ_INTERVAL_MS)
-    return () => clearInterval(timer)
-  }, [source, refresh, claimed])
   const quote = useCallback<SavingsState["quote"]>(
     (direction, amount) => {
       if (!source) throw new Error("Savings is not available")

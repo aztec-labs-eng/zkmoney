@@ -24,7 +24,13 @@ function fakeSource(initial: SavingsMoveRecord[] = []) {
     },
     read: vi.fn(async (): Promise<SavingsPosition> => {
       reads += 1
-      return { shares: 10n, value: BigInt(reads) * 11n, apy: 0.05, readAt: reads }
+      return {
+        shares: 10n,
+        value: BigInt(reads) * 11n,
+        sharePrice: 10n ** 18n,
+        apy: 0.05,
+        readAt: reads,
+      }
     }),
     quote: vi.fn(),
     move: vi.fn(async (direction, amount) => ({ direction, amount: String(amount) })),

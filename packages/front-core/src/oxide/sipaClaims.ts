@@ -68,6 +68,8 @@ import { logger } from "src/utils/logger"
 import { computeSIPAAddress as computeAccountSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
+import { isAlreadyClaimedError } from "./depositClaimErrors"
+export { isAlreadyClaimedError }
 import { depositSipaImplementation, registrationSipaImplementation } from "./sipaImplementations"
 import {
   firstFunding,
@@ -228,23 +230,6 @@ export interface SipaDepositSyncResult {
   reconciled: number
   /** Events or sweeps that failed this run (isolated; retried next sync). */
   failed: number
-}
-
-/**
- * The contract's duplicate signals: `store_deposit` asserts
- * "deposit already stored" (capsule holds this inbox index) and "deposit
- * already spent" (nullifier exists — a prior session stored AND spent it).
- * "deposit already claimed" is the v4-era wording of the nullifier check.
- * All mean the deposit needs no further claim work — retrying forever would
- * wedge every later sweep on the SIPA.
- */
-function isAlreadyClaimedError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err)
-  return (
-    message.includes("deposit already stored") ||
-    message.includes("deposit already spent") ||
-    message.includes("deposit already claimed")
-  )
 }
 
 export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaDepositSyncResult> {

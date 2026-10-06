@@ -1,6 +1,7 @@
 import { ActivityListRow, type StatusLabel } from "@obsidion/web-ds"
 import {
   WITHDRAWAL_PHASE_COPY,
+  savingsValue,
   type SavingsMoveRecord,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -29,11 +30,34 @@ export function savingsMoveStatus(
   return "Crediting"
 }
 
+/**
+ * The dollars a row shows for a move, as `perspective` sees it. sUSDS shares are priced at the
+ * vault's share price, never shown as a count; a figure with no price yet is unknown. Once the
+ * deposit is found, the credit is what landed; before, the quote's figures.
+ */
+export function savingsMoveFigure(
+  move: SavingsMoveRecord,
+  perspective: SavingsAccount,
+  sharePrice?: bigint,
+): bigint | undefined {
+  const into = move.direction === "in"
+  const credit = into === (perspective === "savings")
+  const priced = (shares: string) =>
+    sharePrice === undefined ? undefined : savingsValue(BigInt(shares), sharePrice)
+  const quoted = (figure?: string) => (figure === undefined ? undefined : BigInt(figure))
+  if (credit && move.deposit) {
+    return into ? priced(move.deposit.amount) ?? quoted(move.net) : BigInt(move.deposit.amount)
+  }
+  const fallback = into ? BigInt(move.amount) : priced(move.amount)
+  return quoted(credit ? move.net : move.value) ?? fallback
+}
+
 /** One move as the account `perspective` sees it: a credit on the side the funds land. */
 export function SavingsMoveRow({
   move,
   burn,
   perspective,
+  sharePrice,
   onOpen,
   onCheckAgain,
 }: {
@@ -41,12 +65,14 @@ export function SavingsMoveRow({
   /** The burn's record, for its leg and a failure. */
   burn?: WithdrawalRecord
   perspective: SavingsAccount
+  /** The vault's share price, once the position has been read. */
+  sharePrice?: bigint
   onOpen: () => void
   /** Runs a settle pass now; offered once the burn is released and the deposit is not yet claimed. */
   onCheckAgain?: () => void
 }) {
   const credit = (move.direction === "in") === (perspective === "savings")
-  const figure = credit ? move.net ?? move.amount : move.value ?? move.amount
+  const figure = savingsMoveFigure(move, perspective, sharePrice)
   const status = savingsMoveStatus(move, burn)
   return (
     <ActivityListRow
@@ -54,7 +80,7 @@ export function SavingsMoveRow({
       timestamp={`${move.direction === "in" ? "Main → Savings" : "Savings → Main"} · ${rowTimestamp(
         move.endTime ?? move.startTime,
       )}`}
-      amount={`${credit ? "+" : "-"}${usdAtomic(BigInt(figure))}`}
+      amount={figure === undefined ? "—" : `${credit ? "+" : "-"}${usdAtomic(figure)}`}
       statusLabel={status}
       avatarIcon="earn"
       onClick={onOpen}
@@ -74,6 +100,7 @@ export function savingsMoveEntries(
   burns: Map<string, WithdrawalRecord>,
   onOpen: (withdrawalLocalId: string) => void,
   onCheckAgain?: () => void,
+  sharePrice?: bigint,
 ): ActivityEntry[] {
   return moves.map((move) => {
     const burn = burns.get(move.withdrawalLocalId)
@@ -88,6 +115,7 @@ export function savingsMoveEntries(
           move={move}
           burn={burn}
           perspective="savings"
+          sharePrice={sharePrice}
           onOpen={() => onOpen(move.withdrawalLocalId)}
           onCheckAgain={onCheckAgain}
         />

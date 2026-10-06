@@ -1,6 +1,6 @@
 import { OxidePortalAbi } from "@oxide/l1-contracts"
 import { erc4626Abi, type Address, type PublicClient } from "viem"
-import { apyFromSsr } from "./savingsMath"
+import { SHARE, apyFromSsr } from "./savingsMath"
 import type { SavingsPosition } from "./types"
 
 type Reader = Pick<PublicClient, "readContract">
@@ -23,23 +23,32 @@ export const readSavingsVault = (client: Reader, portal: Address): Promise<Addre
     functionName: "UNDERLYING",
   }) as Promise<Address>
 
-/** What `shares` of the vault are worth, and the rate they grow at. */
+/** What `shares` of the vault are worth, the vault's share price, and the rate they grow at. */
 export async function readSavingsPosition(
   client: Reader,
   vault: Address,
   shares: bigint,
   now: number = Date.now(),
 ): Promise<SavingsPosition> {
-  const [value, ssr] = await Promise.all([
+  const toAssets = (amount: bigint) =>
     client.readContract({
       address: vault,
       abi: erc4626Abi,
       functionName: "convertToAssets",
-      args: [shares],
-    }),
+      args: [amount],
+    })
+  const [value, sharePrice, ssr] = await Promise.all([
+    toAssets(shares),
+    toAssets(SHARE),
     client
       .readContract({ address: vault, abi: ssrAbi, functionName: "ssr" })
       .catch(() => undefined),
   ])
-  return { shares, value, ...(ssr === undefined ? {} : { apy: apyFromSsr(ssr) }), readAt: now }
+  return {
+    shares,
+    value,
+    sharePrice,
+    ...(ssr === undefined ? {} : { apy: apyFromSsr(ssr) }),
+    readAt: now,
+  }
 }

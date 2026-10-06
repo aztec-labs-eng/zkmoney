@@ -57,6 +57,7 @@ import {
   useSyncCatchingUp,
   WITHDRAWAL_PHASE_COPY,
   savingsMoveOfWithdrawal,
+  useSavingsPosition,
   useSavingsSource,
   type SavingsMoveRecord,
 } from "@obsidion/front-core"
@@ -505,6 +506,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const { records: savingsMoves } = useCachedRecords(useMemo(getSavingsMoveStore, []))
   const savingsSource = useSavingsSource()
+  const savingsSharePrice = useSavingsPosition().position?.sharePrice
   // A move's detail, by its burn's record id; held by id so the settle pass advances it in place.
   const [savingsDetailId, setSavingsDetailId] = useState<string | null>(null)
   const settleSavings = useCallback(
@@ -988,6 +990,7 @@ export function useActivityEntries(): ActivityEntriesState {
                   move={move}
                   burn={item.record}
                   perspective="main"
+                  sharePrice={savingsSharePrice}
                   onOpen={() => {
                     setNotice(undefined)
                     setSavingsDetailId(item.record.localId)
@@ -1088,6 +1091,7 @@ export function useActivityEntries(): ActivityEntriesState {
       setSavingsDetailId(localId)
     },
     settleSavings,
+    savingsSharePrice,
   )
   const savingsDetail = savingsDetailId
     ? savingsMoves.find((move) => move.withdrawalLocalId === savingsDetailId) ??
@@ -1230,6 +1234,7 @@ export function useActivityEntries(): ActivityEntriesState {
           <SavingsMoveDetailModal
             move={savingsDetail}
             burn={burns.get(savingsDetail.withdrawalLocalId)}
+            sharePrice={savingsSharePrice}
             onCheckAgain={savingsSource ? settleSavings : undefined}
             onClose={() => setSavingsDetailId(null)}
           />
