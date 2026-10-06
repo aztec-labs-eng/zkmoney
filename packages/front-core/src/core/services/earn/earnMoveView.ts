@@ -1,8 +1,8 @@
 /**
  * The pure read of an `EarnMove` at render: where the amount sits, whether the current phase has
  * run past its clock, which exits the row may offer and how long the phase should still take.
- * Nothing here is stored on the move, the mirror of `isWithdrawalDelayed` and `isStuckSweep`:
- * `earnSummary` and the rows call it with `now`, and the fast mock scales the clocks through
+ * Nothing here is stored on the move. `earnSummary` and the rows call it with `now`,
+ * and the fast mock scales the clocks through
  * `thresholds` and `expectedMs`. Every clock runs from `phaseEnteredAt`.
  */
 
@@ -14,15 +14,15 @@ import { earnStepIndex } from "./earnSteps"
 export const EARN_SUBMIT_TIMEOUT_MS = 10 * 60 * 1000
 /** Post-mine until the L1 release, `WITHDRAWAL_DELAYED_THRESHOLD_MS`: exits open at this age. */
 export const EARN_RELEASE_DELAYED_MS = 60 * 60 * 1000
-/** `released`/`sweeping` with no sweep seen, `STUCK_SWEEP_MS`. */
-export const EARN_SWEEP_STUCK_MS = 4 * 60 * 1000
+/** Funded escrow with no destination deposit observed. */
+export const EARN_ESCROW_STUCK_MS = 4 * 60 * 1000
 /** `pendingClaim` past the claim's usual minute. */
 export const EARN_CREDIT_DELAYED_MS = 5 * 60 * 1000
 
 /** Clock overrides, ms. Absent keys keep the constants above. */
 export interface EarnMoveThresholds {
   release?: number
-  sweep?: number
+  escrowRun?: number
   credit?: number
 }
 
@@ -33,7 +33,7 @@ export const EARN_EXPECTED_PHASE_MS: Readonly<Partial<Record<EarnMovePhase, numb
   awaiting_proven: 40 * 60 * 1000,
   finalizing_l1: 15 * 60 * 1000,
   released: 60 * 1000,
-  sweeping: 60 * 1000,
+  executingEscrow: 60 * 1000,
   pendingClaim: 60 * 1000,
 }
 
@@ -46,7 +46,7 @@ export interface EarnMoveViewOptions {
 }
 
 /** Where the amount sits. Every pending row states this; the balance card sums it. */
-export type EarnFundsLocation = "source" | "in-transit" | "destination"
+export type EarnFundsLocation = "source" | "in-transit" | "destination" | "escrow" | "external"
 
 export interface EarnMoveView {
   move: EarnMove
@@ -61,17 +61,17 @@ export interface EarnMoveView {
 }
 
 /**
- * `source` and `destination` are the two balances a move runs between. A recoverable or recovered
- * move is off the rail, neither on its way nor credited, so it counts as `source`: the row's note
- * says where the DAI actually is.
+ * Recovery does not restore a private balance: funds remain in the escrow until recovered to L1.
  */
 export function fundsLocationFor(phase: EarnMovePhase): EarnFundsLocation {
   switch (phase) {
     case "submitting":
     case "failed":
-    case "recoverable":
-    case "recovered":
       return "source"
+    case "recoverable":
+      return "escrow"
+    case "recovered":
+      return "external"
     case "claimed":
     case "paid":
       return "destination"
@@ -88,8 +88,8 @@ function thresholdFor(phase: EarnMovePhase, thresholds: EarnMoveThresholds): num
     case "finalizing_l1":
       return thresholds.release ?? EARN_RELEASE_DELAYED_MS
     case "released":
-    case "sweeping":
-      return thresholds.sweep ?? EARN_SWEEP_STUCK_MS
+    case "executingEscrow":
+      return thresholds.escrowRun ?? EARN_ESCROW_STUCK_MS
     case "pendingClaim":
       return thresholds.credit ?? EARN_CREDIT_DELAYED_MS
     default:
@@ -118,9 +118,9 @@ function sameAddress(a: string | undefined, b: string | undefined): boolean {
 
 /**
  * What the row may offer. A hash on the move means that exit is already in flight, so it is not
- * offered twice (`canSelfFinalizeWithdrawal`); `check-again` is always the first delayed exit. A
- * raw sUSDS settlement is accepted only from the payload's recipient, and an exit-l2 pays a SIPA
- * contract, which has no raw path.
+ * offered twice (`canSelfFinalizeWithdrawal`); `check-again` is always the first delayed exit.
+ * Direct raw-sUSDS settlement requires the recipient. Escrow-owned settlement needs an owner
+ * signature and a separate recovery flow; it is not wired into this view yet.
  */
 function exitsFor(
   move: EarnMove,
@@ -141,8 +141,8 @@ function exitsFor(
     ) {
       exits.push({ kind: "raw-susds" })
     }
-  } else if (phase === "released" || phase === "sweeping") {
-    if (!hashes.sweep) exits.push({ kind: "sweep" })
+  } else if (phase === "released" || phase === "executingEscrow") {
+    if (!hashes.escrowRun) exits.push({ kind: "escrowRun" })
     if (!hashes.recovery) exits.push({ kind: "recover" })
   }
   return exits

@@ -1,3 +1,5 @@
+> Historical reference: superseded for live integration by [the October 6 escrow integration map](./INTEGRATION.md) and [current handoff](./HANDOFF.md). SIPA routing, fee assumptions and task statuses below are not the current implementation contract.
+
 # Earn scaffold: task list (from the design pass)
 
 > Update 2026-09-30: Harry requested removal of Include cents. Its controls, calculator copy, preference and capability have been removed. This supersedes references to Include cents below; Harry also removed the frequency selector and monthly top-up controls; Add funds is one-time only.

@@ -13,9 +13,9 @@ import type { CachedRecordSource } from "../../../hooks/useCachedRecords"
 export type EarnMoveKind = "stake" | "exit-l2" | "exit-l1"
 
 /**
- * The withdrawal half first (`WithdrawalPhase` minus swapping/done), then the deposit half
- * (`SIPADepositPhase` from sweeping on). `released`: DAI reached the SIPA, sweep not seen yet.
- * `claimed` ends a stake or an exit-l2; `paid` ends an exit-l1 (withdrawal `done`, no claim).
+ * Burn → release into a per-move Sky escrow → escrow execution → destination claim.
+ * `released` means the escrow is funded; `executingEscrow` waits for its portal deposit.
+ * Direct L1 withdrawals end at `paid` without an escrow or a destination claim.
  */
 export type EarnMovePhase =
   | "submitting"
@@ -23,7 +23,7 @@ export type EarnMovePhase =
   | "awaiting_proven"
   | "finalizing_l1"
   | "released"
-  | "sweeping"
+  | "executingEscrow"
   | "pendingClaim"
   | "claimed"
   | "paid"
@@ -47,7 +47,7 @@ export const EARN_PHASES_BY_KIND: Readonly<Record<EarnMoveKind, readonly EarnMov
     "awaiting_proven",
     "finalizing_l1",
     "released",
-    "sweeping",
+    "executingEscrow",
     "pendingClaim",
     "claimed",
     "recoverable",
@@ -60,7 +60,7 @@ export const EARN_PHASES_BY_KIND: Readonly<Record<EarnMoveKind, readonly EarnMov
     "awaiting_proven",
     "finalizing_l1",
     "released",
-    "sweeping",
+    "executingEscrow",
     "pendingClaim",
     "claimed",
     "recoverable",
@@ -78,14 +78,16 @@ export type EarnExitStage = "signing" | "awaiting-browser" | "confirming"
 
 /** Every deduction on a move, DAI base units. Absent until each part is known, never guessed. */
 export interface EarnFees {
-  exitTip: bigint
-  exitCut: bigint
-  /** Stake and exit-l2 only: the arriving deployment's SIPA fee plus its portal cut. */
-  arrivalFee?: bigint
+  /** Source release tip after its withdrawal subsidy, paid in DAI. */
+  releaseTip: bigint
+  /** DAI portal cut: withdrawal on stake, deposit on exit-l2; zero on exit-l1. */
+  portalCut: bigint
+  /** Escrow execution tip in DAI; absent on a direct L1 withdrawal. */
+  escrowTip?: bigint
   total: bigint
 }
 
-/** What lands. From the quote at submit; overwritten from Sweep/Deposit events at claim. */
+/** What lands. From the quote at submit; overwritten from destination Deposit events at claim. */
 export interface EarnArrival {
   daiNetAtomic?: bigint
   sharesAtomic?: bigint
@@ -98,7 +100,7 @@ export interface EarnArrival {
 export interface EarnMoveHashes {
   l2Tx?: Hex
   l1Release?: Hex
-  sweep?: Hex
+  escrowRun?: Hex
   claim?: string
   finalize?: Hex
   recovery?: Hex
@@ -121,13 +123,13 @@ export interface EarnMove {
   inputDecimals: number
   fees?: EarnFees
   arrival?: EarnArrival
-  /** SIPA (stake, exit-l2) or the user's L1 address (exit-l1). */
+  /** Sky escrow (stake, exit-l2) or the user's L1 address (exit-l1). */
   recipient?: Address
   hashes: EarnMoveHashes
   recoveryTarget?: Address
   error?: string
   operationId?: string
-  /** Incremented on each reorg demote, as `SIPADepositStore` does. */
+  /** Incremented when chain reconciliation demotes a move after a reorg. */
   reorgEpoch?: number
 }
 
@@ -190,8 +192,7 @@ export interface EarnCapabilities {
   /** Whether `costBasisAtomic`, and so a growth figure, can ever be available. */
   growthFigure: boolean
   /**
-   * Whether moves debit and credit real balances. The mock says false and the UI says so on
-   * screen.
+   * Whether moves debit and credit real balances. The mock says false.
    */
   movesFunds: boolean
 }
@@ -205,11 +206,11 @@ export interface EarnLimitCheck {
     availableAtomic?: bigint
     refillMs?: number
   }
-  /** Each stake or exit spends two ClaimFPC-sponsored txs (SIPA publish, burn). */
+  /** Sponsorship availability for the burn and destination claim; checked by the adapter. */
   sponsorship: "ok" | "exhausted" | "unknown"
   /** The largest input that passes every check, when known. */
   maxAtomic?: bigint
-  /** The smallest input the rail will sweep, DAI base units. */
+  /** Minimum input after fees and portal limits, DAI base units. */
   floorAtomic: bigint
 }
 
@@ -238,7 +239,7 @@ export interface EarnQuote {
 export type EarnMoveExit =
   | { kind: "check-again" }
   | { kind: "finalize" }
-  | { kind: "sweep" }
+  | { kind: "escrowRun" }
   | { kind: "recover" }
   | { kind: "raw-susds" }
 

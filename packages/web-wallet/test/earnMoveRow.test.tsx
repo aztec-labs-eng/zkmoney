@@ -129,7 +129,7 @@ describe("EarnMoveRow", () => {
     "awaiting_proven",
     "finalizing_l1",
     "released",
-    "sweeping",
+    "executingEscrow",
     "pendingClaim",
   ] as const)("uses simple copy during %s", async (phase) => {
     await render(viewOf(move({ phase, phaseEnteredAt: NOW - 1000 })))
@@ -218,12 +218,12 @@ describe("EarnMoveRow", () => {
     expect(rungs()).toEqual([])
   })
 
-  it("orders a stuck sweep's exits check, sweep, recover", async () => {
+  it("orders a held escrow's actions: check, complete, recover", async () => {
     await render(viewOf(move({ phase: "released", phaseEnteredAt: NOW - 5 * MIN })))
     expect(subline()).toBe("Taking longer than usual")
     expect(buttons().map((b) => b.textContent)).toEqual([
       "Check again",
-      "Sweep manually",
+      "Complete transfer",
       "Recover",
     ])
     expect(buttons().map((b) => b.disabled)).toEqual([false, true, true])

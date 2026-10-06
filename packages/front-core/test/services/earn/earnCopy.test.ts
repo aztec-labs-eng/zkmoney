@@ -22,7 +22,7 @@ const ALL_PHASES: readonly EarnMovePhase[] = [
   "awaiting_proven",
   "finalizing_l1",
   "released",
-  "sweeping",
+  "executingEscrow",
   "pendingClaim",
   "claimed",
   "paid",
@@ -68,7 +68,7 @@ describe("earn phase copy", () => {
         "The amount has left Home and is not yet in Earn.",
       )
     }
-    expect(earnPhaseCopy("stake", "sweeping").note).toMatch(/send them to Earn\.$/)
+    expect(earnPhaseCopy("stake", "executingEscrow").note).toMatch(/send them to Earn\.$/)
     expect(earnPhaseCopy("stake", "pendingClaim").status).toBe("Crediting to Earn")
     expect(earnPhaseCopy("stake", "claimed")).toMatchObject({
       pill: "Added",
@@ -90,8 +90,10 @@ describe("earn phase copy", () => {
         "The amount has left Earn and is not yet in Home.",
       )
     }
-    expect(earnPhaseCopy("exit-l2", "sweeping").status).toBe("Converting to DAI")
-    expect(earnPhaseCopy("exit-l2", "sweeping").note).toMatch(/send them to Home\.$/)
+    expect(earnPhaseCopy("exit-l2", "executingEscrow").status).toBe("Returning to Home")
+    expect(earnPhaseCopy("exit-l2", "executingEscrow").note).toMatch(
+      /deposit them back into Home\.$/,
+    )
     expect(earnPhaseCopy("exit-l2", "pendingClaim").status).toBe("Crediting to Home")
     expect(earnPhaseCopy("exit-l2", "claimed")).toMatchObject({
       pill: "Done",
@@ -162,7 +164,7 @@ describe("earn phase copy", () => {
       }
     }
     for (const kind of ["stake", "exit-l2"] as const) {
-      for (const phase of ["released", "sweeping"] as const) {
+      for (const phase of ["released", "executingEscrow"] as const) {
         expect(earnPhaseCopy(kind, phase).delayedNote).toMatch(/run the conversion yourself\.$/)
       }
       for (const phase of ["pendingClaim", "claimed", "recoverable", "recovered"] as const) {
@@ -220,7 +222,7 @@ describe("earn ladder", () => {
     expect(earnSteps("exit-l2").map((s) => s.label)).toEqual([
       "Sent on Aztec",
       "Releasing to Ethereum",
-      "Converting to DAI",
+      "Returning to Home",
       "Back in Home",
     ])
     expect(earnSteps("exit-l1").map((s) => s.label)).toEqual([
@@ -248,7 +250,7 @@ describe("earn ladder", () => {
   it("moves through the conversion and the claim on the deposit half", () => {
     for (const kind of ["stake", "exit-l2"] as const) {
       expect(earnStepIndex(kind, "released")).toBe(2)
-      expect(earnStepIndex(kind, "sweeping")).toBe(2)
+      expect(earnStepIndex(kind, "executingEscrow")).toBe(2)
       expect(earnStepIndex(kind, "recoverable")).toBe(2)
       expect(earnStepIndex(kind, "pendingClaim")).toBe(3)
     }

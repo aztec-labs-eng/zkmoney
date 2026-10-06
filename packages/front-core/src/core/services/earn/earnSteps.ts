@@ -14,8 +14,8 @@ export interface EarnStep {
 
 const SENT: EarnStep = { phase: "submitting", label: "Sent on Aztec" }
 const RELEASING: EarnStep = { phase: "finalizing_l1", label: "Releasing to Ethereum" }
-const CONVERTING_TO_SAVINGS: EarnStep = { phase: "sweeping", label: "Converting to savings" }
-const CONVERTING_TO_DAI: EarnStep = { phase: "sweeping", label: "Converting to DAI" }
+const CONVERTING_TO_SAVINGS: EarnStep = { phase: "executingEscrow", label: "Converting to savings" }
+const CONVERTING_TO_DAI: EarnStep = { phase: "executingEscrow", label: "Returning to Home" }
 const ADDED: EarnStep = { phase: "claimed", label: "Added to Earn" }
 const BACK_IN_HOME: EarnStep = { phase: "claimed", label: "Back in Home" }
 const PAID: EarnStep = { phase: "paid", label: "Paid" }
@@ -47,7 +47,7 @@ export function earnStepIndex(kind: EarnMoveKind, phase: EarnMovePhase): number 
     case "pendingClaim":
       return steps.length - 1
     case "released":
-    case "sweeping":
+    case "executingEscrow":
     case "recoverable":
       return steps.length - 2
     case "l2_mined":

@@ -141,7 +141,7 @@ describe("earnSummary", () => {
   })
 
   it("values an exit-l2 in transit at the quote's net figure, else at today's share price", () => {
-    const quoted = move("exit-l2", "sweeping", 30_000, {
+    const quoted = move("exit-l2", "executingEscrow", 30_000, {
       inputAtomic: 500n * WAD,
       arrival: { daiNetAtomic: 524n * WAD, settled: false },
     })
@@ -191,7 +191,7 @@ describe("earnSummary", () => {
 
   it("orders pending and attention newest first", () => {
     const oldest = move("stake", "finalizing_l1", 70 * MIN)
-    const newest = move("exit-l2", "sweeping", 6 * MIN)
+    const newest = move("exit-l2", "executingEscrow", 6 * MIN)
     const middle = move("stake", "awaiting_proven", 65 * MIN)
     const s = earnSummary(snapshot(), [oldest, newest, middle], CAPS, NOW)
     expect(ids(s.pending)).toEqual([newest.id, middle.id, oldest.id])

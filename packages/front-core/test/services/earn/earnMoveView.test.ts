@@ -5,7 +5,7 @@ import {
   EARN_EXPECTED_PHASE_MS,
   EARN_RELEASE_DELAYED_MS,
   EARN_SUBMIT_TIMEOUT_MS,
-  EARN_SWEEP_STUCK_MS,
+  EARN_ESCROW_STUCK_MS,
   earnMoveView,
   fundsLocationFor,
   isEarnMoveDelayed,
@@ -34,7 +34,7 @@ const ALL_PHASES: EarnMovePhase[] = [
   "awaiting_proven",
   "finalizing_l1",
   "released",
-  "sweeping",
+  "executingEscrow",
   "pendingClaim",
   "claimed",
   "paid",
@@ -95,17 +95,19 @@ describe("earnMoveView", () => {
       }
     })
 
-    it("treats a stuck sweep as recoverable after four minutes", () => {
-      for (const phase of ["released", "sweeping"] as const) {
+    it("treats a held escrow as recoverable after four minutes", () => {
+      for (const phase of ["released", "executingEscrow"] as const) {
         const fresh = earnMoveView(move("stake", phase, 30_000), NOW, OK)
         expect(fresh.delayed).toBe(false)
         expect(fresh.exits).toEqual([])
 
         const stuck = earnMoveView(move("stake", phase, 5 * MIN), NOW, OK)
         expect(stuck.delayed).toBe(true)
-        expect(exitKinds(stuck)).toEqual(["check-again", "sweep", "recover"])
+        expect(exitKinds(stuck)).toEqual(["check-again", "escrowRun", "recover"])
       }
-      expect(isEarnMoveDelayed(move("exit-l2", "sweeping", EARN_SWEEP_STUCK_MS), NOW)).toBe(true)
+      expect(isEarnMoveDelayed(move("exit-l2", "executingEscrow", EARN_ESCROW_STUCK_MS), NOW)).toBe(
+        true,
+      )
     })
 
     it("flags a claim that has not landed in five minutes", () => {
@@ -132,11 +134,11 @@ describe("earnMoveView", () => {
     })
 
     it("scales every clock through opts.thresholds", () => {
-      const thresholds = { release: 60_000, sweep: 5_000, credit: 10_000 }
+      const thresholds = { release: 60_000, escrowRun: 5_000, credit: 10_000 }
       const cases: Array<[EarnMovePhase, number, number]> = [
         ["finalizing_l1", 59_000, 61_000],
         ["awaiting_proven", 59_000, 61_000],
-        ["sweeping", 4_000, 5_000],
+        ["executingEscrow", 4_000, 5_000],
         ["pendingClaim", 9_000, 10_000],
       ]
       for (const [phase, before, after] of cases) {
@@ -148,7 +150,9 @@ describe("earnMoveView", () => {
       const view = earnMoveView(move("stake", "finalizing_l1", 61_000), NOW, OK, { thresholds })
       expect(exitKinds(view)).toEqual(["check-again", "finalize"])
       // A partial override keeps the other defaults.
-      expect(isEarnMoveDelayed(move("stake", "sweeping", 5 * MIN), NOW, { release: 1 })).toBe(true)
+      expect(
+        isEarnMoveDelayed(move("stake", "executingEscrow", 5 * MIN), NOW, { release: 1 }),
+      ).toBe(true)
     })
   })
 
@@ -165,11 +169,11 @@ describe("earnMoveView", () => {
       const finalizing = move("stake", "finalizing_l1", 61 * MIN, { hashes: { finalize: TX } })
       expect(exitKinds(earnMoveView(finalizing, NOW, OK))).toEqual(["check-again"])
 
-      const swept = move("stake", "sweeping", 5 * MIN, { hashes: { sweep: TX } })
+      const swept = move("stake", "executingEscrow", 5 * MIN, { hashes: { escrowRun: TX } })
       expect(exitKinds(earnMoveView(swept, NOW, OK))).toEqual(["check-again", "recover"])
 
-      const recovering = move("stake", "sweeping", 5 * MIN, { hashes: { recovery: TX } })
-      expect(exitKinds(earnMoveView(recovering, NOW, OK))).toEqual(["check-again", "sweep"])
+      const recovering = move("stake", "executingEscrow", 5 * MIN, { hashes: { recovery: TX } })
+      expect(exitKinds(earnMoveView(recovering, NOW, OK))).toEqual(["check-again", "escrowRun"])
     })
 
     it("adds raw sUSDS on a delayed exit-l1 while Sky is paused and the recipient is connected", () => {
@@ -222,18 +226,20 @@ describe("earnMoveView", () => {
         awaiting_proven: "in-transit",
         finalizing_l1: "in-transit",
         released: "in-transit",
-        sweeping: "in-transit",
+        executingEscrow: "in-transit",
         pendingClaim: "in-transit",
         claimed: "destination",
         paid: "destination",
-        recoverable: "source",
-        recovered: "source",
+        recoverable: "escrow",
+        recovered: "external",
         failed: "source",
       })
     })
 
     it("is carried onto the view", () => {
-      expect(earnMoveView(move("exit-l2", "sweeping", 0), NOW, OK).fundsLocation).toBe("in-transit")
+      expect(earnMoveView(move("exit-l2", "executingEscrow", 0), NOW, OK).fundsLocation).toBe(
+        "in-transit",
+      )
       expect(earnMoveView(move("exit-l1", "paid", 0), NOW, OK).fundsLocation).toBe("destination")
     })
   })
@@ -242,7 +248,7 @@ describe("earnMoveView", () => {
     it("counts the phase's expected time down from phaseEnteredAt and floors at zero", () => {
       expect(earnMoveView(move("stake", "finalizing_l1", 5 * MIN), NOW, OK).etaMs).toBe(10 * MIN)
       expect(earnMoveView(move("stake", "awaiting_proven", 10 * MIN), NOW, OK).etaMs).toBe(30 * MIN)
-      expect(earnMoveView(move("stake", "sweeping", 20_000), NOW, OK).etaMs).toBe(40_000)
+      expect(earnMoveView(move("stake", "executingEscrow", 20_000), NOW, OK).etaMs).toBe(40_000)
       expect(earnMoveView(move("stake", "submitting", 0), NOW, OK).etaMs).toBe(
         EARN_EXPECTED_PHASE_MS.submitting,
       )
@@ -251,7 +257,7 @@ describe("earnMoveView", () => {
     })
 
     it("follows a caller's expected map, as the fast mock's timeline", () => {
-      const expectedMs = { finalizing_l1: 9_000, sweeping: 500 }
+      const expectedMs = { finalizing_l1: 9_000, executingEscrow: 500 }
       const view = earnMoveView(move("stake", "finalizing_l1", 4_000), NOW, OK, { expectedMs })
       expect(view.etaMs).toBe(5_000)
       // Phases the map leaves out keep the defaults.

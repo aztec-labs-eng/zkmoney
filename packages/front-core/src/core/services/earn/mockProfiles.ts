@@ -10,8 +10,8 @@ export type EarnMockSpeed = "realistic" | "fast" | "instant"
 
 /**
  * Composable branches. `stalled`: the relayer never releases (`finalizing_l1`) until Check again
- * is pressed twice or the user finalizes. `stuck-sweep`: the sweep never lands until swept by
- * hand or recovered. `sky-paused`: exits wait at `finalizing_l1`, never `released`. `cap`: the
+ * is pressed twice or the user finalizes. `stuck-escrow`: escrow execution waits for a manual run
+ * or recovery. `sky-paused`: exits wait at `finalizing_l1`, never `released`. `cap`: the
  * rail has 400 DAI of capacity. `fail`: the burn is interrupted after proving. `frozen`: the
  * withdrawal portal is frozen. `reorg`: the last claimed stake is demoted for 30 s. `seeded`: one
  * claimed $1,000 stake from yesterday on first load. `figma`: Every month is
@@ -19,7 +19,7 @@ export type EarnMockSpeed = "realistic" | "fast" | "instant"
  */
 export type EarnMockScript =
   | "stalled"
-  | "stuck-sweep"
+  | "stuck-escrow"
   | "sky-paused"
   | "cap"
   | "fail"
@@ -58,7 +58,7 @@ const REALISTIC: Readonly<Record<EarnMovePhase, number>> = {
   awaiting_proven: 40 * MINUTE,
   finalizing_l1: 15 * MINUTE,
   released: 10 * SECOND,
-  sweeping: 50 * SECOND,
+  executingEscrow: 50 * SECOND,
   pendingClaim: 45 * SECOND,
   claimed: 0,
   paid: 0,
@@ -92,13 +92,17 @@ export const EARN_MOCK_TIMELINES: Readonly<
 const DAI = 10n ** 18n
 
 /**
- * Placeholders, not deployed values: the `dev/demoFixtures.ts` figures (0.10 tip, 0.10 cut, and
- * 0.35 arriving as the 0.25 SIPA fee plus the 0.10 portal cut). The panel says so on screen.
+ * Demo-only DAI fees: release tip, DAI portal cut and escrow execution tip.
+ * The live adapter must quote each operation and read the relevant portal cut.
  */
-export const EARN_MOCK_FEES: Readonly<{ exitTip: bigint; exitCut: bigint; arrivalFee: bigint }> = {
-  exitTip: DAI / 10n,
-  exitCut: DAI / 10n,
-  arrivalFee: (35n * DAI) / 100n,
+export const EARN_MOCK_FEES: Readonly<{
+  releaseTip: bigint
+  portalCut: bigint
+  escrowTip: bigint
+}> = {
+  releaseTip: DAI / 10n,
+  portalCut: DAI / 10n,
+  escrowTip: (35n * DAI) / 100n,
 }
 
 /** Sky's rate on the mock, fixed: 5.5%. */

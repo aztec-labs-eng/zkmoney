@@ -17,12 +17,18 @@ import { sharesLabel, usdAtomic } from "./earnFormat"
 type ExitKind = EarnMoveExit["kind"]
 
 /** Button order under a row: the check first, then the self-submits, the last resort last. */
-const EXIT_ORDER: readonly ExitKind[] = ["check-again", "finalize", "sweep", "recover", "raw-susds"]
+const EXIT_ORDER: readonly ExitKind[] = [
+  "check-again",
+  "finalize",
+  "escrowRun",
+  "recover",
+  "raw-susds",
+]
 
 const EXIT_TITLE: Readonly<Record<ExitKind, string>> = {
   "check-again": "Check again",
   "finalize": "Finalize manually",
-  "sweep": "Sweep manually",
+  "escrowRun": "Complete transfer",
   "recover": "Recover",
   "raw-susds": "Receive sUSDS instead",
 }

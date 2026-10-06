@@ -32,7 +32,7 @@ export const EARN_MOCK_SPEED_LABELS: Readonly<Record<EarnMockSpeed, string>> = {
  */
 export const EARN_MOCK_SCRIPT_LABELS: Readonly<Record<EarnMockScript, string>> = {
   "stalled": "Stall the relayer",
-  "stuck-sweep": "Stick the sweep",
+  "stuck-escrow": "Hold escrow execution",
   "sky-paused": "Pause Sky",
   "cap": "Short capacity",
   "fail": "Fail the burn",

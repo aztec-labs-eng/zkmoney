@@ -23,7 +23,7 @@ import {
 import { sharesToDai } from "../../../src/core/services/earn/earnMath"
 import {
   EARN_RELEASE_DELAYED_MS,
-  EARN_SWEEP_STUCK_MS,
+  EARN_ESCROW_STUCK_MS,
 } from "../../../src/core/services/earn/earnMoveView"
 import type { EarnMove, EarnMovePhase } from "../../../src/core/services/earn/types"
 
@@ -43,7 +43,7 @@ const STAKE_LADDER: EarnMovePhase[] = [
   "awaiting_proven",
   "finalizing_l1",
   "released",
-  "sweeping",
+  "executingEscrow",
   "pendingClaim",
   "claimed",
 ]
@@ -92,6 +92,59 @@ afterEach(() => {
 })
 
 describe("MockEarnService", () => {
+  it("resumes an old saved escrow hold without changing its amounts or losing its exit hash", async () => {
+    const legacy = {
+      id: "legacy-savings-move",
+      kind: "stake",
+      startTime: T0 - 60_000,
+      inputAtomic: "1000000000000000000000",
+      inputSymbol: "DAI",
+      inputDecimals: 18,
+      fees: {
+        exitTip: "100000000000000000",
+        exitCut: "100000000000000000",
+        arrivalFee: "350000000000000000",
+        total: "550000000000000000",
+      },
+      arrival: {
+        daiNetAtomic: "999450000000000000000",
+        sharesAtomic: "900000000000000000000",
+        sharePriceAtomic: "1110500000000000000",
+      },
+      recipient: L1,
+      holdAt: "sweeping",
+      extraMs: { sweeping: 125 },
+      hashes: { sweep: `0x${"ab".repeat(32)}` },
+    }
+    await storage.setItem(EARN_MOCK_STORAGE_KEY, JSON.stringify({ [legacy.id]: legacy }))
+    const svc = service("instant")
+    await svc.load()
+    expect(svc.get(legacy.id)).toMatchObject({
+      phase: "executingEscrow",
+      inputAtomic: 1000n * DAI,
+      fees: {
+        releaseTip: DAI / 10n,
+        portalCut: DAI / 10n,
+        escrowTip: (35n * DAI) / 100n,
+        total: (55n * DAI) / 100n,
+      },
+      hashes: { escrowRun: legacy.hashes.sweep },
+      arrival: { daiNetAtomic: (99945n * DAI) / 100n, settled: false },
+    })
+    const saved = JSON.parse((await storage.getItem(EARN_MOCK_STORAGE_KEY))!)[legacy.id]
+    expect(saved.holdAt).toBe("executingEscrow")
+    expect(saved.extraMs).toEqual({ executingEscrow: 125 })
+    expect(saved.fees).not.toHaveProperty("arrivalFee")
+    expect(saved.hashes).not.toHaveProperty("sweep")
+    const restarted = service("instant")
+    await restarted.load()
+    expect(restarted.get(legacy.id)).toEqual(svc.get(legacy.id))
+    await restarted.runExit(legacy.id, { kind: "escrowRun" })
+    await advance(126)
+    expect(restarted.get(legacy.id)?.phase).toBe("claimed")
+    expect(restarted.getSnapshot().position?.sharesAtomic).toBe(900n * DAI)
+  })
+
   describe("clock", () => {
     it("lands an instant stake as claimed on the next turn and books it", async () => {
       const svc = service("instant")
@@ -103,7 +156,7 @@ describe("MockEarnService", () => {
       expect(move.arrival?.settled).toBe(true)
       expect(move.hashes.l2Tx).toMatch(HASH)
       expect(move.hashes.l1Release).toMatch(HASH)
-      expect(move.hashes.sweep).toMatch(HASH)
+      expect(move.hashes.escrowRun).toMatch(HASH)
       expect(move.hashes.claim).toBe(`claim_${move.id}`)
       const { position } = svc.getSnapshot()
       expect(position?.sharesAtomic).toBe(move.arrival?.sharesAtomic)
@@ -176,7 +229,7 @@ describe("MockEarnService", () => {
       expect(service("realistic").viewOptions().thresholds?.release).toBe(EARN_RELEASE_DELAYED_MS)
       const fast = service("fast").viewOptions()
       expect(fast.thresholds?.release).toBe(EARN_RELEASE_DELAYED_MS / 100)
-      expect(fast.thresholds?.sweep).toBe(EARN_SWEEP_STUCK_MS / 100)
+      expect(fast.thresholds?.escrowRun).toBe(EARN_ESCROW_STUCK_MS / 100)
       expect(fast.expectedMs?.finalizing_l1).toBe(FAST.finalizing_l1)
     })
   })
@@ -186,9 +239,9 @@ describe("MockEarnService", () => {
       const svc = service("instant")
       const stake = await svc.quote("stake", 1000n * DAI)
       expect(stake.fees).toEqual({
-        exitTip: DAI / 10n,
-        exitCut: DAI / 10n,
-        arrivalFee: (35n * DAI) / 100n,
+        releaseTip: DAI / 10n,
+        portalCut: DAI / 10n,
+        escrowTip: (35n * DAI) / 100n,
         total: (55n * DAI) / 100n,
       })
       expect(stake.netAtomic).toBe(1000n * DAI - stake.fees.total)
@@ -204,7 +257,7 @@ describe("MockEarnService", () => {
       ])
 
       const exitL1 = await svc.quote("exit-l1", DAI, L1)
-      expect(exitL1.fees).toEqual({ exitTip: DAI / 10n, exitCut: DAI / 10n, total: DAI / 5n })
+      expect(exitL1.fees).toEqual({ releaseTip: DAI / 10n, portalCut: 0n, total: DAI / 10n })
       expect(exitL1.steps).toHaveLength(3)
       const exitL2 = await svc.quote("exit-l2", DAI)
       expect(exitL2.fees.total).toBe((55n * DAI) / 100n)
@@ -407,20 +460,20 @@ describe("MockEarnService", () => {
       expect(svc.get(move.id)?.phase).toBe("claimed")
     })
 
-    it("stuck-sweep: parks at sweeping until swept by hand", async () => {
-      const svc = service("instant", ["stuck-sweep"])
+    it("stuck-escrow: waits for a manual execution before claiming", async () => {
+      const svc = service("instant", ["stuck-escrow"])
       const move = await svc.stake(1000n * DAI)
       await advance(HOUR)
-      expect(svc.get(move.id)?.phase).toBe("sweeping")
-      const hash = await svc.runExit(move.id, { kind: "sweep" })
+      expect(svc.get(move.id)?.phase).toBe("executingEscrow")
+      const hash = await svc.runExit(move.id, { kind: "escrowRun" })
       await advance(1)
       expect(hash).toMatch(HASH)
-      expect(svc.get(move.id)?.hashes.sweep).toBe(hash)
+      expect(svc.get(move.id)?.hashes.escrowRun).toBe(hash)
       expect(svc.get(move.id)?.phase).toBe("claimed")
     })
 
-    it("stuck-sweep: a recovery ends the move at the chosen address, unbooked", async () => {
-      const svc = service("instant", ["stuck-sweep"])
+    it("stuck-escrow: a recovery ends the move at the chosen address, unbooked", async () => {
+      const svc = service("instant", ["stuck-escrow"])
       const move = await svc.stake(1000n * DAI)
       const hash = await svc.runExit(move.id, { kind: "recover" }, { destination: L1 })
       const recovered = svc.get(move.id)!

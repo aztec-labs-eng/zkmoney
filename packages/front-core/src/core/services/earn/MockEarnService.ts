@@ -5,7 +5,7 @@
  * so a reload resumes mid-phase and fake timers advance it. Scripts park a move (`holdAt`), stretch a phase
  * (`extraMs`) or end it early (`outcome`); nothing else is stored. The position is replayed from
  * the claimed moves, so a reorg demotion drops it on its own. Home is never debited:
- * `capabilities.movesFunds` is false and the screens say so.
+ * `capabilities.movesFunds` is false.
  */
 import type { Address, Hex } from "viem"
 import type { IStorageAdapter } from "../../storages/adapter"
@@ -43,7 +43,7 @@ import { daiToShares, sharesToDai, ssrFromApy } from "./earnMath"
 import {
   EARN_CREDIT_DELAYED_MS,
   EARN_RELEASE_DELAYED_MS,
-  EARN_SWEEP_STUCK_MS,
+  EARN_ESCROW_STUCK_MS,
 } from "./earnMoveView"
 import type { EarnMoveViewOptions } from "./earnMoveView"
 import { earnSteps } from "./earnSteps"
@@ -78,7 +78,7 @@ export interface MockEarnRecord {
   inputAtomic: string
   inputSymbol: string
   inputDecimals: number
-  fees: { exitTip: string; exitCut: string; arrivalFee?: string; total: string }
+  fees: { releaseTip: string; portalCut: string; escrowTip?: string; total: string }
   arrival: { daiNetAtomic: string; sharesAtomic: string; sharePriceAtomic: string }
   recipient: Address
   operationId?: string
@@ -89,10 +89,46 @@ export interface MockEarnRecord {
   /** A scripted end in place of the timeline's. */
   outcome?: { phase: "failed" | "recovered" | "paid"; at: number }
   /** Hashes the user's own exits produced; the rest derive from the id. */
-  hashes: Pick<EarnMoveHashes, "finalize" | "sweep" | "recovery">
+  hashes: Pick<EarnMoveHashes, "finalize" | "escrowRun" | "recovery">
   recoveryTarget?: Address
   checkAgainPresses?: number
   reorgEpoch?: number
+}
+
+/** Compatibility for browser-local demos saved before escrow terminology. */
+function normalizeMockRecord(record: MockEarnRecord): MockEarnRecord {
+  const legacy = record as unknown as {
+    fees: { exitTip?: string; exitCut?: string; arrivalFee?: string }
+    holdAt?: string
+    extraMs?: { sweeping?: number }
+    hashes: { sweep?: Hex }
+  }
+  const { exitTip, exitCut, arrivalFee, ...fees } = { ...record.fees, ...legacy.fees }
+  const { sweeping, ...extraMs } = { ...record.extraMs, ...legacy.extraMs }
+  const { sweep, ...hashes } = { ...record.hashes, ...legacy.hashes }
+  return {
+    ...record,
+    fees: {
+      ...fees,
+      releaseTip: record.fees.releaseTip ?? exitTip!,
+      portalCut: record.fees.portalCut ?? exitCut!,
+      ...(record.fees.escrowTip !== undefined || arrivalFee !== undefined
+        ? { escrowTip: record.fees.escrowTip ?? arrivalFee }
+        : {}),
+    },
+    holdAt: legacy.holdAt === "sweeping" ? "executingEscrow" : record.holdAt,
+    ...(record.extraMs
+      ? {
+          extraMs: {
+            ...extraMs,
+            ...(sweeping === undefined
+              ? {}
+              : { executingEscrow: extraMs.executingEscrow ?? sweeping }),
+          },
+        }
+      : {}),
+    hashes: { ...hashes, ...(sweep === undefined ? {} : { escrowRun: hashes.escrowRun ?? sweep }) },
+  }
 }
 
 const DAI = 10n ** 18n
@@ -133,7 +169,7 @@ const DEPOSIT_LADDER: readonly EarnMovePhase[] = [
   "awaiting_proven",
   "finalizing_l1",
   "released",
-  "sweeping",
+  "executingEscrow",
   "pendingClaim",
 ]
 const PAYOUT_LADDER: readonly EarnMovePhase[] = [
@@ -215,10 +251,10 @@ function priceAt(now: number): bigint {
 }
 
 function feesFor(kind: EarnMoveKind): EarnFees {
-  const { exitTip, exitCut, arrivalFee } = EARN_MOCK_FEES
+  const { releaseTip, portalCut, escrowTip } = EARN_MOCK_FEES
   return kind === "exit-l1"
-    ? { exitTip, exitCut, total: exitTip + exitCut }
-    : { exitTip, exitCut, arrivalFee, total: exitTip + exitCut + arrivalFee }
+    ? { releaseTip, portalCut: 0n, total: releaseTip }
+    : { releaseTip, portalCut, escrowTip, total: releaseTip + portalCut + escrowTip }
 }
 
 function stageAt(elapsed: number, stages: Readonly<Record<EarnStage, number>>): EarnStage {
@@ -232,20 +268,20 @@ function min(...values: bigint[]): bigint {
 }
 
 function feesOf(record: MockEarnRecord): EarnFees {
-  const { exitTip, exitCut, arrivalFee, total } = record.fees
+  const { releaseTip, portalCut, escrowTip, total } = record.fees
   return {
-    exitTip: BigInt(exitTip),
-    exitCut: BigInt(exitCut),
-    ...(arrivalFee === undefined ? {} : { arrivalFee: BigInt(arrivalFee) }),
+    releaseTip: BigInt(releaseTip),
+    portalCut: BigInt(portalCut),
+    ...(escrowTip === undefined ? {} : { escrowTip: BigInt(escrowTip) }),
     total: BigInt(total),
   }
 }
 
 function storedFees(fees: EarnFees): MockEarnRecord["fees"] {
   return {
-    exitTip: fees.exitTip.toString(),
-    exitCut: fees.exitCut.toString(),
-    ...(fees.arrivalFee === undefined ? {} : { arrivalFee: fees.arrivalFee.toString() }),
+    releaseTip: fees.releaseTip.toString(),
+    portalCut: fees.portalCut.toString(),
+    ...(fees.escrowTip === undefined ? {} : { escrowTip: fees.escrowTip.toString() }),
     total: fees.total.toString(),
   }
 }
@@ -322,7 +358,7 @@ function materialize(record: MockEarnRecord, now: number, clock: Clock): EarnMov
   const hashes: EarnMoveHashes = { ...record.hashes }
   if (completed >= 1 || stage === "submitting") hashes.l2Tx = hashOf(record.id, "l2Tx")
   if (completed >= 4) hashes.l1Release = hashOf(record.id, "l1Release")
-  if (completed >= 6) hashes.sweep = hashOf(record.id, "sweep")
+  if (completed >= 6) hashes.escrowRun = hashOf(record.id, "escrowRun")
   if (phase === "claimed") hashes.claim = `claim_${record.id}`
   return {
     id: record.id,
@@ -359,7 +395,7 @@ function signatureOf(move: EarnMove): string {
     move.phaseEnteredAt,
     move.reorgEpoch ?? "",
     move.hashes.finalize ?? "",
-    move.hashes.sweep ?? "",
+    move.hashes.escrowRun ?? "",
     move.hashes.recovery ?? "",
   ].join(":")
 }
@@ -422,6 +458,7 @@ class MockEarnServiceImpl implements MockEarnService {
     this.store = new RecordStorage<MockEarnRecord>({
       storage,
       storageKey: EARN_MOCK_STORAGE_KEY,
+      normalize: normalizeMockRecord,
       keyOf: (record) => record.id,
       sortBy: (record) => record.startTime,
       label: "MockEarnService",
@@ -465,7 +502,7 @@ class MockEarnServiceImpl implements MockEarnService {
     return {
       thresholds: {
         release: EARN_RELEASE_DELAYED_MS * scale,
-        sweep: EARN_SWEEP_STUCK_MS * scale,
+        escrowRun: EARN_ESCROW_STUCK_MS * scale,
         credit: EARN_CREDIT_DELAYED_MS * scale,
       },
       expectedMs,
@@ -551,7 +588,7 @@ class MockEarnServiceImpl implements MockEarnService {
         sharesAtomic: daiToShares(net, price).toString(),
         sharePriceAtomic: price.toString(),
       },
-      recipient: addressOf(id, "sipa"),
+      recipient: addressOf(id, "escrow"),
       hashes: {},
     })
   }
@@ -899,12 +936,12 @@ class MockEarnServiceImpl implements MockEarnService {
         sharesAtomic: (quote.sharesEstimateAtomic ?? 0n).toString(),
         sharePriceAtomic: quote.sharePriceAtomic.toString(),
       },
-      recipient: recipient ?? addressOf(id, "sipa"),
+      recipient: recipient ?? addressOf(id, "escrow"),
       ...(opts?.operationId === undefined ? {} : { operationId: opts.operationId }),
       ...(scripts.has("stalled")
         ? { holdAt: "finalizing_l1" }
-        : scripts.has("stuck-sweep") && kind !== "exit-l1"
-        ? { holdAt: "sweeping" }
+        : scripts.has("stuck-escrow") && kind !== "exit-l1"
+        ? { holdAt: "executingEscrow" }
         : {}),
       hashes: {},
     })
@@ -980,21 +1017,21 @@ class MockEarnServiceImpl implements MockEarnService {
         await this.releaseHold(moveId, phase, enteredAt, this.now())
         return this.settle(hash)
       }
-      case "sweep": {
-        if (phase !== "released" && phase !== "sweeping") {
-          throw new Error("Nothing to sweep on this move.")
+      case "escrowRun": {
+        if (phase !== "released" && phase !== "executingEscrow") {
+          throw new Error("No escrow execution is pending on this move.")
         }
         await this.selfSubmit(opts)
-        const hash = hashOf(moveId, "sweep")
+        const hash = hashOf(moveId, "escrowRun")
         await this.store.updateRecord(
           moveId,
-          (current) => current && { ...current, hashes: { ...current.hashes, sweep: hash } },
+          (current) => current && { ...current, hashes: { ...current.hashes, escrowRun: hash } },
         )
         await this.releaseHold(moveId, phase, enteredAt, this.now())
         return this.settle(hash)
       }
       case "recover": {
-        if (phase !== "released" && phase !== "sweeping" && phase !== "recoverable") {
+        if (phase !== "released" && phase !== "executingEscrow" && phase !== "recoverable") {
           throw new Error("Nothing to recover on this move.")
         }
         await this.selfSubmit(opts)

@@ -28,7 +28,7 @@ export {
   EARN_CREDIT_DELAYED_MS,
   EARN_RELEASE_DELAYED_MS,
   EARN_SUBMIT_TIMEOUT_MS,
-  EARN_SWEEP_STUCK_MS,
+  EARN_ESCROW_STUCK_MS,
   earnMoveView,
   fundsLocationFor,
   isEarnMoveDelayed,

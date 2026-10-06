@@ -1,6 +1,6 @@
 # Savings UI scaffold
 
-The Savings screens use `EarnService` from front-core. The browser-local mock moves no funds and is enabled only by `VITE_EARN_MOCK_RAIL=true`. The wallet refuses that flag on mainnet. This scaffold follows Maria's **Earn** frames, with quoted timing, fees and simple pending transfer messages for Leila's option 3.
+The Savings screens use `EarnService` from front-core. The browser-local mock moves no funds and is enabled only by `VITE_EARN_MOCK_RAIL=true`. The wallet refuses that flag on mainnet. This scaffold follows Maria's **Earn** frames, with quoted timing, fees and simple pending transfer messages for the Sky escrow integration.
 
 ## Local preview
 
@@ -22,7 +22,7 @@ The controls at the bottom of Savings change the speed and scripts. Reset mock c
 | `fast`        | A move takes about 35 seconds.                                                        |
 | `instant`     | A move completes immediately.                                                         |
 | `stalled`     | Parks at L1 release; Check again rechecks it.                                         |
-| `stuck-sweep` | Parks at conversion; manual actions are disabled.                                     |
+| `stuck-escrow` | Parks at escrow execution; manual actions are disabled.                                     |
 | `sky-paused`  | Pauses a withdrawal at L1 finalization.                                               |
 | `cap`         | Reduces available stake capacity to $400.                                             |
 | `fail`        | Fails before the burn completes.                                                      |
@@ -34,7 +34,7 @@ Combine words, for example `?earnMock=fast,stalled,seeded`. The selection is lat
 
 ## Review checklist
 
-- Home: switch between Account and Savings. Account uses the existing wallet balance and actions. Savings shares its position with the detail page, shows six decimal places while earning, and links to the calculator and streak via View earnings.
+- Home: switch between Account and Savings. Account uses the existing wallet balance and actions. Savings shares its position with the detail page, shows six decimal places while earning, and links to the calculator and streak via View Savings.
 - Move funds: swap Account → Savings and Savings → Account. Drag the dollar slider, type an exact amount or choose Max. Check placeholder fees, net arrival and duration. The swap is disabled while submitting.
 - Pending transfers: settled balances exclude amounts in transit. Activity says Moving funds, with no technical phase ladder. Delay and recovery notices remain visible.
 - Completed transfers: Savings and its activity use the credited amount after fees. The mock leaves Account unchanged.
@@ -44,8 +44,10 @@ Combine words, for example `?earnMock=fast,stalled,seeded`. The selection is lat
 
 ## Connect the real adapter
 
-Implement `EarnService` in place of the mock in `earnGateway.ts`. Supply private sUSDS shares, their DAI value, the current rate and health, quotes and paired withdrawal/deposit records. Amounts crossing the port are base-unit `bigint`. Stake inputs are DAI; exit inputs are shares.
+Implement `EarnService` in place of the mock in `earnGateway.ts`. Supply private sUSDS shares, their DAI value, the current rate and health, quotes and correlated withdrawal/escrow/deposit records. Amounts crossing the port are base-unit `bigint`. Stake inputs are DAI; exit inputs are shares.
 
 Follow `EARN_SWITCHOVER_CHECKLIST` in the gateway: enable Earn from the actual adapter, gate the route on activation and sponsored-rail eligibility, and remove the mock flag from preview builds. The real adapter must validate each submitted move against current fees, balances, limits and sponsorship. Optional capabilities control which UI actions appear. Supply `EarnPosition.earningSince` as the verified Unix-millisecond start of the current uninterrupted funded period. Omit it when the date is unknown; the UI shows a neutral earning state without inventing a streak. Daily app visits are not required.
 
-Account transactions and global Activity include Savings transfers and preserve direction/pending filters. Real manual recovery and an exit-to-Ethereum sheet remain follow-ups. No Sky contracts, deployment or real adapter are implemented here. See [the handoff](../../../../../docs/earn/HANDOFF.md) and [the option-3 spec](../../../../../docs/earn/option3-spec.md).
+Account transactions and global Activity include Savings transfers and preserve direction/pending filters. Real manual recovery and an exit-to-Ethereum sheet remain follow-ups. No Sky contracts, deployment or real adapter are implemented here. See [the handoff](../../../../../docs/earn/HANDOFF.md) and [the escrow integration map](../../../../../docs/earn/INTEGRATION.md).
+
+Old `stuck-sweep` URLs still work. Saved mock fees, held phases and execution hashes migrate on load; this does not migrate mock records into live transfers.

@@ -1,3 +1,4 @@
+// Historical September scaffold signatures. Use packages/front-core/src/core/services/earn/types.ts and docs/earn/INTEGRATION.md for the current escrow model.
 // packages/front-core/src/core/services/earn/types.ts
 // The Earn port. Front-core owns the vocabulary; adapters fill it. No contract calls live here.
 //

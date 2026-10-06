@@ -3,7 +3,7 @@
  * the port calls the sheets run as user operations. Only the mock rail exists today
  * (`VITE_EARN_MOCK_RAIL`): it walks the stake and exit ladders on a timer, moves no funds and says
  * so through `capabilities.movesFunds`. Without it there is no service, and the page renders the
- * unavailable card. The Sky adapter lands in {@link getEarnService} with no UI edit; what else
+ * unavailable card. The live Sky adapter belongs at this boundary; integration requirements and what else
  * flips with it is {@link EARN_SWITCHOVER_CHECKLIST}.
  */
 import {
@@ -44,7 +44,7 @@ export function getEarnService(input: EarnGatewayDeps): EarnService | null {
 
 function buildEarnService(): EarnService | null {
   if (!earnMockRailEnabled) {
-    // Leila: return createSkyEarnService(...) here (runBurn via withdrawGateway, broadcastResolvedSipa via getSipaDepositGateway())
+    // Compose the Sky escrow adapter here after the upstream helpers land; see docs/earn/INTEGRATION.md.
     return null
   }
   return createMockEarnService(webStorage, {

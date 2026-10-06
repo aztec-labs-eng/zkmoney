@@ -1,3 +1,5 @@
+> Historical reference: superseded for live integration by [the October 6 escrow integration map](./INTEGRATION.md) and [current handoff](./HANDOFF.md). SIPA routing, fee assumptions and task statuses below are not the current implementation contract.
+
 # Sky Savings Rate on zkDAI — Leila's design doc (24 Sept 2026), Approach 3 chosen
 
 Source: Leila's Claude artifact, pasted by Harry. Approach 3 ("a SkyPortal in periphery") has been

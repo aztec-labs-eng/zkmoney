@@ -14,7 +14,7 @@ export const EARN_MOCK_SESSION_KEY = "webwallet.earnMock"
 const SPEED_WORDS: Record<EarnMockSpeed, true> = { realistic: true, fast: true, instant: true }
 const SCRIPT_WORDS: Record<EarnMockScript, true> = {
   "stalled": true,
-  "stuck-sweep": true,
+  "stuck-escrow": true,
   "sky-paused": true,
   "cap": true,
   "fail": true,
@@ -45,7 +45,8 @@ export function parseEarnMockProfile(text: string): EarnMockProfile {
   let speed = EARN_MOCK_DEFAULT_SPEED
   const scripts = new Set<EarnMockScript>()
   for (const raw of text.split(",")) {
-    const word = raw.trim().toLowerCase()
+    const normalized = raw.trim().toLowerCase()
+    const word = normalized === "stuck-sweep" ? "stuck-escrow" : normalized
     if (!word) continue
     if (isSpeed(word)) speed = word
     else if (isScript(word)) scripts.add(word)

@@ -47,7 +47,7 @@ const RUN_IT_YOURSELF = "It's taking longer than usual, so you can run the conve
 const STAKE_CONVERTING_NOTE =
   "The funds have reached Ethereum. Waiting for a relayer to convert them and send them to Earn."
 const EXIT_L2_CONVERTING_NOTE =
-  "The funds have reached Ethereum. Waiting for a relayer to convert them and send them to Home."
+  "The funds have reached Ethereum. Waiting for a relayer to deposit them back into Home."
 
 /** Identical for every kind: the wait on Ethereum does not depend on where the funds are going. */
 const ACCEPTED: EarnPhaseCopy = {
@@ -94,7 +94,7 @@ const STAKE: Partial<Record<EarnMovePhase, EarnPhaseCopy>> = {
   awaiting_proven: STAKE_RELEASING,
   finalizing_l1: ACCEPTED,
   released: STAKE_CONVERTING,
-  sweeping: STAKE_CONVERTING,
+  executingEscrow: STAKE_CONVERTING,
   pendingClaim: {
     pill: "Crediting",
     status: "Crediting to Earn",
@@ -119,7 +119,7 @@ const EXIT_L2_RELEASING: EarnPhaseCopy = {
 
 const EXIT_L2_CONVERTING: EarnPhaseCopy = {
   pill: "Moving",
-  status: "Converting to DAI",
+  status: "Returning to Home",
   note: EXIT_L2_CONVERTING_NOTE,
   delayedNote: RUN_IT_YOURSELF,
   expected: ABOUT_A_MINUTE,
@@ -138,7 +138,7 @@ const EXIT_L2: Partial<Record<EarnMovePhase, EarnPhaseCopy>> = {
   awaiting_proven: EXIT_L2_RELEASING,
   finalizing_l1: ACCEPTED,
   released: EXIT_L2_CONVERTING,
-  sweeping: EXIT_L2_CONVERTING,
+  executingEscrow: EXIT_L2_CONVERTING,
   pendingClaim: {
     pill: "Crediting",
     status: "Crediting to Home",

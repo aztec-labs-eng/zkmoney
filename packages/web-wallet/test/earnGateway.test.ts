@@ -312,3 +312,10 @@ describe("runStake and runExitToL2", () => {
     expect(h.showReportableError).toHaveBeenCalledWith(expect.any(Error), "earn:exit")
   })
 })
+
+it("preserves old stuck-sweep demo links through the escrow rename", async () => {
+  const { parseEarnMockProfile, formatEarnMockProfile } = await load(true)
+  const profile = parseEarnMockProfile("fast,stuck-sweep")
+  expect([...profile.scripts]).toEqual(["stuck-escrow"])
+  expect(formatEarnMockProfile(profile)).toBe("fast,stuck-escrow")
+})
