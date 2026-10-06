@@ -21,6 +21,7 @@ const DAI_PORTAL = "0x12E9Bf217CF5566Bb82253C54400798205E1bE62"
 const DAI_CUT = "d".repeat(40)
 const SKY_PORTAL = target("staging").assets[0].portal
 const SKY_CUT = "5".repeat(40)
+const READ_AT = "2026-10-06T00:00:00Z"
 // The manifest spells the portal in its own case; the profile takes that spelling.
 const SKY_IN_MANIFEST = SKY_PORTAL.toUpperCase().replace(/^0X/, "0x")
 
@@ -43,7 +44,7 @@ function compose(targetName, deployments) {
       oxide: {
         manifestUrl,
         portal: DAI_PORTAL,
-        timestamp: "2026-10-06T00:00:00Z",
+        timestamp: READ_AT,
         gitSha: DAI_CUT,
       },
       contracts: {
@@ -77,7 +78,7 @@ function compose(targetName, deployments) {
   return { run, version }
 }
 
-const DAI_ENTRY = { label: "v12", portal: DAI_PORTAL, gitSha: DAI_CUT }
+const DAI_ENTRY = { label: "v12", portal: DAI_PORTAL, gitSha: DAI_CUT, updatedAt: READ_AT }
 
 test("lists DAI at the pinned deployment, then the target's assets at their manifest cuts", () => {
   const { run, version } = compose("staging", [
@@ -106,6 +107,28 @@ test("lists DAI alone for a target with no other assets", () => {
 test("refuses a target asset the oxide manifest does not deploy", () => {
   const { run, version } = compose("staging", [DAI_ENTRY])
   assert.equal(run.status, 1)
-  assert.match(run.stderr, /does not deploy/)
+  assert.match(run.stderr, /no manifest entry for sUSDS/)
+  assert.equal(version, undefined)
+})
+
+test("refuses a target asset whose manifest entry names no commit", () => {
+  for (const gitSha of [undefined, "0".repeat(40), "local-build"]) {
+    const { run, version } = compose("staging", [
+      DAI_ENTRY,
+      { label: "v12-sky", portal: SKY_PORTAL, gitSha },
+    ])
+    assert.equal(run.status, 1, String(gitSha))
+    assert.match(run.stderr, /names no commit to pin/)
+    assert.equal(version, undefined)
+  }
+})
+
+test("refuses a manifest that republished the DAI entry since the contracts deploy read it", () => {
+  const { run, version } = compose("staging", [
+    { ...DAI_ENTRY, updatedAt: "2026-10-06T01:00:00Z" },
+    { label: "v12-sky", portal: SKY_PORTAL, gitSha: SKY_CUT },
+  ])
+  assert.equal(run.status, 1)
+  assert.match(run.stderr, /republished .* since the contracts deploy read it/)
   assert.equal(version, undefined)
 })

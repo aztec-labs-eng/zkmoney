@@ -503,16 +503,23 @@ case "${ACTION}" in
     if [ "${extra_assets}" != "[]" ]; then
       oxide_doc="$(curl -fsS --max-time 30 "${OXIDE_MANIFEST}")" ||
         { echo "cannot read ${OXIDE_MANIFEST} to pin ${TARGET}'s assets" >&2; exit 1; }
+      # Their cuts come from this read, so it must still hold the DAI entry the contracts deploy
+      # read: a republish since then would put two manifests' cuts in one profile.
+      jq -e --slurpfile envelope "${SLICE_FILE}" '$envelope[0].oxide as $read
+        | .deployments // [] | map(select((.portal // "" | ascii_downcase)
+            == ($read.portal | ascii_downcase))) | first
+        | . != null and .updatedAt == $read.timestamp' <<< "${oxide_doc}" >/dev/null ||
+        { echo "${OXIDE_MANIFEST} republished ${OXIDE_PORTAL_VAL} since the contracts deploy read it — rerun the contracts layer" >&2; exit 1; }
       extra_assets="$(jq -c --argjson manifest "${oxide_doc}" '
         map(. as $asset
           | ($manifest.deployments // [] | map(select((.portal // "" | ascii_downcase)
               == ($asset.portal | ascii_downcase))) | first) as $entry
           | if $entry == null then error("no manifest entry for \($asset.symbol) at \($asset.portal)")
-            else {symbol: $asset.symbol, portal: $entry.portal}
-              + (if ($entry.gitSha // "" | test("^[0-9a-f]{40}$")) then {expectedGitSha: $entry.gitSha}
-                 else {} end)
+            elif ($entry.gitSha // "" | test("^[0-9a-f]{40}$") and (test("^0+$") | not)) | not
+            then error("the manifest entry for \($asset.symbol) names no commit to pin")
+            else {symbol: $asset.symbol, portal: $entry.portal, expectedGitSha: $entry.gitSha}
             end)' <<< "${extra_assets}")" ||
-        { echo "${TARGET_FILE} lists an asset ${OXIDE_MANIFEST} does not deploy" >&2; exit 1; }
+        { echo "${TARGET_FILE} lists an asset ${OXIDE_MANIFEST} cannot pin" >&2; exit 1; }
     fi
 
     doc="$(echo "${doc}" | jq --arg ver "${ver}" --slurpfile envelope "${SLICE_FILE}" \
