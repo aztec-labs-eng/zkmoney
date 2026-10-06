@@ -38,11 +38,14 @@ import {
   type WithdrawalOptions,
 } from "@obsidion/sdk"
 import {
+  conflictingPendingTx,
   deriveBootstrapKey,
   deriveSwapEscrowRecoverySalt,
   newWithdrawalLocalId,
+  PendingTxConflictError,
   rebuildWithdrawals,
   resolveWithdrawalWiring,
+  revivePendingWithdrawal,
   trackWithdrawalSubmission,
   withdrawalRecipients,
   type WithdrawalDeployment,
@@ -261,8 +264,9 @@ export interface BurnInput<R extends BurnResult> {
 /**
  * The one burn sequence behind every L2→L1 exit. Seeds the withdrawal record, stamps its hash at
  * submit, and runs the burn. A burn that may still land is returned unmined, left to the chain and
- * the tracker (`result` absent). One that never went out drops its seed on a cancel and is marked
- * `failed` otherwise, then rethrows. A mined burn is marked mined and armed on the tracker; nothing
+ * the tracker (`result` absent). One a node refused because a burn it holds spends the same notes
+ * drops its seed and puts that earlier withdrawal back to pending. One that never went out drops
+ * its seed on a cancel and is marked `failed` otherwise, then rethrows. A mined burn is marked mined and armed on the tracker; nothing
  * after the mine fails the record, so callers keep their own bookkeeping off it too.
  */
 export async function runBurn<R extends BurnResult>(
@@ -278,6 +282,24 @@ export async function runBurn<R extends BurnResult>(
   try {
     result = await input.burn(record)
   } catch (err) {
+    // The node refused this burn because one it holds spends the same notes, so this one never
+    // went out. When that one is an earlier withdrawal, it is pending again, whatever it read.
+    const conflict = conflictingPendingTx(err)
+    if (conflict) {
+      await store.remove(localId).catch(() => {})
+      const earlier = await revivePendingWithdrawal(store, conflict).catch(() => null)
+      if (earlier)
+        await ensureWithdrawalTracker(wallet)
+          .then((tracker) => tracker?.watch(earlier))
+          .catch(() => {})
+      throw new PendingTxConflictError(
+        conflict,
+        earlier
+          ? "An earlier withdrawal of these funds is still pending. It is back in your activity."
+          : "These funds are held by a transaction that is still pending. Try again once it finishes.",
+        err,
+      )
+    }
     const pending = await submission.recover(wallet.node)
     if (pending) {
       op.leaveToChain(pending.l2TxHash ?? submission.txHash)

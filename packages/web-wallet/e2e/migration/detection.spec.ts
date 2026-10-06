@@ -374,11 +374,10 @@ async function manifestV4(page: import("@playwright/test").Page) {
 }
 
 /** The DAI deployments, oldest first: the sandbox lists Sky savings beside them. */
-function daiDeployments(manifest: { deployments: { label: string; portal: string }[] }) {
-  return manifest.deployments.filter((d) => d.label !== "sky") as {
-    portal: string
-    token: string
-  }[]
+function daiDeployments(manifest: {
+  deployments: { label: string; portal: string; token: string }[]
+}) {
+  return manifest.deployments.filter((d) => d.label !== "sky")
 }
 
 /** Home balance formatting: two decimals, truncated. */

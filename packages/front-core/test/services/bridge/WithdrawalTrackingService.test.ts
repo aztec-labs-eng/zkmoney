@@ -31,6 +31,7 @@ import {
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
   isWithdrawalDelayed,
+  revivePendingWithdrawal,
   type WithdrawalTrackerNode,
 } from "../../../src/core/services/bridge/WithdrawalTrackingService"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
@@ -1051,5 +1052,29 @@ describe("trackWithdrawalSubmission's hash stamp", () => {
     } finally {
       provingProgress.off("tx-hash-saved", heard)
     }
+  })
+})
+
+// A node that refuses a burn names the one it holds; that withdrawal is pending, whatever it read.
+describe("revivePendingWithdrawal", () => {
+  beforeEach(() => resetSingletons())
+
+  it("puts a failed withdrawal back to submitting, and leaves a live one as it is", async () => {
+    const store = await seedStore()
+    await store.create({ ...submittingRecord("w1"), l2TxHash: L2TX_1 })
+    await store.patch("w1", { phase: "failed", error: "dropped", droppedBurn: true })
+    const revived = await revivePendingWithdrawal(store, L2TX_1.toUpperCase().replace("0X", "0x"))
+    expect(revived).toMatchObject({ localId: "w1", phase: "submitting", l2TxHash: L2TX_1 })
+    expect(revived?.error).toBeUndefined()
+    expect(revived?.endTime).toBeUndefined()
+    expect(revived?.droppedBurn).toBeUndefined()
+
+    await store.create({ ...submittingRecord("w2"), l2TxHash: L2TX_2 })
+    await store.markMined("w2", L2TX_2, 7, "1", "0")
+    expect(await revivePendingWithdrawal(store, L2TX_2)).toMatchObject({ phase: "l2_mined" })
+  })
+
+  it("answers null for a transaction no withdrawal sent", async () => {
+    expect(await revivePendingWithdrawal(await seedStore(), L2TX_1)).toBeNull()
   })
 })
