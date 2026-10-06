@@ -28,6 +28,9 @@ export type NetworkMap<T> = Record<Network, Record<string, T>>
 /** What a swap-on-withdraw delivers on L1 in place of the withdrawn DAI. */
 export type SwapOnWithdrawOutput = (typeof SWAP_ON_WITHDRAW_OUTPUTS)[number]
 
+/** What a swap escrow's route pays: a swap output, or the DAI itself when the escrow only swaps some DAI for gas. */
+export type SwapEscrowOutput = "DAI" | SwapOnWithdrawOutput
+
 // ── Contracts ────────────────────────────────────────────────────────
 
 export type ContractName = (typeof DEFAULT_CONTRACTS_NAME)[number]
@@ -526,7 +529,7 @@ export type WithdrawalPhase =
   | "done" // L1 payout observed (the release on a direct withdrawal, the swap on a swap). Never demotable.
   | "failed" // Terminal — pre-mine local error, or a reorg-dropped burn.
 
-/** The two burns of a fresh-address withdrawal: ETH for gas, then the funds. */
+/** The two burns of a legacy fresh-address withdrawal: ETH for gas, then the funds. */
 export type WithdrawalGroupLeg = "gas" | "funds"
 
 /** SIPA deposit lifecycle (L1→L2). */

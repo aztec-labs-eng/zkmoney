@@ -33,7 +33,7 @@ import type {
   WithdrawOperation,
 } from "../oxide/plainWithdrawal.js"
 import { swapOutputForRoute, type SwapOnWithdrawPlan } from "../oxide/swapOnWithdraw.js"
-import { buildWithdrawMeta, type SkyWithdrawMeta, type WithdrawGroupMeta } from "./withdrawMeta.js"
+import { buildWithdrawMeta, type SkyWithdrawMeta } from "./withdrawMeta.js"
 
 export type WithdrawalDeployment = Pick<
   OxideEnvTuple,
@@ -70,8 +70,6 @@ export interface WithdrawalOptions {
     broadcaster?: string
     sky?: SkyWithdrawMeta
   }
-  /** Fresh-address withdrawal: which leg this burn is, stamped in its meta so a rescan pairs the legs. */
-  group?: WithdrawGroupMeta
 }
 
 /** Where a burn settles and what rides its tx; the burn itself is a direct withdraw or a nested one. */
@@ -151,7 +149,6 @@ export async function planPayout(
       meta: buildWithdrawMeta({
         recipient: getAddress(escrow.toString()),
         sky,
-        group: options.group,
       }),
       broadcasts: paired
         ? [broadcastL1OperationPair(broadcaster, [release, run])]
@@ -166,10 +163,7 @@ export async function planPayout(
     return {
       plainWithdrawal,
       userPayload: plainUserPayload(burn.recipient),
-      meta: buildWithdrawMeta({
-        recipient: getAddress(burn.recipient.toString()),
-        group: options.group,
-      }),
+      meta: buildWithdrawMeta({ recipient: getAddress(burn.recipient.toString()) }),
       broadcasts: [broadcastL1Operation(broadcaster, release)],
     }
   }
@@ -218,7 +212,6 @@ export async function planPayout(
         daiForGas: swap.daiForGas,
         minEthForGas: swap.minEthForGas,
       },
-      group: options.group,
     }),
     broadcasts: [broadcastL1OperationPair(broadcaster, [release, built.l1Operation])],
   }

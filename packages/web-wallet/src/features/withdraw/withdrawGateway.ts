@@ -30,9 +30,8 @@ import {
   readPortalWithdrawalState,
   type ObsidionAccount,
   type ObsidionWallet,
-  type SponsoredExitAuthorization,
   type SwapEscrowArgs,
-  type SwapOnWithdrawOutput,
+  type SwapEscrowOutput,
   type SwapOnWithdrawPlan,
   type SwapSimulation,
   type TokenService,
@@ -71,7 +70,8 @@ import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 export type WithdrawStage = "building" | "proving" | "submitting"
 
 /** What a swap route commits to at confirm: the tip the escrow pays, and the estimate the record keeps. */
-export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals">
+export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> &
+  Partial<Pick<SwapSimulation, "gasOut">>
 
 export function getWithdrawalStore(): WithdrawalStorage {
   return WithdrawalStorage.get(webStorage)
@@ -328,7 +328,7 @@ export async function runBurn<R extends BurnResult>(
 /** The swap leg, fully built during planning: the plan the record persists and the burn pays. */
 export interface SwapLeg {
   source: { portal: string; l2Token: string }
-  output: SwapOnWithdrawOutput
+  output: SwapEscrowOutput
   plan: SwapOnWithdrawPlan
   /** The factory the escrow address was derived from; stored so a later exit targets the same one. */
   factory: Address
@@ -344,12 +344,12 @@ export interface SwapRecoverer {
 }
 
 /**
- * Plan the swap leg of a burn. A non-DAI output burns to oxide's counterfactual SwapEscrow instead
- * of the recipient; the sdk pairs the escrow's swap with the release in the Broadcaster call riding
- * the burn tx, so a mined burn implies a mined broadcast. Call it before the record exists, so a
+ * Plan the swap leg of a burn. A non-DAI output, or any output with a gas swap, burns to oxide's
+ * counterfactual SwapEscrow instead of the recipient; the sdk pairs the escrow's swap with the
+ * release in the Broadcaster call riding the burn tx, so a mined burn implies a mined broadcast. Call it before the record exists, so a
  * bad manifest aborts with nothing persisted and the escrow args land on the record before the
  * burn is sent.
- * Undefined for DAI.
+ * Undefined for DAI without a gas swap.
  */
 export async function planSwapLeg(
   _wallet: ObsidionWallet,
@@ -361,8 +361,10 @@ export async function planSwapLeg(
   source?: OxideEnvTuple,
   /** Must match the burn's, which the escrow's funding is net of. */
   proverTip = 0n,
+  /** DAI the escrow swaps to ETH for the recipient: with it, even DAI rides an escrow. */
+  daiForGas = 0n,
 ): Promise<SwapLeg | undefined> {
-  if (receiveAsset === "DAI") return undefined
+  if (receiveAsset === "DAI" && daiForGas === 0n) return undefined
   if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
   const tuple = source ?? (await getOxideTuple(getConfig()))
   requireTupleField(tuple, "l2Broadcaster")
@@ -379,6 +381,7 @@ export async function planSwapLeg(
     proverTip,
     fpcFundingCut: cut,
     relayerTip: commit.relayerTip,
+    daiForGas,
     recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, nonce) },
     nonce,
   })
@@ -422,6 +425,7 @@ export function swapRecordFields(
     ...gasRecordFields(swap.plan.escrowArgs),
     swapEstimatedOut: quote?.amountOut.toString(),
     swapOutputDecimals: quote?.decimals,
+    ...(quote?.gasOut ? { swapEstimatedGasOut: quote.gasOut.toString() } : {}),
   }
 }
 
@@ -494,25 +498,18 @@ export interface SponsoredBurnInput {
   recipientAlias?: string
   /** Atomic units of the wallet asset the burn removes. */
   amount: bigint
-  /** The planned swap leg and the quote it was confirmed on; both absent for DAI. */
+  /** The planned swap leg and the quote it was confirmed on; both absent for a direct DAI burn. */
   swap?: SwapLeg
   swapCommit?: SwapCommit
   /** Laid over the record and the sdk options every sponsored burn shares. */
   record?: Partial<WithdrawalRecord>
   options?: Partial<WithdrawalOptions>
-  /** This burn's share of a signature taken over several; absent, the burn signs for itself. */
-  authorization?: SponsoredExitAuthorization
-  /** The exit that signature covered; absent, the burn reads its own. */
-  exit?: Awaited<ReturnType<typeof sponsoredExit>>
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
   proverTip?: bigint
 }
 
-/**
- * What a sponsored burn hands the sdk, off the fields its record is seeded with. Read before the
- * record exists, so a signature taken over an exit covers the very one the burn runs.
- */
-export async function sponsoredExit(tuple: OxideEnvTuple, input: SponsoredBurnInput) {
+/** What a sponsored burn hands the sdk, off the fields its record is seeded with. */
+async function sponsoredExit(tuple: OxideEnvTuple, input: SponsoredBurnInput) {
   const { recipient, amount, swap } = input
   const seed = { recipient, ...swapRecordFields(swap), ...input.record }
   return {
@@ -536,7 +533,7 @@ export async function runSponsoredBurn(
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
   const { recipient, recipientAlias, amount, swap, swapCommit } = input
   const fpcFundingCut = await currentFpcFundingCut()
-  const exit = input.exit ?? (await sponsoredExit(tuple, input))
+  const exit = await sponsoredExit(tuple, input)
 
   const { record, result } = await runBurn({
     op,
@@ -564,7 +561,6 @@ export async function runSponsoredBurn(
         userAccount: deps.account,
         useRawAmount: true,
         withdrawal: exit.withdrawal,
-        authorization: input.authorization,
         proverTip: exit.proverTip,
       })
     },

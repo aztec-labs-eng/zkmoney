@@ -1,11 +1,11 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { SwapOnWithdrawOutput } from "@obsidion/sdk"
+import type { SwapEscrowOutput } from "@obsidion/sdk"
 import daiIcon from "../../assets/deposit/dai.svg"
 import usdcIcon from "../../assets/deposit/USDCToken.svg"
 import usdtIcon from "../../assets/deposit/USDTToken.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 
-export type WithdrawalReceiveAsset = "DAI" | SwapOnWithdrawOutput
+export type WithdrawalReceiveAsset = SwapEscrowOutput
 
 export interface WithdrawalReceiveAssetOption {
   id: WithdrawalReceiveAsset
