@@ -73,22 +73,6 @@ export type SimulateSwap = (args: {
 /** How often a priced route is re-simulated: the relayer's own re-quote cadence. */
 export const SWAP_QUOTE_REFRESH_MS = 30_000
 
-/** A floor that moves by less than this between quotes is kept: one cent of the wallet asset. */
-export const FLOOR_SETTLE_ATOMIC = 10n ** 16n
-
-/**
- * The floor a burn carries once a route has priced it. The burn is the typed amount plus the floor,
- * and the floor comes from pricing that very burn, so each quote could re-key the next; a swap tip
- * that jitters by atomic units (the simulator feeds the last tip into its gas estimate) would then
- * never settle. A move under {@link FLOOR_SETTLE_ATOMIC} keeps the floor the burn already carries;
- * an unpriced route keeps it too, so an unavailable state can settle instead of restarting the read.
- */
-export function settledFloor(previous: bigint, learned: bigint | undefined): bigint {
-  if (learned === undefined || previous === 0n) return learned ?? previous
-  const delta = learned > previous ? learned - previous : previous - learned
-  return delta < FLOOR_SETTLE_ATOMIC ? previous : learned
-}
-
 /** Priced when there is no amount yet. Gas does not depend on the swap size, so any fillable amount serves. */
 const REFERENCE_AMOUNT = 1_000n * 10n ** 18n
 /** Priced when there is no recipient yet: an address that accepts ETH and holds no code. */
@@ -234,8 +218,7 @@ export function useSwapSimulation({
     if (receiveAsset === "DAI") {
       let live = true
       const estimate = echoEstimate(amount)
-      // The typed amount is what lands, so the estimate is answered outright and only the fee waits
-      // on the portal's cut.
+      // The direct route's estimate is the burn itself, so only the fee waits on the portal's cut.
       setSnapshot((current) => ({
         key: requestKey,
         scope,

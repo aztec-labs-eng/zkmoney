@@ -1,7 +1,7 @@
 /**
  * The two-leg fresh-address withdrawal: the gas leg first, the funds leg only once the gas burn is
- * mined, one signature and one group id over both, each leg's burn carrying its route floor on top
- * of what the recipient should receive, and the bell's entry when the funds leg does not go out.
+ * mined, one signature and one group id over both, each leg burning the figure its sheet confirmed,
+ * and the bell's entry when the funds leg does not go out.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
@@ -23,18 +23,15 @@ const SWAP_TUPLE = {
   l2Broadcaster: `0x${"1b".repeat(32)}`,
 }
 
-// Two routes, two floors: the ETH route's is the steeper one.
 const GAS_QUOTE = {
   relayerTip: 2n * 10n ** 18n,
   amountOut: parseUnits("0.002", 18),
   decimals: 18,
-  floorAtomic: parseUnits("3.25", 18),
 }
 const FUNDS_QUOTE = {
   relayerTip: 1n * 10n ** 18n,
   amountOut: 118_000_000n,
   decimals: 6,
-  floorAtomic: parseUnits("2.5", 18),
 }
 const INPUT = {
   recipient: RECIPIENT,
@@ -44,8 +41,8 @@ const INPUT = {
   fundsAsset: "USDC" as const,
   quotes: { funds: FUNDS_QUOTE, gas: GAS_QUOTE },
 }
-const GAS_BURN = parseUnits("5", 18) + GAS_QUOTE.floorAtomic
-const FUNDS_BURN = parseUnits("120", 18) + FUNDS_QUOTE.floorAtomic
+const GAS_BURN = parseUnits("5", 18)
+const FUNDS_BURN = parseUnits("120", 18)
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -131,7 +128,7 @@ const bellEntry = (groupId?: Hex) =>
 const stagesOf = (onStage: ReturnType<typeof vi.fn>) =>
   onStage.mock.calls.map(([s]) => `${s.index}:${s.leg}:${s.stage}`)
 
-/** A mined leg: grouped, its amount plus its floor burned raw to its escrow, on its own quote. */
+/** A mined leg: grouped, its amount burned raw to its escrow, on its own quote. */
 function expectLeg(record: WithdrawalRecord, call: ExitCall, groupId: Hex, leg: "gas" | "funds") {
   const [burn, quote, l2TxHash] =
     leg === "gas" ? [GAS_BURN, GAS_QUOTE, GAS_TX] : [FUNDS_BURN, FUNDS_QUOTE, FUNDS_TX]
@@ -201,14 +198,13 @@ describe("submitFreshAddressWithdrawal", () => {
 
   it("burns a DAI funds leg straight to the address, under the same group and signature", async () => {
     const d = deps()
-    const floorAtomic = parseUnits("0.35", 18)
-    const direct = { relayerTip: 0n, amountOut: 0n, decimals: 18, floorAtomic }
+    const direct = { relayerTip: 0n, amountOut: 0n, decimals: 18 }
     const quotes = { gas: GAS_QUOTE, funds: direct }
     const input = { ...INPUT, fundsAsset: "DAI" as const, quotes }
     const { groupId, gas, funds } = await submitFreshAddressWithdrawal(d, input, vi.fn())
 
     expectLeg(gas!, exitCalls(d)[0]!, groupId!, "gas")
-    const burn = (parseUnits("120", 18) + floorAtomic).toString()
+    const burn = FUNDS_BURN.toString()
     expect(funds).toMatchObject({ groupId, groupLeg: "funds", phase: "l2_mined", rawAmount: burn })
     expect([funds!.swapOutput, funds!.swapEscrow]).toEqual([undefined, undefined])
     const [to, amount, , opts] = exitCalls(d)[1]!
@@ -221,7 +217,7 @@ describe("submitFreshAddressWithdrawal", () => {
   it("sends the funds alone, under its own signature and no group, at a $0 gas share", async () => {
     const d = deps()
     const onStage = vi.fn()
-    const none = { relayerTip: 0n, amountOut: 0n, decimals: 18, floorAtomic: 0n }
+    const none = { relayerTip: 0n, amountOut: 0n, decimals: 18 }
     const input = { ...INPUT, gasDisplay: "0", quotes: { gas: none, funds: FUNDS_QUOTE } }
     const { groupId, gas, funds } = await submitFreshAddressWithdrawal(d, input, onStage)
 
@@ -274,18 +270,15 @@ describe("submitFreshAddressWithdrawal", () => {
 
   it("burns, signs and records each leg's own prover tip", async () => {
     const tip = parseUnits("0.4", 18)
-    const tipped = (quote: typeof GAS_QUOTE) => ({
-      ...quote,
-      proverTip: tip,
-      floorAtomic: quote.floorAtomic + tip,
-    })
+    const tipped = (quote: typeof GAS_QUOTE) => ({ ...quote, proverTip: tip })
     const quotes = { gas: tipped(GAS_QUOTE), funds: tipped(FUNDS_QUOTE) }
     const d = deps()
     const { gas, funds } = await submitFreshAddressWithdrawal(d, { ...INPUT, quotes }, vi.fn())
 
+    // The tip comes out of the burn, so the burn is unchanged.
     expect(exitCalls(d).map(([, amount, , opts]) => [amount, opts.proverTip])).toEqual([
-      [(GAS_BURN + tip).toString(), tip],
-      [(FUNDS_BURN + tip).toString(), tip],
+      [GAS_BURN.toString(), tip],
+      [FUNDS_BURN.toString(), tip],
     ])
     const [[exits]] = vi.mocked(d.tokenService.authorizeSponsoredExits).mock.calls
     expect(exits.map((exit) => exit.proverTip)).toEqual([tip, tip])
@@ -363,15 +356,8 @@ describe("submitFreshAddressWithdrawal", () => {
 describe("submitFreshAddressWithdrawal — the per-withdrawal limit", () => {
   const LIMIT = parseUnits("2500", 18)
   const TIP = parseUnits("0.5", 18)
-  const DIRECT = {
-    relayerTip: 0n,
-    amountOut: 0n,
-    decimals: 18,
-    floorAtomic: parseUnits("0.35", 18),
-  }
-  const TIPPED = { ...FUNDS_QUOTE, proverTip: TIP, floorAtomic: FUNDS_QUOTE.floorAtomic + TIP }
-  // What the recipient should receive so that the leg burns `burn`, its floor on top.
-  const receiving = (burn: bigint, floorAtomic: bigint) => formatUnits(burn - floorAtomic, 18)
+  const DIRECT = { relayerTip: 0n, amountOut: 0n, decimals: 18 }
+  const TIPPED = { ...FUNDS_QUOTE, proverTip: TIP }
 
   it.each([
     ["a swap", INPUT.quotes.funds, "USDC"],
@@ -384,7 +370,7 @@ describe("submitFreshAddressWithdrawal — the per-withdrawal limit", () => {
       const input = {
         ...INPUT,
         fundsAsset: asset,
-        fundsDisplay: receiving(LIMIT, funds.floorAtomic),
+        fundsDisplay: formatUnits(LIMIT, 18),
         quotes: { ...INPUT.quotes, funds },
       }
       await submitFreshAddressWithdrawal(d, input, vi.fn())
@@ -396,15 +382,8 @@ describe("submitFreshAddressWithdrawal — the per-withdrawal limit", () => {
   )
 
   it.each([
-    ["the funds burn", { fundsDisplay: receiving(LIMIT + 1n, FUNDS_QUOTE.floorAtomic) }],
-    [
-      "the funds burn, once the Faster tip is on it",
-      {
-        fundsDisplay: receiving(LIMIT, FUNDS_QUOTE.floorAtomic),
-        quotes: { ...INPUT.quotes, funds: TIPPED },
-      },
-    ],
-    ["the gas burn", { gasDisplay: receiving(LIMIT + 1n, GAS_QUOTE.floorAtomic) }],
+    ["the funds burn", { fundsDisplay: formatUnits(LIMIT + 1n, 18) }],
+    ["the gas burn", { gasDisplay: formatUnits(LIMIT + 1n, 18) }],
   ])(
     "refuses both legs before screening, signing or recording when %s is over",
     async (_, over) => {
@@ -424,18 +403,14 @@ describe("submitFreshAddressWithdrawal — the per-withdrawal limit", () => {
     const GROUP = `0x${"66".repeat(16)}` as Hex
     await seed({ groupId: GROUP, groupLeg: "gas", l2TxHash: GAS_TX })
     const exact = deps()
-    const input = {
-      ...INPUT,
-      groupId: GROUP,
-      fundsDisplay: receiving(LIMIT, FUNDS_QUOTE.floorAtomic),
-    }
+    const input = { ...INPUT, groupId: GROUP, fundsDisplay: formatUnits(LIMIT, 18) }
     await resumeFreshAddressFunds(exact, input, vi.fn())
     expect(exitCalls(exact).map(([, amount]) => amount)).toEqual([LIMIT.toString()])
 
     const OTHER = `0x${"67".repeat(16)}` as Hex
     await seed({ groupId: OTHER, groupLeg: "gas", l2TxHash: GAS_TX })
     const over = deps()
-    const fundsDisplay = receiving(LIMIT + 1n, FUNDS_QUOTE.floorAtomic)
+    const fundsDisplay = formatUnits(LIMIT + 1n, 18)
     const run = resumeFreshAddressFunds(over, { ...INPUT, groupId: OTHER, fundsDisplay }, vi.fn())
     await expect(run).rejects.toThrow("This withdrawal is over the $2,500 limit, fees included.")
     expect(over.screener.screen).not.toHaveBeenCalled()
@@ -474,7 +449,7 @@ describe("resumeFreshAddressFunds", () => {
   it("burns and records the funds leg's prover tip", async () => {
     await seed({ groupId: GROUP, groupLeg: "gas", l2TxHash: GAS_TX })
     const tip = parseUnits("0.4", 18)
-    const funds = { ...FUNDS_QUOTE, proverTip: tip, floorAtomic: FUNDS_QUOTE.floorAtomic + tip }
+    const funds = { ...FUNDS_QUOTE, proverTip: tip }
     const d = deps()
 
     const result = await resumeFreshAddressFunds(

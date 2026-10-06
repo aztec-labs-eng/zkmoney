@@ -1,9 +1,8 @@
 /**
  * A swap route has to leave the escrow something to swap after the withdrawal relayer tip, the FPC
- * cut and the escrow's relayer tip. That floor rides on top of the typed amount, so the escrow
- * always has the typed amount to swap. The relayer tip comes from a live simulation, so the floor
- * is whatever the simulator answers — here a fake with the sdk's contract — and the burn derives
- * from it.
+ * cut and the escrow's relayer tip. That floor comes out of the typed amount, so an amount under it
+ * is refused. The relayer tip comes from a live simulation, so the floor is whatever the simulator
+ * answers — here a fake with the sdk's contract.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -151,19 +150,18 @@ describe("WithdrawToWalletModal — swap floor", () => {
     container.remove()
   })
 
-  it("accepts the $1 minimum: the floor rides on top, so the escrow has the typed amount to swap", async () => {
+  it("refuses an amount under the floor, and accepts one above it", async () => {
     await type("1")
+    expect(button("Review")?.disabled).toBe(true)
+    await type("5")
     expect(button("Review")?.disabled).toBe(false)
   })
 
-  it("simulates the typed amount plus the floor, for the typed recipient", async () => {
-    await type("1")
-    // The floor is learned from the first pass over the typed amount alone; the second prices
-    // the burn that carries it.
-    await settle()
+  it("simulates the typed amount, for the typed recipient", async () => {
+    await type("5")
     const last = control.calls.at(-1)!
     expect(last.recipient).toBe(RECIPIENT)
-    expect(last.amount).toBe(10n ** 18n + FLOOR)
+    expect(last.amount).toBe(5n * 10n ** 18n)
     expect(last.deductions).toEqual({
       withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: 0n,

@@ -15,12 +15,8 @@ import {
   WithdrawalSpeedPicker,
   type WithdrawalSpeed,
 } from "./WithdrawalSpeedPicker"
-import { formatPublicLimit } from "../limits/publicLimit"
 
 export const FASTER_BLOCKED_COPY = "The amount can't cover the tip"
-/** Why Faster is refused where the tip rides on top of the amount. */
-export const BALANCE_TIP_BLOCKED_COPY = "Your balance can't cover the tip"
-export const LIMIT_TIP_BLOCKED_COPY = `The tip would put this over the ${formatPublicLimit()} limit`
 
 export interface SpeedChoice {
   offer?: FasterWithdrawal

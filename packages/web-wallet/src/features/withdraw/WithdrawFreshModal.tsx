@@ -36,13 +36,11 @@ import { getConfig } from "../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
   SwapFeeNote,
-  settledFloor,
   useSwapSimulation,
   type WithdrawalQuoteState,
 } from "./withdrawQuote"
 import { networkHasSwapStack } from "./freshAddressAvailability"
 import {
-  freshLegBurnAmount,
   resumeFreshAddressFunds,
   submitFreshAddressWithdrawal,
   type FreshLeg,
@@ -52,13 +50,8 @@ import {
 import { AssetPicker } from "./WithdrawalAssetPicker"
 import { estimateText, WithdrawReview } from "./WithdrawReview"
 import { recordBurnDuration } from "./burnTiming"
-import {
-  BALANCE_TIP_BLOCKED_COPY,
-  LIMIT_TIP_BLOCKED_COPY,
-  SpeedRow,
-  useSpeedChoice,
-  useSpeedOutcome,
-} from "./speedChoice"
+import { floorToSigFigs, roundAmountError } from "./roundAmount"
+import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "./speedChoice"
 import {
   WITHDRAWAL_RECEIVE_ASSETS,
   withdrawalReceiveAsset,
@@ -73,7 +66,7 @@ const GAS_CHIPS = [0, 1, 5, 10, 15]
 const DEFAULT_GAS = 5
 
 /** No gas leg, on a resume or at a $0 share; the gateway's input still names one. */
-const NO_GAS_QUOTE: FreshLegQuote = { relayerTip: 0n, amountOut: 0n, decimals: 18, floorAtomic: 0n }
+const NO_GAS_QUOTE: FreshLegQuote = { relayerTip: 0n, amountOut: 0n, decimals: 18 }
 
 /** A network without a swap stack cannot price the gas leg, so the sheet stops at the amount step. */
 export const NO_SWAP_STACK_COPY =
@@ -82,24 +75,16 @@ export const NO_SWAP_STACK_COPY =
 const dollars = (atomic?: bigint) =>
   atomic === undefined ? "$--" : usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
 
-/**
- * What a leg commits to at confirm; undefined until its route has priced the exact burn. The floor
- * is the settled one the burn was priced on, not the quote's own: a quote a hair off it would send
- * a burn the estimate was not simulated for.
- */
-const legQuote = (
-  { status, fee, estimate }: WithdrawalQuoteState,
-  floorAtomic: bigint,
-): FreshLegQuote | undefined =>
+/** What a leg commits to at confirm; undefined until its route has priced the exact burn. */
+const legQuote = ({ status, fee, estimate }: WithdrawalQuoteState): FreshLegQuote | undefined =>
   status === "ready" && fee && estimate
-    ? { ...estimate, relayerTip: fee.swapRelayerTip, floorAtomic, proverTip: fee.proverTip }
+    ? { ...estimate, relayerTip: fee.swapRelayerTip, proverTip: fee.proverTip }
     : undefined
 
 /**
  * Amount entry → review → two sponsored burns to a fresh L1 address: the gas leg (ETH) first, the
- * funds leg (the picked asset) once the gas leg has mined. Each leg burns its amount plus
- * its route's floor, and the floor comes from pricing that very burn, so a change prices a route
- * twice: once to learn the floor, once with it included.
+ * funds leg (the picked asset) once the gas leg has mined. Each leg burns its round figure (the
+ * typed amount or the gas chip, see `roundAmount.ts`) and its route's floor comes out of it.
  *
  * The passkey ceremony is the last beat needing the user: `OperationHandOff` closes the sheet when
  * it ends, and the burns carry on under the bell, which reports their outcome. Cancel is honored
@@ -142,8 +127,6 @@ export function WithdrawFreshModal({
   const [fundsAsset, setFundsAsset] = useState(resume?.fundsAsset ?? "DAI")
   const [gasChoice, setGasChoice] = useState(DEFAULT_GAS)
   const [failedOnce, setFailedOnce] = useState(false)
-  // The floor each route charges, as last learned from its own quote; the burns carry it on top.
-  const [floors, setFloors] = useState({ funds: 0n, gas: 0n })
   const cancelled = useRef(false)
   const left = useRef(false)
   const legReached = useRef<FreshLeg>("funds")
@@ -161,6 +144,7 @@ export function WithdrawFreshModal({
   // The decimal-safe parse: undefined for anything the burn would reject.
   const charged = chargedAmount(amount, "0", DEFAULT_DECIMALS)
   const fundsAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
+  const roundProblem = charged !== undefined ? roundAmountError(amount) : undefined
 
   const gas = resuming ? 0 : gasChoice
   const gasAtomic = parseUnits(String(gas), DEFAULT_DECIMALS)
@@ -173,7 +157,7 @@ export function WithdrawFreshModal({
   const speed = useSpeedChoice({ active: phase !== "amount", node: obsidionWallet?.node, legs })
   const fundsQuote = useSwapSimulation({
     receiveAsset: fundsAsset,
-    amountAtomic: charged !== undefined ? freshLegBurnAmount(charged, floors.funds) : undefined,
+    amountAtomic: fundsAtomic,
     recipient,
     network,
     proverTip: speed.pricedTip,
@@ -181,82 +165,65 @@ export function WithdrawFreshModal({
   const ethQuote = useSwapSimulation({
     // Without a gas leg, price the direct route instead, which reads one portal value.
     receiveAsset: gasLeg ? "ETH" : "DAI",
-    amountAtomic: gasLeg ? freshLegBurnAmount(String(gas), floors.gas) : undefined,
+    amountAtomic: gasLeg ? gasAtomic : undefined,
     recipient,
     network,
   })
-  // A floor learned this render re-prices the burn at once, before anything is committed; a quote
-  // within a cent of the floor a burn carries does not move it.
-  const learned = {
-    funds: settledFloor(floors.funds, fundsQuote.fee?.floorAtomic),
-    gas: gasLeg ? settledFloor(floors.gas, ethQuote.fee?.floorAtomic) : 0n,
-  }
-  if (learned.funds !== floors.funds || learned.gas !== floors.gas) setFloors(learned)
 
   const quotes = {
-    funds: legQuote(fundsQuote, learned.funds),
-    gas: gasLeg ? legQuote(ethQuote, learned.gas) : NO_GAS_QUOTE,
+    funds: legQuote(fundsQuote),
+    gas: gasLeg ? legQuote(ethQuote) : NO_GAS_QUOTE,
   }
-  const priced = fundsQuote.fee && (!gasLeg || ethQuote.fee)
-  const feeAtomic = priced ? learned.funds + learned.gas : undefined
-  const totalAtomic =
-    fundsAtomic !== undefined && feeAtomic !== undefined
-      ? fundsAtomic + gasAtomic + feeAtomic
-      : undefined
+  const fundsFee = fundsQuote.fee?.floorAtomic
+  const gasFee = gasLeg ? ethQuote.fee?.floorAtomic : 0n
+  const feeAtomic = fundsFee !== undefined && gasFee !== undefined ? fundsFee + gasFee : undefined
+  const totalAtomic = fundsAtomic !== undefined ? fundsAtomic + gasAtomic : undefined
   const unavailable =
     fundsQuote.status === "unavailable" || (gasLeg && ethQuote.status === "unavailable")
   const complete =
     charged !== undefined && parsed >= 1 && quotes.funds !== undefined && quotes.gas !== undefined
-  // A floor not yet priced counts nothing, so only a known excess shows.
-  const problem =
-    (fundsAtomic !== undefined ? withdrawalLimitProblem(fundsAtomic + learned.funds) : undefined) ??
-    (gasLeg ? withdrawalLimitProblem(gasAtomic + learned.gas) : undefined)
-  const valid = complete && !problem
+  // The gas chips are under the limit on their own.
+  const problem = fundsAtomic !== undefined ? withdrawalLimitProblem(fundsAtomic) : undefined
+  // A burn its own fee consumes sends nothing.
+  const valid =
+    complete && !problem && !roundProblem && fundsFee !== undefined && fundsAtomic! > fundsFee
   const balance = walletAsset?.balanceAtomic ?? 0n
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const overspent = assetsLoaded && complete && totalAtomic !== undefined && totalAtomic > balance
-  // The gas and the fees ride on top, so MAX leaves room for them and keeps the funds burn within
-  // the limit; a fee not yet priced takes nothing until it lands. The tip is not in MAX: a maxed
-  // amount never moves for it, and Faster is refused below when it would not fit. Under the $1
-  // minimum there is nothing to send, and the sheet says why.
+  // The gas share rides beside the funds, so MAX leaves room for it. The fees come out of each
+  // burn. Under the $1 minimum, or under the funds fee, there is nothing to send, and the sheet says why.
   const tipInFee = fundsQuote.fee?.proverTip ?? 0n
-  const untippedFee = feeAtomic === undefined ? undefined : feeAtomic - tipInFee
-  const room = balance - gasAtomic - (untippedFee ?? 0n)
+  const room = balance - gasAtomic
   const minimum = parseUnits("1", DEFAULT_DECIMALS)
   const short =
-    assetsLoaded && untippedFee !== undefined && walletAsset !== null && room < minimum
-      ? `Your balance can't cover ${gasLeg ? "the gas share and fees" : "the fees"} (${dollars(
-          gasAtomic + untippedFee,
-        )}) plus the $1 minimum.`
+    assetsLoaded &&
+    fundsFee !== undefined &&
+    walletAsset !== null &&
+    (room < minimum || room <= fundsFee - tipInFee)
+      ? `Your balance can't cover ${
+          gasLeg ? `the gas share (${dollars(gasAtomic)}) and ` : ""
+        }the $1 minimum and the withdrawal fee (${dollars(fundsFee - tipInFee)}).`
       : undefined
   const max = walletAsset
     ? withdrawalMaxNet({
-        spendableAtomic: balance - gasAtomic - learned.gas,
-        feeAtomic: learned.funds - tipInFee,
+        spendableAtomic: room,
+        feeAtomic: 0n,
         decimals: DEFAULT_DECIMALS,
         valuation: NOMINAL_USD_VALUATION,
       })
     : undefined
+  const maxAtomic = max?.status === "available" ? floorToSigFigs(max.atomic) : undefined
   const maxAmount =
-    max?.status === "available" && max.atomic >= minimum
-      ? formatUnits(max.atomic, DEFAULT_DECIMALS)
+    maxAtomic !== undefined && maxAtomic >= minimum
+      ? formatUnits(maxAtomic, DEFAULT_DECIMALS)
       : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
-  // Each burn carries its tip on top, so what can fall short is the balance or the limit. Judged
-  // on the untipped fees, so the answer holds while a tipped quote loads.
-  let tipBlocked: string | undefined
-  if (speed.offer && feeAtomic !== undefined && fundsAtomic !== undefined) {
-    const extra = speed.offer.proverTip - tipInFee
-    if (balance - gasAtomic - (feeAtomic + extra) < fundsAtomic)
-      tipBlocked = BALANCE_TIP_BLOCKED_COPY
-    else if (withdrawalLimitProblem(fundsAtomic + learned.funds + extra))
-      tipBlocked = LIMIT_TIP_BLOCKED_COPY
-  }
-  const speedOutcome = useSpeedOutcome(
-    speed,
-    speed.offer && feeAtomic !== undefined && fundsAtomic !== undefined ? !tipBlocked : undefined,
-    tipBlocked,
-  )
+  // The tip comes out of the funds burn, so Faster is refused when the burn would not cover it.
+  const covers =
+    speed.offer && fundsFee !== undefined && fundsAtomic !== undefined
+      ? fundsAtomic > fundsFee - tipInFee + speed.offer.proverTip
+      : undefined
+  const speedOutcome = useSpeedOutcome(speed, covers)
   const { proverTip } = speedOutcome
   // The fee on screen was priced with the tip the funds burn will carry.
   const confirmable = fundsQuote.fee?.proverTip === proverTip
@@ -440,6 +407,7 @@ export function WithdrawFreshModal({
               overspent && <span className="ww-pay__error">Balance not enough</span>
             )}
             {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
+            {roundProblem && <span className="ww-pay__error">{roundProblem}</span>}
             {!resuming && (
               <div className="ww-sheet__facts">
                 <div className="ww-sheet__fact">
@@ -511,8 +479,8 @@ export function WithdrawFreshModal({
               asset={fundsAsset}
               send={
                 withdrawalReceiveAsset(fundsAsset).direct
-                  ? dollars(fundsAtomic)
-                  : `${dollars(fundsAtomic)} ≈ ${estimateText(quotes.funds, fundsAsset)}`
+                  ? dollars(valid ? fundsAtomic! - fundsFee! : undefined)
+                  : `≈ ${estimateText(quotes.funds, fundsAsset)}`
               }
               gas={
                 gasLeg

@@ -46,7 +46,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/features/withdraw/freshAddressGateway", () => ({
   submitFreshAddressWithdrawal: submit,
   resumeFreshAddressFunds: resumeSubmit,
-  freshLegBurnAmount: (display: string, floor: bigint) => parseUnits(display, 18) + floor,
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => cfg }))
 vi.mock("../src/lib/analytics", () => ({
@@ -111,6 +110,7 @@ vi.mock("../src/features/withdraw/burnTiming", async (importOriginal) => ({
 
 const { recordBurnDuration } = await import("../src/features/withdraw/burnTiming")
 const { FEE_UNAVAILABLE_COPY } = await import("../src/features/withdraw/withdrawQuote")
+const { ROUND_AMOUNT_COPY } = await import("../src/features/withdraw/roundAmount")
 const sheet = await import("../src/features/withdraw/WithdrawFreshModal")
 const speedCopy = await import("../src/features/withdraw/speedChoice")
 
@@ -146,10 +146,12 @@ describe("WithdrawFreshModal", () => {
     Array.from(container.querySelectorAll(".ww-sheet__fact"))
       .find((f) => f.querySelector("span")?.textContent === label)
       ?.querySelector("b")?.textContent
-  const quote = (route: Route, amountOut: bigint, decimals: number, proverTip = 0n) => {
-    const { tip: relayerTip, floor } = routes[route]
-    return { relayerTip, amountOut, decimals, floorAtomic: floor + proverTip, proverTip }
-  }
+  const quote = (route: Route, amountOut: bigint, decimals: number, proverTip = 0n) => ({
+    relayerTip: routes[route].tip,
+    amountOut,
+    decimals,
+    proverTip,
+  })
   const fired = (event: string) =>
     vi.mocked(fireEvent).mock.calls.filter(([name]) => name === event).length
   // The recipient is screened before the CTA can enable.
@@ -197,12 +199,21 @@ describe("WithdrawFreshModal", () => {
     container.remove()
   })
 
-  it("offers every gas share, whatever the ETH floor", async () => {
-    routes.ETH.floor = parseUnits("20", 18)
+  it("holds Review on a gas share the ETH floor would consume", async () => {
+    routes.ETH.floor = parseUnits("4", 18)
     await type("21")
     expect(button("$5").getAttribute("aria-pressed")).toBe("true")
+    expect(button("Review").disabled).toBe(false)
     await click("$1")
     expect(button("$1").getAttribute("aria-pressed")).toBe("true")
+    expect(button("Review").disabled).toBe(true)
+  })
+
+  it("refuses a funds amount of more than two significant figures, and says why", async () => {
+    await type("21.5")
+    expect(button("Review").disabled).toBe(true)
+    expect(container.textContent).toContain(ROUND_AMOUNT_COPY)
+    await type("22")
     expect(button("Review").disabled).toBe(false)
   })
 
@@ -221,58 +232,36 @@ describe("WithdrawFreshModal", () => {
     const ethCalls = routes.ETH.amounts.length
     await type("20")
     // The funds route alone prices a burn; the ETH route is not asked for one.
-    expect(routes.DAI.amounts).toContain(parseUnits("20.1", 18))
+    expect(routes.DAI.amounts).toContain(parseUnits("20", 18))
     expect(routes.ETH.amounts).toHaveLength(ethCalls)
     expect(row("Withdrawal fee")).toBe("$0.10")
     await click("Review")
     expect(row("Arrives as gas")).toBeUndefined()
-    expect(row("Send")).toBe("$20")
-    expect(row("Sending total")).toBe("$20.10")
+    expect(row("Send")).toBe("$19.90")
+    expect(row("Sending total")).toBe("$20")
     expect(row("Network")).toBe("Ethereum · 1 withdrawal")
     expect(faster.legs.at(-1)).toBe(1)
     await click("Withdraw privately")
     expect(submit).toHaveBeenCalledTimes(1)
     const [, input] = submit.mock.calls[0]!
     expect(input).toMatchObject({ gasDisplay: "0", fundsDisplay: "20", fundsAsset: "DAI" })
-    expect(input.quotes.gas).toEqual({
-      relayerTip: 0n,
-      amountOut: 0n,
-      decimals: 18,
-      floorAtomic: 0n,
-    })
+    expect(input.quotes.gas).toEqual({ relayerTip: 0n, amountOut: 0n, decimals: 18 })
   })
 
-  it("hands the gateway the floor the burn was priced on, not a quote a hair off it", async () => {
+  it("prices each burn as the figure typed or chosen, its floor inside it", async () => {
     await pick("USDC")
     await type("20")
-    expect(routes.USDC.amounts.at(-1)).toBe(parseUnits("20.35", 18))
-    // The next quotes answer one atomic unit higher: the burn does not chase them.
-    routes.USDC.floor = parseUnits("0.35", 18) + 1n
-    await click("$10")
-    await click("$5")
-    expect(routes.USDC.amounts.at(-1)).toBe(parseUnits("20.35", 18))
-    await click("Review")
-    expect(row("Withdrawal fee")).toBe("$0.80")
-    await click("Withdraw privately")
-    const [, input] = submit.mock.calls[0]!
-    expect(input.quotes.funds.floorAtomic).toBe(parseUnits("0.35", 18))
-    expect(input.quotes.gas.floorAtomic).toBe(parseUnits("0.45", 18))
+    expect(routes.USDC.amounts.at(-1)).toBe(parseUnits("20", 18))
+    expect(routes.ETH.amounts.at(-1)).toBe(parseUnits("5", 18))
   })
 
-  it("prices each burn with its own floor on top", async () => {
-    await pick("USDC")
-    await type("20")
-    expect(routes.USDC.amounts.at(-1)).toBe(parseUnits("20.35", 18))
-    expect(routes.ETH.amounts.at(-1)).toBe(parseUnits("5.45", 18))
-  })
-
-  it("says when the balance cannot cover the gas share, the fees and the minimum", async () => {
-    walletAsset.balanceAtomic = parseUnits("6", 18)
+  it("says when the balance cannot cover the gas share and the minimum", async () => {
+    walletAsset.balanceAtomic = parseUnits("5.5", 18)
     try {
       await click("MAX")
       expect(input().value).toBe("")
       expect(container.textContent).toContain(
-        "Your balance can't cover the gas share and fees ($5.55) plus the $1 minimum.",
+        "Your balance can't cover the gas share ($5) and the $1 minimum and the withdrawal fee ($0.10).",
       )
       expect(button("Review").disabled).toBe(true)
     } finally {
@@ -280,19 +269,19 @@ describe("WithdrawFreshModal", () => {
     }
   })
 
-  it("MAX leaves room for the gas and both fees, and follows them until the amount is edited", async () => {
+  it("MAX leaves room for the gas share, rounded down to two significant figures, until the amount is edited", async () => {
     await pick("USDC")
     await click("MAX")
-    expect(input().value).toBe("94.2")
+    expect(input().value).toBe("95")
     expect(button("Review").disabled).toBe(false)
     await click("$10")
-    expect(input().value).toBe("89.2")
+    expect(input().value).toBe("90")
 
     // One cent over the balance closes Review, and an edited amount stops following.
-    await type("89.21")
+    await type("90.01")
     expect(button("Review").disabled).toBe(true)
     await click("$15")
-    expect(input().value).toBe("89.21")
+    expect(input().value).toBe("90.01")
   })
 
   it("says what the gas leg's tip was priced on, under the fee, and not on a resume", async () => {
@@ -338,14 +327,14 @@ describe("WithdrawFreshModal", () => {
     expect(row("Withdrawal fee")).toBe("$0.55")
     await pick("USDT")
     await type("20")
-    expect(routes.USDT.amounts.at(-1)).toBe(parseUnits("20.3", 18))
+    expect(routes.USDT.amounts.at(-1)).toBe(parseUnits("20", 18))
     await click("Review")
     expect(row("To")).toBe(`Cold${RECIPIENT}`)
     expect(row("Token")).toBe("USDT")
-    expect(row("Send")).toBe("$20 ≈ 20 USDT")
-    expect(row("Arrives as gas")).toBe("$5 ≈ 0.00167 ETH")
+    expect(row("Send")).toBe("≈ 19.7 USDT")
+    expect(row("Arrives as gas")).toBe("$5 ≈ 0.00152 ETH")
     expect(row("Withdrawal fee")).toBe("$0.75")
-    expect(row("Sending total")).toBe("$25.75")
+    expect(row("Sending total")).toBe("$25")
     expect(row("Network")).toBe("Ethereum · 2 withdrawals")
     expect(container.textContent).toContain("up to 40 minutes")
 
@@ -361,8 +350,8 @@ describe("WithdrawFreshModal", () => {
       gasDisplay: "5",
       fundsAsset: "USDT",
       quotes: {
-        funds: quote("USDT", 20_000_000n, 6),
-        gas: quote("ETH", parseUnits("5", 18) / 3000n, 18),
+        funds: quote("USDT", 19_700_000n, 6),
+        gas: quote("ETH", parseUnits("4.55", 18) / 3000n, 18),
       },
     })
     expect(fireEvent).toHaveBeenCalledWith("withdraw_confirmed")
@@ -433,64 +422,64 @@ describe("WithdrawFreshModal", () => {
       ])
       await act(async () => options[1]!.click())
       expect(speed()).toBe("Faster")
-      expect(routes.DAI.amounts.at(-1)).toBe(parseUnits("20.6", 18))
-      expect(routes.ETH.amounts.at(-1)).toBe(parseUnits("5.45", 18))
+      // The tip comes out of the funds burn, which stays the typed figure.
+      expect(routes.DAI.amounts.at(-1)).toBe(parseUnits("20", 18))
+      expect(routes.ETH.amounts.at(-1)).toBe(parseUnits("5", 18))
       expect(row("Withdrawal fee")).toBe("$1.05")
-      expect(row("Sending total")).toBe("$26.05")
+      expect(row("Sending total")).toBe("$25")
       await click("Withdraw privately")
       expect(submit.mock.calls[0][1].quotes).toEqual({
-        funds: quote("DAI", 20_000_000n, 6, TIP),
-        gas: quote("ETH", parseUnits("5", 18) / 3000n, 18),
+        funds: quote("DAI", 19_400_000n, 6, TIP),
+        gas: quote("ETH", parseUnits("4.55", 18) / 3000n, 18),
       })
     })
 
-    it("keeps a maxed amount and greys Faster out: no tip fits on top of MAX", async () => {
+    it("keeps a maxed amount when Faster is chosen: the tip comes out of it", async () => {
       faster.offer = offer
       await click("MAX")
-      expect(input().value).toBe("94.45")
+      expect(input().value).toBe("95")
       await click("Review")
-      const [, fasterOption] = await openSpeeds()
-      expect(fasterOption!.disabled).toBe(true)
-      expect(fasterOption!.textContent).toBe(`Faster${speedCopy.BALANCE_TIP_BLOCKED_COPY}`)
-      expect(row("Send")).toBe("$94.45")
+      const options = await openSpeeds()
+      await act(async () => options[1]!.click())
+      expect(row("Send")).toBe("$94.40")
       expect(row("Sending total")).toBe("$100")
     })
 
-    it("disables Faster when the balance can't cover the tip", async () => {
-      // $25.55 at Standard leaves $74.45.
-      faster.offer = { ...offer, proverTip: parseUnits("75", 18) }
+    it("disables Faster when the funds burn can't cover the tip", async () => {
+      // $20 less the $0.10 floor leaves $19.90 for a tip.
+      faster.offer = { ...offer, proverTip: parseUnits("19.9", 18) }
       await toReview()
       const [, fasterOption] = await openSpeeds()
       expect(fasterOption!.disabled).toBe(true)
-      expect(fasterOption!.textContent).toBe(`Faster${speedCopy.BALANCE_TIP_BLOCKED_COPY}`)
+      expect(fasterOption!.textContent).toBe(`Faster${speedCopy.FASTER_BLOCKED_COPY}`)
       await act(async () => picker().click())
       await click("Withdraw privately")
       expect(sentTips()).toEqual([0n, 0n])
 
       await mount({ groupId: GROUP, fundsDisplay: "20" })
-      faster.offer = { ...offer, proverTip: parseUnits("74", 18) }
+      faster.offer = { ...offer, proverTip: parseUnits("19.8", 18) }
       await click("Review")
       const [, fits] = await openSpeeds()
       expect(fits!.disabled).toBe(false)
-      expect(fits!.textContent).toBe("FasterAbout 12 min once confirmed · 74 DAI")
+      expect(fits!.textContent).toBe("FasterAbout 12 min once confirmed · 19.8 DAI")
     })
   })
 
   it("offers DAI as a direct withdrawal: its own floor, and no swap estimate to review", async () => {
     await pick("DAI")
     await click("MAX")
-    expect(input().value).toBe("94.45")
+    expect(input().value).toBe("95")
     await type("20")
-    expect(routes.DAI.amounts.at(-1)).toBe(parseUnits("20.1", 18))
+    expect(routes.DAI.amounts.at(-1)).toBe(parseUnits("20", 18))
     await click("Review")
     expect(row("Token")).toBe("DAI")
-    expect(row("Send")).toBe("$20")
+    expect(row("Send")).toBe("$19.90")
     expect(row("Withdrawal fee")).toBe("$0.55")
-    expect(row("Sending total")).toBe("$25.55")
+    expect(row("Sending total")).toBe("$25")
     await click("Withdraw privately")
     expect(submit.mock.calls[0][1]).toMatchObject({
       fundsAsset: "DAI",
-      quotes: { funds: { relayerTip: 0n, floorAtomic: routes.DAI.floor } },
+      quotes: { funds: { relayerTip: 0n } },
     })
   })
 
@@ -618,14 +607,10 @@ describe("WithdrawFreshModal", () => {
   })
 
   describe("the per-withdrawal limit", () => {
-    // Each burn is its own withdrawal: the funds burn, its floor included, may be $2,500, and the
-    // gas burn is a second withdrawal counted on its own.
+    // Each burn is its own withdrawal: the funds burn may be $2,500, and the gas burn is a second
+    // withdrawal counted on its own.
     const notice = () => container.querySelector('[data-testid="limit-notice"]')?.textContent
     const OVER = "Over the $2,500 limit"
-    const rerender = async () => {
-      await click("$10")
-      await click("$5")
-    }
 
     beforeEach(async () => {
       walletAsset.balanceAtomic = parseUnits("10000", 18)
@@ -642,131 +627,42 @@ describe("WithdrawFreshModal", () => {
       expect(info.getAttribute("aria-label")).toBe("About the withdrawal limit")
     })
 
-    it.each([
-      ["DAI", "2499.9"],
-      ["USDC", "2499.65"],
-    ])(
-      "MAX on a large balance stops the %s funds burn, its floor included, at $2,500",
-      async (asset, max) => {
+    it.each(["DAI", "USDC"])(
+      "MAX on a large balance stops the %s funds burn at $2,500",
+      async (asset) => {
         await pick(asset)
         await click("MAX")
-        expect(input().value).toBe(max)
+        expect(input().value).toBe("2500")
         expect(routes[asset as Route].amounts.at(-1)).toBe(parseUnits("2500", 18))
         expect(notice()).toBeUndefined()
         await click("Review")
         await click("Withdraw privately")
-        expect(submit.mock.calls[0][1]).toMatchObject({ fundsDisplay: max, gasDisplay: "5" })
+        expect(submit.mock.calls[0][1]).toMatchObject({ fundsDisplay: "2500", gasDisplay: "5" })
       },
     )
 
-    it("MAX subtracts the funds fee as soon as it is priced, before the gas route answers", async () => {
-      routes.ETH.status = "unavailable"
-      await click("MAX")
-      expect(input().value).toBe("2499.9")
-      expect(notice()).toBeUndefined()
-    })
-
-    it("takes a funds burn of exactly $2,500 and refuses one cent more, offering the maximum", async () => {
-      await type("2499.9")
+    it("takes a funds burn of exactly $2,500 and refuses one over it, offering the maximum", async () => {
+      await type("2500")
       expect(notice()).toBeUndefined()
       expect(button("Review").disabled).toBe(false)
 
-      await type("2499.91")
+      await type("2600")
       expect(notice()).toContain(OVER)
       expect(button("Review").disabled).toBe(true)
-      expect(input().value).toBe("2499.91")
-      await click("Use maximum ($2,499.90)")
-      expect(input().value).toBe("2499.9")
+      expect(input().value).toBe("2600")
+      await click("Use maximum ($2,500)")
+      expect(input().value).toBe("2500")
       expect(button("Review").disabled).toBe(false)
     })
 
-    it("keeps MAX within the limit as the floor moves, and flags a typed amount it pushes over", async () => {
-      await pick("USDC")
-      await click("MAX")
-      expect(input().value).toBe("2499.65")
-      routes.USDC.floor = parseUnits("0.5", 18)
-      await rerender()
-      expect(input().value).toBe("2499.5")
-      expect(notice()).toBeUndefined()
-
-      // A typed amount, not MAX: the field must change for the edit to register.
-      await type("2499")
-      await type("2499.5")
-      routes.USDC.floor = parseUnits("0.6", 18)
-      await rerender()
-      expect(input().value).toBe("2499.5")
-      expect(notice()).toContain(OVER)
-      expect(button("Review").disabled).toBe(true)
-    })
-
-    it("says a moved fee put the reviewed burn over the limit, and holds Confirm", async () => {
-      await type("2499.9")
-      await click("Review")
-      routes.DAI.floor = parseUnits("0.2", 18)
-      // The same sheet renders again, as it does when its quotes refresh.
-      await act(async () =>
-        root.render(
-          <ScreeningProvider screener={passThroughScreener}>
-            <sheet.WithdrawFreshModal recipient={RECIPIENT} onClose={vi.fn()} onDone={onDone} />
-          </ScreeningProvider>,
-        ),
-      )
-      expect(row("Send")).toBe("$2499.90")
-      expect(notice()).toContain(OVER)
-      expect(button("Withdraw privately").disabled).toBe(true)
-    })
-
-    describe("Faster", () => {
-      const TIP = parseUnits("0.5", 18)
-      beforeEach(() => {
-        faster.offer = {
-          proverTip: TIP,
-          standardEtaSeconds: 44 * 60,
-          tippedEtaSeconds: 12 * 60,
-          worstSpeedupSeconds: 30 * 60,
-        }
-      })
-      const openSpeeds = async () => {
-        await act(async () => picker().click())
-        return Array.from(container.querySelectorAll<HTMLButtonElement>('[role="option"]'))
-      }
-
-      it("is blocked when its tip would put a typed amount's funds burn over the limit", async () => {
-        await type("2499.9")
-        await click("Review")
-        const [, fasterOption] = await openSpeeds()
-        expect(fasterOption!.disabled).toBe(true)
-        expect(fasterOption!.textContent).toBe(`Faster${speedCopy.LIMIT_TIP_BLOCKED_COPY}`)
-        await act(async () => picker().click())
-        await click("Withdraw privately")
-        expect(submit.mock.calls[0][1].quotes.funds.proverTip).toBe(0n)
-      })
-
-      it("keeps a maxed amount and refuses the tip that would put it over the limit", async () => {
-        await click("MAX")
-        expect(input().value).toBe("2499.9")
-        await click("Review")
-        const [, fasterOption] = await openSpeeds()
-        expect(fasterOption!.disabled).toBe(true)
-        expect(fasterOption!.textContent).toBe(`Faster${speedCopy.LIMIT_TIP_BLOCKED_COPY}`)
-        expect(row("Send")).toBe("$2499.90")
-        await act(async () => picker().click())
-        await click("Withdraw privately")
-        expect(submit.mock.calls[0][1]).toMatchObject({
-          fundsDisplay: "2499.9",
-          quotes: { funds: { proverTip: 0n } },
-        })
-      })
-    })
-
-    it("resumes a funds leg of exactly $2,500, and refuses one cent more", async () => {
-      await mount({ groupId: GROUP, fundsDisplay: "2499.9", fundsAsset: "DAI" })
+    it("resumes a funds leg of exactly $2,500, and refuses one over it", async () => {
+      await mount({ groupId: GROUP, fundsDisplay: "2500", fundsAsset: "DAI" })
       expect(notice()).toBeUndefined()
       await click("Review")
       await click("Send remaining funds")
-      expect(resumeSubmit.mock.calls[0][1]).toMatchObject({ fundsDisplay: "2499.9" })
+      expect(resumeSubmit.mock.calls[0][1]).toMatchObject({ fundsDisplay: "2500" })
 
-      await mount({ groupId: GROUP, fundsDisplay: "2499.91", fundsAsset: "DAI" })
+      await mount({ groupId: GROUP, fundsDisplay: "2600", fundsAsset: "DAI" })
       expect(notice()).toContain(OVER)
       expect(button("Review").disabled).toBe(true)
     })
@@ -787,7 +683,7 @@ describe("WithdrawFreshModal", () => {
         }),
       }
       await mount(undefined, blocked)
-      await type("2499.9")
+      await type("2500")
       expect(container.textContent).toContain("Sanctioned address")
       expect(button("Review").disabled).toBe(true)
     })
@@ -802,12 +698,12 @@ describe("WithdrawFreshModal", () => {
 
     await click("Review")
     expect(row("Arrives as gas")).toBeUndefined()
-    expect(row("Sending total")).toBe("$20.30")
+    expect(row("Sending total")).toBe("$20")
     expect(row("Network")).toBe("Ethereum · 1 withdrawal")
     await click("Send remaining funds")
     expect(submit).not.toHaveBeenCalled()
     const [, sent] = resumeSubmit.mock.calls[0]
     expect(sent).toMatchObject({ groupId: GROUP, fundsDisplay: "20", gasDisplay: "0" })
-    expect(sent.quotes.funds.floorAtomic).toBe(routes.USDT.floor)
+    expect(sent.quotes.funds.relayerTip).toBe(routes.USDT.tip)
   })
 })

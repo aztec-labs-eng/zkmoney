@@ -30,7 +30,6 @@ import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway
 import { getConfig } from "../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
-  settledFloor,
   SwapFeeNote,
   SwapGasWarning,
   useSwapSimulation,
@@ -40,13 +39,8 @@ import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawA
 import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
 import { estimateText, WithdrawReview } from "./WithdrawReview"
 import { recordBurnDuration } from "./burnTiming"
-import {
-  BALANCE_TIP_BLOCKED_COPY,
-  LIMIT_TIP_BLOCKED_COPY,
-  SpeedRow,
-  useSpeedChoice,
-  useSpeedOutcome,
-} from "./speedChoice"
+import { floorToSigFigs, roundAmountError } from "./roundAmount"
+import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "./speedChoice"
 import {
   LimitNotice,
   OperationLimits,
@@ -58,7 +52,7 @@ import { withdrawalLimitProblem } from "../limits/withdrawalLimit"
 
 /**
  * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient. The typed amount is
- * what the recipient should receive; the route's floor is burned on top of it.
+ * the burn, a round figure (see `roundAmount.ts`); the route's floor comes out of it.
  *
  * The passkey ceremony is the last beat needing the user: the modal holds them through the prepare
  * and sign beats, then `OperationHandOff` closes it while the burn carries on under the bell, with
@@ -112,16 +106,11 @@ export function WithdrawToWalletModal({
 
   const parsed = parseAmount(amount)
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
-  // The typed amount is what the recipient should receive and the route's floor rides on top, so
-  // the burn is the two together. `charged` is the decimal-safe parse: undefined for anything the
-  // burn would reject, which gates the exact-units comparisons below that would otherwise throw.
+  // `charged` is the decimal-safe parse: undefined for anything the burn would reject, which gates
+  // the exact-units comparisons below that would otherwise throw.
   const charged = chargedAmount(amount, "0", DEFAULT_DECIMALS)
-  const sendAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
-  // The floor the route charges, as last learned from its own quote. The floor comes from pricing
-  // the very burn that carries it, so a change prices the route twice: once to learn the floor,
-  // once with it included.
-  const [floor, setFloor] = useState(0n)
-  const burnAtomic = sendAtomic !== undefined ? sendAtomic + floor : undefined
+  const burnAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
+  const roundProblem = charged !== undefined ? roundAmountError(amount) : undefined
   // Kept through the working phase, so a failed or cancelled burn comes back to the same choice.
   const speed = useSpeedChoice({ active: phase !== "amount", node: obsidionWallet?.node })
   // A swap simulation nets its own fees off its input, so it is priced on the burn.
@@ -132,20 +121,21 @@ export function WithdrawToWalletModal({
     network: getConfig().network,
     proverTip: speed.pricedTip,
   })
-  // A floor learned this render re-prices the burn at once, before anything is committed. The fee
-  // shown is the floor the burn carries, which a quote within a cent of it does not move.
-  const learned = settledFloor(floor, quote.fee?.floorAtomic)
-  if (learned !== floor) setFloor(learned)
-  const feeAtomic = quote.fee === undefined ? undefined : learned
+  const feeAtomic = quote.fee?.floorAtomic
   const minimum = parseUnits("1", DEFAULT_DECIMALS)
   // The balance is the deployment's settlement token, which policy values at a stated $1.
   const valuation = NOMINAL_USD_VALUATION
-  // A floor not yet priced counts nothing, so only a known excess shows.
   const problem: LimitProblem | undefined =
     burnAtomic !== undefined ? withdrawalLimitProblem(burnAtomic) : undefined
   // A route that cannot be priced has no fee to charge and no tip to commit to, so it never
-  // validates.
-  const valid = charged !== undefined && parsed >= 1 && quote.fee !== undefined && !problem
+  // validates; nor does a burn its own fee consumes.
+  const valid =
+    burnAtomic !== undefined &&
+    parsed >= 1 &&
+    feeAtomic !== undefined &&
+    burnAtomic > feeAtomic &&
+    !problem &&
+    !roundProblem
   // The tip the burn commits to is the one on screen: a swap confirms only off a settled simulation.
   const swapCommit =
     !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
@@ -155,47 +145,37 @@ export function WithdrawToWalletModal({
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   // Checked apart from `valid`: an amount over both the balance and the limit names the balance.
   const overspent = assetsLoaded && burnAtomic !== undefined && burnAtomic > balance
-  // The fee rides on top, so MAX leaves room for it and keeps the burn within the limit; a fee not
-  // yet priced takes nothing until it lands. The tip is not in MAX: a maxed amount never moves for
-  // it, and Faster is refused below when it would not fit.
   const tipInFee = quote.fee?.proverTip ?? 0n
   const max = walletAsset
     ? withdrawalMaxNet({
         spendableAtomic: balance,
-        feeAtomic: learned - tipInFee,
+        feeAtomic: 0n,
         decimals: DEFAULT_DECIMALS,
         valuation,
       })
     : undefined
+  const maxAtomic = max?.status === "available" ? floorToSigFigs(max.atomic) : undefined
   const maxAmount =
-    max?.status === "available" && max.atomic >= minimum
-      ? formatUnits(max.atomic, DEFAULT_DECIMALS)
+    maxAtomic !== undefined && maxAtomic >= minimum
+      ? formatUnits(maxAtomic, DEFAULT_DECIMALS)
       : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
   const feeFigure =
     feeAtomic === undefined ? "$--" : usdFigure(formatUnits(feeAtomic, DEFAULT_DECIMALS))
-  // Under the $1 minimum there is nothing to send, and the sheet says why.
+  // Under the $1 minimum, or under the fee, there is nothing to send, and the sheet says why.
   const short =
     assetsLoaded &&
     walletAsset &&
     feeAtomic !== undefined &&
-    balance - (feeAtomic - tipInFee) < minimum
-      ? `Your balance can't cover the withdrawal fee (${feeFigure}) plus the $1 minimum.`
+    (balance < minimum || balance <= feeAtomic - tipInFee)
+      ? `Your balance can't cover the $1 minimum and the withdrawal fee (${feeFigure}).`
       : undefined
-  // The tip rides on top too, so what can fall short is the balance or the limit. Judged on the
-  // untipped fee, so the answer holds while a tipped quote loads.
-  let tipBlocked: string | undefined
-  if (speed.offer && feeAtomic !== undefined && sendAtomic !== undefined) {
-    const extra = speed.offer.proverTip - tipInFee
-    if (balance - (feeAtomic + extra) < sendAtomic) tipBlocked = BALANCE_TIP_BLOCKED_COPY
-    else if (withdrawalLimitProblem(sendAtomic + learned + extra))
-      tipBlocked = LIMIT_TIP_BLOCKED_COPY
-  }
-  const speedOutcome = useSpeedOutcome(
-    speed,
-    speed.offer && feeAtomic !== undefined && sendAtomic !== undefined ? !tipBlocked : undefined,
-    tipBlocked,
-  )
+  // The tip comes out of the burn too, so Faster is refused when the burn would not cover it.
+  const covers =
+    speed.offer && feeAtomic !== undefined && burnAtomic !== undefined
+      ? burnAtomic > feeAtomic - tipInFee + speed.offer.proverTip
+      : undefined
+  const speedOutcome = useSpeedOutcome(speed, covers)
   const { proverTip } = speedOutcome
   // The fee on screen was priced with the tip the burn will carry.
   const confirmable =
@@ -203,12 +183,13 @@ export function WithdrawToWalletModal({
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
-  // What the recipient should receive, in the burned asset; a swap route swaps it.
-  const sent = charged !== undefined ? usdFigure(charged) : "$--"
-  const total =
-    burnAtomic !== undefined && feeAtomic !== undefined
-      ? usdFigure(formatUnits(burnAtomic, DEFAULT_DECIMALS))
+  // What the recipient receives: the burn less the fee, or a swap route's estimate of it.
+  const sent =
+    burnAtomic !== undefined && feeAtomic !== undefined && burnAtomic > feeAtomic
+      ? usdFigure(formatUnits(burnAtomic - feeAtomic, DEFAULT_DECIMALS))
       : "$--"
+  const total =
+    burnAtomic !== undefined ? usdFigure(formatUnits(burnAtomic, DEFAULT_DECIMALS)) : "$--"
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
 
   const run = async () => {
@@ -365,6 +346,7 @@ export function WithdrawToWalletModal({
               overspent && <span className="ww-pay__error">Balance not enough</span>
             )}
             {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
+            {roundProblem && <span className="ww-pay__error">{roundProblem}</span>}
             <div className="ww-deposit__input ww-sheet__fact">
               <span>Withdrawal fee</span>
               <b style={{ fontSize: 14 }}>{feeFigure}</b>
@@ -377,7 +359,7 @@ export function WithdrawToWalletModal({
                 <div className="ww-fund__label">
                   <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
                 </div>
-                <SwapGasWarning state={quote} amountAtomic={sendAtomic} />
+                <SwapGasWarning state={quote} amountAtomic={burnAtomic} />
               </>
             )}
             {recipientIsContract && receiveAsset === "ETH" && (
@@ -413,9 +395,7 @@ export function WithdrawToWalletModal({
               recipient={recipient}
               walletName={walletName}
               asset={receiveAsset}
-              send={
-                receiveOption.direct ? sent : `${sent} ≈ ${estimateText(swapCommit, receiveAsset)}`
-              }
+              send={receiveOption.direct ? sent : `≈ ${estimateText(swapCommit, receiveAsset)}`}
               fee={feeFigure}
               total={total}
               speed={<SpeedRow choice={speed} outcome={speedOutcome} />}

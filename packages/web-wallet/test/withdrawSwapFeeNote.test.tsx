@@ -187,24 +187,22 @@ describe("WithdrawToWalletModal — swap fee note", () => {
   it("commits the simulated tip and estimate the confirm step showed", async () => {
     await mount()
     await type("50")
-    // The floor is learned from the first pass; the second prices the burn that carries it.
     await settle()
     expect(container.textContent).toContain("Includes $3 for L1 gas at 1 gwei.")
     await act(async () => button("Review")!.click())
-    // The typed 50 reaches the escrow whole, and the fake pays 99% of it.
-    expect(row("Send")).toBe("$50 ≈ 49.5 USDC")
+    // The escrow gets the typed 50 less the 3.35 floor, and the fake pays 99% of that.
+    expect(row("Send")).toBe("≈ 46.1835 USDC")
     expect(row("Token")).toBe("USDC")
-    expect(row("Sending total")).toBe("$53.35")
+    expect(row("Sending total")).toBe("$50")
     await act(async () => button("Confirm withdrawal")!.click())
 
     expect(submit).toHaveBeenCalledTimes(1)
     const [, recipient, charged, , , receiveAsset, swapCommit] = submit.mock.calls[0]!
     expect(recipient).toBe(RECIPIENT)
-    // The burn is what was typed plus the 3.35 floor on top.
-    expect(charged).toBe("53.35")
+    expect(charged).toBe("50")
     expect(receiveAsset).toBe("USDC")
     // The fake pays (burn - withdrawal tip - portal cut - swap tip) * 0.99 in 6-dp USDC.
-    const swapInput = parseUnits("53.35", 18) - WITHDRAW_RELAYER_TIP - CUT - 3n * 10n ** 18n
+    const swapInput = parseUnits("50", 18) - WITHDRAW_RELAYER_TIP - CUT - 3n * 10n ** 18n
     expect(swapCommit).toEqual({
       relayerTip: 3n * 10n ** 18n,
       amountOut: (swapInput * 99n) / 100n / 10n ** 12n,
@@ -252,7 +250,7 @@ describe("WithdrawToWalletModal — swap fee note", () => {
       }
       const burns = new Set(control.calls.slice(priced).map((c) => c.amount.toString()))
       expect(burns.size).toBe(1)
-      expect(row("Sending total")).toBe("$53.35")
+      expect(row("Sending total")).toBe("$50")
     } finally {
       vi.useRealTimers()
     }

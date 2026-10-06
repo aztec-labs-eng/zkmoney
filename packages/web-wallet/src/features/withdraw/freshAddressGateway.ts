@@ -4,7 +4,8 @@
  * (the picked asset) starts only once the gas burn is mined, or PXE could select the same
  * notes twice. Each leg is its own operation and proof through `runSponsoredBurn`, and one
  * signature covers both; the group id sits on both records and in both burns' meta, so a rescan
- * pairs the legs again. Each burn is its own withdrawal under the per-withdrawal limit. A $0 gas
+ * pairs the legs again. Each burn is the round figure its sheet confirmed, its route's fee inside
+ * it, and its own withdrawal under the per-withdrawal limit. A $0 gas
  * share sends the funds leg alone, under its own signature and no group: an ordinary withdrawal.
  */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -40,17 +41,15 @@ import {
 
 export type FreshLeg = WithdrawalGroupLeg
 
-/** What one leg's confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
+/** What one leg's confirmed quote commits to: the escrow tip, the estimate the record keeps, and the leg's prover tip. */
 export interface FreshLegQuote extends SwapCommit {
-  floorAtomic: bigint
-  /** The leg's prover tip, inside `floorAtomic`. */
   proverTip?: bigint
 }
 
 export interface FreshWithdrawalInput {
   recipient: Address
   recipientAlias?: string
-  /** What the recipient should receive, display units of the wallet asset: the funds and the gas share. */
+  /** What each leg burns, display units of the wallet asset: the funds and the gas share. The fees come out of them. */
   fundsDisplay: string
   gasDisplay: string
   /** What the funds leg lands; the gas leg always lands ETH. */
@@ -116,14 +115,8 @@ export function newWithdrawalGroupId(): Hex {
   return `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`
 }
 
-/** What a leg burns: the amount the recipient should receive plus the route's floor on top. */
-export function freshLegBurnAmount(display: string, floorAtomic: bigint): bigint {
-  return parseUnits(display, DEFAULT_DECIMALS) + floorAtomic
-}
-
 function legBurnAmount(input: FreshWithdrawalInput, leg: FreshLeg): bigint {
-  const display = leg === "gas" ? input.gasDisplay : input.fundsDisplay
-  return freshLegBurnAmount(display, input.quotes[leg].floorAtomic)
+  return parseUnits(leg === "gas" ? input.gasDisplay : input.fundsDisplay, DEFAULT_DECIMALS)
 }
 
 /**
