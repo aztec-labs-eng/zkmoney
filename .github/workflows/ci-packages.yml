@@ -149,8 +149,8 @@ jobs:
           .github/scripts/desired-web-wallet.test.mjs
           .github/scripts/assert-canonical-unmanaged.test.mjs .github/scripts/pool.test.mjs
 
-      - name: Seed-envelope tests
-        run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs
+      - name: Publish-manifest tests
+        run: node --test .github/scripts/publish-manifest.*.test.mjs
 
       - name: Dist-cache key tests
         run: node --test .github/scripts/dist-cache-keys.test.mjs

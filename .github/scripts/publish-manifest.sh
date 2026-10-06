@@ -20,7 +20,8 @@
 #   publish-manifest.sh contracts <target> <full-sha> [slot] contracts+vkeys from the envelope the
 #       deploy wrote at $MANIFEST_SLICE_PATH; oxide block from $OXIDE_MANIFEST_URL plus
 #       $OXIDE_PORTAL, asserted against the envelope's own provenance so the recorded portal can
-#       only come from the read the deploy bound itself to
+#       only come from the read the deploy bound itself to; assets: DAI at that deployment, then
+#       targets/<tier>.json's other assets, each pinned to its manifest entry's cut
 #   [PROMOTE=true] publish-manifest.sh finalize <target> <full-sha>
 #       Without PROMOTE this is safe to run before the roll: it writes the version document the
 #       roll pins while current.json keeps serving the tasks already up. The published version id
@@ -497,12 +498,29 @@ case "${ACTION}" in
     [ -z "${drift}" ] ||
       { echo "contracts envelope at ${SLICE_FILE} describes another deployment: ${drift}" >&2; exit 1; }
 
+    # The target's other assets sit in the same manifest, each pinned to the cut its entry names.
+    extra_assets="$(jq -c '.assets // []' "${TARGET_FILE}")"
+    if [ "${extra_assets}" != "[]" ]; then
+      oxide_doc="$(curl -fsS --max-time 30 "${OXIDE_MANIFEST}")" ||
+        { echo "cannot read ${OXIDE_MANIFEST} to pin ${TARGET}'s assets" >&2; exit 1; }
+      extra_assets="$(jq -c --argjson manifest "${oxide_doc}" '
+        map(. as $asset
+          | ($manifest.deployments // [] | map(select((.portal // "" | ascii_downcase)
+              == ($asset.portal | ascii_downcase))) | first) as $entry
+          | if $entry == null then error("no manifest entry for \($asset.symbol) at \($asset.portal)")
+            else {symbol: $asset.symbol, portal: $entry.portal}
+              + (if ($entry.gitSha // "" | test("^[0-9a-f]{40}$")) then {expectedGitSha: $entry.gitSha}
+                 else {} end)
+            end)' <<< "${extra_assets}")" ||
+        { echo "${TARGET_FILE} lists an asset ${OXIDE_MANIFEST} does not deploy" >&2; exit 1; }
+    fi
+
     doc="$(echo "${doc}" | jq --arg ver "${ver}" --slurpfile envelope "${SLICE_FILE}" \
-      --arg omanifest "${OXIDE_MANIFEST}" '
-      .versions[$ver] += ({
-        oxide: ({manifestUrl: $omanifest, portal: $envelope[0].oxide.portal}
-                + (if $envelope[0].oxide.gitSha then {expectedGitSha: $envelope[0].oxide.gitSha}
-                   else {} end))}
+      --arg omanifest "${OXIDE_MANIFEST}" --argjson extra "${extra_assets}" '
+      ($envelope[0].oxide | if .gitSha then {expectedGitSha: .gitSha} else {} end) as $pin
+      | .versions[$ver] += ({
+        oxide: ({manifestUrl: $omanifest, portal: $envelope[0].oxide.portal} + $pin),
+        assets: ([{symbol: "DAI", portal: $envelope[0].oxide.portal} + $pin] + $extra)}
         + {contracts: $envelope[0].contracts, vkeys: $envelope[0].vkeys})')"
     ;;
 esac
