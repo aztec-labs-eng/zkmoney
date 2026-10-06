@@ -21,6 +21,7 @@ import {
   type TransactionReceipt,
 } from "viem"
 import {
+  composeWireNameHash,
   createRegistrationSipaDeriver,
   depositAmounts,
   deriveStealthKey,
@@ -49,6 +50,7 @@ import {
   readDepositSIPAImplementation,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { getConfig, l1ChainFor, type WebWalletConfig } from "../../config/env"
 import {
   getOxideTuple,
@@ -57,7 +59,13 @@ import {
   requireTupleField,
 } from "../../config/oxideTuple"
 import { registrationRefundConfirmed } from "../onboarding/registrationQuoteRecovery"
-import { healRegistrationDeposits } from "../onboarding/registrationDepositSeed"
+import {
+  healRegistrationDeposits,
+  makeRegistrationDepositSeeder,
+} from "../onboarding/registrationDepositSeed"
+import { accountServiceFor } from "../onboarding/oxideOnboarding"
+import { readRegistrationSchedule, resolveBeneficiary } from "../onboarding/registrationTerms"
+import { loadWalletIdentity } from "../identity/walletIdentity"
 import { registrationRecordForSipa } from "../onboarding/webRegistration"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
@@ -522,17 +530,22 @@ export async function readStrandedToken(
   token: Address,
 ): Promise<{ record: SIPADepositRecord; token: SipaFundingToken; balance: string }> {
   const config = getConfig()
-  // A registration address has a deposit record only once the registration seeds one.
-  const healed = await healRegistrationDeposits(config).then(
-    () => true,
-    () => false,
-  )
   const store = SIPADepositStore.get(new WebStorageAdapter())
-  await store.load()
-  const record = store.get(sipa)
+  const stored = async () => {
+    await store.load()
+    return store.get(sipa)
+  }
+  // A registration address has a deposit record only once one is seeded: from this device's
+  // registration record, else re-derived from the master secret and the wallet's name.
+  const ok = () => true
+  const failed = () => false
+  const healed = await healRegistrationDeposits(config).then(ok, failed)
+  const rederived =
+    (await stored()) !== null || (await rederiveRegistrationDeposit(config, sipa).then(ok, failed))
+  const record = await stored()
   if (!record) {
     throw new Error(
-      healed
+      healed && rederived
         ? "This wallet has no deposit at that address. Open the wallet that made the address and try there."
         : "Couldn't check this wallet's registration addresses. Check your connection and try again.",
     )
@@ -563,4 +576,58 @@ export async function readStrandedToken(
     token: { address: token, symbol, decimals: decimals ?? 18 },
     balance: decimals === undefined ? "All" : formatUnits(balance, decimals),
   }
+}
+
+/**
+ * Seeds this wallet's registration address when it is `sipa`. The derivation needs only the master
+ * secret, the wallet's name and the committed fee, so it works without the registration record,
+ * as on a fresh device whose broadcast never landed. The deployment's schedule fee is tried before
+ * a re-issued claim's terms, since a claim request can count against the account's attempts.
+ */
+async function rederiveRegistrationDeposit(config: WebWalletConfig, sipa: Address) {
+  const identity = loadWalletIdentity()
+  const secret = await getAuthService().getSecretKey()
+  if (!identity?.handle || !secret) return
+  const { tuple, env, publicClient } = await oxideEnvFor(config)
+  const owner = await predictAccountAddress(
+    publicClient,
+    env.factory,
+    deriveBootstrapKey(secret).address,
+  )
+  const nameHash = composeWireNameHash(identity.handle, env.ensDomain)
+  const l2Address = identity.address as Hex
+  const beneficiary = await resolveBeneficiary(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID))
+  const derive = createRegistrationSipaDeriver({
+    publicClient,
+    env,
+    tuple,
+    network: config.network,
+  })
+  const seed = makeRegistrationDepositSeeder({ feeToken: env.feeToken, l1ChainId: env.l1ChainId })
+  const seededAt = async (fee: bigint) => {
+    const derivation = await derive({
+      owner,
+      nameHash,
+      l2Address,
+      fee,
+      beneficiary,
+      masterSecret: secret,
+    })
+    if (derivation.sipaAddress.toLowerCase() !== sipa.toLowerCase()) return false
+    await seed({
+      sipaAddress: derivation.sipaAddress,
+      messageSecret: derivation.sharedSecretSalt,
+      recipientHash: derivation.recipientCommitment,
+      origin: derivation.origin,
+      recipientL2Address: l2Address,
+      registrationFee: fee,
+    })
+    return true
+  }
+  if (await seededAt((await readRegistrationSchedule(config)).fee)) return
+  const claim = await accountServiceFor(config, { secretKey: secret }, identity.handle).signDomain({
+    nameHash,
+    userAddress: owner,
+  })
+  if (claim.terms) await seededAt(BigInt(claim.terms.fee))
 }
