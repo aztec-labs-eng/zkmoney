@@ -1,4 +1,5 @@
-import { useEffect, useMemo, type ReactNode } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   SavingsProvider,
   isSavingsMovePending,
@@ -8,34 +9,43 @@ import {
   useCachedRecords,
   useContractServiceContext,
 } from "@obsidion/front-core"
-import { createSavingsSource, savingsConfigured } from "./savingsGateway"
+import { getConfig } from "../../config/env"
+import { createSavingsSource, getSavingsTuple } from "./savingsGateway"
 import { getSavingsMoveStore } from "./savingsMoveStore"
 
 /** How often a pending move's deposit is looked for. */
 export const SAVINGS_SETTLE_INTERVAL_MS = 30_000
 
 /**
- * Composes the Savings source once the wallet, the account and Main's token service are up, and
- * runs the settle pass while a move is pending. Without a savings asset in the profile the source
- * is null and every Savings surface stays hidden.
+ * Composes the Savings source once the sUSDS deployment, the wallet, the account and Main's token
+ * service are up, and runs the settle pass while a move is pending. Without a sUSDS deployment the
+ * source is null and every Savings surface stays hidden.
  */
 export function WebSavingsProvider({ children }: { children: ReactNode }) {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
   const { contractService } = useContractServiceContext()
-  const configured = savingsConfigured()
+  const [savings, setSavings] = useState<OxideEnvTuple | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    getSavingsTuple(getConfig()).then(
+      (tuple) => !cancelled && setSavings(tuple ?? null),
+      (err) => console.warn("[savings] the sUSDS deployment could not be read:", err),
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [])
   const source = useMemo(
     () =>
-      configured && obsidionWallet && obsidionAccount && tokenService && contractService
-        ? createSavingsSource({
-            wallet: obsidionWallet,
-            account: obsidionAccount,
-            contractService,
-            tokenService,
-          })
+      savings && obsidionWallet && obsidionAccount && tokenService && contractService
+        ? createSavingsSource(
+            { wallet: obsidionWallet, account: obsidionAccount, contractService, tokenService },
+            savings,
+          )
         : null,
-    [configured, obsidionWallet, obsidionAccount, tokenService, contractService],
+    [savings, obsidionWallet, obsidionAccount, tokenService, contractService],
   )
   const { records } = useCachedRecords(useMemo(getSavingsMoveStore, []))
   const pending = records.some(isSavingsMovePending)

@@ -26,7 +26,7 @@ import { useNotificationsPanelOpen } from "./NotificationsPanel"
 import { NotificationsBell } from "./NotificationsBell"
 import { ContactStorage, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { isDemoMode } from "../dev/demoFlag"
-import { savingsConfigured } from "../features/savings/savingsGateway"
+import { useSavingsAvailable } from "../features/savings/savingsGateway"
 import { createContext, useContext, useMemo } from "react"
 import "./shell.css"
 
@@ -71,9 +71,9 @@ const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/set
 const NAV_TABS: NavItem[] = NAV_PHONE.filter(
   ({ path }) => path !== "/contacts" && path !== "/activity" && path !== "/savings",
 )
-/** Savings shows only where the profile lists its asset. */
-const navItems = (items: NavItem[]) =>
-  items.filter((item) => item.path !== "/savings" || savingsConfigured())
+/** Savings shows only once its deployment is known. */
+const navItems = (items: NavItem[], savings: boolean) =>
+  items.filter((item) => item.path !== "/savings" || savings)
 /** Routes that move money: with a name still waiting for its deposit they raise the activation sheet. */
 const ACTIVATION_GATED = new Set(["/deposit", "/send", "/receive", "/withdraw"])
 
@@ -137,6 +137,7 @@ export function SidebarLayout({
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
+  const savings = useSavingsAvailable()
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable = enablePhoneScan && phone && unlocked && !!identity?.handle && !identity.pending &&
     !!loadOnboardedIdentity() && hasWalletEntry() && getDesktopL1Bridge() === null
@@ -293,7 +294,7 @@ export function SidebarLayout({
       </div>
       <hr className="ww-divider" />
       <div className="ww-sidebar__menu">
-        {navItems(phone ? NAV_PHONE : NAV_MAIN).map(navButton)}
+        {navItems(phone ? NAV_PHONE : NAV_MAIN, savings).map(navButton)}
         <hr className="ww-divider" />
         {navButton(NAV_SETTINGS)}
       </div>

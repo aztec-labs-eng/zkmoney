@@ -18,6 +18,8 @@ import {
 import {
   buildSavingsMove,
   createOxideTeeSignerSource,
+  discoverSavingsPortal,
+  loadOxideManifestTuple,
   quoteSavingsMove,
   readSavingsPosition,
   readSavingsVault,
@@ -32,9 +34,11 @@ import {
   type SavingsSource,
   type SkyFactory,
 } from "@obsidion/front-core"
+import { useSyncExternalStore } from "react"
 import { formatUnits, type Address, type Hex } from "viem"
 import { getConfig, type ProfileAsset, type WebWalletConfig } from "../../config/env"
 import { getAssetTuple, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import { createExternalState } from "../../lib/externalState"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
@@ -51,8 +55,46 @@ export const SAVINGS_ASSET = "sUSDS"
 export const savingsAsset = (config: WebWalletConfig): ProfileAsset | undefined =>
   config.assets.find((asset) => asset.symbol === SAVINGS_ASSET)
 
-/** Whether the booted profile lists a savings asset: what shows the Savings surfaces at all. */
-export const savingsConfigured = (): boolean => !!savingsAsset(getConfig())
+const savingsAvailable = createExternalState(false)
+let savingsTuple: { key: string; tuple: Promise<OxideEnvTuple | undefined> } | undefined
+
+/**
+ * The sUSDS deployment, fetched once per profile: the asset the profile lists, else the Sky portal
+ * the DAI entry's escrow factory names, looked up in the one manifest. Undefined where neither
+ * exists; nothing then shows. The factory path is TEMPORARY, for staging profiles that predate
+ * `assets`; it goes once #2338 has deployed them.
+ */
+export function getSavingsTuple(config: WebWalletConfig): Promise<OxideEnvTuple | undefined> {
+  const key = `${config.oxideProfile.manifestUrl}|${config.oxideProfile.portal}`
+  if (savingsTuple?.key !== key) {
+    const tuple = (async () => {
+      const listed = getAssetTuple(config, SAVINGS_ASSET)
+      if (listed) return listed
+      const portal = await discoverSavingsPortal(
+        l1PublicClient(config),
+        await getOxideTuple(config),
+      )
+      if (!portal) return undefined
+      return loadOxideManifestTuple({
+        manifestUrl: config.oxideProfile.manifestUrl,
+        portal,
+        network: config.network,
+      })
+    })()
+    savingsTuple = { key, tuple }
+    tuple.then(
+      (found) => savingsAvailable.set(!!found),
+      () => {
+        if (savingsTuple?.tuple === tuple) savingsTuple = undefined
+      },
+    )
+  }
+  return savingsTuple.tuple
+}
+
+/** Whether a sUSDS deployment has been found for this profile: what shows the Savings surfaces. */
+export const useSavingsAvailable = (): boolean =>
+  useSyncExternalStore(savingsAvailable.subscribe, savingsAvailable.get)
 
 export interface SavingsDeps {
   wallet: ObsidionWallet
@@ -80,16 +122,14 @@ function once<T>(make: () => Promise<T>): () => Promise<T> {
   }
 }
 
-export function createSavingsSource(deps: SavingsDeps): SavingsSource {
+export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): SavingsSource {
   const config = getConfig()
-  const savingsTuple = getAssetTuple(config, SAVINGS_ASSET)
-  if (!savingsTuple) throw new Error(`The profile lists no ${SAVINGS_ASSET} asset`)
   const client = l1PublicClient(config)
   const moves = getSavingsMoveStore()
-  const deployments = once<SavingsDeployments>(async () => {
-    const [main, savings] = await Promise.all([getOxideTuple(config), savingsTuple])
-    return { main, savings }
-  })
+  const deployments = once<SavingsDeployments>(async () => ({
+    main: await getOxideTuple(config),
+    savings,
+  }))
   const factory = once<SkyFactory>(async () => resolveSkyFactory(client, await deployments()))
   const savingsToken = once<TokenService>(async () => {
     const { savings } = await deployments()
