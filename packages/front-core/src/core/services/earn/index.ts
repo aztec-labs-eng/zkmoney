@@ -72,3 +72,6 @@ export type { EarnMockProfile, EarnMockScript, EarnMockSpeed } from "./mockProfi
 
 export { createMockEarnService } from "./MockEarnService"
 export type { MockEarnOptions, MockEarnService } from "./MockEarnService"
+
+export { SavingsMoveStore } from "./SavingsMoveStore"
+export type { SavedSavingsMove, SavingsDeploymentContext } from "./SavingsMoveStore"

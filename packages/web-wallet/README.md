@@ -430,3 +430,8 @@ withdrawals are live under ClaimFPC sponsorship.) Ops: publish and verify the re
 `VITE_PASSKEY_ENVIRONMENT` selects the RP for the wallet: `production` → `auth.zk.money`, `staging`/`preview` → `staging.zk.money`, `prod-preview` → `preview.zk.money`, `local` → `localhost`. Runtime network selection and desktop endpoint overrides cannot change it. Builds reject conflicting `VITE_PASSKEY_RP_ID` overrides and handoff origins from another environment. `passkey-target.json` records the selected environment and RP.
 
 The workflows no longer consume `WEB_WALLET_PASSKEY_RP_ID`. Production uses its configured `WEB_WALLET_CAMPAIGN_URL=https://launch.zk.money`. Staging/Preview GitHub settings can stay in place. Before account restoration, incompatible credential records, active pointers, cached keys and handoff material are removed so disposable accounts can onboard again. See the [browser RP runbook](../../docs/account/web-passkey-rps.md) for deployment order, desktop configuration and browser checks.
+
+
+### Savings integration preparation
+
+`VITE_SAVINGS_LIVE=true` guards the experimental Sky runtime on testnet only and is incompatible with `VITE_EARN_MOCK_RAIL=true`. It is off by default, is not set by preview/deploy workflows, and does not yet mount a live Savings service. The published profile must explicitly select `assets.sUSDS` alongside Main. See [the integration handoff](../../docs/earn/INTEGRATION.md) for the remaining browser adapter and recovery work.

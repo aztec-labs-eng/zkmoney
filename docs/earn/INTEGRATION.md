@@ -1,6 +1,6 @@
 # Savings escrow integration map
 
-Read with [HANDOFF.md](./HANDOFF.md). This is an implementation handoff, not a claim that live wiring exists.
+Read with [HANDOFF.md](./HANDOFF.md). The configuration, valuation, persistence and runtime preparation below are implemented. The browser still mounts the mock; live transfer wiring is unfinished.
 
 ## Source revisions inspected
 
@@ -8,7 +8,7 @@ Read with [HANDOFF.md](./HANDOFF.md). This is an implementation handoff, not a c
 - [Oxide #1074](https://github.com/aztec-labs-eng/oxide/pull/1074), inspected at `32d9c6ab21defc54eb799bfb95661d3046e58f52`.
 - [Wallet #2328](https://github.com/aztec-labs-eng/obsidion-wallet/pull/2328), inspected at `df914ad71434296463762f99119f841f400f6f02`.
 
-These are dependency references, not merged dependencies of this preparation. Re-read their final merge revisions before wiring. The stated order is #1074, then #2328 repinned to its merge. The PoC repository was inaccessible to this session; deployment claims from its thread were not independently verified.
+This draft branch locally incorporates #2328 at the revision above and its #1074 pin. Neither upstream PR was merged on GitHub. Reconcile their final revisions when they land. The stated upstream order is #1074, then #2328 repinned to its merge. The PoC repository was inaccessible to this session; deployment claims from its thread were not independently verified.
 
 ## Existing code and upstream seams
 
@@ -48,19 +48,21 @@ Fees are `releaseTip + portalCut + (escrowTip ?? 0)` for the supported zero-prov
 
 The mock retains approximate timers. These are not staging duration measurements or an SLA. Display estimates only when the live adapter has a defensible source.
 
-## Configuration requirements (not implemented here)
+## Configuration and runtime preparation
 
 Resolve the active profile version's Main and Savings assets by portal pin, using each asset's `manifestUrl` or the primary manifest as fallback. Validate through the shared manifest/config helpers, including mainnet SHA requirements. Both deployments must belong to the intended L1 chain and L2 rollup; do not treat Sky as a newer DAI generation during historical scans.
 
-There is a source discrepancy to resolve with Joe/Mitch: #1037's runbook excludes `skyEscrowFactory` from the manifest and places it in app config; #2328 also parses an optional tuple `skyEscrowFactory`, and the thread says staging added it. Establish the supported precedence explicitly. If both values are present and conflict, refuse to submit rather than guess. Missing Savings config should leave Main working and Savings unavailable.
+`config/savingsConfig.ts` selects `assets.sUSDS` with its own manifest/SHA pin, falling back only to the Main manifest URL. `config/env.ts` carries this into runtime configuration. The optional factory comes from `version.contracts.skyEscrowFactory.address` (not the L2-only `boot.snapshot.contracts`). `validateSavingsDeployments` refuses conflicting factories, wrong chain/rollup and repeated Main/Savings tokens. `readSkySavingsBinding` verifies factory portal/underlying bindings and 18-decimal assets on chain. Missing Savings configuration leaves Main working.
+
+`features/earn/skySavingsRuntime.ts` creates the explicit sUSDS TokenService, connects the deployment-specific signer on request, reads an EarnSnapshot and settles a saved move through the destination claimer. It checks the owner's `isCurrent()` callback before account-bound work, coalesces settlement of a move in one runtime and rejects records from different deployment pairs. The composition root must capture the account/network identity in that callback and recreate the runtime on a change. It is not yet mounted or polled by App.tsx.
 
 The design routes stake release/run through DAI and unstake release/run through Sky. #2328 additionally permits `WithdrawalOptions.escrow.broadcaster` to route the escrow run separately. Verify the actual staging topology and use its resolved broadcasters; do not hardcode the dev workaround. Relayers must watch DAI payouts even for the sUSDS portal.
 
 Keep the mock mainnet refusal. Before enabling a real adapter, follow `EARN_SWITCHOVER_CHECKLIST`: activation and sponsored-rail gates, real availability flags, removal of the mock preview flag. Account changes, logout and deployment changes must stop subscriptions and clear the old service instance.
 
-## Saved moves and restoration (design, not a new parallel store)
+## Saved moves and restoration
 
-Use upstream `SavingsMove` as the protocol record after #2328 lands. Do not duplicate its cryptographic fields or escrow encoding. Wrap it in a versioned front-core record with UI identity/timestamps, operation ID, deployment scope and reconciliation metadata.
+`SavingsMoveStore` wraps upstream `SavingsMove` in a versioned record with operation identity and immutable deployment/recovery context. It serializes strict writes, publishes only after persistence, refuses corrupt/newer blobs and rejects repeated operation IDs. All amounts remain strings on disk. Call `create` inside `runBurn`'s callback, after its withdrawal localId exists and before the token signs. Supply an adapter bound to the original account/rollup; the page-global webStorage reads the active scope dynamically and must not be passed directly to long-lived in-flight work.
 
 The store must be scoped to wallet identity, L1 chain, L2 rollup/version and the source/destination deployment pair. Keep enough immutable context to resume older moves after a profile switches: source/destination portal and token, escrow factory, withdrawal executor, broadcaster choices and deployment block anchors. Do not resolve an old move against whichever deployment happens to be current.
 
@@ -79,3 +81,20 @@ Deriving salts from the master secret and nonce does not itself rediscover the n
 5. Account/deployment switching and wallet restore; verify isolation and discovery before displaying historical growth.
 
 Contract deployment and fleet/relayer operations belong to the deployment owners. The UI should not expose Sky SIPA deposit addresses. The normal observer does not monitor Sky, so successful browser rendering is not evidence of deployment health.
+
+
+## Staging evidence and immediate next steps
+
+Read on October 6, 2026:
+
+- Preview profile: `https://cdn.staging.zk.money/profiles/v5/current.json`, version `0.23.0`. It has no `assets` map. The profile owner must publish both `DAI` (the Main pin) and `sUSDS`; the shared schema rejects an assets map that omits Main.
+- Main portal: `0x12E9Bf217CF5566Bb82253C54400798205E1bE62`.
+- Sky portal: `0x125ab92a8d8a15883b37beab1b50802fdf9b9f64` (`v12-sky`).
+- Factory from Main's manifest: `0xFd43BAA5A11479496c012517F3C5B8A927ac2c98`. Read-only RPC verified its DAI/SUSDS portal and underlying bindings.
+- At Sepolia block `11853718`, 1,000 shares converted to 1,000 assets and `ssr()` was unavailable. This is not evidence of production Sky yield. `readSkySavingsValue` leaves rate unknown.
+
+The addresses above are observations for handoff, not hardcoded runtime defaults. Re-read the live manifests before using them. The CLI PoC currently routes both escrow runs through Main's broadcaster while the release uses the source deployment; confirm this topology with Joe rather than deriving it from the older design text.
+
+Remaining implementation belongs in a real EarnService adapter: live quotes/limits/sponsorship, confirmed fee handling at submit, strict intent creation before burn, source-withdrawal phase mapping, account-scoped polling, settled amount valuation and activity deduplication. Put the real routes behind the activation/sponsored-rail gates before mounting that adapter. Preserve the mock preview until this works.
+
+`settleSavingsMove.onDeposit` now allows the runtime to save the observed deposit before the PXE call. A crash after `store_deposit` succeeds but before the completion write remains unresolved: the SDK documents inbox-index deduplication, so retrying blindly must not be treated as proof of a successful claim. Agree and verify a PXE/on-chain reconciliation API, including restoration after browser-data loss. No funded browser transfer or recovery is claimed complete by this preparation.

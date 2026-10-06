@@ -909,3 +909,32 @@ describe("fetchLiveProfilePortal", () => {
     )
   })
 })
+
+describe("Savings profile selection", () => {
+  it("keeps Main bootable without Savings, and carries an explicit Savings pin and L1 factory", async () => {
+    const profile = testnetProfile()
+    const env = {
+      VITE_NETWORK: "testnet",
+      VITE_CONFIG_PROFILE_URL: "https://profile.example/current.json",
+      VITE_CONFIG_EXPECTED_PROFILE_ID: "staging-v5",
+    }
+    const without = await boot(env, serve(profile))
+    expect(without.config.savings).toBeUndefined()
+    profile.versions["0.0.1"].assets = {
+      DAI: { portal: PORTAL },
+      sUSDS: {
+        portal: "0x2222222222222222222222222222222222222222",
+        manifestUrl: "https://sky.example/manifest.json",
+      },
+    }
+    profile.versions["0.0.1"].contracts.skyEscrowFactory = {
+      address: "0x3333333333333333333333333333333333333333",
+    }
+    const withSavings = await boot(env, serve(profile))
+    expect(withSavings.config.savings).toEqual({
+      profile: { ...profile.versions["0.0.1"].assets.sUSDS, expectedGitSha: undefined },
+      factory: profile.versions["0.0.1"].contracts.skyEscrowFactory.address,
+    })
+    expect(withSavings.config.oxideProfile.portal).toBe(PORTAL)
+  })
+})

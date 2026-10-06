@@ -1,3 +1,4 @@
+import { savingsConfigFromProfile, resolveSavingsLive, type SavingsConfig } from "./savingsConfig"
 import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { Network, createClassArtifactResolver } from "@obsidion/sdk"
 import { campaignOriginFrom } from "./campaignOrigin"
@@ -103,6 +104,8 @@ export type WebWalletConfig = {
    * the boot refuses it on mainnet. Staging previews only, until the Sky adapter lands.
    */
   earnMockRail: boolean
+  savingsLive: boolean
+  savings?: SavingsConfig
   /**
    * TEE enclave base URL (co-signer for oxide-token operations); `/rpc` is
    * appended. Empty means "use the manifest's own enclaveUrl verbatim".
@@ -343,6 +346,7 @@ export function loadConfig(
     admissionGate: false,
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     earnMockRail: resolveEarnMockRail(env, network),
+    savingsLive: resolveSavingsLive(env, network),
     enclaveUrl: defaultEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
     xmtpEnv: resolveXmtpEnv(env, network),
@@ -455,6 +459,11 @@ function mergeProfileConfig(
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL || accountServiceFrom(boot, base),
     xmtpEnv: env.VITE_XMTP_ENV ? base.xmtpEnv : boot.profile.shared.xmtpEnv,
     oxideProfile,
+    savings: savingsConfigFromProfile(
+      oxideProfile,
+      boot.version.assets?.sUSDS,
+      boot.version.contracts.skyEscrowFactory?.address,
+    ),
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
   }
 }

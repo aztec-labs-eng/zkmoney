@@ -103,3 +103,21 @@ describe("settleSavingsMove", () => {
     expect(getContractEvents).not.toHaveBeenCalled()
   })
 })
+
+describe("Savings deposit durability", () => {
+  it("saves the observed deposit before the claim and aborts if saving fails", async () => {
+    const { settleDeps, claims } = deps()
+    let observed: SavingsMove | undefined
+    settleDeps.onDeposit = async (move) => {
+      observed = move
+      expect(claims.savings).not.toHaveBeenCalled()
+      throw new Error("storage unavailable")
+    }
+    await expect(settleSavingsMove(move("in"), settleDeps)).rejects.toThrow("storage unavailable")
+    expect(observed?.deposit).toEqual({ inboxIndex: "12", amount: "34", claimed: false })
+    expect(claims.savings).not.toHaveBeenCalled()
+    settleDeps.onDeposit = async () => {}
+    const result = await settleSavingsMove(observed!, settleDeps)
+    expect(result.move.deposit?.claimed).toBe(true)
+  })
+})

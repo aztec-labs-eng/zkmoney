@@ -23,7 +23,11 @@ The screens, navigation, operation handoff, fee presentation and activity feed a
 
 October 6 preparation updates the port to escrow terminology (`executingEscrow`, `hashes.escrowRun`, `escrowRun` action), splits fee data into `releaseTip`, `portalCut`, `escrowTip` and `total`, and identifies escrow/external recovery locations. The mock preserves its $0.55 transfer fee; new direct-L1 mock quotes have no Sky portal cut. Old saved demo records migrate on load without changing booked amounts, and old `stuck-sweep` links alias to `stuck-escrow`.
 
-No live adapter, new config resolver or real move store was added. No contracts, submodule pins, deployment settings or production services were changed. The mapping and storage/config requirements are in [INTEGRATION.md](./INTEGRATION.md); consume upstream helpers rather than copying their implementation.
+The branch now incorporates Joe's #2328 at `df914ad71434296463762f99119f841f400f6f02`, including its Oxide pin `32d9c6ab21defc54eb799bfb95661d3046e58f52`, through local merge `32a3e333a`. Neither upstream PR was merged on GitHub. The dependency closure builds.
+
+Added integration components: explicit profile selection for sUSDS, factory/chain/rollup checks, SDK reads for share value and rate, a pinned second-token runtime with its own signer, and a strict versioned `SavingsMoveStore`. Settlement can persist a discovered deposit before touching the PXE. These components are **not mounted as a live EarnService**. `VITE_SAVINGS_LIVE=true` is an opt-in guard for the runtime, not a switch that completes UI wiring; it rejects mainnet/sandbox and mixed mock/live builds. No deployment workflow enables it.
+
+Read-only staging verification on October 6 found that the v12 escrow factory connects the published Main and v12-sky portals. At Sepolia block 11853718 the shares converted 1:1; `ssr()` was unavailable, so live APY must stay unknown. The published staging-v5 wallet profile, current version 0.23.0, still has **no assets map**. Main boots normally without one. No shared profile, contracts or production service was changed. See [INTEGRATION.md](./INTEGRATION.md) for exact remaining work.
 
 ## Start the local demo
 
@@ -44,9 +48,9 @@ Web-wallet imports front-core from its build output. After changing front-core, 
 3. Confirm first-release scope: Main ↔ Savings only, or direct Ethereum withdrawal too. Agree the recovery path for failed releases and funded escrows.
 4. Agree how moves are rediscovered after wallet restoration before promising restored earnings/streak history.
 
-Do not merge #2328, repin Oxide, enable live transactions, mark #2198 ready, or deploy contracts as part of this preparation. No message has been sent to Joe. Historical design files remain for provenance and are marked superseded.
+Keep upstream merges, shared profile publication and contract deployment with their owners. Keep #2198 draft. Live transactions remain disabled until the browser adapter and reload recovery are implemented and verified. No message has been sent to Joe. Historical design files remain for provenance and are marked superseded.
 
-## Validation of this preparation
+## Earlier escrow vocabulary validation
 
 - front-core build and web-wallet TypeScript check passed.
 - 109 front-core service/hook tests passed, including reload and completion of an old-format saved mock transfer.
@@ -55,3 +59,8 @@ Do not merge #2328, repin Oxide, enable live transactions, mark #2198 ready, or 
 - Local browser confirmed the Savings screen and the $1,000 transfer quote: one $0.55 fee and $999.45 net. The transfer progressed through Moving and settled at $999.45 with a completed history row and Move to Main enabled.
 
 The upstream PRs report sandbox execution, but this branch has not run a live Sky transfer.
+
+
+## Integration validation, October 6
+
+The SDK dependency closure, front-core build, both wallet TypeScript projects and package graph (33 packages) passed. The 231 selected tests passed (9 SDK, 102 front-core, 120 wallet; the profile fixture was corrected to include Main and its suite rerun). The local mock Savings screen rendered after the dependency rebuild. New checks cover factory/asset mismatches, unknown rates, missing Savings configuration, mainnet refusal, lossless saved amounts, storage-write failure, concurrent writes and reloads. The real contract check was read-only; no funded Main → Savings → Main test has run. Browser submission, live quotes, activity deduplication, automatic polling and recovery UX remain unfinished. In particular, persisting before the PXE claim does not solve a crash after `store_deposit` succeeds but before `claimed` is saved; establish an idempotent reconciliation mechanism before enabling live moves.

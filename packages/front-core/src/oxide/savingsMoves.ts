@@ -43,6 +43,8 @@ export interface SavingsMoveSettleDeps {
   publicClient: Pick<PublicClient, "getContractEvents">
   masterSecret: Fr
   recipient: AztecAddress
+  /** Persist the discovered deposit before asking the PXE to store it. Rejection aborts the claim. */
+  onDeposit?: (move: SavingsMove) => Promise<void>
   /** A move out lands on Main's deployment, a move in on Savings'. */
   main: SavingsMoveDestination
   savings: SavingsMoveDestination
@@ -76,6 +78,7 @@ export async function settleSavingsMove(
       claimed: false,
     }
   }
+  if (!move.deposit) await deps.onDeposit?.({ ...move, deposit })
   try {
     const claimer = await destination.claimer()
     await claimer.claimSweptDeposit({
