@@ -15,9 +15,6 @@ the sdk's
 [`L1WithdrawalFinalizationReader`](../../packages/sdk/src/oxide/withdrawalFinalization.ts), and
 [`buildWithdrawFinalizationCall`](../../packages/sdk/src/oxide/withdrawFinalizationCall.ts).
 
-## Oxide source revision
-
-The repository commits `vendor/oxide` as gitlink [`501bd55de278c69dfd220973026184f0cc5c3a68`](https://github.com/aztec-labs-eng/oxide/tree/501bd55de278c69dfd220973026184f0cc5c3a68). All Oxide behavior in this document was checked against that pin, including [`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/501bd55de278c69dfd220973026184f0cc5c3a68/l1-contracts/src/core/OxidePortal.sol), [`PlainWithdrawalExecutor.sol`](https://github.com/aztec-labs-eng/oxide/blob/501bd55de278c69dfd220973026184f0cc5c3a68/l1-contracts/src/periphery/PlainWithdrawalExecutor.sol), [`WithdrawalSubsidy.sol`](https://github.com/aztec-labs-eng/oxide/blob/501bd55de278c69dfd220973026184f0cc5c3a68/l1-contracts/src/periphery/WithdrawalSubsidy.sol), [`Caps.sol`](https://github.com/aztec-labs-eng/oxide/blob/501bd55de278c69dfd220973026184f0cc5c3a68/l1-contracts/src/core/Caps.sol), and the token's [`withdraw`](https://github.com/aztec-labs-eng/oxide/blob/501bd55de278c69dfd220973026184f0cc5c3a68/noir-projects/oxide_token_contract/src/main.nr) and [published withdrawal log](https://github.com/aztec-labs-eng/oxide/blob/501bd55de278c69dfd220973026184f0cc5c3a68/noir-projects/oxide_token_contract/src/withdrawal.nr). The protocol design is [`engineering-design-docs/withdraw_and_execute.md`](https://github.com/aztec-labs-eng/oxide/blob/501bd55de278c69dfd220973026184f0cc5c3a68/engineering-design-docs/withdraw_and_execute.md) and the relayer's is [`engineering-design-docs/relayer.md`](https://github.com/aztec-labs-eng/oxide/blob/501bd55de278c69dfd220973026184f0cc5c3a68/engineering-design-docs/relayer.md). The client phase machine and tip policy come from the wallet code in this repository.
 
 ## End-to-end flow
 
@@ -156,9 +153,9 @@ The `PlainWithdrawalExecutor` decodes the user payload `(recipient, relayerTip)`
 
 The enclave is a protocol co-signer, not a custodian. It cannot redirect a valid user's withdrawal, and it never holds the escrowed ERC-20. The relayer chooses only who takes the tip and which subsidy to claim. The enclave's registration and signing keys are security-sensitive.
 For the current architecture, use the committed Oxide pin's
-[Enclave](https://github.com/aztec-labs-eng/oxide/blob/501bd55de278c69dfd220973026184f0cc5c3a68/engineering-design-docs/oxide.md#enclave)
+[Enclave](https://github.com/aztec-labs-eng/oxide/blob/9d8858e4b6fd0f1d7d8024fbe532b0659a12f236/engineering-design-docs/oxide.md#enclave)
 and
-[TEE registration](https://github.com/aztec-labs-eng/oxide/blob/501bd55de278c69dfd220973026184f0cc5c3a68/engineering-design-docs/oxide.md#tee-registration)
+[TEE registration](https://github.com/aztec-labs-eng/oxide/blob/9d8858e4b6fd0f1d7d8024fbe532b0659a12f236/engineering-design-docs/oxide.md#tee-registration)
 sections. `docs/bridge/tee-operations.md` predates the current fleet and attestation architecture.
 ULT-639 is marking it RETIRED/STALE, and it must not be used as a current attestation runbook.
 
@@ -170,7 +167,7 @@ Freezing the Portal does not make every unfinished withdrawal fail. Normal `with
 - `refundFrozenDeposit` handles a deposit represented in frozen L2 state.
 - `refundUnprocessedDeposit` handles an L1→L2 Inbox deposit that was never processed before freeze.
 
-These three refund paths require private witnesses. Each refund names an executor and carries a user payload and a relayer payload; the refund proof's public inputs commit to the executor and the user payload's hash, the enclave co-signs them, and the Portal transfers the full refund amount to the executor and calls it with the refund's flow. Possession of the bundle allows submission but not redirection: anyone can submit it to the Portal, which verifies the proof, signature, membership/nullifier constraints, and payload hash. These are migration and recovery operations, not retries of the ordinary client phase machine. Use the committed pin's [`IOxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/501bd55de278c69dfd220973026184f0cc5c3a68/l1-contracts/src/core/interfaces/IOxidePortal.sol) and [`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/501bd55de278c69dfd220973026184f0cc5c3a68/l1-contracts/src/core/OxidePortal.sol) for the exact witness fields and checks. See [the mobile migration integration doc](../state-migration/mobile-migration-integration.md) for the wallet migration design.
+These three refund paths require private witnesses. Each refund names an executor and carries a user payload and a relayer payload; the refund proof's public inputs commit to the executor and the user payload's hash, the enclave co-signs them, and the Portal transfers the full refund amount to the executor and calls it with the refund's flow. Possession of the bundle allows submission but not redirection: anyone can submit it to the Portal, which verifies the proof, signature, membership/nullifier constraints, and payload hash. These are migration and recovery operations, not retries of the ordinary client phase machine. Use the committed pin's [`IOxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/9d8858e4b6fd0f1d7d8024fbe532b0659a12f236/l1-contracts/src/core/interfaces/IOxidePortal.sol) and [`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/9d8858e4b6fd0f1d7d8024fbe532b0659a12f236/l1-contracts/src/core/OxidePortal.sol) for the exact witness fields and checks. See [the mobile migration integration doc](../state-migration/mobile-migration-integration.md) for the wallet migration design.
 
 ## Portal caps and launch verification
 
