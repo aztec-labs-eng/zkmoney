@@ -537,6 +537,63 @@ function serialize<T>(run: () => Promise<T>): Promise<T> {
   return next
 }
 
+export interface RegistrationAddress {
+  claim: NameClaimResponse
+  fee: bigint
+  derivation: RegistrationDerivation
+  /** The deposit record's claim inputs for this address. */
+  seed: RegistrationSipaSeed
+}
+
+/**
+ * This wallet's registration address for `nameHash`. The fee committed into it is the claim's
+ * signed terms' fee, else the schedule's, so the claim comes first. The session commits to this
+ * address and recovery finds it again with the same call.
+ */
+export async function deriveRegistrationAddress(
+  deps: Pick<
+    OxideRegistrationDeps,
+    | "masterSecret"
+    | "l2Address"
+    | "accountService"
+    | "beneficiary"
+    | "scheduleFee"
+    | "deriveRegistrationSipa"
+    | "onStage"
+  >,
+  owner: Address,
+  nameHash: Hex,
+): Promise<RegistrationAddress> {
+  deps.onStage?.("claim")
+  const tClaim = Date.now()
+  const claim = await deps.accountService.signDomain({ nameHash, userAddress: owner })
+  logger.info("[oxideRegistration] NameClaim signed", `${Date.now() - tClaim}ms`)
+  const fee = claim.terms ? BigInt(claim.terms.fee) : await deps.scheduleFee()
+
+  deps.onStage?.("derive")
+  const derivation = await deps.deriveRegistrationSipa({
+    owner,
+    nameHash,
+    l2Address: deps.l2Address,
+    fee,
+    beneficiary: deps.beneficiary,
+    masterSecret: deps.masterSecret,
+  })
+  return {
+    claim,
+    fee,
+    derivation,
+    seed: {
+      sipaAddress: derivation.sipaAddress,
+      messageSecret: derivation.sharedSecretSalt,
+      recipientHash: derivation.recipientCommitment,
+      origin: derivation.origin,
+      recipientL2Address: deps.l2Address,
+      registrationFee: fee,
+    },
+  }
+}
+
 // ── Session ───────────────────────────────────────────────────────────────────
 
 export function startOxideRegistrationSession(
@@ -582,15 +639,11 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     }
   }
 
-  // The claim comes first: the fee the intent commits is the signed terms' fee when the claim
-  // carries terms, so the address cannot be derived until the quote is in hand. The claim is
-  // re-requestable and persists nowhere, so nothing is lost if the session dies before the record
-  // is written.
-  deps.onStage?.("claim")
-  const tClaim = Date.now()
-  let claim: NameClaimResponse
+  // The claim is re-requestable and persists nowhere, so nothing is lost if the session dies before
+  // the record is written.
+  let address: RegistrationAddress
   try {
-    claim = await accountService.signDomain({ nameHash, userAddress: oxideAccount })
+    address = await deriveRegistrationAddress(deps, oxideAccount, nameHash)
   } catch (err) {
     // A name reserved or blocked by policy is a real loss; the wait-and-retry 409s (our own device)
     // propagate typed so the caller retries.
@@ -599,29 +652,11 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     }
     throw err
   }
-  logger.info("[oxideRegistration] NameClaim signed", `${Date.now() - tClaim}ms`)
-  const fee = claim.terms ? BigInt(claim.terms.fee) : await deps.scheduleFee()
-
-  deps.onStage?.("derive")
-  const derivation = await deps.deriveRegistrationSipa({
-    owner: oxideAccount,
-    nameHash,
-    l2Address: deps.l2Address,
-    fee,
-    beneficiary: deps.beneficiary,
-    masterSecret: deps.masterSecret,
-  })
+  const { claim, fee, derivation } = address
 
   // The rail's claim inputs are recorded the moment the derivation exists — the discovery event
   // cannot identify a registration deposit, so this local seed is what credits the funds.
-  await deps.seedSipaDeposit?.({
-    sipaAddress: derivation.sipaAddress,
-    messageSecret: derivation.sharedSecretSalt,
-    recipientHash: derivation.recipientCommitment,
-    origin: derivation.origin,
-    recipientL2Address: deps.l2Address,
-    registrationFee: fee,
-  })
+  await deps.seedSipaDeposit?.(address.seed)
 
   // Durable checkpoint BEFORE the claim: a crash in claim / broadcast leaves an `awaiting_deposit`
   // record the resume tick re-drives. A live record for the SAME name keeps its deposit bookmarks —

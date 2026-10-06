@@ -23,6 +23,7 @@ import {
 import {
   composeWireNameHash,
   createRegistrationSipaDeriver,
+  deriveRegistrationAddress,
   depositAmounts,
   deriveStealthKey,
   isStuckSweep,
@@ -50,7 +51,6 @@ import {
   readDepositSIPAImplementation,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { getConfig, l1ChainFor, type WebWalletConfig } from "../../config/env"
 import {
   getOxideTuple,
@@ -59,12 +59,8 @@ import {
   requireTupleField,
 } from "../../config/oxideTuple"
 import { registrationRefundConfirmed } from "../onboarding/registrationQuoteRecovery"
-import {
-  healRegistrationDeposits,
-  makeRegistrationDepositSeeder,
-} from "../onboarding/registrationDepositSeed"
-import { accountServiceFor } from "../onboarding/oxideOnboarding"
-import { readRegistrationSchedule, resolveBeneficiary } from "../onboarding/registrationTerms"
+import { healRegistrationDeposits } from "../onboarding/registrationDepositSeed"
+import { registrationAddressDeps } from "../onboarding/oxideOnboarding"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { registrationRecordForSipa } from "../onboarding/webRegistration"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -578,56 +574,22 @@ export async function readStrandedToken(
   }
 }
 
-/**
- * Seeds this wallet's registration address when it is `sipa`. The derivation needs only the master
- * secret, the wallet's name and the committed fee, so it works without the registration record,
- * as on a fresh device whose broadcast never landed. The deployment's schedule fee is tried before
- * a re-issued claim's terms, since a claim request can count against the account's attempts.
- */
+/** Seeds this wallet's registration address when it is `sipa`, as on a device with no registration record. */
 async function rederiveRegistrationDeposit(config: WebWalletConfig, sipa: Address) {
   const identity = loadWalletIdentity()
   const secret = await getAuthService().getSecretKey()
   if (!identity?.handle || !secret) return
-  const { tuple, env, publicClient } = await oxideEnvFor(config)
-  const owner = await predictAccountAddress(
-    publicClient,
-    env.factory,
-    deriveBootstrapKey(secret).address,
+  const deps = await registrationAddressDeps(
+    identity.handle,
+    secret,
+    identity.address as Hex,
+    config,
   )
-  const nameHash = composeWireNameHash(identity.handle, env.ensDomain)
-  const l2Address = identity.address as Hex
-  const beneficiary = await resolveBeneficiary(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID))
-  const derive = createRegistrationSipaDeriver({
-    publicClient,
-    env,
-    tuple,
-    network: config.network,
-  })
-  const seed = makeRegistrationDepositSeeder({ feeToken: env.feeToken, l1ChainId: env.l1ChainId })
-  const seededAt = async (fee: bigint) => {
-    const derivation = await derive({
-      owner,
-      nameHash,
-      l2Address,
-      fee,
-      beneficiary,
-      masterSecret: secret,
-    })
-    if (derivation.sipaAddress.toLowerCase() !== sipa.toLowerCase()) return false
-    await seed({
-      sipaAddress: derivation.sipaAddress,
-      messageSecret: derivation.sharedSecretSalt,
-      recipientHash: derivation.recipientCommitment,
-      origin: derivation.origin,
-      recipientL2Address: l2Address,
-      registrationFee: fee,
-    })
-    return true
-  }
-  if (await seededAt((await readRegistrationSchedule(config)).fee)) return
-  const claim = await accountServiceFor(config, { secretKey: secret }, identity.handle).signDomain({
-    nameHash,
-    userAddress: owner,
-  })
-  if (claim.terms) await seededAt(BigInt(claim.terms.fee))
+  const owner = await deps.l1.predictAccountAddress(
+    deps.env.factory,
+    deriveBootstrapKey(secret).address as Address,
+  )
+  const nameHash = composeWireNameHash(identity.handle, deps.env.ensDomain)
+  const { derivation, seed } = await deriveRegistrationAddress(deps, owner, nameHash)
+  if (derivation.sipaAddress.toLowerCase() === sipa.toLowerCase()) await deps.seedSipaDeposit(seed)
 }
