@@ -137,7 +137,8 @@ export async function onboard(
       name: (opts?.consent ?? "decline") === "grant" ? "Share anonymous data" : "No thanks",
     })
     .click()
-  await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: flowTimeout })
+  // Home's balance label: the word, or the account pill where the profile lists a savings asset.
+  await expect(page.getByText(/^(Balance|Main account)$/)).toBeVisible({ timeout: flowTimeout })
   const address = (
     JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as { address: string }
   ).address
