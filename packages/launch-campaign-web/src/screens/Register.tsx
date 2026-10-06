@@ -25,6 +25,7 @@ import {
   PasskeyRefusal,
   type RefusalState,
   UNSUPPORTED_ALGORITHM_REFUSAL,
+  phoneFixes,
 } from "../components/PasskeyRefusal"
 import { LeftoverPasskeyLine } from "../components/LeftoverPasskeyLine"
 import { PhoneHelp } from "../components/PhoneHelp"
@@ -74,16 +75,20 @@ type RunFacts = {
 /** A request open this long before it closed reads as a try that did not finish. */
 const TRIED_MS = 10_000
 
+type PhoneHelpStep = { id: "phoneHelp"; card: PhoneHelpCard }
+type RefusedStep = { id: "refused"; reason: RefusalState; cause?: unknown; leftover?: boolean }
+
 type Step =
   | { id: "pick" }
   | { id: "phoneSteps"; reach: PhoneReach; handle: string; keyFirst?: boolean }
-  | { id: "phoneHelp"; card: PhoneHelpCard }
-  | { id: "phoneLink"; card: PhoneHelpCard; url: string }
+  | PhoneHelpStep
+  /** `from` is the card that offered the link, and where Back returns. */
+  | { id: "phoneLink"; from: PhoneHelpStep | RefusedStep; url: string }
   | { id: "busy"; label: string; cancellable?: boolean }
   | { id: "taken"; handle: string }
   | { id: "blocked"; handle: string }
   | { id: "retry"; handle: string }
-  | { id: "refused"; reason: RefusalState; cause?: unknown; leftover?: boolean }
+  | RefusedStep
   | { id: "error"; message?: string; cause?: unknown; leftover?: boolean }
 
 function normalizeHandle(raw: string): string {
@@ -513,7 +518,7 @@ export function Register({ onClose }: { onClose: () => void }) {
           onSecurityKey={() => keyFromCard(card)}
           onPhoneLink={() => {
             phoneHelpTapped(card, "phone_link")
-            setStep({ id: "phoneLink", card, url: currentPhoneLinkUrl() })
+            setStep({ id: "phoneLink", from: step, url: currentPhoneLinkUrl() })
           }}
           onBack={() => setStep({ id: "pick" })}
         />
@@ -522,19 +527,27 @@ export function Register({ onClose }: { onClose: () => void }) {
   }
 
   if (step.id === "phoneLink") {
-    const { card } = step
+    const { from } = step
     return (
       <Modal className="lcw-sheet--result" onClose={() => setStep({ id: "pick" })}>
         <PhoneLink
           url={step.url}
-          onCopy={() => phoneHelpTapped(card, "copy_link")}
-          onBack={() => setStep({ id: "phoneHelp", card })}
+          // The tap counts are the help card's; a refusal's link sends none.
+          onCopy={() => {
+            if (from.id === "phoneHelp") phoneHelpTapped(from.card, "copy_link")
+          }}
+          onBack={() => setStep(from)}
         />
       </Modal>
     )
   }
 
   if (step.id === "refused") {
+    // A laptop sign-up only: a sign-in's passkey already exists, on whichever device holds it.
+    const phoneLink =
+      attempt.current?.entry !== "passkey" &&
+      currentDevicePosture() === "laptop" &&
+      phoneFixes(step.reason)
     return (
       <Modal className="lcw-sheet--result" onClose={() => setStep({ id: "pick" })}>
         <PasskeyRefusal
@@ -543,6 +556,11 @@ export function Register({ onClose }: { onClose: () => void }) {
           leftover={step.leftover}
           onRetry={() => resume.current()}
           onBack={() => setStep({ id: "pick" })}
+          onPhoneLink={
+            phoneLink
+              ? () => setStep({ id: "phoneLink", from: step, url: currentPhoneLinkUrl() })
+              : undefined
+          }
         />
       </Modal>
     )

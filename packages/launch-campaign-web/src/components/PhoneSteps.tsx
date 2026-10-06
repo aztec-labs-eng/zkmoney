@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import {
+  PHONE_HELP_COPY,
   PHONE_STEPS_COPY,
+  currentUserAgentInfoSync,
+  extensionAnswersPasskeys,
   stepsCopyFor,
   type PasskeyHint,
   type PhoneReach,
@@ -88,6 +91,16 @@ function PasskeyLoss() {
   )
 }
 
+/** One sentence the user acts on in the browser's prompt, shown only where it applies. */
+function StepsNote({ testId, children }: { testId: string; children: string }) {
+  return (
+    <p className="lcw-phone-steps__note" data-testid={testId}>
+      <InfoMark />
+      {children}
+    </p>
+  )
+}
+
 /** The gold box on a sign-up step: what losing the passkey, or the key, means. */
 export function PasskeyWarn({
   alert,
@@ -143,6 +156,8 @@ export function PhoneSteps({
   const copy = keyPicked ? PHONE_STEPS_COPY.noPhone : reachCopy
   const [route, alt] = copy.routes
   const phone = route.hint === "hybrid"
+  const extension = extensionAnswersPasskeys()
+  const windows = currentUserAgentInfoSync().osFamily === "windows"
   return (
     <div
       ref={root}
@@ -170,6 +185,12 @@ export function PhoneSteps({
               <span className="lcw-phone-steps__pill">{route.label}</span>
             </button>
           </div>
+          {/* The Windows line shows twice: under the button here, and in the card below. */}
+          {windows && (
+            <StepsNote testId="phone-steps-windows-under-button">
+              {PHONE_HELP_COPY.windows}
+            </StepsNote>
+          )}
           <div className="lcw-phone-steps__why">
             <p className="lcw-phone-steps__why-title">
               <img src={iconShield} alt="" width={16} height={16} />
@@ -184,6 +205,12 @@ export function PhoneSteps({
             </p>
             <SupportedPasskeys />
             <PasskeyLoss />
+            {extension && (
+              <StepsNote testId="phone-steps-extension">{PHONE_STEPS_COPY.extension}</StepsNote>
+            )}
+            {windows && (
+              <StepsNote testId="phone-steps-windows-in-card">{PHONE_HELP_COPY.windows}</StepsNote>
+            )}
           </div>
         </div>
       ) : (

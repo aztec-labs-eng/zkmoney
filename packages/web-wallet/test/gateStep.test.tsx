@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { PHONE_STEPS_COPY } from "@obsidion/passkey-web"
+import { PHONE_HELP_COPY, PHONE_STEPS_COPY } from "@obsidion/passkey-web"
 import type { GateState } from "../src/features/identity/ceremonyGate"
 
 declare global {
@@ -281,6 +281,92 @@ describe("GateStep", () => {
     const button = byTestId("phone-steps-continue")!
     expect(warn.compareDocumentPosition(split) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(split.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
+
+describe("the creation sheet's lines before the prompt", () => {
+  const MAC =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+  const WINDOWS =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+  const LINUX =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+  const EXTENSION = "phone-steps-extension"
+  const WINDOWS_IN_CARD = "phone-steps-windows-in-card"
+  const WINDOWS_UNDER_BUTTON = "phone-steps-windows-under-button"
+  const LINES = [EXTENSION, WINDOWS_IN_CARD, WINDOWS_UNDER_BUTTON]
+  const native = () => Promise.resolve.bind(Promise, null)
+
+  /** The sheet on `userAgent`: the browser's own passkey functions, or a manager's `create`. */
+  async function open(userAgent: string, extension: boolean) {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
+    Object.defineProperty(navigator, "credentials", {
+      value: { get: native(), create: extension ? async () => null : native() },
+      configurable: true,
+    })
+    await act(async () => root.render(<GateStep state={holding("phone-steps").state} />))
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    delete (navigator as { credentials?: unknown }).credentials
+  })
+
+  it("shows none of them on a Mac whose browser answers passkeys itself", async () => {
+    await open(MAC, false)
+    expect(byTestId("phone-steps")).not.toBeNull()
+    for (const id of LINES) expect(byTestId(id)).toBeNull()
+  })
+
+  it("tells a browser with a password manager's extension to close its pop-up", async () => {
+    await open(MAC, true)
+    expect(byTestId(EXTENSION)!.textContent).toBe(PHONE_STEPS_COPY.extension)
+    expect(byTestId(EXTENSION)!.textContent).toContain("on this computer")
+    expect(byTestId(EXTENSION)!.closest(".ww-phone-steps__why")).not.toBeNull()
+    expect(byTestId(WINDOWS_IN_CARD)).toBeNull()
+    expect(byTestId(WINDOWS_UNDER_BUTTON)).toBeNull()
+  })
+
+  it("tells Windows which device to choose, in the card", async () => {
+    await open(WINDOWS, false)
+    expect(byTestId(WINDOWS_IN_CARD)!.textContent).toBe(PHONE_HELP_COPY.windows)
+    expect(byTestId(WINDOWS_IN_CARD)!.closest(".ww-phone-steps__why")).not.toBeNull()
+    expect(byTestId(EXTENSION)).toBeNull()
+  })
+
+  it("tells Windows which device to choose, under the QR button", async () => {
+    await open(WINDOWS, false)
+    const under = byTestId(WINDOWS_UNDER_BUTTON)!
+    expect(under.textContent).toBe(PHONE_HELP_COPY.windows)
+    expect(under.closest(".ww-phone-steps__why")).toBeNull()
+    const shot = container.querySelector(".ww-phone-steps__shot")!
+    expect(shot.compareDocumentPosition(under) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("keeps the Windows lines off Linux", async () => {
+    await open(LINUX, false)
+    expect(byTestId(WINDOWS_IN_CARD)).toBeNull()
+    expect(byTestId(WINDOWS_UNDER_BUTTON)).toBeNull()
+  })
+
+  it("puts the extension line before the Windows line in the card, and adds no control", async () => {
+    await open(WINDOWS, true)
+    const extension = byTestId(EXTENSION)!
+    expect(
+      extension.compareDocumentPosition(byTestId(WINDOWS_IN_CARD)!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    for (const id of LINES) {
+      expect(byTestId(id)!.tagName).toBe("P")
+      expect(byTestId(id)!.querySelector("button, a, [tabindex]")).toBeNull()
+    }
+    expect(container.querySelectorAll('[role="tooltip"]')).toHaveLength(2)
+  })
+
+  it("shows none of them on the security-key variant", async () => {
+    await open(WINDOWS, true)
+    await click("phone-steps-security-key")
+    for (const id of LINES) expect(byTestId(id)).toBeNull()
   })
 })
 

@@ -178,6 +178,11 @@ export const PHONE_STEPS_COPY = {
         "share one passkey's secret: lose the key, lose the wallet.",
     ],
   },
+  /**
+   * Shown where a password manager's extension answers passkeys in the page. A manager on the phone
+   * is accepted, so the line names this computer's.
+   */
+  extension: "If a password manager pops up on this computer, close it.",
   routes: [
     { hint: "hybrid", label: "Show QR Code" },
     { hint: "security-key", label: SECURITY_KEY_INSTEAD },

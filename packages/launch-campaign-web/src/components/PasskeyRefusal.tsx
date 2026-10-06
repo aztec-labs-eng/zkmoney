@@ -2,6 +2,7 @@ import {
   currentDevicePosture,
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
+  PHONE_HELP_COPY,
   REFUSAL_ROWS,
   currentOpenInBrowserHref,
   refusalFor as sharedRefusalFor,
@@ -94,14 +95,33 @@ export function refusalFor(error: { name: string }): RefusalRow {
 }
 
 /**
+ * A laptop sign-up's refusals that signing up on the phone gets past: this computer answered, the
+ * browser can't reach a phone or use passkeys here, the passkey gave no key material, or the key is
+ * not a supported one. An unsupported manager is not among them: the phone would offer it again.
+ */
+const PHONE_FIXES: ReadonlySet<string> = new Set([
+  "PhoneRequiredError",
+  "PhoneUnreachableError",
+  "NoPrfError",
+  "RelatedOriginPasskeyError",
+])
+
+export function phoneFixes(error: { name: string; kind?: unknown }): boolean {
+  if (error.name === "UnsupportedProviderError") return error.kind === "security-key"
+  return PHONE_FIXES.has(error.name)
+}
+
+/**
  * A policy refusal rendered in the result sheet: the title, the reason in plain words, the cleanup
  * line when the error said a passkey was written, a retry where one can help, and always a Back to
- * name entry (a non-retryable row would otherwise dead-end on the report link).
+ * name entry (a non-retryable row would otherwise dead-end on the report link). With `onPhoneLink`
+ * the phone link is offered too: beside the retry, or as the main button where there is none.
  */
 export function PasskeyRefusal({
   error,
   onRetry,
   onBack,
+  onPhoneLink,
   busy = false,
   cause,
   leftover = false,
@@ -109,6 +129,7 @@ export function PasskeyRefusal({
   error: RefusalState
   onRetry: () => void
   onBack: () => void
+  onPhoneLink?: () => void
   busy?: boolean
   cause?: unknown
   leftover?: boolean
@@ -123,13 +144,15 @@ export function PasskeyRefusal({
   const escapeUrl = row.openInBrowser ? currentBrowserEscapeUrl() : undefined
   const escapeHref = escapeUrl ? currentOpenInBrowserHref(escapeUrl) : undefined
   const RetryButton = escapeHref ? GlassPill : GradientButton
-  const actions = (
+  const PhoneButton = row.retry ? GlassPill : GradientButton
+  const retry = row.retry && (
+    <RetryButton onClick={onRetry} disabled={busy}>
+      Try again
+    </RetryButton>
+  )
+  const rest = (
     <>
-      {row.retry && (
-        <RetryButton onClick={onRetry} disabled={busy}>
-          Try again
-        </RetryButton>
-      )}
+      {onPhoneLink && <PhoneButton onClick={onPhoneLink}>{PHONE_HELP_COPY.phoneLink}</PhoneButton>}
       <GlassPill onClick={onBack}>Back</GlassPill>
     </>
   )
@@ -145,7 +168,17 @@ export function PasskeyRefusal({
       {escapeUrl && escapeHref && (
         <OpenInBrowser href={escapeHref} url={escapeUrl} when="after_miss" />
       )}
-      {escapeHref ? <div className="lcw-result__actions">{actions}</div> : actions}
+      {escapeHref ? (
+        <div className="lcw-result__actions">
+          {retry}
+          {rest}
+        </div>
+      ) : (
+        <>
+          {retry}
+          {onPhoneLink && row.retry ? <div className="lcw-result__actions">{rest}</div> : rest}
+        </>
+      )}
       <ReportErrorLink
         context="campaign:reserve"
         title={`Passkey refused: ${error.name}`}

@@ -196,6 +196,15 @@ describe("copy", () => {
     expect(PHONE_STEPS_COPY.noPhone.models).not.toMatch(/manager|iCloud|Google|1Password/i)
   })
 
+  it("tells a laptop with a password manager's extension to close its pop-up, on this computer only", () => {
+    const { extension } = PHONE_STEPS_COPY
+    expect(extension).toBe("If a password manager pops up on this computer, close it.")
+    // A password manager on the phone is accepted, so the line names this computer's.
+    expect(extension).toMatch(/password manager.*this computer/)
+    // "If": a manager that leaves the request to the browser shows nothing to close.
+    expect(extension).toMatch(/^If /)
+  })
+
   it("the up-front in-app card names the problem and names no step", () => {
     const { title, line } = IN_APP_UP_FRONT_COPY
     expect(title).toBe("Passkeys don't work in this app's browser")
