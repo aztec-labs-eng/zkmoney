@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { getAddress, type Hash, type Hex } from "viem"
-import { SkyRoute } from "@oxide/l1-contracts"
+import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { planSwapOnWithdraw, type ScannedWithdrawEvent } from "@obsidion/sdk"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"

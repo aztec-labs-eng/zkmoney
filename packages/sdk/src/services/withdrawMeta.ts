@@ -31,7 +31,7 @@
 import type { Fr } from "@aztec/aztec.js/fields"
 import type { FieldLike } from "@aztec/aztec.js/abi"
 import { getAddress, isAddress, type Address, type Hex } from "viem"
-import { SkyRoute } from "@oxide/l1-contracts"
+import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { WITHDRAW_META_LEN } from "@obsidion/core/constants"
 import { swapOutputForRoute, swapRouteForOutput } from "../oxide/swapOnWithdraw.js"
 import type { SwapOnWithdrawOutput, WithdrawalGroupLeg } from "@obsidion/core/types"

@@ -90,6 +90,7 @@ const SENTINELS = {
 // resolver-lib mirrors resolver_circuit/content_hash.nr (SIPA-resolution parity) and depends on oxide-lib.
 // tee-enclave hosts LocalTeeSigner (the sandbox in-process signer) and depends on oxide-lib.
 // refund-proof bundles the frozen/unprocessed refund circuits oxide-client re-exports.
+// experiments holds the experiments' clients and depends on l1-contracts and oxide-client.
 const PACKAGES = [
   "oxide-lib",
   "resolver-lib",
@@ -97,6 +98,7 @@ const PACKAGES = [
   "l1-contracts",
   "refund-proof",
   "oxide-client",
+  "experiments",
 ]
 
 function newestMtime(dir) {

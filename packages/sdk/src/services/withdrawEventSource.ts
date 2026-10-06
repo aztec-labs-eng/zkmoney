@@ -7,10 +7,8 @@
 
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { BlockNumber } from "@aztec/foundation/branded-types"
-import {
-  predictSkyEscrowAddressLocally,
-  predictSwapEscrowAddressLocally,
-} from "@oxide/l1-contracts"
+import { predictSkyEscrowAddressLocally } from "@oxide/experiments/sky/sky_savings.js"
+import { predictSwapEscrowAddressLocally } from "@oxide/l1-contracts"
 import type { Address } from "viem"
 import { OxideTokenContract, type Withdraw as WithdrawEvent } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"

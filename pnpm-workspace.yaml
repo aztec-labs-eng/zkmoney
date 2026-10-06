@@ -33,7 +33,7 @@ packages:
   # around web-wallet's built dist, with its own npm lockfile, so the Electron toolchain
   # stays out of the pnpm graph (and out of every root `pnpm i`).
   # Vendored oxide TS packages. The nested aztec_packages workspace inside vendor/oxide is intentionally NOT added
-  # to avoid duplicate @aztec/* installs. Seven packages are included:
+  # to avoid duplicate @aztec/* installs. Eight packages are included:
   #   - oxide-lib: protocol library (codec, encryption, framing,
   #     content_hash, types, da_extractors) + attestation verification
   #     (src/attestation/: pcr0, nitro_attestation, user_data). Every
@@ -53,6 +53,8 @@ packages:
   #     no noir-contracts.js dest.
   #   - oxide-client: canonical claim/transfer/withdraw orchestration
   #     (`submit()`); L2Claimer + the SDK's token-operation path call into it directly.
+  #   - experiments: the oxide experiments' clients, one folder each (sky/: the
+  #     Sky savings escrow's encoders, predictors and withdrawal builder).
   #   - resolver-lib: TS mirror of resolver_circuit / content_hash.nr
   #     (computeSharedSecret / deriveRecipientHash / deriveRecoveryAddress).
   #     Node-only (native secp256k1).
@@ -71,4 +73,5 @@ packages:
   - vendor/oxide/yarn-project/refund-proof
   - vendor/oxide/yarn-project/noir-contracts.js
   - vendor/oxide/yarn-project/oxide-client
+  - vendor/oxide/yarn-project/experiments
   - vendor/oxide/yarn-project/resolver-lib

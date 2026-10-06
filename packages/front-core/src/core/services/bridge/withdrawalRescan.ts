@@ -9,7 +9,7 @@
  */
 
 import { formatUnits, type Hash } from "viem"
-import { SkyRoute } from "@oxide/l1-contracts"
+import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { ScannedWithdrawEvent, WithdrawEventSource } from "@obsidion/sdk"
 import { globalEventEmitter } from "../GlobalEventEmitter"

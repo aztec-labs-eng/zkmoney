@@ -2,7 +2,8 @@ import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import type { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
-import { encodeWithdrawalBroadcast, predictSkyEscrowAddressLocally } from "@oxide/l1-contracts"
+import { encodeWithdrawalBroadcast } from "@oxide/l1-contracts"
+import { predictSkyEscrowAddressLocally } from "@oxide/experiments/sky/sky_savings.js"
 import {
   broadcastL1Operation,
   broadcastL1OperationPair,
