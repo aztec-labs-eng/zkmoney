@@ -26,7 +26,7 @@ const move = (direction: "in" | "out", extra: Partial<SavingsMove> = {}): Saving
   ...extra,
 })
 
-function deps(opts: { deposit?: boolean; claimFails?: boolean } = {}) {
+function deps(opts: { deposit?: boolean; claimFails?: boolean; head?: bigint } = {}) {
   const claims = { main: vi.fn(), savings: vi.fn() }
   const claimer = (side: "main" | "savings") => async () => ({
     claimSweptDeposit: async (params: unknown) => {
@@ -38,8 +38,9 @@ function deps(opts: { deposit?: boolean; claimFails?: boolean } = {}) {
   const getContractEvents = vi.fn(async () =>
     opts.deposit === false ? [] : [{ args: { index: 12n, amount: 34n } }],
   )
+  const getBlockNumber = vi.fn(async () => opts.head ?? 100n)
   const settleDeps: SavingsMoveSettleDeps = {
-    publicClient: { getContractEvents } as never,
+    publicClient: { getContractEvents, getBlockNumber } as never,
     masterSecret,
     recipient,
     main: { portal: MAIN, fromBlock: 3n, claimer: claimer("main") },
@@ -61,6 +62,7 @@ describe("settleSavingsMove", () => {
         eventName: "Deposit",
         args: { recipientCommitment: move("in").recipientCommitment },
         fromBlock: 5n,
+        toBlock: 100n,
       }),
     )
     expect(claims.savings).toHaveBeenCalledWith({
@@ -80,11 +82,48 @@ describe("settleSavingsMove", () => {
     expect(claims.savings).not.toHaveBeenCalled()
   })
 
-  it("waits while the escrow has not deposited", async () => {
+  it("waits while the escrow has not deposited, and searches on from near the head next time", async () => {
     const { settleDeps, claims } = deps({ deposit: false })
     const pending = move("in")
-    expect(await settleSavingsMove(pending, settleDeps)).toEqual({ move: pending })
+    expect(await settleSavingsMove(pending, settleDeps)).toEqual({
+      move: { ...pending, depositScanFrom: "69" },
+    })
     expect(claims.savings).not.toHaveBeenCalled()
+  })
+
+  it("searches from the move's cursor a window at a time", async () => {
+    const { settleDeps, getContractEvents } = deps({ deposit: false, head: 25_000n })
+    const { move: settled } = await settleSavingsMove(
+      move("out", { depositScanFrom: "1000" }),
+      settleDeps,
+    )
+    expect(
+      getContractEvents.mock.calls.map((call) => {
+        const [query] = call as unknown as [{ fromBlock: bigint; toBlock: bigint }]
+        return [query.fromBlock, query.toBlock]
+      }),
+    ).toEqual([
+      [1_000n, 10_999n],
+      [11_000n, 20_999n],
+      [21_000n, 25_000n],
+    ])
+    expect(settled.depositScanFrom).toBe("24969")
+  })
+
+  it("resumes a long search on the next sync", async () => {
+    const { settleDeps, getContractEvents } = deps({ deposit: false, head: 1_000_000n })
+    const { move: settled } = await settleSavingsMove(
+      move("out", { depositScanFrom: "0" }),
+      settleDeps,
+    )
+    expect(getContractEvents).toHaveBeenCalledTimes(20)
+    expect(settled.depositScanFrom).toBe("200000")
+  })
+
+  it("keeps the same move when its cursor is already at the head", async () => {
+    const { settleDeps } = deps({ deposit: false })
+    const atHead = move("in", { depositScanFrom: "100" })
+    expect((await settleSavingsMove(atHead, settleDeps)).move).toBe(atHead)
   })
 
   it("keeps a deposit whose claim failed, for the next sync", async () => {

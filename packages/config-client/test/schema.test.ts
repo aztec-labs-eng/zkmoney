@@ -261,7 +261,17 @@ describe("versions", () => {
     })
 
     it.each([
-      ["leaves out oxide's deployment", { sUSDS }, /without oxide's own deployment/],
+      ["leaves out the wallet token", { sUSDS }, /no assets\.DAI at oxide's own deployment/],
+      [
+        "swap the wallet token's deployment for another asset's",
+        { DAI: sUSDS, sUSDS: DAI },
+        /no assets\.DAI at oxide's own deployment/,
+      ],
+      [
+        "put another asset at oxide's deployment too",
+        { DAI, sUSDS: DAI },
+        /puts assets\.sUSDS at oxide's own deployment, which is assets\.DAI/,
+      ],
       [
         "pins oxide's deployment at another cut",
         { DAI: { ...DAI, expectedGitSha: "e".repeat(40) }, sUSDS },

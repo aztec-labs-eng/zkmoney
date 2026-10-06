@@ -191,6 +191,7 @@ export async function quoteSkyReleaseTip(
     ethUsd: { answer, updatedAt },
     blockTimestamp: block.timestamp,
   })
+  // The margin covers the whole release: the subsidy is capped and can drain, so it need not rise with gas.
   const relayerTip = floor.relayerTip > subsidy ? floor.relayerTip - subsidy : 0n
   return { ...floor, relayerTip, subsidy }
 }

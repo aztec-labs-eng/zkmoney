@@ -4,9 +4,11 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { getAddress } from "viem"
 import {
+  SkyRoute,
   SwapRoute,
   encodeSwapEscrowDeploy,
   encodeWithdrawalBroadcast,
+  predictSkyEscrowAddressLocally,
   predictSwapEscrowAddressLocally,
   type SwapEscrowArgs,
 } from "@oxide/l1-contracts"
@@ -200,6 +202,47 @@ describe("planPayout", () => {
     await expect(
       planPayout(wallet, service, token, burn, { ...options, escrow: escrowRun }),
     ).rejects.toThrow("escrow differs from the withdrawal destination")
+  })
+
+  it("keeps a Sky escrow's args in the burn's meta, and refuses args for another escrow", async () => {
+    const sky = {
+      route: SkyRoute.Stake,
+      factory: getAddress(`0x${"fb".repeat(20)}`),
+      recipientCommitment: `0x${"2c".repeat(32)}` as const,
+      recoveryCommitment: escrowArgs.recoveryCommitment as `0x${string}`,
+      relayerTip: 2n,
+      nonce: `0x${"88".repeat(32)}` as const,
+    }
+    const skyEscrow = EthAddress.fromString(predictSkyEscrowAddressLocally(sky.factory, sky))
+    const run = {
+      target: EthAddress.fromString(sky.factory),
+      payoutToken: EthAddress.fromString(tuple.token),
+      calldata: Buffer.from("c0ffee", "hex"),
+      condition: L1OperationCondition.balance(EthAddress.fromString(tuple.token), skyEscrow),
+    }
+    const escrowRun = { escrow: skyEscrow, userPayload: Buffer.alloc(0), l1Operation: run, sky }
+
+    const planned = await planPayout(
+      wallet,
+      service,
+      token,
+      { ...burn, recipient: skyEscrow },
+      { ...options, escrow: escrowRun },
+    )
+    expect(decodeWithdrawMeta(planned.meta)).toEqual({
+      recipient: getAddress(skyEscrow.toString()),
+      sky,
+    })
+
+    await expect(
+      planPayout(
+        wallet,
+        service,
+        token,
+        { ...burn, recipient: skyEscrow },
+        { ...options, escrow: { ...escrowRun, sky: { ...sky, relayerTip: 3n } } },
+      ),
+    ).rejects.toThrow("Sky escrow args do not derive the withdrawal destination")
   })
 
   it("broadcasts an escrow's run through the broadcaster it names", async () => {

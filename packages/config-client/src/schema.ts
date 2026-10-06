@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 
 /**
  * The store serves one document per published version at `profiles/<generation>/<x.y.z>.json` — this
@@ -123,8 +124,8 @@ const versionSchema = z.strictObject({
   /**
    * Every asset the wallet holds, by token symbol, each a deployment found by its portal in
    * `manifestUrl`, or in `oxide`'s manifest without one: oxide publishes a bridge with no name stack
-   * in a manifest of its own. One is `oxide`'s own deployment, where names and registration live;
-   * `oxide` stays for clients that predate this field.
+   * in a manifest of its own. The wallet token (DAI) is `oxide`'s own deployment, where names and
+   * registration live, and no other asset is; `oxide` stays for clients that predate this field.
    */
   assets: z
     .record(
@@ -293,15 +294,24 @@ export const configProfileSchema = baseSchema.check((ctx) => {
     }
     const assets = Object.entries(version.assets ?? {})
     const isOxides = (portal: string) => portal.toLowerCase() === version.oxide.portal.toLowerCase()
-    if (version.assets && !assets.some(([, pin]) => isOxides(pin.portal))) {
+    const walletToken = version.assets?.[WALLET_TOKEN_SYMBOL]
+    if (version.assets && !(walletToken && isOxides(walletToken.portal))) {
       ctx.issues.push({
         code: "custom",
-        message: `version "${id}" lists assets without oxide's own deployment (${version.oxide.portal})`,
+        message: `version "${id}" lists no assets.${WALLET_TOKEN_SYMBOL} at oxide's own deployment (${version.oxide.portal})`,
         input: version.assets,
-        path: ["versions", id, "assets"],
+        path: ["versions", id, "assets", WALLET_TOKEN_SYMBOL],
       })
     }
     for (const [asset, pin] of assets) {
+      if (asset !== WALLET_TOKEN_SYMBOL && isOxides(pin.portal)) {
+        ctx.issues.push({
+          code: "custom",
+          message: `version "${id}" puts assets.${asset} at oxide's own deployment, which is assets.${WALLET_TOKEN_SYMBOL}`,
+          input: pin,
+          path: ["versions", id, "assets", asset, "portal"],
+        })
+      }
       if (p.network === "mainnet" && !pin.expectedGitSha) {
         ctx.issues.push({
           code: "custom",
