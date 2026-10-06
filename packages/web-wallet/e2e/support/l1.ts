@@ -32,7 +32,7 @@ export interface ManifestDeployment {
   portal: string
   token: string
   registrationController?: string
-  swapEscrowFactory?: string
+  swapEscrowFactoryV2?: string
 }
 
 /** The pinned sandbox deployment: `OXIDE_PORTAL` when set, else the newest entry the launcher wrote. */

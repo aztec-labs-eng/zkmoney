@@ -34,9 +34,9 @@ export function withdrawalNetworkLabel(asset: WithdrawalReceiveAsset | undefined
  * Fail closed instead — DAI always works.
  */
 export function withdrawalReceiveAssets(
-  tuple: Pick<OxideEnvTuple, "swapEscrowFactory">,
+  tuple: Pick<OxideEnvTuple, "swapEscrowFactoryV2">,
 ): readonly WithdrawalReceiveAssetOption[] {
-  const swapReady = tuple.swapEscrowFactory != null
+  const swapReady = tuple.swapEscrowFactoryV2 != null
   return swapReady ? WITHDRAWAL_RECEIVE_ASSETS : WITHDRAWAL_RECEIVE_ASSETS.filter((o) => o.direct)
 }
 

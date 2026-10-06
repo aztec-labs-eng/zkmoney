@@ -1,12 +1,16 @@
 import type { Fr } from "@aztec/foundation/curves/bn254"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import {
+  LegacySwapEscrowFactoryAbi,
   OxidePortalAbi,
   SwapEscrowFactoryAbi,
   SwapRoute,
   encodeEscrowRecoverERC20,
+  encodeLegacySwapEscrowDeploy,
   encodeSwapEscrowDeploy,
+  predictLegacySwapEscrowAddressLocally,
   predictSwapEscrowAddressLocally,
+  type LegacySwapEscrowArgs,
   type SwapEscrowArgs,
 } from "@oxide/l1-contracts"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
@@ -15,16 +19,55 @@ import type { Address, Hex, PublicClient } from "viem"
 import type { SwapOnWithdrawOutput } from "@obsidion/core/types"
 import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
 
-/** The escrow's committed values, re-exported so consumers name the vendored type directly. */
-export type { SwapEscrowArgs } from "@oxide/l1-contracts"
+/** The escrow's committed values, re-exported so consumers name the vendored types directly. */
+export type { LegacySwapEscrowArgs, SwapEscrowArgs } from "@oxide/l1-contracts"
 export { SWAP_ON_WITHDRAW_OUTPUTS } from "@obsidion/core/constants"
 export type { SwapOnWithdrawOutput } from "@obsidion/core/types"
 
 /**
+ * The values an escrow address commits to, in the layout of the factory that derives it. Every new
+ * withdrawal is `v2`. A `legacy` escrow comes from a factory without `daiForGas`; it can still need
+ * its swap run or its DAI recovered.
+ */
+export type SwapEscrowCommitment =
+  | { layout: "v2"; args: SwapEscrowArgs }
+  | { layout: "legacy"; args: LegacySwapEscrowArgs }
+
+export type SwapEscrowLayout = SwapEscrowCommitment["layout"]
+
+export function predictSwapEscrow(factory: Address, commitment: SwapEscrowCommitment): Address {
+  return commitment.layout === "v2"
+    ? predictSwapEscrowAddressLocally(factory, commitment.args)
+    : predictLegacySwapEscrowAddressLocally(factory, commitment.args)
+}
+
+/** `factory.deployAndExecute(args)` calldata in the escrow's layout. */
+export function encodeSwapEscrowExecute(commitment: SwapEscrowCommitment): Hex {
+  return commitment.layout === "v2"
+    ? encodeSwapEscrowDeploy(commitment.args)
+    : encodeLegacySwapEscrowDeploy(commitment.args)
+}
+
+/** `factory.deploy(args)` calldata in the escrow's layout: the clone without the swap. */
+function encodeSwapEscrowDeployOnly(commitment: SwapEscrowCommitment): Hex {
+  return commitment.layout === "v2"
+    ? encodeFunctionData({
+        abi: SwapEscrowFactoryAbi,
+        functionName: "deploy",
+        args: [commitment.args],
+      })
+    : encodeFunctionData({
+        abi: LegacySwapEscrowFactoryAbi,
+        functionName: "deploy",
+        args: [commitment.args],
+      })
+}
+
+/**
  * A swap-on-withdraw, planned before the burn: the withdrawal pays a counterfactual `SwapEscrow`
- * whose CREATE2 address commits to `(route, recipient, recoveryCommitment, relayerTip, nonce)`. The
- * burn and the broadcast that tells relayers to run the swap are built from `escrowArgs` by
- * `planWithdrawal`, through oxide-client's `buildSwapOnWithdraw`, and ride one L2 tx.
+ * whose CREATE2 address commits to `escrowArgs`. The burn and the broadcast that tells relayers to
+ * run the swap are built from `escrowArgs` by `planWithdrawal`, through oxide-client's
+ * `buildSwapOnWithdraw`, and ride one L2 tx.
  */
 export interface SwapOnWithdrawPlan {
   /** The counterfactual escrow the withdrawal must burn to. */
@@ -96,7 +139,8 @@ export function swapInputAmount(amount: bigint, deductions: SwapDeductions): big
 }
 
 export function planSwapOnWithdraw(args: {
-  swapEscrowFactory: Address
+  /** The manifest's `swapEscrowFactoryV2`: the factory whose `Args` carry `daiForGas`. */
+  swapEscrowFactoryV2: Address
   output: SwapOnWithdrawOutput
   /** Final L1 recipient of the swap output (must accept ETH on the ETH route). */
   l1Recipient: Address
@@ -131,6 +175,8 @@ export function planSwapOnWithdraw(args: {
   const escrowArgs: SwapEscrowArgs = {
     route: swapRouteForOutput(args.output),
     recipient: args.l1Recipient,
+    daiForGas: 0n,
+    minEthForGas: 0n,
     recoveryCommitment: deriveRecoveryCommitment(
       args.recovery.salt,
       EthAddress.fromString(args.recovery.account),
@@ -139,7 +185,7 @@ export function planSwapOnWithdraw(args: {
     nonce: args.nonce,
   }
   return {
-    escrow: predictSwapEscrowAddressLocally(args.swapEscrowFactory, escrowArgs),
+    escrow: predictSwapEscrowAddressLocally(args.swapEscrowFactoryV2, escrowArgs),
     escrowArgs,
     deployCalldata: encodeSwapEscrowDeploy(escrowArgs),
     recovery: args.recovery,
@@ -153,8 +199,11 @@ export interface SwapEscrowCall {
 }
 
 /** `SwapEscrowFactory.deployAndExecute(args)`: run the swap and keep the tip — the permissionless self-execution path. */
-export function buildSwapEscrowExecuteCall(factory: Address, args: SwapEscrowArgs): SwapEscrowCall {
-  return { to: factory, data: encodeSwapEscrowDeploy(args) }
+export function buildSwapEscrowExecuteCall(
+  factory: Address,
+  commitment: SwapEscrowCommitment,
+): SwapEscrowCall {
+  return { to: factory, data: encodeSwapEscrowExecute(commitment) }
 }
 
 /**
@@ -170,7 +219,7 @@ export function buildSwapEscrowRecoverCall(params: {
   deployed: boolean
   factory: Address
   escrow: Address
-  args: SwapEscrowArgs
+  commitment: SwapEscrowCommitment
   recovery: SwapRecovery
   signature: Hex
   target: Address
@@ -196,11 +245,7 @@ export function buildSwapEscrowRecoverCall(params: {
     {
       target: params.factory,
       allowFailure: false,
-      callData: encodeFunctionData({
-        abi: SwapEscrowFactoryAbi,
-        functionName: "deploy",
-        args: [params.args],
-      }),
+      callData: encodeSwapEscrowDeployOnly(params.commitment),
     },
     { target: params.escrow, allowFailure: false, callData: recoverData },
   ]

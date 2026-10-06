@@ -105,7 +105,7 @@ let simulatorCache: { key: string; simulator: SwapOnWithdrawSimulator } | undefi
 
 function swapSimulator(client: PublicClient, tuple: OxideEnvTuple): SwapOnWithdrawSimulator {
   const addresses = {
-    swapEscrowFactory: requireTupleField(tuple, "swapEscrowFactory") as Address,
+    swapEscrowFactoryV2: requireTupleField(tuple, "swapEscrowFactoryV2") as Address,
     operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
     token: requireTupleField(tuple, "token") as Address,
   }

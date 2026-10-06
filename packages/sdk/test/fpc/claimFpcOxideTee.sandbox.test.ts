@@ -1051,10 +1051,11 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           router: marker("cc"),
           threePool: marker("dd"),
           ethUsdFeed,
+          daiWethPair: marker("ef"),
         },
       )
       const plan = planSwapOnWithdraw({
-        swapEscrowFactory,
+        swapEscrowFactoryV2: swapEscrowFactory,
         output: "ETH",
         nonce: Fr.random().toString() as `0x${string}`,
         recovery: { account: marker("ab"), salt: Fr.random() },
@@ -1075,8 +1076,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
               proverTip: 0n,
               withdrawal: {
                 ...sandbox.withdrawal,
-                tuple: { ...sandbox.withdrawal.tuple!, swapEscrowFactory },
-                swap: plan,
+                tuple: { ...sandbox.withdrawal.tuple!, swapEscrowFactoryV2: swapEscrowFactory },
+                swap: { ...plan, l1: publicClient as never },
               },
             },
             sponsor,
