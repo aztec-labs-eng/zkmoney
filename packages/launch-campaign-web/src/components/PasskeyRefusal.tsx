@@ -96,12 +96,14 @@ export function refusalFor(error: { name: string }): RefusalRow {
 
 /**
  * A laptop sign-up's refusals that signing up on the phone gets past: this computer answered, the
- * browser can't reach a phone or use passkeys here, the passkey gave no key material, or the key is
- * not a supported one. An unsupported manager is not among them: the phone would offer it again.
+ * browser can't reach a phone or use passkeys here, the passkey can't be backed up or gave no key
+ * material, or the key is not a supported one. An unsupported manager is not among them: the phone
+ * would offer it again.
  */
 const PHONE_FIXES: ReadonlySet<string> = new Set([
   "PhoneRequiredError",
   "PhoneUnreachableError",
+  "DeviceBoundPasskeyError",
   "NoPrfError",
   "RelatedOriginPasskeyError",
 ])

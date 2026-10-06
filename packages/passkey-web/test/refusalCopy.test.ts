@@ -196,13 +196,19 @@ describe("copy", () => {
     expect(PHONE_STEPS_COPY.noPhone.models).not.toMatch(/manager|iCloud|Google|1Password/i)
   })
 
-  it("tells a laptop with a password manager's extension to close its pop-up, on this computer only", () => {
+  it("tells a laptop with a password manager's extension not to save there, on this computer only", () => {
     const { extension } = PHONE_STEPS_COPY
-    expect(extension).toBe("If a password manager pops up on this computer, close it.")
+    expect(extension).toBe(
+      "If a password manager pops up on this computer, don't save the passkey there. Choose " +
+        "another device or hardware key if it offers one.",
+    )
     // A password manager on the phone is accepted, so the line names this computer's.
     expect(extension).toMatch(/password manager.*this computer/)
-    // "If": a manager that leaves the request to the browser shows nothing to close.
+    // "If": a manager that leaves the request to the browser shows nothing.
     expect(extension).toMatch(/^If /)
+    // Closing a manager's window can end the whole sign-up.
+    expect(extension).not.toMatch(/close/i)
+    expect(PHONE_HELP_COPY.extensionTitle).not.toMatch(/phone|bluetooth/i)
   })
 
   it("the up-front in-app card names the problem and names no step", () => {

@@ -188,15 +188,12 @@ export function onPasskeyRequest(listener: (active: boolean) => void): () => voi
 
 /**
  * An extension (1Password, Bitwarden, …) answers WebAuthn inside the page when it has swapped
- * `navigator.credentials.get` or `.create` for its own script. Browser and OS prompts leave both
- * native.
+ * `navigator.credentials.get`, or `.create` for a creation, for its own script. Browser and OS
+ * prompts leave both native.
  */
-export function extensionAnswersPasskeys(): boolean {
-  const replaced = (fn: unknown) =>
-    typeof fn === "function" && !Function.prototype.toString.call(fn).includes("[native code]")
+export function extensionAnswersPasskeys(call: "get" | "create" = "get"): boolean {
   try {
-    const { get, create } = navigator.credentials
-    return replaced(get) || replaced(create)
+    return !Function.prototype.toString.call(navigator.credentials[call]).includes("[native code]")
   } catch {
     return false
   }

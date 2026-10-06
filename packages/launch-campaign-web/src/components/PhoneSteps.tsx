@@ -156,7 +156,9 @@ export function PhoneSteps({
   const copy = keyPicked ? PHONE_STEPS_COPY.noPhone : reachCopy
   const [route, alt] = copy.routes
   const phone = route.hint === "hybrid"
-  const extension = extensionAnswersPasskeys()
+  const extensionNote = extensionAnswersPasskeys("create") && (
+    <StepsNote testId="phone-steps-extension">{PHONE_STEPS_COPY.extension}</StepsNote>
+  )
   const windows = currentUserAgentInfoSync().osFamily === "windows"
   return (
     <div
@@ -205,9 +207,7 @@ export function PhoneSteps({
             </p>
             <SupportedPasskeys />
             <PasskeyLoss />
-            {extension && (
-              <StepsNote testId="phone-steps-extension">{PHONE_STEPS_COPY.extension}</StepsNote>
-            )}
+            {extensionNote}
             {windows && (
               <StepsNote testId="phone-steps-windows-in-card">{PHONE_HELP_COPY.windows}</StepsNote>
             )}
@@ -219,6 +219,7 @@ export function PhoneSteps({
             <p>{PHONE_STEPS_COPY.noPhone.note}</p>
             <p>{PHONE_STEPS_COPY.noPhone.models}</p>
           </PasskeyWarn>
+          {extensionNote}
           <GradientButton
             onClick={() => onChoose([route.hint])}
             className="lcw-phone-steps__continue lcw-phone-steps__primary"

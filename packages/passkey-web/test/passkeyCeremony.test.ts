@@ -90,16 +90,19 @@ describe("extensionAnswersPasskeys", () => {
   it("reads a native get and create as the browser's own prompt", () => {
     install({ get: native(), create: native() })
     expect(extensionAnswersPasskeys()).toBe(false)
+    expect(extensionAnswersPasskeys("create")).toBe(false)
   })
 
-  it("reads a script get as an extension's", () => {
+  it("reads a script get as an extension's, for a sign-in only", () => {
     install({ get: script(), create: native() })
     expect(extensionAnswersPasskeys()).toBe(true)
+    expect(extensionAnswersPasskeys("create")).toBe(false)
   })
 
-  it("reads a script create as an extension's", () => {
+  it("reads a script create as an extension's, for a creation only", () => {
     install({ get: native(), create: script() })
-    expect(extensionAnswersPasskeys()).toBe(true)
+    expect(extensionAnswersPasskeys("create")).toBe(true)
+    expect(extensionAnswersPasskeys()).toBe(false)
   })
 
   it("reads no WebAuthn as no extension", () => {
@@ -107,6 +110,7 @@ describe("extensionAnswersPasskeys", () => {
     expect(extensionAnswersPasskeys()).toBe(false)
     install({})
     expect(extensionAnswersPasskeys()).toBe(false)
+    expect(extensionAnswersPasskeys("create")).toBe(false)
   })
 
   it("reads a lookup that throws as no extension", () => {

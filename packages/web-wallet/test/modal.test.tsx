@@ -397,9 +397,9 @@ describe("Modal", () => {
     })
 
     it("leaves sheets modal when the browser answers the request itself", async () => {
-      const native = Promise.resolve.bind(Promise, null)
+      const get = Promise.resolve.bind(Promise, null)
       Object.defineProperty(navigator, "credentials", {
-        value: { get: native, create: native },
+        value: { get, create: vi.fn() },
         configurable: true,
       })
       await render(
@@ -412,23 +412,6 @@ describe("Modal", () => {
       })
       expect(show).not.toHaveBeenCalled()
       expect(HTMLDialogElement.prototype.showModal).toHaveBeenCalledTimes(1)
-    })
-
-    it("drops to non-modal when an extension has replaced create alone", async () => {
-      Object.defineProperty(navigator, "credentials", {
-        value: { get: Promise.resolve.bind(Promise, null), create: vi.fn() },
-        configurable: true,
-      })
-      await render(
-        <Modal title="Pay" onClose={() => {}}>
-          <button>Pay</button>
-        </Modal>,
-      )
-      await act(async () => {
-        await assert()
-      })
-      expect(show).toHaveBeenCalledTimes(1)
-      expect(dialog().getAttribute("aria-modal")).toBe("true")
     })
   })
 })

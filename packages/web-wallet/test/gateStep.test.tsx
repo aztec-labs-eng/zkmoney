@@ -318,7 +318,7 @@ describe("the creation sheet's lines before the prompt", () => {
     for (const id of LINES) expect(byTestId(id)).toBeNull()
   })
 
-  it("tells a browser with a password manager's extension to close its pop-up", async () => {
+  it("tells a browser with a password manager's extension not to save the passkey there", async () => {
     await open(MAC, true)
     expect(byTestId(EXTENSION)!.textContent).toBe(PHONE_STEPS_COPY.extension)
     expect(byTestId(EXTENSION)!.textContent).toContain("on this computer")
@@ -363,8 +363,16 @@ describe("the creation sheet's lines before the prompt", () => {
     expect(container.querySelectorAll('[role="tooltip"]')).toHaveLength(2)
   })
 
-  it("shows none of them on the security-key variant", async () => {
+  it("keeps the extension line on the security-key variant, which a manager can answer too", async () => {
     await open(WINDOWS, true)
+    await click("phone-steps-security-key")
+    expect(byTestId(EXTENSION)!.textContent).toBe(PHONE_STEPS_COPY.extension)
+    expect(byTestId(WINDOWS_IN_CARD)).toBeNull()
+    expect(byTestId(WINDOWS_UNDER_BUTTON)).toBeNull()
+  })
+
+  it("shows none of them on the security-key variant of a browser that answers itself", async () => {
+    await open(WINDOWS, false)
     await click("phone-steps-security-key")
     for (const id of LINES) expect(byTestId(id)).toBeNull()
   })

@@ -180,9 +180,13 @@ export const PHONE_STEPS_COPY = {
   },
   /**
    * Shown where a password manager's extension answers passkeys in the page. A manager on the phone
-   * is accepted, so the line names this computer's.
+   * is accepted, so the line names this computer's. Closing a manager's window can end the sign-up
+   * and managers word their way past differently, so the line says what not to do and leaves the
+   * rest conditional.
    */
-  extension: "If a password manager pops up on this computer, close it.",
+  extension:
+    "If a password manager pops up on this computer, don't save the passkey there. Choose " +
+    "another device or hardware key if it offers one.",
   routes: [
     { hint: "hybrid", label: "Show QR Code" },
     { hint: "security-key", label: SECURITY_KEY_INSTEAD },
@@ -250,6 +254,8 @@ export const PHONE_HELP_COPY = {
   windows:
     'If Windows offers Windows Hello or "This Windows device", choose "iPhone, iPad or Android ' +
     'device" instead.',
+  /** The title where an extension answers passkeys: its window, not the phone, may have ended it. */
+  extensionTitle: "That didn't finish",
   tryAgain: "Try again",
   phoneLink: "Sign up on your phone instead",
   securityKey: SECURITY_KEY_INSTEAD,
