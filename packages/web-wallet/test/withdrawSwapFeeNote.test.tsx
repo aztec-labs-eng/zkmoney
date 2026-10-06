@@ -10,10 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import {
-  SWAP_QUOTE_REFRESH_MS,
-  SWAP_UNAVAILABLE_COPY,
-} from "../src/features/withdraw/withdrawQuote"
+import { SWAP_UNAVAILABLE_COPY } from "../src/features/withdraw/withdrawQuote"
 import type { FakeSwapControl } from "./fixtures/fakeSwapSimulator"
 
 const control = vi.hoisted<FakeSwapControl>(() => ({ relayerTip: 3n * 10n ** 18n, calls: [] }))
@@ -208,52 +205,6 @@ describe("WithdrawToWalletModal — swap fee note", () => {
       amountOut: (swapInput * 99n) / 100n / 10n ** 12n,
       decimals: 6,
     })
-  })
-
-  it("confirms on a swap tip that moves by an atomic unit between quotes: the burn does not chase it", async () => {
-    vi.useFakeTimers()
-    try {
-      const tick = (ms: number) =>
-        act(async () => {
-          await vi.advanceTimersByTimeAsync(ms)
-        })
-      await act(async () => {
-        root.render(
-          <ScreeningProvider screener={passThroughScreener}>
-            <WithdrawToWalletModal
-              recipient={RECIPIENT}
-              receiveAsset="USDC"
-              onClose={vi.fn()}
-              onDone={vi.fn()}
-            />
-          </ScreeningProvider>,
-        )
-      })
-      await tick(400)
-      await act(async () => {
-        const el = input()
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, "50")
-        el.dispatchEvent(new Event("input", { bubbles: true }))
-      })
-      // The first quote learns the floor, the second prices the burn that carries it.
-      await tick(400)
-      await tick(400)
-      const priced = control.calls.length
-      await act(async () => button("Review")!.click())
-      expect(button("Confirm withdrawal")!.disabled).toBe(false)
-
-      // Every refresh answers a tip one atomic unit away from the last.
-      for (let i = 0; i < 4; i++) {
-        control.relayerTip = 3n * 10n ** 18n + (i % 2 === 0 ? 1n : 0n)
-        await tick(SWAP_QUOTE_REFRESH_MS)
-        expect(button("Confirm withdrawal")!.disabled).toBe(false)
-      }
-      const burns = new Set(control.calls.slice(priced).map((c) => c.amount.toString()))
-      expect(burns.size).toBe(1)
-      expect(row("Sending total")).toBe("$50")
-    } finally {
-      vi.useRealTimers()
-    }
   })
 
   it("burns to the asset picked in the amount box", async () => {

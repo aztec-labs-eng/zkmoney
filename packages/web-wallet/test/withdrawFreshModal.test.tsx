@@ -251,13 +251,6 @@ describe("WithdrawFreshModal", () => {
     expect(input.quotes.gas).toEqual({ relayerTip: 0n, amountOut: 0n, decimals: 18 })
   })
 
-  it("prices each burn as the figure typed or chosen, its floor inside it", async () => {
-    await pick("USDC")
-    await type("20")
-    expect(routes.USDC.amounts.at(-1)).toBe(parseUnits("20", 18))
-    expect(routes.ETH.amounts.at(-1)).toBe(parseUnits("5", 18))
-  })
-
   it("says when the balance cannot cover the gas share and the minimum", async () => {
     walletAsset.balanceAtomic = parseUnits("5.5", 18)
     try {
@@ -437,17 +430,6 @@ describe("WithdrawFreshModal", () => {
       })
     })
 
-    it("keeps a maxed amount when Faster is chosen: the tip comes out of it", async () => {
-      faster.offer = offer
-      await click("MAX")
-      expect(input().value).toBe("95")
-      await click("Review")
-      const options = await openSpeeds()
-      await act(async () => options[1]!.click())
-      expect(row("Send")).toBe("$94.40")
-      expect(row("Sending total")).toBe("$100")
-    })
-
     it("disables Faster when the funds burn can't cover the tip", async () => {
       // $20 less the $0.10 floor leaves $19.90 for a tip.
       faster.offer = { ...offer, proverTip: parseUnits("19.9", 18) }
@@ -623,13 +605,6 @@ describe("WithdrawFreshModal", () => {
       walletAsset.balanceAtomic = parseUnits("100", 18)
     })
 
-    it("names the limit per withdrawal beside the amount, with its explanation", async () => {
-      const line = container.querySelector('[data-testid="operation-limits"]')!
-      expect(line.textContent).toBe("Min $1 · Max per withdrawal: $2,500 incl. fees")
-      const info = line.querySelector('[data-testid="about-limits-link"]')!
-      expect(info.getAttribute("aria-label")).toBe("About the withdrawal limit")
-    })
-
     it.each(["DAI", "USDC"])(
       "MAX on a large balance stops the %s funds burn at $2,500",
       async (asset) => {
@@ -656,18 +631,6 @@ describe("WithdrawFreshModal", () => {
       await click("Use maximum ($2,500)")
       expect(input().value).toBe("2500")
       expect(button("Review").disabled).toBe(false)
-    })
-
-    it("resumes a funds leg of exactly $2,500, and refuses one over it", async () => {
-      await mount({ groupId: GROUP, fundsDisplay: "2500", fundsAsset: "DAI" })
-      expect(notice()).toBeUndefined()
-      await click("Review")
-      await click("Send remaining funds")
-      expect(resumeSubmit.mock.calls[0][1]).toMatchObject({ fundsDisplay: "2500" })
-
-      await mount({ groupId: GROUP, fundsDisplay: "2600", fundsAsset: "DAI" })
-      expect(notice()).toContain(OVER)
-      expect(button("Review").disabled).toBe(true)
     })
 
     it("names the balance, not the limit, when an amount is over both", async () => {

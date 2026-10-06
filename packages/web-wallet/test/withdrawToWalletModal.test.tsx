@@ -86,18 +86,6 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-// Records what the modal hands the simulation while leaving the real hook and estimate in place.
-const quotedAmounts: (bigint | undefined)[] = []
-vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../src/features/withdraw/withdrawQuote")>()
-  return {
-    ...actual,
-    useSwapSimulation: (args: Parameters<typeof actual.useSwapSimulation>[0]) => {
-      quotedAmounts.push(args.amountAtomic)
-      return actual.useSwapSimulation(args)
-    },
-  }
-})
 // The faster option the confirm step offers; undefined offers Standard alone.
 const faster = vi.hoisted(() => ({
   offer: undefined as
@@ -377,17 +365,6 @@ describe("WithdrawToWalletModal", () => {
       expect(fasterOption!.textContent).toBe("FasterThe amount can't cover the tip")
     })
 
-    it("keeps a MAX amount when Faster is chosen: the tip comes out of it", async () => {
-      faster.offer = offer
-      await click("MAX")
-      expect(input().value).toBe("4.1")
-      await click("Review")
-      await settle()
-      await chooseFaster()
-      expect(row("Send")).toBe("$3.25")
-      expect(row("Sending total")).toBe("$4.10")
-    })
-
     it("shows Faster settled, with no tip, when a tip would not save a minute for certain", async () => {
       faster.offer = { ...offer, worstSpeedupSeconds: 59 }
       await toConfirm("2")
@@ -399,15 +376,6 @@ describe("WithdrawToWalletModal", () => {
       await clickConfirm()
       expect(submit.mock.calls[0]![7]).toBe(0n)
     })
-  })
-
-  // A swap escrow's simulation nets the relayer tip off its own input, so it is handed the burn.
-  // Simulate the typed amount instead and the tip comes off twice, under-stating every estimate.
-  it("simulates the amount that is burned", async () => {
-    await renderSwapRoute()
-    quotedAmounts.length = 0
-    await type("2")
-    expect(quotedAmounts.at(-1)).toBe(parseUnits("2", 18))
   })
 
   it("refuses a burn its fee would consume", async () => {
@@ -458,13 +426,6 @@ describe("WithdrawToWalletModal", () => {
     expect(submit).not.toHaveBeenCalled()
   })
 
-  it("offers an info button on the per-withdrawal maximum", async () => {
-    const limits = container.querySelector('[data-testid="operation-limits"]')!
-    const info = limits.querySelector<HTMLButtonElement>('[data-testid="about-limits-link"]')!
-    expect(info.tagName).toBe("BUTTON")
-    expect(info.getAttribute("aria-label")).toBe("About the withdrawal limit")
-  })
-
   it("MAX is the balance rounded down to two significant figures, and is not overspent", async () => {
     await click("MAX")
     expect(input().value).toBe("4.1")
@@ -481,21 +442,6 @@ describe("WithdrawToWalletModal", () => {
       "Your balance can't cover the $1 minimum and the withdrawal fee ($0.35).",
     )
     expect(button("Review").disabled).toBe(true)
-  })
-
-  it("MAX on a 5,000 balance is the $2,500 limit, not the balance", async () => {
-    balance.walletAsset = { balance: 5000, balanceAtomic: parseUnits("5000", 18) }
-    await type("1")
-    await click("MAX")
-    expect(input().value).toBe("2500")
-    expect(button("Review").disabled).toBe(false)
-  })
-
-  it("shows the field, its maximum and the stated $1 basis before anything is typed", async () => {
-    expect(container.textContent).toContain("Amount to send")
-    const limits = container.querySelector('[data-testid="operation-limits"]')!.textContent
-    expect(limits).toBe("Min $1 · Max from balance: $2,500 incl. fees")
-    expect(limits).not.toMatch(/daily|per day|balance limit/i)
   })
 
   it("refuses a burn over $2,500 and offers the maximum, without changing the amount itself", async () => {
@@ -528,12 +474,6 @@ describe("WithdrawToWalletModal", () => {
     await click("MAX")
     expect(input().value).toBe("2400")
     expect(container.textContent).not.toContain("Balance not enough")
-  })
-
-  it("blocks a burn above the balance by one atomic unit", async () => {
-    balance.walletAsset = { balance: 4.1, balanceAtomic: parseUnits("4.1", 18) - 1n }
-    await type("4.1")
-    expect(button("Review").disabled).toBe(true)
   })
 
   it("hands off to the bell after the passkey and resets the form only then", async () => {

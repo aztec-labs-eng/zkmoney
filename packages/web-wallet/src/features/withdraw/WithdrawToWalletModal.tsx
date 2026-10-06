@@ -182,7 +182,7 @@ export function WithdrawToWalletModal({
   const busyLabel = useBusyLabel()
   // What the recipient receives: the burn less the fee, or a swap route's estimate of it.
   const sent =
-    burnAtomic !== undefined && feeAtomic !== undefined && burnAtomic > feeAtomic
+    burnAtomic !== undefined && feeAtomic !== undefined && !consumed
       ? usdFigure(formatUnits(burnAtomic - feeAtomic, DEFAULT_DECIMALS))
       : "$--"
   const total =
