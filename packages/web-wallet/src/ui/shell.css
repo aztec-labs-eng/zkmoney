@@ -6653,7 +6653,7 @@ details[open] .ww-withdraw__warning-chevron {
   color: #56e79d;
 }
 
-/* The calculator, on the page card and in its sheet. */
+/* The calculator sheet. */
 .ww-calc {
   display: flex;
   flex-direction: column;
@@ -6663,11 +6663,8 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-calc__fields {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-.ww-calc[data-detailed] .ww-calc__fields {
   grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px;
 }
 .ww-calc__field {
   display: grid;
@@ -6728,10 +6725,6 @@ details[open] .ww-withdraw__warning-chevron {
   font-weight: 600;
   color: var(--text-primary);
 }
-.ww-calc__result em {
-  font-style: normal;
-  color: #56e79d;
-}
 .ww-calc__legend {
   display: flex;
   flex-wrap: wrap;
@@ -6750,17 +6743,6 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-calc i[data-kind="earned"] {
   background: #56e79d;
-}
-.ww-calc__split {
-  height: 8px;
-  border-radius: var(--radius-full);
-  background: #56e79d;
-  overflow: hidden;
-}
-.ww-calc__split i {
-  display: block;
-  height: 100%;
-  background: rgba(255, 255, 255, 0.25);
 }
 .ww-calc__bars {
   display: flex;
@@ -6984,7 +6966,7 @@ details[open] .ww-withdraw__warning-chevron {
 }
 
 @media (max-width: 640px) {
-  .ww-calc[data-detailed] .ww-calc__fields {
+  .ww-calc__fields {
     grid-template-columns: 1fr;
   }
 }

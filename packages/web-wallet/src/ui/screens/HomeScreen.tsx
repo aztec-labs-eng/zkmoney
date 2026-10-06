@@ -126,7 +126,7 @@ export function HomeScreen() {
     },
     claimAsked,
   )
-  const { entries, savingsEntries, hydrated, detailModals } = useActivityEntries()
+  const { entries, savingsEntries, savingsHydrated, hydrated, detailModals } = useActivityEntries()
   const customEndpoints = customEndpointsLabel(getConfig().endpoints)
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
   const feedEntries = entries.filter((entry) => !entry.incomingRequest)
@@ -253,11 +253,18 @@ export function HomeScreen() {
       </div>
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
-        <HomeTransactions
-          entries={savingsEntries}
-          hydrated={hydrated}
-          onViewAll={() => navigate("/activity")}
-        />
+        savingsHydrated && savingsEntries.length === 0 ? (
+          <div className="ww-home__cta">
+            <DepositArt label="Add funds" note="From Main" />
+            <PrimaryGradientButton title="Add funds" onClick={() => setSheet("in")} />
+          </div>
+        ) : (
+          <HomeTransactions
+            entries={savingsEntries}
+            hydrated={savingsHydrated}
+            onViewAll={() => navigate("/activity")}
+          />
+        )
       ) : (
         <>
           {hydrated &&
@@ -293,12 +300,7 @@ export function HomeScreen() {
         {onSavings ? (
           <div className="ww-savings__main">
             {card}
-            <SavingsCards
-              apy={apy}
-              value={savingsText}
-              onMove={openMove}
-              onCalculator={() => setSheet("calculator")}
-            />
+            <SavingsCards apy={apy} value={savingsText} onMove={openMove} />
           </div>
         ) : (
           card

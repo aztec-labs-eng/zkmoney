@@ -441,6 +441,8 @@ export interface ActivityEntriesState {
   entries: ActivityEntry[]
   /** The Savings account's feed: its moves, as it sees them. */
   savingsEntries: ActivityEntry[]
+  /** True once the move store has loaded, so an empty Savings feed is known to be empty. */
+  savingsHydrated: boolean
   /** True once every source has served its last-known state from storage. */
   hydrated: boolean
   detailModals: ReactNode
@@ -504,7 +506,9 @@ export function useActivityEntries(): ActivityEntriesState {
   const directory = useContactsDirectory()
   const { tokenService } = useAssetContext()
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
-  const { records: savingsMoves } = useCachedRecords(useMemo(getSavingsMoveStore, []))
+  const { records: savingsMoves, hydrated: savingsHydrated } = useCachedRecords(
+    useMemo(getSavingsMoveStore, []),
+  )
   const savingsSource = useSavingsSource()
   const savingsSharePrice = useSavingsPosition().position?.sharePrice
   // A move's detail, by its burn's record id; held by id so the settle pass advances it in place.
@@ -1105,6 +1109,7 @@ export function useActivityEntries(): ActivityEntriesState {
   return {
     entries,
     savingsEntries,
+    savingsHydrated,
     hydrated:
       depositsHydrated &&
       withdrawalsHydrated &&

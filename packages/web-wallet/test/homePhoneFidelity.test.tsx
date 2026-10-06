@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   claimFragment: null as string | null,
   clearClaimStash: vi.fn(),
   endpoints: {} as Record<"node" | "l1Rpc" | "enclave", { source: string; isDefault: boolean }>,
+  savings: { available: false, position: null as unknown, hydrated: false, moves: [] as unknown[] },
 }))
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
@@ -23,8 +24,12 @@ vi.mock("react-router-dom", async (original) => ({
 }))
 vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => state.phone }))
 vi.mock("@obsidion/front-core", () => ({
-  useBalance: () => ({ walletBalance: 0, balanceKnown: true }),
-  useSavings: () => ({ available: false, position: null, hydrated: false, moves: [] }),
+  useBalance: () => ({ walletBalance: "0", balanceKnown: true }),
+  useSavings: () => state.savings,
+  useSavingsPosition: () => ({
+    position: state.savings.position,
+    hydrated: state.savings.hydrated,
+  }),
   isPaylinkWindowRevert: () => false,
   INTERRUPTED_ERRORS: {},
   useAztecContext: () => ({}),
@@ -167,6 +172,7 @@ vi.mock("../src/ui/screens/useActivityEntries", () => ({
       { id: "request", incomingRequest: true, node: (<div>Incoming request</div>) as ReactNode },
     ],
     savingsEntries: [],
+    savingsHydrated: true,
     hydrated: true,
   }),
 }))
@@ -183,6 +189,7 @@ beforeEach(() => {
   state.claimFragment = null
   state.fresh = false
   state.endpoints = { node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
+  state.savings = { available: false, position: null, hydrated: false, moves: [] }
   claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
   resetRunningClaimsForTests()
 })
@@ -195,11 +202,11 @@ const click = (label: string) =>
   act(() => [...host.querySelectorAll("button")].find((b) => b.textContent === label)!.click())
 const labeled = (label: string) =>
   host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
-const renderHome = async (phone: boolean) => {
+const renderHome = async (phone: boolean, path = "/") => {
   state.phone = phone
   await act(async () =>
     root.render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <HomeScreen />
       </MemoryRouter>,
     ),
@@ -328,6 +335,25 @@ describe("phone Home rail alternatives", () => {
       expectNoLegacyClaim()
     },
   )
+})
+
+describe("Savings Home", () => {
+  it("shows Main's empty state with Savings words when there are no moves", async () => {
+    state.savings = {
+      available: true,
+      position: { shares: 0n, value: 0n, sharePrice: 10n ** 18n, readAt: 1 },
+      hydrated: true,
+      moves: [],
+    }
+    await renderHome(true, "/savings")
+    const cta = host.querySelector(".ww-home__cta")!
+    expect(cta).not.toBeNull()
+    expect(cta.querySelector(".ww-home__deposit-art")).not.toBeNull()
+    expect(cta.textContent).toContain("Add funds")
+    expect(cta.textContent).toContain("From Main")
+    expect(host.textContent).not.toContain("Deposit funds")
+    expect(host.querySelector(".ww-home-txns")).toBeNull()
+  })
 })
 
 describe("Home quick actions", () => {

@@ -15,6 +15,9 @@ import { demoScenario } from "../../dev/demoFlag"
 import { createSavingsSource, getSavingsTuple } from "./savingsGateway"
 import { getSavingsMoveStore } from "./savingsMoveStore"
 
+/** The demo scenarios that render Savings over a fixed source. */
+const DEMO_SAVINGS: ReadonlySet<string | null> = new Set(["savings", "savings-empty"])
+
 /** How often a pending move's deposit is looked for. */
 export const SAVINGS_SETTLE_INTERVAL_MS = 30_000
 
@@ -32,7 +35,7 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
   // Demo mode has no wallet; its Savings scenario renders over a fixed source.
   const [demo, setDemo] = useState<SavingsSource | null>(null)
   useEffect(() => {
-    if (!import.meta.env.DEV || demoScenario() !== "savings") return
+    if (!import.meta.env.DEV || !DEMO_SAVINGS.has(demoScenario())) return
     void import("../../dev/demoSavings").then((m) => setDemo(m.demoSavingsSource()))
   }, [])
   useEffect(() => {

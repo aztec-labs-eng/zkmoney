@@ -32,7 +32,8 @@ afterEach(() => {
 })
 
 const total = () => host.querySelector('[data-testid="calculator-total"]')!.textContent
-const field = (label: string) => host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!
+const field = (label: string) =>
+  host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!
 const type = (input: HTMLInputElement, value: string) =>
   act(() => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
@@ -48,18 +49,23 @@ describe("EarningsCalculator", () => {
   it("projects the start amount and top-ups at the rate, over the chosen horizon", () => {
     const onMove = vi.fn()
     act(() => root.render(<EarningsCalculator apy={0.055} onMove={onMove} />))
-    expect(host.textContent).toContain("In 5 years at 5.5% APY")
+    expect(host.textContent).toContain("In 5 years you'd have")
+    expect(field("Rate").value).toBe("5.5%")
     expect(total()).toMatch(/^\$4,0\d\d$/)
     act(() => chip("1 year").click())
     expect(total()).toMatch(/^\$1,1[34]\d$/)
     type(field("Monthly top-up"), "$0")
     expect(total()).toMatch(/^\$52[0-9]$/)
-    act(() => [...host.querySelectorAll("button")].find((b) => b.textContent === "Move $500 to Savings")!.click())
+    act(() =>
+      [...host.querySelectorAll("button")]
+        .find((b) => b.textContent === "Move $500 to Savings")!
+        .click(),
+    )
     expect(onMove).toHaveBeenCalledWith(500)
   })
 
-  it("shows contributions alone without a rate, and a year-by-year table when detailed", () => {
-    act(() => root.render(<EarningsCalculator apy={undefined} detailed onMove={() => {}} />))
+  it("shows contributions alone without a rate, with the year-by-year table", () => {
+    act(() => root.render(<EarningsCalculator apy={undefined} onMove={() => {}} />))
     expect(total()).toBe("$3,500")
     expect(host.querySelectorAll("tbody tr")).toHaveLength(5)
     expect(host.textContent).toContain("You earn $0")

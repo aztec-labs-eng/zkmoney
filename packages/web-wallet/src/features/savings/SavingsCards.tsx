@@ -1,7 +1,7 @@
 import { useState } from "react"
 import type { SavingsDirection } from "@obsidion/front-core"
 import { Icon } from "@obsidion/web-ds"
-import { EarningsCalculator, apyPercent } from "./EarningsCalculator"
+import { apyPercent } from "./EarningsCalculator"
 import { SavingsDetailsSheet } from "./SavingsDetailsSheet"
 
 const HOW_IT_WORKS = [
@@ -10,18 +10,16 @@ const HOW_IT_WORKS = [
   "No lock-up. Move back to Main or withdraw at any time.",
 ]
 
-/** Under Home's card on the Savings account: what it earns on, and the calculator. */
+/** Under Home's card on the Savings account: what it earns on. */
 export function SavingsCards({
   apy,
   value,
   onMove,
-  onCalculator,
 }: {
   apy: number | undefined
   /** The Savings value as shown, hidden or not. */
   value: string
   onMove: (direction: SavingsDirection, amount?: string) => void
-  onCalculator: () => void
 }) {
   const [sheet, setSheet] = useState<"details" | null>(null)
   const apyLabel = apy === undefined ? undefined : `${apyPercent(apy)} APY`
@@ -56,15 +54,6 @@ export function SavingsCards({
         >
           Rate history, backing and risks <Icon name="chevron-right" size={10} />
         </button>
-      </section>
-      <section className="ww-savings__card">
-        <h3>
-          Earnings calculator
-          <button type="button" className="zkm-btn-reset ww-savings__link" onClick={onCalculator}>
-            Year by year <Icon name="chevron-right" size={10} />
-          </button>
-        </h3>
-        <EarningsCalculator apy={apy} onMove={(amount) => onMove("in", String(amount))} />
       </section>
       {sheet === "details" && (
         <SavingsDetailsSheet

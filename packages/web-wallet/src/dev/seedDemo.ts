@@ -236,9 +236,15 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
     await seedTransactions(demoTransactions(now).slice(0, 2))
   }
   if (
-    ["activity", "contacts", "contact-search", "share-retry", "share-long", "savings"].includes(
-      scenario,
-    )
+    [
+      "activity",
+      "contacts",
+      "contact-search",
+      "share-retry",
+      "share-long",
+      "savings",
+      "savings-empty",
+    ].includes(scenario)
   ) {
     await seedContactsAndRequests(
       now,
