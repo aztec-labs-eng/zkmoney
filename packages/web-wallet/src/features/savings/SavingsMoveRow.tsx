@@ -9,8 +9,8 @@ import type { ActivityEntry } from "../../ui/screens/useActivityEntries"
 import type { SavingsAccount } from "./AccountSwitcher"
 
 const LABEL: Record<SavingsAccount, Record<SavingsMoveRecord["direction"], string>> = {
-  main: { in: "Moved to Savings", out: "Moved from Savings" },
-  savings: { in: "Moved from Main", out: "Moved to Main" },
+  main: { in: "To Savings", out: "From Savings" },
+  savings: { in: "From Main", out: "To Main" },
 }
 
 export const isSavingsMoveSettled = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
@@ -51,8 +51,9 @@ export function SavingsMoveRow({
   return (
     <ActivityListRow
       counterparty={LABEL[perspective][move.direction]}
-      counterpartyBadge={move.direction === "in" ? "Main → Savings" : "Savings → Main"}
-      timestamp={rowTimestamp(move.endTime ?? move.startTime)}
+      timestamp={`${move.direction === "in" ? "Main → Savings" : "Savings → Main"} · ${rowTimestamp(
+        move.endTime ?? move.startTime,
+      )}`}
       amount={`${credit ? "+" : "-"}${usdAtomic(BigInt(figure))}`}
       statusLabel={status}
       avatarIcon="earn"

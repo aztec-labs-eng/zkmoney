@@ -1,0 +1,115 @@
+import { act, type ReactNode } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { SavingsMoveRecord, WithdrawalRecord } from "@obsidion/front-core"
+
+vi.mock("@obsidion/front-core", async (original) => ({
+  ...(await original<typeof import("@obsidion/front-core")>()),
+}))
+vi.mock("@obsidion/web-ds", () => ({
+  Icon: () => null,
+  Spinner: () => null,
+  GradientText: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
+  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick: () => void }) => (
+    <button onClick={onClick}>{title}</button>
+  ),
+}))
+vi.mock("../src/ui/Modal", () => ({
+  Modal: ({ children, label }: { children: ReactNode; label: string }) => (
+    <div role="dialog" aria-label={label}>
+      {children}
+    </div>
+  ),
+}))
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({ network: "sandbox", nodeUrl: "http://node", l1ChainId: 31337 }),
+}))
+vi.mock("../src/features/operations/TabLine", () => ({ TabLine: () => null }))
+import { SavingsMoveDetailModal } from "../src/features/savings/SavingsMoveDetailModal"
+
+const ONE = 10n ** 18n
+const move = (extra: Partial<SavingsMoveRecord> = {}): SavingsMoveRecord =>
+  ({
+    direction: "in",
+    withdrawalLocalId: "w1",
+    escrow: "0x00000000000000000000000000000000000000ee",
+    nonce: `0x${"03".repeat(32)}`,
+    recipientCommitment: `0x${"01".repeat(32)}`,
+    amount: (25n * ONE).toString(),
+    escrowTip: ONE.toString(),
+    startTime: 1_700_000_000_000,
+    value: (25n * ONE).toString(),
+    net: ((2335n * ONE) / 100n).toString(),
+    ...extra,
+  } as SavingsMoveRecord)
+const burn = (phase: WithdrawalRecord["phase"]) =>
+  ({ localId: "w1", phase, l2TxHash: `0x${"5a".repeat(32)}` } as WithdrawalRecord)
+
+let host: HTMLDivElement
+let root: Root
+beforeEach(() => {
+  host = document.createElement("div")
+  document.body.append(host)
+  root = createRoot(host)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+})
+
+describe("SavingsMoveDetailModal", () => {
+  it("describes a crediting move: its legs, the refusal, and a way to check again", () => {
+    const onCheckAgain = vi.fn()
+    const crediting = move({
+      deposit: { inboxIndex: "103781376", amount: (23n * ONE).toString(), claimed: false },
+      lastCheck: { at: 1_700_000_100_000, message: "claim refused: No L1 to L2 message found" },
+    })
+    act(() =>
+      root.render(
+        <SavingsMoveDetailModal
+          move={crediting}
+          burn={burn("done")}
+          onCheckAgain={onCheckAgain}
+          onClose={() => {}}
+        />,
+      ),
+    )
+    const text = host.textContent!
+    expect(text).toContain("Main → Savings")
+    expect(text).toContain("Claiming the deposit")
+    expect(text).toContain("Amount moved$25.00")
+    expect(text).toContain("Move fee-$1.65")
+    expect(text).toContain("Savings receives23 sUSDS")
+    expect(text).toContain("claim refused: No L1 to L2 message found")
+    expect(text).not.toContain("To0x")
+    act(() =>
+      [...host.querySelectorAll("button")].find((b) => b.textContent === "Check again")!.click(),
+    )
+    expect(onCheckAgain).toHaveBeenCalled()
+  })
+
+  it("reads a claimed move as credited with no check, and a burn in flight by its leg", () => {
+    act(() =>
+      root.render(
+        <SavingsMoveDetailModal
+          move={move({
+            deposit: { inboxIndex: "1", amount: (23n * ONE).toString(), claimed: true },
+          })}
+          burn={burn("done")}
+          onCheckAgain={() => {}}
+          onClose={() => {}}
+        />,
+      ),
+    )
+    expect(host.textContent).toContain("Credited")
+    expect(host.textContent).toContain("Savings received23 sUSDS")
+    expect(host.textContent).not.toContain("Check again")
+    act(() =>
+      root.render(
+        <SavingsMoveDetailModal move={move()} burn={burn("awaiting_proven")} onClose={() => {}} />,
+      ),
+    )
+    expect(host.textContent).toContain("Releasing")
+    expect(host.textContent).toContain("Savings receives≈ $23.35")
+  })
+})

@@ -23,9 +23,20 @@ export async function adoptSavingsMoves(
   return adopted
 }
 
+/** The first line of a refusal, short enough for a row. */
+export function claimRefusalMessage(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error)
+  const line = text
+    .split("\n")[0]
+    .replace(/^Error:\s*/, "")
+    .trim()
+  return line.length > 160 ? `${line.slice(0, 157)}…` : line
+}
+
 /**
  * One pass over every pending move: adopt the ones only the burn records know, then find and claim
- * each one's deposit. A burn that failed is left alone; it funded nothing.
+ * each one's deposit. A burn that failed is left alone; it funded nothing. Each pass leaves what it
+ * found on the record, so a row can say why the move still waits.
  */
 export async function settleSavingsMoves(
   store: SavingsMoveStorage,
@@ -43,7 +54,23 @@ export async function settleSavingsMoves(
       continue
     const { move, claimError } = await settleSavingsMove(record, deps)
     if (claimError) onClaimError(record, claimError)
-    if (move === record) continue
-    await store.put({ ...record, ...move, ...(move.deposit?.claimed ? { endTime: now() } : {}) })
+    const lastCheck = {
+      at: now(),
+      message: claimError
+        ? `claim refused: ${claimRefusalMessage(claimError)}`
+        : move.deposit?.claimed
+        ? "claimed"
+        : move.deposit
+        ? "deposit found, claim pending"
+        : `no deposit on the destination portal yet, searched to block ${
+            move.depositScanFrom ?? record.depositScanFrom ?? "0"
+          }`,
+    }
+    await store.put({
+      ...record,
+      ...move,
+      lastCheck,
+      ...(move.deposit?.claimed ? { endTime: now() } : {}),
+    })
   }
 }

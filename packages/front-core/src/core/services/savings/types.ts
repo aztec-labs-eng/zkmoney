@@ -47,6 +47,8 @@ export interface SavingsMoveRecord extends SavingsMove {
   /** The quote's DAI value and what it said would land; absent on a move adopted from a rescan. */
   value?: string
   net?: string
+  /** What the last settle pass found, for a row to show while the move is pending. */
+  lastCheck?: { at: number; message: string }
 }
 
 /** What a front composes over its deployments; `useSavings` reads it. */

@@ -1,0 +1,141 @@
+import { formatUnits } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { type SavingsMoveRecord, type WithdrawalRecord } from "@obsidion/front-core"
+import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
+import { getConfig } from "../../config/env"
+import { l2TxUrl } from "../../lib/explorer"
+import { l1AddressUrl, l1TxUrl, whenLabel } from "../../ui/detailRows"
+import { rowTimestamp, shortAddr, tokenAmount, usdAtomic } from "../../ui/format"
+import { Modal } from "../../ui/Modal"
+import { DepositFact } from "../../ui/screens/DepositFact"
+import { DepositHashFact } from "../../ui/screens/DepositHashFact"
+import { DepositStatusValue } from "../../ui/screens/DepositStatusValue"
+import { TabLine } from "../operations/TabLine"
+import { savingsMoveStatus } from "./SavingsMoveRow"
+
+/** The detail sheet's status: the row's word, or what the claim did once the release is in. */
+function moveStatus(
+  move: SavingsMoveRecord,
+  burn?: WithdrawalRecord,
+): { label: string; badge: StatusBadgeStyle } {
+  const status = savingsMoveStatus(move, burn)
+  if (status === "Failed") return { label: "Failed", badge: "failed" }
+  if (status === undefined) return { label: "Credited", badge: "awaitingClaim" }
+  if (status === "Crediting") {
+    return {
+      label: move.deposit ? "Claiming the deposit" : "Waiting for the deposit",
+      badge: "pending",
+    }
+  }
+  return { label: status, badge: "pending" }
+}
+
+/** A move between Main and Savings: its legs, figures and status, with its burn and escrow as links. */
+export function SavingsMoveDetailModal({
+  move,
+  burn,
+  onCheckAgain,
+  onClose,
+}: {
+  move: SavingsMoveRecord
+  /** The burn's withdrawal record, for its leg and its transactions. */
+  burn?: WithdrawalRecord
+  onCheckAgain?: () => void
+  onClose: () => void
+}) {
+  const config = getConfig()
+  const into = move.direction === "in"
+  const from = into ? "Main" : "Savings"
+  const to = into ? "Savings" : "Main"
+  const status = moveStatus(move, burn)
+  const value = move.value ? usdAtomic(BigInt(move.value)) : undefined
+  const net = move.net ? usdAtomic(BigInt(move.net)) : undefined
+  const fee = move.value && move.net ? usdAtomic(BigInt(move.value) - BigInt(move.net)) : undefined
+  // What the escrow deposited at the destination: sUSDS shares moving in, DAI moving back.
+  const landed = move.deposit
+    ? `${tokenAmount(formatUnits(BigInt(move.deposit.amount), DEFAULT_DECIMALS))} ${
+        into ? "sUSDS" : "DAI"
+      }`
+    : undefined
+  const escrowUrl = l1AddressUrl(move.escrow)
+  const crediting = status.badge === "pending" && burn?.phase === "done"
+  return (
+    <Modal
+      variant="create"
+      label="Move details"
+      className="ww-sheet ww-sheet--detail"
+      onClose={onClose}
+    >
+      <span className="ww-deposit__connect-icon ww-sheet__icon">
+        <Icon name="earn" size={32} color="#fff" />
+      </span>
+      <div className="ww-sheet__title">
+        <GradientText size={32} weight={700}>
+          {value ?? usdAtomic(BigInt(move.amount))}
+        </GradientText>
+        <small>
+          {from} → {to} · {whenLabel(move.endTime ?? move.startTime)}
+        </small>
+      </div>
+
+      <div className="ww-sheet__facts">
+        <DepositFact label="Status">
+          <DepositStatusValue {...status} />
+        </DepositFact>
+        <DepositFact label="From">
+          <b>{from}</b>
+        </DepositFact>
+        <DepositFact label="To">
+          <b>{to}</b>
+        </DepositFact>
+        {value && (
+          <DepositFact label="Amount moved">
+            <b>{value}</b>
+          </DepositFact>
+        )}
+        {fee && (
+          <DepositFact label="Move fee">
+            <b>-{fee}</b>
+          </DepositFact>
+        )}
+        <hr className="ww-divider" />
+        <DepositFact label={move.deposit?.claimed ? `${to} received` : `${to} receives`}>
+          <b>{landed ?? (net ? `≈ ${net}` : "--")}</b>
+        </DepositFact>
+        {burn?.l2TxHash && (
+          <DepositHashFact
+            label="Aztec tx"
+            hash={burn.l2TxHash}
+            url={l2TxUrl(config.network, config.nodeUrl, burn.l2TxHash)}
+          />
+        )}
+        {burn?.finalizeTxHash && (
+          <DepositHashFact
+            label="Release tx"
+            hash={burn.finalizeTxHash}
+            url={l1TxUrl(burn.finalizeTxHash)}
+          />
+        )}
+        <DepositFact label="Escrow">
+          {escrowUrl ? (
+            <a href={escrowUrl} target="_blank" rel="noreferrer">
+              {shortAddr(move.escrow)} <Icon name="share-box" size={16} />
+            </a>
+          ) : (
+            <b>{shortAddr(move.escrow)}</b>
+          )}
+        </DepositFact>
+      </div>
+
+      {crediting && move.lastCheck && (
+        <p className="ww-sheet__note">
+          Last check {rowTimestamp(move.lastCheck.at)}: {move.lastCheck.message}
+        </p>
+      )}
+      <TabLine operationId={burn?.operationId} />
+      {crediting && onCheckAgain && (
+        <PrimaryGradientButton title="Check again" onClick={onCheckAgain} />
+      )}
+    </Modal>
+  )
+}

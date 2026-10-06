@@ -6551,13 +6551,19 @@ details[open] .ww-withdraw__warning-chevron {
   align-self: flex-start;
 }
 
-/* The Savings page: Home's card over its own cards, beside Home's rail. */
+/* Home on the Savings account: the card over its own cards, in the card's place beside the rail. */
 .ww-savings__main {
   flex: 1 1 434px;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+@media (max-width: 1180px) {
+  .ww-savings__main {
+    flex: 1;
+    width: 100%;
+  }
 }
 .ww-savings__stats {
   font-size: 12px;
@@ -6830,15 +6836,20 @@ details[open] .ww-withdraw__warning-chevron {
   color: #56e79d;
 }
 
-/* The Savings sheets: details, choose how to earn, the calculator. */
+/* The Savings sheets: details, choose how to earn, the calculator. Phones keep the wallet's sheet
+   shape; only the content alignment is theirs. */
 .ww-modal.ww-savings-sheet {
-  width: min(640px, calc(100vw - 32px));
-  max-height: calc(100dvh - 48px);
-  overflow-y: auto;
   align-items: stretch;
-  gap: 20px;
-  padding: 32px;
   text-align: left;
+}
+@media (min-width: 641px) {
+  .ww-modal.ww-savings-sheet {
+    width: min(640px, calc(100vw - 32px));
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+    gap: 20px;
+    padding: 32px;
+  }
 }
 .ww-savings-sheet__head {
   display: flex;
@@ -6992,6 +7003,20 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 8px;
   font-size: 11px;
   color: var(--text-secondary);
+}
+
+/* A pending move's row and what its last settle pass found. */
+.ww-move {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ww-move__note {
+  padding: 0 16px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 /* The Move sheet's direction strip. */

@@ -87,6 +87,7 @@ import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { IncomingRequestDetailModal } from "../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../features/requests/SharePaylinkModal"
 import { RemoveRequestLinkModal } from "../../features/requests/RemoveRequestLinkModal"
+import { SavingsMoveDetailModal } from "../../features/savings/SavingsMoveDetailModal"
 import { SavingsMoveRow, savingsMoveEntries } from "../../features/savings/SavingsMoveRow"
 import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
@@ -504,6 +505,8 @@ export function useActivityEntries(): ActivityEntriesState {
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const { records: savingsMoves } = useCachedRecords(useMemo(getSavingsMoveStore, []))
   const savingsSource = useSavingsSource()
+  // A move's detail, by its burn's record id; held by id so the settle pass advances it in place.
+  const [savingsDetailId, setSavingsDetailId] = useState<string | null>(null)
   const settleSavings = useCallback(
     () =>
       void savingsSource?.settle().catch((err) => console.warn("[savings] settle failed:", err)),
@@ -987,7 +990,7 @@ export function useActivityEntries(): ActivityEntriesState {
                   perspective="main"
                   onOpen={() => {
                     setNotice(undefined)
-                    setWithdrawalDetailId(item.record.localId)
+                    setSavingsDetailId(item.record.localId)
                   }}
                   onCheckAgain={settleSavings}
                 />
@@ -1082,10 +1085,18 @@ export function useActivityEntries(): ActivityEntriesState {
     burns,
     (localId) => {
       setNotice(undefined)
-      setWithdrawalDetailId(localId)
+      setSavingsDetailId(localId)
     },
     settleSavings,
   )
+  const savingsDetail = savingsDetailId
+    ? savingsMoves.find((move) => move.withdrawalLocalId === savingsDetailId) ??
+      (() => {
+        const record = burns.get(savingsDetailId)
+        const move = record && savingsMoveOfWithdrawal(record)
+        return move ? { ...move, startTime: record.startTime } : null
+      })()
+    : null
 
   return {
     entries,
@@ -1213,6 +1224,14 @@ export function useActivityEntries(): ActivityEntriesState {
               setIncomingDetail(null)
               if (row) onSend(row)
             }}
+          />
+        )}
+        {savingsDetail && (
+          <SavingsMoveDetailModal
+            move={savingsDetail}
+            burn={burns.get(savingsDetail.withdrawalLocalId)}
+            onCheckAgain={savingsSource ? settleSavings : undefined}
+            onClose={() => setSavingsDetailId(null)}
           />
         )}
         {removeLinkId && (

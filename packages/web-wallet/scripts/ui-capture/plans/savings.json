@@ -1,0 +1,40 @@
+{
+  "scenario": "savings",
+  "path": "/",
+  "ready": { "testId": "wallet-balance" },
+  "steps": [
+    {
+      "action": "screenshot",
+      "file": "home-main.png",
+      "state": "Home, Main account with Savings available"
+    },
+    { "action": "goto", "path": "/savings" },
+    { "action": "waitFor", "testId": "savings-balance" },
+    { "action": "screenshot", "file": "home-savings.png", "state": "Home on the Savings account" },
+    { "action": "click", "role": "button", "name": "Add funds", "exact": true },
+    { "action": "waitFor", "label": "Amount to move" },
+    { "action": "screenshot", "file": "move-sheet.png", "state": "Move funds sheet" },
+    { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true },
+    { "action": "click", "role": "button", "name": "Calculator", "exact": true },
+    { "action": "waitFor", "label": "Rate" },
+    {
+      "action": "screenshot",
+      "file": "calculator-sheet.png",
+      "state": "Earnings calculator sheet"
+    },
+    { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true },
+    { "action": "click", "role": "button", "name": "Rate history, backing and risks" },
+    { "action": "waitFor", "text": "Key facts" },
+    { "action": "screenshot", "file": "details-sheet.png", "state": "USDS details sheet" },
+    { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true },
+    { "action": "click", "role": "button", "name": "Compare all" },
+    { "action": "waitFor", "text": "One vault is live today" },
+    { "action": "screenshot", "file": "choose-sheet.png", "state": "Choose how to earn sheet" },
+    { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true },
+    { "action": "click", "role": "button", "name": "Open move details", "first": true },
+    { "action": "waitFor", "text": "Last check" },
+    { "action": "screenshot", "file": "move-detail.png", "state": "Move detail sheet, crediting" },
+    { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true }
+  ],
+  "finalScreenshot": false
+}

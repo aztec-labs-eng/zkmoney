@@ -12,6 +12,7 @@ import { Fr, Point } from "@aztec/aztec.js/fields"
 import { deriveRecoveryAddress, encodePaylinkInline } from "@obsidion/sdk"
 import { deriveStealthKey, isSettledSipaPhase } from "@obsidion/front-core"
 import type {
+  SavingsMoveRecord,
   Contact,
   PaylinkTransaction,
   PaymentRequest,
@@ -503,6 +504,73 @@ export function demoTransactions(now: number): Transaction[] {
  * `awaiting_proven` on: the tracker derives it at the top of a tick and cannot advance a record
  * past `l2_mined` without one.
  */
+const DEMO_SKY_FACTORY = "0x00000000000000000000000000000000000000f1"
+
+/** Two moves into Savings: one credited, one whose claim keeps being refused. */
+export function demoSavingsMoves(now: number): {
+  burns: WithdrawalRecord[]
+  moves: SavingsMoveRecord[]
+} {
+  const burn = (id: string, escrow: `0x${string}`, amount: string, startTime: number) => ({
+    localId: id,
+    recipient: escrow,
+    recipientProvenance: "saved-recipient" as const,
+    recipientAlias: "Savings",
+    amount,
+    rawAmount: atomic(amount),
+    tokenSymbol: WALLET_TOKEN_SYMBOL,
+    relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+    fpcFundingCut: DEMO_CUT,
+    phase: "done" as const,
+    startTime,
+    endTime: startTime + 40 * 60_000,
+    l2TxHash: `0x${"5a".repeat(32)}` as `0x${string}`,
+    finalizeTxHash: `0x${"5b".repeat(32)}` as `0x${string}`,
+    skyMove: {
+      direction: "in" as const,
+      factory: DEMO_SKY_FACTORY as `0x${string}`,
+      recipientCommitment: `0x${"01".repeat(32)}` as `0x${string}`,
+      recoveryCommitment: `0x${"02".repeat(32)}` as `0x${string}`,
+      relayerTip: atomic("1.14"),
+      nonce: `0x${"03".repeat(32)}` as `0x${string}`,
+    },
+  })
+  const move = (
+    burnRecord: WithdrawalRecord,
+    amount: string,
+    extra: Partial<SavingsMoveRecord>,
+  ): SavingsMoveRecord => ({
+    direction: "in",
+    withdrawalLocalId: burnRecord.localId,
+    escrow: burnRecord.recipient,
+    nonce: burnRecord.skyMove!.nonce,
+    recipientCommitment: burnRecord.skyMove!.recipientCommitment,
+    amount: atomic(amount),
+    releaseTip: atomic("0.41"),
+    escrowTip: atomic("1.14"),
+    startTime: burnRecord.startTime,
+    value: atomic(amount),
+    net: atomic(String(Number(amount) - 1.65)),
+    ...extra,
+  })
+  const credited = burn("wdraw_demo_sky_1", l1Recipient("e1"), "500", now - 26 * 3_600_000)
+  const crediting = burn("wdraw_demo_sky_2", l1Recipient("e2"), "25", now - 3 * 3_600_000)
+  return {
+    burns: [credited, crediting],
+    moves: [
+      move(credited, "500", {
+        deposit: { inboxIndex: "103874560", amount: atomic("494.9034"), claimed: true },
+        endTime: credited.endTime! + 5 * 60_000,
+        lastCheck: { at: credited.endTime! + 5 * 60_000, message: "claimed" },
+      }),
+      move(crediting, "25", {
+        deposit: { inboxIndex: "103781376", amount: atomic("23.2492"), claimed: false },
+        lastCheck: { at: now - 30_000, message: "claim refused: No L1 to L2 message found" },
+      }),
+    ],
+  }
+}
+
 export function demoWithdrawals(now: number): WithdrawalRecord[] {
   const base = {
     tokenSymbol: WALLET_TOKEN_SYMBOL,

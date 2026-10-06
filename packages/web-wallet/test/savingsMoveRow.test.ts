@@ -25,6 +25,11 @@ describe("savingsMoveStatus", () => {
     ).toBeUndefined()
   })
 
+  it("keeps the last check's message on the record's shape", () => {
+    const checked = move({ lastCheck: { at: 1, message: "claim refused: no message" } })
+    expect(checked.lastCheck?.message).toContain("claim refused")
+  })
+
   it("reads a failed burn as failed, and a move with no burn record as crediting", () => {
     expect(savingsMoveStatus(move(), burn("failed"))).toBe("Failed")
     expect(savingsMoveStatus(move())).toBe("Crediting")

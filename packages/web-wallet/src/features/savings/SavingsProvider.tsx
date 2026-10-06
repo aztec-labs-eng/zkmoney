@@ -3,6 +3,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   SavingsProvider,
   isSavingsMovePending,
+  type SavingsSource,
   useAccountContext,
   useAssetContext,
   useAztecContext,
@@ -10,6 +11,7 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
+import { demoScenario } from "../../dev/demoFlag"
 import { createSavingsSource, getSavingsTuple } from "./savingsGateway"
 import { getSavingsMoveStore } from "./savingsMoveStore"
 
@@ -27,7 +29,14 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
   const { tokenService } = useAssetContext()
   const { contractService } = useContractServiceContext()
   const [savings, setSavings] = useState<OxideEnvTuple | null>(null)
+  // Demo mode has no wallet; its Savings scenario renders over a fixed source.
+  const [demo, setDemo] = useState<SavingsSource | null>(null)
   useEffect(() => {
+    if (!import.meta.env.DEV || demoScenario() !== "savings") return
+    void import("../../dev/demoSavings").then((m) => setDemo(m.demoSavingsSource()))
+  }, [])
+  useEffect(() => {
+    if (import.meta.env.DEV && demoScenario() !== null) return
     let cancelled = false
     getSavingsTuple(getConfig()).then(
       (tuple) => !cancelled && setSavings(tuple ?? null),
@@ -58,5 +67,5 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
     const timer = setInterval(pass, SAVINGS_SETTLE_INTERVAL_MS)
     return () => clearInterval(timer)
   }, [source, pending])
-  return <SavingsProvider source={source}>{children}</SavingsProvider>
+  return <SavingsProvider source={demo ?? source}>{children}</SavingsProvider>
 }

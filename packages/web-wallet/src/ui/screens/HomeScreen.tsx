@@ -81,9 +81,9 @@ export function HomeScreen() {
   const { walletBalance, balanceKnown, balanceSyncing, balanceSyncProgress } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const savings = useSavings()
+  const { pathname } = useLocation()
   // The route picks the account, so the Savings nav item and slide are shortcuts to this view.
-  const account: SavingsAccount =
-    savings.available && useLocation().pathname === "/savings" ? "savings" : "main"
+  const account: SavingsAccount = savings.available && pathname === "/savings" ? "savings" : "main"
   const setAccount = (next: SavingsAccount) => navigate(next === "savings" ? "/savings" : "/")
   const [sheet, setSheet] = useState<SavingsDirection | { amount?: string } | "calculator" | null>(
     null,
@@ -176,6 +176,113 @@ export function HomeScreen() {
         withdraw,
       ]
 
+  const card = (
+    <section className="ww-home__wallet">
+      <div className="ww-home__balance">
+        <div className="ww-home__balance-label">
+          {savings.available ? (
+            <AccountSwitcher
+              selected={account}
+              onSelect={setAccount}
+              mainBalance={balanceKnown ? mainText : "—"}
+              savingsBalance={savingsText}
+              total={totalText}
+              apyLabel={apyLabel}
+            />
+          ) : (
+            <span>Balance</span>
+          )}
+          <button
+            type="button"
+            className="zkm-btn-reset"
+            aria-label="Toggle balance visibility"
+            style={{ display: "inline-flex", color: "inherit" }}
+            onClick={() => setHideBal(!hideBal)}
+          >
+            {phone && !hideBal ? (
+              <PhoneIcon name="eye" size={18} />
+            ) : (
+              <Icon name={hideBal ? "eye-off" : "eye"} size={18} />
+            )}
+          </button>
+          <span style={{ marginLeft: "auto", display: "inline-flex", gap: 8 }}>
+            {syncing && (
+              <LiquidGlassPill
+                label={
+                  balanceSyncProgress === null
+                    ? "Syncing deposits"
+                    : `Syncing deposits - ${Math.round(balanceSyncProgress * 100)}%`
+                }
+                customIcon={
+                  balanceSyncProgress === null ? (
+                    <Spinner size={12} color="currentColor" />
+                  ) : (
+                    <ProgressSpinner
+                      progress={balanceSyncProgress}
+                      size={12}
+                      color="currentColor"
+                    />
+                  )
+                }
+                iconLeading
+                labelFontSize={12}
+              />
+            )}
+            {customEndpoints && (
+              <CustomEndpointsPill
+                label={customEndpoints}
+                onOpenSettings={() => navigate("/settings")}
+              />
+            )}
+          </span>
+        </div>
+        {!hideBal && !balanceShown ? (
+          <BalanceSkeleton />
+        ) : (
+          <span
+            className={`ww-home__balance-value${
+              phone && balanceText.length > 12 ? " ww-home__balance-value--long" : ""
+            }${syncing ? " ww-home__balance-value--syncing" : ""}`}
+            data-testid={onSavings ? "savings-balance" : "wallet-balance"}
+            aria-busy={syncing}
+          >
+            {balanceText}
+          </span>
+        )}
+        {onSavings && apyLabel && <span className="ww-pill ww-pill--green">{apyLabel}</span>}
+      </div>
+      <HomeActions actions={actions} phone={phone} />
+      {onSavings ? (
+        <HomeTransactions
+          entries={savingsEntries}
+          hydrated={hydrated}
+          onViewAll={() => navigate("/activity")}
+        />
+      ) : (
+        <>
+          {hydrated &&
+            requestEntries.map((e) => (
+              <div key={e.id} className="ww-home__request">
+                {e.node}
+              </div>
+            ))}
+          {hydrated && feedEntries.length === 0 ? (
+            <div className="ww-home__cta">
+              <DepositArt />
+              <PrimaryGradientButton title="Deposit funds" onClick={openDeposit} />
+            </div>
+          ) : (
+            <HomeTransactions
+              entries={feedEntries}
+              hydrated={hydrated}
+              onViewAll={() => navigate("/activity")}
+            />
+          )}
+        </>
+      )}
+    </section>
+  )
+
   return (
     <>
       <HighGasNotice />
@@ -183,120 +290,19 @@ export function HomeScreen() {
       <SecureNameNoticeCard onActivate={openActivationPrompt} />
       <RegisterNameCard />
       <div className="ww-home">
-        <div className={onSavings ? "ww-savings__main" : undefined}>
-          <section className="ww-home__wallet">
-            <div className="ww-home__balance">
-              <div className="ww-home__balance-label">
-                {savings.available ? (
-                  <AccountSwitcher
-                    selected={account}
-                    onSelect={setAccount}
-                    mainBalance={balanceKnown ? mainText : "—"}
-                    savingsBalance={savingsText}
-                    total={totalText}
-                    apyLabel={apyLabel}
-                  />
-                ) : (
-                  <span>Balance</span>
-                )}
-                <button
-                  type="button"
-                  className="zkm-btn-reset"
-                  aria-label="Toggle balance visibility"
-                  style={{ display: "inline-flex", color: "inherit" }}
-                  onClick={() => setHideBal(!hideBal)}
-                >
-                  {phone && !hideBal ? (
-                    <PhoneIcon name="eye" size={18} />
-                  ) : (
-                    <Icon name={hideBal ? "eye-off" : "eye"} size={18} />
-                  )}
-                </button>
-                <span style={{ marginLeft: "auto", display: "inline-flex", gap: 8 }}>
-                  {syncing && (
-                    <LiquidGlassPill
-                      label={
-                        balanceSyncProgress === null
-                          ? "Syncing deposits"
-                          : `Syncing deposits - ${Math.round(balanceSyncProgress * 100)}%`
-                      }
-                      customIcon={
-                        balanceSyncProgress === null ? (
-                          <Spinner size={12} color="currentColor" />
-                        ) : (
-                          <ProgressSpinner
-                            progress={balanceSyncProgress}
-                            size={12}
-                            color="currentColor"
-                          />
-                        )
-                      }
-                      iconLeading
-                      labelFontSize={12}
-                    />
-                  )}
-                  {customEndpoints && (
-                    <CustomEndpointsPill
-                      label={customEndpoints}
-                      onOpenSettings={() => navigate("/settings")}
-                    />
-                  )}
-                </span>
-              </div>
-              {!hideBal && !balanceShown ? (
-                <BalanceSkeleton />
-              ) : (
-                <span
-                  className={`ww-home__balance-value${
-                    phone && balanceText.length > 12 ? " ww-home__balance-value--long" : ""
-                  }${syncing ? " ww-home__balance-value--syncing" : ""}`}
-                  data-testid={onSavings ? "savings-balance" : "wallet-balance"}
-                  aria-busy={syncing}
-                >
-                  {balanceText}
-                </span>
-              )}
-              {onSavings && apyLabel && <span className="ww-pill ww-pill--green">{apyLabel}</span>}
-            </div>
-            <HomeActions actions={actions} phone={phone} />
-            {onSavings ? (
-              <HomeTransactions
-                entries={savingsEntries}
-                hydrated={hydrated}
-                onViewAll={() => navigate("/activity")}
-              />
-            ) : (
-              <>
-                {hydrated &&
-                  requestEntries.map((e) => (
-                    <div key={e.id} className="ww-home__request">
-                      {e.node}
-                    </div>
-                  ))}
-                {hydrated && feedEntries.length === 0 ? (
-                  <div className="ww-home__cta">
-                    <DepositArt />
-                    <PrimaryGradientButton title="Deposit funds" onClick={openDeposit} />
-                  </div>
-                ) : (
-                  <HomeTransactions
-                    entries={feedEntries}
-                    hydrated={hydrated}
-                    onViewAll={() => navigate("/activity")}
-                  />
-                )}
-              </>
-            )}
-          </section>
-          {onSavings && (
+        {onSavings ? (
+          <div className="ww-savings__main">
+            {card}
             <SavingsCards
               apy={apy}
               value={savingsText}
               onMove={openMove}
               onCalculator={() => setSheet("calculator")}
             />
-          )}
-        </div>
+          </div>
+        ) : (
+          card
+        )}
 
         {!phone && <HomeRail />}
       </div>

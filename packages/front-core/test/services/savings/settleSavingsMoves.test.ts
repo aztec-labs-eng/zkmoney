@@ -124,6 +124,7 @@ describe("settleSavingsMoves", () => {
       expect.objectContaining({ message: "No L1 to L2 message found" }),
     )
     expect(store.get("w1")?.deposit).toEqual({ inboxIndex: "12", amount: "34", claimed: false })
+    expect(store.get("w1")?.lastCheck?.message).toBe("claim refused: No L1 to L2 message found")
     // The next pass claims without searching again.
     await settleSavingsMoves(store, deps, [], refused)
     expect(publicClient.getContractEvents).toHaveBeenCalledTimes(1)
@@ -137,5 +138,6 @@ describe("settleSavingsMoves", () => {
     expect(publicClient.getContractEvents).toHaveBeenCalledTimes(1)
     expect(store.get("w1")?.depositScanFrom).toBe("37")
     expect(store.get("w1")?.deposit).toBeUndefined()
+    expect(store.get("w1")?.lastCheck?.message).toMatch(/no deposit .* searched to block 37/)
   })
 })
