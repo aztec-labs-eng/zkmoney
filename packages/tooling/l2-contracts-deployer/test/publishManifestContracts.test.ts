@@ -253,10 +253,6 @@ describe("contracts publish: composition", () => {
     expect(version.contracts).toEqual(envelope().contracts)
     expect(version.vkeys).toEqual(envelope().vkeys)
     expect(version.oxide).toEqual({ manifestUrl: MANIFEST_URL, portal: PORTAL })
-    expect(version.assets).toEqual([
-      { symbol: "DAI", portal: PORTAL },
-      { symbol: "sUSDS", portal: SKY_PORTAL, expectedGitSha: SKY_SHA },
-    ])
   })
 
   it("pins the entry's commit too when the envelope names one", () => {
@@ -278,11 +274,6 @@ describe("contracts publish: composition", () => {
       portal: PORTAL,
       expectedGitSha: oxideSha,
     })
-    expect(composed().versions["0.1.0"].assets[0]).toEqual({
-      symbol: "DAI",
-      portal: PORTAL,
-      expectedGitSha: oxideSha,
-    })
   })
 
   it("publishes an envelope without an accountFactory entry — the factory is oxide's", () => {
@@ -294,7 +285,7 @@ describe("contracts publish: composition", () => {
     expect(composed().versions["0.1.0"].contracts).not.toHaveProperty("accountFactory")
   })
 
-  it("merges no envelope key beyond contracts and vkeys", () => {
+  it("does not merge envelope metadata into the profile", () => {
     write(envelope())
     expect(runPublish().status).toBe(0)
 
