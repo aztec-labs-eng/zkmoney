@@ -55,3 +55,21 @@ test("the web wallet preview dist cache is keyed on the tsconfigs that compile i
   const source = action("setup-web-wallet-preview-deps")
   assertKeyedOnTsconfigs(cacheKey(source), cachedPackages(cachePaths(source), "web"))
 })
+
+// A hit skips the oxide build wholesale, so every package it compiles must come back from the cache.
+test("both dist caches restore every vendored oxide package the build compiles", () => {
+  const build = readFileSync(`${repoRoot}scripts/build-oxide-tee.mjs`, "utf8")
+  const packages = [.../const PACKAGES = \[([^\]]*)\]/.exec(build)[1].matchAll(/"([\w-]+)"/g)].map(
+    (match) => match[1],
+  )
+  assert.ok(packages.includes("oxide-client"), "the build's PACKAGES list was not found")
+  for (const name of ["build-dist-chain", "setup-web-wallet-preview-deps"]) {
+    const paths = cachePaths(action(name)).map((line) => line.trim())
+    for (const pkg of packages) {
+      assert.ok(
+        paths.includes(`vendor/oxide/yarn-project/${pkg}/dest`),
+        `${name} does not cache vendor/oxide/yarn-project/${pkg}/dest`,
+      )
+    }
+  }
+})
