@@ -506,7 +506,7 @@ export function demoTransactions(now: number): Transaction[] {
  */
 const DEMO_SKY_FACTORY = "0x00000000000000000000000000000000000000f1"
 
-/** Two moves into Savings: one credited, one whose claim keeps being refused. */
+/** Three moves into Savings: one credited, one whose claim keeps being refused, one still releasing. */
 export function demoSavingsMoves(now: number): {
   burns: WithdrawalRecord[]
   moves: SavingsMoveRecord[]
@@ -555,9 +555,17 @@ export function demoSavingsMoves(now: number): {
   })
   const credited = burn("wdraw_demo_sky_1", l1Recipient("e1"), "500", now - 26 * 3_600_000)
   const crediting = burn("wdraw_demo_sky_2", l1Recipient("e2"), "25", now - 3 * 3_600_000)
+  const releasing: WithdrawalRecord = {
+    ...burn("wdraw_demo_sky_3", l1Recipient("e3"), "40", now - 4 * 60_000),
+    phase: "awaiting_proven",
+    phaseEnteredAt: now - 3 * 60_000,
+    endTime: undefined,
+    finalizeTxHash: undefined,
+  }
   return {
-    burns: [credited, crediting],
+    burns: [credited, crediting, releasing],
     moves: [
+      move(releasing, "40", {}),
       move(credited, "500", {
         deposit: { inboxIndex: "103874560", amount: atomic("494.9034"), claimed: true },
         endTime: credited.endTime! + 5 * 60_000,

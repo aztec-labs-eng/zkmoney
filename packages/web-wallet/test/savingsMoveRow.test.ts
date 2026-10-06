@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { SavingsMoveRecord, WithdrawalRecord } from "@obsidion/front-core"
 import { savingsMoveFigure, savingsMoveStatus } from "../src/features/savings/SavingsMoveRow"
+import { savingsEtaCopy } from "../src/features/savings/savingsMoveTiming"
 
 const move = (extra: Partial<SavingsMoveRecord> = {}) =>
   ({ direction: "in", withdrawalLocalId: "w1", startTime: 1, ...extra } as SavingsMoveRecord)
@@ -40,6 +41,15 @@ describe("savingsMoveFigure", () => {
       deposit: { inboxIndex: "2", amount: ((95n * ONE) / 10n).toString(), claimed: false },
     })
     expect(savingsMoveFigure(landed, "main", PRICE)).toBe((95n * ONE) / 10n)
+  })
+})
+
+describe("savingsEtaCopy", () => {
+  it("counts a leg down, or names a typical duration, in the speed picker's words", () => {
+    expect(savingsEtaCopy({ seconds: 12 * 60 + 20, remaining: true })).toBe("About 12 min left")
+    expect(savingsEtaCopy({ seconds: 25 * 60, remaining: false })).toBe("Usually about 25 min")
+    expect(savingsEtaCopy({ seconds: 90 * 60, remaining: true })).toBe("About 1 h 30 min left")
+    expect(savingsEtaCopy({ seconds: 5, remaining: true })).toBe("About 1 min left")
   })
 })
 

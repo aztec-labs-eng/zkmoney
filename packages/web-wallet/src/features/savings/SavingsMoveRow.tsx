@@ -3,12 +3,14 @@ import {
   WITHDRAWAL_PHASE_COPY,
   savingsMoveLabel,
   savingsValue,
+  type SavingsMoveEta,
   type SavingsMoveRecord,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { rowTimestamp, usdAtomic } from "../../ui/format"
 import type { ActivityEntry } from "../../ui/screens/useActivityEntries"
 import type { SavingsAccount } from "./AccountSwitcher"
+import { savingsEtaCopy } from "./savingsMoveTiming"
 
 const LABEL: Record<SavingsAccount, Record<SavingsMoveRecord["direction"], string>> = {
   main: { in: "To Savings", out: "From Savings" },
@@ -67,6 +69,7 @@ export function SavingsMoveRow({
   burn,
   perspective,
   sharePrice,
+  eta,
   onOpen,
   onCheckAgain,
 }: {
@@ -76,6 +79,8 @@ export function SavingsMoveRow({
   perspective: SavingsAccount
   /** The vault's share price, once the position has been read. */
   sharePrice?: bigint
+  /** How long the move still takes, while it is in flight. */
+  eta?: SavingsMoveEta
   onOpen: () => void
   /** Runs a settle pass now; offered once the burn is released and the deposit is not yet claimed. */
   onCheckAgain?: () => void
@@ -83,7 +88,13 @@ export function SavingsMoveRow({
   const credit = (move.direction === "in") === (perspective === "savings")
   const figure = savingsMoveFigure(move, perspective, sharePrice)
   const status = savingsMoveStatus(move, burn)
-  return (
+  const notes = [
+    ...(eta && status && status !== "Failed" ? [savingsEtaCopy(eta)] : []),
+    ...(status === "Crediting" && move.lastCheck
+      ? [`Last check ${rowTimestamp(move.lastCheck.at)}: ${move.lastCheck.message}`]
+      : []),
+  ]
+  const row = (
     <ActivityListRow
       counterparty={LABEL[perspective][move.direction]}
       timestamp={`${move.direction === "in" ? "Main → Savings" : "Savings → Main"} · ${rowTimestamp(
@@ -101,6 +112,17 @@ export function SavingsMoveRow({
       }
     />
   )
+  if (notes.length === 0) return row
+  return (
+    <div className="ww-move">
+      {row}
+      {notes.map((note) => (
+        <small key={note} className="ww-move__note">
+          {note}
+        </small>
+      ))}
+    </div>
+  )
 }
 
 /** The Savings feed: one row per move, as Savings sees it. */
@@ -110,6 +132,7 @@ export function savingsMoveEntries(
   onOpen: (withdrawalLocalId: string) => void,
   onCheckAgain?: () => void,
   sharePrice?: bigint,
+  etaFor?: (move: SavingsMoveRecord, burn?: WithdrawalRecord) => SavingsMoveEta | undefined,
 ): ActivityEntry[] {
   return moves.map((move) => {
     const burn = burns.get(move.withdrawalLocalId)
@@ -125,6 +148,7 @@ export function savingsMoveEntries(
           burn={burn}
           perspective="savings"
           sharePrice={sharePrice}
+          eta={etaFor?.(move, burn)}
           onOpen={() => onOpen(move.withdrawalLocalId)}
           onCheckAgain={onCheckAgain}
         />

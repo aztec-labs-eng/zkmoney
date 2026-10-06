@@ -56,6 +56,7 @@ import {
   type WithdrawalRecord,
   useSyncCatchingUp,
   WITHDRAWAL_PHASE_COPY,
+  savingsMoveEta,
   savingsMoveOfWithdrawal,
   useSavingsPosition,
   useSavingsSource,
@@ -91,6 +92,7 @@ import { RemoveRequestLinkModal } from "../../features/requests/RemoveRequestLin
 import { SavingsMoveDetailModal } from "../../features/savings/SavingsMoveDetailModal"
 import { SavingsMoveRow, savingsMoveEntries } from "../../features/savings/SavingsMoveRow"
 import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
+import { useNowMs, useSavingsMoveTiming } from "../../features/savings/savingsMoveTiming"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
@@ -511,6 +513,13 @@ export function useActivityEntries(): ActivityEntriesState {
   )
   const savingsSource = useSavingsSource()
   const savingsSharePrice = useSavingsPosition().position?.sharePrice
+  const savingsTiming = useSavingsMoveTiming()
+  const nowMs = useNowMs()
+  const savingsEtaFor = useCallback(
+    (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
+      savingsTiming ? savingsMoveEta(move, burn, savingsTiming, nowMs) : undefined,
+    [savingsTiming, nowMs],
+  )
   // A move's detail, by its burn's record id; held by id so the settle pass advances it in place.
   const [savingsDetailId, setSavingsDetailId] = useState<string | null>(null)
   const settleSavings = useCallback(
@@ -995,6 +1004,7 @@ export function useActivityEntries(): ActivityEntriesState {
                   burn={item.record}
                   perspective="main"
                   sharePrice={savingsSharePrice}
+                  eta={savingsEtaFor(move, item.record)}
                   onOpen={() => {
                     setNotice(undefined)
                     setSavingsDetailId(item.record.localId)
@@ -1096,6 +1106,7 @@ export function useActivityEntries(): ActivityEntriesState {
     },
     settleSavings,
     savingsSharePrice,
+    savingsEtaFor,
   )
   const savingsDetail = savingsDetailId
     ? savingsMoves.find((move) => move.withdrawalLocalId === savingsDetailId) ??
@@ -1240,6 +1251,7 @@ export function useActivityEntries(): ActivityEntriesState {
             move={savingsDetail}
             burn={burns.get(savingsDetail.withdrawalLocalId)}
             sharePrice={savingsSharePrice}
+            eta={savingsEtaFor(savingsDetail, burns.get(savingsDetail.withdrawalLocalId))}
             onCheckAgain={savingsSource ? settleSavings : undefined}
             onClose={() => setSavingsDetailId(null)}
           />

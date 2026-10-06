@@ -28,7 +28,15 @@
     { "action": "screenshot", "file": "details-sheet.png", "state": "USDS details sheet" },
     { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true },
     { "action": "click", "role": "button", "name": "Open move details", "first": true },
-    { "action": "waitFor", "text": "Last check" },
+    { "action": "waitFor", "text": "Time", "exact": true },
+    {
+      "action": "screenshot",
+      "file": "move-detail-releasing.png",
+      "state": "Move detail sheet, releasing"
+    },
+    { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true },
+    { "action": "click", "role": "button", "name": "Open move details", "nth": 1 },
+    { "action": "waitFor", "text": "Claiming the deposit" },
     { "action": "screenshot", "file": "move-detail.png", "state": "Move detail sheet, crediting" },
     { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true }
   ],

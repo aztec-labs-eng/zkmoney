@@ -1,6 +1,11 @@
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { savingsValue, type SavingsMoveRecord, type WithdrawalRecord } from "@obsidion/front-core"
+import {
+  savingsValue,
+  type SavingsMoveEta,
+  type SavingsMoveRecord,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
@@ -12,6 +17,7 @@ import { DepositHashFact } from "../../ui/screens/DepositHashFact"
 import { DepositStatusValue } from "../../ui/screens/DepositStatusValue"
 import { TabLine } from "../operations/TabLine"
 import { savingsMoveFigure, savingsMoveStatus } from "./SavingsMoveRow"
+import { savingsEtaCopy } from "./savingsMoveTiming"
 
 /** The detail sheet's status: the row's word, or what the claim did once the release is in. */
 function moveStatus(
@@ -35,6 +41,7 @@ export function SavingsMoveDetailModal({
   move,
   burn,
   sharePrice,
+  eta,
   onCheckAgain,
   onClose,
 }: {
@@ -43,6 +50,8 @@ export function SavingsMoveDetailModal({
   burn?: WithdrawalRecord
   /** The vault's share price; prices the shares a move into Savings lands. */
   sharePrice?: bigint
+  /** How long the move still takes, while it is in flight. */
+  eta?: SavingsMoveEta
   onCheckAgain?: () => void
   onClose: () => void
 }) {
@@ -93,6 +102,11 @@ export function SavingsMoveDetailModal({
         <DepositFact label="Status">
           <DepositStatusValue {...status} />
         </DepositFact>
+        {eta && status.badge === "pending" && (
+          <DepositFact label="Time">
+            <b>{savingsEtaCopy(eta)}</b>
+          </DepositFact>
+        )}
         <DepositFact label="From">
           <b>{from}</b>
         </DepositFact>

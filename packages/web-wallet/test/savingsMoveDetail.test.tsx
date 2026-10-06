@@ -8,6 +8,19 @@ vi.mock("@obsidion/front-core", async (original) => ({
 }))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
+  ActivityListRow: ({
+    counterparty,
+    statusLabel,
+    amount,
+  }: {
+    counterparty: string
+    statusLabel?: string
+    amount: string
+  }) => (
+    <div>
+      {counterparty} {statusLabel} {amount}
+    </div>
+  ),
   Spinner: () => null,
   GradientText: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick: () => void }) => (
@@ -26,6 +39,7 @@ vi.mock("../src/config/env", () => ({
 }))
 vi.mock("../src/features/operations/TabLine", () => ({ TabLine: () => null }))
 import { SavingsMoveDetailModal } from "../src/features/savings/SavingsMoveDetailModal"
+import { SavingsMoveRow } from "../src/features/savings/SavingsMoveRow"
 
 const ONE = 10n ** 18n
 const PRICE = (107n * ONE) / 100n
@@ -110,11 +124,52 @@ describe("SavingsMoveDetailModal", () => {
     expect(host.textContent).not.toContain("Check again")
     act(() =>
       root.render(
-        <SavingsMoveDetailModal move={move()} burn={burn("awaiting_proven")} onClose={() => {}} />,
+        <SavingsMoveDetailModal
+          move={move()}
+          burn={burn("awaiting_proven")}
+          eta={{ seconds: 740, remaining: true }}
+          onClose={() => {}}
+        />,
       ),
     )
     expect(host.textContent).toContain("Moving to Savings")
+    expect(host.textContent).toContain("TimeAbout 12 min left")
     expect(host.textContent).not.toContain("Ethereum")
     expect(host.textContent).toContain("Savings receives≈ $23.35")
+  })
+})
+
+describe("SavingsMoveRow", () => {
+  it("notes how long the move still takes, and the last check while it credits", () => {
+    act(() =>
+      root.render(
+        <SavingsMoveRow
+          move={move({
+            lastCheck: {
+              at: 1_700_000_100_000,
+              message: "claim refused: No L1 to L2 message found",
+            },
+          })}
+          burn={burn("done")}
+          perspective="savings"
+          eta={{ seconds: 150, remaining: false }}
+          onOpen={() => {}}
+        />,
+      ),
+    )
+    const notes = [...host.querySelectorAll(".ww-move__note")].map((n) => n.textContent)
+    expect(notes[0]).toBe("Usually about 3 min")
+    expect(notes[1]).toMatch(/^Last check .*: claim refused: No L1 to L2 message found$/)
+    act(() =>
+      root.render(
+        <SavingsMoveRow
+          move={move()}
+          burn={burn("awaiting_proven")}
+          perspective="main"
+          onOpen={() => {}}
+        />,
+      ),
+    )
+    expect(host.querySelector(".ww-move__note")).toBeNull()
   })
 })
