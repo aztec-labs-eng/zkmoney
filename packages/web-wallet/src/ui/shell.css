@@ -435,6 +435,31 @@
   font-weight: 600;
   line-height: normal;
 }
+/* The four digits that tick under the Savings figure between reads (Harry's, #2198). */
+.ww-home__balance-value small,
+.ww-account-switcher__menu strong small,
+.ww-account-switcher__total b small {
+  margin-left: 2px;
+  font-size: 0.42em;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+/* Earnings above deposits under the Savings balance (Harry's growth figure, #2198). */
+.ww-home__balance .ww-earn-hero__rewards {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.ww-home__balance .ww-earn-hero__rewards b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+.ww-home__balance .ww-earn-hero__rewards b[data-positive] {
+  color: #56e79d;
+}
 /* The loading shimmer clipped to the glyphs, in step with the "Syncing deposits" pill: the figure
    is real but may still rise as replayed deposits land. */
 .ww-home__balance-value--syncing {
@@ -1518,31 +1543,6 @@
     font-size: 50px;
     overflow-wrap: anywhere;
   }
-  /* The four digits that tick under the Savings figure between reads (Harry's, #2198). */
-.ww-home__balance-value small,
-.ww-account-switcher__menu strong small,
-.ww-account-switcher__total b small {
-  margin-left: 2px;
-  font-size: 0.42em;
-  font-weight: 600;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-/* Earnings above deposits under the Savings balance (Harry's growth figure, #2198). */
-.ww-home__balance .ww-earn-hero__rewards {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-}
-.ww-home__balance .ww-earn-hero__rewards b {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-}
-.ww-home__balance .ww-earn-hero__rewards b[data-positive] {
-  color: #56e79d;
-}
 .ww-home__balance-value--long {
     font-size: clamp(24px, 8.5vw, 40px);
   }
@@ -3626,13 +3626,15 @@
 .ww-deposit-sheet__qr-wrap {
   position: relative;
   align-self: center;
-  margin-bottom: 4px;
 }
-/* The address is a row of its own: the label above, the hex in full below, wrapping inside the card. */
-.ww-deposit-sheet__fact--address {
+/* The address is a row of its own: the label above, the hex in full below, wrapping inside the card.
+   Doubled class: the base row centers its items and spreads them, and is declared later. */
+.ww-sheet__fact.ww-deposit-sheet__fact--address {
   flex-direction: column;
-  align-items: stretch;
+  align-items: flex-start;
+  justify-content: flex-start;
   gap: 4px;
+  min-height: 0;
   text-align: left;
 }
 /* A white tile: cameras read dark-on-light codes that inverted ones defeat. */

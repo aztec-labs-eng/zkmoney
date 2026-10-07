@@ -15,7 +15,13 @@ const state = vi.hoisted(() => ({
   endpoints: {} as Record<"node" | "l1Rpc" | "enclave", { source: string; isDefault: boolean }>,
   savings: { available: false, position: null as unknown, hydrated: false, moves: [] as unknown[] },
   savingsLedger: undefined as
-    | { putIn: bigint; takenOut: bigint; counted: number; shares: bigint; excluded: never[] }
+    | {
+        putIn: bigint
+        takenOut: bigint
+        counted: number
+        shares: bigint
+        excluded: { withdrawalLocalId: string; reason: string }[]
+      }
     | undefined,
 }))
 vi.mock("../src/features/operations/operations", async () =>
@@ -37,14 +43,20 @@ vi.mock("@obsidion/front-core", () => ({
   INTERRUPTED_ERRORS: {},
   // Flat between reads: the estimate is the last read value.
   projectValueAtomic: (value: bigint) => value,
-  savingsEarned: (ledger: { putIn: bigint; takenOut: bigint }, valueNow: bigint) =>
-    valueNow + ledger.takenOut - ledger.putIn,
+  // As the real one: unknown while a counted move lacks its figure.
+  savingsEarned: (
+    ledger: { putIn: bigint; takenOut: bigint; excluded: unknown[] },
+    valueNow: bigint,
+  ) => (ledger.excluded.length ? undefined : valueNow + ledger.takenOut - ledger.putIn),
   useAztecContext: () => ({}),
   useContractServiceContext: () => ({}),
   formatDateLabel: () => "Today",
   formatTimeLabel: () => "14:32",
 }))
 vi.mock("@obsidion/web-ds", () => ({
+  Shimmer: ({ children }: { children?: React.ReactNode }) => (
+    <span data-testid="shimmer">{children}</span>
+  ),
   Icon: () => null,
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: ReactNode }) => (
     <div>
@@ -378,7 +390,7 @@ describe("Savings earnings", () => {
     takenOut,
     counted,
     shares: 100n * WAD,
-    excluded: [] as never[],
+    excluded: [] as { withdrawalLocalId: string; reason: string }[],
   })
   it("says what the position earned to date: its value plus what left, less what was put in", async () => {
     state.savings = funded
@@ -399,8 +411,21 @@ describe("Savings earnings", () => {
     expect(host.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$3.00 earned")
   })
 
-  it("shows no figure before the moves are read, or with no position and no counted move", async () => {
+  it("shows no figure before the moves are read, while the position loads, with a move missing its figures, or with nothing to count", async () => {
     state.savings = funded
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-earn-hero__rewards")).toBeNull()
+    // The position's value is not known yet: nothing to subtract from, so nothing shows.
+    state.savings = { ...funded, position: null, hydrated: false }
+    state.savingsLedger = ledger(752n * WAD, 0n, 1)
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-earn-hero__rewards")).toBeNull()
+    // A counted move without its figures: the total is unknown, never the full value.
+    state.savings = funded
+    state.savingsLedger = {
+      ...ledger(0n, 0n, 1),
+      excluded: [{ withdrawalLocalId: "w1", reason: "no net" }],
+    }
     await renderHome(true, "/savings")
     expect(host.querySelector(".ww-earn-hero__rewards")).toBeNull()
     state.savings = { ...funded, position: { ...funded.position, shares: 0n, value: 0n } }

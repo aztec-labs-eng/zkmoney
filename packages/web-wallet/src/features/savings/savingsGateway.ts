@@ -400,6 +400,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       moves,
       {
         publicClient: client,
+        vault: await vault(),
         masterSecret,
         recipient: deps.account.getAddress(),
         main: destination(main, async () => deps.tokenService),

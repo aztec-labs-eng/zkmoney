@@ -57,7 +57,10 @@ export function savingsMoveFigure(
   return quoted(credit ? move.net : move.value) ?? fallback
 }
 
-/** One move as the account `perspective` sees it: a credit on the side the funds land. */
+/**
+ * One move as the account `perspective` sees it: a credit on the side the funds land. The time is
+ * when the user moved (a rebuilt move's burn time from chain), the same on every device.
+ */
 export function SavingsMoveRow({
   move,
   burn,
@@ -85,7 +88,7 @@ export function SavingsMoveRow({
   return (
     <ActivityListRow
       counterparty={LABEL[perspective][move.direction]}
-      timestamp={`${note ?? route} · ${rowTimestamp(move.endTime ?? move.startTime)}`}
+      timestamp={`${note ?? route} · ${rowTimestamp(move.startTime)}`}
       amount={figure === undefined ? "—" : `${credit ? "+" : "-"}${usdAtomicFloor(figure)}`}
       statusLabel={status}
       avatarIcon="earn"

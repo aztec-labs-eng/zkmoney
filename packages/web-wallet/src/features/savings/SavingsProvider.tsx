@@ -3,6 +3,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   SavingsProvider,
   isSavingsMovePending,
+  needsVaultFigures,
   type SavingsSource,
   useAccountContext,
   useAssetContext,
@@ -72,7 +73,8 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
       burn.phase !== "failed" &&
       !records.some((move) => move.withdrawalLocalId === burn.localId),
   ).length
-  const pending = unadopted > 0 || records.some(isSavingsMovePending)
+  const pending =
+    unadopted > 0 || records.some((move) => isSavingsMovePending(move) || needsVaultFigures(move))
   useEffect(() => {
     if (!source) return
     const pass = () =>
