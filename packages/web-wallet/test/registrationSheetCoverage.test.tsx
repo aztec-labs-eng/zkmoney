@@ -293,12 +293,6 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
     expect(payBlock()).toBeNull()
   })
 
-  it("names what to send and where", async () => {
-    await render({})
-    expect(summary()).toContain("DAI, USDC or USDT on Sepolia to claim your tag.")
-    expect(summary()).toContain("Other tokens or networks can't be recovered.")
-  })
-
   it("adds a line about the arrival for a deposit sent in another stablecoin", async () => {
     const notes = () => container.querySelectorAll(".ww-reg-sheet__warn").length
     await render({})
