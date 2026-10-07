@@ -45,7 +45,7 @@ export function paybackLabel(years: number): string {
   return unit(Math.round(years), "year")
 }
 
-/** A move in pays fees there and back; past a year of earnings to recover them, the sheet says so. */
+/** A move in pays fees there and back; the sheet says how long they take to earn back, and warns past a year. */
 const PAYBACK_WARNING_YEARS = 1
 
 /** The shares worth `value` DAI at the position's price; every share for the whole value. */
@@ -168,15 +168,17 @@ export function MoveFundsSheet({
     direction === "in" && quoted && current?.roundTrip !== undefined && position?.apy !== undefined
       ? savingsPaybackYears(quoted.net, current.roundTrip, position.apy)
       : undefined
-  const smallMove =
+  const paybackLine =
     payback !== undefined &&
+    Number.isFinite(payback) &&
     position?.apy !== undefined &&
     current?.roundTrip !== undefined &&
-    payback > PAYBACK_WARNING_YEARS
-      ? `Small move: at ${apyPercent(position.apy)} APY it takes about ${paybackLabel(
+    current.roundTrip > 0n
+      ? `At ${apyPercent(position.apy)} APY it takes about ${paybackLabel(
           payback,
-        )} to earn back the ${usdAtomic(current.roundTrip)} in fees to move there and back.`
+        )} to earn back the ${usdAtomic(current.roundTrip)} in fees to move to savings and back.`
       : undefined
+  const slowPayback = payback !== undefined && payback > PAYBACK_WARNING_YEARS
   const valid = burnAtomic !== undefined && burnAtomic > 0n && !overspent && quoted !== undefined
   const figure = (value: bigint | undefined) =>
     quoting ? "…" : value === undefined ? "$--" : usdAtomicFloor(value)
@@ -314,11 +316,15 @@ export function MoveFundsSheet({
             </div>
             {direction === "in" && position?.apy !== undefined && (
               <p className="ww-sheet__note">
-                Earns {apyPercent(position.apy)} APY from the day it lands. Move back to Main any
-                time.
+                Earns {apyPercent(position.apy)} APY. Move between vaults at any time.
               </p>
             )}
-            {smallMove && <Warning tone="warning" title={smallMove} />}
+            {paybackLine &&
+              (slowPayback ? (
+                <Warning tone="warning" title={paybackLine} />
+              ) : (
+                <p className="ww-sheet__note">{paybackLine}</p>
+              ))}
           </div>
           <PrimaryGradientButton
             title="Review"
