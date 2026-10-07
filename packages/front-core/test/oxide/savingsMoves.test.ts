@@ -95,7 +95,7 @@ describe("settleSavingsMove", () => {
     const { settleDeps, claims } = deps({ deposit: false })
     const pending = move("in")
     expect(await settleSavingsMove(pending, settleDeps)).toEqual({
-      move: { ...pending, depositScanFrom: "37" },
+      move: { ...pending, depositScanFrom: "37", depositScanFloor: expect.any(String) },
     })
     expect(claims.savings).not.toHaveBeenCalled()
   })
@@ -103,7 +103,7 @@ describe("settleSavingsMove", () => {
   it("searches from the move's cursor a window at a time", async () => {
     const { settleDeps, getContractEvents } = deps({ deposit: false, head: 25_000n })
     const { move: settled } = await settleSavingsMove(
-      move("out", { depositScanFrom: "1000" }),
+      move("out", { depositScanFrom: "1000", depositScanFloor: "1000" }),
       settleDeps,
     )
     expect(
@@ -122,7 +122,7 @@ describe("settleSavingsMove", () => {
   it("resumes a long search on the next sync", async () => {
     const { settleDeps, getContractEvents } = deps({ deposit: false, head: 1_000_000n })
     const { move: settled } = await settleSavingsMove(
-      move("out", { depositScanFrom: "0" }),
+      move("out", { depositScanFrom: "0", depositScanFloor: "0" }),
       settleDeps,
     )
     expect(getContractEvents).toHaveBeenCalledTimes(20)
@@ -131,7 +131,7 @@ describe("settleSavingsMove", () => {
 
   it("keeps the same move when its cursor is already at the head", async () => {
     const { settleDeps } = deps({ deposit: false })
-    const atHead = move("in", { depositScanFrom: "100" })
+    const atHead = move("in", { depositScanFrom: "100", depositScanFloor: "100" })
     expect((await settleSavingsMove(atHead, settleDeps)).move).toBe(atHead)
   })
 

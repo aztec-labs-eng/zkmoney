@@ -65,7 +65,11 @@ function harness(deposit = true) {
     publicClient: publicClient as never,
     masterSecret: new Fr(7n),
     recipient: AztecAddress.fromStringUnsafe(`0x${"0".repeat(63)}5`),
-    main: { portal: MAIN, claimer: claimer("main") },
+    main: { portal: MAIN, claimer: claimer("main") } as {
+      portal: Address
+      claimer: () => Promise<unknown>
+      fromBlock?: bigint
+    },
     savings: { portal: SAVINGS, claimer: claimer("savings") },
   }
   return { store, deps, claims, publicClient }
@@ -199,18 +203,59 @@ describe("settleSavingsMoves", () => {
   it("keeps the later cursor when the move flow's put lands during a pass", async () => {
     const { store, deps, publicClient } = harness(false)
     publicClient.getContractEvents.mockImplementation(async () => {
-      // The flow records the move with the head it read at the burn.
-      await store.put(move({ depositScanFrom: "95" }))
+      // The flow records the move with the head it read at the burn, the floor of its range.
+      await store.put(move({ depositScanFrom: "95", depositScanFloor: "95" }))
       return []
     })
     await settleSavingsMoves(store, deps, [burn({ phase: "submitting" })])
     expect(store.get("w1")?.depositScanFrom).toBe("95")
   })
 
+  it("starts a rebuilt move's search at the destination's first block when the burn's block time is unknown", async () => {
+    const { store, deps, publicClient } = harness(false)
+    deps.main.fromBlock = 5n
+    await settleSavingsMoves(store, deps, [
+      burn({
+        phase: "done",
+        rebuilt: true,
+        startTimeEstimated: true,
+        startTime: 1_000_000_000_000,
+      }),
+    ])
+    expect(publicClient.getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ fromBlock: 5n }),
+    )
+    expect(store.get("w1")?.depositScanFloor).toBe("5")
+  })
+
+  it("starts over at the burn's floor for a cursor kept without one, then advances from there", async () => {
+    const { store, deps, publicClient } = harness(false)
+    // The deposit sits at block 30; an earlier build left the cursor past it.
+    publicClient.getContractEvents.mockImplementation(
+      async ({ fromBlock }: { fromBlock: bigint }) =>
+        fromBlock <= 30n ? [{ args: { index: 12n, amount: 34n } }] : [],
+    )
+    await store.load()
+    await store.put(move({ depositScanFrom: "90" }))
+    await settleSavingsMoves(store, deps)
+    expect(store.get("w1")?.deposit).toEqual({ inboxIndex: "12", amount: "34", claimed: true })
+    expect(store.get("w1")?.depositScanFloor).toBe("0")
+    // A cursor with its floor is trusted: the search goes on from it.
+    await store.put(
+      move({ withdrawalLocalId: "w2", depositScanFrom: "90", depositScanFloor: "50" }),
+    )
+    publicClient.getContractEvents.mockClear()
+    await settleSavingsMoves(store, deps)
+    expect(publicClient.getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ fromBlock: 90n }),
+    )
+    expect(store.get("w2")?.deposit).toBeUndefined()
+  })
+
   it("keeps the scan cursor between passes when nothing has landed", async () => {
     const { store, deps, publicClient } = harness(false)
     await store.load()
-    await store.put(move({ depositScanFrom: "10" }))
+    await store.put(move({ depositScanFrom: "10", depositScanFloor: "10" }))
     await settleSavingsMoves(store, deps)
     expect(publicClient.getContractEvents).toHaveBeenCalledTimes(1)
     expect(store.get("w1")?.depositScanFrom).toBe("37")

@@ -202,6 +202,10 @@ export function rescanWithdrawals(
             deployment: tuple
               ? { portal: tuple.portal as Hex, l2Token: tuple.l2Token }
               : await currentDeployment(),
+            report: ({ tokenSymbol, events, unknown, created, savingsMoves }) =>
+              console.info(
+                `[withdrawGateway] rescan ${tokenSymbol}: ${events} Withdraw events, ${unknown} unknown, ${created.length} rebuilt (${savingsMoves} Savings moves)`,
+              ),
           })),
         )
       }

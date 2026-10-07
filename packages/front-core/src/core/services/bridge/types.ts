@@ -202,6 +202,8 @@ export interface WithdrawalRecord {
    * burn's block time.
    */
   rebuilt?: boolean
+  /** `startTime` is the rebuild's clock, not the burn's block time; no deposit search may start from it. */
+  startTimeEstimated?: boolean
 
   /** Whether this recipient is a previously-deposited-from wallet or a user-pasted one. */
   recipientProvenance: WithdrawalProvenance
