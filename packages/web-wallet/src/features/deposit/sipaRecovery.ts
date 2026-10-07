@@ -25,6 +25,8 @@ import {
   createRegistrationSipaDeriver,
   deriveRegistrationAddress,
   depositAmounts,
+  isNameBlocked,
+  isNameReserved,
   deriveStealthKey,
   isStuckSweep,
   deriveBootstrapKey,
@@ -574,7 +576,11 @@ export async function readStrandedToken(
   }
 }
 
-/** Seeds this wallet's registration address when it is `sipa`, as on a device with no registration record. */
+/**
+ * Seeds this wallet's registration address when it is `sipa`, as on a device with no registration
+ * record. The schedule fee is tried before a claim's: a claim can be refused once the name is
+ * reserved elsewhere, and a refusal means this name's address is not found here.
+ */
 async function rederiveRegistrationDeposit(config: WebWalletConfig, sipa: Address) {
   const identity = loadWalletIdentity()
   const secret = await getAuthService().getSecretKey()
@@ -590,6 +596,18 @@ async function rederiveRegistrationDeposit(config: WebWalletConfig, sipa: Addres
     deriveBootstrapKey(secret).address as Address,
   )
   const nameHash = composeWireNameHash(identity.handle, deps.env.ensDomain)
-  const { derivation, seed } = await deriveRegistrationAddress(deps, owner, nameHash)
-  if (derivation.sipaAddress.toLowerCase() === sipa.toLowerCase()) await deps.seedSipaDeposit(seed)
+  const seededAt = async (fee: bigint) => {
+    const { derivation, seed } = await deriveRegistrationAddress(deps, owner, nameHash, fee)
+    if (derivation.sipaAddress.toLowerCase() !== sipa.toLowerCase()) return false
+    await deps.seedSipaDeposit(seed)
+    return true
+  }
+  if (await seededAt(await deps.scheduleFee())) return
+  const claim = await deps.accountService
+    .signDomain({ nameHash, userAddress: owner })
+    .catch((err: unknown) => {
+      if (isNameReserved(err) || isNameBlocked(err)) return undefined
+      throw err
+    })
+  if (claim?.terms) await seededAt(BigInt(claim.terms.fee))
 }
