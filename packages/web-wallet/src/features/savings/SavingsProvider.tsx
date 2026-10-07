@@ -14,6 +14,7 @@ import { getConfig } from "../../config/env"
 import { demoScenario } from "../../dev/demoFlag"
 import { createSavingsSource, getSavingsTuple, markSavingsAvailable } from "./savingsGateway"
 import { getSavingsMoveStore } from "./savingsMoveStore"
+import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 
 /** The demo scenarios that render Savings over a fixed source. */
 const DEMO_SAVINGS: ReadonlySet<string | null> = new Set(["savings", "savings-empty"])
@@ -63,7 +64,15 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
     [savings, obsidionWallet, obsidionAccount, tokenService, contractService],
   )
   const { records } = useCachedRecords(useMemo(getSavingsMoveStore, []))
-  const pending = records.some(isSavingsMovePending)
+  const { records: burns } = useCachedRecords(useMemo(getWithdrawalStore, []))
+  // Burns with Sky meta the store does not know: a rescan rebuilt them, and the pass adopts them.
+  const unadopted = burns.filter(
+    (burn) =>
+      burn.skyMove &&
+      burn.phase !== "failed" &&
+      !records.some((move) => move.withdrawalLocalId === burn.localId),
+  ).length
+  const pending = unadopted > 0 || records.some(isSavingsMovePending)
   useEffect(() => {
     if (!source) return
     const pass = () =>
@@ -72,6 +81,6 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
     if (!pending) return
     const timer = setInterval(pass, SAVINGS_SETTLE_INTERVAL_MS)
     return () => clearInterval(timer)
-  }, [source, pending])
+  }, [source, pending, unadopted])
   return <SavingsProvider source={demo ?? source}>{children}</SavingsProvider>
 }

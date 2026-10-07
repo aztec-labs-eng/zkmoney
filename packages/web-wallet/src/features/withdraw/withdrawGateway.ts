@@ -166,30 +166,45 @@ export function ensureWithdrawalTracker(
 
 let rescan: Promise<WithdrawalRecord[]> | undefined
 
+/** A token whose `Withdraw` events the rescan rebuilds burns from. */
+export interface RescanToken {
+  tokenService: Pick<TokenService, "fetchTokenInformation">
+  /** The deployment the token belongs to, stamped on its rebuilt records; Main's live one when absent. */
+  tuple?: OxideEnvTuple
+}
+
 /**
  * Once per page load: rebuild the records this browser lost from the account's own `Withdraw`
- * events and arm the watcher for them. Reading the events syncs PXE first, so a fresh device gets
- * its whole history. Resolves to the records created; a failed pass is not sticky.
+ * events on every token it holds, Savings' included, and arm the watcher for them. Reading the
+ * events syncs PXE first, so a fresh device gets its whole history. Resolves to the records
+ * created; a failed pass is not sticky.
  */
 export function rescanWithdrawals(
   wallet: ObsidionWallet,
-  tokenService: Pick<TokenService, "fetchTokenInformation">,
+  tokens: RescanToken[],
 ): Promise<WithdrawalRecord[]> {
   if (!rescan) {
     const pass = (async () => {
       const identity = loadWalletIdentity()
       if (!identity) return []
-      const token = await tokenService.fetchTokenInformation()
-      const rebuilt = await rebuildWithdrawals({
-        source: createWithdrawEventSource({
-          wallet,
-          tokenAddress: token.address,
-          accountAddress: identity.address,
-        }),
-        store: getWithdrawalStore(),
-        tokenSymbol: token.symbol,
-        deployment: await currentDeployment(),
-      })
+      const rebuilt: WithdrawalRecord[] = []
+      for (const { tokenService, tuple } of tokens) {
+        const token = await tokenService.fetchTokenInformation()
+        rebuilt.push(
+          ...(await rebuildWithdrawals({
+            source: createWithdrawEventSource({
+              wallet,
+              tokenAddress: token.address,
+              accountAddress: identity.address,
+            }),
+            store: getWithdrawalStore(),
+            tokenSymbol: token.symbol,
+            deployment: tuple
+              ? { portal: tuple.portal as Hex, l2Token: tuple.l2Token }
+              : await currentDeployment(),
+          })),
+        )
+      }
       if (rebuilt.length === 0) return rebuilt
       const tracker = await ensureWithdrawalTracker(wallet)
       for (const record of rebuilt) await tracker?.watch(record)
