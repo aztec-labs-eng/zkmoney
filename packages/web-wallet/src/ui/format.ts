@@ -56,6 +56,19 @@ export function usdAtomic(atomic: bigint, decimals: number = DEFAULT_DECIMALS): 
   return usdBalance(formatUnits(atomic, decimals))
 }
 
+/**
+ * `$1,234.56` from base units with the cents truncated, as the ticking Savings balance shows them;
+ * every Savings dollar figure uses it so none disagrees with the balance by a cent.
+ */
+export function usdAtomicFloor(atomic: bigint, decimals: number = DEFAULT_DECIMALS): string {
+  const cents = (atomic < 0n ? -atomic : atomic) / 10n ** BigInt(decimals - 2)
+  const sign = atomic < 0n && cents > 0n ? "-" : ""
+  return `${sign}$${(cents / 100n).toLocaleString("en-US")}.${String(cents % 100n).padStart(
+    2,
+    "0",
+  )}`
+}
+
 /** `$1,234.56` — a balance string with thousands separators. */
 export function usdBalance(balance: string): string {
   const n = Number(balance)

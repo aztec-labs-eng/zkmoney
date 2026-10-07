@@ -5,6 +5,7 @@
  */
 import { useEffect, useState } from "react"
 import { projectValueAtomic, type SavingsPosition } from "@obsidion/front-core"
+import { usdAtomicFloor } from "../../ui/format"
 import { pauseWhenHidden } from "../../platform/visibilityScheduler"
 
 /** Tick while funded with a rate: the micro-cent estimate moves, so must the figure. */
@@ -16,9 +17,8 @@ const ATOMIC_PER_MICRO = 10n ** 12n
 /** A value split into the two-decimal figure and the four digits that tick beneath it; floored. */
 export function splitTicking(atomic: bigint): { whole: string; ticking: string } {
   const micro = atomic > 0n ? atomic / ATOMIC_PER_MICRO : 0n
-  const cents = micro / 10_000n
   return {
-    whole: `$${(cents / 100n).toLocaleString("en-US")}.${String(cents % 100n).padStart(2, "0")}`,
+    whole: usdAtomicFloor(micro * ATOMIC_PER_MICRO),
     ticking: String(micro % 10_000n).padStart(4, "0"),
   }
 }

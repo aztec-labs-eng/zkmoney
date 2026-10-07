@@ -4,7 +4,6 @@ import {
   claimCheckCopy,
   claimRefusalMessage,
   savingsMoveLabel,
-  savingsValue,
   shortHex,
   type SavingsMoveEta,
   type SavingsMoveRecord,
@@ -14,7 +13,7 @@ import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../../ui/detailRows"
-import { rowTimestamp, shortAddr, tokenAmount, usdAtomic } from "../../ui/format"
+import { rowTimestamp, shortAddr, tokenAmount, usdAtomic, usdAtomicFloor } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { DepositHashFact } from "../../ui/screens/DepositHashFact"
@@ -78,19 +77,16 @@ export function SavingsMoveDetailModal({
   const from = into ? "Main" : "Savings"
   const to = into ? "Savings" : "Main"
   const status = moveStatus(move, burn)
-  const value = move.value ? usdAtomic(BigInt(move.value)) : undefined
-  const net = move.net ? usdAtomic(BigInt(move.net)) : undefined
+  const value = move.value ? usdAtomicFloor(BigInt(move.value)) : undefined
+  const net = move.net ? usdAtomicFloor(BigInt(move.net)) : undefined
   const fee = move.value && move.net ? usdAtomic(BigInt(move.value) - BigInt(move.net)) : undefined
   // What the source gave up, in dollars: the quote's value, else the shares at the vault's price.
-  const moved = savingsMoveFigure(move, into ? "main" : "savings", sharePrice)
-  // What the destination gets, in dollars: the deposit at the vault's price once found, the quote's estimate before.
-  const received = move.deposit
-    ? into
-      ? sharePrice === undefined
-        ? undefined
-        : usdAtomic(savingsValue(BigInt(move.deposit.amount), sharePrice))
-      : usdAtomic(BigInt(move.deposit.amount))
+  const moved = savingsMoveFigure(move, into ? "main" : "savings", sharePrice, burn)
+  // What the destination got, in dollars, once the deposit is found: what the row credits.
+  const landed = move.deposit
+    ? savingsMoveFigure(move, into ? "savings" : "main", sharePrice, burn)
     : undefined
+  const received = landed === undefined ? undefined : usdAtomicFloor(landed)
   const shares =
     into && move.deposit
       ? `${tokenAmount(formatUnits(BigInt(move.deposit.amount), DEFAULT_DECIMALS))} sUSDS`
@@ -110,7 +106,7 @@ export function SavingsMoveDetailModal({
       </span>
       <div className="ww-sheet__title">
         <GradientText size={32} weight={700}>
-          {moved === undefined ? "—" : usdAtomic(moved)}
+          {moved === undefined ? "—" : usdAtomicFloor(moved)}
         </GradientText>
         <small>
           {from} → {to} · {whenLabel(move.endTime ?? move.startTime)}

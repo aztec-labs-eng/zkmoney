@@ -422,6 +422,13 @@
   font-size: 16px;
   font-weight: 500;
 }
+/* The APY pill and the earned figure on one row under the Savings balance. */
+.ww-home__balance-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .ww-home__balance-value {
   color: var(--text-primary);
   font-size: 50px;

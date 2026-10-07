@@ -37,7 +37,7 @@ import {
 } from "@obsidion/front-core"
 import { useSyncExternalStore } from "react"
 import { formatUnits, type Address, type Hex } from "viem"
-import { usdAtomic } from "../../ui/format"
+import { usdAtomicFloor } from "../../ui/format"
 import { getConfig, type ProfileAsset, type WebWalletConfig } from "../../config/env"
 import { getAssetTuple, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
@@ -144,7 +144,7 @@ export function moveSummary(
       : sharePrice === undefined
       ? undefined
       : savingsValue(amount, sharePrice)
-  return value === undefined ? `Savings to ${to}` : `${usdAtomic(value)} to ${to}`
+  return value === undefined ? `Savings to ${to}` : `${usdAtomicFloor(value)} to ${to}`
 }
 
 export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): SavingsSource {

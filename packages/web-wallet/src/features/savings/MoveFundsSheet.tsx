@@ -22,6 +22,7 @@ import {
   floorToCents,
   parseAmount,
   usdAtomic,
+  usdAtomicFloor,
   usdFigure,
 } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
@@ -178,7 +179,7 @@ export function MoveFundsSheet({
       : undefined
   const valid = burnAtomic !== undefined && burnAtomic > 0n && !overspent && quoted !== undefined
   const figure = (value: bigint | undefined) =>
-    quoting ? "…" : value === undefined ? "$--" : usdAtomic(value)
+    quoting ? "…" : value === undefined ? "$--" : usdAtomicFloor(value)
 
   const run = async () => {
     if (!valid || burnAtomic === undefined) return
@@ -266,7 +267,7 @@ export function MoveFundsSheet({
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>Amount to move</span>
               <span>
-                Available: <b>{availableKnown ? usdAtomic(available) : "—"}</b>
+                Available: <b>{availableKnown ? usdAtomicFloor(available) : "—"}</b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">

@@ -35,7 +35,7 @@ import {
   splitTicking,
   useSavingsEstimate,
 } from "../../features/savings/savingsEstimate"
-import { usdAtomic, usdBalance } from "../format"
+import { usdAtomicFloor, usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
 import { BalanceSkeleton } from "../Skeletons"
 import { customEndpointsLabel } from "../EndpointsModal"
@@ -55,7 +55,7 @@ const EARNED_TITLE =
 
 /** `+$0.02` for growth, `$0.00` at par, `-$1.50` under the cost basis. (Harry's, #2198.) */
 const growthFigure = (growthAtomic: bigint): string =>
-  growthAtomic > 0n ? `+${usdAtomic(growthAtomic)}` : usdAtomic(growthAtomic)
+  growthAtomic > 0n ? `+${usdAtomicFloor(growthAtomic)}` : usdAtomicFloor(growthAtomic)
 
 /** Stays up while any endpoint is not the default; leads to where the endpoints are set. */
 function CustomEndpointsPill({
@@ -112,7 +112,7 @@ export function HomeScreen() {
       ? undefined
       : estimate.ticking
       ? splitTicking(value)
-      : { whole: usdAtomic(value), ticking: undefined }
+      : { whole: usdAtomicFloor(value), ticking: undefined }
   const savingsFigure = figure(estimate.value)
   const totalFigure = figure(
     estimate.value !== undefined && balanceKnown
@@ -295,11 +295,15 @@ export function HomeScreen() {
             {onSavings && !hideBal && digits(savingsFigure)}
           </span>
         )}
-        {onSavings && apyLabel && <span className="ww-pill ww-pill--green">{apyLabel}</span>}
-        {onSavings && !hideBal && earned !== undefined && (
-          <span className="ww-earn-hero__rewards" title={EARNED_TITLE}>
-            <b data-positive={earned > 0n || undefined}>{growthFigure(earned)} earned</b>
-          </span>
+        {onSavings && (apyLabel || (!hideBal && earned !== undefined)) && (
+          <div className="ww-home__balance-meta">
+            {apyLabel && <span className="ww-pill ww-pill--green">{apyLabel}</span>}
+            {!hideBal && earned !== undefined && (
+              <span className="ww-earn-hero__rewards" title={EARNED_TITLE}>
+                <b data-positive={earned > 0n || undefined}>{growthFigure(earned)} earned</b>
+              </span>
+            )}
+          </div>
         )}
       </div>
       <HomeActions actions={actions} phone={phone} />
