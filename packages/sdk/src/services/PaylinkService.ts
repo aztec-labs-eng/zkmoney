@@ -14,7 +14,6 @@ import {
 import {
   type ClaimSponsorContext,
   authorizeSponsoredBatch,
-  buildAccountBatchCall,
   chainInfoFields,
   contractClassWitness,
   registerSponsorFpc,
@@ -26,7 +25,6 @@ import { buildTokenOperationCall } from "./tokenOperationCall.js"
 import type { Operation } from "../oxide/index.js"
 import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./paylink/paylinkL1Claim.js"
 import { makePaylinkSpendMetadataResolver } from "./paylink/paylinkSpendMetadata.js"
-import { computeIntentsOnlySignatureHash } from "../feePaymentMethod/sponsoredCall.js"
 import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
@@ -1966,7 +1964,10 @@ export class PaylinkService extends ServiceBase {
       `split link token ${args.token.toString()} does not match the wallet's token`,
     )
     assert(args.members[0]!.equals(this.sender.getAddress()), "the creator must be roster slot 0")
-    assert(args.signerPubkeys.length === args.members.length, "one signer pubkey per member required")
+    assert(
+      args.signerPubkeys.length === args.members.length,
+      "one signer pubkey per member required",
+    )
     assert(args.expiresAt > BigInt(Math.floor(Date.now() / 1000)), "expiry must be in the future")
     assert(args.paylinkKeys || args.masterSecret, "masterSecret or paylinkKeys is required")
     const paylinkKeys =
@@ -2121,8 +2122,9 @@ export class PaylinkService extends ServiceBase {
     const { members } = this.splitRosterOf(params)
     const roster = this.splitRosterArgs(params)
     const paddedAmounts = this.padSplitAmounts(members, amounts)
-    const { contract, instance, paylinkKeys, depositTxHash } =
-      await this.reconstructSplitContract(params)
+    const { contract, instance, paylinkKeys, depositTxHash } = await this.reconstructSplitContract(
+      params,
+    )
 
     const interaction = contract.methods.distribute!(
       ...roster,
@@ -2145,8 +2147,9 @@ export class PaylinkService extends ServiceBase {
   /** Pull the caller's decided payout share (escrow → member; claim-shaped escrow spend). */
   public async claimSplitPayout(params: PaylinkParams, options?: MethodOptions) {
     const roster = this.splitRosterArgs(params)
-    const { contract, instance, paylinkKeys, depositTxHash } =
-      await this.reconstructSplitContract(params)
+    const { contract, instance, paylinkKeys, depositTxHash } = await this.reconstructSplitContract(
+      params,
+    )
 
     const interaction = contract.methods.claim_payout!(...roster, this.sender.getAddress(), 0)
     return this.submitEscrowSpend(instance, paylinkKeys, depositTxHash, interaction, options)
@@ -2159,8 +2162,9 @@ export class PaylinkService extends ServiceBase {
    */
   public async refundSplitLink(params: PaylinkParams, options?: MethodOptions) {
     const roster = this.splitRosterArgs(params)
-    const { contract, instance, paylinkKeys, depositTxHash } =
-      await this.reconstructSplitContract(params)
+    const { contract, instance, paylinkKeys, depositTxHash } = await this.reconstructSplitContract(
+      params,
+    )
 
     const interaction = contract.methods.refund!(...roster, this.sender.getAddress(), 0)
     return this.submitEscrowSpend(instance, paylinkKeys, depositTxHash, interaction, options)
@@ -2245,8 +2249,9 @@ export class PaylinkService extends ServiceBase {
   ): Promise<string> {
     const { members } = this.splitRosterOf(params)
     const roster = this.splitRosterArgs(params)
-    const { contract, instance, paylinkKeys, depositTxHash } =
-      await this.reconstructSplitContract(params)
+    const { contract, instance, paylinkKeys, depositTxHash } = await this.reconstructSplitContract(
+      params,
+    )
     const user = this.asObsidionAccount().getAddress()
     return this.sendSponsoredEscrowBatch({
       sponsor,
@@ -2276,8 +2281,9 @@ export class PaylinkService extends ServiceBase {
     options?: { operationId?: string },
   ): Promise<string> {
     const roster = this.splitRosterArgs(params)
-    const { contract, instance, paylinkKeys, depositTxHash } =
-      await this.reconstructSplitContract(params)
+    const { contract, instance, paylinkKeys, depositTxHash } = await this.reconstructSplitContract(
+      params,
+    )
     const user = this.asObsidionAccount().getAddress()
     return this.sendSponsoredEscrowBatch({
       sponsor,
@@ -2297,8 +2303,9 @@ export class PaylinkService extends ServiceBase {
     options?: { operationId?: string },
   ): Promise<string> {
     const roster = this.splitRosterArgs(params)
-    const { contract, instance, paylinkKeys, depositTxHash } =
-      await this.reconstructSplitContract(params)
+    const { contract, instance, paylinkKeys, depositTxHash } = await this.reconstructSplitContract(
+      params,
+    )
     const user = this.asObsidionAccount().getAddress()
     return this.sendSponsoredEscrowBatch({
       sponsor,
@@ -2363,15 +2370,14 @@ export class PaylinkService extends ServiceBase {
         ),
       )
     }
-    const combinedWitness = await account
-      .getAuthProvider()
-      .createAuthWit(await computeIntentsOnlySignatureHash(intentHashes))
-
-    const accountCall = await buildAccountBatchCall(
+    const authorized = await authorizeSponsoredBatch(
       this.wallet,
       this.contractService,
+      args.sponsor,
       user,
+      account.getAuthProvider(),
       intentHashes,
+      { chainId, version },
     )
 
     // The note-only leg (setup) moves no tokens, so there is nothing for the TEE to attest — it
@@ -2386,10 +2392,13 @@ export class PaylinkService extends ServiceBase {
         railId: args.sponsor.railId,
         policy: args.sponsor.policy,
         user,
-        innerCalls: [accountCall.call, outerCall],
-        classWitnesses: [accountCall.classWitness, await contractClassWitness(args.instance)],
-        intentHashes,
-        combinedAuthWitness: combinedWitness,
+        innerCalls: [authorized.accountCall.call, outerCall],
+        classWitnesses: [
+          authorized.accountCall.classWitness,
+          await contractClassWitness(args.instance),
+        ],
+        intentHashes: authorized.intentHashes,
+        combinedAuthWitness: authorized.combinedAuthWitness,
       }
       const gate = args.sponsor.subscribe?.gate
       const payload = gate
@@ -2447,9 +2456,7 @@ export class PaylinkService extends ServiceBase {
           ? { resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver() }
           : {}),
         operationClassWitnesses: [await contractClassWitness(args.instance)],
-        accountCall,
-        intentHashes,
-        combinedAuthWitness: combinedWitness,
+        ...authorized,
         gate: args.sponsor.subscribe?.gate,
       },
     )
