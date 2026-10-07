@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import type { Address, Hex } from "viem"
+import { encodeAbiParameters, encodeEventTopics, erc4626Abi, type Address, type Hex } from "viem"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { SavingsMoveStorage } from "../../../src/core/services/savings/SavingsMoveStorage"
@@ -24,6 +24,23 @@ const move = (extra: Partial<SavingsMoveRecord> = {}): SavingsMoveRecord => ({
   escrowTip: "1",
   startTime: 1_000,
   ...extra,
+})
+
+const VAULT = "0x00000000000000000000000000000000000000cc" as Address
+const RUN_TX = `0x${"ab".repeat(32)}` as Hex
+/** The vault's ERC-4626 event as a receipt log: `Deposit(sender, owner, assets, shares)` or `Withdraw(...)`. */
+const vaultLog = (eventName: "Deposit" | "Withdraw", assets: bigint, shares: bigint) => ({
+  address: VAULT,
+  topics: encodeEventTopics({
+    abi: erc4626Abi,
+    eventName,
+    args:
+      // viem names the vault's Deposit parties `sender` and `receiver`.
+      eventName === "Deposit"
+        ? { sender: ESCROW, receiver: ESCROW }
+        : { sender: ESCROW, receiver: ESCROW, owner: ESCROW },
+  } as never),
+  data: encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [assets, shares]),
 })
 
 const burn = (extra: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
@@ -52,7 +69,10 @@ function harness(deposit = true) {
     claimSweptDeposit: async (params: unknown) => void claims[side](params),
   })
   const publicClient = {
-    getContractEvents: vi.fn(async () => (deposit ? [{ args: { index: 12n, amount: 34n } }] : [])),
+    getContractEvents: vi.fn(async () =>
+      deposit ? [{ args: { index: 12n, amount: 34n }, transactionHash: RUN_TX }] : [],
+    ),
+    getTransactionReceipt: vi.fn(async () => ({ logs: [vaultLog("Deposit", 33n, 34n)] })),
     getBlockNumber: vi.fn(async () => 100n),
     getBlock: vi.fn(async (arg: { blockTag?: string; blockNumber?: bigint }) =>
       arg.blockNumber !== undefined
@@ -63,6 +83,7 @@ function harness(deposit = true) {
   const store = new SavingsMoveStorage(new InMemoryStorageAdapter())
   const deps = {
     publicClient: publicClient as never,
+    vault: VAULT,
     masterSecret: new Fr(7n),
     recipient: AztecAddress.fromStringUnsafe(`0x${"0".repeat(63)}5`),
     main: { portal: MAIN, claimer: claimer("main") } as {
@@ -105,13 +126,19 @@ describe("settleSavingsMoves", () => {
     const { store, deps, claims, publicClient } = harness()
     await store.load()
     await store.put(move({ withdrawalLocalId: "failed" }))
+    // Settled with its figures: nothing left to read for it.
     await store.put(
-      move({ withdrawalLocalId: "done", deposit: { inboxIndex: "1", amount: "2", claimed: true } }),
+      move({
+        withdrawalLocalId: "done",
+        deposit: { inboxIndex: "1", amount: "2", claimed: true, txHash: RUN_TX },
+        vault: { txHash: RUN_TX, assets: "1", shares: "2" },
+      }),
     )
     await settleSavingsMoves(store, deps, [
       burn({ localId: "failed", phase: "failed", skyMove: undefined }),
     ])
     expect(publicClient.getContractEvents).not.toHaveBeenCalled()
+    expect(publicClient.getTransactionReceipt).not.toHaveBeenCalled()
     expect(claims.main).not.toHaveBeenCalled()
     expect(claims.savings).not.toHaveBeenCalled()
   })
@@ -131,7 +158,12 @@ describe("settleSavingsMoves", () => {
       expect.objectContaining({ withdrawalLocalId: "w1" }),
       expect.objectContaining({ message: "No L1 to L2 message found" }),
     )
-    expect(store.get("w1")?.deposit).toEqual({ inboxIndex: "12", amount: "34", claimed: false })
+    expect(store.get("w1")?.deposit).toEqual({
+      inboxIndex: "12",
+      amount: "34",
+      claimed: false,
+      txHash: RUN_TX,
+    })
     expect(store.get("w1")?.lastCheck?.message).toBe("claim refused: No L1 to L2 message found")
     // The next pass claims without searching again.
     await settleSavingsMoves(store, deps, [], refused)
@@ -187,6 +219,54 @@ describe("settleSavingsMoves", () => {
       endTime: 4_000,
       lastCheck: { at: 9_000, message: "claimed" },
     })
+  })
+
+  it("keeps the escrow run's hash with the deposit and the vault's figures from its receipt", async () => {
+    const { store, deps, publicClient } = harness()
+    await store.load()
+    await store.put(move())
+    await settleSavingsMoves(store, deps)
+    const settled = store.get("w1")!
+    expect(settled.deposit).toEqual({
+      inboxIndex: "12",
+      amount: "34",
+      claimed: true,
+      txHash: RUN_TX,
+    })
+    expect(settled.vault).toEqual({ txHash: RUN_TX, assets: "33", shares: "34" })
+    expect(publicClient.getTransactionReceipt).toHaveBeenCalledWith({ hash: RUN_TX })
+  })
+
+  it("backfills a move claimed without the vault's figures: finds its run again from the floor and reads the receipt", async () => {
+    const { store, deps, publicClient } = harness()
+    publicClient.getTransactionReceipt.mockResolvedValueOnce({
+      logs: [vaultLog("Withdraw", 107n, 100n)],
+    })
+    await store.load()
+    // Claimed by an earlier build: a deposit with no hash, a cursor past it, no figures.
+    await store.put(
+      move({
+        direction: "out",
+        amount: "100",
+        depositScanFrom: "90",
+        deposit: { inboxIndex: "12", amount: "106", claimed: true },
+        endTime: 5_000,
+      }),
+    )
+    await settleSavingsMoves(store, deps)
+    const filled = store.get("w1")!
+    expect(filled.deposit?.txHash).toBe(RUN_TX)
+    expect(filled.vault).toEqual({ txHash: RUN_TX, assets: "107", shares: "100" })
+    expect(filled.deposit?.claimed).toBe(true)
+    // An unreadable receipt leaves the move without figures and says so, for the next pass.
+    await store.put(
+      move({ withdrawalLocalId: "w2", deposit: { inboxIndex: "13", amount: "1", claimed: true } }),
+    )
+    publicClient.getTransactionReceipt.mockRejectedValueOnce(new Error("receipt pruned"))
+    await settleSavingsMoves(store, deps)
+    expect(store.get("w2")?.vault).toBeUndefined()
+    expect(store.get("w2")?.deposit?.txHash).toBe(RUN_TX)
+    expect(store.get("w2")?.lastCheck?.message).toBe("vault figures unreadable: receipt pruned")
   })
 
   it("keeps the cursor of a move adopted while its burn still proves", async () => {

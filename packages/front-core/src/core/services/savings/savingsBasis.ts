@@ -2,7 +2,9 @@
  * What the Savings position has earned to date, realized and unrealized: its value now, plus what
  * each mined move out was worth when it left, less the USDS each claimed move in put in. A move
  * counts once its shares are in (claimed) or out (burn mined); a failed or unmined burn does not.
- * A move whose figures cannot be derived is left out and named, so the figure still shows.
+ * The vault's own figures from the escrow run come first and the quote's stand in until they are
+ * read; a counted move with neither is named and leaves the total unknown, since a missing figure
+ * must never count as zero.
  */
 import type { WithdrawalRecord } from "../bridge/types"
 import type { SavingsMoveRecord } from "./types"
@@ -11,17 +13,19 @@ import type { SavingsMoveRecord } from "./types"
 const UNMINED: ReadonlySet<WithdrawalRecord["phase"]> = new Set(["submitting", "failed"])
 
 /**
- * The USDS a move in put into the vault: what it burned less the source portal's cut, the
- * release tip and the escrow tip. DAI is USDS one for one and both tips are fixed when the escrow
- * is built, so this is the quote's `net`; a move rebuilt from its burn sums the burn's own fields.
- * The destination's cut is zero on both Sky portals.
+ * The USDS a move in put into the vault: the vault's own figure from the escrow run once read, else
+ * what the move burned less the source portal's cut, the release tip and the escrow tip. DAI is
+ * USDS one for one and both tips are fixed when the escrow is built, so that is the quote's `net`;
+ * a move rebuilt from its burn sums the burn's own fields. The destination's cut is zero on both
+ * Sky portals.
  */
 export function savingsMoveBasis(
-  move: Pick<SavingsMoveRecord, "net">,
+  move: Pick<SavingsMoveRecord, "net" | "vault">,
   burn:
     | Pick<WithdrawalRecord, "rawAmount" | "fpcFundingCut" | "relayerTip" | "skyMove">
     | undefined,
 ): bigint | undefined {
+  if (move.vault) return BigInt(move.vault.assets)
   if (move.net !== undefined) return BigInt(move.net)
   if (
     !burn?.rawAmount ||
@@ -42,7 +46,7 @@ export function savingsMoveBasis(
 export interface SavingsLedger {
   /** USDS the claimed moves in put into the vault. */
   putIn: bigint
-  /** The DAI value of the shares the mined moves out took, when they left. */
+  /** The USDS the mined moves out took when they left: the vault's figure, else the quote's value. */
   takenOut: bigint
   /** Moves that count: claimed in, or out with its burn mined. */
   counted: number
@@ -76,19 +80,24 @@ export function savingsLedger(
       if (burn && UNMINED.has(burn.phase)) continue
       ledger.counted += 1
       ledger.shares -= BigInt(move.amount)
-      if (move.value === undefined) {
+      const taken = move.vault
+        ? BigInt(move.vault.assets)
+        : move.value !== undefined
+        ? BigInt(move.value)
+        : undefined
+      if (taken === undefined) {
         ledger.excluded.push({
           withdrawalLocalId: move.withdrawalLocalId,
           reason: "no value when it left",
         })
         continue
       }
-      ledger.takenOut += BigInt(move.value)
+      ledger.takenOut += taken
     }
   }
   return ledger
 }
 
-/** Earnings to date: the value now plus what left, less what was put in. */
-export const savingsEarned = (ledger: SavingsLedger, valueNow: bigint): bigint =>
-  valueNow + ledger.takenOut - ledger.putIn
+/** Earnings to date: the value now plus what left, less what was put in; unknown while a counted move lacks its figure. */
+export const savingsEarned = (ledger: SavingsLedger, valueNow: bigint): bigint | undefined =>
+  ledger.excluded.length > 0 ? undefined : valueNow + ledger.takenOut - ledger.putIn

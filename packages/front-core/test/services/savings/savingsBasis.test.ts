@@ -111,15 +111,15 @@ describe("savingsLedger", () => {
     expect(ledger.shares).toBe(sharesFor(107n * ONE))
   })
 
-  it("leaves out a rebuilt move out with no value when it left, and names it", () => {
+  it("names a rebuilt move out with no value when it left, and the total is then unknown, never the full value", () => {
     const first = landed(107n * ONE)
     const { out, burn } = left(40n * ONE, "done")
     const ledger = savingsLedger([first, out], burns(burn))
     expect(ledger.counted).toBe(2)
-    expect(ledger.takenOut).toBe(0n)
     expect(ledger.excluded).toEqual([
       { withdrawalLocalId: out.withdrawalLocalId, reason: "no value when it left" },
     ])
+    expect(savingsEarned(ledger, 70n * ONE)).toBeUndefined()
     expect(ledger.shares).toBe(sharesFor(107n * ONE) - 40n * ONE)
     // A move out whose burn has no record counts as mined.
     expect(savingsLedger([first, left(1n * ONE, "done", ONE).out], burns()).takenOut).toBe(ONE)
@@ -132,7 +132,7 @@ describe("savingsLedger", () => {
     expect(savingsEarned(ledger, 108n * ONE)).toBe(1n * ONE)
   })
 
-  it("leaves out a claimed move in whose figures cannot be derived, and names it", () => {
+  it("names a claimed move in whose figures cannot be derived; the total is unknown, never the value now", () => {
     const rebuilt = move("in", {
       amount: (260n * ONE).toString(),
       deposit: { inboxIndex: "1", amount: sharesFor(258n * ONE).toString(), claimed: true },
@@ -141,7 +141,7 @@ describe("savingsLedger", () => {
     expect(ledger.excluded).toEqual([
       { withdrawalLocalId: rebuilt.withdrawalLocalId, reason: "no net or burn figures" },
     ])
-    expect(ledger.putIn).toBe(0n)
+    expect(savingsEarned(ledger, 752n * ONE)).toBeUndefined()
     expect(savingsLedger([], burns())).toEqual({
       putIn: 0n,
       takenOut: 0n,
@@ -149,5 +149,48 @@ describe("savingsLedger", () => {
       shares: 0n,
       excluded: [],
     })
+  })
+
+  it("takes the vault's own figures from the escrow runs first: rebuilt in and out backfilled from receipts", () => {
+    const TX = `0x${"ab".repeat(32)}` as const
+    const rebuiltIn = move("in", {
+      amount: (260n * ONE).toString(),
+      deposit: {
+        inboxIndex: "1",
+        amount: sharesFor(254n * ONE).toString(),
+        claimed: true,
+        txHash: TX,
+      },
+      vault: {
+        txHash: TX,
+        assets: ((25471n * ONE) / 100n).toString(),
+        shares: sharesFor(254n * ONE).toString(),
+      },
+    })
+    const rebuiltOut = move("out", {
+      amount: (100n * ONE).toString(),
+      deposit: { inboxIndex: "2", amount: (106n * ONE).toString(), claimed: true, txHash: TX },
+      vault: { txHash: TX, assets: (107n * ONE).toString(), shares: (100n * ONE).toString() },
+    })
+    // A flow-made move in whose quote said 50 but whose vault figure says 49.9: the vault wins.
+    const quoted = move("in", {
+      amount: (51n * ONE).toString(),
+      net: (50n * ONE).toString(),
+      deposit: { inboxIndex: "3", amount: (47n * ONE).toString(), claimed: true },
+      vault: {
+        txHash: TX,
+        assets: ((499n * ONE) / 10n).toString(),
+        shares: (47n * ONE).toString(),
+      },
+    })
+    const ledger = savingsLedger([rebuiltIn, rebuiltOut, quoted], burns())
+    expect(ledger.excluded).toEqual([])
+    expect(ledger.putIn).toBe((25471n * ONE) / 100n + (499n * ONE) / 10n)
+    expect(ledger.takenOut).toBe(107n * ONE)
+    // Earned = value now + out - in.
+    expect(savingsEarned(ledger, 200n * ONE)).toBe(
+      200n * ONE + 107n * ONE - (25471n * ONE) / 100n - (499n * ONE) / 10n,
+    )
+    expect(savingsMoveBasis(quoted, undefined)).toBe((499n * ONE) / 10n)
   })
 })

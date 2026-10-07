@@ -129,10 +129,13 @@ export function HomeScreen() {
     useActivityEntries()
   const savingsText = hideBal ? HIDDEN : savingsFigure?.whole ?? "—"
   // Earnings to date: the value (ticking when it ticks) plus what left, less what was put in.
-  // Shown while there is a position or a counted move.
+  // Shown once the position's value is read, while there is a position or a counted move, and
+  // only when every counted move has its figures.
   const earned =
-    savingsLedger && ((savings.position?.shares ?? 0n) > 0n || savingsLedger.counted > 0)
-      ? savingsEarned(savingsLedger, estimate.value ?? 0n)
+    savingsLedger &&
+    estimate.value !== undefined &&
+    ((savings.position?.shares ?? 0n) > 0n || savingsLedger.counted > 0)
+      ? savingsEarned(savingsLedger, estimate.value)
       : undefined
   const totalText = hideBal ? HIDDEN : totalFigure?.whole ?? "—"
   const balanceText = onSavings ? savingsText : mainText

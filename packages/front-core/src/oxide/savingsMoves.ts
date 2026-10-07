@@ -8,7 +8,14 @@ import type { Fr } from "@aztec/aztec.js/fields"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { TokenService } from "@obsidion/sdk"
 import { OxidePortalAbi } from "@oxide/l1-contracts"
-import { parseUnits, type Address, type Hex, type PublicClient } from "viem"
+import {
+  erc4626Abi,
+  parseEventLogs,
+  parseUnits,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import { deriveSkyEscrowSalts } from "./oxideAccountKeys"
 import { isAlreadyClaimedError } from "./depositClaimErrors"
@@ -35,8 +42,16 @@ export interface SavingsMove {
    * without it is from before the floor was kept, and the next search starts over at the floor.
    */
   depositScanFloor?: string
-  /** The destination portal's deposit once the escrow has run, and whether this account claimed it. */
-  deposit?: { inboxIndex: string; amount: string; claimed: boolean }
+  /**
+   * The destination portal's deposit once the escrow has run, and whether this account claimed it.
+   * `txHash` is the escrow run that made it.
+   */
+  deposit?: { inboxIndex: string; amount: string; claimed: boolean; txHash?: Hex }
+  /**
+   * The vault's own figures from the escrow run's receipt: the USDS it took in for a move in, or
+   * paid out for a move out, and the shares. Exact where the quote only estimated.
+   */
+  vault?: { txHash: Hex; assets: string; shares: string }
   /** Where the escrow's funds were sent when it never ran. */
   recovered?: { to: Address; txHashes: Hex[] }
 }
@@ -50,7 +65,12 @@ export interface SavingsMoveDestination {
 }
 
 export interface SavingsMoveSettleDeps {
-  publicClient: Pick<PublicClient, "getContractEvents" | "getBlockNumber" | "getBlock">
+  publicClient: Pick<
+    PublicClient,
+    "getContractEvents" | "getBlockNumber" | "getBlock" | "getTransactionReceipt"
+  >
+  /** The sUSDS vault; its events on the escrow run's receipt give a move its exact figures. */
+  vault?: Address
   masterSecret: Fr
   recipient: AztecAddress
   /** A move out lands on Main's deployment, a move in on Savings'. */
@@ -59,6 +79,10 @@ export interface SavingsMoveSettleDeps {
 }
 
 export const isSavingsMovePending = (move: SavingsMove) => !move.recovered && !move.deposit?.claimed
+
+/** A claimed move still without the vault's figures: the next pass reads them from its escrow run. */
+export const needsVaultFigures = (move: SavingsMove) =>
+  !!move.deposit?.claimed && !move.recovered && !move.vault
 
 /** The move a rebuilt withdrawal record funds, for a front restored without its move records. */
 export function savingsMoveOfWithdrawal(record: WithdrawalRecord): SavingsMove | undefined {
@@ -112,6 +136,14 @@ export async function settleSavingsMove(
     deposit = found.deposit
     move = { ...move, ...range }
   }
+  // The vault's figures ride the deposit's receipt; a failed read is retried by a later pass.
+  const vault =
+    move.vault ?? (await readVaultFigures(move, deposit.txHash, deps).catch(() => undefined))
+  const settled = (claimed: boolean): SavingsMove => ({
+    ...move,
+    deposit: { ...deposit, claimed },
+    ...(vault ? { vault } : {}),
+  })
   try {
     const claimer = await destination.claimer()
     await claimer.claimSweptDeposit({
@@ -120,11 +152,63 @@ export async function settleSavingsMove(
       recipient: deps.recipient,
       sharedSecretSalt: deriveSkyEscrowSalts(deps.masterSecret, move.nonce).recipient,
     })
-    return { move: { ...move, deposit: { ...deposit, claimed: true } } }
+    return { move: settled(true) }
   } catch (claimError) {
-    if (isAlreadyClaimedError(claimError))
-      return { move: { ...move, deposit: { ...deposit, claimed: true } } }
-    return { move: { ...move, deposit }, claimError }
+    if (isAlreadyClaimedError(claimError)) return { move: settled(true) }
+    return { move: settled(false), claimError }
+  }
+}
+
+/**
+ * The vault's `Deposit` (a move in) or `Withdraw` (a move out) on the escrow run's receipt. Undefined
+ * without the vault's address or the run's hash, or when the receipt carries no such event; throws
+ * when the receipt cannot be read.
+ */
+export async function readVaultFigures(
+  move: Pick<SavingsMove, "direction">,
+  txHash: Hex | undefined,
+  deps: Pick<SavingsMoveSettleDeps, "publicClient" | "vault">,
+): Promise<SavingsMove["vault"] | undefined> {
+  if (!deps.vault || !txHash) return undefined
+  const receipt = await deps.publicClient.getTransactionReceipt({ hash: txHash })
+  const vault = deps.vault.toLowerCase()
+  const [log] = parseEventLogs({
+    abi: erc4626Abi,
+    eventName: move.direction === "in" ? "Deposit" : "Withdraw",
+    logs: receipt.logs.filter((entry) => entry.address.toLowerCase() === vault),
+  })
+  if (!log) return undefined
+  return { txHash, assets: log.args.assets.toString(), shares: log.args.shares.toString() }
+}
+
+/**
+ * Gives a claimed move the vault's figures it was claimed without: its escrow run is found again
+ * by the deposit's hash, or by the deposit log from the move's floor, and its receipt read. An
+ * unreadable receipt comes back as `error`, for the next pass to try again.
+ */
+export async function backfillSavingsMoveFigures(
+  move: SavingsMove,
+  deps: SavingsMoveSettleDeps,
+  startedAtMs?: number,
+): Promise<{ move: SavingsMove; error?: unknown }> {
+  if (!needsVaultFigures(move) || !deps.vault || !move.deposit) return { move }
+  let deposit = move.deposit
+  if (!deposit.txHash) {
+    const destination = move.direction === "in" ? deps.savings : deps.main
+    const found = await findDeposit(
+      { ...move, depositScanFrom: undefined, depositScanFloor: undefined },
+      destination,
+      deps.publicClient,
+      startedAtMs,
+    )
+    if (!found.deposit?.txHash) return { move }
+    deposit = { ...deposit, txHash: found.deposit.txHash }
+  }
+  try {
+    const vault = await readVaultFigures(move, deposit.txHash, deps)
+    return { move: { ...move, deposit, ...(vault ? { vault } : {}) } }
+  } catch (error) {
+    return { move: { ...move, deposit }, error }
   }
 }
 
@@ -169,10 +253,11 @@ async function findDeposit(
       toBlock: to,
     })
     if (log) {
-      const deposit = {
+      const deposit: SavingsDeposit = {
         inboxIndex: log.args.index!.toString(),
         amount: log.args.amount!.toString(),
         claimed: false,
+        ...(log.transactionHash ? { txHash: log.transactionHash } : {}),
       }
       return { deposit, scanFrom: from.toString(), scanFloor }
     }
