@@ -5,7 +5,7 @@ import { apyPercent } from "./EarningsCalculator"
 import { SavingsDetailsSheet } from "./SavingsDetailsSheet"
 
 const HOW_IT_WORKS = [
-  "Funds are swapped to USDS added to your private vault.",
+  "Funds are swapped to USDS and added to your private vault.",
   "USDS earns the Sky Savings Rate. Rewards accrue every block and are credited daily.",
   "No lock-up. You can transfer out of savings at any time.",
 ]
