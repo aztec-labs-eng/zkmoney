@@ -52,7 +52,6 @@ import {
   type SIPADepositRecord,
   type SipaProcessingState,
   type Transaction,
-  type WithdrawalGroup,
   type WithdrawalRecord,
   useSyncCatchingUp,
   WITHDRAWAL_PHASE_COPY,
@@ -88,8 +87,6 @@ import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
-import { remainingFundsRefusal } from "../../features/withdraw/freshAddressGateway"
-import { WithdrawFreshModal } from "../../features/withdraw/WithdrawFreshModal"
 import { migrationAmounts } from "../../features/migration/migrationFee"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, shortAddr, usdFigure } from "../format"
@@ -243,9 +240,6 @@ function WithdrawalRow({
     />
   )
 }
-
-/** Whether the funds leg is offered again under this group: the gateway's own rule at commit. */
-const canSendRemainingFunds = (group: WithdrawalGroup): boolean => !remainingFundsRefusal(group)
 
 function DepositRow({
   row,
@@ -520,8 +514,6 @@ export function useActivityEntries(): ActivityEntriesState {
   // Held by value, unlike the details above: a submitted exit advances its record straight out of
   // the filtered list, and a sheet mid-submit must not go with it.
   const [exit, setExit] = useState<BridgeExit | null>(null)
-  // The group whose funds leg is being sent again, held by value: the rerun adds a record to it.
-  const [resume, setResume] = useState<WithdrawalGroup | null>(null)
   const [linkRecovery, setLinkRecovery] = useState<LinkRecovery | null>(null)
   // Rows offer Cancel link during grace and Reclaim funds after expiry; a mounted list must flip as chain
   // time crosses those boundaries, and offers neither until the tip has been read.
@@ -750,11 +742,6 @@ export function useActivityEntries(): ActivityEntriesState {
     return offer ? { title: offer.title, onStart: () => openSwapExit(record) } : undefined
   }
 
-  const openResume = (group: WithdrawalGroup) => {
-    setWithdrawalDetailId(null)
-    setResume(group)
-  }
-
   // Records with a groupId show as their group, never as plain withdrawal rows.
   const withdrawalGroups = useMemo(() => withdrawalGroupsOf(withdrawalRecords), [withdrawalRecords])
   const groupDetail = withdrawalGroups.find((g) => g.groupId === withdrawalDetailId) ?? null
@@ -900,7 +887,7 @@ export function useActivityEntries(): ActivityEntriesState {
         />
       ),
     })),
-    // One row for the two burns of a fresh-address withdrawal: worst leg's status, total burned.
+    // One row for the two burns of a legacy fresh-address withdrawal: worst leg's status, total burned.
     ...withdrawalGroups.map((group): ActivityEntry => {
       const head = group.legs.gas ?? group.records[0]
       const named = [group.legs.gas, group.legs.funds].flatMap((r) => r ?? [])
@@ -908,12 +895,7 @@ export function useActivityEntries(): ActivityEntriesState {
       const delayed = legs.find(
         (r) => isWithdrawalDelayed(r) || withdrawalExitOffer(r)?.reason === "stuck",
       )
-      const offers = [
-        ...(canSendRemainingFunds(group)
-          ? [{ title: "Send remaining funds", onStart: () => openResume(group) }]
-          : []),
-        ...legs.flatMap((r) => withdrawalExit(r) ?? []).slice(0, 1),
-      ]
+      const offers = legs.flatMap((r) => withdrawalExit(r) ?? []).slice(0, 1)
       return {
         id: group.groupId,
         ts: withdrawalGroupTime(group),
@@ -1079,24 +1061,7 @@ export function useActivityEntries(): ActivityEntriesState {
               setNotice(undefined)
               setWithdrawalDetailId(record.localId)
             }}
-            onSendRemaining={
-              canSendRemainingFunds(groupDetail) ? () => openResume(groupDetail) : undefined
-            }
             onClose={() => setWithdrawalDetailId(null)}
-          />
-        )}
-        {resume && (
-          <WithdrawFreshModal
-            recipient={(resume.legs.gas ?? resume.records[0]).recipient}
-            walletName={resume.legs.gas?.recipientAlias}
-            // No amount prefill: a failed leg's `amount` holds the floor, which the sheet adds again.
-            resume={{
-              groupId: resume.groupId,
-              // A funds leg recorded without a swap is a DAI one.
-              fundsAsset: resume.legs.funds && (resume.legs.funds.swapOutput ?? "DAI"),
-            }}
-            onClose={() => setResume(null)}
-            onDone={() => setResume(null)}
           />
         )}
         {depositDetail && (

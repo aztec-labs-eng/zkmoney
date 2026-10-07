@@ -36,7 +36,7 @@ import { getAddress, isAddress, type Address, type Hex } from "viem"
 import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { WITHDRAW_META_LEN } from "@obsidion/core/constants"
 import { swapOutputForRoute, swapRouteForOutput } from "../oxide/swapOnWithdraw.js"
-import type { SwapOnWithdrawOutput, WithdrawalGroupLeg } from "@obsidion/core/types"
+import type { SwapEscrowOutput, WithdrawalGroupLeg } from "@obsidion/core/types"
 import { metaCapacity, packMetaFields, unpackMetaFields } from "./metaFields.js"
 
 const META_CAPACITY = metaCapacity(WITHDRAW_META_LEN)
@@ -66,7 +66,7 @@ const GROUP_LEGS: readonly WithdrawalGroupLeg[] = ["gas", "funds"]
 
 /** What a swap-on-withdraw's escrow address commits to, beside the escrow itself. */
 export interface SwapWithdrawMeta {
-  output: SwapOnWithdrawOutput
+  output: SwapEscrowOutput
   /** Where the swap output lands. */
   recipient: Address
   /** The `SwapEscrowFactory` the escrow address was derived from. */
