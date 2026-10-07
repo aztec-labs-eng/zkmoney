@@ -206,6 +206,7 @@ describe("WithdrawFreshModal", () => {
     await click("$1")
     expect(button("$1").getAttribute("aria-pressed")).toBe("true")
     expect(button("Review").disabled).toBe(true)
+    expect(container.textContent).toContain("would use up this share. Pick a larger one.")
   })
 
   it("sends the funds alone at a $0 gas share: one withdrawal, the funds floor as the fee, no ETH", async () => {
