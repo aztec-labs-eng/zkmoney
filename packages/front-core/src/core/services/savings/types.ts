@@ -51,6 +51,11 @@ export interface SavingsMoveRecord extends SavingsMove {
   net?: string
   /** What the last settle pass found, for a row to show while the move is pending. */
   lastCheck?: { at: number; message: string }
+  /**
+   * A move in: the DAI value of the shares it landed, at the vault's price when the deposit was
+   * found. Its cost basis, fixed from then on; fees never count against earnings.
+   */
+  landedValue?: string
 }
 
 /** What a front composes over its deployments; `useSavings` reads it. */

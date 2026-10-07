@@ -56,6 +56,7 @@ import {
   type WithdrawalRecord,
   useSyncCatchingUp,
   WITHDRAWAL_PHASE_COPY,
+  savingsCostBasis,
   savingsMoveEta,
   savingsMoveOfWithdrawal,
   useSavingsPosition,
@@ -445,6 +446,8 @@ export interface ActivityEntriesState {
   savingsEntries: ActivityEntry[]
   /** True once the move store has loaded, so an empty Savings feed is known to be empty. */
   savingsHydrated: boolean
+  /** The position's cost basis from its moves; unknown where shares arrived the records cannot see. */
+  savingsBasis: bigint | undefined
   /** True once every source has served its last-known state from storage. */
   hydrated: boolean
   detailModals: ReactNode
@@ -512,7 +515,8 @@ export function useActivityEntries(): ActivityEntriesState {
     useMemo(getSavingsMoveStore, []),
   )
   const savingsSource = useSavingsSource()
-  const savingsSharePrice = useSavingsPosition().position?.sharePrice
+  const savingsPosition = useSavingsPosition().position
+  const savingsSharePrice = savingsPosition?.sharePrice
   const savingsTiming = useSavingsMoveTiming()
   const nowMs = useNowMs()
   const savingsEtaFor = useCallback(
@@ -1096,6 +1100,10 @@ export function useActivityEntries(): ActivityEntriesState {
   ].sort((a, b) => b.ts - a.ts)
 
   const burns = new Map(withdrawalRecords.map((record) => [record.localId, record] as const))
+  const savingsBasis =
+    savingsPosition && savingsHydrated
+      ? savingsCostBasis(savingsMoves, burns, savingsPosition.shares)
+      : undefined
   const savingsEntries = savingsMoveEntries(
     savingsMoves,
     burns,
@@ -1119,6 +1127,7 @@ export function useActivityEntries(): ActivityEntriesState {
     entries,
     savingsEntries,
     savingsHydrated,
+    savingsBasis,
     hydrated:
       depositsHydrated &&
       withdrawalsHydrated &&

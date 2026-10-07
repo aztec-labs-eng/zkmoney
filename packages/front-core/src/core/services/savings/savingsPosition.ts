@@ -16,6 +16,15 @@ const ssrAbi = [
   },
 ] as const
 
+/** What `shares` of the vault redeem for now. */
+export const readSharesValue = (client: Reader, vault: Address, shares: bigint): Promise<bigint> =>
+  client.readContract({
+    address: vault,
+    abi: erc4626Abi,
+    functionName: "convertToAssets",
+    args: [shares],
+  })
+
 /** The sUSDS vault behind a Sky deployment's portal. */
 export const readSavingsVault = (client: Reader, portal: Address): Promise<Address> =>
   client.readContract({
@@ -38,16 +47,9 @@ export async function readSavingsPosition(
   shares: bigint,
   { l1ChainId, now = Date.now() }: { l1ChainId?: number; now?: number } = {},
 ): Promise<SavingsPosition> {
-  const toAssets = (amount: bigint) =>
-    client.readContract({
-      address: vault,
-      abi: erc4626Abi,
-      functionName: "convertToAssets",
-      args: [amount],
-    })
   const [value, sharePrice, ssr] = await Promise.all([
-    toAssets(shares),
-    toAssets(SHARE),
+    readSharesValue(client, vault, shares),
+    readSharesValue(client, vault, SHARE),
     client
       .readContract({ address: vault, abi: ssrAbi, functionName: "ssr" })
       .catch(() => undefined),
