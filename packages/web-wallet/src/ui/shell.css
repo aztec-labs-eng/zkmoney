@@ -1521,6 +1521,21 @@
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
+/* Earnings above deposits under the Savings balance (Harry's growth figure, #2198). */
+.ww-home__balance .ww-earn-hero__rewards {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.ww-home__balance .ww-earn-hero__rewards b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+.ww-home__balance .ww-earn-hero__rewards b[data-positive] {
+  color: #56e79d;
+}
 .ww-home__balance-value--long {
     font-size: clamp(24px, 8.5vw, 40px);
   }

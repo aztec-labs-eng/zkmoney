@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   clearClaimStash: vi.fn(),
   endpoints: {} as Record<"node" | "l1Rpc" | "enclave", { source: string; isDefault: boolean }>,
   savings: { available: false, position: null as unknown, hydrated: false, moves: [] as unknown[] },
+  savingsBasis: undefined as bigint | undefined,
 }))
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
@@ -173,6 +174,7 @@ vi.mock("../src/ui/screens/useActivityEntries", () => ({
     ],
     savingsEntries: [],
     savingsHydrated: true,
+    savingsBasis: state.savingsBasis,
     hydrated: true,
   }),
 }))
@@ -190,6 +192,7 @@ beforeEach(() => {
   state.fresh = false
   state.endpoints = { node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
   state.savings = { available: false, position: null, hydrated: false, moves: [] }
+  state.savingsBasis = undefined
   claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
   resetRunningClaimsForTests()
 })
@@ -353,6 +356,30 @@ describe("Savings Home", () => {
     expect(cta.textContent).toContain("From Main")
     expect(host.textContent).not.toContain("Deposit funds")
     expect(host.querySelector(".ww-home-txns")).toBeNull()
+  })
+})
+
+describe("Savings earnings", () => {
+  const WAD = 10n ** 18n
+  const funded = {
+    available: true,
+    position: { shares: 100n * WAD, value: 1000n * WAD, sharePrice: 10n * WAD, readAt: 1 },
+    hydrated: true,
+    moves: [],
+  }
+  it("says what the position earned above its moves' cost basis", async () => {
+    state.savings = funded
+    state.savingsBasis = 980n * WAD
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$20.00 earned")
+    expect(host.querySelector(".ww-earn-hero__rewards b")?.hasAttribute("data-positive")).toBe(true)
+  })
+
+  it("shows no figure without a basis", async () => {
+    state.savings = funded
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-earn-hero__rewards")).toBeNull()
+    expect(host.textContent).not.toContain("earned")
   })
 })
 

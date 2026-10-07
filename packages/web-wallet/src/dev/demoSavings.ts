@@ -13,7 +13,7 @@ import { getSavingsMoveStore } from "../features/savings/savingsMoveStore"
 const ONE = 10n ** 18n
 /** 1.07 DAI a share: a price other than one, so every figure shows the conversion. */
 const SHARE_PRICE = (107n * SHARE) / 100n
-const SHARES = (93469n * SHARE) / 100n
+const SHARES = (4949034n * SHARE) / 10000n
 
 /** A 36 s slot grid with a two-checkpoint Inbox lag, and a release ten minutes after the landing. */
 export function demoSavingsTiming(): SavingsMoveTiming {

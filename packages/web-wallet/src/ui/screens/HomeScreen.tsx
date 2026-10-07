@@ -50,6 +50,12 @@ import { useActivityEntries } from "./useActivityEntries"
  * Main and Savings; `/savings` is Home on the Savings account, with its cards under the card.
  */
 const HIDDEN = "$••••••"
+const EARNED_TITLE =
+  "What your Savings balance is worth above what you added, at today's share price."
+
+/** `+$0.02` for growth, `$0.00` at par, `-$1.50` under the cost basis. (Harry's, #2198.) */
+const growthFigure = (growthAtomic: bigint): string =>
+  growthAtomic > 0n ? `+${usdAtomic(growthAtomic)}` : usdAtomic(growthAtomic)
 
 /** Stays up while any endpoint is not the default; leads to where the endpoints are set. */
 function CustomEndpointsPill({
@@ -119,7 +125,16 @@ export function HomeScreen() {
         {f.ticking}
       </small>
     ) : null
+  const { entries, savingsEntries, savingsHydrated, savingsBasis, hydrated, detailModals } =
+    useActivityEntries()
   const savingsText = hideBal ? HIDDEN : savingsFigure?.whole ?? "—"
+  // Earnings above deposits: the value (ticking when it ticks) less the moves' cost basis.
+  const earned =
+    savingsBasis !== undefined &&
+    estimate.value !== undefined &&
+    (savings.position?.shares ?? 0n) > 0n
+      ? estimate.value - savingsBasis
+      : undefined
   const totalText = hideBal ? HIDDEN : totalFigure?.whole ?? "—"
   const balanceText = onSavings ? savingsText : mainText
   const balanceShown = onSavings ? savings.hydrated : balanceKnown
@@ -147,7 +162,6 @@ export function HomeScreen() {
     },
     claimAsked,
   )
-  const { entries, savingsEntries, savingsHydrated, hydrated, detailModals } = useActivityEntries()
   const customEndpoints = customEndpointsLabel(getConfig().endpoints)
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
   const feedEntries = entries.filter((entry) => !entry.incomingRequest)
@@ -282,6 +296,11 @@ export function HomeScreen() {
           </span>
         )}
         {onSavings && apyLabel && <span className="ww-pill ww-pill--green">{apyLabel}</span>}
+        {onSavings && !hideBal && earned !== undefined && (
+          <span className="ww-earn-hero__rewards" title={EARNED_TITLE}>
+            <b data-positive={earned > 0n || undefined}>{growthFigure(earned)} earned</b>
+          </span>
+        )}
       </div>
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
