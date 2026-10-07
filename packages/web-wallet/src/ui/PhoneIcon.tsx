@@ -20,6 +20,7 @@ import share_forward from "../assets/phone/share-forward.svg"
 import bell from "../assets/phone/bell.svg"
 import eye from "../assets/phone/eye.svg"
 import flashlight from "../assets/phone/flashlight.svg"
+import earn from "../assets/phone/earn.svg"
 
 const sources = {
   "home": home,
@@ -44,6 +45,7 @@ const sources = {
   "bell": bell,
   "eye": eye,
   "flashlight": flashlight,
+  "earn": earn,
 } as const
 
 export type PhoneIconName = keyof typeof sources

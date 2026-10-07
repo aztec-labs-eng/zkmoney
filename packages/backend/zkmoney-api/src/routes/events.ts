@@ -194,6 +194,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "registration_deposit",
     "request-link:remove",
     "reregister_check",
+    // A Savings move's burn, from the Move sheet.
+    "savings:move",
     "unlock_access",
     "withdraw:submit",
     "withdrawal:self-finalize",

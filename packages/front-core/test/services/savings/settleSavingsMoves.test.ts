@@ -1,0 +1,220 @@
+import { describe, expect, it, vi } from "vitest"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
+import type { Address, Hex } from "viem"
+import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
+import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { SavingsMoveStorage } from "../../../src/core/services/savings/SavingsMoveStorage"
+import { settleSavingsMoves } from "../../../src/core/services/savings/settleSavingsMoves"
+import type { SavingsMoveRecord } from "../../../src/core/services/savings/types"
+
+const MAIN = "0x00000000000000000000000000000000000000aa" as Address
+const SAVINGS = "0x00000000000000000000000000000000000000bb" as Address
+const ESCROW = "0x00000000000000000000000000000000000000ee" as Address
+const NONCE = `0x${"01".repeat(32)}` as Hex
+const COMMITMENT = `0x${"02".repeat(32)}` as Hex
+
+const move = (extra: Partial<SavingsMoveRecord> = {}): SavingsMoveRecord => ({
+  direction: "in",
+  withdrawalLocalId: "w1",
+  escrow: ESCROW,
+  nonce: NONCE,
+  recipientCommitment: COMMITMENT,
+  amount: "10",
+  escrowTip: "1",
+  startTime: 1_000,
+  ...extra,
+})
+
+const burn = (extra: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
+  localId: "w1",
+  recipient: ESCROW,
+  recipientProvenance: "saved-recipient",
+  amount: "10",
+  rawAmount: "10",
+  tokenSymbol: "DAI",
+  phase: "done",
+  startTime: 2_000,
+  skyMove: {
+    direction: "out",
+    factory: `0x${"f".repeat(40)}` as Address,
+    recipientCommitment: COMMITMENT,
+    recoveryCommitment: `0x${"03".repeat(32)}` as Hex,
+    relayerTip: "1",
+    nonce: NONCE,
+  },
+  ...extra,
+})
+
+function harness(deposit = true) {
+  const claims = { main: vi.fn(), savings: vi.fn() }
+  const claimer = (side: "main" | "savings") => async () => ({
+    claimSweptDeposit: async (params: unknown) => void claims[side](params),
+  })
+  const publicClient = {
+    getContractEvents: vi.fn(async () => (deposit ? [{ args: { index: 12n, amount: 34n } }] : [])),
+    getBlockNumber: vi.fn(async () => 100n),
+    getBlock: vi.fn(async (arg: { blockTag?: string; blockNumber?: bigint }) =>
+      arg.blockNumber !== undefined
+        ? { number: arg.blockNumber, timestamp: 1_000_000n - (100n - arg.blockNumber) * 12n }
+        : { number: 36n },
+    ),
+  }
+  const store = new SavingsMoveStorage(new InMemoryStorageAdapter())
+  const deps = {
+    publicClient: publicClient as never,
+    masterSecret: new Fr(7n),
+    recipient: AztecAddress.fromStringUnsafe(`0x${"0".repeat(63)}5`),
+    main: { portal: MAIN, claimer: claimer("main") },
+    savings: { portal: SAVINGS, claimer: claimer("savings") },
+  }
+  return { store, deps, claims, publicClient }
+}
+
+describe("settleSavingsMoves", () => {
+  it("claims a pending move's deposit and stamps when it landed", async () => {
+    const { store, deps, claims } = harness()
+    await store.load()
+    await store.put(move())
+    await settleSavingsMoves(
+      store,
+      deps,
+      [],
+      () => {},
+      () => 5_000,
+    )
+    expect(claims.savings).toHaveBeenCalledTimes(1)
+    expect(store.get("w1")).toMatchObject({
+      deposit: { inboxIndex: "12", amount: "34", claimed: true },
+      endTime: 5_000,
+    })
+  })
+
+  it("adopts a burn the store does not know, from its Sky meta", async () => {
+    const { store, deps, claims } = harness()
+    await settleSavingsMoves(store, deps, [burn()])
+    expect(store.get("w1")).toMatchObject({ direction: "out", escrow: ESCROW, startTime: 2_000 })
+    expect(claims.main).toHaveBeenCalledTimes(1)
+  })
+
+  it("leaves a failed burn and a settled move alone", async () => {
+    const { store, deps, claims, publicClient } = harness()
+    await store.load()
+    await store.put(move({ withdrawalLocalId: "failed" }))
+    await store.put(
+      move({ withdrawalLocalId: "done", deposit: { inboxIndex: "1", amount: "2", claimed: true } }),
+    )
+    await settleSavingsMoves(store, deps, [
+      burn({ localId: "failed", phase: "failed", skyMove: undefined }),
+    ])
+    expect(publicClient.getContractEvents).not.toHaveBeenCalled()
+    expect(claims.main).not.toHaveBeenCalled()
+    expect(claims.savings).not.toHaveBeenCalled()
+  })
+
+  it("reports a refused claim and keeps the found deposit for the next pass", async () => {
+    const { store, deps, publicClient } = harness()
+    deps.savings.claimer = async () => ({
+      claimSweptDeposit: async () => {
+        throw new Error("No L1 to L2 message found")
+      },
+    })
+    await store.load()
+    await store.put(move())
+    const refused = vi.fn()
+    await settleSavingsMoves(store, deps, [], refused)
+    expect(refused).toHaveBeenCalledWith(
+      expect.objectContaining({ withdrawalLocalId: "w1" }),
+      expect.objectContaining({ message: "No L1 to L2 message found" }),
+    )
+    expect(store.get("w1")?.deposit).toEqual({ inboxIndex: "12", amount: "34", claimed: false })
+    expect(store.get("w1")?.lastCheck?.message).toBe("claim refused: No L1 to L2 message found")
+    // The next pass claims without searching again.
+    await settleSavingsMoves(store, deps, [], refused)
+    expect(publicClient.getContractEvents).toHaveBeenCalledTimes(1)
+  })
+
+  it("runs one pass at a time: a caller during a pass joins it", async () => {
+    const { store, deps, claims } = harness()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    deps.savings.claimer = async () => ({
+      claimSweptDeposit: async (params: unknown) => {
+        claims.savings(params)
+        await gate
+      },
+    })
+    await store.load()
+    await store.put(move())
+    const first = settleSavingsMoves(store, deps)
+    const second = settleSavingsMoves(store, deps)
+    expect(second).toBe(first)
+    release()
+    await Promise.all([first, second])
+    expect(claims.savings).toHaveBeenCalledTimes(1)
+    expect(store.get("w1")?.deposit?.claimed).toBe(true)
+    // The next call after the pass is a new pass.
+    await store.put(move({ withdrawalLocalId: "w2" }))
+    await settleSavingsMoves(store, deps)
+    expect(claims.savings).toHaveBeenCalledTimes(2)
+  })
+
+  it("never writes a claim back to unclaimed when another writer recorded it during the pass", async () => {
+    const { store, deps } = harness()
+    deps.savings.claimer = async () => ({
+      claimSweptDeposit: async () => {
+        await store.put(
+          move({ deposit: { inboxIndex: "12", amount: "34", claimed: true }, endTime: 4_000 }),
+        )
+        throw new Error("Assertion failed: deposit already stored")
+      },
+    })
+    await store.load()
+    await store.put(move())
+    await settleSavingsMoves(
+      store,
+      deps,
+      [],
+      () => {},
+      () => 9_000,
+    )
+    expect(store.get("w1")).toMatchObject({
+      deposit: { inboxIndex: "12", amount: "34", claimed: true },
+      endTime: 4_000,
+      lastCheck: { at: 9_000, message: "claimed" },
+    })
+  })
+
+  it("keeps the cursor of a move adopted while its burn still proves", async () => {
+    const { store, deps, publicClient } = harness(false)
+    await settleSavingsMoves(store, deps, [
+      burn({ phase: "submitting", skyMove: { ...burn().skyMove!, depositScanFrom: "90" } }),
+    ])
+    expect(publicClient.getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ fromBlock: 90n }),
+    )
+    expect(BigInt(store.get("w1")!.depositScanFrom!)).toBeGreaterThanOrEqual(37n)
+  })
+
+  it("keeps the later cursor when the move flow's put lands during a pass", async () => {
+    const { store, deps, publicClient } = harness(false)
+    publicClient.getContractEvents.mockImplementation(async () => {
+      // The flow records the move with the head it read at the burn.
+      await store.put(move({ depositScanFrom: "95" }))
+      return []
+    })
+    await settleSavingsMoves(store, deps, [burn({ phase: "submitting" })])
+    expect(store.get("w1")?.depositScanFrom).toBe("95")
+  })
+
+  it("keeps the scan cursor between passes when nothing has landed", async () => {
+    const { store, deps, publicClient } = harness(false)
+    await store.load()
+    await store.put(move({ depositScanFrom: "10" }))
+    await settleSavingsMoves(store, deps)
+    expect(publicClient.getContractEvents).toHaveBeenCalledTimes(1)
+    expect(store.get("w1")?.depositScanFrom).toBe("37")
+    expect(store.get("w1")?.deposit).toBeUndefined()
+    expect(store.get("w1")?.lastCheck?.message).toMatch(/no deposit .* searched to block 37/)
+  })
+})

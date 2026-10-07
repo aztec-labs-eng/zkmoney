@@ -30,6 +30,8 @@ export type IconName =
   | "clock"
   | "clock-outline"
   | "history-clock"
+  | "earn"
+  | "calculator"
   | "copy"
   | "file-copy"
   | "diamond"
@@ -55,6 +57,7 @@ export type IconName =
   | "message"
   | "minus"
   | "payments-arrows"
+  | "payments-arrows-horizontal"
   | "pencil"
   | "person"
   | "person-circle"
@@ -341,6 +344,18 @@ const ICONS: Record<IconName, IconDef> = {
       />
     ),
   },
+  // Remix "calculator-fill": the Calculator tile.
+  "calculator": {
+    content: (
+      <path d="M4 2H20C20.5523 2 21 2.44772 21 3V21C21 21.5523 20.5523 22 20 22H4C3.44772 22 3 21.5523 3 21V3C3 2.44772 3.44772 2 4 2ZM7 12V14H9V12H7ZM7 16V18H9V16H7ZM11 12V14H13V12H11ZM11 16V18H13V16H11ZM15 12V18H17V12H15ZM7 6V10H17V6H7Z" />
+    ),
+  },
+  // Remix "funds-fill": the Savings glyph.
+  "earn": {
+    content: (
+      <path d="M3.90145 17.8636L7.81249 13.9526L10.6409 16.781L15.212 12.2099L17.0049 14.0028V9.00281H12.0049L13.7978 10.7957L10.6409 13.9526L7.81249 11.1241L2.86662 16.07C2.31276 14.8274 2.00488 13.4511 2.00488 12.0028C2.00488 6.47996 6.48204 2.00281 12.0049 2.00281C17.5277 2.00281 22.0049 6.47996 22.0049 12.0028C22.0049 17.5257 17.5277 22.0028 12.0049 22.0028C8.67116 22.0028 5.71844 20.3715 3.90145 17.8636Z" />
+    ),
+  },
   "history-clock": {
     viewBox: "0 0 20 20",
     content: (
@@ -524,6 +539,16 @@ const ICONS: Record<IconName, IconDef> = {
         <path d="M10 5L6.001 5L6 17L4 17L4 5L0 5L5 0L10 5Z" />
         <path d="M20 13L15 18L10 13L14 13L14 1L16 1L16 13L20 13Z" />
       </>
+    ),
+  },
+  // The same pair turned to point across, for a swap between two things side by side.
+  "payments-arrows-horizontal": {
+    viewBox: "1 -1 18 20",
+    content: (
+      <g transform="rotate(90 10 9)">
+        <path d="M10 5L6.001 5L6 17L4 17L4 5L0 5L5 0L10 5Z" />
+        <path d="M20 13L15 18L10 13L14 13L14 1L16 1L16 13L20 13Z" />
+      </g>
     ),
   },
   "pencil": {

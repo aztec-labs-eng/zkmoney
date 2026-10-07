@@ -1,0 +1,382 @@
+import { useEffect, useRef, useState } from "react"
+import { parseUnits } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import {
+  SavingsFeeError,
+  savingsPaybackYears,
+  SHARE,
+  useBalance,
+  useSavings,
+  type SavingsDirection,
+  type SavingsMoveStage,
+  type SavingsPosition,
+  type SavingsQuote,
+} from "@obsidion/front-core"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { showReportableError } from "../../errors/errorModal"
+import { failureCode, fireEvent } from "../../lib/analytics"
+import {
+  amountError,
+  decimalInput,
+  floorToCents,
+  parseAmount,
+  usdAtomic,
+  usdFigure,
+} from "../../ui/format"
+import { useProvingOutcome } from "../../ui/hooks"
+import { Modal } from "../../ui/Modal"
+import { Warning } from "../../ui/Warning"
+import { DepositFact } from "../../ui/screens/DepositFact"
+import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
+import { useBusyLabel } from "../operations/operations"
+import { OperationHandOff } from "../operations/OperationHandOff"
+import { useUserFlowActive } from "../provingGate"
+import { apyPercent } from "./EarningsCalculator"
+
+const QUOTE_DEBOUNCE_MS = 400
+
+/** A payback time in the unit that fits: days under two months, months under two years, else years. */
+export function paybackLabel(years: number): string {
+  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
+  if (years * 12 < 2) return unit(Math.max(1, Math.round(years * 365)), "day")
+  if (years < 2) return unit(Math.round(years * 12), "month")
+  return unit(Math.round(years), "year")
+}
+
+/** A move in pays fees there and back; past a year of earnings to recover them, the sheet says so. */
+const PAYBACK_WARNING_YEARS = 1
+
+/** The shares worth `value` DAI at the position's price; every share for the whole value. */
+export function sharesFor(
+  position: Pick<SavingsPosition, "shares" | "value">,
+  value: bigint,
+): bigint {
+  if (position.value === 0n || value >= position.value) return position.shares
+  return (value * position.shares) / position.value
+}
+
+/**
+ * Amount entry, review and the sponsored burn of a move between Main and Savings. The typed
+ * figure is what leaves the source; the fee comes out of it and the rest lands. The passkey
+ * ceremony is the last beat needing the user: `OperationHandOff` then closes the sheet while the
+ * move carries on under the bell. Cancel is honored only while the burn is still building.
+ */
+export function MoveFundsSheet({
+  direction: initialDirection,
+  initialAmount = "",
+  onClose,
+}: {
+  direction: SavingsDirection
+  initialAmount?: string
+  onClose: () => void
+}) {
+  const { position, quote, move } = useSavings()
+  const { walletAsset, assetsLoaded } = useBalance()
+  const [direction, setDirection] = useState(initialDirection)
+  const [amount, setAmount] = useState(initialAmount)
+  const [maxed, setMaxed] = useState(false)
+  const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
+  const [stage, setStage] = useState<SavingsMoveStage>("building")
+  const [priced, setPriced] = useState<{
+    key: string
+    quote?: SavingsQuote
+    /** This quote's fee plus the fee of moving its net back, for a move in with a priced position. */
+    roundTrip?: bigint
+    error?: string
+  } | null>(null)
+  const [quoting, setQuoting] = useState(false)
+  const cancelled = useRef(false)
+  const left = useRef(false)
+  const outcome = useProvingOutcome("savings")
+  const busy = useUserFlowActive()
+  const busyLabel = useBusyLabel()
+  const unsponsored = useSponsoredActionBlock(phase === "confirm")
+
+  const from = direction === "in" ? "Main" : "Savings"
+  const to = direction === "in" ? "Savings" : "Main"
+  const available = direction === "in" ? walletAsset?.balanceAtomic ?? 0n : position?.value ?? 0n
+  const availableKnown = direction === "in" ? assetsLoaded : position !== null
+  const parsed = parseAmount(amount)
+  const valueAtomic =
+    !amountError(amount) && parsed > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : undefined
+  // MAX shows the balance to the cent, rounded down; while it stands, the move takes the whole
+  // balance, so a move out leaves no share behind and a move in none of the DAI past the cent.
+  const maxAmount =
+    availableKnown && available > 0n ? floorToCents(available, DEFAULT_DECIMALS) : undefined
+  if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
+  // What the burn removes: DAI moving in, shares moving out.
+  const burnAtomic =
+    maxed && maxAmount !== undefined
+      ? direction === "in"
+        ? available
+        : position?.shares
+      : valueAtomic === undefined
+      ? undefined
+      : direction === "in"
+      ? valueAtomic
+      : position
+      ? sharesFor(position, valueAtomic)
+      : undefined
+  const overspent = availableKnown && valueAtomic !== undefined && valueAtomic > available
+  const key = burnAtomic === undefined ? "" : `${direction}:${burnAtomic}`
+
+  useEffect(() => {
+    if (!key || burnAtomic === undefined || burnAtomic <= 0n || overspent) {
+      setPriced(null)
+      setQuoting(false)
+      return
+    }
+    let stale = false
+    setQuoting(true)
+    const timer = setTimeout(() => {
+      quote(direction, burnAtomic)
+        .then(
+          async (result) => {
+            // Moving in pays fees there and back: the way back is quoted for the net that lands.
+            const roundTrip =
+              direction === "in" && position && position.sharePrice > 0n
+                ? await quote("out", (result.net * SHARE) / position.sharePrice).then(
+                    (back) => result.fee + back.fee,
+                    () => undefined,
+                  )
+                : undefined
+            if (!stale) setPriced({ key, quote: result, roundTrip })
+          },
+          (err: unknown) =>
+            !stale &&
+            setPriced({
+              key,
+              error:
+                err instanceof SavingsFeeError
+                  ? `The amount does not cover the L1 fee (${usdAtomic(err.fee)}).`
+                  : "Fee unavailable. Try again in a moment.",
+            }),
+        )
+        .finally(() => !stale && setQuoting(false))
+    }, QUOTE_DEBOUNCE_MS)
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [key, direction, burnAtomic, overspent, quote])
+
+  const current = priced?.key === key ? priced : null
+  const quoted = current?.quote
+  const payback =
+    direction === "in" && quoted && current?.roundTrip !== undefined && position?.apy !== undefined
+      ? savingsPaybackYears(quoted.net, current.roundTrip, position.apy)
+      : undefined
+  const smallMove =
+    payback !== undefined &&
+    position?.apy !== undefined &&
+    current?.roundTrip !== undefined &&
+    payback > PAYBACK_WARNING_YEARS
+      ? `Small move: at ${apyPercent(position.apy)} APY it takes about ${paybackLabel(
+          payback,
+        )} to earn back the ${usdAtomic(current.roundTrip)} in fees to move there and back.`
+      : undefined
+  const valid = burnAtomic !== undefined && burnAtomic > 0n && !overspent && quoted !== undefined
+  const figure = (value: bigint | undefined) =>
+    quoting ? "…" : value === undefined ? "$--" : usdAtomic(value)
+
+  const run = async () => {
+    if (!valid || burnAtomic === undefined) return
+    outcome.start("building")
+    setPhase("working")
+    setStage("building")
+    const cancellation = new Error("Cancelled")
+    cancelled.current = false
+    try {
+      await move(direction, burnAtomic, (next) => {
+        // Only here: past the proof the burn is away, and a cancel would erase a real move.
+        if (next === "proving" && cancelled.current) throw cancellation
+        outcome.updateStage(next)
+        setStage(next)
+      })
+      outcome.finish()
+      if (!left.current) onClose()
+    } catch (e) {
+      if (e === cancellation || isPasskeyCancelled(e)) {
+        outcome.cancel()
+        setPhase("confirm")
+        return
+      }
+      outcome.finish()
+      fireEvent("action_failed", { action: "savings:move", code: failureCode(e) })
+      if (left.current) return
+      showReportableError(e, "savings:move")
+      setPhase("confirm")
+    }
+  }
+  const leave = () => {
+    left.current = true
+    outcome.finish()
+    onClose()
+  }
+  const dismiss = phase === "working" ? undefined : onClose
+
+  return (
+    <Modal
+      variant="bare"
+      label="Move funds"
+      className={phase === "confirm" ? "ww-deposit-warning ww-sheet--detail" : "ww-deposit-warning"}
+      onClose={dismiss}
+    >
+      {phase !== "working" && (
+        <>
+          <div className="ww-deposit-warning__close">
+            <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+          </div>
+          {phase === "confirm" && (
+            <span className="ww-deposit__connect-icon">
+              <Icon name="earn" size={24} color="#fff" />
+            </span>
+          )}
+          <GradientText size={24} weight={700}>
+            {direction === "in" ? "Add funds to Savings" : "Move to Main"}
+          </GradientText>
+        </>
+      )}
+
+      {phase === "amount" && (
+        <>
+          <div className="ww-fund__fields">
+            <div className="ww-move__route">
+              <span>
+                <small>From</small>
+                <b>{from}</b>
+              </span>
+              <button
+                type="button"
+                className="zkm-btn-reset ww-move__swap"
+                aria-label="Swap direction"
+                onClick={() => {
+                  setDirection(direction === "in" ? "out" : "in")
+                  setMaxed(false)
+                }}
+              >
+                <Icon name="payments-arrows-horizontal" size={16} />
+              </button>
+              <span>
+                <small>To</small>
+                <b>{to}</b>
+              </span>
+            </div>
+            <span className="ww-fund__label ww-withdraw__amount-label">
+              <span>Amount to move</span>
+              <span>
+                Available: <b>{availableKnown ? usdAtomic(available) : "—"}</b>
+              </span>
+            </span>
+            <label className="ww-deposit__input ww-fund__amount">
+              <span>
+                <input
+                  aria-label="Amount to move"
+                  inputMode="decimal"
+                  autoFocus
+                  data-autofocus
+                  placeholder="$0.00"
+                  value={amount}
+                  onChange={(e) => {
+                    setMaxed(false)
+                    setAmount(decimalInput(e.target.value))
+                  }}
+                />
+                <small>{usdFigure(String(Number.isFinite(parsed) ? parsed : 0))}</small>
+              </span>
+              <span className="ww-withdraw__amount-side">
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-withdraw__paste"
+                  disabled={!maxAmount}
+                  onClick={() => setMaxed(true)}
+                >
+                  MAX
+                </button>
+              </span>
+            </label>
+            {overspent ? (
+              <span className="ww-pay__error">Balance not enough</span>
+            ) : amountError(amount) ? (
+              <span className="ww-pay__error">{amountError(amount)}</span>
+            ) : (
+              current?.error && <span className="ww-pay__error">{current.error}</span>
+            )}
+            <div className="ww-deposit__input ww-sheet__fact">
+              <span>L1 fee</span>
+              <b style={{ fontSize: 14 }}>{figure(quoted?.fee)}</b>
+            </div>
+            <div className="ww-deposit__input ww-sheet__fact">
+              <span>{to} receives</span>
+              <b style={{ fontSize: 14 }}>≈ {figure(quoted?.net)}</b>
+            </div>
+            {direction === "in" && position?.apy !== undefined && (
+              <p className="ww-sheet__note">
+                Earns {apyPercent(position.apy)} APY from the day it lands. Move back to Main any
+                time.
+              </p>
+            )}
+            {smallMove && <Warning tone="warning" title={smallMove} />}
+          </div>
+          <PrimaryGradientButton
+            title="Review"
+            isDisabled={!valid}
+            onClick={() => setPhase("confirm")}
+            style={{ width: "100%", height: 48 }}
+          />
+        </>
+      )}
+
+      {phase === "confirm" && quoted && (
+        <>
+          <div className="ww-fund__fields">
+            <div className="ww-sheet__facts">
+              <DepositFact label="From">
+                <b>{from}</b>
+              </DepositFact>
+              <DepositFact label="To">
+                <b>{to}</b>
+              </DepositFact>
+              <DepositFact label="Amount">
+                <b>{usdAtomic(quoted.value)}</b>
+              </DepositFact>
+              <DepositFact label="L1 fee">
+                <b>{usdAtomic(quoted.fee)}</b>
+              </DepositFact>
+              <hr className="ww-divider" />
+              <DepositFact label={`${to} receives`}>
+                <b>≈ {usdAtomic(quoted.net)}</b>
+              </DepositFact>
+            </div>
+            {overspent && <span className="ww-pay__error">Balance not enough</span>}
+            <p className="ww-sheet__note">
+              The move settles via Ethereum and can take up to 40 minutes. Once signed, it sends in
+              the background, click notifications to check on progress.
+            </p>
+          </div>
+          <SponsoredActionNotice reason={unsponsored} />
+          <PrimaryGradientButton
+            title={busy ? busyLabel : "Confirm move"}
+            isDisabled={!valid || busy || !!unsponsored}
+            onClick={run}
+            style={{ width: "100%" }}
+          />
+        </>
+      )}
+
+      {phase === "working" && (
+        <OperationHandOff
+          onLeave={leave}
+          onCancel={
+            stage === "building"
+              ? () => {
+                  cancelled.current = true
+                }
+              : undefined
+          }
+        />
+      )}
+    </Modal>
+  )
+}

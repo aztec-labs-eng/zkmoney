@@ -56,6 +56,11 @@ import {
   type WithdrawalRecord,
   useSyncCatchingUp,
   WITHDRAWAL_PHASE_COPY,
+  savingsMoveEta,
+  savingsMoveOfWithdrawal,
+  useSavingsPosition,
+  useSavingsSource,
+  type SavingsMoveRecord,
 } from "@obsidion/front-core"
 import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
 import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
@@ -84,6 +89,10 @@ import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { IncomingRequestDetailModal } from "../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../features/requests/SharePaylinkModal"
 import { RemoveRequestLinkModal } from "../../features/requests/RemoveRequestLinkModal"
+import { SavingsMoveDetailModal } from "../../features/savings/SavingsMoveDetailModal"
+import { SavingsMoveRow, savingsMoveEntries } from "../../features/savings/SavingsMoveRow"
+import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
+import { useNowMs, useSavingsMoveTiming } from "../../features/savings/savingsMoveTiming"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
@@ -432,6 +441,10 @@ export interface ActivityEntry {
 
 export interface ActivityEntriesState {
   entries: ActivityEntry[]
+  /** The Savings account's feed: its moves, as it sees them. */
+  savingsEntries: ActivityEntry[]
+  /** True once the move store has loaded, so an empty Savings feed is known to be empty. */
+  savingsHydrated: boolean
   /** True once every source has served its last-known state from storage. */
   hydrated: boolean
   detailModals: ReactNode
@@ -495,6 +508,25 @@ export function useActivityEntries(): ActivityEntriesState {
   const directory = useContactsDirectory()
   const { tokenService } = useAssetContext()
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
+  const { records: savingsMoves, hydrated: savingsHydrated } = useCachedRecords(
+    useMemo(getSavingsMoveStore, []),
+  )
+  const savingsSource = useSavingsSource()
+  const savingsSharePrice = useSavingsPosition().position?.sharePrice
+  const savingsTiming = useSavingsMoveTiming()
+  const nowMs = useNowMs()
+  const savingsEtaFor = useCallback(
+    (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
+      savingsTiming ? savingsMoveEta(move, burn, savingsTiming, nowMs) : undefined,
+    [savingsTiming, nowMs],
+  )
+  // A move's detail, by its burn's record id; held by id so the settle pass advances it in place.
+  const [savingsDetailId, setSavingsDetailId] = useState<string | null>(null)
+  const settleSavings = useCallback(
+    () =>
+      void savingsSource?.settle().catch((err) => console.warn("[savings] settle failed:", err)),
+    [savingsSource],
+  )
   const paylinkDeps = usePaylinkDeps()
   const feed = useMemo(getActivityFeed, [])
   const registrationDeposit = useRegistrationDepositEntry()
@@ -954,6 +986,34 @@ export function useActivityEntries(): ActivityEntriesState {
     ...items.flatMap((item): ActivityEntry[] => {
       if (item.kind === "bridge.withdrawal") {
         if (item.record.groupId) return []
+        // A Savings move's burn: one row for the move, as Main sees it.
+        if (item.record.skyMove) {
+          const move: SavingsMoveRecord = savingsMoves.find(
+            (candidate) => candidate.withdrawalLocalId === item.record.localId,
+          ) ?? { ...savingsMoveOfWithdrawal(item.record)!, startTime: item.record.startTime }
+          return [
+            {
+              id: item.record.localId,
+              ts: bridgeItemTime(item),
+              direction: move.direction === "in" ? "out" : "in",
+              pending: !move.deposit?.claimed && item.record.phase !== "failed",
+              node: (
+                <SavingsMoveRow
+                  key={item.record.localId}
+                  move={move}
+                  burn={item.record}
+                  perspective="main"
+                  sharePrice={savingsSharePrice}
+                  eta={savingsEtaFor(move, item.record)}
+                  onOpen={() => {
+                    setNotice(undefined)
+                    setSavingsDetailId(item.record.localId)
+                  }}
+                />
+              ),
+            },
+          ]
+        }
         return [
           {
             id: item.record.localId,
@@ -1035,8 +1095,30 @@ export function useActivityEntries(): ActivityEntriesState {
       : []),
   ].sort((a, b) => b.ts - a.ts)
 
+  const burns = new Map(withdrawalRecords.map((record) => [record.localId, record] as const))
+  const savingsEntries = savingsMoveEntries(
+    savingsMoves,
+    burns,
+    (localId) => {
+      setNotice(undefined)
+      setSavingsDetailId(localId)
+    },
+    savingsSharePrice,
+    savingsEtaFor,
+  )
+  const savingsDetail = savingsDetailId
+    ? savingsMoves.find((move) => move.withdrawalLocalId === savingsDetailId) ??
+      (() => {
+        const record = burns.get(savingsDetailId)
+        const move = record && savingsMoveOfWithdrawal(record)
+        return move ? { ...move, startTime: record.startTime } : null
+      })()
+    : null
+
   return {
     entries,
+    savingsEntries,
+    savingsHydrated,
     hydrated:
       depositsHydrated &&
       withdrawalsHydrated &&
@@ -1160,6 +1242,16 @@ export function useActivityEntries(): ActivityEntriesState {
               setIncomingDetail(null)
               if (row) onSend(row)
             }}
+          />
+        )}
+        {savingsDetail && (
+          <SavingsMoveDetailModal
+            move={savingsDetail}
+            burn={burns.get(savingsDetail.withdrawalLocalId)}
+            sharePrice={savingsSharePrice}
+            eta={savingsEtaFor(savingsDetail, burns.get(savingsDetail.withdrawalLocalId))}
+            onCheckAgain={savingsSource ? settleSavings : undefined}
+            onClose={() => setSavingsDetailId(null)}
           />
         )}
         {removeLinkId && (

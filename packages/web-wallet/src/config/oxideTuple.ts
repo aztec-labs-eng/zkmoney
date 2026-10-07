@@ -38,6 +38,35 @@ export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
   return cached.tuple
 }
 
+const assetTuples = new Map<string, Promise<OxideEnvTuple>>()
+
+/**
+ * The manifest tuple of the profile asset `symbol`, fetched once per portal; undefined where the
+ * profile lists no such asset. A failed fetch is not sticky.
+ */
+export function getAssetTuple(
+  config: WebWalletConfig,
+  symbol: string,
+): Promise<OxideEnvTuple> | undefined {
+  const asset = config.assets.find((candidate) => candidate.symbol === symbol)
+  if (!asset) return undefined
+  const key = `${config.oxideProfile.manifestUrl}|${asset.portal}`
+  let tuple = assetTuples.get(key)
+  if (!tuple) {
+    tuple = loadOxideManifestTuple({
+      manifestUrl: config.oxideProfile.manifestUrl,
+      portal: asset.portal,
+      expectedGitSha: asset.expectedGitSha,
+      network: config.network,
+    })
+    assetTuples.set(key, tuple)
+    tuple.catch(() => {
+      if (assetTuples.get(key) === tuple) assetTuples.delete(key)
+    })
+  }
+  return tuple
+}
+
 // TEMPORARY — remove once oxide's manifest carries registrationController. It is the one contract
 // the NameRegistry points at that the manifest schema does not publish, so the registration
 // schedule has nowhere else to look. The manifest value wins when present; a zero or failed read

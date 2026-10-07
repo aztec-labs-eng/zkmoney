@@ -118,7 +118,7 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   await expect(page.getByTestId("unlock-access")).toBeVisible({ timeout: 180_000 })
   await page.goto("/enter")
   await continueSignIn(page, 180_000)
-  await afterOnePrompt(page, page.getByText("Balance", { exact: true }), 180_000)
+  await afterOnePrompt(page, page.getByText(/^(Balance|Main account)$/), 180_000)
 
   // Open the address sheet straight away, while B's background refill is most likely mid-proof: a
   // user flow waits that proof out instead of dying on the proving single-flight.

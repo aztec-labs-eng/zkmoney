@@ -10,6 +10,7 @@
 #   3. Vendored @oxide/* build + the generated @oxide/noir-contracts.js package
 #      (compile the L2 contracts, codegen via the repo's @aztec/builder,
 #      tsc) — deploySandboxOxide.ts imports its dest/ output by path.
+#   3b. Sky savings beside the oxide stack (deploySandboxSky.ts), the profile's sUSDS asset.
 #   4. Obsidion sandbox contracts (sandbox-env deploy:contracts with locally compiled artifacts;
 #      ADMIN_SECRET_KEY auto-generated Fr-valid into packages/tooling/sandbox-env/.env) and
 #      sponsorFPC fee-juice funding (a fresh sponsorFPC starts at zero balance).
@@ -323,6 +324,12 @@ if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
 fi
 say "oxide sandbox stack OK"
 
+# Sky savings beside it, as staging runs it. A no-op while the manifest's Sky portal is live.
+say "deploying Sky savings"
+(cd "$SANDBOX_ENV_DIR" && pnpm run oxide:sandbox:deploy-sky) > "$LOG_DIR/sky-deploy.log" 2>&1 || {
+  echo "Sky savings deploy failed (see $LOG_DIR/sky-deploy.log)"; exit 1; }
+say "Sky savings OK"
+
 # ── 4. Obsidion sandbox contracts + sponsorFPC funding ──────────────────────
 if ! grep -q '^ADMIN_SECRET_KEY=' "$SANDBOX_ENV_DIR/.env" 2>/dev/null; then
   say "generating ADMIN_SECRET_KEY into packages/tooling/sandbox-env/.env"
@@ -467,7 +474,16 @@ fi
 CONFIG_DIR="$BACKEND_DIR/config-service"
 PROFILE_DIR="$CONFIG_DIR/generated"
 say "generating sandbox config profile"
-(cd "$CONFIG_DIR" && pnpm generate:sandbox --envelope "$ENVELOPE_JSON") > "$LOG_DIR/config-profile.log" 2>&1 || {
+# The Sky deployment is the profile's sUSDS asset; its escrow factory sits on the DAI entry.
+SAVINGS_ARGS=$(node -e '
+const deployments = require(process.argv[1]).deployments
+const sky = deployments.find((d) => d.label === "sky")
+const factory = deployments.find((d) => d.skyEscrowFactory)?.skyEscrowFactory
+if (sky && factory) console.log(`--savings-portal ${sky.portal} --sky-escrow-factory ${factory}`)
+' "$MANIFEST")
+# shellcheck disable=SC2086 # two flag pairs, unquoted on purpose
+(cd "$CONFIG_DIR" && pnpm generate:sandbox --envelope "$ENVELOPE_JSON" $SAVINGS_ARGS) \
+  > "$LOG_DIR/config-profile.log" 2>&1 || {
   echo "sandbox profile generation failed (see $LOG_DIR/config-profile.log)"; exit 1; }
 
 if port_in_use 8083; then

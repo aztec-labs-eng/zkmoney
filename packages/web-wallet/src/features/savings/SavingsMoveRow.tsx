@@ -1,0 +1,120 @@
+import { ActivityListRow, type StatusLabel } from "@obsidion/web-ds"
+import {
+  savingsMoveLabel,
+  savingsValue,
+  type SavingsMoveEta,
+  type SavingsMoveRecord,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
+import { rowTimestamp, usdAtomic } from "../../ui/format"
+import type { ActivityEntry } from "../../ui/screens/useActivityEntries"
+import type { SavingsAccount } from "./AccountSwitcher"
+import { savingsEtaCopy } from "./savingsMoveTiming"
+
+const LABEL: Record<SavingsAccount, Record<SavingsMoveRecord["direction"], string>> = {
+  main: { in: "To Savings", out: "From Savings" },
+  savings: { in: "From Main", out: "To Main" },
+}
+
+export const isSavingsMoveSettled = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
+  !!move.deposit?.claimed || burn?.phase === "failed"
+
+/** One state from submit until the destination claims the deposit, like a deposit's row; nothing once claimed. */
+export function savingsMoveStatus(
+  move: SavingsMoveRecord,
+  burn?: WithdrawalRecord,
+): StatusLabel | undefined {
+  if (burn?.phase === "failed") return "Failed"
+  if (move.deposit?.claimed) return undefined
+  return savingsMoveLabel(move.direction)
+}
+
+/**
+ * The dollars a row shows for a move, as `perspective` sees it. sUSDS shares are priced at the
+ * vault's share price, never shown as a count; a figure with no price yet is unknown. Once the
+ * deposit is found, the credit is what landed; before, the quote's figures.
+ */
+export function savingsMoveFigure(
+  move: SavingsMoveRecord,
+  perspective: SavingsAccount,
+  sharePrice?: bigint,
+): bigint | undefined {
+  const into = move.direction === "in"
+  const credit = into === (perspective === "savings")
+  const priced = (shares: string) =>
+    sharePrice === undefined ? undefined : savingsValue(BigInt(shares), sharePrice)
+  const quoted = (figure?: string) => (figure === undefined ? undefined : BigInt(figure))
+  if (credit && move.deposit) {
+    return into ? priced(move.deposit.amount) ?? quoted(move.net) : BigInt(move.deposit.amount)
+  }
+  const fallback = into ? BigInt(move.amount) : priced(move.amount)
+  return quoted(credit ? move.net : move.value) ?? fallback
+}
+
+/** One move as the account `perspective` sees it: a credit on the side the funds land. */
+export function SavingsMoveRow({
+  move,
+  burn,
+  perspective,
+  sharePrice,
+  eta,
+  onOpen,
+}: {
+  move: SavingsMoveRecord
+  /** The burn's record, for its leg and a failure. */
+  burn?: WithdrawalRecord
+  perspective: SavingsAccount
+  /** The vault's share price, once the position has been read. */
+  sharePrice?: bigint
+  /** How long the move still takes, while it is in flight. */
+  eta?: SavingsMoveEta
+  onOpen: () => void
+}) {
+  const credit = (move.direction === "in") === (perspective === "savings")
+  const figure = savingsMoveFigure(move, perspective, sharePrice)
+  const status = savingsMoveStatus(move, burn)
+  // While the move is in flight the pill names the route, so the subline carries the time left.
+  const note = eta && status && status !== "Failed" ? savingsEtaCopy(eta) : undefined
+  const route = move.direction === "in" ? "Main → Savings" : "Savings → Main"
+  return (
+    <ActivityListRow
+      counterparty={LABEL[perspective][move.direction]}
+      timestamp={`${note ?? route} · ${rowTimestamp(move.endTime ?? move.startTime)}`}
+      amount={figure === undefined ? "—" : `${credit ? "+" : "-"}${usdAtomic(figure)}`}
+      statusLabel={status}
+      avatarIcon="earn"
+      onClick={onOpen}
+      ariaLabel="Open move details"
+    />
+  )
+}
+
+/** The Savings feed: one row per move, as Savings sees it. */
+export function savingsMoveEntries(
+  moves: SavingsMoveRecord[],
+  burns: Map<string, WithdrawalRecord>,
+  onOpen: (withdrawalLocalId: string) => void,
+  sharePrice?: bigint,
+  etaFor?: (move: SavingsMoveRecord, burn?: WithdrawalRecord) => SavingsMoveEta | undefined,
+): ActivityEntry[] {
+  return moves.map((move) => {
+    const burn = burns.get(move.withdrawalLocalId)
+    return {
+      id: move.withdrawalLocalId,
+      ts: move.startTime,
+      direction: move.direction,
+      pending: !isSavingsMoveSettled(move, burn),
+      node: (
+        <SavingsMoveRow
+          key={move.withdrawalLocalId}
+          move={move}
+          burn={burn}
+          perspective="savings"
+          sharePrice={sharePrice}
+          eta={etaFor?.(move, burn)}
+          onOpen={() => onOpen(move.withdrawalLocalId)}
+        />
+      ),
+    }
+  })
+}

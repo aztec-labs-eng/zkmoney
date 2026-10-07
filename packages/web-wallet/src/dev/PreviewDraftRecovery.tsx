@@ -1,14 +1,15 @@
 import { useState } from "react"
+import { reloadPage } from "../platform/storage/walletStorage"
 import { clearProfileDraft, hasProfileDraft } from "./configDraft"
 
 export function PreviewDraftRecovery() {
   const [error, setError] = useState<string>()
   if (!hasProfileDraft()) return null
 
-  const clear = () => {
+  const clear = async () => {
     try {
       clearProfileDraft()
-      location.reload()
+      await reloadPage()
     } catch (cause) {
       setError((cause as Error).message)
     }
