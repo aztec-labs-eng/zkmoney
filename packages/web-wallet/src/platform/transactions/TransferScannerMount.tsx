@@ -18,26 +18,28 @@
 
 import { useEffect } from "react"
 import {
-  BalanceStorage,
-  ContactStorage,
-  RequestStorage,
-  TransactionStorage,
-  WalletSyncCoordinator,
-  WithdrawalStorage,
   balanceScope,
+  BalanceStorage,
   bootPriority,
+  ContactStorage,
   createTagForwardResolver,
   createWalletSyncSource,
   getActiveNetworkId,
+  RequestStorage,
   startRequestFulfillmentReconciler,
+  TransactionStorage,
+  useAccountContext,
   useAssetContext,
   useAztecContext,
   useContractServiceContext,
+  WalletSyncCoordinator,
+  WithdrawalStorage,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
-import { rescanWithdrawals } from "../../features/withdraw/withdrawGateway"
+import { savingsRescanToken } from "../../features/savings/savingsGateway"
+import { rescanWithdrawals, type RescanToken } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../storage/WebStorageAdapter"
 import { createContactsByL2 } from "../xmtp/adapters"
 
@@ -46,6 +48,7 @@ const TRANSFER_SCAN_LOCK = "transfer-scan"
 export function TransferScannerMount(): null {
   const { tokenService } = useAssetContext()
   const { obsidionWallet, currentNetwork } = useAztecContext()
+  const { obsidionAccount } = useAccountContext()
   const { contractService } = useContractServiceContext()
 
   useEffect(() => {
@@ -60,9 +63,24 @@ export function TransferScannerMount(): null {
     let building = false
     let built: { acquire: () => void; release: () => void } | undefined
 
+    // Burns from every token the wallet holds: a fresh device's moves back from Savings are
+    // burns of the Savings token.
+    const rescanTokens = async (): Promise<RescanToken[]> => {
+      const tokens: RescanToken[] = [{ tokenService }]
+      const savings = obsidionAccount
+        ? await savingsRescanToken(obsidionWallet, obsidionAccount).catch((err) => {
+            console.warn("[TransferScannerMount] the Savings token is not rescanned", err)
+            return undefined
+          })
+        : undefined
+      if (savings) tokens.push(savings)
+      return tokens
+    }
     void bootPriority
       .whenBalanceSettled()
-      .then(() => (disposed ? undefined : rescanWithdrawals(obsidionWallet, tokenService)))
+      .then(async () =>
+        disposed ? undefined : rescanWithdrawals(obsidionWallet, await rescanTokens()),
+      )
       .catch((err) => {
         console.warn("[TransferScannerMount] withdrawal rescan failed (retried on next mount)", err)
       })

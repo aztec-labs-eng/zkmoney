@@ -450,7 +450,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       },
     ])
 
-    const rebuilt = await rescanWithdrawals(d.wallet, d.tokenService)
+    const rebuilt = await rescanWithdrawals(d.wallet, [{ tokenService: d.tokenService }])
 
     expect(rebuilt).toHaveLength(1)
     expect(rebuilt[0]).toMatchObject({
@@ -466,7 +466,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     })
     expect(getWithdrawalStore().list()).toHaveLength(2)
     // Memoized per page load: a second call is the same pass.
-    expect(await rescanWithdrawals(d.wallet, d.tokenService)).toBe(rebuilt)
+    expect(await rescanWithdrawals(d.wallet, [{ tokenService: d.tokenService }])).toBe(rebuilt)
   })
 
   it("persists the FPC cut and the confirm-time simulation for the detail sheet", async () => {

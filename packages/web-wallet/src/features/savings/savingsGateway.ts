@@ -51,7 +51,12 @@ import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { runOperation, type OperationHandle } from "../operations/operations"
-import { getWithdrawalStore, ownSwapRecoverer, runBurn } from "../withdraw/withdrawGateway"
+import {
+  getWithdrawalStore,
+  ownSwapRecoverer,
+  runBurn,
+  type RescanToken,
+} from "../withdraw/withdrawGateway"
 import { getSavingsMoveStore } from "./savingsMoveStore"
 
 export const SAVINGS_ASSET = "sUSDS"
@@ -98,6 +103,24 @@ export function getSavingsTuple(config: WebWalletConfig): Promise<OxideEnvTuple 
     )
   }
   return savingsTuple.tuple
+}
+
+/**
+ * The Savings token for the withdrawal rescan, with its deployment: a fresh device rebuilds its
+ * moves back to Main from this token's burns. Undefined where the profile has no sUSDS deployment.
+ */
+export async function savingsRescanToken(
+  wallet: ObsidionWallet,
+  account: ObsidionAccount,
+): Promise<RescanToken | undefined> {
+  const tuple = await getSavingsTuple(getConfig())
+  if (!tuple) return undefined
+  const tokenService = await TokenService.create(
+    wallet,
+    account,
+    AztecAddress.fromStringUnsafe(tuple.l2Token),
+  )
+  return { tokenService, tuple }
 }
 
 /** Whether a sUSDS deployment has been found for this profile: what shows the Savings surfaces. */

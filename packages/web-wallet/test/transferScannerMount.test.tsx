@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => ({ obsidionWallet: {}, currentNetwork: { type: "testnet" } }),
+  useAccountContext: () => ({ obsidionAccount: {} }),
   useAssetContext: () => ({
     tokenService: {
       fetchTokenInformation: h.fetchTokenInformation,
@@ -43,6 +44,9 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ address: "0xaccount", handle: "alice" }),
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({ rescanWithdrawals: async () => {} }))
+vi.mock("../src/features/savings/savingsGateway", () => ({
+  savingsRescanToken: async () => undefined,
+}))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../src/platform/xmtp/adapters", () => ({ createContactsByL2: () => ({}) }))
 
