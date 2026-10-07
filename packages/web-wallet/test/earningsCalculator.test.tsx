@@ -17,7 +17,12 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
 }))
-import { EarningsCalculator, calculatorStart } from "../src/features/savings/EarningsCalculator"
+import {
+  EarningsCalculator,
+  barsThatFit,
+  calculatorStart,
+  groupYears,
+} from "../src/features/savings/EarningsCalculator"
 
 let host: HTMLDivElement
 let root: Root
@@ -69,8 +74,11 @@ describe("EarningsCalculator", () => {
     expect(total()).toBe("$3,500")
     expect(host.querySelectorAll("tbody tr")).toHaveLength(5)
     expect(host.textContent).toContain("You earn $0")
+    // Unmeasured, the chart holds a phone's five bars: 20 years group by four, ending at the horizon.
     act(() => chip("20 years").click())
-    expect(host.querySelectorAll("tbody tr")).toHaveLength(20)
+    const years = [...host.querySelectorAll("tbody tr td:first-child")].map((td) => td.textContent)
+    expect(years).toEqual(["Year 4", "Year 8", "Year 12", "Year 16", "Year 20"])
+    expect(host.querySelectorAll(".ww-calc__bar")).toHaveLength(5)
   })
 
   it("starts from the Savings balance to the cent, else Main's DAI, else the default", () => {
@@ -95,5 +103,39 @@ describe("EarningsCalculator", () => {
     expect(field("Starting amount").value).toBe("$714.28")
     type(field("Starting amount"), "$900")
     expect(field("Starting amount").value).toBe("$900")
+  })
+
+  it("groups years to the bars the width holds, each group ending at its last year and the last at the horizon", () => {
+    const rows = (years: number) =>
+      Array.from({ length: years }, (_, i) => ({
+        year: i + 1,
+        added: 0,
+        earned: 0,
+        balance: i + 1,
+      }))
+    const ends = (years: number, maxBars: number) =>
+      groupYears(rows(years), maxBars).map((r) => r.year)
+    expect(ends(20, 5)).toEqual([4, 8, 12, 16, 20])
+    expect(ends(20, 9)).toEqual([4, 8, 12, 16, 20])
+    expect(ends(20, 10)).toEqual([2, 4, 6, 8, 10, 12, 14, 16, 18, 20])
+    expect(ends(10, 5)).toEqual([2, 4, 6, 8, 10])
+    expect(ends(10, 4)).toEqual([4, 8, 10])
+    expect(ends(5, 5)).toEqual([1, 2, 3, 4, 5])
+    expect(ends(1, 5)).toEqual([1])
+    expect(ends(20, 1)).toEqual([10, 20])
+    for (const [years, maxBars] of [
+      [20, 5],
+      [10, 3],
+      [20, 2],
+      [7, 2],
+    ] as const) {
+      expect(ends(years, maxBars).length).toBeLessThanOrEqual(maxBars)
+      expect(ends(years, maxBars).at(-1)).toBe(years)
+    }
+    // A 342 px chart (a 390 px screen minus the sheet's padding) holds five bars; a 576 px desktop sheet nine.
+    expect(barsThatFit(342)).toBe(5)
+    expect(barsThatFit(327)).toBe(5)
+    expect(barsThatFit(576)).toBe(9)
+    expect(barsThatFit(0)).toBe(1)
   })
 })
