@@ -3,13 +3,13 @@ name: Prepare public wallet export
 on:
   workflow_dispatch:
     inputs:
-      publish_draft:
-        description: Open a draft PR in zkmoney-public after reviewing the export artifact
+      stage_private_branch:
+        description: Push the export to a branch in the private wallet repository
         type: boolean
         default: false
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   export:
@@ -41,16 +41,17 @@ jobs:
         with:
           name: public-wallet-export
           path: ${{ runner.temp }}/export/
-      - name: Open public draft PR
-        if: inputs.publish_draft
+      - name: Stage private export branch
+        if: inputs.stage_private_branch
         env:
-          GH_TOKEN: ${{ secrets.PUBLIC_REPO_WRITE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           cd "$RUNNER_TEMP/public"
+          git fetch --unshallow origin main
           branch="export/wallet-${GITHUB_SHA:0:12}"
           git switch -c "$branch"
           git -c user.name='zk.money export bot' -c user.email='export-bot@users.noreply.github.com' commit -m "Export wallet from ${GITHUB_SHA:0:12}"
           gh auth setup-git
-          git push -u origin "HEAD:refs/heads/$branch"
-          printf 'Generated from private source %s. Review the selected source, dependency closure, and license metadata before merging.\n' "$GITHUB_SHA" > "$RUNNER_TEMP/pr-body.md"
-          gh pr create --repo aztec-labs-eng/zkmoney-public --base main --head "$branch" --draft --title "Export wallet from ${GITHUB_SHA:0:12}" --body-file "$RUNNER_TEMP/pr-body.md"
+          git remote add private "https://github.com/${GITHUB_REPOSITORY}.git"
+          git push private "HEAD:refs/heads/$branch"
+          printf 'Private export branch: https://github.com/%s/tree/%s\n' "$GITHUB_REPOSITORY" "$branch" >> "$GITHUB_STEP_SUMMARY"
