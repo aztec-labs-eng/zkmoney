@@ -220,6 +220,28 @@ describe("createArtifactPinResolver", () => {
     })
   })
 
+  it("passes the Aztec artifact encoding through its class pin", async () => {
+    const entry = Object.values(manifest().classes)[0]!
+    const body = bytes(
+      manifest({
+        classes: {
+          [CLASS_ID]: {
+            ...entry,
+            artifact: { sha256: ARTIFACT_SHA, encoding: "aztec-contract-artifact" },
+          },
+        },
+      }),
+    )
+    const resolve = createArtifactPinResolver({
+      profileUrl: "https://cdn.zk.money/profiles/v5/current.json",
+      profileId: PROFILE_ID,
+      versionId: VERSION_ID,
+      expectedSha256: sha256(body),
+      fetchImpl: async () => new Response(body),
+    })
+    expect(await resolve(CLASS_ID)).toMatchObject({ encoding: "aztec-contract-artifact" })
+  })
+
   it("refuses a named URL that is not where the profile's store serves the blob", async () => {
     const body = bytes(manifest())
     const resolve = createArtifactPinResolver({

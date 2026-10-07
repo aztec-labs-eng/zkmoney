@@ -193,7 +193,11 @@ describe("sandbox profile document", () => {
 
   it("refuses an envelope that predates the newest sandbox deployment", async () => {
     const manifest = manifestDoc()
-    manifest.deployments.push({ ...manifest.deployments[0], label: "v5", portal: "0x" + "9".repeat(40) })
+    manifest.deployments.push({
+      ...manifest.deployments[0],
+      label: "v5",
+      portal: "0x" + "9".repeat(40),
+    })
     await expect(build({ manifest })).rejects.toThrow(/newest sandbox deployment/)
   })
 
@@ -388,5 +392,45 @@ describe("sandbox endpoints", () => {
     expect(sandboxEndpoints({}, join(dir, "absent")).accountServiceUrl).toBe(
       "http://localhost:5060",
     )
+  })
+})
+
+describe("assets", () => {
+  const SKY_PORTAL = "0x7777777777777777777777777777777777777777"
+  const SKY_FACTORY = "0x8888888888888888888888888888888888888888"
+  const withSky = () => {
+    const manifest = manifestDoc()
+    manifest.deployments.push({
+      ...manifest.deployments[0],
+      label: "sky",
+      portal: SKY_PORTAL,
+      l2Token: L2("b"),
+      gitSha: "d".repeat(40),
+    })
+    return manifest
+  }
+
+  it("lists the pinned DAI deployment", async () => {
+    expect(liveVersion(await build()).assets).toEqual([{ symbol: "DAI", portal: PORTAL }])
+  })
+
+  it("adds the Sky deployment and its escrow factory, which is not a newer DAI deployment", async () => {
+    const version = liveVersion(
+      await build({
+        manifest: withSky(),
+        savings: { portal: SKY_PORTAL, skyEscrowFactory: SKY_FACTORY },
+      }),
+    )
+    expect(version.assets).toEqual([
+      { symbol: "DAI", portal: PORTAL },
+      { symbol: "sUSDS", portal: SKY_PORTAL, expectedGitSha: "d".repeat(40) },
+    ])
+    expect(version.contracts.skyEscrowFactory).toEqual({ address: SKY_FACTORY })
+  })
+
+  it("refuses a Sky portal the manifest does not list", async () => {
+    await expect(
+      build({ savings: { portal: SKY_PORTAL, skyEscrowFactory: SKY_FACTORY } }),
+    ).rejects.toThrow()
   })
 })

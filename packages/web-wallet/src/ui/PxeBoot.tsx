@@ -10,6 +10,7 @@ import {
   type NodeIdentityInfo,
 } from "@obsidion/front-core"
 import { readPortalChainIdentity } from "@obsidion/sdk"
+import { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "@obsidion/core/oxide"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
@@ -20,13 +21,20 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { getConfig, type WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
 import { showReportableError } from "../errors/errorModal"
+import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
 import { fireEvent } from "../lib/analytics"
 import { isActiveTab } from "../platform/storage/activeTab"
 import { reloadPage } from "../platform/storage/walletStorage"
 
 type BootStatus = "booting" | "ready" | "error"
 
-export type BootErrorKind = "mismatch" | "profile-skew" | "l1-unavailable" | "unreachable" | "other"
+export type BootErrorKind =
+  | "mismatch"
+  | "profile-skew"
+  | "l1-unavailable"
+  | "l1-rpc-no-simulate"
+  | "unreachable"
+  | "other"
 
 /** Why the boot stopped, worded for the persistent error screen. */
 export interface BootError {
@@ -148,6 +156,12 @@ export async function verifiedIdentity(
   return assertProfileAgrees(config, identityFromNode(info.value))
 }
 
+/** Default RPCs are checked at build and publish; custom RPCs must pass at boot. */
+export async function assertCustomL1RpcSimulates(config: WebWalletConfig): Promise<void> {
+  if (config.endpoints.l1Rpc.isDefault || !networkHasSwapStack(config.network)) return
+  await assertL1RpcSimulates(config.l1RpcUrl)
+}
+
 /**
  * The store takes one PXE, so the PXE is created exactly once per page load even under
  * StrictMode's double-mounted effects: the in-flight promise is shared.
@@ -219,6 +233,15 @@ export function describeBootError(e: unknown): BootError {
       field: e.field,
       title: `The Ethereum RPC at ${shownL1Rpc(getConfig())} is on the wrong chain`,
       message: `It answered chain id ${e.got}; this network is chain ${e.expected}.`,
+    }
+  }
+  if (e instanceof L1RpcSimulationUnsupportedError) {
+    return {
+      kind: "l1-rpc-no-simulate",
+      title: `The Ethereum RPC at ${shownL1Rpc(getConfig())} can't price withdrawals`,
+      message:
+        "It does not support eth_simulateV1, which the wallet needs to price a withdrawal to USDC, USDT or ETH. " +
+        "Use an RPC that supports it, or go back to the default.",
     }
   }
   if (e instanceof L1IdentityUnavailableError) {

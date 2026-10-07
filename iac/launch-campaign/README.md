@@ -129,7 +129,7 @@ The same tunnel serves any later ad-hoc psql (step 0, then connect to `127.0.0.1
 
 `frontend.tf` and `invite.tf` host the campaign's static bundle. Staging serves `launch.staging.zk.money`, `invite.staging.zk.money` and the scoped preview wildcard `*.launch.staging.zk.money` from AWS. Dev's final AWS hosts are `launch.dev.zk.money` and `invite.dev.zk.money`; its migration temporarily keeps `launch-aws.dev.zk.money` and Vercel. The wallet tier's preview distribution holds `*.staging.zk.money` in the same account, so the exact invite alias and record win over it.
 
-Prod defaults to `launch.zk.money`: applying this root creates its certificate, CloudFront alias and Route 53 A/AAAA aliases. An existing CNAME at that name must be removed before creating the aliases. Basic auth is required by default; populate the KeyValueStore keys below before expecting the site to serve. Set `site_domain=""` to provision without the custom hostname.
+Prod defaults to `launch.zk.money`: applying this root creates its certificate, CloudFront alias and Route 53 A/AAAA aliases. An existing CNAME at that name must be removed before creating the aliases. Basic auth is optional; API paths still require the KeyValueStore's `origin-secret`. Set `site_domain=""` to provision without the custom hostname.
 
 ```text
 Route 53 -> CloudFront, site distribution (viewer-request function on every behavior)
@@ -163,7 +163,7 @@ Every environment defaults all four hostnames, so an ordinary apply enables the 
 
 The site, its previews and valid invite-host links answer `503` when `basic-auth` cannot be read, and without it while `basic_auth_required` holds. `/api/*`, `/invite/*` and valid invite-host links answer `503` without `origin-secret` in every environment. Neither key enters Terraform state.
 
-`basic-auth` holds the full expected `Authorization` value. A header login is remembered: the `launch-campaign-frontend-<env>-viewer-response` function (default behavior of the site, preview and invite distributions) sets a one-year `__Host-basic-auth` cookie holding a SHA-256 of that value, and the viewer-request function accepts it in place of the header. Rewriting the key revokes those cookies; with the key deleted and `basic_auth_required = false` the cookie is never read. All invite landing-page flavors follow the curtain until launch; only their static OG images stay public so preview crawlers can fetch them directly.
+`basic-auth` holds the full expected `Authorization` value. A header login is remembered: the `launch-campaign-frontend-<env>-viewer-response` function (default behavior of the site, preview and invite distributions) sets a one-year `__Host-basic-auth` cookie holding a SHA-256 of that value, and the viewer-request function accepts it in place of the header. Rewriting the key revokes those cookies; with the key deleted and `basic_auth_required = false` the cookie is never read. While the key exists, invite landing-page flavors follow the curtain; only their static OG images stay public so preview crawlers can fetch them directly.
 
 ```shell
 ENV=staging
@@ -178,7 +178,7 @@ AWS_PROFILE="zkmoney-$ENV" aws cloudfront-keyvaluestore put-key --region us-east
 unset AUTH_USER AUTH_PASS AUTH_VALUE
 ```
 
-The default requires the key on dev and permits its removal on staging and prod. A present key still gates the site, previews and invite host after this configuration is applied. Opening an environment is two steps: apply the configuration and confirm the new site, preview and invite viewer-request functions are live, then delete the key with `delete-key --key basic-auth` and a fresh ETag. An explicit `basic_auth_required` value overrides the per-environment default.
+The default permits the key's removal in every environment. A present key still gates the site, previews and invite host after this configuration is applied. Opening an environment is two steps: apply the configuration and confirm the new site, preview and invite viewer-request functions are live, then delete the key with `delete-key --key basic-auth` and a fresh ETag. An explicit `basic_auth_required` value overrides the default.
 
 `origin-secret` holds the same value as `CAMPAIGN_ORIGIN_SECRET` in the API secret. The function stamps every API-bound request and returns 503 if its key is missing. API Gateway rejects missing/incorrect stamps before invoking the API; the application also rejects before DB-backed rate limiting. Only matching stamps authenticate forwarded viewer addresses.
 

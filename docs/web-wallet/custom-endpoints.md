@@ -16,7 +16,13 @@ A node also learns who uses it. To sync, the wallet asks it for the log tags, no
 
 ## Where the URLs come from
 
-Each endpoint is resolved at boot in this order: a value saved in this browser's endpoint editor, then the build variable or config profile default. The desktop app works the same way: its launcher injects no endpoint, and its settings page edits the same record. No URL is ever taken from a query string, a hash, a payment link, a request link or a message.
+The node and the Ethereum RPC are each resolved at boot from three sources, first match wins (`mergeProfileConfig` in `packages/web-wallet/src/config/env.ts`):
+
+1. **A URL saved in this browser's endpoint editor.** The user's own node or RPC, so they don't need to trust the operator's: whoever serves the node can link notes and nullifiers to the user, and whoever serves the RPC can link the accounts and SIPA addresses the wallet reads.
+2. **The build variable** (`VITE_NODE_URL`, `VITE_L1_RPC_URL`). On deploy the endpoints from GitHub secrets are included in the build.
+3. **The config profile's value** (`nodeUrl`, `l1RpcUrl`), fetched at boot. The profile is public, so its RPC is a keyless public one (`l1RpcUrl` in `targets/<tier>.json`); a build without its own, such as a local one, falls back to it.
+
+The enclave has no profile default: it is the editor's value, then `VITE_ENCLAVE_URL`. The desktop app works the same way: its launcher injects no endpoint, and its settings page edits the same record. No URL is ever taken from a query string, a hash, a payment link, a request link or a message.
 
 A saved URL must be an absolute http(s) URL, scheme and `//` included, without embedded credentials; the enclave URL must also carry no query, fragment or `/rpc` path, and loses any trailing slash, because the wallet appends `/rpc` to it. The wallet dials the URL as typed. For deciding whether a URL is the default, it compares a normalized form (scheme, host, port, path and query as the URL parser leaves them, fragment dropped), so a retyped default still counts as the default and a same-origin URL with another path or query does not. The three overrides and the node's key are one stored record, replaced in a single write on save; a save is refused, with the edits kept, when the browser refuses the write or when another tab changed the record since the editor opened, and saving is blocked while a transaction is being sent, since the reload would lose it.
 
@@ -29,7 +35,7 @@ A saved URL must be an absolute http(s) URL, scheme and `//` included, without e
 
 ## Boot refusals and the way back
 
-Boot refuses, before opening the PXE store, when the node disagrees with L1 on any identity field, or when the Ethereum RPC answers `eth_chainId` with another chain. The error screen names the endpoint at fault and the field. Every boot failure offers "Change endpoints", which opens the editor even with nothing saved, so a dead default node is not a dead end; when the node or the Ethereum RPC saved in Settings is not the default it also offers "Use default endpoints", which clears the saved URLs and reloads (a custom enclave alone earns no such offer: the boot never reads it). The screen also points at the operator.
+Boot refuses, before opening the PXE store, when the node disagrees with L1 on any identity field, when the Ethereum RPC answers `eth_chainId` with another chain, or when a custom Ethereum RPC cannot simulate (below). The error screen names the endpoint at fault and the field. Every boot failure offers "Change endpoints", which opens the editor even with nothing saved, so a dead default node is not a dead end; when the node or the Ethereum RPC saved in Settings is not the default it also offers "Use default endpoints", which clears the saved URLs and reloads (a custom enclave alone earns no such offer: the boot never reads it). The screen also points at the operator.
 
 Settings sits behind sign-in, so the pages before it carry the editor too. The invitation frame's top bar (sign-in, signup, payment link and payment request) always shows an "Endpoints" pill, which names the custom endpoints once any is set. The `/enter` sign-in card is a modal that makes that bar unclickable, so it has its own "Endpoints" link. Neither works until the wallet has booted, on the default endpoints for a fresh browser, so a first visit contacts the default node once; saving reloads onto the new endpoints. The pill is disabled while the wallet starts (the payment-request page shows before it has) and while a sign-in or a signup's "Unlock access" runs, since the reload would cut them short. Desktop has both.
 
@@ -38,6 +44,8 @@ When L1 yields no usable identity at all (unreachable, an error page, a revert, 
 ## The Ethereum RPC and the enclave
 
 The Ethereum RPC is the trust anchor for the check above and for every L1 read the wallet makes (deposit and withdrawal status, registry lookups, the portal). A user who sets their own RPC has chosen their own anchor, as with any wallet's RPC setting; the chain-id check catches a wrong network, not a dishonest provider. The default RPC's credentials live in its URL, so a custom RPC simply replaces it.
+
+Every Ethereum RPC the wallet runs on must also serve `eth_simulateV1` with a state override, because swap withdrawals price the relayer's tip that way, as oxide's relayer does (see [withdrawals](../bridge/withdrawals.md)). Each source is checked where it enters, with one probe (`assertL1RpcSimulates` in `@obsidion/core/oxide`).
 
 The enclave URL is routing, not trust. Before encrypting anything to an enclave, the wallet fetches its attestation and requires that enclave's keys to be bound on the L1 portal with an approved PCR0 (`FleetSigner.connect`), so a fake enclave gets nothing and a relay sees only ciphertext. A self-hosted enclave must be registered on L1 the same way and must answer with permissive CORS headers, because the browser dials it directly.
 

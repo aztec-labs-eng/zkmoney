@@ -8,6 +8,13 @@ variable "wildcard_alias" {
   type        = string
 }
 
+variable "basic_auth_required" {
+  description = "Answer 503 until the preview-basic-auth key exists. When false, a missing key opens both preview hosts; an existing key continues to enforce auth."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "acm_certificate_arn" {
   description = "us-east-1 ACM cert ARN covering wildcard_alias."
   type        = string

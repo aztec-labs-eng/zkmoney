@@ -80,17 +80,11 @@ on `*.cloudfront.net` only; the wildcard ACM cert is still issued and visible in
 
 ### Web-wallet basic-auth launch control
 
-`environment.tf` keeps `web_wallet_basic_auth_required` as a checked-in map with one entry per tier. While an entry is `true`, the edge returns `503` for gated requests if the `basic-auth` KeyValueStore value is missing or unreadable; a configured value challenges unauthorized requests with `401`.
+`environment.tf` keeps `web_wallet_basic_auth_required` as a checked-in map with one entry per tier. Every entry permits a missing `basic-auth` key. An unreadable key still returns `503`, and a configured value challenges unauthorized requests with `401`.
 
 Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` also bypass basic auth on the exact configured wallet alias, so credential-free campaign metrics and reports can reach the server-side proxy. While the key exists, every other method and path retains the gate. Campaign previews use the canonical staging wallet metrics destination. See [Metrics environments](../../docs/analytics/environments.md#campaign-delivery-diagnostic) for the delivery diagnostic.
 
-Making a tier public is deliberately two-step. First, review and apply a change setting only that
-tier's map entry to `false` while leaving its KVS value present, so the existing curtain continues
-to return `401`. After verifying the new CloudFront function is live, delete the obsolete
-`basic-auth` key; only that second operation opens the wallet. To re-arm, put the key first (which
-immediately restores the challenge even while the setting is false), then change the tier entry
-back to `true`. Staging's `wallet-pr-<n>` preview hosts share the gate, so the deletion opens them
-too; the prod-backed preview host keeps its own `preview-basic-auth` gate.
+To open a tier, confirm its LIVE CloudFront function permits a missing key, then delete `basic-auth` from its KeyValueStore. A present key keeps the curtain armed even while the setting is false. To re-arm, put the key first (which immediately restores the challenge), then change the tier entry to `true`. Staging's `wallet-pr-<n>` preview hosts share the gate, so the deletion opens them too. The staging-hosted prod-backed previews have a separate optional `preview-basic-auth` key; their `origin-secret` must remain for campaign API traffic.
 
 ### First-time apply: chicken-and-egg with ECR
 

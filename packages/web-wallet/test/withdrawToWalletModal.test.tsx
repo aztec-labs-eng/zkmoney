@@ -1,9 +1,9 @@
 /**
- * The withdraw modal's money path: the typed amount is the burn and the whole fee (the relayer tip
- * and the portal's cut) comes out of it, MAX is the whole balance in exact token units, and only
- * amounts the decimal-safe parse accepts can reach the gateway. Plus the
- * hand-off: the modal holds the user through the prepare and sign beats, then closes and lets the
- * burn finish without it.
+ * The withdraw modal's money path: the typed amount is what the recipient receives and the whole
+ * fee (the relayer tip and the portal's cut) is burned on top of it, MAX is the balance less the
+ * fee in exact token units, and only amounts the decimal-safe parse accepts can reach the gateway.
+ * Plus the hand-off: the modal holds the user through the prepare and sign beats, then closes and
+ * lets the burn finish without it.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -223,27 +223,27 @@ describe("WithdrawToWalletModal", () => {
     expect(submit).not.toHaveBeenCalled()
   })
 
-  it("burns the typed amount and carries the wallet name", async () => {
+  it("burns the typed amount plus the fee and carries the wallet name", async () => {
     await type("2")
     await click("Review")
     await click("Confirm withdrawal")
     expect(submit).toHaveBeenCalledTimes(1)
     const [, recipient, charged, , alias] = submit.mock.calls[0]
     expect(recipient).toBe(RECIPIENT)
-    // The fee comes out of the burn, so the burn is what was typed.
-    expect(charged).toBe("2")
+    // The fee rides on top, so the burn is what was typed plus the fee.
+    expect(charged).toBe("2.35")
     expect(alias).toBe("Rainbow")
   })
 
-  it("reviews a direct route with the fee inside the typed amount", async () => {
+  it("reviews a direct route with the fee on top of the typed amount", async () => {
     await type("2")
     expect(row("Withdrawal fee")).toBe(`$${FEE}`)
     await click("Review")
     expect(row("To")).toBe(`Rainbow${RECIPIENT}`)
     expect(row("Token")).toBe("DAI")
-    expect(row("Send")).toBe("$1.65")
+    expect(row("Send")).toBe("$2")
     expect(row("Withdrawal fee")).toBe(`$${FEE}`)
-    expect(row("Sending total")).toBe("$2")
+    expect(row("Sending total")).toBe("$2.35")
     expect(row("Network")).toBe("Ethereum · 1 withdrawal")
     expect(container.textContent).toContain("up to 40 minutes")
   })
@@ -300,7 +300,10 @@ describe("WithdrawToWalletModal", () => {
       })
       expect(
         Array.from(container.querySelectorAll('[role="option"]')).map((o) => o.textContent),
-      ).toEqual(["StandardAbout 44 min", "FasterAbout 12 min · 0.5 DAI"])
+      ).toEqual([
+        "StandardAbout 44 min once confirmed",
+        "FasterAbout 12 min once confirmed · 0.5 DAI",
+      ])
       expect(row("Withdrawal fee")).toBe(`$${FEE}`)
       await clickConfirm()
       expect(submit.mock.calls[0]![7]).toBe(0n)
@@ -312,11 +315,9 @@ describe("WithdrawToWalletModal", () => {
       await toConfirm("2")
       await chooseFaster()
       expect(speed()).toBe("Faster")
-      expect(container.textContent).toContain(
-        "Usually faster, not guaranteed. The tip is paid either way.",
-      )
       expect(row("Withdrawal fee")).toBe("$0.85")
-      expect(row("Send")).toBe("$1.15")
+      expect(row("Send")).toBe("$2")
+      expect(row("Sending total")).toBe("$2.85")
       await clickConfirm()
       expect(submit.mock.calls[0]![7]).toBe(TIP)
     })
@@ -355,13 +356,28 @@ describe("WithdrawToWalletModal", () => {
       return Array.from(container.querySelectorAll<HTMLButtonElement>('[role="option"]'))
     }
 
-    it("disables Faster on an amount the tip would leave nothing of", async () => {
+    it("disables Faster when the balance cannot cover the tip on top", async () => {
+      // A 2 DAI tip on a 2 DAI send with the 0.35 fee needs 4.35; the balance is 4.11.
       faster.offer = { ...offer, proverTip: parseUnits("2", 18) }
       await toConfirm("2")
       expect(speed()).toBe("Standard")
       const [, fasterOption] = await openSpeeds()
       expect(fasterOption!.disabled).toBe(true)
-      expect(fasterOption!.textContent).toBe("FasterThe amount can't cover the tip")
+      expect(fasterOption!.textContent).toBe("FasterYour balance can't cover the tip")
+    })
+
+    it("keeps a MAX amount and greys Faster out: no tip fits on top of MAX", async () => {
+      faster.offer = offer
+      await click("MAX")
+      expect(input().value).toBe("3.76")
+      await click("Review")
+      await settle()
+      expect(speed()).toBe("Standard")
+      const [, fasterOption] = await openSpeeds()
+      expect(fasterOption!.disabled).toBe(true)
+      expect(fasterOption!.textContent).toBe("FasterYour balance can't cover the tip")
+      expect(row("Send")).toBe("$3.76")
+      expect(row("Sending total")).toBe("$4.11")
     })
 
     it("shows Faster settled, with no tip, when a tip would not save a minute for certain", async () => {
@@ -370,7 +386,6 @@ describe("WithdrawToWalletModal", () => {
       expect(speed()).toBe("Faster")
       const trigger = container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!
       expect(trigger.disabled).toBe(true)
-      expect(container.textContent).not.toContain("The tip is paid either way")
       expect(container.textContent).toContain("Already as fast as it can be, so no tip is needed.")
       expect(row("Withdrawal fee")).toBe(`$${FEE}`)
       await clickConfirm()
@@ -387,9 +402,7 @@ describe("WithdrawToWalletModal", () => {
     expect(quotedAmounts.at(-1)).toBe(parseUnits("2", 18))
   })
 
-  it("raises the direct route's minimum above a portal cut that would leave nothing", async () => {
-    // The fee comes out of the burn, so a withdrawal at or below it pays the recipient nothing:
-    // the floor is the fee, not the flat $1.
+  it("keeps the $1 minimum whatever the fee, which rides on top", async () => {
     portalControl.address = `0x${"72".repeat(20)}`
     portalControl.cut = parseUnits("2", 18)
     await type("1.5")
@@ -397,8 +410,12 @@ describe("WithdrawToWalletModal", () => {
       await new Promise((r) => setTimeout(r, 50))
     })
 
-    expect(input().placeholder).toBe("Minimum $2.10")
-    expect(button("Review").disabled).toBe(true)
+    expect(input().placeholder).toBe("Minimum $1")
+    expect(row("Withdrawal fee")).toBe("$2.10")
+    expect(button("Review").disabled).toBe(false)
+    await click("Review")
+    expect(row("Send")).toBe("$1.50")
+    expect(row("Sending total")).toBe("$3.60")
   })
 
   it("says why the direct route has no figure when the portal's cut cannot be read", async () => {
@@ -436,54 +453,58 @@ describe("WithdrawToWalletModal", () => {
     expect(info.getAttribute("aria-label")).toBe("About the withdrawal limit")
   })
 
-  it("MAX is the whole balance, and the whole balance is not overspent", async () => {
+  it("MAX is the balance less the fee, and is not overspent", async () => {
     await click("MAX")
-    expect(input().value).toBe("4.11")
+    expect(input().value).toBe("3.76")
     expect(container.textContent).not.toContain("Balance not enough")
     expect(button("Review").disabled).toBe(false)
+    await click("Review")
+    expect(row("Sending total")).toBe("$4.11")
   })
 
-  it("says when the fee would eat the whole balance", async () => {
-    balance.walletAsset = { balance: 0.3, balanceAtomic: parseUnits("0.3", 18) }
+  it("says when the fee leaves less than the minimum of the balance", async () => {
+    balance.walletAsset = { balance: 1.2, balanceAtomic: parseUnits("1.2", 18) }
     await click("MAX")
-    expect(container.textContent).toContain("Your balance can't cover the withdrawal fee ($0.35).")
+    expect(container.textContent).toContain(
+      "Your balance can't cover the withdrawal fee ($0.35) plus the $1 minimum.",
+    )
     expect(button("Review").disabled).toBe(true)
   })
 
-  it("MAX on a 5,000 balance is the $2,500 limit, not the balance", async () => {
+  it("MAX on a 5,000 balance is the $2,500 limit less the fee, not the balance", async () => {
     balance.walletAsset = { balance: 5000, balanceAtomic: parseUnits("5000", 18) }
     await type("1")
     await click("MAX")
-    expect(input().value).toBe("2500")
+    expect(input().value).toBe("2499.65")
     expect(button("Review").disabled).toBe(false)
   })
 
   it("shows the field, its maximum and the stated $1 basis before anything is typed", async () => {
-    expect(container.textContent).toContain("Amount from your balance")
+    expect(container.textContent).toContain("Amount to send")
     const limits = container.querySelector('[data-testid="operation-limits"]')!.textContent
     expect(limits).toBe("Min $1 · Max from balance: $2,500 incl. fees")
     expect(limits).not.toMatch(/daily|per day|balance limit/i)
   })
 
-  it("refuses one cent over $2,500 from the balance and offers the maximum, without changing the amount itself", async () => {
+  it("refuses a burn one cent over $2,500 and offers the maximum, without changing the amount itself", async () => {
     balance.walletAsset = { balance: 5000, balanceAtomic: parseUnits("5000", 18) }
-    await type("2500")
+    // The fee is burned on top, so the typed amount can reach the limit less the fee.
+    await type("2499.65")
     expect(button("Review").disabled).toBe(false)
     expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
 
-    await type("2500.01")
+    await type("2499.66")
     expect(button("Review").disabled).toBe(true)
     const notice = container.querySelector('[data-testid="limit-notice"]')!.textContent
     expect(notice).toContain("Over the $2,500 limit")
-    expect(notice).not.toMatch(/2,?583/)
     // Said once: the field keeps its figure instead of repeating the reason.
     expect(container.querySelector(".ww-fund__amount small")!.textContent).not.toMatch(
       /limit|maximum/i,
     )
-    expect(input().value).toBe("2500.01")
+    expect(input().value).toBe("2499.66")
 
-    await click("Use maximum ($2,500)")
-    expect(input().value).toBe("2500")
+    await click("Use maximum ($2,499.65)")
+    expect(input().value).toBe("2499.65")
     expect(button("Review").disabled).toBe(false)
   })
 
@@ -494,13 +515,14 @@ describe("WithdrawToWalletModal", () => {
     expect(container.textContent).toContain("Balance not enough")
     expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
     await click("MAX")
-    expect(input().value).toBe("2400")
+    expect(input().value).toBe("2399.65")
     expect(container.textContent).not.toContain("Balance not enough")
   })
 
   it("blocks a burn above the balance by one atomic unit", async () => {
     balance.walletAsset = { balance: 4.11, balanceAtomic: parseUnits("4.11", 18) - 1n }
-    await type("4.11")
+    // 3.76 plus the 0.35 fee is the 4.11 the balance is one unit short of.
+    await type("3.76")
     expect(button("Review").disabled).toBe(true)
   })
 

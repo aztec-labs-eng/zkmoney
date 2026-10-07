@@ -9,6 +9,7 @@ import { BASIC_AUTH_CHALLENGE, gateBasicAuth, isPublicPath } from "./basicAuth.j
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
 import { resolveBuildCommit } from "./buildCommit.js"
 import { desktopSettingsGuard } from "./desktopSettingsGuard.js"
+import { l1RpcCapability } from "./l1RpcCapability.js"
 import { socialPreview } from "./socialPreview.js"
 import { metricsBuildPlugin } from "@obsidion/metrics-policy/build"
 import { assertCampaignEnv } from "./src/config/campaignOrigin"
@@ -204,6 +205,7 @@ export default defineConfig(({ mode }) => {
       // Bakes the config profile into the bundle and emits build-target.json.
       bakedConfigProfile(),
       desktopSettingsGuard(),
+      l1RpcCapability(),
       socialPreview(env),
     ],
     // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
