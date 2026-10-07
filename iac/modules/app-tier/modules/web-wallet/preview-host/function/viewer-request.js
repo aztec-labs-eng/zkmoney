@@ -1,5 +1,5 @@
 // Prod-backed preview distribution: wallet-pr-<n> → previews/<label>/, launch-pr-<n> →
-// campaign/previews/<label>/, other hosts 404. Gate = KVS "preview-basic-auth", no public mode. Campaign
+// campaign/previews/<label>/, other hosts 404. KVS "preview-basic-auth" arms the gate. Campaign
 // hosts mirror iac/launch-campaign's edge (admission/card/unsubscribe paths ungated, API requests stamped with
 // "origin-secret"); wallet hosts exempt GET/HEAD of exactly /og.png, /favicon.png, /link and /request
 // for the crawler behind a shared link's chat card and the wallet app fetching the WalletConnect icon
@@ -13,6 +13,7 @@ const kvs = cf.kvs();
 
 const WALLET_LABEL = /^wallet-pr-\d+$/;
 const CAMPAIGN_LABEL = /^launch-pr-\d+$/;
+const BASIC_AUTH_REQUIRED = '${basic_auth_required}' !== 'false';
 const PREVIEW_KEY = 'preview-basic-auth';
 const ORIGIN_SECRET_KEY = 'origin-secret';
 // Same names as packages/launch-campaign-web/lib/originTrust.ts.
@@ -31,10 +32,11 @@ function unavailable() {
 
 async function readKey(key) {
   try {
-    if (!(await kvs.exists(key))) return null;
-    return (await kvs.get(key)) || null;
+    if (!(await kvs.exists(key))) return { state: 'missing' };
+    const value = await kvs.get(key);
+    return value ? { state: 'present', value } : { state: 'unavailable' };
   } catch (e) {
-    return null;
+    return { state: 'unavailable' };
   }
 }
 
@@ -46,8 +48,10 @@ function remembered(request, credential) {
 }
 
 async function challenge(request, realm) {
-  const credential = await readKey(PREVIEW_KEY);
-  if (!credential) return unavailable();
+  const credentialState = await readKey(PREVIEW_KEY);
+  if (credentialState.state === 'missing' && !BASIC_AUTH_REQUIRED) return null;
+  if (credentialState.state !== 'present') return unavailable();
+  const credential = credentialState.value;
   const auth = request.headers.authorization;
   if (!(auth && auth.value === credential) && !remembered(request, credential)) {
     return {
@@ -110,8 +114,8 @@ async function campaign(event, request, label, host) {
   }
   if (isCampaignApiPath(uri)) {
     const secret = await readKey(ORIGIN_SECRET_KEY);
-    if (!secret) return unavailable();
-    request.headers[ORIGIN_VERIFY_HEADER] = { value: secret };
+    if (secret.state !== 'present') return unavailable();
+    request.headers[ORIGIN_VERIFY_HEADER] = { value: secret.value };
     request.headers[EDGE_VIEWER_IP_HEADER] = { value: event.viewer.ip };
     request.headers['x-forwarded-host'] = { value: host };
     delete request.headers['x-forwarded-for'];
