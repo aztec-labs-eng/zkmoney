@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { createPortal } from "react-dom"
+import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import {
   parseServedProfile,
   resolveWalletProfileDocument,
@@ -8,7 +9,7 @@ import {
 } from "@obsidion/config-client"
 import { useLeavingLosesTransaction } from "../features/operations/operations"
 import { reloadPage } from "../platform/storage/walletStorage"
-import { PageModal, PageModalPanel } from "../ui/Modal"
+import { Modal, PageModal, PageModalPanel } from "../ui/Modal"
 import { assertProfilePolicy, parseNetwork } from "../config/profilePolicy"
 import { clearProfileDraft, profileDraft, saveProfileDraft } from "./configDraft"
 
@@ -25,6 +26,13 @@ function validate(text: string): { profile: ConfigProfile; version: ConfigVersio
   return { profile, version: resolved.version }
 }
 
+function errorMessages(message: string): string[] {
+  const prefix = "schema violations:\n"
+  return message.startsWith(prefix)
+    ? message.slice(prefix.length).split("\n").filter(Boolean)
+    : [message]
+}
+
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="ww-config-profile__row">
@@ -36,6 +44,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 
 export function ConfigProfileModal({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState("")
+  const [summaryText, setSummaryText] = useState("")
   const [sourceUrl, setSourceUrl] = useState(PROFILE_URL ?? "")
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string>()
@@ -43,10 +52,18 @@ export function ConfigProfileModal({ onClose }: { onClose: () => void }) {
   const [loadingUrl, setLoadingUrl] = useState(false)
   const [saveError, setSaveError] = useState<string>()
   const [editing, setEditing] = useState(false)
+  const [showErrors, setShowErrors] = useState(false)
+  const userSelectedText = useRef(false)
   const editButton = useRef<HTMLButtonElement>(null)
   const urlRequest = useRef<AbortController | null>(null)
   const [savedDraft] = useState(() => !!PROFILE_URL && profileDraft(PROFILE_URL) !== undefined)
   const losesTransaction = useLeavingLosesTransaction()
+
+  const selectText = () => {
+    userSelectedText.current = true
+    setLoading(false)
+    setLoadError(undefined)
+  }
 
   useEffect(() => {
     if (editing) {
@@ -66,6 +83,7 @@ export function ConfigProfileModal({ onClose }: { onClose: () => void }) {
     const draft = profileDraft(PROFILE_URL)
     if (draft !== undefined) {
       setText(draft)
+      setSummaryText(draft)
       setLoading(false)
       return
     }
@@ -73,10 +91,14 @@ export function ConfigProfileModal({ onClose }: { onClose: () => void }) {
     void fetch(PROFILE_URL, { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error(`Profile fetch returned ${response.status}`)
-        setText(JSON.stringify(await response.json(), null, 2))
+        const candidate = JSON.stringify(await response.json(), null, 2)
+        if (!controller.signal.aborted && !userSelectedText.current) {
+          setText(candidate)
+          setSummaryText(candidate)
+        }
       })
       .catch((error: Error) => {
-        if (!controller.signal.aborted) setLoadError(error.message)
+        if (!controller.signal.aborted && !userSelectedText.current) setLoadError(error.message)
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -94,6 +116,11 @@ export function ConfigProfileModal({ onClose }: { onClose: () => void }) {
   }, [text])
   const profile = parsed?.value?.profile
   const version = parsed?.value?.version
+  const issues = urlError
+    ? errorMessages(urlError)
+    : parsed?.error
+    ? errorMessages(parsed.error)
+    : []
   const assets = version?.assets?.map((asset) => asset.symbol).join(", ") || "None listed"
   const overridden = [
     import.meta.env.VITE_NODE_URL && "L2 RPC",
@@ -119,6 +146,17 @@ export function ConfigProfileModal({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const backToSummary = () => {
+    urlRequest.current?.abort()
+    setLoadingUrl(false)
+    setText(summaryText)
+    setSourceUrl(PROFILE_URL ?? "")
+    setUrlError(undefined)
+    setSaveError(undefined)
+    setShowErrors(false)
+    setEditing(false)
+  }
+
   const loadFromUrl = async () => {
     if (loadingUrl) return
     let url: URL
@@ -140,8 +178,8 @@ export function ConfigProfileModal({ onClose }: { onClose: () => void }) {
       const candidate = JSON.stringify(await response.json(), null, 2)
       validate(candidate)
       if (controller.signal.aborted) return
+      selectText()
       setText(candidate)
-      setLoadError(undefined)
       setSaveError(undefined)
     } catch (error) {
       if (!controller.signal.aborted) setUrlError((error as Error).message)
@@ -178,6 +216,18 @@ export function ConfigProfileModal({ onClose }: { onClose: () => void }) {
         </div>
       }
     >
+      {profile && version && !editing && (
+        <div className="ww-config-profile__identity">
+          <div className="ww-config-profile__identity-field">
+            <strong>Profile Name</strong>
+            <span>{profile.profileId}</span>
+          </div>
+          <div className="ww-config-profile__identity-field">
+            <strong>Current version</strong>
+            <span>{profile.current}</span>
+          </div>
+        </div>
+      )}
       <PageModalPanel scrollable={!editing}>
         <div
           className={
@@ -240,33 +290,29 @@ export function ConfigProfileModal({ onClose }: { onClose: () => void }) {
                     autoCapitalize="off"
                     autoCorrect="off"
                     aria-invalid={!!urlError}
-                    aria-describedby={urlError ? "ww-config-profile-url-error" : undefined}
+                    aria-describedby={urlError ? "ww-config-profile-issues" : undefined}
                   />
                   <button type="submit" disabled={loadingUrl || !sourceUrl.trim()}>
                     {loadingUrl ? "Loading…" : "Load JSON"}
                   </button>
                 </form>
-                {urlError && (
-                  <p
-                    id="ww-config-profile-url-error"
-                    className="ww-config-profile__error"
-                    role="alert"
-                  >
-                    {urlError}
-                  </p>
-                )}
                 <label htmlFor="ww-config-profile-json">Profile JSON</label>
                 <textarea
                   id="ww-config-profile-json"
                   value={text}
                   wrap="soft"
                   onChange={(event) => {
+                    selectText()
                     setText(event.target.value)
+                    setUrlError(undefined)
                     setSaveError(undefined)
                   }}
                   spellCheck={false}
                   disabled={loadingUrl}
                   aria-invalid={!!parsed?.error}
+                  aria-describedby={
+                    parsed?.error && !urlError ? "ww-config-profile-issues" : undefined
+                  }
                 />
               </div>
             )}
@@ -275,7 +321,7 @@ export function ConfigProfileModal({ onClose }: { onClose: () => void }) {
                 ref={editButton}
                 type="button"
                 className="ww-config-profile__view"
-                onClick={() => setEditing(false)}
+                onClick={backToSummary}
               >
                 Back to summary
               </button>
@@ -291,10 +337,20 @@ export function ConfigProfileModal({ onClose }: { onClose: () => void }) {
               Demo mode uses its own profile. This draft applies when the real wallet boots.
             </p>
           )}
-          {parsed?.error && (
-            <p className="ww-config-profile__error" role="alert">
-              {parsed.error}
-            </p>
+          {issues.length > 0 && (
+            <div
+              id="ww-config-profile-issues"
+              className="ww-config-profile__issue-notice"
+              role="status"
+            >
+              <span>
+                {issues.length} {issues.length === 1 ? "error" : "errors"}{" "}
+                {urlError ? "loading the JSON" : "in the supplied JSON"}
+              </span>
+              <button type="button" onClick={() => setShowErrors(true)}>
+                Show errors
+              </button>
+            </div>
           )}
           {losesTransaction && (
             <p className="ww-config-profile__error" role="alert">
@@ -308,6 +364,32 @@ export function ConfigProfileModal({ onClose }: { onClose: () => void }) {
           )}
         </div>
       </PageModalPanel>
+      {showErrors &&
+        createPortal(
+          <Modal
+            variant="bare"
+            label="JSON errors"
+            onClose={() => setShowErrors(false)}
+            className="ww-error-modal ww-config-profile__errors-modal"
+          >
+            <div className="ww-config-profile__errors-header">
+              <span className="zkm-type-title-sm">JSON errors</span>
+              <TopNavIconButton icon="x" ariaLabel="Close" onClick={() => setShowErrors(false)} />
+            </div>
+            <div className="ww-config-profile__errors-surface">
+              <div className="ww-config-profile__errors-scroll">
+                <div className="ww-config-profile__issue-list">
+                  {issues.map((issue, index) => (
+                    <p key={`${index}-${issue}`} className="ww-config-profile__issue">
+                      {issue}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </Modal>,
+          document.body,
+        )}
     </PageModal>
   )
 }
