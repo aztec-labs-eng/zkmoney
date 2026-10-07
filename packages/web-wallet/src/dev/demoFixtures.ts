@@ -577,7 +577,6 @@ export function demoSavingsMoves(now: number): {
       { ...move(failed, "50", {}), direction: "out" },
       move(credited, "500", {
         deposit: { inboxIndex: "103874560", amount: atomic("494.9034"), claimed: true },
-        landedValue: atomic("498.35"),
         endTime: credited.endTime! + 5 * 60_000,
         lastCheck: { at: credited.endTime! + 5 * 60_000, message: "claimed" },
       }),

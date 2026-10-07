@@ -207,39 +207,6 @@ describe("settleSavingsMoves", () => {
     expect(store.get("w1")?.depositScanFrom).toBe("95")
   })
 
-  it("prices a move in's landed shares once, when the deposit is first seen", async () => {
-    const { store, deps, claims } = harness()
-    const priceShares = vi.fn(async (shares: bigint) => (shares * 107n) / 100n)
-    await store.load()
-    await store.put(move())
-    await settleSavingsMoves(store, { ...deps, priceShares })
-    expect(priceShares).toHaveBeenCalledWith(34n)
-    expect(store.get("w1")?.landedValue).toBe(((34n * 107n) / 100n).toString())
-    expect(claims.savings).toHaveBeenCalledTimes(1)
-    // A later pass keeps the fixed value, and a move out is never priced.
-    await store.put(move({ withdrawalLocalId: "w2", direction: "out" }))
-    priceShares.mockClear()
-    await settleSavingsMoves(store, { ...deps, priceShares })
-    expect(priceShares).not.toHaveBeenCalled()
-    expect(store.get("w1")?.landedValue).toBe(((34n * 107n) / 100n).toString())
-    expect(store.get("w2")?.landedValue).toBeUndefined()
-  })
-
-  it("keeps no landed value without a price reader, or when the read fails", async () => {
-    const { store, deps } = harness()
-    await store.load()
-    await store.put(move())
-    await settleSavingsMoves(store, deps)
-    expect(store.get("w1")?.landedValue).toBeUndefined()
-    await store.put(move({ withdrawalLocalId: "w3" }))
-    await settleSavingsMoves(store, {
-      ...deps,
-      priceShares: async () => Promise.reject(new Error("rpc")),
-    })
-    expect(store.get("w3")?.landedValue).toBeUndefined()
-    expect(store.get("w3")?.deposit?.claimed).toBe(true)
-  })
-
   it("keeps the scan cursor between passes when nothing has landed", async () => {
     const { store, deps, publicClient } = harness(false)
     await store.load()
