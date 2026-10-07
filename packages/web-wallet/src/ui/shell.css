@@ -1917,10 +1917,103 @@
   border-radius: 24px;
   box-shadow: 0 0 40px 33px rgba(0, 0, 0, 0.15);
 }
+.ww-modal-overlay.ww-modal-overlay--page {
+  align-items: center;
+  justify-content: center;
+}
+.ww-modal.ww-modal--page {
+  display: flex;
+  flex-direction: column;
+  width: min(1080px, calc(100vw - 24px));
+  height: 80dvh;
+  max-height: 80dvh;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 44px;
+  border-radius: var(--radius-32);
+  animation: ww-modal-in 0.22s ease;
+}
+.ww-modal.ww-modal--page-fit {
+  height: auto;
+}
+.ww-modal--page-fit .ww-page-modal__content,
+.ww-modal--page-fit .ww-page-modal__surface,
+.ww-modal--page-fit .ww-page-modal__scroll {
+  flex: 0 1 auto;
+}
+.ww-modal--page .ww-modal__head {
+  flex: none;
+  margin-bottom: 12px;
+}
+.ww-page-modal__content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.ww-page-modal__surface {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  margin-bottom: 10px;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  padding: 20px 2px 20px 20px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.ww-page-modal__scroll {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 8px;
+  background: transparent;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+.ww-page-modal__scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.ww-page-modal__scroll::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.28);
+}
+.ww-page-modal__scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.ww-page-modal__panel {
+  min-width: 0;
+}
+.ww-page-modal__surface--fixed .ww-page-modal__scroll {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ww-page-modal__surface--fixed .ww-page-modal__panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.ww-page-modal__footer {
+  flex: none;
+}
 @media (max-width: 640px) {
   .ww-modal--create {
     --modal-pad-y: 32px;
     --modal-pad-x: 24px;
+  }
+  .ww-modal.ww-modal--page {
+    padding: 20px;
+    padding-bottom: calc(20px + var(--ww-safe-area-bottom));
   }
   /* Reserve a separate close row so registration text cannot scroll beneath the button. */
   .ww-modal.ww-reg-sheet > .ww-modal__close {
@@ -5705,6 +5798,172 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-primary);
 }
 
+/* Preview config profile. */
+.ww-config-profile__body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.ww-config-profile__body--editing {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.ww-config-profile__editor-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ww-config-profile__body--editing .ww-config-profile__editor-section {
+  flex: 1;
+  min-height: 0;
+}
+.ww-config-profile__note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ww-config-profile__badge {
+  align-self: flex-start;
+  border-radius: 999px;
+  background: rgba(166, 91, 255, 0.2);
+  color: var(--text-primary);
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.ww-config-profile__summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 14px;
+}
+.ww-config-profile__json-panel textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--surface-sheet);
+  color: var(--text-primary);
+  font: inherit;
+}
+.ww-config-profile__row {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr);
+  gap: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 10px;
+}
+.ww-config-profile__row span:first-child {
+  color: var(--text-secondary);
+}
+.ww-config-profile__row span:last-child {
+  overflow-wrap: anywhere;
+}
+.ww-config-profile__view {
+  align-self: flex-end;
+  margin-top: 4px;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ww-config-profile__json-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+.ww-config-profile__body--editing .ww-config-profile__json-panel {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.ww-config-profile__url-row {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.ww-config-profile__url-row input {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface-sheet);
+  color: var(--text-primary);
+  font: 500 14px/1.4 var(--font-body);
+}
+.ww-config-profile__url-row input:focus-visible,
+.ww-config-profile__url-row button:focus-visible {
+  outline: 2px solid var(--purple-400);
+  outline-offset: 2px;
+}
+.ww-config-profile__url-row input[aria-invalid="true"] {
+  border-color: var(--accent-pink);
+}
+.ww-config-profile__url-row button {
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 10px 14px;
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font: 600 14px/1.4 var(--font-body);
+  cursor: pointer;
+}
+.ww-config-profile__url-row button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ww-config-profile__json-panel textarea {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/18px monospace;
+}
+.ww-config-profile__error {
+  margin: 0;
+  color: var(--accent-pink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.ww-config-profile__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 8px;
+}
+.ww-config-profile__actions > * {
+  flex: 1;
+  max-width: 240px;
+}
+@media (max-width: 640px) {
+  .ww-config-profile__url-row {
+    flex-direction: column;
+  }
+  .ww-config-profile__url-row input {
+    font-size: 16px;
+  }
+  .ww-config-profile__actions {
+    flex-direction: column;
+  }
+  .ww-config-profile__actions > * {
+    max-width: none;
+  }
+}
 /* Feedback / bug report sheets. */
 .ww-feedback {
   display: flex;
