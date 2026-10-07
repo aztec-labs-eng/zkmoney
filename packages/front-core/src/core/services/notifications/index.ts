@@ -61,6 +61,8 @@ export type {
   GroupNotificationContext,
 } from "./GroupLedgerNotificationProducer"
 export { PotSignatureNotificationProducer } from "./PotSignatureNotificationProducer"
+export { PotActivityNotificationProducer } from "./PotActivityNotificationProducer"
+export type { PotActivityNotificationProducerOptions } from "./PotActivityNotificationProducer"
 export type {
   PotSignatureNotificationProducerOptions,
   PotNotificationContext,

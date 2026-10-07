@@ -1,0 +1,101 @@
+/**
+ * The last on-chain view of each pot this device holds, so the bell can tell what changed between
+ * two reads: a contribution, the payout, the expiry. The pot screen and the background poll both
+ * write; the producer diffs.
+ */
+import type { SplitLinkStatus } from "@obsidion/core/types"
+import type { IStorageAdapter } from "./adapter"
+
+export const POT_STATUS_STORAGE_PREFIX = "@obsidion/pot-status:"
+
+export interface PotStatusSnapshot {
+  fragment: string
+  name?: string
+  memberCount: number
+  settled: boolean
+  /** Seconds, decimal. */
+  expiresAt: string
+  /** Atomic units, decimal. */
+  potTotal: string
+  held: string
+  contributions: { memberIndex: number; amount: string }[]
+  pendingPayouts: { memberIndex: number; amount: string }[]
+  seenAt: number
+}
+
+export function potStatusSnapshot(
+  pot: { fragment: string; name?: string },
+  status: SplitLinkStatus,
+  seenAt: number = Date.now(),
+): PotStatusSnapshot {
+  return {
+    fragment: pot.fragment,
+    ...(pot.name ? { name: pot.name } : {}),
+    memberCount: status.memberCount,
+    settled: status.settled,
+    expiresAt: status.expiresAt.toString(),
+    potTotal: status.potTotal.toString(),
+    held: status.held.toString(),
+    contributions: status.contributions.map((c) => ({
+      memberIndex: c.memberIndex,
+      amount: c.amount.toString(),
+    })),
+    pendingPayouts: status.pendingPayouts.map((p) => ({
+      memberIndex: p.memberIndex,
+      amount: p.amount.toString(),
+    })),
+    seenAt,
+  }
+}
+
+export type PotStatusListener = (
+  potAddress: string,
+  previous: PotStatusSnapshot | null,
+  next: PotStatusSnapshot,
+) => void
+
+export class PotStatusStore {
+  private static instance: PotStatusStore | null = null
+
+  static get(storage?: IStorageAdapter): PotStatusStore {
+    if (!PotStatusStore.instance) {
+      if (!storage) throw new Error("First call to get requires a storage adapter")
+      PotStatusStore.instance = new PotStatusStore(storage)
+    }
+    return PotStatusStore.instance
+  }
+
+  static resetForTests(): void {
+    PotStatusStore.instance = null
+  }
+
+  private listeners = new Set<PotStatusListener>()
+
+  constructor(private storage: IStorageAdapter) {}
+
+  private key(potAddress: string): string {
+    return `${POT_STATUS_STORAGE_PREFIX}${potAddress.toLowerCase()}`
+  }
+
+  async get(potAddress: string): Promise<PotStatusSnapshot | null> {
+    const raw = await this.storage.getItem(this.key(potAddress))
+    if (!raw) return null
+    try {
+      return JSON.parse(raw) as PotStatusSnapshot
+    } catch {
+      return null
+    }
+  }
+
+  /** Records a read and tells listeners what it replaced. */
+  async put(potAddress: string, next: PotStatusSnapshot): Promise<void> {
+    const previous = await this.get(potAddress)
+    await this.storage.setItem(this.key(potAddress), JSON.stringify(next))
+    for (const listener of this.listeners) listener(potAddress.toLowerCase(), previous, next)
+  }
+
+  subscribe(listener: PotStatusListener): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+}

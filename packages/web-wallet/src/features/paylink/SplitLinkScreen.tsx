@@ -15,6 +15,8 @@ import {
   useContactsDirectory,
   type PotSignatureRow,
   useBalance,
+  PotStatusStore,
+  potStatusSnapshot,
 } from "@obsidion/front-core"
 import {
   Card,
@@ -46,6 +48,7 @@ import { paylinkEscrowAddress } from "./potRoster"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { potDepositTally, potMemberStealthSecret } from "./potDeposits"
 import { currentPotAddress, potAddressKey, rememberPotAddress } from "./potAddress"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { AddressText } from "../deposit/DepositAddressSheet"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
@@ -176,6 +179,13 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
       setStatus(status)
       setSignatureRows(known.rows)
       setLoadError(undefined)
+      // The bell diffs these reads; the screen's are the freshest.
+      void paylinkEscrowAddress(fragment, params).then((escrow) =>
+        PotStatusStore.get(webStorage).put(
+          escrow.toString(),
+          potStatusSnapshot({ fragment, name: sanitizePotName(params.name) }, status),
+        ),
+      )
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : String(e))
     }

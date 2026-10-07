@@ -6,7 +6,8 @@ import { isUnfundedSipaDeposit, type SIPADepositRecord } from "@obsidion/front-c
 import { walletStorage } from "../../platform/storage/walletStorage"
 
 export function potAddressKey(network: string, escrow: string, memberIndex: number): string {
-  return `webwallet.pot.${network}.${escrow.toLowerCase()}.m${memberIndex}`
+  // v2: addresses tagged as the escrow and recovering to the member's derived account.
+  return `webwallet.pot.v2.${network}.${escrow.toLowerCase()}.m${memberIndex}`
 }
 
 /** The stored address while nothing has reached it; null once funds were seen or nothing is stored. */

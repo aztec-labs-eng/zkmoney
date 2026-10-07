@@ -18,6 +18,7 @@ import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
 import { SIPA_PROCESSING_COPY, sipaReasonShown } from "../deposits/sipaProcessing"
 import { AppNotificationStore } from "./AppNotificationStore"
 import type {
+  AppNotificationTarget,
   AppNotificationSeverity,
   BridgeNotificationTarget,
   CreateAppNotificationInput,
@@ -185,6 +186,8 @@ function inflightInput(
       ? item.record.source === "paylink"
         ? "Paylink withdrawal in progress"
         : "Withdrawal in progress"
+      : item.record.intent === "pot"
+      ? "Pot deposit in progress"
       : "Deposit in progress",
     description: `${amountLabel(item)} · ${label}`,
     timestampMs: item.record.startTime,
@@ -235,7 +238,10 @@ function depositFigure(record: SIPADepositRecord): string {
   return record.phase === "recovered" ? amounts.grossDisplay : amounts.netDisplay
 }
 
-function targetForItem(item: BridgeActivityItem): BridgeNotificationTarget {
+/** A pot's deposit opens the pot; any other bridge row opens its own detail. */
+function targetForItem(item: BridgeActivityItem): AppNotificationTarget {
+  if (item.kind === "bridge.sipaDeposit" && item.record.intent === "pot" && item.record.potFragment)
+    return { type: "pot.activity", fragment: item.record.potFragment }
   if (item.kind === "bridge.withdrawal") {
     return {
       type: "bridge.txDetail",
@@ -264,7 +270,8 @@ function titleForItem(
     return phase === "done" ? `${what} complete` : `${what} failed`
   }
   if (item.record.phase === "recovered") return "Deposit recovered"
-  return phase === "done" ? "Deposit complete" : "Deposit failed"
+  const what = item.record.intent === "pot" ? "Pot deposit" : "Deposit"
+  return phase === "done" ? `${what} complete` : `${what} failed`
 }
 
 function descriptionForItem(
@@ -279,6 +286,8 @@ function descriptionForItem(
     }
     return item.kind === "bridge.withdrawal"
       ? `${amountDisplay} sent to Ethereum`
+      : item.record.intent === "pot"
+      ? `${amountDisplay} arrived in the pot`
       : `${amountDisplay} arrived`
   }
   return item.record.error ?? "Tap to view details"

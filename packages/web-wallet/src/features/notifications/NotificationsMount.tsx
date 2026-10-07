@@ -17,6 +17,8 @@ import {
   PaylinkClaimedNotificationProducer,
   PotInviteNotificationProducer,
   PotSignatureNotificationProducer,
+  PotActivityNotificationProducer,
+  PotStatusStore,
   PotSignatureStore,
   PendingRegistrationStore,
   RegistrationNotificationProducer,
@@ -37,6 +39,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { listGroups } from "../group/groupStore"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { knownPotContexts } from "../paylink/potRoster"
+import { decodeSplitFragment, splitMemberIndex } from "../paylink/splitLink"
 import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { bridgeActivityFeed, sipaProcessingObserver } from "../deposit/sipaProcessing"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
@@ -100,6 +103,22 @@ export function NotificationsMount(): null {
           signatures: PotSignatureStore.get(webStorage),
           pots: () => knownPotContexts(accountLocalStorage),
           myTag,
+        }),
+      )
+      producers.register(
+        PotActivityNotificationProducer.getOrCreate({
+          notificationStore,
+          statuses: PotStatusStore.get(webStorage),
+          myIndex: (snapshot) => {
+            const me = loadWalletIdentity()?.address
+            return me ? splitMemberIndex(decodeSplitFragment(snapshot.fragment), me) : -1
+          },
+          who: (snapshot, memberIndex) => {
+            const tag = decodeSplitFragment(snapshot.fragment).memberTags?.[memberIndex]
+            const clean = tag ? normalizeTag(tag) : undefined
+            return clean ? `@${clean}` : `Member ${memberIndex + 1}`
+          },
+          decimals: () => tokenDecimalsForNetwork(getConfig().network),
         }),
       )
     }
