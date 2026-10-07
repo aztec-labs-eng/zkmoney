@@ -47,14 +47,34 @@ export function projectSavings(
   years: number,
   apy: number,
 ): SavingsProjectionYear[] {
+  return projectSavingsMonthly(start, monthly, Math.round(years * 12), apy)
+    .filter((row) => row.month % 12 === 0)
+    .map(({ month, ...rest }) => ({ year: month / 12, ...rest }))
+}
+
+export interface SavingsProjectionMonth {
+  month: number
+  /** The start amount plus every top-up so far. */
+  added: number
+  earned: number
+  balance: number
+}
+
+/** The same projection one month at a time: `apy` compounded to a twelfth, then the top-up. */
+export function projectSavingsMonthly(
+  start: number,
+  monthly: number,
+  months: number,
+  apy: number,
+): SavingsProjectionMonth[] {
   const rate = Math.expm1(Math.log1p(apy) / 12)
-  const rows: SavingsProjectionYear[] = []
+  const rows: SavingsProjectionMonth[] = []
   let balance = start
   let added = start
-  for (let month = 1; month <= Math.round(years * 12); month++) {
+  for (let month = 1; month <= months; month++) {
     balance = balance * (1 + rate) + monthly
     added += monthly
-    if (month % 12 === 0) rows.push({ year: month / 12, added, earned: balance - added, balance })
+    rows.push({ month, added, earned: balance - added, balance })
   }
   return rows
 }

@@ -3,6 +3,7 @@ import {
   SHARE,
   apyFromSsr,
   projectSavings,
+  projectSavingsMonthly,
   projectValueAtomic,
   savingsValue,
 } from "../../../src/core/services/savings/savingsMath"
@@ -37,6 +38,30 @@ describe("projectValueAtomic", () => {
     expect(projectValueAtomic(0n, readAt, readAt + YEAR, 0.055)).toBe(0n)
     expect(projectValueAtomic(value, readAt, readAt + YEAR, 0)).toBe(value)
     expect(projectValueAtomic(value, readAt, readAt + YEAR, Number.NaN)).toBe(value)
+  })
+})
+
+describe("projectSavingsMonthly", () => {
+  it("steps a month at a time, and its twelfth month is the first year", () => {
+    const months = projectSavingsMonthly(500, 50, 12, 0.055)
+    const [year] = projectSavings(500, 50, 1, 0.055)
+    expect(months).toHaveLength(12)
+    expect(months[11]).toEqual({
+      month: 12,
+      added: year.added,
+      earned: year.earned,
+      balance: year.balance,
+    })
+    // Each month compounds the last and adds the top-up.
+    const rate = Math.expm1(Math.log1p(0.055) / 12)
+    expect(months[0].balance).toBeCloseTo(500 * (1 + rate) + 50, 9)
+    expect(months[1].balance).toBeCloseTo(months[0].balance * (1 + rate) + 50, 9)
+    expect(months.map((m) => m.added)).toEqual(months.map((_, i) => 500 + 50 * (i + 1)))
+    expect(projectSavingsMonthly(100, 0, 3, 0)).toEqual([
+      { month: 1, added: 100, earned: 0, balance: 100 },
+      { month: 2, added: 100, earned: 0, balance: 100 },
+      { month: 3, added: 100, earned: 0, balance: 100 },
+    ])
   })
 })
 

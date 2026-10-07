@@ -22,7 +22,8 @@ import {
   EarningsCalculator,
   barsThatFit,
   calculatorStart,
-  groupYears,
+  calculatorSteps,
+  groupSteps,
 } from "../src/features/savings/EarningsCalculator"
 
 let host: HTMLDivElement
@@ -109,7 +110,7 @@ describe("EarningsCalculator", () => {
     expect(field("Starting amount").value).toBe("$900")
   })
 
-  it("groups years to the bars the width holds, each group ending at its last year and the last at the horizon", () => {
+  it("groups steps to the bars the width holds, each group ending at its last step and the last at the horizon", () => {
     const rows = (years: number) =>
       Array.from({ length: years }, (_, i) => ({
         year: i + 1,
@@ -118,7 +119,7 @@ describe("EarningsCalculator", () => {
         balance: i + 1,
       }))
     const ends = (years: number, maxBars: number) =>
-      groupYears(rows(years), maxBars).map((r) => r.year)
+      groupSteps(rows(years), maxBars).map((r) => r.year)
     expect(ends(10, 5)).toEqual([2, 4, 6, 8, 10])
     expect(ends(10, 9)).toEqual([2, 4, 6, 8, 10])
     expect(ends(10, 10)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
@@ -141,5 +142,51 @@ describe("EarningsCalculator", () => {
     expect(barsThatFit(327)).toBe(5)
     expect(barsThatFit(576)).toBe(9)
     expect(barsThatFit(0)).toBe(1)
+    // Months need only their three letters: a 342 px chart holds nine, a 576 px desktop sheet twelve.
+    expect(barsThatFit(342, 28)).toBe(9)
+    expect(barsThatFit(576, 28)).toBe(16)
+  })
+
+  it("breaks one year into months named from next month, whose twelfth is the year's figure", () => {
+    const NOV_2026 = Date.UTC(2026, 10, 15)
+    const months = calculatorSteps(500, 50, 1, 0.055, NOV_2026)
+    expect(months.map((m) => m.label)).toEqual([
+      "Dec",
+      "Jan",
+      "Feb",
+      "Mar",
+      "Apr",
+      "May",
+      "Jun",
+      "Jul",
+      "Aug",
+      "Sep",
+      "Oct",
+      "Nov",
+    ])
+    const [year] = calculatorSteps(500, 50, 5, 0.055, NOV_2026)
+    expect(year.label).toBe("Year 1")
+    expect(months[11].balance).toBe(year.balance)
+    expect(months[11].added).toBe(year.added)
+    expect(months[5].balance).toBeGreaterThan(months[4].balance)
+    expect(calculatorSteps(500, 50, 5, 0.055, NOV_2026).map((s) => s.label)).toEqual([
+      "Year 1",
+      "Year 2",
+      "Year 3",
+      "Year 4",
+      "Year 5",
+    ])
+    // Rendered at one year, unmeasured, the twelve months group to a phone's bars; the table says Month.
+    act(() => root.render(<EarningsCalculator apy={0.055} onMove={() => {}} />))
+    act(() => chip("1 year")!.click())
+    expect(host.querySelector("thead th")?.textContent).toBe("Month")
+    const cells = [...host.querySelectorAll("tbody tr td:first-child")].map(
+      (td) => td.textContent ?? "",
+    )
+    expect(cells.length).toBeLessThanOrEqual(5)
+    expect(cells.every((c) => MONTHS.includes(c))).toBe(true)
+    expect(cells.at(-1)).toBe(calculatorSteps(500, 50, 1, 0.055)[11].label)
   })
 })
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]

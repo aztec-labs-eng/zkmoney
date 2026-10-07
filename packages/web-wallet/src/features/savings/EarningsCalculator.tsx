@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { projectSavings, type SavingsProjectionYear } from "@obsidion/front-core"
+import { projectSavings, projectSavingsMonthly } from "@obsidion/front-core"
 import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { floorToCents } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
@@ -15,28 +15,73 @@ export const apyPercent = (apy: number) => `${(apy * 100).toFixed(1)}%`
 export const CALCULATOR_DUST = 10n ** BigInt(DEFAULT_DECIMALS)
 const DEFAULT_START = 500
 
-/** A bar's room for its value label, and the chart's gap between bars. */
-const BAR_MIN = 52
+/** A bar's room for its label: a year's value label, or a month's three letters. The chart's gap between bars. */
+const BAR_MIN_YEAR = 52
+const BAR_MIN_MONTH = 28
 const BAR_GAP = 8
+
+/** One step of the chart and table: a month over the one-year horizon, a year beyond. */
+export interface CalculatorStep {
+  label: string
+  added: number
+  earned: number
+  balance: number
+}
+
+const MONTH_NAMES = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+]
+
+/**
+ * The steps for a horizon: twelve months, named from next month on, over one year; else one per
+ * year, "Year N". The twelfth month is the one-year figure: both read the same projection.
+ */
+export function calculatorSteps(
+  start: number,
+  monthly: number,
+  horizon: CalculatorHorizon,
+  apy: number,
+  now = Date.now(),
+): CalculatorStep[] {
+  if (horizon === 1) {
+    const thisMonth = new Date(now).getMonth()
+    return projectSavingsMonthly(start, monthly, 12, apy).map(({ month, ...rest }) => ({
+      label: MONTH_NAMES[(thisMonth + month) % 12],
+      ...rest,
+    }))
+  }
+  return projectSavings(start, monthly, horizon, apy).map(({ year, ...rest }) => ({
+    label: `Year ${year}`,
+    ...rest,
+  }))
+}
 /** Years a bar may stand for, smallest first. */
 export const GROUP_SIZES = [1, 2, 4, 5, 10] as const
 /** How many bars `width` holds with room for their labels; always at least one. */
-export const barsThatFit = (width: number): number =>
-  Math.max(1, Math.floor((width + BAR_GAP) / (BAR_MIN + BAR_GAP)))
+export const barsThatFit = (width: number, barMin = BAR_MIN_YEAR): number =>
+  Math.max(1, Math.floor((width + BAR_GAP) / (barMin + BAR_GAP)))
 
 /**
- * One row per year while they fit `maxBars`, else one per the smallest group size that does. Each
- * group is the row of its last year; the last group ends at the horizon whatever the size.
+ * One step per bar while they fit `maxBars`, else one per the smallest group size that does. Each
+ * group is the row of its last step; the last group ends at the horizon whatever the size.
  */
-export function groupYears(
-  rows: SavingsProjectionYear[],
-  maxBars: number,
-): SavingsProjectionYear[] {
+export function groupSteps<T>(rows: T[], maxBars: number): T[] {
   if (rows.length === 0) return []
   const size =
     GROUP_SIZES.find((n) => Math.ceil(rows.length / n) <= maxBars) ??
     GROUP_SIZES[GROUP_SIZES.length - 1]
-  const grouped: SavingsProjectionYear[] = []
+  const grouped: T[] = []
   for (let end = size; end < rows.length; end += size) grouped.push(rows[end - 1])
   grouped.push(rows[rows.length - 1])
   return grouped
@@ -114,7 +159,8 @@ export function EarningsCalculator({
   }, [balances?.savings, balances?.main]) // eslint-disable-line react-hooks/exhaustive-deps
   const [monthly, setMonthly] = useState(50)
   const [horizon, setHorizon] = useState<CalculatorHorizon>(5)
-  const rows = projectSavings(start, monthly, horizon, apy ?? 0)
+  const rows = calculatorSteps(start, monthly, horizon, apy ?? 0)
+  const barMin = horizon === 1 ? BAR_MIN_MONTH : BAR_MIN_YEAR
   // The chart's width decides how many bars it holds; until measured, a phone's five.
   const chart = useRef<HTMLDivElement>(null)
   const [chartWidth, setChartWidth] = useState<number>()
@@ -127,11 +173,9 @@ export function EarningsCalculator({
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
-  const groups = groupYears(rows, chartWidth === undefined ? 5 : barsThatFit(chartWidth))
+  const groups = groupSteps(rows, chartWidth === undefined ? 5 : barsThatFit(chartWidth, barMin))
   const barWidth =
-    chartWidth === undefined
-      ? BAR_MIN
-      : (chartWidth - BAR_GAP * (groups.length - 1)) / groups.length
+    chartWidth === undefined ? barMin : (chartWidth - BAR_GAP * (groups.length - 1)) / groups.length
   // A label every bar while they fit, else every second, third, …; the last bar keeps its label.
   const labelStep = Math.max(
     1,
@@ -185,12 +229,12 @@ export function EarningsCalculator({
         ref={chart}
         className="ww-calc__bars"
         role="img"
-        aria-label={`Balance by year over ${years(horizon)}`}
+        aria-label={`Balance by ${horizon === 1 ? "month" : "year"} over ${years(horizon)}`}
       >
         {groups.map((row, index) => (
           <div
             className="ww-calc__bar"
-            key={row.year}
+            key={row.label}
             style={{ height: `${(100 * row.balance) / peak}%` }}
           >
             <span>
@@ -198,14 +242,14 @@ export function EarningsCalculator({
             </span>
             <i data-kind="earned" style={{ flexGrow: row.earned }} />
             <i data-kind="added" style={{ flexGrow: row.added }} />
-            <small>Year {row.year}</small>
+            <small>{row.label}</small>
           </div>
         ))}
       </div>
       <table className="ww-calc__table">
         <thead>
           <tr>
-            <th>Year</th>
+            <th>{horizon === 1 ? "Month" : "Year"}</th>
             <th>Added</th>
             <th>Earned</th>
             <th>Balance</th>
@@ -213,8 +257,8 @@ export function EarningsCalculator({
         </thead>
         <tbody>
           {groups.map((row) => (
-            <tr key={row.year}>
-              <td>Year {row.year}</td>
+            <tr key={row.label}>
+              <td>{row.label}</td>
               <td>{whole(row.added)}</td>
               <td>
                 <em>+{whole(row.earned)}</em>
