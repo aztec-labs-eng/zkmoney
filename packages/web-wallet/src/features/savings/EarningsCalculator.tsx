@@ -5,7 +5,7 @@ import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion
 import { floorToCents } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 
-export const CALCULATOR_HORIZONS = [1, 5, 10, 20] as const
+export const CALCULATOR_HORIZONS = [1, 5, 10] as const
 export type CalculatorHorizon = (typeof CALCULATOR_HORIZONS)[number]
 
 /** `5.5%` from a yearly fraction. */

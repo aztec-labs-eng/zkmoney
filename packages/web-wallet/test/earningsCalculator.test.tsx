@@ -18,6 +18,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 import {
+  CALCULATOR_HORIZONS,
   EarningsCalculator,
   barsThatFit,
   calculatorStart,
@@ -48,7 +49,7 @@ const type = (input: HTMLInputElement, value: string) =>
 const chip = (label: string) =>
   [...host.querySelectorAll<HTMLButtonElement>('[role="group"] button')].find(
     (b) => b.textContent === label,
-  )!
+  )
 
 describe("EarningsCalculator", () => {
   it("projects the start amount and top-ups at the rate, over the chosen horizon", () => {
@@ -57,7 +58,7 @@ describe("EarningsCalculator", () => {
     expect(host.textContent).toContain("In 5 years you'd have")
     expect(field("Rate").value).toBe("5.5%")
     expect(total()).toMatch(/^\$4,0\d\d$/)
-    act(() => chip("1 year").click())
+    act(() => chip("1 year")!.click())
     expect(total()).toMatch(/^\$1,1[34]\d$/)
     type(field("Monthly top-up"), "$0")
     expect(total()).toMatch(/^\$52[0-9]$/)
@@ -74,10 +75,13 @@ describe("EarningsCalculator", () => {
     expect(total()).toBe("$3,500")
     expect(host.querySelectorAll("tbody tr")).toHaveLength(5)
     expect(host.textContent).toContain("You earn $0")
-    // Unmeasured, the chart holds a phone's five bars: 20 years group by four, ending at the horizon.
-    act(() => chip("20 years").click())
+    // The longest horizon is ten years. Unmeasured, the chart holds a phone's five bars, so the ten
+    // group by two, ending at the horizon.
+    expect(CALCULATOR_HORIZONS.at(-1)).toBe(10)
+    expect(chip("20 years")).toBeUndefined()
+    act(() => chip("10 years")!.click())
     const years = [...host.querySelectorAll("tbody tr td:first-child")].map((td) => td.textContent)
-    expect(years).toEqual(["Year 4", "Year 8", "Year 12", "Year 16", "Year 20"])
+    expect(years).toEqual(["Year 2", "Year 4", "Year 6", "Year 8", "Year 10"])
     expect(host.querySelectorAll(".ww-calc__bar")).toHaveLength(5)
   })
 
@@ -115,18 +119,18 @@ describe("EarningsCalculator", () => {
       }))
     const ends = (years: number, maxBars: number) =>
       groupYears(rows(years), maxBars).map((r) => r.year)
-    expect(ends(20, 5)).toEqual([4, 8, 12, 16, 20])
-    expect(ends(20, 9)).toEqual([4, 8, 12, 16, 20])
-    expect(ends(20, 10)).toEqual([2, 4, 6, 8, 10, 12, 14, 16, 18, 20])
     expect(ends(10, 5)).toEqual([2, 4, 6, 8, 10])
+    expect(ends(10, 9)).toEqual([2, 4, 6, 8, 10])
+    expect(ends(10, 10)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
     expect(ends(10, 4)).toEqual([4, 8, 10])
+    expect(ends(10, 1)).toEqual([10])
+    expect(ends(7, 2)).toEqual([4, 7])
     expect(ends(5, 5)).toEqual([1, 2, 3, 4, 5])
     expect(ends(1, 5)).toEqual([1])
-    expect(ends(20, 1)).toEqual([10, 20])
     for (const [years, maxBars] of [
-      [20, 5],
+      [10, 5],
       [10, 3],
-      [20, 2],
+      [10, 2],
       [7, 2],
     ] as const) {
       expect(ends(years, maxBars).length).toBeLessThanOrEqual(maxBars)
