@@ -23,6 +23,7 @@ import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
 import { StrandedRecoveryModal } from "../../features/deposit/StrandedRecoveryModal"
 import { RESET_PATH } from "../ResetScreen"
 import { useHideBalances } from "../prefs"
+import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
 
 // ponytail: hoist to config once a FAQ page exists.
 const FAQ_URL = "https://docs.zk.money/docs/faq"
@@ -62,7 +63,7 @@ export function SettingsScreen() {
   const [hideBal, setHideBal] = useHideBalances()
   const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
   const [modal, setModal] = useState<
-    "feedback" | "bug" | "contracts" | "allowance" | "limits" | "endpoints" | "recover"
+    "feedback" | "bug" | "contracts" | "allowance" | "limits" | "endpoints" | "recover" | "config"
   >()
   const allowance = useSponsoredAllowance()
   useEffect(() => {
@@ -167,6 +168,14 @@ export function SettingsScreen() {
         </Section>
 
         <Section label="Advanced">
+          {import.meta.env.VITE_CONFIG_EDITOR === "true" && (
+            <SettingsRow
+              icon="pencil"
+              label="Config profile"
+              onClick={() => setModal("config")}
+              trailing={<RowChevron />}
+            />
+          )}
           <SettingsRow
             icon="file-copy"
             label="Contract addresses"
@@ -209,6 +218,9 @@ export function SettingsScreen() {
       )}
       {modal === "limits" && <WalletAboutLimitsSheet onClose={() => setModal(undefined)} />}
       {modal === "endpoints" && <EndpointsModal onClose={() => setModal(undefined)} />}
+      {import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "config" && (
+        <ConfigProfileModal onClose={() => setModal(undefined)} />
+      )}
       {modal === "recover" && <StrandedRecoveryModal onClose={() => setModal(undefined)} />}
     </div>
   )
