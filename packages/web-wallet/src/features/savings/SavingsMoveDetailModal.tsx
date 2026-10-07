@@ -109,7 +109,7 @@ export function SavingsMoveDetailModal({
           {moved === undefined ? "—" : usdAtomicFloor(moved)}
         </GradientText>
         <small>
-          {from} → {to} · {whenLabel(move.endTime ?? move.startTime)}
+          {from} → {to} · {whenLabel(move.startTime)}
         </small>
       </div>
 
@@ -120,6 +120,11 @@ export function SavingsMoveDetailModal({
         {eta && status.badge === "pending" && (
           <DepositFact label="Time">
             <b>{savingsEtaCopy(eta)}</b>
+          </DepositFact>
+        )}
+        {move.deposit?.claimed && move.endTime !== undefined && (
+          <DepositFact label="Completed">
+            <b>{whenLabel(move.endTime)}</b>
           </DepositFact>
         )}
         <DepositFact label="From">
