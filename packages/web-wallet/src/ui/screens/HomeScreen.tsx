@@ -324,6 +324,10 @@ export function HomeScreen() {
       {sheet === "calculator" && (
         <EarningsCalculatorSheet
           apy={apy}
+          balances={{
+            savings: savings.position?.value,
+            main: balanceKnown ? parseUnits(walletBalance, DEFAULT_DECIMALS) : undefined,
+          }}
           onMove={(amount) => openMove("in", String(amount))}
           onClose={() => setSheet(null)}
         />

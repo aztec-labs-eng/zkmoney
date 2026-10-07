@@ -1,6 +1,8 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { projectSavings } from "@obsidion/front-core"
 import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { floorToCents } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 
 export const CALCULATOR_HORIZONS = [1, 5, 10, 20] as const
@@ -8,6 +10,31 @@ export type CalculatorHorizon = (typeof CALCULATOR_HORIZONS)[number]
 
 /** `5.5%` from a yearly fraction. */
 export const apyPercent = (apy: number) => `${(apy * 100).toFixed(1)}%`
+
+/** Under a dollar is dust: the calculator starts from a balance only above it. */
+export const CALCULATOR_DUST = 10n ** BigInt(DEFAULT_DECIMALS)
+const DEFAULT_START = 500
+
+/** The balances the calculator may start from, in base units; unknown while unread. */
+export interface CalculatorBalances {
+  /** The Savings position's value. */
+  savings?: bigint
+  /** Main's DAI. */
+  main?: bigint
+}
+
+/**
+ * The starting amount: the Savings balance, else Main's DAI, each to the cent and only above dust;
+ * else the default.
+ */
+export function calculatorStart(balances: CalculatorBalances = {}): number {
+  for (const balance of [balances.savings, balances.main]) {
+    if (balance !== undefined && balance >= CALCULATOR_DUST) {
+      return Number(floorToCents(balance, DEFAULT_DECIMALS))
+    }
+  }
+  return DEFAULT_START
+}
 
 const whole = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`
 const years = (n: number) => `${n} ${n === 1 ? "year" : "years"}`
@@ -42,12 +69,19 @@ function AmountField({
 /** What a start amount and a monthly top-up grow to at today's rate, year by year. */
 export function EarningsCalculator({
   apy,
+  balances,
   onMove,
 }: {
   apy: number | undefined
+  balances?: CalculatorBalances
   onMove: (amount: number) => void
 }) {
-  const [start, setStart] = useState(500)
+  const [start, setStart] = useState(() => calculatorStart(balances))
+  // A balance read after the sheet opened still fills the field, until the user has typed in it.
+  const touched = useRef(false)
+  useEffect(() => {
+    if (!touched.current) setStart(calculatorStart(balances))
+  }, [balances?.savings, balances?.main]) // eslint-disable-line react-hooks/exhaustive-deps
   const [monthly, setMonthly] = useState(50)
   const [horizon, setHorizon] = useState<CalculatorHorizon>(5)
   const rows = projectSavings(start, monthly, horizon, apy ?? 0)
@@ -57,7 +91,14 @@ export function EarningsCalculator({
   return (
     <div className="ww-calc">
       <div className="ww-calc__fields">
-        <AmountField label="Starting amount" value={start} onChange={setStart} />
+        <AmountField
+          label="Starting amount"
+          value={start}
+          onChange={(n) => {
+            touched.current = true
+            setStart(n)
+          }}
+        />
         <AmountField label="Monthly top-up" value={monthly} onChange={setMonthly} />
         <label className="ww-calc__field">
           <span>Rate</span>
@@ -145,10 +186,12 @@ export function EarningsCalculator({
 /** The calculator's year-by-year sheet. `onMove` carries the start amount into a move. */
 export function EarningsCalculatorSheet({
   apy,
+  balances,
   onMove,
   onClose,
 }: {
   apy: number | undefined
+  balances?: CalculatorBalances
   onMove: (amount: number) => void
   onClose: () => void
 }) {
@@ -165,7 +208,7 @@ export function EarningsCalculatorSheet({
       <GradientText size={24} weight={700}>
         Earnings calculator
       </GradientText>
-      <EarningsCalculator apy={apy} onMove={onMove} />
+      <EarningsCalculator apy={apy} balances={balances} onMove={onMove} />
     </Modal>
   )
 }

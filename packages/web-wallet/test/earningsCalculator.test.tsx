@@ -17,7 +17,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
 }))
-import { EarningsCalculator } from "../src/features/savings/EarningsCalculator"
+import { EarningsCalculator, calculatorStart } from "../src/features/savings/EarningsCalculator"
 
 let host: HTMLDivElement
 let root: Root
@@ -71,5 +71,29 @@ describe("EarningsCalculator", () => {
     expect(host.textContent).toContain("You earn $0")
     act(() => chip("20 years").click())
     expect(host.querySelectorAll("tbody tr")).toHaveLength(20)
+  })
+
+  it("starts from the Savings balance to the cent, else Main's DAI, else the default", () => {
+    const ONE = 10n ** 18n
+    expect(calculatorStart({ savings: 714287899390558444472n, main: 50n * ONE })).toBe(714.28)
+    // Dust or no Savings: Main's DAI, the same way.
+    expect(calculatorStart({ savings: ONE / 2n, main: 1284_5n * 10n ** 17n })).toBe(1284.5)
+    expect(calculatorStart({ savings: 0n, main: 50n * ONE + 999n })).toBe(50)
+    // Dust everywhere, or nothing known yet: today's default.
+    expect(calculatorStart({ savings: ONE / 2n, main: ONE - 1n })).toBe(500)
+    expect(calculatorStart({})).toBe(500)
+    expect(calculatorStart()).toBe(500)
+    act(() =>
+      root.render(
+        <EarningsCalculator
+          apy={0.055}
+          balances={{ savings: 714287899390558444472n }}
+          onMove={() => {}}
+        />,
+      ),
+    )
+    expect(field("Starting amount").value).toBe("$714.28")
+    type(field("Starting amount"), "$900")
+    expect(field("Starting amount").value).toBe("$900")
   })
 })
