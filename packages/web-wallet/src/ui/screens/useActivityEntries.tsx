@@ -56,7 +56,8 @@ import {
   type WithdrawalRecord,
   useSyncCatchingUp,
   WITHDRAWAL_PHASE_COPY,
-  savingsCostBasis,
+  savingsLedger,
+  type SavingsLedger,
   savingsMoveEta,
   savingsMoveOfWithdrawal,
   useSavingsPosition,
@@ -447,7 +448,8 @@ export interface ActivityEntriesState {
   /** True once the move store has loaded, so an empty Savings feed is known to be empty. */
   savingsHydrated: boolean
   /** The position's cost basis from its moves; unknown where shares arrived the records cannot see. */
-  savingsBasis: bigint | undefined
+  /** What the Savings moves put in and took out; undefined until the moves are read. */
+  savingsLedger: SavingsLedger | undefined
   /** True once every source has served its last-known state from storage. */
   hydrated: boolean
   detailModals: ReactNode
@@ -1100,10 +1102,28 @@ export function useActivityEntries(): ActivityEntriesState {
   ].sort((a, b) => b.ts - a.ts)
 
   const burns = new Map(withdrawalRecords.map((record) => [record.localId, record] as const))
-  const savingsBasis =
-    savingsPosition && savingsHydrated
-      ? savingsCostBasis(savingsMoves, burns, savingsPosition.shares)
+  const ledger = savingsHydrated ? savingsLedger(savingsMoves, burns) : undefined
+  // The console says why the figure may be off: shares the records do not cover, moves left out.
+  const ledgerKey =
+    ledger && savingsPosition
+      ? `${ledger.shares}/${savingsPosition.shares}/${ledger.excluded
+          .map((e) => e.withdrawalLocalId)
+          .join(",")}`
       : undefined
+  useEffect(() => {
+    if (!ledger || !savingsPosition || !ledgerKey) return
+    if (ledger.shares !== savingsPosition.shares || ledger.excluded.length > 0)
+      console.info(
+        `[savings] earnings: the counted moves add up to ${ledger.shares} shares, ${savingsPosition.shares} held` +
+          (ledger.excluded.length
+            ? `; left out: ${ledger.excluded
+                .map((e) => `${e.withdrawalLocalId} (${e.reason})`)
+                .join(", ")}`
+            : ""),
+      )
+    // Keyed on what the line would say, so it prints once per change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ledgerKey])
   const savingsEntries = savingsMoveEntries(
     savingsMoves,
     burns,
@@ -1127,7 +1147,7 @@ export function useActivityEntries(): ActivityEntriesState {
     entries,
     savingsEntries,
     savingsHydrated,
-    savingsBasis,
+    savingsLedger: ledger,
     hydrated:
       depositsHydrated &&
       withdrawalsHydrated &&

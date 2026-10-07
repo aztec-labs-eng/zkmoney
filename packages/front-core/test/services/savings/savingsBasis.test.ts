@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import { savingsCostBasis, savingsMoveBasis } from "../../../src/core/services/savings/savingsBasis"
+import {
+  savingsEarned,
+  savingsLedger,
+  savingsMoveBasis,
+} from "../../../src/core/services/savings/savingsBasis"
 import type { SavingsMoveRecord } from "../../../src/core/services/savings/types"
 
 const ONE = 10n ** 18n
 /** Shares at a 1.07 share price: what `usds` buys. */
 const sharesFor = (usds: bigint) => (usds * 100n) / 107n
 
-// Records are created in the order they happened; the replay sorts by start time regardless.
 let n = 0
 const move = (direction: "in" | "out", extra: Partial<SavingsMoveRecord>): SavingsMoveRecord =>
   ({
@@ -28,15 +31,19 @@ const landed = (usds: bigint) =>
     net: usds.toString(),
     deposit: { inboxIndex: "1", amount: sharesFor(usds).toString(), claimed: true },
   })
-const burnt = (shares: bigint, phase: WithdrawalRecord["phase"] = "done") => {
-  const out = move("out", { amount: shares.toString() })
+/** A move out made by the flow: `value` is what its shares were worth when they left. */
+const left = (shares: bigint, phase: WithdrawalRecord["phase"] = "done", value?: bigint) => {
+  const out = move("out", {
+    amount: shares.toString(),
+    ...(value === undefined ? {} : { value: value.toString() }),
+  })
   return { out, burn: { localId: out.withdrawalLocalId, phase } as WithdrawalRecord }
 }
 const burns = (...records: WithdrawalRecord[]) => new Map(records.map((r) => [r.localId, r]))
 
 describe("savingsMoveBasis", () => {
   it("is the quote's net, as on a move claimed before any landed price was kept", () => {
-    expect(savingsMoveBasis({ net: (254_71n * ONE) / 100n }, undefined)).toBe(
+    expect(savingsMoveBasis({ net: (254_71n * ONE) / 100n + "" }, undefined)).toBe(
       (254_71n * ONE) / 100n,
     )
   })
@@ -57,55 +64,90 @@ describe("savingsMoveBasis", () => {
   })
 })
 
-describe("savingsCostBasis", () => {
-  it("adds a move in at what it put in and removes a partial move out in proportion to its shares", () => {
-    // In: $107 of USDS, 100 shares at 1.07. Out: 40 of them, taking 40% of the basis with them.
-    const first = landed(107n * ONE)
-    const { out, burn } = burnt(40n * ONE)
-    expect(savingsCostBasis([out, first], burns(burn), 60n * ONE)).toBe((107n * ONE * 60n) / 100n)
-    // The Add funds path is a move in like any other: alone, the basis is what it put in.
-    expect(savingsCostBasis([landed(107n * ONE)], burns(), 100n * ONE)).toBe(107n * ONE)
+describe("savingsLedger", () => {
+  it("in only: earnings are the value above what was put in", () => {
+    const ledger = savingsLedger([landed(107n * ONE)], burns())
+    expect(ledger).toMatchObject({ putIn: 107n * ONE, takenOut: 0n, counted: 1, excluded: [] })
+    expect(ledger.shares).toBe(sharesFor(107n * ONE))
+    expect(savingsEarned(ledger, 110n * ONE)).toBe(3n * ONE)
+    // A tiny gain still counts, and a position worth less than it cost reads below zero.
+    expect(savingsEarned(ledger, 107n * ONE + 1n)).toBe(1n)
+    expect(savingsEarned(ledger, 100n * ONE)).toBe(-7n * ONE)
   })
 
-  it("keeps a partial move out's remaining basis and counts a second move in on top", () => {
+  it("in then a partial out: what left counts at the value it had when it left", () => {
     const first = landed(107n * ONE)
-    const { out, burn } = burnt(25n * ONE)
-    const second = landed((535n * ONE) / 10n)
-    expect(savingsCostBasis([second, out, first], burns(burn), 125n * ONE)).toBe(
-      (107n * ONE * 75n) / 100n + (535n * ONE) / 10n,
+    const { out, burn } = left(40n * ONE, "done", (428n * ONE) / 10n)
+    const ledger = savingsLedger([first, out], burns(burn))
+    expect(ledger).toMatchObject({ putIn: 107n * ONE, takenOut: (428n * ONE) / 10n, counted: 2 })
+    expect(ledger.shares).toBe(sharesFor(107n * ONE) - 40n * ONE)
+    // 60 shares left, worth 64.2 at 1.07: lifetime earnings are 64.2 + 42.8 - 107 = 0.
+    expect(savingsEarned(ledger, (642n * ONE) / 10n)).toBe(0n)
+    // At a higher price the shares left are worth more: the gain shows.
+    expect(savingsEarned(ledger, 66n * ONE)).toBe((18n * ONE) / 10n)
+  })
+
+  it("in then a MAX out: the whole position left, earnings are what it was worth less what went in", () => {
+    const first = landed(107n * ONE)
+    const { out, burn } = left(sharesFor(107n * ONE), "done", 110n * ONE)
+    const ledger = savingsLedger([first, out], burns(burn))
+    expect(ledger.shares).toBe(0n)
+    expect(savingsEarned(ledger, 0n)).toBe(3n * ONE)
+  })
+
+  it("leaves a failed or in-flight move out uncounted, and a pending move in too", () => {
+    const first = landed(107n * ONE)
+    const failed = left(40n * ONE, "failed", 50n * ONE)
+    const proving = left(10n * ONE, "submitting", 10n * ONE)
+    const pending = move("in", {
+      net: (10n * ONE).toString(),
+      deposit: { inboxIndex: "2", amount: (9n * ONE).toString(), claimed: false },
+    })
+    const ledger = savingsLedger(
+      [first, failed.out, proving.out, pending],
+      burns(failed.burn, proving.burn),
     )
+    expect(ledger).toMatchObject({ putIn: 107n * ONE, takenOut: 0n, counted: 1, excluded: [] })
+    expect(ledger.shares).toBe(sharesFor(107n * ONE))
   })
 
-  it("takes a move rebuilt from its burn at the burn's fields, and knows nothing without them", () => {
+  it("leaves out a rebuilt move out with no value when it left, and names it", () => {
+    const first = landed(107n * ONE)
+    const { out, burn } = left(40n * ONE, "done")
+    const ledger = savingsLedger([first, out], burns(burn))
+    expect(ledger.counted).toBe(2)
+    expect(ledger.takenOut).toBe(0n)
+    expect(ledger.excluded).toEqual([
+      { withdrawalLocalId: out.withdrawalLocalId, reason: "no value when it left" },
+    ])
+    expect(ledger.shares).toBe(sharesFor(107n * ONE) - 40n * ONE)
+    // A move out whose burn has no record counts as mined.
+    expect(savingsLedger([first, left(1n * ONE, "done", ONE).out], burns()).takenOut).toBe(ONE)
+  })
+
+  it("still adds up when the shares held differ from the records by dust", () => {
+    const ledger = savingsLedger([landed(107n * ONE)], burns())
+    const held = ledger.shares + 3n
+    expect(held).not.toBe(ledger.shares)
+    expect(savingsEarned(ledger, 108n * ONE)).toBe(1n * ONE)
+  })
+
+  it("leaves out a claimed move in whose figures cannot be derived, and names it", () => {
     const rebuilt = move("in", {
       amount: (260n * ONE).toString(),
       deposit: { inboxIndex: "1", amount: sharesFor(258n * ONE).toString(), claimed: true },
     })
-    const burn = {
-      localId: rebuilt.withdrawalLocalId,
-      phase: "done",
-      rawAmount: (260n * ONE).toString(),
-      fpcFundingCut: (ONE / 2n).toString(),
-      relayerTip: (ONE / 2n).toString(),
-      skyMove: { relayerTip: ONE.toString() },
-    } as WithdrawalRecord
-    expect(savingsCostBasis([rebuilt], burns(burn), sharesFor(258n * ONE))).toBe(258n * ONE)
-    expect(savingsCostBasis([rebuilt], burns(), sharesFor(258n * ONE))).toBeUndefined()
-  })
-
-  it("knows no basis for shares it cannot see, and leaves pending moves for later", () => {
-    const first = landed(107n * ONE)
-    expect(savingsCostBasis([first], burns(), 150n * ONE)).toBeUndefined()
-    const held = landed(107n * ONE)
-    const over = burnt(120n * ONE)
-    expect(savingsCostBasis([held, over.out], burns(over.burn), 0n)).toBeUndefined()
-    const base = landed(107n * ONE)
-    const pending = move("in", {
-      net: (10n * ONE).toString(),
-      deposit: { inboxIndex: "1", amount: (10n * ONE).toString(), claimed: false },
+    const ledger = savingsLedger([rebuilt], burns())
+    expect(ledger.excluded).toEqual([
+      { withdrawalLocalId: rebuilt.withdrawalLocalId, reason: "no net or burn figures" },
+    ])
+    expect(ledger.putIn).toBe(0n)
+    expect(savingsLedger([], burns())).toEqual({
+      putIn: 0n,
+      takenOut: 0n,
+      counted: 0,
+      shares: 0n,
+      excluded: [],
     })
-    const { out, burn } = burnt(40n * ONE, "submitting")
-    expect(savingsCostBasis([base, pending, out], burns(burn), 100n * ONE)).toBe(107n * ONE)
-    expect(savingsCostBasis([], burns(), 0n)).toBe(0n)
   })
 })

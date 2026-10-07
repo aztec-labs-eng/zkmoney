@@ -1,9 +1,8 @@
 /**
- * The average-cost basis of the Savings position, replayed from its move records in order: a
- * claimed move in adds the USDS it put into the vault; a mined move out removes basis in
- * proportion to the shares it burned. Known only when every counted move in can say what it put
- * in and the replay lands on the shares actually held; shares that arrived any other way leave
- * the basis unknown rather than wrong.
+ * What the Savings position has earned to date, realized and unrealized: its value now, plus what
+ * each mined move out was worth when it left, less the USDS each claimed move in put in. A move
+ * counts once its shares are in (claimed) or out (burn mined); a failed or unmined burn does not.
+ * A move whose figures cannot be derived is left out and named, so the figure still shows.
  */
 import type { WithdrawalRecord } from "../bridge/types"
 import type { SavingsMoveRecord } from "./types"
@@ -40,28 +39,56 @@ export function savingsMoveBasis(
   return basis > 0n ? basis : undefined
 }
 
-export function savingsCostBasis(
+export interface SavingsLedger {
+  /** USDS the claimed moves in put into the vault. */
+  putIn: bigint
+  /** The DAI value of the shares the mined moves out took, when they left. */
+  takenOut: bigint
+  /** Moves that count: claimed in, or out with its burn mined. */
+  counted: number
+  /** Shares the counted moves add up to, to compare with the shares held. */
+  shares: bigint
+  /** Counted moves left out because their figures cannot be derived. */
+  excluded: { withdrawalLocalId: string; reason: string }[]
+}
+
+export function savingsLedger(
   moves: SavingsMoveRecord[],
   burns: ReadonlyMap<string, WithdrawalRecord>,
-  sharesHeld: bigint,
-): bigint | undefined {
-  let basis = 0n
-  let shares = 0n
-  for (const move of [...moves].sort((a, b) => a.startTime - b.startTime)) {
+): SavingsLedger {
+  const ledger: SavingsLedger = { putIn: 0n, takenOut: 0n, counted: 0, shares: 0n, excluded: [] }
+  for (const move of moves) {
     const burn = burns.get(move.withdrawalLocalId)
     if (move.direction === "in") {
       if (!move.deposit?.claimed) continue
-      const landed = savingsMoveBasis(move, burn)
-      if (landed === undefined) return undefined
-      shares += BigInt(move.deposit.amount)
-      basis += landed
+      ledger.counted += 1
+      ledger.shares += BigInt(move.deposit.amount)
+      const basis = savingsMoveBasis(move, burn)
+      if (basis === undefined) {
+        ledger.excluded.push({
+          withdrawalLocalId: move.withdrawalLocalId,
+          reason: "no net or burn figures",
+        })
+        continue
+      }
+      ledger.putIn += basis
     } else {
       if (burn && UNMINED.has(burn.phase)) continue
-      const out = BigInt(move.amount)
-      if (out > shares) return undefined
-      basis -= shares === 0n ? 0n : (basis * out) / shares
-      shares -= out
+      ledger.counted += 1
+      ledger.shares -= BigInt(move.amount)
+      if (move.value === undefined) {
+        ledger.excluded.push({
+          withdrawalLocalId: move.withdrawalLocalId,
+          reason: "no value when it left",
+        })
+        continue
+      }
+      ledger.takenOut += BigInt(move.value)
     }
   }
-  return shares === sharesHeld ? basis : undefined
+  return ledger
 }
+
+/** Earnings to date: the value now plus what left, less what was put in. */
+export const savingsEarned = (ledger: SavingsLedger, valueNow: bigint): bigint =>
+  valueNow + ledger.takenOut - ledger.putIn
