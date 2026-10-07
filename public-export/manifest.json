@@ -31,6 +31,7 @@
     "@obsidion/web-wallet": ["@obsidion/e2e-harness", "@obsidion/zkmoney-api"]
   },
   "oxideSeeds": [
+    "@oxide/experiments",
     "@oxide/oxide-client",
     "@oxide/oxide-relayer",
     "@oxide/tee-enclave",
@@ -38,6 +39,7 @@
     "@oxide/resolver-lib"
   ],
   "oxidePackages": [
+    "@oxide/experiments",
     "@oxide/l1-contracts",
     "@oxide/noir-contracts.js",
     "@oxide/oxide-client",
