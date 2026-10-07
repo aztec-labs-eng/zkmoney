@@ -127,6 +127,7 @@ module "web_wallet_prod_previews" {
 
   bucket_name             = "${local.name_prefix}-web-wallet-prod-previews"
   wildcard_alias          = "*.${var.web_wallet_prod_preview_zone}"
+  basic_auth_required     = false
   acm_certificate_arn     = aws_acm_certificate_validation.web_wallet_prod_previews[0].certificate_arn
   svc_proxy_origin_domain = module.web_wallet[0].svc_proxy_origin_domain
   svc_proxy_origin_verify = module.web_wallet[0].svc_proxy_origin_verify

@@ -226,7 +226,7 @@ Every host of this bundle must provide all of these. The desktop launcher's loop
 | `Content-Type: application/wasm` on `.wasm` | S3 object metadata, set by the publish script | same PXE boot hang |
 | `/svc/*` proxied same-origin, exact-path allowlist | generic Lambda; route table in SSM `web-wallet/PROXY_ROUTES` | Predicate (no CORS headers) unreachable; analytics cross-origin |
 | No CSP | a strict one bricks wasm proving | wasm eval blocked |
-| Basic auth with explicit link-preview and metrics exceptions | While the tier's `basic-auth` key exists: `GET`/`HEAD` of exactly `/og.png`, `/favicon.png`, `/link` and `/request` are public on the wallet alias and `wallet-pr-<n>` previews (both preview hosts), so a chat app's crawler can render a shared link's card and a wallet app can fetch the WalletConnect icon; `/claim`, nested paths and other methods stay gated. Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` are public on the exact configured wallet alias; every other method and path retains basic auth. Deleting the key opens every path on the alias and on staging's `wallet-pr-<n>` previews, which share the canonical gate; the prod-backed host gates on its own KVS key (`preview-basic-auth`) and never disarms; campaign previews send metrics to the canonical staging wallet proxy | wallet pages become public, shared links render as bare URLs, or credential-free metrics return 401 |
+| Basic auth with explicit link-preview and metrics exceptions | While the tier's `basic-auth` key exists: `GET`/`HEAD` of exactly `/og.png`, `/favicon.png`, `/link` and `/request` are public on the wallet alias and `wallet-pr-<n>` previews (both preview hosts), so a chat app's crawler can render a shared link's card and a wallet app can fetch the WalletConnect icon; `/claim`, nested paths and other methods stay gated. Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` are public on the exact configured wallet alias; every other method and path retains basic auth. Deleting the key opens every path on the alias and on staging's `wallet-pr-<n>` previews, which share the canonical gate. The prod-backed host has its own optional KVS key (`preview-basic-auth`); campaign previews send metrics to the canonical staging wallet proxy | wallet pages become public, shared links render as bare URLs, or credential-free metrics return 401 |
 | Cache rules | hashed `/assets/*` immutable; the HTML pages + the UNHASHED `assets/sqlite3.wasm` / `assets/sqlite3-opfs-async-proxy.js` no-cache | stale unhashed wasm across releases, or 95 MB re-downloads |
 | COOP stays `same-origin` exactly | the X OAuth popup relay depends on it (`xAuthRelay.ts`) | onboarding relay breaks |
 
@@ -309,7 +309,7 @@ build is the gate working.
 - Desktop launcher: set `hostname`/RP ID to the final origin and cut a release
   (`release-web-wallet-desktop.yml` bakes the same `WEB_WALLET_*` settings, absolute analytics
   URL included).
-- Delete the basic-auth KVS key at public launch. Prod-backed previews keep their own gate (§3.7).
+- Delete the basic-auth KVS key at public launch. Prod-backed previews have a separate KVS key (§3.7).
 - Vercel epilogue: the old project (`zkmoney-web-wallet.vercel.app`) is no longer deployed to;
   passkeys registered against that origin are stranded — those users re-enter via `/enter`
   recovery on the new origin. Keep the project parked (never let that origin serve from someone
@@ -364,10 +364,12 @@ comes back on the same host).
 contracts, `account.zk.money`, the prod campaign API: real accounts, names and funds. Its passkey
 RP is `preview.zk.money`, never `wallet.zk.money`, so no prod passkey is reachable from PR code; a
 tester onboards a preview account once (a real, paid name) and reuses it on every prod-backed
-preview. Not knobs:
+preview. Operational constraints:
 
-- **The gate never disarms.** Both hosts require `preview-basic-auth` in the host's KVS and 503
-  without it. Seed a credential distinct from staging's.
+- **The gate is optional.** Both hosts share `preview-basic-auth` in the host's KVS. With
+  `basic_auth_required = false`, an absent key opens both hosts; a present key still challenges, and
+  a KVS error still returns 503. Seed a credential distinct from staging's if access must be gated.
+  Keep `origin-secret` in the same KVS: campaign API paths return 503 without it.
 - **`/svc` is staging's.** The wallet's `/svc/*` origin is staging's svc-proxy: analytics and
   Predicate carry staging credentials by construction. Every preview is a staging-metrics bundle
   (the publish checks the `preview` slot).

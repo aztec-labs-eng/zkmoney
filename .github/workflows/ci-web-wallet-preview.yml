@@ -176,7 +176,7 @@ jobs:
 
       # The step env IS the baked config (ambient VITE_* beats .env). The passkey environment the guard
       # selected fixes the RP (@obsidion/core): a suffix of every preview host, so one passkey works on
-      # every preview and any origin under it can assert it — prod-backed hosts never leave basic auth.
+      # every preview and any origin under it can assert it. Prod-backed PR bundles use real accounts.
       - name: Build web wallet
         env:
           VITE_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
