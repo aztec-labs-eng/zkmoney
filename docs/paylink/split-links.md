@@ -271,8 +271,12 @@ family per member.
   member's slot plus their deposits by address, with anything unmatched on the creator, and the
   signed amounts must equal `held`. After the slot payout, or after expiry, money that arrives by
   address pays out slotless through the same editor.
-- **Recovery.** A deposit nobody parks is recoverable by the member who announced the address, as
-  any of their own deposits would be.
+- **Recovery.** A member's pot addresses recover to an L1 account derived from that member's pot
+  stealth secret, not from the announcing wallet: under the account recovery protocol the address
+  commits to its recovery account, so this is what lets every link holder predict the same address
+  and see the same deposit. Any link holder can derive that account's key, as they can the escrow's.
+- **In the wallet.** An open pot always shows one address of the member's, kept in wallet storage
+  per pot and member until funds reach it; the next view then derives a fresh one.
 
 ## 10. Known limits
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import {
@@ -14,6 +14,7 @@ import {
   sanitizePotName,
   useContactsDirectory,
   type PotSignatureRow,
+  useBalance,
 } from "@obsidion/front-core"
 import {
   Card,
@@ -24,7 +25,7 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
-import { useBack } from "../../ui/hooks"
+import { useBack, useCopy } from "../../ui/hooks"
 import { createLiveRefresher } from "./liveRefresh"
 import { resolveMemberLabels } from "./memberLabels"
 import {
@@ -44,13 +45,15 @@ import { usePaylinkDeps } from "./usePaylinkDeps"
 import { paylinkEscrowAddress } from "./potRoster"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { potDepositTally, potMemberStealthSecret } from "./potDeposits"
+import { currentPotAddress, potAddressKey, rememberPotAddress } from "./potAddress"
+import { AddressText } from "../deposit/DepositAddressSheet"
+import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
-type Busy = "fund" | "address" | "sign" | "execute" | "claim" | "reclaim" | undefined
+type Busy = "fund" | "sign" | "execute" | "claim" | "reclaim" | undefined
 
 // Report contexts stay literal here: zkmoney-api exports only a static vocabulary.
 const REPORT_CONTEXT: Record<Exclude<Busy, undefined>, string> = {
-  address: "paylink:split-address",
   fund: "paylink:split-fund",
   sign: "paylink:split-sign",
   execute: "paylink:split-execute",
@@ -107,13 +110,61 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
   const [loadError, setLoadError] = useState<string>()
   const [busy, setBusy] = useState<Busy>()
   const [fundAmount, setFundAmount] = useState("")
-  // The pot's current deposit address: fresh per request, announced in the background.
+  const { walletBalance } = useBalance()
+  // The member's deposit address for this pot: always one, renewed once funds reach it.
   const [depositAddress, setDepositAddress] = useState<{ address: string; ready: boolean }>()
+  const deriving = useRef(false)
+  const { copied, copy } = useCopy()
   const [payoutInputs, setPayoutInputs] = useState<string[]>()
   const [deliveries, setDeliveries] = useState<PotSignatureDelivery[]>()
   // This wallet's deposit records: the pot's deposits by address, attributed to members.
   const [depositRecords, setDepositRecords] = useState(() => getSipaDepositGateway().records())
   useEffect(() => getSipaDepositGateway().subscribe(setDepositRecords), [])
+
+  // An open pot always shows an address of the member's: the stored one while nothing reached it,
+  // else a fresh derivation, announced in the background.
+  const memberIndex = deps && params ? splitMemberIndex(params, deps.account.getAddress()) : -1
+  const open =
+    !!status && !status.settled && BigInt(Math.floor(Date.now() / 1000)) <= status.expiresAt
+  useEffect(() => {
+    if (!deps || !params || memberIndex < 0 || !open || deriving.current) return
+    let stale = false
+    deriving.current = true
+    void (async () => {
+      try {
+        const escrow = await paylinkEscrowAddress(fragment, params)
+        const key = potAddressKey(getConfig().network, escrow.toString(), memberIndex)
+        const stored = currentPotAddress(key, depositRecords)
+        if (stored) {
+          if (!stale)
+            setDepositAddress((d) =>
+              d?.address === stored ? d : { address: stored, ready: false },
+            )
+          return
+        }
+        const stealthSecret = potMemberStealthSecret(params.secret, deps.account.getAddress())
+        const { address, published } = await getSipaDepositGateway().potDepositAddress(
+          deps.wallet,
+          deps.contractService,
+          { escrow, stealthSecret, fragment, memberIndex },
+        )
+        await rememberPotAddress(key, address)
+        if (!stale) setDepositAddress({ address, ready: false })
+        void published
+          .then(() =>
+            setDepositAddress((d) => (d?.address === address ? { address, ready: true } : d)),
+          )
+          .catch((e) => showReportableError(e, "paylink:split-address"))
+      } catch (e) {
+        showReportableError(e, "paylink:split-address")
+      } finally {
+        deriving.current = false
+      }
+    })()
+    return () => {
+      stale = true
+    }
+  }, [deps, params, fragment, memberIndex, open, depositRecords])
 
   const refresh = useCallback(async () => {
     if (!deps || !params) return
@@ -361,6 +412,22 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
                 onChange={(v: string) => setPayoutInputs(inputs.map((p, j) => (j === i ? v : p)))}
               />
             </div>
+            {remainder !== undefined && remainder > 0n && parsedAmounts[i] !== undefined && (
+              <button
+                type="button"
+                className="zkm-btn-reset ww-pot-row__action"
+                title="Give this member what is left to assign"
+                onClick={() =>
+                  setPayoutInputs(
+                    inputs.map((p, j) =>
+                      j === i ? formatUnits(parsedAmounts[i]! + remainder, decimals) : p,
+                    ),
+                  )
+                }
+              >
+                Rest
+              </button>
+            )}
           </div>
         ))}
       </div>
@@ -583,57 +650,11 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
 
           <Card radius={16} padding={16} style={{ marginTop: 12 }}>
             <div className="ww-pot-label">
-              <span className="zkm-field__label">Deposit by address</span>
+              <span className="zkm-field__label">Add from your balance</span>
             </div>
-            {depositAddress ? (
-              <>
-                <code className="ww-pot-address">{depositAddress.address}</code>
-                <span className="ww-pot-hint">
-                  {depositAddress.ready
-                    ? "Ready. Anyone can send to it from an Ethereum wallet; what arrives counts as yours."
-                    : "Announcing… send once this reads ready."}
-                </span>
-              </>
-            ) : (
-              <span className="ww-pot-hint">
-                A fresh address of yours for this pot, for anyone paying in from an Ethereum wallet.
-              </span>
-            )}
-            <div style={{ marginTop: 8 }}>
-              <PrimaryGradientButton
-                title={busy === "address" ? "Deriving…" : "New deposit address"}
-                buttonStyle="dark"
-                isDisabled={!!busy}
-                onClick={() =>
-                  run("address", async () => {
-                    const escrow = await paylinkEscrowAddress(fragment, params)
-                    const stealthSecret = potMemberStealthSecret(
-                      params.secret,
-                      deps.account.getAddress(),
-                    )
-                    const { address, published } = await getSipaDepositGateway().potDepositAddress(
-                      deps.wallet,
-                      deps.contractService,
-                      { escrow, stealthSecret, fragment, memberIndex: meIdx },
-                    )
-                    setDepositAddress({ address, ready: false })
-                    void published
-                      .then(() =>
-                        setDepositAddress((d) =>
-                          d?.address === address ? { address, ready: true } : d,
-                        ),
-                      )
-                      .catch((e) => showReportableError(e, "paylink:split-address"))
-                  })
-                }
-              />
-            </div>
-          </Card>
-
-          <Card radius={16} padding={16} style={{ marginTop: 12 }}>
-            <div className="ww-pot-label">
-              <span className="zkm-field__label">Add funds</span>
-            </div>
+            <span className="ww-pay__available">
+              Available: <b>${walletBalance}</b>
+            </span>
             <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
               <div style={{ flex: 1 }}>
                 <TextField
@@ -656,6 +677,33 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
                 />
               </div>
             </div>
+          </Card>
+
+          <Card radius={16} padding={16} style={{ marginTop: 12 }}>
+            <div className="ww-pot-label">
+              <span className="zkm-field__label">Add from an Ethereum wallet</span>
+            </div>
+            {depositAddress ? (
+              <button
+                type="button"
+                className="zkm-btn-reset ww-pot-address"
+                title={depositAddress.address}
+                aria-label={copied ? "Address copied" : "Copy address"}
+                onClick={() => void copy(depositAddress.address)}
+              >
+                <AddressText address={depositAddress.address} />
+              </button>
+            ) : (
+              <span className="ww-pot-hint">Deriving your address…</span>
+            )}
+            {depositAddress && !depositAddress.ready && (
+              <BroadcastStatusRow address={depositAddress.address} />
+            )}
+            <span className="ww-pot-hint">
+              {copied
+                ? "Copied."
+                : "Send to this address from any Ethereum wallet. It counts as yours, and a new one appears once it arrives."}
+            </span>
           </Card>
 
           {payable > 0n && creatorOnly && !isCreator && (

@@ -692,17 +692,30 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     }
   }
 
-  /** A pot escrow as a deposit target under one member's key; recovery stays with that member. */
+  /**
+   * The L1 account a pot member's deposits recover to. Derived from the member's pot stealth
+   * secret, which every link holder derives, so every member predicts the same addresses and sees
+   * the same deposits; the escrow secret already gives every holder the pot's keys.
+   */
+  private potRecoveryAccount(tuple: OxideEnvTuple, stealthSecret: Fr): Promise<Address> {
+    return predictAccountAddress(
+      this.publicClient,
+      requireTupleField(tuple, "accountFactory") as Address,
+      deriveBootstrapKey(stealthSecret).address,
+    )
+  }
+
+  /** A pot escrow as a deposit target under one member's key. */
   private async potTarget(
     tuple: OxideEnvTuple,
     keys: { account: ObsidionAccount; msk: Fr },
     pot: PotDepositTarget,
   ): Promise<SipaTarget> {
-    const { recoveryAccount } = await this.accountTarget(tuple, keys)
+    void keys
     return {
       recipient: pot.escrow,
       stealthScalar: deriveStealthKey(pot.stealthSecret).scalar,
-      recoveryAccount,
+      recoveryAccount: await this.potRecoveryAccount(tuple, pot.stealthSecret),
       scopeKey: `${pot.escrow.toString()}.m${pot.memberIndex}`,
       record: { intent: "pot", potFragment: pot.fragment, potMember: pot.memberIndex },
     }
@@ -1665,7 +1678,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       import("../../platform/storage/accountLocalStorage"),
       import("../paylink/potDeposits"),
     ])
-    const recoveryAccount = (await this.accountTarget(tuple, keys)).recoveryAccount
+    void keys
     const l2Token = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token"))
     const resolver = await this.getResolverRecord(tuple)
     const today = await chainEpochDay(wallet)
@@ -1679,7 +1692,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
           ),
         )
         if (salts.size === 0) continue
-        const keysByMember = members.map((m) => deriveStealthKey(potMemberStealthSecret(secret, m)))
+        const secrets = members.map((m) => potMemberStealthSecret(secret, m))
+        const keysByMember = secrets.map((s) => deriveStealthKey(s))
         let index = this.potSaltIndexes.get(pot.potAddress)
         if (!index) {
           index = new PotSaltIndex(
@@ -1700,7 +1714,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
             tuple,
             recipient: escrow,
             stealthPublicKey: keysByMember[member]!.publicKey,
-            recoveryAccount,
+            recoveryAccount: await this.potRecoveryAccount(tuple, secrets[member]!),
             eventFilter: (e) => owners.get(e.sharedSecretSalt.toString().toLowerCase()) === member,
             recordDefaults: { intent: "pot", potFragment: pot.fragment, potMember: member },
             token,

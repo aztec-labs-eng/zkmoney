@@ -5710,13 +5710,28 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 12px;
   color: var(--text-secondary);
 }
-.ww-pot-address {
+/* The address copies on press; the ends brighten on hover to say so. */
+.zkm-btn-reset.ww-pot-address {
   display: block;
+  width: 100%;
   margin: 4px 0 8px;
   font-size: 12px;
   line-height: 1.4;
-  word-break: break-all;
-  user-select: all;
+  color: var(--text-secondary);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.zkm-btn-reset.ww-pot-address:hover {
+  color: var(--text-primary);
+}
+.ww-pot-address b {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.ww-pot-address em {
+  font-style: normal;
+  color: var(--text-primary);
 }
 
 .ww-pot-hint {

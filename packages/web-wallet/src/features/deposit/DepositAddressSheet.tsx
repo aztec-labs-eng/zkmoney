@@ -63,7 +63,7 @@ export function LimitsRow({
 }
 
 /** `0x7b3E` and the last four stand out, the middle is muted; a short fixture address stays plain. */
-function AddressText({ address }: { address: string }) {
+export function AddressText({ address }: { address: string }) {
   if (address.length < 14) return <>{address}</>
   return (
     <>

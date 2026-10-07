@@ -1,6 +1,6 @@
 import * as actual from "../../../src/features/deposit/sipaGateway"
 import { quotedDepositFee } from "@obsidion/core/constants"
-import { formatUnits } from "viem"
+import { formatUnits, type Address } from "viem"
 import { DEMO_L1_TOKEN } from "../../../src/dev/demoFixtures"
 import { DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT } from "../../../src/dev/fakeL1Rpc"
 import { fixtureState, operation, pause } from "./control"
@@ -64,9 +64,11 @@ export const getSipaDepositGateway: typeof actual.getSipaDepositGateway = () => 
     broadcastTxHashes: async () => new Set<string>(),
     // Captures publish nothing: every address reads as landed.
     slotExecutor: () => ({ landed: async () => true, send: async () => "0x" }),
-    potDepositAddress: () => {
-      throw new Error("Unmocked pot deposit address in a UI capture")
-    },
+    // A pot capture shows an address whose announcement never lands.
+    potDepositAddress: async () => ({
+      address: "0x7b3Ec0ffee00000000000000000000000000c0DE" as Address,
+      published: new Promise<void>(() => {}),
+    }),
     potExecutor: () => ({ landed: async () => true, send: async () => "0x" }),
   }
   return gateway

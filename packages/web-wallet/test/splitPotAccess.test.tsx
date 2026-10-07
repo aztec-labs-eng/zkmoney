@@ -14,14 +14,19 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
 }))
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   sanitizePotName: (v: unknown) =>
     typeof v === "string" && v.trim() !== "" ? v.trim() : undefined,
   parseEscrowAmount: vi.fn(),
   PotSignatureStore: { get: () => ({ subscribe: () => () => {} }) },
   useContactsDirectory: () => ({ contacts: [] }),
+  useBalance: () => ({ walletAsset: undefined, walletBalance: "0.00", assetsLoaded: true }),
 }))
-vi.mock("@obsidion/sdk", () => ({ computeSplitProposalHash: vi.fn() }))
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  computeSplitProposalHash: vi.fn(),
+}))
 vi.mock("../src/features/paylink/liveRefresh", () => ({
   createLiveRefresher: (deps: { refresh: () => Promise<void> }) => ({
     start: () => {},
@@ -35,7 +40,10 @@ vi.mock("@obsidion/core/constants", async (importOriginal) => ({
 }))
 vi.mock("../src/features/deposit/sipaGateway", () => ({
   getSipaDepositGateway: () => ({
-    potDepositAddress: vi.fn(),
+    potDepositAddress: async () => ({
+      address: "0x" + "ab".repeat(20),
+      published: new Promise(() => {}),
+    }),
     records: () => [],
     subscribe: () => () => {},
   }),
@@ -44,7 +52,10 @@ vi.mock("../src/config/env", () => ({
   getConfig: () => ({ splitLinksEnabled: true, network: "sandbox" }),
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../src/ui/hooks", () => ({ useBack: () => () => {} }))
+vi.mock("../src/ui/hooks", () => ({
+  useBack: () => () => {},
+  useCopy: () => ({ copied: false, copy: async () => true }),
+}))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => depsState.deps,
 }))
