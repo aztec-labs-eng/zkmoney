@@ -2,7 +2,7 @@
  * Manually complete a sandbox swap-on-withdraw. The arguments are the withdrawal record's committed
  * escrow args — the tip is whatever the wallet's simulation priced at confirm, never a constant.
  *
- * Usage: pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce>
+ * Usage: pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce> [swapDaiForGas] [swapMinEthForGas]
  *
  * E2E_L1_PRIVATE_KEY selects the executor; without it the script falls back to the anvil deployer.
  */
@@ -38,10 +38,11 @@ const OUTPUT_TOKEN_GETTER: Record<SwapOnWithdrawOutput, "USDC" | "USDT" | "WETH"
 const erc20Abi = parseAbi(["function balanceOf(address owner) view returns (uint256)"])
 
 async function main(): Promise<void> {
-  const [outputArg, recipientArg, recoveryArg, tipArg, nonceArg] = process.argv.slice(2)
+  const [outputArg, recipientArg, recoveryArg, tipArg, nonceArg, daiForGasArg, minEthArg] =
+    process.argv.slice(2)
   if (!outputArg || !recipientArg || !recoveryArg || tipArg === undefined || !nonceArg) {
     throw new Error(
-      "usage: executeSandboxSwapEscrow.ts <swapOutput USDC|USDT|ETH> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce>",
+      "usage: executeSandboxSwapEscrow.ts <swapOutput USDC|USDT|ETH> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce> [swapDaiForGas] [swapMinEthForGas]",
     )
   }
   const output = outputArg.toUpperCase() as SwapOnWithdrawOutput
@@ -55,14 +56,16 @@ async function main(): Promise<void> {
   const args = {
     route: swapRouteForOutput(output),
     recipient,
+    daiForGas: BigInt(daiForGasArg ?? 0),
+    minEthForGas: BigInt(minEthArg ?? 0),
     recoveryCommitment: recoveryArg as Hex,
     relayerTip: BigInt(tipArg),
     nonce: nonceArg as Hex,
   }
 
   const tuple = sandboxTuple(readSandboxManifest(SANDBOX_MANIFEST_PATH), sandboxPortal())
-  const factory = tuple.swapEscrowFactory as Address
-  if (!factory) throw new Error("manifest lacks swapEscrowFactory")
+  const factory = tuple.swapEscrowFactoryV2 as Address
+  if (!factory) throw new Error("manifest lacks swapEscrowFactoryV2")
 
   // deployAndExecute is permissionless and pays its relayer tip to msg.sender, so the executor is
   // deliberately not the deployer: production runs it as the relayer. E2E_L1_PRIVATE_KEY is the

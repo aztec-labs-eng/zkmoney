@@ -125,7 +125,7 @@ module "app_tier" {
   # itself open the site while its KVS key remains; the launch operator removes that key only after
   # the updated function is live. An accidental deletion while true therefore fails closed.
   web_wallet_basic_auth_required = {
-    dev     = true
+    dev     = false
     staging = false
     prod    = false
   }[var.environment]

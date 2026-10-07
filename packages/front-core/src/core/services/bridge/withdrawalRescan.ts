@@ -105,9 +105,12 @@ function rebuiltRecord(
           swapOutput: swap.output,
           swapEscrow: event.l1Recipient,
           swapEscrowFactory: swap.factory,
+          swapEscrowLayout: swap.layout,
           swapNonce: swap.nonce,
           swapRecoveryCommitment: swap.recoveryCommitment,
           swapRelayerTip: swap.relayerTip.toString(),
+          ...(swap.daiForGas > 0n ? { swapDaiForGas: swap.daiForGas.toString() } : {}),
+          ...(swap.minEthForGas > 0n ? { swapMinEthForGas: swap.minEthForGas.toString() } : {}),
         }
       : {}),
     ...(event.sky

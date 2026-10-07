@@ -157,7 +157,7 @@ it("account holder claims an email paylink as USDC through the running relayer",
     }
     const { amount, quote } = await quoteFundedSandboxSwap(
       new SwapOnWithdrawSimulator(client, {
-        swapEscrowFactory: factory,
+        swapEscrowFactoryV2: factory,
         operationExecutor: tuple.operationExecutor as `0x${string}`,
         token,
       }),
@@ -165,7 +165,7 @@ it("account holder claims an email paylink as USDC through the running relayer",
     )
     expect(quote.amountOut).toBeGreaterThan(0n)
     const plan = planSwapOnWithdraw({
-      swapEscrowFactory: factory,
+      swapEscrowFactoryV2: factory,
       output: "USDC",
       l1Recipient,
       recovery: { account: l1Recipient, salt: Fr.random() },
@@ -246,7 +246,7 @@ it("account holder claims an email paylink as USDC through the running relayer",
       EthAddress.fromString(plan.escrow),
       {
         proverTip: deductions.proverTip,
-        withdrawal: { tuple, portal: portalState, swap: plan },
+        withdrawal: { tuple, portal: portalState, swap: { ...plan, l1: client } },
       },
       recipient.sponsor,
       { zkProof },

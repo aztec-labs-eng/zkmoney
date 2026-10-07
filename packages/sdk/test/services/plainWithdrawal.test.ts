@@ -66,7 +66,7 @@ const tuple = {
   token: `0x${"33".repeat(20)}`,
   plainWithdrawalExecutor: `0x${"44".repeat(20)}`,
   l2Broadcaster: AztecAddress.fromBigIntUnsafe(11n).toString(),
-  swapEscrowFactory: `0x${"55".repeat(20)}`,
+  swapEscrowFactoryV2: `0x${"55".repeat(20)}`,
 } as OxideEnvTuple
 const portal = { fpcFundingCut: 7n, frozen: false }
 const options: WithdrawalOptions = { tuple, portal }
@@ -76,6 +76,8 @@ const recovery = { account: `0x${"88".repeat(20)}` as const, salt: new Fr(42n) }
 const escrowArgs: SwapEscrowArgs = {
   route: SwapRoute.USDT,
   recipient: `0x${"77".repeat(20)}`,
+  daiForGas: 0n,
+  minEthForGas: 0n,
   recoveryCommitment: deriveRecoveryCommitment(
     recovery.salt,
     EthAddress.fromString(recovery.account),
@@ -83,10 +85,14 @@ const escrowArgs: SwapEscrowArgs = {
   relayerTip: 1n,
   nonce: `0x${"99".repeat(32)}`,
 }
-const swap = { escrowArgs, recovery }
 const escrow = EthAddress.fromString(
-  predictSwapEscrowAddressLocally(tuple.swapEscrowFactory as `0x${string}`, escrowArgs),
+  predictSwapEscrowAddressLocally(tuple.swapEscrowFactoryV2 as `0x${string}`, escrowArgs),
 )
+const swap = {
+  escrowArgs,
+  recovery,
+  l1: { readContract: vi.fn(async () => escrow.toString()) } as never,
+}
 const burn = { from, recipient, amount: 1_000n * 10n ** 18n }
 
 const hex = (buf: Buffer) => `0x${buf.toString("hex")}`
@@ -145,10 +151,12 @@ describe("planPayout", () => {
       swap: {
         output: "USDT",
         recipient: getAddress(escrowArgs.recipient),
-        factory: getAddress(tuple.swapEscrowFactory!),
+        factory: getAddress(tuple.swapEscrowFactoryV2!),
         recoveryCommitment: escrowArgs.recoveryCommitment,
         relayerTip: escrowArgs.relayerTip,
         nonce: escrowArgs.nonce,
+        daiForGas: 0n,
+        minEthForGas: 0n,
       },
     })
 
@@ -156,7 +164,7 @@ describe("planPayout", () => {
     const pair = planned.broadcasts[0] as unknown as { method: string; args: any[] }
     expect(pair.method).toBe("broadcast_l1_operation_pair_2k")
     const [targets, payoutTokens, bytesLens, fields, conditions] = pair.args
-    expect(targets.map(String)).toEqual([tuple.portal, tuple.swapEscrowFactory])
+    expect(targets.map(String)).toEqual([tuple.portal, tuple.swapEscrowFactoryV2])
     expect(payoutTokens.map(String)).toEqual([tuple.token, tuple.token])
     expect(hex(unpackFieldsToBytes(bytesLens[0], fields[0]))).toBe(encodeWithdrawalBroadcast())
     expect(hex(unpackFieldsToBytes(bytesLens[1], fields[1]))).toBe(
@@ -345,7 +353,7 @@ describe("planPayout", () => {
           service,
           token,
           { ...burn, recipient: escrow },
-          { ...options, swap: { escrowArgs, recovery: other } },
+          { ...options, swap: { ...swap, recovery: other } },
         ),
       ).rejects.toThrow("swap escrow differs from the withdrawal destination")
     }
@@ -355,9 +363,47 @@ describe("planPayout", () => {
         service,
         token,
         { ...burn, recipient: escrow },
-        { ...options, swap, tuple: { ...tuple, swapEscrowFactory: undefined } },
+        { ...options, swap, tuple: { ...tuple, swapEscrowFactoryV2: undefined } },
       ),
     ).rejects.toThrow("no swap factory")
+  })
+
+  it("asks the factory to confirm the escrow before the burn is planned", async () => {
+    await planPayout(wallet, service, token, { ...burn, recipient: escrow }, { ...options, swap })
+
+    expect((swap.l1 as { readContract: unknown }).readContract).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: tuple.swapEscrowFactoryV2,
+        functionName: "predictEscrowAddress",
+        args: [escrowArgs],
+      }),
+    )
+  })
+
+  it("refuses a factory that cannot deploy the escrow, as one with the legacy layout", async () => {
+    const reverts = {
+      readContract: vi.fn(async () => Promise.reject(new Error("execution reverted"))),
+    }
+    const other = { readContract: vi.fn(async () => `0x${"ab".repeat(20)}`) }
+    for (const [l1, error] of [
+      [reverts, /did not confirm/],
+      [other, /predicts/],
+    ] as const) {
+      f.calls.length = 0
+      await expect(
+        planPayout(
+          wallet,
+          service,
+          token,
+          { ...burn, recipient: escrow },
+          {
+            ...options,
+            swap: { ...swap, l1: l1 as never },
+          },
+        ),
+      ).rejects.toThrow(error)
+      expect(f.calls.map((c) => c.method)).not.toContain("broadcast_l1_operation_pair_2k")
+    }
   })
 })
 

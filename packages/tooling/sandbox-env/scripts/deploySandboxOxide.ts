@@ -67,9 +67,13 @@ import {
   MockV3AggregatorAbi,
   MockCurve3PoolAbi,
   MockCurve3PoolBytecode,
+  MockUniswapV2PairAbi,
+  MockUniswapV2PairBytecode,
   MockUniversalRouterAbi,
   MockUniversalRouterBytecode,
   MockV3AggregatorBytecode,
+  MockWETH9Abi,
+  MockWETH9Bytecode,
   TestERC20Abi,
   TestERC20Bytecode,
   RegistrationControllerAbi,
@@ -403,7 +407,7 @@ function envOutputs(): OxideSandboxOutputs {
     registrationController: requiredNonZero(spec("OXIDE_SANDBOX_REGISTRATION_CONTROLLER")),
     sipaResolver: requiredNonZero(spec("OXIDE_SANDBOX_SIPA_RESOLVER")),
     accountMetadataRegistry: requiredNonZero(spec("OXIDE_SANDBOX_ACCOUNT_METADATA_REGISTRY")),
-    swapEscrowFactory: optionalAddress("OXIDE_SANDBOX_SWAP_ESCROW_FACTORY"),
+    swapEscrowFactoryV2: optionalAddress("OXIDE_SANDBOX_SWAP_ESCROW_FACTORY_V2"),
     zkTranscriptLib: optionalAddress("OXIDE_SANDBOX_ZK_TRANSCRIPT_LIB"),
     certManager: optionalAddress("OXIDE_SANDBOX_CERT_MANAGER"),
     namePortal: optionalAddress("OXIDE_SANDBOX_NAME_PORTAL"),
@@ -477,13 +481,16 @@ const SWAP_ROUTER_TOKEN_LIQUIDITY = 1_000_000n * ONE_TOKEN
 // Sized off the deployment's own ceiling: 100 ETH covered only 300k DAI of cumulative ETH-route
 // volume, below CAPS_GLOBAL_LIMIT, so the router ran dry before the portal ever refused a deposit.
 const SWAP_ROUTER_ETH_LIQUIDITY = (CAPS_GLOBAL_LIMIT * SWAP_ETH_RATE) / ONE_TOKEN
+// The DAI/WETH pair the escrow's gas swap sells into, priced at the feed's $3,000.
+const SWAP_PAIR_WETH_RESERVE = 100n * ONE_TOKEN
+const SWAP_PAIR_DAI_RESERVE = 3000n * SWAP_PAIR_WETH_RESERVE
 
 /**
  * Swap-on-withdraw stack: mock output tokens + a pre-funded MockUniversalRouter stand in for
  * Uniswap, so every escrow route executes on sandbox — USDC/USDT pay 18-dp mock ERC20s, the ETH
- * route pays raw anvil ETH through the router's UNWRAP_WETH branch. WETH only marks the route's
- * last hop, so a plain marker address serves. The factory's CREATE2 escrows commit to these exact
- * addresses.
+ * route pays raw anvil ETH through the router's UNWRAP_WETH branch. The gas swap sells DAI into a
+ * pre-funded MockUniswapV2Pair that pays MockWETH9, which the escrow unwraps. The factory's CREATE2
+ * escrows commit to these exact addresses.
  */
 async function deploySwapOnWithdrawStack(
   client: ExtendedViemWalletClient,
@@ -501,7 +508,20 @@ async function deploySwapOnWithdrawStack(
   }
   const usdc = await deployToken("Mock USDC", "mUSDC")
   const usdt = await deployToken("Mock USDT", "mUSDT")
-  const weth = `0x${"ee".repeat(20)}` as Address
+  const { address: wethAddress } = await deployL1Contract(
+    client,
+    MockWETH9Abi,
+    MockWETH9Bytecode,
+    [],
+  )
+  const weth = wethAddress.toString() as Address
+  const { address: pairAddress } = await deployL1Contract(
+    client,
+    MockUniswapV2PairAbi,
+    MockUniswapV2PairBytecode,
+    [dai, weth],
+  )
+  const daiWethPair = pairAddress.toString() as Address
   const { address: routerAddress } = await deployL1Contract(
     client,
     MockUniversalRouterAbi,
@@ -575,12 +595,43 @@ async function deploySwapOnWithdrawStack(
     )
   }
   await waitFor(await client.sendTransaction({ to: router, value: SWAP_ROUTER_ETH_LIQUIDITY }))
+  await waitFor(
+    await client.writeContract({
+      address: dai,
+      abi: TestERC20Abi,
+      functionName: "mint",
+      args: [daiWethPair, SWAP_PAIR_DAI_RESERVE],
+    }),
+  )
+  await waitFor(
+    await client.writeContract({
+      address: weth,
+      abi: MockWETH9Abi,
+      functionName: "deposit",
+      value: SWAP_PAIR_WETH_RESERVE,
+    }),
+  )
+  await waitFor(
+    await client.writeContract({
+      address: weth,
+      abi: MockWETH9Abi,
+      functionName: "transfer",
+      args: [daiWethPair, SWAP_PAIR_WETH_RESERVE],
+    }),
+  )
+  await waitFor(
+    await client.writeContract({
+      address: daiWethPair,
+      abi: MockUniswapV2PairAbi,
+      functionName: "sync",
+    }),
+  )
 
   // The vendored viem's PublicClient is structurally incompatible with the workspace one.
   return await deploySwapEscrowFactory(
     client,
     publicClient as Parameters<typeof deploySwapEscrowFactory>[1],
-    { dai, usdc, usdt, weth, router, threePool, ethUsdFeed },
+    { dai, usdc, usdt, weth, router, threePool, ethUsdFeed, daiWethPair },
   )
 }
 
@@ -1050,7 +1101,7 @@ export async function deployLocalOxideSandbox(params: {
   // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
   // manifest entry at boot.
   const operationExecutor = await deployOperationExecutor(extendedClient)
-  const swapEscrowFactory = await deploySwapOnWithdrawStack(
+  const swapEscrowFactoryV2 = await deploySwapOnWithdrawStack(
     extendedClient,
     publicClient,
     token as Address,
@@ -1116,7 +1167,7 @@ export async function deployLocalOxideSandbox(params: {
     operationExecutor: operationExecutor.toString(),
     // Relayer manifest requires fpcFunder; sandbox portal uses a zero funder (see portal deploy above).
     fpcFunder: ZERO_L1,
-    swapEscrowFactory,
+    swapEscrowFactoryV2,
     l2Token: l2Token.address.toString(),
     l2Broadcaster: l2Broadcaster.address.toString(),
     rollupVersion: String(nodeInfo.rollupVersion),
