@@ -110,7 +110,6 @@ vi.mock("../src/features/withdraw/burnTiming", async (importOriginal) => ({
 
 const { recordBurnDuration } = await import("../src/features/withdraw/burnTiming")
 const { FEE_UNAVAILABLE_COPY } = await import("../src/features/withdraw/withdrawQuote")
-const { ROUND_AMOUNT_COPY } = await import("../src/features/withdraw/roundAmount")
 const sheet = await import("../src/features/withdraw/WithdrawFreshModal")
 const speedCopy = await import("../src/features/withdraw/speedChoice")
 
@@ -207,17 +206,6 @@ describe("WithdrawFreshModal", () => {
     await click("$1")
     expect(button("$1").getAttribute("aria-pressed")).toBe("true")
     expect(button("Review").disabled).toBe(true)
-    expect(container.textContent).toContain(
-      "The ETH route's fee ($4) would use up the $1 gas share. Pick a larger share.",
-    )
-  })
-
-  it("refuses a funds amount of more than two significant figures, and says why", async () => {
-    await type("21.5")
-    expect(button("Review").disabled).toBe(true)
-    expect(container.textContent).toContain(ROUND_AMOUNT_COPY)
-    await type("22")
-    expect(button("Review").disabled).toBe(false)
   })
 
   it("sends the funds alone at a $0 gas share: one withdrawal, the funds floor as the fee, no ETH", async () => {

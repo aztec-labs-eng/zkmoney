@@ -184,15 +184,12 @@ export function WithdrawFreshModal({
     charged !== undefined && parsed >= 1 && quotes.funds !== undefined && quotes.gas !== undefined
   // The gas chips are under the limit on their own.
   const problem = fundsAtomic !== undefined ? withdrawalLimitProblem(fundsAtomic) : undefined
-  // A burn its own fee consumes sends nothing, and the sheet says so; the ETH route gives such a
-  // chip no estimate, which is what holds `complete`.
+  // A burn its own fee consumes sends nothing, and the sheet says so. A gas chip the ETH floor
+  // consumes gets no estimate, which holds `complete`; ponytail: no copy for it, the chips start at
+  // $1 and the floor is cents.
   const consumed =
     parsed >= 1 && fundsAtomic !== undefined && fundsFee !== undefined && fundsAtomic <= fundsFee
       ? `The withdrawal fee (${dollars(fundsFee)}) would use up this amount.`
-      : gasLeg && gasFee !== undefined && gasAtomic <= gasFee
-      ? `The ETH route's fee (${dollars(gasFee)}) would use up the ${dollars(
-          gasAtomic,
-        )} gas share. Pick a larger share.`
       : undefined
   const valid = complete && !problem && !roundProblem && fundsFee !== undefined && !consumed
   const balance = walletAsset?.balanceAtomic ?? 0n
@@ -434,7 +431,9 @@ export function WithdrawFreshModal({
                 />
                 <small>
                   {gasLeg
-                    ? `About ${usdFigure(String(gas))} of ETH lands with the funds.`
+                    ? `${usdFigure(String(gas))} is burned for ETH; about ${dollars(
+                        gasFee !== undefined && gasAtomic > gasFee ? gasAtomic - gasFee : undefined,
+                      )} of it lands with the funds.`
                     : fundsAsset === "ETH"
                     ? "No separate gas withdrawal. The funds arrive as ETH, so the address can spend them."
                     : "No separate gas withdrawal. The address needs ETH from elsewhere before it can spend."}

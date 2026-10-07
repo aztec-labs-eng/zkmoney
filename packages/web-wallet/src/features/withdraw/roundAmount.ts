@@ -1,12 +1,8 @@
-/**
- * A withdrawal's burn is public on Ethereum, so it is kept to a round figure: at most two significant
- * figures, with the route's fee taken out of it rather than added on top. A burn of $10.068050099…
- * would be unique on L1; $10 shares its figure with every other $10 withdrawal.
- */
+/** A burn is public on Ethereum: $10 hides among every other $10 withdrawal, $10.068050099… is unique. */
 const SIG_FIGS = 2
 
 export const ROUND_AMOUNT_COPY =
-  "Use a round amount like $25 or $1,200: up to two leading digits, so the withdrawal doesn't stand out on Ethereum."
+  "Use a round amount like $25 or $1200: up to two leading digits, so the withdrawal doesn't stand out on Ethereum."
 
 /** "0.0120" and "1200" pass, "12.5" does not. */
 export function roundAmountError(text: string): string | undefined {
