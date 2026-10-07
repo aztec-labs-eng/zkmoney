@@ -1099,7 +1099,12 @@ export function useActivityEntries(): ActivityEntriesState {
         `[savings] earnings: the counted moves add up to ${ledger.shares} shares, ${savingsPosition.shares} held` +
           (ledger.excluded.length
             ? `; left out: ${ledger.excluded
-                .map((e) => `${e.withdrawalLocalId} (${e.reason})`)
+                .map(
+                  (e) =>
+                    `${e.withdrawalLocalId} (${e.reason}${
+                      e.backfilling ? ", awaiting its escrow run's receipt" : ""
+                    })`,
+                )
                 .join(", ")}`
             : ""),
       )

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import {
   savingsEarned,
+  savingsEarningsPending,
   savingsLedger,
   savingsMoveBasis,
 } from "../../../src/core/services/savings/savingsBasis"
@@ -117,9 +118,15 @@ describe("savingsLedger", () => {
     const ledger = savingsLedger([first, out], burns(burn))
     expect(ledger.counted).toBe(2)
     expect(ledger.excluded).toEqual([
-      { withdrawalLocalId: out.withdrawalLocalId, reason: "no value when it left" },
+      {
+        withdrawalLocalId: out.withdrawalLocalId,
+        reason: "no value when it left",
+        backfilling: true,
+      },
     ])
     expect(savingsEarned(ledger, 70n * ONE)).toBeUndefined()
+    // Still being read from its escrow run: the figure is pending, not gone.
+    expect(savingsEarningsPending(ledger)).toBe(true)
     expect(ledger.shares).toBe(sharesFor(107n * ONE) - 40n * ONE)
     // A move out whose burn has no record counts as mined.
     expect(savingsLedger([first, left(1n * ONE, "done", ONE).out], burns()).takenOut).toBe(ONE)
@@ -139,9 +146,27 @@ describe("savingsLedger", () => {
     })
     const ledger = savingsLedger([rebuilt], burns())
     expect(ledger.excluded).toEqual([
-      { withdrawalLocalId: rebuilt.withdrawalLocalId, reason: "no net or burn figures" },
+      {
+        withdrawalLocalId: rebuilt.withdrawalLocalId,
+        reason: "no net or burn figures",
+        backfilling: true,
+      },
     ])
     expect(savingsEarned(ledger, 752n * ONE)).toBeUndefined()
+    // Once its escrow run turned out to hold no vault event, the figure is gone for good, with the reason.
+    const unknown = savingsLedger(
+      [{ ...rebuilt, vaultUnknown: "no vault event on the escrow run" }],
+      burns(),
+    )
+    expect(unknown.excluded).toEqual([
+      {
+        withdrawalLocalId: rebuilt.withdrawalLocalId,
+        reason: "no vault event on the escrow run",
+        backfilling: false,
+      },
+    ])
+    expect(savingsEarningsPending(unknown)).toBe(false)
+    expect(savingsEarned(unknown, 752n * ONE)).toBeUndefined()
     expect(savingsLedger([], burns())).toEqual({
       putIn: 0n,
       takenOut: 0n,

@@ -437,6 +437,7 @@
 }
 /* The four digits that tick under the Savings figure between reads (Harry's, #2198). */
 .ww-home__balance-value small,
+.ww-home__balance .ww-earn-hero__rewards small,
 .ww-account-switcher__menu strong small,
 .ww-account-switcher__total b small {
   margin-left: 2px;
@@ -459,6 +460,9 @@
 }
 .ww-home__balance .ww-earn-hero__rewards b[data-positive] {
   color: #56e79d;
+}
+.ww-home__balance .ww-earn-hero__rewards small {
+  font-size: 0.85em;
 }
 /* The loading shimmer clipped to the glyphs, in step with the "Syncing deposits" pill: the figure
    is real but may still rise as replayed deposits land. */

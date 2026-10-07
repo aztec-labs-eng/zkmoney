@@ -8,7 +8,13 @@ import {
   ProgressSpinner,
   Spinner,
 } from "@obsidion/web-ds"
-import { type SavingsDirection, savingsEarned, useBalance, useSavings } from "@obsidion/front-core"
+import {
+  type SavingsDirection,
+  savingsEarned,
+  savingsEarningsPending,
+  useBalance,
+  useSavings,
+} from "@obsidion/front-core"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../DepositArt"
 import { HighGasNotice } from "../HighGasNotice"
@@ -52,10 +58,6 @@ import { useActivityEntries } from "./useActivityEntries"
 const HIDDEN = "$••••••"
 const EARNED_TITLE =
   "What your Savings balance is worth above what you added, at today's share price."
-
-/** `+$0.02` for growth, `$0.00` at par, `-$1.50` under the cost basis. (Harry's, #2198.) */
-const growthFigure = (growthAtomic: bigint): string =>
-  growthAtomic > 0n ? `+${usdAtomicFloor(growthAtomic)}` : usdAtomicFloor(growthAtomic)
 
 /** Stays up while any endpoint is not the default; leads to where the endpoints are set. */
 function CustomEndpointsPill({
@@ -131,12 +133,24 @@ export function HomeScreen() {
   // Earnings to date: the value (ticking when it ticks) plus what left, less what was put in.
   // Shown once the position's value is read, while there is a position or a counted move, and
   // only when every counted move has its figures.
-  const earned =
-    savingsLedger &&
+  const earnable =
+    savingsLedger !== undefined &&
     estimate.value !== undefined &&
     ((savings.position?.shares ?? 0n) > 0n || savingsLedger.counted > 0)
+  const earned =
+    earnable && savingsLedger && estimate.value !== undefined
       ? savingsEarned(savingsLedger, estimate.value)
       : undefined
+  // A gain ticks like the balance, so a tiny one visibly moves; a loss reads plain.
+  const earnedFigure =
+    earned === undefined
+      ? undefined
+      : earned < 0n
+      ? { whole: usdAtomicFloor(earned), ticking: undefined }
+      : figure(earned)
+  // Figures still being read from the escrow runs: the slot says so instead of going blank.
+  const calculating =
+    earnable && !!savingsLedger && earned === undefined && savingsEarningsPending(savingsLedger)
   const totalText = hideBal ? HIDDEN : totalFigure?.whole ?? "—"
   const balanceText = onSavings ? savingsText : mainText
   const balanceShown = onSavings ? savings.hydrated : balanceKnown
@@ -297,12 +311,21 @@ export function HomeScreen() {
             {onSavings && !hideBal && digits(savingsFigure)}
           </span>
         )}
-        {onSavings && (apyLabel || (!hideBal && earned !== undefined)) && (
+        {onSavings && (apyLabel || (!hideBal && (earnedFigure || calculating))) && (
           <div className="ww-home__balance-meta">
             {apyLabel && <span className="ww-pill ww-pill--green">{apyLabel}</span>}
-            {!hideBal && earned !== undefined && (
+            {!hideBal && earnedFigure && earned !== undefined && (
               <span className="ww-earn-hero__rewards" title={EARNED_TITLE}>
-                <b data-positive={earned > 0n || undefined}>{growthFigure(earned)} earned</b>
+                <b data-positive={earned > 0n || undefined}>
+                  {earned > 0n ? "+" : ""}
+                  {earnedFigure.whole}
+                  {digits(earnedFigure)} earned
+                </b>
+              </span>
+            )}
+            {!hideBal && !earnedFigure && calculating && (
+              <span className="ww-earn-hero__rewards" title={EARNED_TITLE}>
+                <b data-testid="earned-calculating">Calculating earnings…</b>
               </span>
             )}
           </div>
