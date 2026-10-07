@@ -256,6 +256,8 @@ export interface BurnInput<R extends BurnResult> {
   wallet: ObsidionWallet
   /** The record seeded before the burn is sent, so a reload mid-prove finds it. */
   record: Omit<WithdrawalRecord, "localId" | "operationId">
+  /** Runs once the record is seeded, before the burn: records of the caller's own ride the seed. */
+  onSeeded?: (record: WithdrawalRecord) => Promise<void>
   /** Signs, proves and sends the burn off the persisted record; resolves on the L2 receipt. */
   burn: (record: WithdrawalRecord) => Promise<R>
   /** The mined amount and tip; the seeded record's figures stand in when absent or rejected. */
@@ -281,6 +283,7 @@ export async function runBurn<R extends BurnResult>(
   const submission = trackWithdrawalSubmission(store, localId, op.operationId)
   let result: R
   try {
+    await input.onSeeded?.(record)
     result = await input.burn(record)
   } catch (err) {
     // The node refused this burn because one it holds spends the same notes, so this one never

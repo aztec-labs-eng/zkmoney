@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { extensionAnswersPasskeys, onPasskeyRequest } from "@obsidion/passkey-web"
+import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
 
 type ModalLifecycle = { suspend: () => void; resume: () => void }
 const SuspensionContext = createContext<{
@@ -70,6 +71,26 @@ function focusDialog(dialog: HTMLDialogElement) {
   ;(card ?? dialog).focus()
 }
 
+/**
+ * Focus lands on the sheet at once and on its field once the open animation has ended: Safari
+ * scrolls to a field where it was when focused, not where the sheet lands.
+ */
+function focusDialogAfterOpen(dialog: HTMLDialogElement) {
+  const card = dialog.querySelector<HTMLElement>(":scope > .ww-modal")
+  const animations = card?.getAnimations?.() ?? []
+  if (animations.length === 0) return focusDialog(dialog)
+  ;(card ?? dialog).focus()
+  let pending = true
+  const settle = () => {
+    if (!pending) return
+    pending = false
+    const active = document.activeElement
+    if (dialog.open && dialog.isConnected && (active === card || active === dialog)) focusDialog(dialog)
+  }
+  void Promise.all(animations.map((animation) => animation.finished)).then(settle, settle)
+  setTimeout(settle, 1000)
+}
+
 /** Native modal dialogs make the background inert and keep nested sheets in focus order. */
 function useDialogFocus() {
   const suspension = useContext(SuspensionContext)
@@ -122,7 +143,7 @@ function useDialogFocus() {
         if (!dialog.isConnected || closing.current || dialog.open) return
         present(dialog)
         if (returnFocus?.isConnected && dialog.contains(returnFocus)) returnFocus.focus({ preventScroll: true })
-        if (!returnFocus || !dialog.contains(document.activeElement)) focusDialog(dialog)
+        if (!returnFocus || !dialog.contains(document.activeElement)) focusDialogAfterOpen(dialog)
         returnFocus = null
       },
     }
@@ -160,6 +181,7 @@ export function ModalFrame({ label, role = "dialog", onClose, overlayClassName, 
   children: ReactNode
 }) {
   const { overlay, closing, opened, paused, cleanupCloseEvents, suspended } = useDialogFocus()
+  useKeyboardInset(overlay)
   useLayoutEffect(() => {
     const dialog = overlay.current
     // Native dismissal may change the step while keeping this frame mounted.
@@ -211,6 +233,10 @@ export function ModalFrame({ label, role = "dialog", onClose, overlayClassName, 
       aria-label={label}
       className={["ww-modal-overlay", overlayClassName].filter(Boolean).join(" ")}
       onKeyDown={onKeyDown}
+      onFocus={(e) => {
+        const field = e.target
+        if (field instanceof HTMLElement && field.matches("input, textarea, select")) void revealFocusedField(field)
+      }}
       onClose={(e) => {
         e.stopPropagation()
         if (e.target !== e.currentTarget) return

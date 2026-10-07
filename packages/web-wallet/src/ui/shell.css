@@ -422,6 +422,13 @@
   font-size: 16px;
   font-weight: 500;
 }
+/* The APY pill and the earned figure on one row under the Savings balance. */
+.ww-home__balance-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .ww-home__balance-value {
   color: var(--text-primary);
   font-size: 50px;
@@ -1557,10 +1564,12 @@
   }
   .ww-modal-overlay {
     align-items: flex-end;
+    /* The keyboard's height where it overlays the page instead of resizing it (iOS): the sheet sits above it. */
+    padding-bottom: var(--ww-keyboard-inset, 0px);
   }
   .ww-modal {
     width: 100%;
-    max-height: 92dvh;
+    max-height: min(92dvh, calc(var(--ww-visible-height, 100dvh) - 8dvh));
     border-radius: var(--radius-32) var(--radius-32) 0 0;
     animation: ww-sheet-in 0.26s ease;
   }

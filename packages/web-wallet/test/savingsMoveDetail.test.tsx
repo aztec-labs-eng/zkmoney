@@ -98,7 +98,7 @@ describe("SavingsMoveDetailModal", () => {
     expect(text).not.toContain("Claiming")
     expect(text).toContain("Amount moved$25.00")
     expect(text).toContain("L1 fee-$1.65")
-    expect(text).toContain("Savings receives$24.61")
+    expect(text).toContain("Savings receives$23.35")
     expect(text).toContain("Shares23 sUSDS")
     expect(text).toContain("Last check")
     expect(text).toContain("Deposit found, waiting for it to reach Aztec")
@@ -125,7 +125,7 @@ describe("SavingsMoveDetailModal", () => {
       ),
     )
     expect(host.textContent).toContain("Credited")
-    expect(host.textContent).toContain("Savings received$24.61")
+    expect(host.textContent).toContain("Savings received$23.35")
     expect(host.textContent).not.toContain("Check again")
     act(() =>
       root.render(

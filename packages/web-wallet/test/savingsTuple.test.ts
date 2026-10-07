@@ -81,7 +81,7 @@ describe("moveSummary", () => {
     expect(moveSummary("out", 255_178858708317111766n, price)).toBe("$273.04 to Main")
     // MAX out burns every share: the summary is the position's value.
     const shares = 700n * ONE
-    expect(moveSummary("out", shares, 714287899390558444472n / 700n)).toBe("$714.29 to Main")
+    expect(moveSummary("out", shares, 714287899390558444472n / 700n)).toBe("$714.28 to Main")
     expect(moveSummary("out", shares)).toBe("Savings to Main")
   })
 })

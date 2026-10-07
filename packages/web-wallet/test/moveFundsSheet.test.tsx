@@ -166,7 +166,7 @@ describe("MoveFundsSheet", () => {
     }
     act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
     expect(host.textContent).toContain("Move to Main")
-    expect(host.textContent).toContain("Available: $714.29")
+    expect(host.textContent).toContain("Available: $714.28")
     act(() => button("MAX").click())
     await settle()
     expect(input().value).toBe("714.28")
@@ -230,6 +230,8 @@ describe("sharesFor", () => {
 })
 
 describe("MoveFundsSheet, fees there and back", () => {
+  const PAYBACK =
+    /At 5\.5% APY it takes about (\d+ \w+) to earn back the \$4\.00 in fees to move to savings and back\./
   it("warns when a move in takes over a year to earn back its fees there and back", async () => {
     // Fees of $2 each way: $10 in lands $8, which earns $4 back in about eight years at 5.5%.
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
@@ -237,23 +239,40 @@ describe("MoveFundsSheet, fees there and back", () => {
     await settle()
     const back = (8n * ONE * ONE) / (105n * 10n ** 16n)
     expect(state.quote).toHaveBeenCalledWith("out", back)
-    expect(host.textContent).toContain(
-      "Small move: at 5.5% APY it takes about 8 years to earn back the $4.00 in fees to move there and back.",
+    const warning = host.querySelector(".ww-withdraw__warning")
+    expect(warning?.textContent).toContain(
+      "At 5.5% APY it takes about 8 years to earn back the $4.00 in fees to move to savings and back.",
     )
+    expect(host.textContent).not.toContain("Small move")
+    expect(host.textContent).toContain("Earns 5.5% APY. Move between vaults at any time.")
     expect(button("Review").disabled).toBe(false)
   })
 
-  it("stays quiet for a move that earns its fees back within a year, and without a rate", async () => {
+  it("notes the payback plainly for a move that earns its fees back within a year", async () => {
     state.balance = 10_000n * ONE
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     type("5000")
     await settle()
     expect(host.textContent).toContain("Savings receives≈ $4,998.00")
-    expect(host.textContent).not.toContain("Small move")
+    expect(host.querySelector(".ww-withdraw__warning")).toBeNull()
+    const notes = [...host.querySelectorAll(".ww-sheet__note")].map((n) => n.textContent)
+    const line = notes.find((text) => PAYBACK.test(text ?? ""))
+    expect(line).toMatch(/about \d+ days/)
+  })
+
+  it("says nothing without a rate, and nothing on a move to Main", async () => {
     state.position = { ...state.position!, apy: undefined }
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     type("10")
     await settle()
-    expect(host.textContent).not.toContain("Small move")
+    expect(host.textContent).not.toContain("to earn back")
+    expect(host.textContent).not.toContain("Earns")
+    state.position = { ...state.position!, apy: 0.055 }
+    // The sheet owns its direction once mounted: a fresh mount for the move out.
+    act(() => root.render(<div />))
+    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+    type("10")
+    await settle()
+    expect(host.textContent).not.toContain("to earn back")
   })
 })

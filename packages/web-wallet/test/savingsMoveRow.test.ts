@@ -11,18 +11,29 @@ const ONE = 10n ** 18n
 const PRICE = (107n * ONE) / 100n
 
 describe("savingsMoveFigure", () => {
-  it("prices a landed deposit's shares at the vault's share price, never as a count", () => {
+  it("credits Savings with what the move put in, fixed from its record, whatever the shares are worth", () => {
     const landed = move({
       amount: (25n * ONE).toString(),
       value: (25n * ONE).toString(),
       net: ((2335n * ONE) / 100n).toString(),
       deposit: { inboxIndex: "1", amount: (23n * ONE).toString(), claimed: true },
     })
-    expect(savingsMoveFigure(landed, "savings", PRICE)).toBe((2461n * ONE) / 100n)
-    // Main gave up the quote's DAI value, whatever the shares are worth.
-    expect(savingsMoveFigure(landed, "main", PRICE)).toBe(25n * ONE)
-    // Without a price yet, the quote's estimate stands in.
+    expect(savingsMoveFigure(landed, "savings", PRICE)).toBe((2335n * ONE) / 100n)
     expect(savingsMoveFigure(landed, "savings")).toBe((2335n * ONE) / 100n)
+    // Main gave up the quote's DAI value.
+    expect(savingsMoveFigure(landed, "main", PRICE)).toBe(25n * ONE)
+    // A move rebuilt from its burn sums the burn's fields; without them, the landed shares at the price.
+    const rebuilt = move({ ...landed, value: undefined, net: undefined })
+    const fields = {
+      ...burn("done"),
+      rawAmount: (25n * ONE).toString(),
+      fpcFundingCut: (ONE / 2n).toString(),
+      relayerTip: ONE.toString(),
+      skyMove: { relayerTip: (ONE / 4n).toString() } as WithdrawalRecord["skyMove"],
+    }
+    expect(savingsMoveFigure(rebuilt, "savings", PRICE, fields)).toBe((2325n * ONE) / 100n)
+    expect(savingsMoveFigure(rebuilt, "savings", PRICE)).toBe((2461n * ONE) / 100n)
+    expect(savingsMoveFigure(rebuilt, "savings")).toBeUndefined()
   })
 
   it("prices a move out: the shares at the vault's price on Savings, the DAI that lands on Main", () => {

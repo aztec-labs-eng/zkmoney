@@ -1,12 +1,13 @@
 import { ActivityListRow, type StatusLabel } from "@obsidion/web-ds"
 import {
+  savingsMoveBasis,
   savingsMoveLabel,
   savingsValue,
   type SavingsMoveEta,
   type SavingsMoveRecord,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { rowTimestamp, usdAtomic } from "../../ui/format"
+import { rowTimestamp, usdAtomicFloor } from "../../ui/format"
 import type { ActivityEntry } from "../../ui/screens/useActivityEntries"
 import type { SavingsAccount } from "./AccountSwitcher"
 import { savingsEtaCopy } from "./savingsMoveTiming"
@@ -30,23 +31,28 @@ export function savingsMoveStatus(
 }
 
 /**
- * The dollars a row shows for a move, as `perspective` sees it. sUSDS shares are priced at the
- * vault's share price, never shown as a count; a figure with no price yet is unknown. Once the
- * deposit is found, the credit is what landed; before, the quote's figures.
+ * The dollars a row shows for a move, as `perspective` sees it. A credit into Savings is what the
+ * move put in, fixed from its record; sUSDS shares are priced at the vault's share price, never
+ * shown as a count, and a figure with no price or record yet is unknown.
  */
 export function savingsMoveFigure(
   move: SavingsMoveRecord,
   perspective: SavingsAccount,
   sharePrice?: bigint,
+  burn?: WithdrawalRecord,
 ): bigint | undefined {
   const into = move.direction === "in"
   const credit = into === (perspective === "savings")
   const priced = (shares: string) =>
     sharePrice === undefined ? undefined : savingsValue(BigInt(shares), sharePrice)
   const quoted = (figure?: string) => (figure === undefined ? undefined : BigInt(figure))
-  if (credit && move.deposit) {
-    return into ? priced(move.deposit.amount) ?? quoted(move.net) : BigInt(move.deposit.amount)
+  if (into && credit) {
+    return (
+      savingsMoveBasis(move, burn) ??
+      (move.deposit ? priced(move.deposit.amount) : BigInt(move.amount))
+    )
   }
+  if (credit && move.deposit) return BigInt(move.deposit.amount)
   const fallback = into ? BigInt(move.amount) : priced(move.amount)
   return quoted(credit ? move.net : move.value) ?? fallback
 }
@@ -71,7 +77,7 @@ export function SavingsMoveRow({
   onOpen: () => void
 }) {
   const credit = (move.direction === "in") === (perspective === "savings")
-  const figure = savingsMoveFigure(move, perspective, sharePrice)
+  const figure = savingsMoveFigure(move, perspective, sharePrice, burn)
   const status = savingsMoveStatus(move, burn)
   // While the move is in flight the pill names the route, so the subline carries the time left.
   const note = eta && status && status !== "Failed" ? savingsEtaCopy(eta) : undefined
@@ -80,7 +86,7 @@ export function SavingsMoveRow({
     <ActivityListRow
       counterparty={LABEL[perspective][move.direction]}
       timestamp={`${note ?? route} · ${rowTimestamp(move.endTime ?? move.startTime)}`}
-      amount={figure === undefined ? "—" : `${credit ? "+" : "-"}${usdAtomic(figure)}`}
+      amount={figure === undefined ? "—" : `${credit ? "+" : "-"}${usdAtomicFloor(figure)}`}
       statusLabel={status}
       avatarIcon="earn"
       onClick={onOpen}

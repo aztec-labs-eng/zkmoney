@@ -33,6 +33,8 @@ vi.mock("@obsidion/front-core", () => ({
   }),
   isPaylinkWindowRevert: () => false,
   INTERRUPTED_ERRORS: {},
+  // Flat between reads: the estimate is the last read value.
+  projectValueAtomic: (value: bigint) => value,
   useAztecContext: () => ({}),
   useContractServiceContext: () => ({}),
   formatDateLabel: () => "Today",
@@ -373,6 +375,15 @@ describe("Savings earnings", () => {
     await renderHome(true, "/savings")
     expect(host.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$20.00 earned")
     expect(host.querySelector(".ww-earn-hero__rewards b")?.hasAttribute("data-positive")).toBe(true)
+  })
+
+  it("puts the APY pill and the earned figure on one row under the balance", async () => {
+    state.savings = { ...funded, position: { ...funded.position, apy: 0.055, readAt: Date.now() } }
+    state.savingsBasis = 980n * WAD
+    await renderHome(true, "/savings")
+    const row = host.querySelector(".ww-home__balance > .ww-home__balance-meta")
+    expect(row?.querySelector(".ww-pill")?.textContent).toBe("5.5% APY")
+    expect(row?.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$20.00 earned")
   })
 
   it("shows no figure without a basis", async () => {

@@ -8,6 +8,7 @@ import {
   useSavingsEstimate,
   type SavingsEstimate,
 } from "../src/features/savings/savingsEstimate"
+import { usdAtomicFloor } from "../src/ui/format"
 
 const WAD = 10n ** 18n
 const T0 = 1_700_000_000_000
@@ -19,6 +20,13 @@ describe("splitTicking", () => {
     expect(splitTicking(493_150000_000000000000n)).toEqual({ whole: "$493.15", ticking: "0000" })
     expect(splitTicking(0n)).toEqual({ whole: "$0.00", ticking: "0000" })
     expect(splitTicking(-5n * WAD)).toEqual({ whole: "$0.00", ticking: "0000" })
+  })
+
+  it("truncates every Savings figure to cents the way the ticking balance does", () => {
+    expect(usdAtomicFloor(254_715245n * 10n ** 12n)).toBe("$254.71")
+    expect(usdAtomicFloor(1234_567n * 10n ** 15n)).toBe("$1,234.56")
+    expect(usdAtomicFloor(-15n * 10n ** 17n)).toBe("-$1.50")
+    expect(usdAtomicFloor(-4n * 10n ** 15n)).toBe("$0.00")
   })
 })
 

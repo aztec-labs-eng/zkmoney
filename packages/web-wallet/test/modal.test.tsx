@@ -414,4 +414,72 @@ describe("Modal", () => {
       expect(HTMLDialogElement.prototype.showModal).toHaveBeenCalledTimes(1)
     })
   })
+
+  describe("under an on-screen keyboard that overlays the page", () => {
+    class FakeViewport extends EventTarget {
+      height = 800
+      offsetTop = 0
+    }
+    let viewport: FakeViewport
+    beforeEach(() => {
+      viewport = new FakeViewport()
+      Object.defineProperty(window, "visualViewport", { value: viewport, configurable: true })
+      Object.defineProperty(window, "innerHeight", { value: 800, configurable: true })
+    })
+    afterEach(() => {
+      Object.defineProperty(window, "visualViewport", { value: undefined, configurable: true })
+      vi.useRealTimers()
+    })
+
+    it("carries the keyboard's inset and the visible height on the sheet's root", async () => {
+      await render(
+        <Modal title="Amount">
+          <input aria-label="Amount" />
+        </Modal>,
+      )
+      expect(dialog().style.getPropertyValue("--ww-keyboard-inset")).toBe("0px")
+      viewport.height = 520
+      act(() => viewport.dispatchEvent(new Event("resize")))
+      expect(dialog().style.getPropertyValue("--ww-keyboard-inset")).toBe("280px")
+      expect(dialog().style.getPropertyValue("--ww-visible-height")).toBe("520px")
+    })
+
+    it("brings a field the keyboard would cover into view once the keyboard has settled", async () => {
+      vi.useFakeTimers()
+      await render(
+        <Modal title="Amount">
+          <input aria-label="Amount" />
+        </Modal>,
+      )
+      const field = container.querySelector<HTMLInputElement>("input")!
+      field.scrollIntoView = vi.fn()
+      act(() => field.focus())
+      viewport.height = 520
+      act(() => viewport.dispatchEvent(new Event("resize")))
+      await act(() => vi.advanceTimersByTimeAsync(130))
+      expect(field.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" })
+    })
+
+    it("focuses the field once the sheet's open animation has ended", async () => {
+      let finish!: () => void
+      const finished = new Promise<void>((resolve) => (finish = resolve))
+      const proto = HTMLElement.prototype as unknown as { getAnimations?: () => unknown[] }
+      proto.getAnimations = () => [{ finished }]
+      try {
+        await render(
+          <Modal title="Amount">
+            <input aria-label="Amount" data-autofocus />
+          </Modal>,
+        )
+        expect(document.activeElement).toBe(container.querySelector(".ww-modal"))
+        finish()
+        await act(async () => {
+          await finished
+        })
+        expect(document.activeElement).toBe(container.querySelector("input"))
+      } finally {
+        delete proto.getAnimations
+      }
+    })
+  })
 })

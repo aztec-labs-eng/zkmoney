@@ -24,4 +24,9 @@ export class SavingsMoveStorage extends RecordStorage<SavingsMoveRecord> {
   put(record: SavingsMoveRecord): Promise<SavingsMoveRecord> {
     return this.setRecord(record.withdrawalLocalId, record)
   }
+
+  /** Drops a move whose burn never went out. */
+  remove(withdrawalLocalId: string): Promise<void> {
+    return this.removeByKey(withdrawalLocalId)
+  }
 }
