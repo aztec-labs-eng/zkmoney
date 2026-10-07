@@ -138,7 +138,7 @@ export function SavingsMoveDetailModal({
           </DepositFact>
         )}
         {fee && (
-          <DepositFact label="Move fee">
+          <DepositFact label="L1 fee">
             <b>-{fee}</b>
           </DepositFact>
         )}

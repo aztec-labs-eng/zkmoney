@@ -123,7 +123,7 @@ export function MoveFundsSheet({
               key,
               error:
                 err instanceof SavingsFeeError
-                  ? `The amount does not cover the move's fees (${usdAtomic(err.fee)}).`
+                  ? `The amount does not cover the L1 fee (${usdAtomic(err.fee)}).`
                   : "Fee unavailable. Try again in a moment.",
             }),
         )
@@ -265,7 +265,7 @@ export function MoveFundsSheet({
               current?.error && <span className="ww-pay__error">{current.error}</span>
             )}
             <div className="ww-deposit__input ww-sheet__fact">
-              <span>Move fee</span>
+              <span>L1 fee</span>
               <b style={{ fontSize: 14 }}>{figure(quoted?.fee)}</b>
             </div>
             <div className="ww-deposit__input ww-sheet__fact">
@@ -301,7 +301,7 @@ export function MoveFundsSheet({
               <DepositFact label="Amount">
                 <b>{usdAtomic(quoted.value)}</b>
               </DepositFact>
-              <DepositFact label="Move fee">
+              <DepositFact label="L1 fee">
                 <b>{usdAtomic(quoted.fee)}</b>
               </DepositFact>
               <hr className="ww-divider" />

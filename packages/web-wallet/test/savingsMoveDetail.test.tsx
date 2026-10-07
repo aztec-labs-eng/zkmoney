@@ -97,7 +97,7 @@ describe("SavingsMoveDetailModal", () => {
     expect(text).toContain("Moving to Savings")
     expect(text).not.toContain("Claiming")
     expect(text).toContain("Amount moved$25.00")
-    expect(text).toContain("Move fee-$1.65")
+    expect(text).toContain("L1 fee-$1.65")
     expect(text).toContain("Savings receives$24.61")
     expect(text).toContain("Shares23 sUSDS")
     expect(text).toContain("Last check")
