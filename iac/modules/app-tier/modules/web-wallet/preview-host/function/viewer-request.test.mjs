@@ -11,10 +11,11 @@ const CREDENTIAL = "Basic cHJldmlldzpwYXNz"
 const ORIGIN_SECRET = "0123456789abcdef0123456789abcdef"
 const KEYS = { "preview-basic-auth": CREDENTIAL, "origin-secret": ORIGIN_SECRET }
 
-function load(keys, readError = null) {
+function load(keys, readError = null, basicAuthRequired = true) {
   const source = readFileSync(new URL("./viewer-request.js", import.meta.url), "utf8")
     .replace("import cf from 'cloudfront';", "")
     .replace("import crypto from 'crypto';", "")
+    .replace("${basic_auth_required}", String(basicAuthRequired))
   const context = {
     crypto,
     cf: {
@@ -70,11 +71,27 @@ test("unknown hosts 404 before any credential check", async () => {
   }
 })
 
-test("the gate never disarms on either app: missing, canonical-only or unreadable key is 503", async () => {
+test("required mode: missing, canonical-only or unreadable key is 503", async () => {
   for (const handler of [load({}), load({ "basic-auth": CREDENTIAL }), load(KEYS, new Error("KVS"))]) {
     assert.equal(await status(handler, WALLET, "/", CREDENTIAL), 503)
     assert.equal(await status(handler, CAMPAIGN, "/api/auth/get-session", CREDENTIAL), 503)
   }
+})
+
+test("public mode opens both hosts without the key but keeps failures closed", async () => {
+  const publicHandler = load({ "origin-secret": ORIGIN_SECRET }, null, false)
+  assert.equal(await uri(publicHandler, WALLET, "/"), "/previews/wallet-pr-812/index.html")
+  assert.equal(await uri(publicHandler, CAMPAIGN, "/"), "/campaign/previews/launch-pr-812/index.html")
+  const api = await publicHandler(request(CAMPAIGN, "/api/auth/get-session"))
+  assert.equal(api.headers["x-campaign-origin-verify"].value, ORIGIN_SECRET)
+
+  const armed = load(KEYS, null, false)
+  const unavailable = load(KEYS, new Error("KVS"), false)
+  for (const host of [WALLET, CAMPAIGN]) {
+    assert.equal(await status(armed, host, "/"), 401)
+    assert.equal(await status(unavailable, host, "/"), 503)
+  }
+  assert.equal(await status(load({}, null, false), CAMPAIGN, "/api/auth/get-session"), 503)
 })
 
 test("wallet hosts: preview credential required; campaign paths do not exist", async () => {
