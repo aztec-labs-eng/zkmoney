@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const state = vi.hoisted(() => ({
+  savings: false,
   unlocked: true,
   handle: "alice" as string | undefined,
   pending: false,
@@ -17,7 +18,9 @@ const state = vi.hoisted(() => ({
   logout: vi.fn(),
 }))
 // Savings reads the booted profile, which this suite never boots.
-vi.mock("../src/features/savings/savingsGateway", () => ({ useSavingsAvailable: () => false }))
+vi.mock("../src/features/savings/savingsGateway", () => ({
+  useSavingsAvailable: () => state.savings,
+}))
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
 )
@@ -181,6 +184,7 @@ const render = (
     )
   })
 beforeEach(() => {
+  state.savings = false
   state.phone = true
   state.unlocked = true
   state.handle = "alice"
@@ -220,14 +224,22 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe("phone shell", () => {
-  it.each([true, false])("keeps the correct primary action order when phone=%s", (phone) => {
+  it.each([
+    [true, false],
+    [false, false],
+    [true, true],
+    [false, true],
+  ])("keeps the primary action order when phone=%s savings=%s", (phone, savings) => {
     state.phone = phone
+    state.savings = savings
     render()
     if (phone) click("Open menu")
+    // Savings sits second, right after Home, wherever a deployment offers it.
     expect(
       [...host.querySelectorAll(".ww-sidebar__menu .ww-nav-item")].map((b) => b.textContent),
     ).toEqual([
       "Home",
+      ...(savings ? ["Savings"] : []),
       "Contacts",
       "Deposit",
       ...(phone ? ["Receive", "Send"] : ["Send", "Receive"]),

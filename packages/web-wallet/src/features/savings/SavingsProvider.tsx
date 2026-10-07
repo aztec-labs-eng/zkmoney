@@ -12,7 +12,7 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { demoScenario } from "../../dev/demoFlag"
-import { createSavingsSource, getSavingsTuple } from "./savingsGateway"
+import { createSavingsSource, getSavingsTuple, markSavingsAvailable } from "./savingsGateway"
 import { getSavingsMoveStore } from "./savingsMoveStore"
 
 /** The demo scenarios that render Savings over a fixed source. */
@@ -36,7 +36,10 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
   const [demo, setDemo] = useState<SavingsSource | null>(null)
   useEffect(() => {
     if (!import.meta.env.DEV || !DEMO_SAVINGS.has(demoScenario())) return
-    void import("../../dev/demoSavings").then((m) => setDemo(m.demoSavingsSource()))
+    void import("../../dev/demoSavings").then((m) => {
+      setDemo(m.demoSavingsSource())
+      markSavingsAvailable(true)
+    })
   }, [])
   useEffect(() => {
     if (import.meta.env.DEV && demoScenario() !== null) return

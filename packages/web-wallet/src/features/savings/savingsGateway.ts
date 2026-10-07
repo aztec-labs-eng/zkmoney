@@ -56,6 +56,9 @@ export const savingsAsset = (config: WebWalletConfig): ProfileAsset | undefined 
   config.assets.find((asset) => asset.symbol === SAVINGS_ASSET)
 
 const savingsAvailable = createExternalState(false)
+
+/** Demo mode has no deployment to find; it says so itself, so the nav shows Savings there too. */
+export const markSavingsAvailable = (found: boolean) => savingsAvailable.set(found)
 let savingsTuple: { key: string; tuple: Promise<OxideEnvTuple | undefined> } | undefined
 
 /**

@@ -48,22 +48,22 @@ type NavItem = { label: string; icon: PhoneIconName; path: string }
 
 const NAV_MAIN: NavItem[] = [
   { label: "Home", icon: "home", path: "/" },
+  { label: "Savings", icon: "earn", path: "/savings" },
   { label: "Contacts", icon: "person", path: "/contacts" },
   { label: "Deposit", icon: "coins", path: "/deposit" },
   { label: "Send", icon: "send", path: "/send" },
   { label: "Receive", icon: "arrow-down", path: "/receive" },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
-  { label: "Savings", icon: "earn", path: "/savings" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
 const NAV_PHONE: NavItem[] = [
   { label: "Home", icon: "home", path: "/" },
+  { label: "Savings", icon: "earn", path: "/savings" },
   { label: "Contacts", icon: "person", path: "/contacts" },
   { label: "Deposit", icon: "coins", path: "/deposit" },
   { label: "Receive", icon: "arrow-down", path: "/receive" },
   { label: "Send", icon: "send", path: "/send" },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
-  { label: "Savings", icon: "earn", path: "/savings" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
 const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
@@ -139,8 +139,15 @@ export function SidebarLayout({
   const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
   const savings = useSavingsAvailable()
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
-  const scannerAvailable = enablePhoneScan && phone && unlocked && !!identity?.handle && !identity.pending &&
-    !!loadOnboardedIdentity() && hasWalletEntry() && getDesktopL1Bridge() === null
+  const scannerAvailable =
+    enablePhoneScan &&
+    phone &&
+    unlocked &&
+    !!identity?.handle &&
+    !identity.pending &&
+    !!loadOnboardedIdentity() &&
+    hasWalletEntry() &&
+    getDesktopL1Bridge() === null
   const scanShare = useScanShare({
     routeKey: location.key,
     identityKey: identity?.address,
@@ -152,8 +159,14 @@ export function SidebarLayout({
     },
     resolve: async (payload) => {
       const currentIdentity = loadOnboardedIdentity()
-      if (!currentIdentity?.handle || currentIdentity.pending || currentIdentity.address !== identity?.address ||
-        currentIdentity.handle !== identity.handle || !hasWalletEntry() || !(await getAuthService().getSecretKey())) {
+      if (
+        !currentIdentity?.handle ||
+        currentIdentity.pending ||
+        currentIdentity.address !== identity?.address ||
+        currentIdentity.handle !== identity.handle ||
+        !hasWalletEntry() ||
+        !(await getAuthService().getSecretKey())
+      ) {
         return { kind: "error", message: "Unlock your registered wallet to scan a code." }
       }
       return scanPayload(payload, {
@@ -165,29 +178,44 @@ export function SidebarLayout({
     onDestination: handoff,
   })
   const captureOpener = (source?: HTMLElement) => {
-    const focused = source ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+    const focused =
+      source ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
     return focused?.closest("#wallet-menu") ? menuOpener.current : focused
   }
 
-  const openMenu = useCallback<ShellAction>((event) => {
-    menuOpener.current = event?.currentTarget ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
-    setNotificationsOpen(false)
-    setOpen(true)
-  }, [setNotificationsOpen])
-  const openShareTag = useCallback<ShellAction>((event) => {
-    const opener = captureOpener(event?.currentTarget)
-    setOpen(false)
-    setNotificationsOpen(false)
-    scanShare.open("share", opener)
-  }, [setNotificationsOpen, scanShare.open])
-  const openScanner = useCallback<ShellAction>((event) => {
-    if (!scannerAvailable) return
-    const opener = captureOpener(event?.currentTarget)
-    setOpen(false)
-    setNotificationsOpen(false)
-    scanShare.open("scan", opener)
-  }, [scannerAvailable, setNotificationsOpen, scanShare.open])
-  const shellActions = useMemo(() => ({ openMenu, openShareTag, openScanner, scannerAvailable }), [openMenu, openShareTag, openScanner, scannerAvailable])
+  const openMenu = useCallback<ShellAction>(
+    (event) => {
+      menuOpener.current =
+        event?.currentTarget ??
+        (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+      setNotificationsOpen(false)
+      setOpen(true)
+    },
+    [setNotificationsOpen],
+  )
+  const openShareTag = useCallback<ShellAction>(
+    (event) => {
+      const opener = captureOpener(event?.currentTarget)
+      setOpen(false)
+      setNotificationsOpen(false)
+      scanShare.open("share", opener)
+    },
+    [setNotificationsOpen, scanShare.open],
+  )
+  const openScanner = useCallback<ShellAction>(
+    (event) => {
+      if (!scannerAvailable) return
+      const opener = captureOpener(event?.currentTarget)
+      setOpen(false)
+      setNotificationsOpen(false)
+      scanShare.open("scan", opener)
+    },
+    [scannerAvailable, setNotificationsOpen, scanShare.open],
+  )
+  const shellActions = useMemo(
+    () => ({ openMenu, openShareTag, openScanner, scannerAvailable }),
+    [openMenu, openShareTag, openScanner, scannerAvailable],
+  )
 
   useEffect(() => {
     setOpen(false)
@@ -284,7 +312,11 @@ export function SidebarLayout({
           )}
           <button
             type="button"
-            className={phone ? "zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg" : "zkm-btn-reset zkm-pressable ww-iconbtn"}
+            className={
+              phone
+                ? "zkm-btn-reset zkm-pressable ww-iconbtn ww-iconbtn--lg"
+                : "zkm-btn-reset zkm-pressable ww-iconbtn"
+            }
             aria-label="Close menu"
             onClick={() => setOpen(false)}
           >
@@ -411,14 +443,24 @@ export function SidebarLayout({
           <LogoutModal onClose={() => setLogoutPrompt(null)} onConfirm={finishLogout} />
         )}
         {scanShare.session?.surface === "share" && (
-          <ShareTagModal key={scanShare.session.id} onClose={() => scanShare.close(scanShare.session!.id)}
-            onScan={scannerAvailable ? () => scanShare.switchTo(scanShare.session!.id, "scan") : undefined} />
+          <ShareTagModal
+            key={scanShare.session.id}
+            onClose={() => scanShare.close(scanShare.session!.id)}
+            onScan={
+              scannerAvailable ? () => scanShare.switchTo(scanShare.session!.id, "scan") : undefined
+            }
+          />
         )}
         {scanShare.session?.surface === "scan" && (
-          <ScannerModal key={scanShare.session.id} onClose={() => scanShare.close(scanShare.session!.id)}
+          <ScannerModal
+            key={scanShare.session.id}
+            onClose={() => scanShare.close(scanShare.session!.id)}
             onShare={() => scanShare.switchTo(scanShare.session!.id, "share")}
             resolvePayload={(payload) => scanShare.resolve(scanShare.session!.id, payload)}
-            onDestination={(destination) => scanShare.destination(scanShare.session!.id, destination)} />
+            onDestination={(destination) =>
+              scanShare.destination(scanShare.session!.id, destination)
+            }
+          />
         )}
       </div>
     </ShellActionsContext.Provider>
