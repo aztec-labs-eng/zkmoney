@@ -21,14 +21,11 @@ import { InfoButton } from "../limits/InfoButton"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
 import {
   DepositTermsRows,
-  formatDepositAmount,
   formatDepositDue,
   formatDepositSeen,
   fundingAssetsLabel,
 } from "./steps/DepositTermsRows"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
-import { depositTokensFor } from "../deposit/loadDepositFacts"
-import ethIcon from "../../assets/deposit/ethereum.webp"
 
 const PUBLISHING_NOTE = "Getting your fresh deposit address ready."
 
@@ -45,11 +42,12 @@ export interface RegistrationCheck {
 export interface RegistrationSheetProps {
   /** Bare tag, rendered as the @tag pill. */
   tag: string
-  /** Sheet heading. "Activate account" wherever a reservation is waiting on its deposit. */
-  title: string
-  /** When the name's hold ends, unix ms. */
+  /** Sheet heading. Absent while the tag waits on its first deposit: the tag pill heads the sheet. */
+  title?: string
+  /** When the name's hold ends, unix ms. Said in the reservation line, or after the `note`. */
   reservedUntil?: number
-  /** State prose the design has no slot for: expired, wrong chain, queued. */
+  /** State prose the design has no slot for: expired, wrong chain, queued. Replaces the
+   *  reservation sentence; the hold's end still follows it. */
   note?: ReactNode
   /** What to send. The address half is absent until the claim returns one. */
   payment?: {
@@ -122,6 +120,11 @@ export function RegistrationSheet({
   onClose,
   variant = "onboarding",
 }: RegistrationSheetProps) {
+  const when =
+    reservedUntil === undefined
+      ? undefined
+      : `${formatDateLabel(reservedUntil)}, ${formatTimeLabel(reservedUntil)}`
+  const held = note ? undefined : `@${tag} is reserved for you${when ? ` until ${when}` : ""}.`
   return (
     <OnboardingCard
       className={
@@ -131,27 +134,26 @@ export function RegistrationSheet({
     >
       <div className="ww-reg-sheet__card">
         <div className="ww-reg-sheet__head">
-          <span className="ww-invite-modal-badge ww-invite-modal-badge--brand">
-            <Icon name="wallet" size={32} color="#fff" />
-          </span>
-          <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">{title}</h2>
+          {title && <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">{title}</h2>}
           <span className="ww-tag-pill">
             <strong>@{tag}</strong>
             <span>.zk.money</span>
           </span>
-          {reservedUntil !== undefined && (
-            <span className="ww-reserved-until">
-              Reserved until {formatDateLabel(reservedUntil)}, {formatTimeLabel(reservedUntil)}
-            </span>
-          )}
         </div>
 
-        {note && <p className="ww-reg-sheet__note">{note}</p>}
+        {note ? (
+          <p className="ww-reg-sheet__note">
+            {note}
+            {when && ` Reserved until ${when}.`}
+          </p>
+        ) : (
+          held && !payment && <p className="ww-reg-sheet__note">{held}</p>
+        )}
 
         {settlement ? (
           <PaylinkSettlementBlock {...settlement} />
         ) : (
-          payment && <RegistrationSheetPayment {...payment} />
+          payment && <RegistrationSheetPayment {...payment} held={held} />
         )}
 
         {notices}
@@ -174,14 +176,12 @@ function RegistrationSheetPayment({
   funded,
   check,
   floor,
+  held,
   ...terms
-}: NonNullable<RegistrationSheetProps["payment"]>) {
-  const { total, sweepFee, fpcCut, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
+}: NonNullable<RegistrationSheetProps["payment"]> & { held?: string }) {
+  const { total, fpcCut, tokenSymbol, tokenDecimals, kind } = terms
   const address = reserved
   const free = kind === "earned_tag"
-  // The relayer's sweep fee and the portal's cut are the network's, on every schedule: one figure.
-  const funding = sweepFee === undefined || fpcCut === undefined ? undefined : sweepFee + fpcCut
-  const fmt = (v: bigint) => formatDepositAmount(v, tokenDecimals)
   const due = (v: bigint) => formatDepositDue(v, tokenDecimals)
   const got = (v: bigint) => formatDepositSeen(v, tokenDecimals)
   const seen = received !== undefined && received > 0n ? received : undefined
@@ -231,6 +231,31 @@ function RegistrationSheetPayment({
     )
   }
 
+  const ask = (
+    <p className="ww-send-to__ask" data-testid="registration-sheet-summary">
+      {total === undefined ? (
+        <>
+          {free ? "The tag is free. " : ""}
+          {seen !== undefined ? `${got(seen)} received. ` : ""}
+          Confirming your deposit amount.
+        </>
+      ) : remaining ? (
+        <>
+          {got(seen!)} of {due(total)} received. Send at least <strong>{due(remaining)}</strong>{" "}
+          more of the same token on {chainLabel}.
+        </>
+      ) : (
+        <>
+          Deposit at least <strong>{due(total)}</strong> {fundingAssetsLabel(network)} on{" "}
+          {chainLabel} {free ? "to activate your account. The tag is free." : "to claim your tag."}
+        </>
+      )}{" "}
+      <span className="ww-reg-sheet__fund-note">
+        Other tokens or networks can&apos;t be recovered.
+      </span>
+    </p>
+  )
+
   const warning = tokenSymbol !== WALLET_TOKEN_SYMBOL && (
     <p className="ww-reg-sheet__warn">
       <Icon name="info-circle" size={16} color="var(--text-secondary)" />
@@ -240,64 +265,18 @@ function RegistrationSheetPayment({
 
   return (
     <>
-      <p className="ww-reg-sheet__summary" data-testid="registration-sheet-summary">
-        <Icon name="coins" size={20} color="#fff" />
-        <span>
-          {total === undefined ? (
-            <>
-              {free ? "The tag is free. " : ""}
-              {seen !== undefined ? `${got(seen)} received. ` : ""}
-              Confirming your deposit amount.
-            </>
-          ) : remaining ? (
-            <>
-              {got(seen!)} of {due(total)} received. Send at least <strong>{due(remaining)}</strong>{" "}
-              more to the address below.
-            </>
-          ) : scheduleUnavailable ? (
-            // No schedule, so no fee to name: the ask alone, and whether the tag is paid for.
-            free ? (
-              <>Send at least {due(total)} to activate your account. The tag is free.</>
-            ) : (
-              <>Send at least {due(total)} to claim your tag and activate your account.</>
-            )
-          ) : free ? (
-            <>
-              Send at least {due(total)} to activate your account. The tag is free
-              {funding !== undefined && funding > 0n
-                ? `, and ${fmt(funding)} is network funding`
-                : ""}
-              .
-            </>
-          ) : (
-            <>Send at least {due(total)} to claim your tag and activate your account.</>
-          )}
-          {/* What and where, with logos, right under the ask: readers looked for it here. */}
-          <span className="ww-reg-sheet__fund" data-testid="registration-sheet-funding">
-            <span className="ww-reg-sheet__fund-row">
-              <span className="ww-reg-sheet__fund-logos">
-                {depositTokensFor(network).map((t) => (
-                  <img key={t.symbol} src={t.icon} alt="" width={20} height={20} />
-                ))}
-              </span>
-              {fundingAssetsLabel(network)}
-            </span>
-            <span className="ww-reg-sheet__fund-row">
-              on <img src={ethIcon} alt="" width={20} height={20} /> {chainLabel}
-            </span>
-            <span className="ww-reg-sheet__fund-note">
-              Other tokens or networks can&apos;t be recovered.
-            </span>
-          </span>
-        </span>
-      </p>
-
+      {held && (
+        <p className="ww-reg-sheet__note">
+          {held} Send your initial deposit and the tag is yours when it arrives.
+        </p>
+      )}
       <div className="ww-reg-sheet__details">
-        {address && (
+        {address ? (
           <>
             <DepositAddressRow
               address={address}
               kind={kind}
+              ask={ask}
               note={
                 check && (
                   <WaitingBlock
@@ -331,6 +310,8 @@ function RegistrationSheetPayment({
               onAboutLimits={() => setAboutLimits("capacity")}
             />
           </>
+        ) : (
+          ask
         )}
         <div className="ww-reg-sheet__amounts">
           <DepositTermsRows

@@ -81,19 +81,13 @@ export async function revealedDepositAddress(page: Page, timeoutMs = 300_000): P
  */
 /**
  * The registration sheet is open and showing this tag.
- *
- * The heading names the route the tag takes, waived or bought, and the tag sits beside it in its
- * own pill rather than inside the heading. One string cannot cover both routes, so match the
- * heading by either name and assert the tag separately.
  */
 export async function expectRegistrationSheet(
   page: Page,
   handle: string,
   timeoutMs = 30_000,
 ): Promise<void> {
-  await expect(
-    page.getByRole("heading", { name: /^(Activate account|Get instant access)$/ }),
-  ).toBeVisible({ timeout: timeoutMs })
+  await expect(page.getByText("Show breakdown")).toBeVisible({ timeout: timeoutMs })
   await expect(page.getByText(`@${handle}`, { exact: true })).toBeVisible()
 }
 

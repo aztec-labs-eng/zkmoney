@@ -143,53 +143,62 @@ export function DepositTermsRows({
   const free = kind === "earned_tag"
   return (
     <div className="ww-deposit-terms">
-      <TermsRow
-        id="total"
+      <ConfirmationSheetDetailRow
         label="Total to send"
         value={
           total === undefined ? (
-            DEPOSIT_TERMS_PENDING
+            <span data-testid="deposit-terms-total">{DEPOSIT_TERMS_PENDING}</span>
           ) : (
-            <strong>{formatDepositDue(total, tokenDecimals)}</strong>
+            <>
+              at least{" "}
+              <strong data-testid="deposit-terms-total">
+                {formatDepositDue(total, tokenDecimals)}
+              </strong>
+            </>
           )
         }
       />
-      {(free || priced) && (
-        <TermsRow
-          id="tag-price"
-          label="Tag price"
-          value={
-            free ? (
-              <span style={{ color: "var(--accent-green)" }}>Waived</span>
-            ) : price === undefined ? (
-              DEPOSIT_TERMS_PENDING
-            ) : (
-              amount(price)
-            )
-          }
-        />
-      )}
-      {priced && (
-        <TermsRow
-          id="network-funding"
-          label="Network funding"
-          value={funding === undefined ? DEPOSIT_TERMS_PENDING : amount(funding)}
-        />
-      )}
-      {priced && (
-        <TermsRow
-          id="opening-balance"
-          label="Opening balance"
-          value={opening === undefined ? DEPOSIT_TERMS_PENDING : amount(opening)}
-        />
-      )}
-      {priced && swapAssets && (
-        <p className="ww-limits__note" data-testid="deposit-terms-swap-note">
-          The opening balance assumes you send {tokenSymbol}. {swapAssets} is swapped to{" "}
-          {tokenSymbol} at the market rate, so the balance can differ.
-        </p>
-      )}
-      {networkLabel && <TermsRow id="network" label="Network" value={networkLabel} />}
+      <details className="ww-deposit-terms__more">
+        <summary>Show breakdown</summary>
+        <div className="ww-deposit-terms__split">
+          {(free || priced) && (
+            <TermsRow
+              id="tag-price"
+              label="Tag price"
+              value={
+                free ? (
+                  <span style={{ color: "var(--accent-green)" }}>Waived</span>
+                ) : price === undefined ? (
+                  DEPOSIT_TERMS_PENDING
+                ) : (
+                  amount(price)
+                )
+              }
+            />
+          )}
+          {priced && (
+            <TermsRow
+              id="network-funding"
+              label="Network funding"
+              value={funding === undefined ? DEPOSIT_TERMS_PENDING : amount(funding)}
+            />
+          )}
+          {priced && (
+            <TermsRow
+              id="opening-balance"
+              label="Opening balance"
+              value={opening === undefined ? DEPOSIT_TERMS_PENDING : amount(opening)}
+            />
+          )}
+          {priced && swapAssets && (
+            <p className="ww-limits__note" data-testid="deposit-terms-swap-note">
+              The opening balance assumes you send {tokenSymbol}. {swapAssets} is swapped to{" "}
+              {tokenSymbol} at the market rate, so the balance can differ.
+            </p>
+          )}
+          {networkLabel && <TermsRow id="network" label="Network" value={networkLabel} />}
+        </div>
+      </details>
       <DepositLimitRows info={limitInfo} />
     </div>
   )

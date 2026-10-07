@@ -39,10 +39,7 @@ async function startCreation(page: Page, browser: "laptop" | "phone", caseId: st
   await page.goto(`/claim/${handle}`)
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   await page.getByTestId("unlock-access").click()
-  // The registration sheet's title depends on whether the name is free; the pill names the handle.
-  await expect(
-    page.getByRole("heading", { name: /Get instant access|Activate account/ }),
-  ).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText("Show breakdown")).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText(`@${handle}`)).toBeVisible()
   await page.getByRole("button", { name: /^Deposit/ }).click()
   if (browser === "laptop") await continuePastPhoneSteps(page)

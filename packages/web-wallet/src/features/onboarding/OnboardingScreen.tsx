@@ -2298,11 +2298,8 @@ export function OnboardingScreen({
     if ((custodyHeld || depositReceived) && !wrongChain)
       return `Deposit received for @${pendingTag}`
     if (quoteExpired && !wrongChain) return `Refresh the deposit for @${pendingTag}`
-    // A waived tag is being activated, not bought; a paid one is buying its way off the waitlist.
     // A paylink-funded reservation is claimed, not bought with an L1 send.
-    if (awaitingDeposit && !wrongChain) {
-      return paylinkStashed || feeWaived ? "Activate account" : "Get instant access"
-    }
+    if (awaitingDeposit && !wrongChain) return paylinkStashed ? "Activate account" : undefined
     return `Claiming @${pendingTag}…`
   })()
   const pendingBody = (() => {
@@ -2343,9 +2340,7 @@ export function OnboardingScreen({
     if (awaitingDeposit && paylinkStashed) {
       return `@${pendingTag} is reserved. This payment funds the account — confirm to claim it.`
     }
-    if (awaitingDeposit) {
-      return `@${pendingTag} is reserved for you. Send the deposit to the address below and the tag is yours when the deposit arrives on zk.money.`
-    }
+    if (awaitingDeposit) return undefined
     return "Your claim is being confirmed. This can take a moment."
   })()
   // A claim the background driver cannot finish on its own: never published, escalated, or aged
@@ -2776,7 +2771,6 @@ export function OnboardingScreen({
         ) : (
           <RegistrationSheet
             tag={handle}
-            title={termsFree ? "Activate account" : "Get instant access"}
             reservedUntil={reservedUntil({ deadline: untilHint ?? 0 }, nowMs)}
             onClose={termsDismissible ? closeToInvite : undefined}
             // One thing at a time, as on the pending step: the terms stand aside while the passkey

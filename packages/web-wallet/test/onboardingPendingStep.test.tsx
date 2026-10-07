@@ -1436,7 +1436,7 @@ describe("pending step — the check control is the only affordance", () => {
     await render()
     expect(container.textContent).toContain("Deposit received")
     expect(container.textContent).toContain("Your deposit is in")
-    expect(container.textContent).not.toContain("Send at least")
+    expect(container.textContent).not.toMatch(/(Send|Deposit) at least/)
     expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
   })
 })
@@ -3314,7 +3314,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       await render("/claim")
       await settleReads()
       expect(termsValue("total")).not.toBe(ask("standard"))
-      expect(container.textContent).not.toContain("Send at least")
+      expect(container.textContent).not.toMatch(/(Send|Deposit) at least/)
       expect(container.textContent).not.toContain("01 January")
       expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
       expect(loadWalletIdentity()).toMatchObject({ address: L2_ADDRESS, pending: true })
@@ -3333,7 +3333,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(h.navigate).toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
     expect(h.navigate).not.toHaveBeenCalledWith("/", { replace: true })
     expect(loadWalletIdentity()).toMatchObject({ address: L2_ADDRESS, pending: true })
-    expect(container.textContent).not.toContain("Send at least")
+    expect(container.textContent).not.toMatch(/(Send|Deposit) at least/)
   })
 
   it("a free name that chose Deposit still gets the address, fee shown as waived", async () => {
@@ -3347,11 +3347,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     // The schedule fee is what the free tag still costs: it funds the network with the portal's cut.
     expect(termsValue("network-funding")).toBe(usd(75n * 10n ** 16n))
     expect(termsValue("total")).toBe(ask("earned_tag"))
-    expect(summary()).toContain(
-      `Send at least ${ask("earned_tag")} to activate your account. The tag is free, and ${usd(
-        75n * 10n ** 16n,
-      )} is network funding.`,
-    )
+    expect(summary()).toContain("to activate your account. The tag is free.")
     expect(button("Enter now, deposit later")).toBeTruthy()
     expect(container.textContent).not.toContain("all-set")
   })
@@ -3385,7 +3381,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await settleReads()
     const text = container.textContent!
     expect(text).toContain("@taga is reserved for you")
-    expect(text).toContain("Send at least $15.00 to claim your tag and activate your account.")
+    expect(text).toContain("Deposit at least $15.00")
     expect(text).toContain("NetworkSepolia")
     expect(termsValue("opening-balance")).toBe(usd(475n * 10n ** 16n))
     // The tag price is what the fee carries above the relayer's sweep; the sweep and the portal's
@@ -3393,7 +3389,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(termsValue("tag-price")).toBe(usd(95n * 10n ** 17n))
     expect(termsValue("network-funding")).toBe(usd(75n * 10n ** 16n))
     expect(termsValue("total")).toBe(ask("standard"))
-    expect(text).toContain("Reserved until")
+    expect(text).toContain("is reserved for you until")
     expect(checkControl()).toBeTruthy()
     expect(button("Register @taga")).toBeUndefined()
     expect(button("Enter now, deposit later")).toBeUndefined()
@@ -3418,11 +3414,6 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(termsValue("network-funding")).toBe(usd(75n * 10n ** 16n))
     expect(termsValue("opening-balance")).toBe(usd(425n * 10n ** 16n))
     expect(termsValue("total")).toBe(ask("earned_tag"))
-    expect(summary()).toContain(
-      `Send at least ${ask("earned_tag")} to activate your account. The tag is free, and ${usd(
-        75n * 10n ** 16n,
-      )} is network funding.`,
-    )
     // The ask, never the signed floor.
     expect(termsValue("total")).not.toBe(due(45n * 10n ** 17n))
 
@@ -3495,9 +3486,6 @@ describe("pending step — deposit feedback", () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
     // The ask is the quoted deposit; the top-up is priced to it, not to the chain's own floor.
-    expect(summary()).toContain(
-      `${seen(5n * 10n ** 18n)} of ${ask("standard")} received. Send at least`,
-    )
     expect(summary()).toContain(due(askedTotal("standard") - 5n * 10n ** 18n))
     expect(container.textContent).not.toContain("Deposit received")
     expect(container.textContent).not.toContain("Confirming your name")
@@ -3613,7 +3601,7 @@ describe("pending step — a reload with no signed quote left", () => {
     await settleReads()
     expect(paused()).toContain(REGISTRATIONS_PAUSED_NOTICE)
     expect(termsValue("total")).toBeUndefined()
-    expect(container.textContent).not.toContain("Send the deposit to the address below")
+    expect(container.textContent).not.toContain("Send your initial deposit")
     // The notice stands once, with the check control beside it rather than inside its sentence.
     expect(container.textContent!.split(REGISTRATIONS_PAUSED_NOTICE)).toHaveLength(2)
     expect(checkControl()).not.toBeNull()
@@ -3663,9 +3651,7 @@ describe("pending step — a quote past its deadline", () => {
     expect(container.textContent).toContain(`Refresh the deposit for @taga`)
     // The deadline is the claim signature's; the 7-day hold is not what ran out.
     expect(container.textContent).not.toContain("reservation")
-    expect(container.textContent).not.toContain(
-      `Send at least ${ask("standard")} to claim your tag`,
-    )
+    expect(container.textContent).not.toContain(`Deposit at least ${ask("standard")}`)
     expect(button("Refresh deposit amount")).toBeTruthy()
     expect(button("Register @taga")).toBeUndefined()
   })
@@ -3694,9 +3680,7 @@ describe("pending step — a quote past its deadline", () => {
     expect(loadRegistrationTerms(ACCOUNT)?.deadline).toBe(Number(freshDeadline))
     expect(getPendingStore().current()?.broadcast).toBe(true)
     expect(container.textContent).not.toContain(`Refresh the deposit for @taga`)
-    expect(summary()).toContain(
-      `Send at least ${ask("standard")} to claim your tag and activate your account.`,
-    )
+    expect(summary()).toContain(`Deposit at least ${ask("standard")}`)
   })
 
   it("a spent-rail replacement renews its reservation through the forced tick and keeps its manual sweep", async () => {
@@ -3864,7 +3848,7 @@ describe("the setup spinner applies what the hand-off decides", () => {
         await vi.advanceTimersByTimeAsync(0)
       })
       expect(h.resolveHandoff).not.toHaveBeenCalled()
-      expect(container.textContent).toContain("Get instant access")
+      expect(container.textContent).toContain("Show breakdown")
     } finally {
       h.aztec.obsidionWallet = wallet
       vi.useRealTimers()
@@ -3890,7 +3874,7 @@ describe("the setup spinner applies what the hand-off decides", () => {
         await vi.advanceTimersByTimeAsync(0)
       })
       expect(container.querySelector('[data-testid="handoff-entering"]')).toBeNull()
-      expect(container.textContent).toContain("Get instant access")
+      expect(container.textContent).toContain("Show breakdown")
     } finally {
       vi.useRealTimers()
     }
@@ -3911,7 +3895,7 @@ describe("the setup spinner applies what the hand-off decides", () => {
         await vi.advanceTimersByTimeAsync(60_000)
       })
       expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
-      expect(container.textContent).not.toContain("Get instant access")
+      expect(container.textContent).not.toContain("Show breakdown")
 
       await act(async () => {
         claim().resolve()
@@ -3991,7 +3975,7 @@ describe("the setup spinner applies what the hand-off decides", () => {
     })
     expect(container.textContent).toContain("claim-modal")
     expect(container.textContent).toContain("claim refused late")
-    expect(container.textContent).not.toContain("Get instant access")
+    expect(container.textContent).not.toContain("Show breakdown")
     expect(h.navigate).not.toHaveBeenCalled()
   })
 
@@ -4044,7 +4028,7 @@ describe("the setup spinner holds until there is something to enter on", () => {
       await settleHandoff()
       expect(h.resolveHandoff).not.toHaveBeenCalled()
       expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
-      expect(container.textContent).not.toContain("Get instant access")
+      expect(container.textContent).not.toContain("Show breakdown")
     } finally {
       h.aztec = { obsidionWallet: { wallet: true } }
     }
@@ -4066,7 +4050,7 @@ describe("the setup spinner holds until there is something to enter on", () => {
     expect(loadWalletIdentity()).toBeNull()
     expect(h.navigate).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
-    expect(container.textContent).not.toContain("Get instant access")
+    expect(container.textContent).not.toContain("Show breakdown")
 
     await act(async () => {
       release()
@@ -4169,7 +4153,7 @@ describe("the wallet keeps no signup of its own", () => {
       await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
       await act(async () => new Promise((r) => setTimeout(r, 0)))
       expect(assign).not.toHaveBeenCalled()
-      expect(container.textContent).toContain("Get instant access")
+      expect(container.textContent).toContain("Show breakdown")
     })
   })
 
@@ -4272,7 +4256,7 @@ describe("campaign hand-off — the bridge's material needs no tap", () => {
     await settleHandoff()
     expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
     expect(h.claimTag).not.toHaveBeenCalled()
-    expect(container.textContent).toContain("Get instant access")
+    expect(container.textContent).toContain("Show breakdown")
 
     await clickDeposit()
     expect(h.resolveHandoff).toHaveBeenCalledTimes(2)
@@ -4791,7 +4775,7 @@ describe("deposit terms step — before any passkey prompt", () => {
   it("closes paid terms only with the X before creating an account", async () => {
     await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
     await settleHandoff()
-    expect(container.textContent).toContain("Get instant access")
+    expect(container.textContent).toContain("Show breakdown")
     const close = container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
     expect(close).not.toBeNull()
 
@@ -4826,7 +4810,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(container.querySelector('[data-testid="invite-probe"]')?.textContent).toBe("false")
 
     await click("landing-signin")
-    expect(container.textContent).toContain("Get instant access")
+    expect(container.textContent).toContain("Show breakdown")
   })
 
   it("quotes the terms and the campaign's benefits, then goes on to the passkey", async () => {
@@ -4836,7 +4820,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     await click("landing-signin")
     await settleReads()
     const text = container.textContent!
-    expect(text).toContain("Activate account")
+    expect(text).toContain("Show breakdown")
     expect(text).toContain("@taga.zk.money")
     expect(text).toContain("The tag is free.")
     // The schedule arrives with the signed claim; the ask needs none, so the hint quotes it now
@@ -4847,7 +4831,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(termsValue("network-funding")).toBeUndefined()
     expect(termsValue("opening-balance")).toBeUndefined()
     expect(termsValue("tag-price")).toBe("Waived")
-    expect(text).toContain("Reserved until")
+    expect(text).toContain("is reserved for you until")
     expect(text).not.toContain("create-modal")
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(button("I'll do this later")).toBeTruthy()
@@ -4877,8 +4861,8 @@ describe("deposit terms step — before any passkey prompt", () => {
       await click("landing-signin")
       await settleReads()
       const text = container.textContent!
-      expect(text).toContain("Get instant access")
-      expect(text).toContain("Total to send$15.00")
+      expect(text).toContain("Show breakdown")
+      expect(text).toContain("Total to sendat least $15.00")
       expect(text).not.toContain("This payment covers your account")
       expect(text).not.toContain("Welcome")
       expect(button("Deposit $15.00")).toBeTruthy()
@@ -5844,8 +5828,10 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(sessionStorage.getItem(TICKET_STASH_KEY)).toBeNull()
       expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
       expect(container.textContent).toContain("paylink tickets are paused right now")
-      expect(container.textContent).toContain("Get instant access")
-      expect(container.textContent).toContain("Send the deposit to the address below")
+      expect(container.textContent).toContain("Show breakdown")
+      expect(container.textContent).toContain(
+        "Send your initial deposit and the tag is yours when it arrives.",
+      )
       expect(button("Claim your payment")).toBeUndefined()
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
       expect(getPendingStore().current()?.phase).toBe("awaiting_deposit")
@@ -6486,7 +6472,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
     await settleHandoff()
     expect(container.textContent).toContain("@taga.zk.money")
-    expect(container.textContent).toContain("Get instant access")
+    expect(container.textContent).toContain("Show breakdown")
     // Only the attempt with no tap so far, and it found no material.
     expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
     expect(h.claimTag).not.toHaveBeenCalled()

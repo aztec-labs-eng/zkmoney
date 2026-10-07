@@ -168,6 +168,7 @@ export function registrationOverLimit(input: {
 export function DepositAddressRow({
   address,
   kind,
+  ask,
   note,
   overLimit,
   capacityHold: hold,
@@ -176,6 +177,7 @@ export function DepositAddressRow({
   address: Address
   /** The schedule the deposit this row asks for was quoted on; rides the funnel event. */
   kind?: RegistrationKind
+  ask?: ReactNode
   /** Under the row: the live check of the address. */
   note?: ReactNode
   /** The ask is over a per-deposit limit: the address stays visible but is not offered to copy. */
@@ -216,6 +218,7 @@ export function DepositAddressRow({
             )}
           </span>
         </button>
+        {ask}
       </div>
       {note != null && <div className="ww-send-to__note">{note}</div>}
       {held && (

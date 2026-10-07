@@ -3,7 +3,7 @@
  * address is short, the schedule's fee and balance rows beneath it once each figure is read, and a
  * row left out where no read will bring one.
  */
-import React, { act } from "react"
+import React, { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { RegistrationKind } from "@obsidion/core/types"
@@ -21,8 +21,10 @@ vi.mock("../src/features/onboarding/OnboardingCard", () => ({
 }))
 vi.mock("../src/features/onboarding/steps/DepositAddress", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/steps/DepositAddress")>()),
-  DepositAddressRow: ({ overLimit }: { overLimit?: string }) => (
-    <div data-testid="address-row" data-over-limit={overLimit ?? ""} />
+  DepositAddressRow: ({ overLimit, ask }: { overLimit?: string; ask?: ReactNode }) => (
+    <div data-testid="address-row" data-over-limit={overLimit ?? ""}>
+      {ask}
+    </div>
   ),
   DepositPayBlock: ({
     total,
@@ -136,12 +138,14 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
     await render({ received: dai(5) })
     expect(container.textContent).toContain(`${seen(dai(5))} of ${due(dai(15))} received`)
     expect(container.textContent).toContain(due(dai(10)))
+    expect(summary()).toContain("more of the same token on Sepolia")
+    expect(summary()).not.toContain("USDC")
   })
 
   it("takes a deposit that clears the floor without reaching the ask", async () => {
     await render({ received: dai(14.7) })
     expect(container.textContent).toContain(seen(dai(14.7)))
-    expect(container.textContent).not.toContain("Send at least")
+    expect(container.textContent).not.toMatch(/(Send|Deposit) at least/)
   })
 
   it("asks the full total before any schedule read lands", async () => {
@@ -289,14 +293,10 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
     expect(payBlock()).toBeNull()
   })
 
-  it("names what to send and where, with logos, right under the ask", async () => {
+  it("names what to send and where", async () => {
     await render({})
-    const funding = container.querySelector('[data-testid="registration-sheet-funding"]')
-    expect(funding?.textContent).toContain("DAI, USDC or USDT")
-    expect(funding?.textContent).toMatch(/on\s+Sepolia/)
-    expect(funding?.textContent).toContain("Other tokens or networks can't be recovered.")
-    // One logo per funding token, plus the network's.
-    expect(funding?.querySelectorAll("img").length).toBe(4)
+    expect(summary()).toContain("DAI, USDC or USDT on Sepolia to claim your tag.")
+    expect(summary()).toContain("Other tokens or networks can't be recovered.")
   })
 
   it("adds a line about the arrival for a deposit sent in another stablecoin", async () => {
