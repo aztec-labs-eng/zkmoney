@@ -12,7 +12,7 @@ The tables map every profile field and the adjacent build and browser inputs. Th
 | `current`, `versions` | Selects the active deployment snapshot. Old entries can remain alongside new ones. | Select an existing version in the card; JSON editing can add a version. |
 | `shared.rollupVersion` | Chooses wallet storage partition and must match the L1 portal and node identity. | Show as a deployment identity with a matching-chain warning, not an ordinary text preference. |
 | `shared.l1ChainId` | Schema derives it from `network`; the app also derives it from the build network. | Read-only derived value. |
-| `shared.xmtpEnv` | Selects XMTP environment unless `VITE_XMTP_ENV` overrides it. | Editable with effective-source display. |
+| `shared.xmtpEnv` | Selects the XMTP environment. The profile wins even if `VITE_XMTP_ENV` is present in the build. | Editable in the profile JSON. |
 | `versions[current].nodeUrl` | Default Aztec node, unless a saved endpoint or `VITE_NODE_URL` wins. Node choice also partitions PXE data and scan cursors. | Editable with saved/build/profile precedence visible. |
 | `versions[current].l1RpcUrl` | Default Ethereum RPC, unless a saved endpoint or `VITE_L1_RPC_URL` wins. The chain and `eth_simulateV1` are checked. | Editable with precedence visible. |
 | `versions[current].accountServiceUrl` | Account service URL, even when `VITE_ACCOUNT_SERVICE_URL` is baked into the bundle. Local SIP ports 5060/5061 use the same-origin `/svc/account` proxy because browsers refuse those ports. | Editable with effective-source display. |
@@ -32,7 +32,8 @@ Sources: `packages/config-client/src/schema.ts`, `walletProfile.ts`, `toContract
 | --- | --- | --- |
 | `VITE_CONFIG_PROFILE_URL`, `VITE_CONFIG_EXPECTED_PROFILE_ID`, `VITE_NETWORK` | Build-selected source and identity. Only Desktop can override the URL through its launcher today. | Show the source and identity. A browser-local draft can replace the document body while retaining the build identity. |
 | Saved endpoint settings | Node URL/API key, L1 RPC URL, enclave URL win over defaults. | Keep the existing Endpoints editor; show its precedence in the config editor. |
-| `VITE_NODE_URL`, `VITE_NODE_API_KEY`, `VITE_L1_RPC_URL`, `VITE_XMTP_ENV` | Can mask profile edits. The key is tied to the default node. | Show effective values and source. Decide whether the preview editor also needs an override layer for these values. |
+| `VITE_NODE_URL`, `VITE_NODE_API_KEY`, `VITE_L1_RPC_URL` | Can mask profile edits. The key is tied to the default node. | Show effective values and source. Decide whether the preview editor also needs an override layer for these values. |
+| `VITE_XMTP_ENV` | Ignored by profile boot; `shared.xmtpEnv` owns the XMTP environment. | Keep the profile value authoritative. |
 | `VITE_ACCOUNT_SERVICE_URL` | Ignored by profile boot; the selected profile version owns the account-service URL. | Keep the profile value authoritative. |
 | `VITE_ENCLAVE_URL` | Explicit routing override; otherwise sandbox proxy or manifest enclave URL. The manifest, not the profile, supplies the default enclave. | Keep endpoint override separate from the Oxide deployment group. |
 | `VITE_PASSKEY_ENVIRONMENT`, `VITE_PASSKEY_RP_ID`, `VITE_PASSKEY_RP_NAME` | Determine RP and ceremony identity. RP changes can make existing passkeys unusable. | Build identity/diagnostic, not a profile field. |
@@ -64,3 +65,5 @@ pnpm dev --host 127.0.0.1
 ```
 
 Open `http://127.0.0.1:5173/settings?demo=recovery` for a seeded UI walkthrough, then Settings → Advanced → Config profile. Demo mode uses its own in-memory profile; a saved draft applies when the real wallet boots without `?demo=recovery`. Keep both local services running. If the wallet reports `profile fetch failed: Load failed`, check `http://localhost:8083/health` and restart the sandbox stack if that health check fails. A generated sandbox profile expires after 24 hours; rerun `pnpm sandbox:up` when it expires.
+
+To test L1 chain 1 locally, the Vite build must set `VITE_NETWORK=mainnet` and point at a mainnet profile with `network: "mainnet"` and `shared.l1ChainId: 1`. `VITE_CONFIG_EXPECTED_PROFILE_ID` must equal that document's `profileId`; the ID is an identity string, not the chain selector, though using `sandbox` for a mainnet profile would be misleading. The mainnet profile must also satisfy the existing HTTPS endpoint, Oxide SHA pin, and Predicate screening rules. The generated sandbox profile cannot be changed to chain 1 inside the editor while the build still expects `sandbox` network, because schema validation rejects that combination.

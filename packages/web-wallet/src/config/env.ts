@@ -104,9 +104,7 @@ export type WebWalletConfig = {
   enclaveUrl: string
   /** Real WASM proving in the browser (overrides the per-network default). */
   proverEnabled: boolean
-  /**
-   * XMTP network. Every build defaults to `"dev"`; `VITE_XMTP_ENV` overrides.
-   */
+  /** XMTP network from the selected config profile. */
   xmtpEnv: "local" | "dev" | "production"
   /**
    * Google OAuth web client id for email-locked paylink claims (OIDC id_token popup). Unset means
@@ -119,19 +117,6 @@ export type WebWalletConfig = {
    * policy oxide's relayer enforces, or the client verdict and the relayer's disagree.
    */
   predicate?: PredicateScreeningConfig
-}
-
-const XMTP_ENVS = ["local", "dev", "production"] as const
-
-function resolveXmtpEnv(
-  env: Record<string, string | undefined>,
-  network: Network,
-): WebWalletConfig["xmtpEnv"] {
-  const raw = env.VITE_XMTP_ENV ?? (network === Network.MAINNET ? "production" : "dev")
-  if (!(XMTP_ENVS as readonly string[]).includes(raw)) {
-    throw new Error(`Unknown VITE_XMTP_ENV "${raw}" (expected ${XMTP_ENVS.join("|")})`)
-  }
-  return raw as WebWalletConfig["xmtpEnv"]
 }
 
 /** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
@@ -287,7 +272,7 @@ export function resolveNetwork(env: Record<string, string | undefined>): Network
  */
 export type BaseWebWalletConfig = Omit<
   WebWalletConfig,
-  "oxideProfile" | "endpoints" | "nodeEndpointDigest" | "profileRollupVersion"
+  "oxideProfile" | "endpoints" | "nodeEndpointDigest" | "profileRollupVersion" | "xmtpEnv"
 >
 
 /** The campaign URL as baked, once its origin has passed the hand-off's rule (see campaignOrigin.ts). */
@@ -325,7 +310,6 @@ export function loadConfig(
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: defaultEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
-    xmtpEnv: resolveXmtpEnv(env, network),
     googleClientId: env.VITE_GOOGLE_CLIENT_ID || undefined,
     predicate: resolvePredicateConfig(env, network),
   }
@@ -433,7 +417,7 @@ function mergeProfileConfig(
     // A loopback origin keeps `loadConfig`'s value — sandbox's browser-restricted port needs the
     // same-origin proxy, which a document (absolute URLs only) cannot express.
     accountServiceUrl: accountServiceFrom(boot),
-    xmtpEnv: env.VITE_XMTP_ENV ? base.xmtpEnv : boot.profile.shared.xmtpEnv,
+    xmtpEnv: boot.profile.shared.xmtpEnv,
     oxideProfile,
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
   }

@@ -98,7 +98,6 @@ export function ConfigProfileModal({ onClose }: { onClose: () => void }) {
   const overridden = [
     import.meta.env.VITE_NODE_URL && "L2 RPC",
     import.meta.env.VITE_L1_RPC_URL && "L1 RPC",
-    import.meta.env.VITE_XMTP_ENV && "XMTP",
   ].filter(Boolean)
 
   const save = () => {

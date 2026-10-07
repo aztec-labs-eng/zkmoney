@@ -122,7 +122,7 @@ describe("profile mode", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
-  it("build overrides win for node, L1 RPC and XMTP, while the profile owns account service", async () => {
+  it("build overrides win for RPCs, while the profile owns XMTP and account service", async () => {
     const result = await boot(
       {
         ...PROFILE_ENV,
@@ -137,7 +137,7 @@ describe("profile mode", () => {
     expect(result.config.nodeUrl).toBe("http://env-node.test")
     expect(result.config.l1RpcUrl).toBe("http://env-l1.test")
     expect(result.config.accountServiceUrl).toBe("http://profile-account.test")
-    expect(result.config.xmtpEnv).toBe("production")
+    expect(result.config.xmtpEnv).toBe("local")
   })
 
   it("routes only the browser-restricted local account-service port through the proxy", async () => {
@@ -215,6 +215,24 @@ describe("boot failures are fatal — never a silent registry fallback", () => {
     expect(result.config.nodeUrl).toBe("https://node.example")
     expect(result.config.oxideProfile.expectedGitSha).toBe("a".repeat(40))
     expect(result.contractServiceOptions.source).toBe("profile")
+  })
+
+  it("a profile id can match the build independently of the mainnet network", async () => {
+    const doc = mainnetProfile()
+    doc.profileId = "sandbox"
+
+    const result = await boot({ ...MAINNET_ENV, ...PROFILE_ENV }, serve(doc))
+    expect(result.config.l1ChainId).toBe(1)
+    expect(result.config.network).toBe("mainnet")
+  })
+
+  it("a sandbox profile cannot declare mainnet's L1 chain id", async () => {
+    const doc = sandboxProfile()
+    doc.shared.l1ChainId = 1
+
+    await expect(boot(PROFILE_ENV, serve(doc))).rejects.toThrow(
+      /l1ChainId 1 does not match network "sandbox"/,
+    )
   })
 
   it("any rollupVersion boots — the profile id is what binds a build to a document", async () => {
