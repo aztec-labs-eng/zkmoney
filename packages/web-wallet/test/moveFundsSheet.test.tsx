@@ -4,9 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const ONE = 10n ** 18n
 const state = vi.hoisted(() => ({
-  position: { shares: 100n * 10n ** 18n, value: 105n * 10n ** 18n, apy: 0.055, readAt: 1 } as {
+  position: {
+    shares: 100n * 10n ** 18n,
+    value: 105n * 10n ** 18n,
+    sharePrice: 105n * 10n ** 16n,
+    apy: 0.055,
+    readAt: 1,
+  } as {
     shares: bigint
     value: bigint
+    sharePrice: bigint
     apy?: number
     readAt: number
   } | null,
@@ -21,6 +28,13 @@ vi.mock("@obsidion/front-core", () => ({
     }
   },
   useSavings: () => ({ position: state.position, quote: state.quote, move: state.move }),
+  SHARE: 10n ** 18n,
+  savingsPaybackYears: (net: bigint, fee: bigint, apy: number) =>
+    fee <= 0n
+      ? 0
+      : net <= 0n || !(apy > 0)
+      ? Infinity
+      : Math.log1p(Number(fee) / Number(net)) / Math.log1p(apy),
   useBalance: () => ({ walletAsset: { balanceAtomic: state.balance }, assetsLoaded: true }),
   normalizeAmountInput: (v: string) => v,
   tokenAmount: (v: string) => v,
@@ -79,7 +93,13 @@ import { MoveFundsSheet, sharesFor } from "../src/features/savings/MoveFundsShee
 let host: HTMLDivElement
 let root: Root
 beforeEach(() => {
-  state.position = { shares: 100n * 10n ** 18n, value: 105n * 10n ** 18n, apy: 0.055, readAt: 1 }
+  state.position = {
+    shares: 100n * 10n ** 18n,
+    value: 105n * 10n ** 18n,
+    sharePrice: 105n * 10n ** 16n,
+    apy: 0.055,
+    readAt: 1,
+  }
   state.balance = 50n * 10n ** 18n
   host = document.createElement("div")
   document.body.append(host)
@@ -110,7 +130,13 @@ const type = (value: string) =>
   })
 const button = (label: string) =>
   [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!
-const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(500)))
+// The debounce, then the quote and the quote of the way back, each a tick of microtasks.
+const settle = () =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(500)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(0)
+  })
 
 describe("MoveFundsSheet", () => {
   it("quotes a move in off the typed DAI and confirms the burn of that amount", async () => {
@@ -131,7 +157,13 @@ describe("MoveFundsSheet", () => {
 
   it("moves out in shares worth the typed dollars, and every share for MAX", async () => {
     // A position worth $714.287899…: MAX shows the cents, rounded down, and takes every share.
-    state.position = { shares: 700n * ONE, value: 714287899390558444472n, apy: 0.055, readAt: 1 }
+    state.position = {
+      shares: 700n * ONE,
+      value: 714287899390558444472n,
+      sharePrice: 714287899390558444472n / 700n,
+      apy: 0.055,
+      readAt: 1,
+    }
     act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
     expect(host.textContent).toContain("Move to Main")
     expect(host.textContent).toContain("Available: $714.29")
@@ -157,7 +189,8 @@ describe("MoveFundsSheet", () => {
     act(() => button("MAX").click())
     await settle()
     expect(input().value).toBe("50.12")
-    expect(state.quote).toHaveBeenLastCalledWith("in", state.balance)
+    // The way back is quoted after it, so this is not the last call.
+    expect(state.quote).toHaveBeenCalledWith("in", state.balance)
     act(() => button("Review").click())
     await act(async () => button("Confirm move").click())
     expect(state.move).toHaveBeenCalledWith("in", state.balance, expect.any(Function))
@@ -193,5 +226,34 @@ describe("sharesFor", () => {
     expect(sharesFor(position, 105n)).toBe(100n)
     expect(sharesFor(position, 200n)).toBe(100n)
     expect(sharesFor({ shares: 0n, value: 0n }, 5n)).toBe(0n)
+  })
+})
+
+describe("MoveFundsSheet, fees there and back", () => {
+  it("warns when a move in takes over a year to earn back its fees there and back", async () => {
+    // Fees of $2 each way: $10 in lands $8, which earns $4 back in about eight years at 5.5%.
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    const back = (8n * ONE * ONE) / (105n * 10n ** 16n)
+    expect(state.quote).toHaveBeenCalledWith("out", back)
+    expect(host.textContent).toContain(
+      "Small move: at 5.5% APY it takes about 8 years to earn back the $4.00 in fees to move there and back.",
+    )
+    expect(button("Review").disabled).toBe(false)
+  })
+
+  it("stays quiet for a move that earns its fees back within a year, and without a rate", async () => {
+    state.balance = 10_000n * ONE
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("5000")
+    await settle()
+    expect(host.textContent).toContain("Savings receives≈ $4,998.00")
+    expect(host.textContent).not.toContain("Small move")
+    state.position = { ...state.position!, apy: undefined }
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    expect(host.textContent).not.toContain("Small move")
   })
 })

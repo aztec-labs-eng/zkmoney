@@ -3,6 +3,8 @@ import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   SavingsFeeError,
+  savingsPaybackYears,
+  SHARE,
   useBalance,
   useSavings,
   type SavingsDirection,
@@ -24,6 +26,7 @@ import {
 } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
+import { Warning } from "../../ui/Warning"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 import { useBusyLabel } from "../operations/operations"
@@ -32,6 +35,17 @@ import { useUserFlowActive } from "../provingGate"
 import { apyPercent } from "./EarningsCalculator"
 
 const QUOTE_DEBOUNCE_MS = 400
+
+/** A payback time in the unit that fits: days under two months, months under two years, else years. */
+export function paybackLabel(years: number): string {
+  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
+  if (years * 12 < 2) return unit(Math.max(1, Math.round(years * 365)), "day")
+  if (years < 2) return unit(Math.round(years * 12), "month")
+  return unit(Math.round(years), "year")
+}
+
+/** A move in pays fees there and back; past a year of earnings to recover them, the sheet says so. */
+const PAYBACK_WARNING_YEARS = 1
 
 /** The shares worth `value` DAI at the position's price; every share for the whole value. */
 export function sharesFor(
@@ -67,6 +81,8 @@ export function MoveFundsSheet({
   const [priced, setPriced] = useState<{
     key: string
     quote?: SavingsQuote
+    /** This quote's fee plus the fee of moving its net back, for a move in with a priced position. */
+    roundTrip?: bigint
     error?: string
   } | null>(null)
   const [quoting, setQuoting] = useState(false)
@@ -116,7 +132,17 @@ export function MoveFundsSheet({
     const timer = setTimeout(() => {
       quote(direction, burnAtomic)
         .then(
-          (result) => !stale && setPriced({ key, quote: result }),
+          async (result) => {
+            // Moving in pays fees there and back: the way back is quoted for the net that lands.
+            const roundTrip =
+              direction === "in" && position && position.sharePrice > 0n
+                ? await quote("out", (result.net * SHARE) / position.sharePrice).then(
+                    (back) => result.fee + back.fee,
+                    () => undefined,
+                  )
+                : undefined
+            if (!stale) setPriced({ key, quote: result, roundTrip })
+          },
           (err: unknown) =>
             !stale &&
             setPriced({
@@ -137,6 +163,19 @@ export function MoveFundsSheet({
 
   const current = priced?.key === key ? priced : null
   const quoted = current?.quote
+  const payback =
+    direction === "in" && quoted && current?.roundTrip !== undefined && position?.apy !== undefined
+      ? savingsPaybackYears(quoted.net, current.roundTrip, position.apy)
+      : undefined
+  const smallMove =
+    payback !== undefined &&
+    position?.apy !== undefined &&
+    current?.roundTrip !== undefined &&
+    payback > PAYBACK_WARNING_YEARS
+      ? `Small move: at ${apyPercent(position.apy)} APY it takes about ${paybackLabel(
+          payback,
+        )} to earn back the ${usdAtomic(current.roundTrip)} in fees to move there and back.`
+      : undefined
   const valid = burnAtomic !== undefined && burnAtomic > 0n && !overspent && quoted !== undefined
   const figure = (value: bigint | undefined) =>
     quoting ? "…" : value === undefined ? "$--" : usdAtomic(value)
@@ -278,6 +317,7 @@ export function MoveFundsSheet({
                 time.
               </p>
             )}
+            {smallMove && <Warning tone="warning" title={smallMove} />}
           </div>
           <PrimaryGradientButton
             title="Review"

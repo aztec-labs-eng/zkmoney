@@ -12,6 +12,16 @@ export const savingsValue = (shares: bigint, sharePrice: bigint): bigint =>
 const MS_PER_YEAR = 365 * 24 * 60 * 60 * 1000
 
 /**
+ * Years until `net` earns back `fee` at `apy`: `net × ((1 + apy)^t − 1) = fee`. Infinite with no
+ * rate, nothing to grow, or a fee it can never reach; zero without a fee.
+ */
+export function savingsPaybackYears(net: bigint, fee: bigint, apy: number): number {
+  if (fee <= 0n) return 0
+  if (net <= 0n || !(apy > 0)) return Infinity
+  return Math.log1p(Number(fee) / Number(net)) / Math.log1p(apy)
+}
+
+/**
  * `valueAtomic` carried from `readAt` to `now` at `apy`: the between-reads estimate behind the
  * ticking figure. A rate at or below zero, or an unknown one, projects nothing. (Harry's, #2198.)
  */

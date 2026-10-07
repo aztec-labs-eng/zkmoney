@@ -17,6 +17,13 @@
     { "action": "click", "role": "button", "name": "MAX", "exact": true },
     { "action": "wait", "ms": 700 },
     { "action": "screenshot", "file": "move-sheet-max.png", "state": "Move funds sheet at MAX" },
+    { "action": "fill", "label": "Amount to move", "value": "10" },
+    { "action": "wait", "ms": 900 },
+    {
+      "action": "screenshot",
+      "file": "move-sheet-small.png",
+      "state": "Move funds sheet, a small move"
+    },
     { "action": "click", "role": "button", "name": "Close", "exact": true, "first": true },
     { "action": "click", "role": "button", "name": "Calculator", "exact": true },
     { "action": "waitFor", "label": "Rate" },
