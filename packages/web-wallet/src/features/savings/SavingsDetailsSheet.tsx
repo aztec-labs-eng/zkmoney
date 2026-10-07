@@ -70,7 +70,7 @@ export function SavingsDetailsSheet({
         </span>
       </div>
       <p className="ww-savings-sheet__rate">
-        <b>{apy === undefined ? "—" : apyPercent(apy)}</b> per year · variable · paid daily
+        <b>{apy === undefined ? "—" : apyPercent(apy)}</b> per year · variable · accrues every block
       </p>
       <p className="ww-sheet__note">
         Funds you move to Savings are swapped to USDS, a dollar stablecoin issued by Sky, and placed
@@ -90,7 +90,7 @@ export function SavingsDetailsSheet({
           <b>Variable, set by Sky governance</b>
         </DepositFact>
         <DepositFact label="Rewards">
-          <b>Accrue every block, credited daily</b>
+          <b>Accrue every block</b>
         </DepositFact>
         <DepositFact label="Liquidity">
           <b>Move back or withdraw any time, no lock-up</b>

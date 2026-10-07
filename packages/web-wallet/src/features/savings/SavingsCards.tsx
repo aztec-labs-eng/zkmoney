@@ -6,7 +6,7 @@ import { SavingsDetailsSheet } from "./SavingsDetailsSheet"
 
 const HOW_IT_WORKS = [
   "Funds are swapped to USDS and added to your private vault.",
-  "USDS earns the Sky Savings Rate. Rewards accrue every block and are credited daily.",
+  "USDS earns the Sky Savings Rate. Rewards accrue every block.",
   "No lock-up. You can transfer out of savings at any time.",
 ]
 

@@ -269,8 +269,8 @@ export function EarningsCalculator({
         </tbody>
       </table>
       <p className="ww-sheet__note">
-        Projection assumes {rateLabel} holds and rewards compound daily. The rate is variable, so
-        real earnings will differ.
+        Projection assumes {rateLabel} holds and rewards compound every block. The rate is variable,
+        so real earnings will differ.
       </p>
       <PrimaryGradientButton
         title={`Move ${whole(start)} to Savings`}
