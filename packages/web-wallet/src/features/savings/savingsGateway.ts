@@ -24,6 +24,7 @@ import {
   readSavingsPosition,
   readSavingsVault,
   resolveSkyFactory,
+  savingsValue,
   settleSavingsMoves,
   tupleField,
   type SavingsDeployments,
@@ -36,6 +37,7 @@ import {
 } from "@obsidion/front-core"
 import { useSyncExternalStore } from "react"
 import { formatUnits, type Address, type Hex } from "viem"
+import { usdAtomic } from "../../ui/format"
 import { getConfig, type ProfileAsset, type WebWalletConfig } from "../../config/env"
 import { getAssetTuple, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
@@ -123,6 +125,26 @@ function once<T>(make: () => Promise<T>): () => Promise<T> {
     }
     return pending
   }
+}
+
+/**
+ * What the tray and the bell call a move while it sends: its dollar value and where it goes, the
+ * shares of a move out priced at the vault's share price. Without a price the line names only the
+ * route.
+ */
+export function moveSummary(
+  direction: SavingsDirection,
+  amount: bigint,
+  sharePrice?: bigint,
+): string {
+  const to = direction === "in" ? "Savings" : "Main"
+  const value =
+    direction === "in"
+      ? amount
+      : sharePrice === undefined
+      ? undefined
+      : savingsValue(amount, sharePrice)
+  return value === undefined ? `Savings to ${to}` : `${usdAtomic(value)} to ${to}`
 }
 
 export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): SavingsSource {
@@ -287,11 +309,21 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     return move
   }
 
-  const move: SavingsSource["move"] = (direction, amount, onStage) => {
-    const figure = `$${formatUnits(amount, DEFAULT_DECIMALS)}`
-    const summary = direction === "in" ? `${figure} to Savings` : `${figure} to Main`
+  const move: SavingsSource["move"] = async (direction, amount, onStage) => {
+    // A move out burns shares; the tray names their dollar value at the vault's share price.
+    const sharePrice =
+      direction === "out"
+        ? await read().then(
+            (position) => position.sharePrice,
+            () => undefined,
+          )
+        : undefined
     return runOperation(
-      { operationId: nextOperationId("withdraw"), flow: "savings", summary },
+      {
+        operationId: nextOperationId("withdraw"),
+        flow: "savings",
+        summary: moveSummary(direction, amount, sharePrice),
+      },
       (op) => moveFlow(op, direction, amount, onStage),
     )
   }
