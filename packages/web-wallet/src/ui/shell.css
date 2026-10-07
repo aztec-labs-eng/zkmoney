@@ -3525,23 +3525,22 @@
   background: #627eea;
   box-shadow: 0 0 0 2px var(--surface-sheet);
 }
+/* A fact card (.ww-sheet__facts) with the code centered above its rows. */
 .ww-deposit-sheet__card {
-  /* The pill, the code and the address share one width. */
   --deposit-tile: 180px;
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  width: 220px;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 16px 20px;
-  border-radius: 12px;
-  background: #2c2c2c;
 }
 .ww-deposit-sheet__qr-wrap {
   position: relative;
+  align-self: center;
+  margin-bottom: 4px;
+}
+/* The address is a row of its own: the label above, the hex in full below, wrapping inside the card. */
+.ww-deposit-sheet__fact--address {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  text-align: left;
 }
 /* A white tile: cameras read dark-on-light codes that inverted ones defeat. */
 .ww-deposit-sheet__qr {
@@ -3591,20 +3590,16 @@
   white-space: nowrap;
   transform: translate(-50%, -50%);
 }
-.ww-deposit-sheet__card--live {
-  width: 372px;
-}
 .ww-deposit-sheet__live {
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   width: 100%;
-  margin-top: 8px;
   padding-top: 12px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
-  text-align: center;
+  text-align: left;
 }
 .ww-deposit-sheet__live .ww-deposit-sheet__status-text {
-  align-items: center;
+  align-items: flex-start;
 }
 .ww-deposit-sheet__live b {
   display: inline-flex;
@@ -3650,32 +3645,20 @@
   border-radius: 50%;
   background: var(--accent-green);
 }
-.ww-deposit-sheet__pill {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: var(--deposit-tile);
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: #373737;
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-.ww-deposit-sheet__pill b {
-  font-weight: 500;
-  color: var(--text-primary);
-}
 /* The address copies on press; the ends brighten on hover to say so. */
 .zkm-btn-reset.ww-deposit-sheet__addr {
-  width: var(--deposit-tile);
-  font-size: 11px;
+  width: 100%;
+  font-size: 13px;
   line-height: 1.4;
   color: var(--text-secondary);
-  text-align: center;
+  text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+/* The broadcast line sits as a row's value, flush with the other values. */
+.ww-deposit-sheet__card .ww-send-to__note {
+  margin-top: 0;
+  text-align: right;
 }
 .zkm-btn-reset.ww-deposit-sheet__addr:hover:not(:disabled) {
   color: var(--text-primary);
@@ -3845,20 +3828,6 @@
 @media (max-width: 640px) {
   .ww-deposit-warning.ww-deposit-sheet {
     padding: 32px 24px;
-  }
-  /* The address fits one line: the card spans the sheet and the hex scales with the screen. */
-  .ww-deposit-sheet__card {
-    width: 100%;
-    padding: 16px 12px;
-  }
-  .ww-deposit-sheet__pill,
-  .ww-deposit-sheet__addr {
-    width: 100%;
-  }
-  .ww-deposit-sheet__addr {
-    font-size: clamp(9px, 2.8vw, 11px);
-    white-space: nowrap;
-    overflow-wrap: normal;
   }
 }
 /* ── Accountless payment request (/request with no account) ───────────────── */
