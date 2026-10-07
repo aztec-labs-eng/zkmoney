@@ -5,7 +5,7 @@
 
 locals {
   frontend_name       = "launch-campaign-frontend-${var.environment}"
-  basic_auth_required = coalesce(var.basic_auth_required, var.environment == "dev")
+  basic_auth_required = coalesce(var.basic_auth_required, false)
   # Region in the name for the same reason as the OG bucket (main.tf).
   frontend_bucket_name = "zkmoney-launch-campaign-frontend-${var.environment}-${local.region}"
   frontend_origin_id   = "frontend-s3"

@@ -46,6 +46,7 @@ vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: allowance.snapshot, refresh: allowance.refresh }),
 }))
 vi.mock("../src/ui/ContractAddressesModal", () => ({ ContractAddressesModal: () => null }))
+vi.mock("../src/dev/ConfigProfileModal", () => ({ ConfigProfileModal: () => null }))
 vi.mock("../src/ui/EndpointsModal", () => ({
   EndpointsModal: () => null,
   customEndpointsLabel: () => undefined,

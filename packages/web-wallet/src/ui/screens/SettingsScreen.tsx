@@ -170,7 +170,7 @@ export function SettingsScreen() {
         <Section label="Advanced">
           {import.meta.env.VITE_CONFIG_EDITOR === "true" && (
             <SettingsRow
-              icon="file-copy"
+              icon="pencil"
               label="Config profile"
               onClick={() => setModal("config")}
               trailing={<RowChevron />}

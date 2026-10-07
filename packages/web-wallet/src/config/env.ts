@@ -278,7 +278,12 @@ export function resolveNetwork(env: Record<string, string | undefined>): Network
  */
 export type BaseWebWalletConfig = Omit<
   WebWalletConfig,
-  "oxideProfile" | "endpoints" | "nodeEndpointDigest" | "profileRollupVersion" | "xmtpEnv" | "assets"
+  | "oxideProfile"
+  | "endpoints"
+  | "nodeEndpointDigest"
+  | "profileRollupVersion"
+  | "assets"
+  | "xmtpEnv"
 >
 
 /** The campaign URL as baked, once its origin has passed the hand-off's rule (see campaignOrigin.ts). */

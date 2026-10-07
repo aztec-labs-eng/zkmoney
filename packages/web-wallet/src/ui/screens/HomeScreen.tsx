@@ -8,7 +8,7 @@ import {
   ProgressSpinner,
   Spinner,
 } from "@obsidion/web-ds"
-import { useBalance, useSavings, type SavingsDirection } from "@obsidion/front-core"
+import { type SavingsDirection, savingsEarned, useBalance, useSavings } from "@obsidion/front-core"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../DepositArt"
 import { HighGasNotice } from "../HighGasNotice"
@@ -125,15 +125,14 @@ export function HomeScreen() {
         {f.ticking}
       </small>
     ) : null
-  const { entries, savingsEntries, savingsHydrated, savingsBasis, hydrated, detailModals } =
+  const { entries, savingsEntries, savingsHydrated, savingsLedger, hydrated, detailModals } =
     useActivityEntries()
   const savingsText = hideBal ? HIDDEN : savingsFigure?.whole ?? "—"
-  // Earnings above deposits: the value (ticking when it ticks) less the moves' cost basis.
+  // Earnings to date: the value (ticking when it ticks) plus what left, less what was put in.
+  // Shown while there is a position or a counted move.
   const earned =
-    savingsBasis !== undefined &&
-    estimate.value !== undefined &&
-    (savings.position?.shares ?? 0n) > 0n
-      ? estimate.value - savingsBasis
+    savingsLedger && ((savings.position?.shares ?? 0n) > 0n || savingsLedger.counted > 0)
+      ? savingsEarned(savingsLedger, estimate.value ?? 0n)
       : undefined
   const totalText = hideBal ? HIDDEN : totalFigure?.whole ?? "—"
   const balanceText = onSavings ? savingsText : mainText

@@ -14,7 +14,9 @@ const state = vi.hoisted(() => ({
   clearClaimStash: vi.fn(),
   endpoints: {} as Record<"node" | "l1Rpc" | "enclave", { source: string; isDefault: boolean }>,
   savings: { available: false, position: null as unknown, hydrated: false, moves: [] as unknown[] },
-  savingsBasis: undefined as bigint | undefined,
+  savingsLedger: undefined as
+    | { putIn: bigint; takenOut: bigint; counted: number; shares: bigint; excluded: never[] }
+    | undefined,
 }))
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
@@ -35,6 +37,8 @@ vi.mock("@obsidion/front-core", () => ({
   INTERRUPTED_ERRORS: {},
   // Flat between reads: the estimate is the last read value.
   projectValueAtomic: (value: bigint) => value,
+  savingsEarned: (ledger: { putIn: bigint; takenOut: bigint }, valueNow: bigint) =>
+    valueNow + ledger.takenOut - ledger.putIn,
   useAztecContext: () => ({}),
   useContractServiceContext: () => ({}),
   formatDateLabel: () => "Today",
@@ -176,7 +180,7 @@ vi.mock("../src/ui/screens/useActivityEntries", () => ({
     ],
     savingsEntries: [],
     savingsHydrated: true,
-    savingsBasis: state.savingsBasis,
+    savingsLedger: state.savingsLedger,
     hydrated: true,
   }),
 }))
@@ -194,7 +198,7 @@ beforeEach(() => {
   state.fresh = false
   state.endpoints = { node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
   state.savings = { available: false, position: null, hydrated: false, moves: [] }
-  state.savingsBasis = undefined
+  state.savingsLedger = undefined
   claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
   resetRunningClaimsForTests()
 })
@@ -369,28 +373,50 @@ describe("Savings earnings", () => {
     hydrated: true,
     moves: [],
   }
-  it("says what the position earned above its moves' cost basis", async () => {
+  const ledger = (putIn: bigint, takenOut = 0n, counted = 1) => ({
+    putIn,
+    takenOut,
+    counted,
+    shares: 100n * WAD,
+    excluded: [] as never[],
+  })
+  it("says what the position earned to date: its value plus what left, less what was put in", async () => {
     state.savings = funded
-    state.savingsBasis = 980n * WAD
+    state.savingsLedger = ledger(980n * WAD, 30n * WAD, 2)
     await renderHome(true, "/savings")
-    expect(host.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$20.00 earned")
+    expect(host.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$50.00 earned")
     expect(host.querySelector(".ww-earn-hero__rewards b")?.hasAttribute("data-positive")).toBe(true)
+  })
+
+  it("shows a tiny gain as +$0.00, and keeps showing once everything has moved out", async () => {
+    state.savings = funded
+    state.savingsLedger = ledger(1000n * WAD - 1n)
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$0.00 earned")
+    state.savings = { ...funded, position: { ...funded.position, shares: 0n, value: 0n } }
+    state.savingsLedger = ledger(100n * WAD, 103n * WAD, 2)
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$3.00 earned")
+  })
+
+  it("shows no figure before the moves are read, or with no position and no counted move", async () => {
+    state.savings = funded
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-earn-hero__rewards")).toBeNull()
+    state.savings = { ...funded, position: { ...funded.position, shares: 0n, value: 0n } }
+    state.savingsLedger = ledger(0n, 0n, 0)
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-earn-hero__rewards")).toBeNull()
+    expect(host.textContent).not.toContain("earned")
   })
 
   it("puts the APY pill and the earned figure on one row under the balance", async () => {
     state.savings = { ...funded, position: { ...funded.position, apy: 0.055, readAt: Date.now() } }
-    state.savingsBasis = 980n * WAD
+    state.savingsLedger = ledger(980n * WAD)
     await renderHome(true, "/savings")
     const row = host.querySelector(".ww-home__balance > .ww-home__balance-meta")
     expect(row?.querySelector(".ww-pill")?.textContent).toBe("5.5% APY")
     expect(row?.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$20.00 earned")
-  })
-
-  it("shows no figure without a basis", async () => {
-    state.savings = funded
-    await renderHome(true, "/savings")
-    expect(host.querySelector(".ww-earn-hero__rewards")).toBeNull()
-    expect(host.textContent).not.toContain("earned")
   })
 })
 

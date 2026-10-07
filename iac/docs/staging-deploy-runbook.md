@@ -630,10 +630,11 @@ model). In order:
    `terraform output web_wallet_prod_preview_publish_role_arn` and
    `web_wallet_prod_preview_auth_kvs_arn`. The distribution sits behind its own WAF ACL (managed groups
    and rate rule block; geo counts).
-4. **Gate.** Write the `preview-basic-auth` key into that KVS
+4. **Gate.** The host sets `basic_auth_required = false`, so both previews are public while
+   `preview-basic-auth` is absent. To gate both hosts, write that key into the KVS
    (`aws cloudfront-keyvaluestore put-key --kvs-arn <arn> --if-match <etag> --key preview-basic-auth --value 'Basic <base64(user:pass)>'`)
-   — a credential distinct from staging's — and hand it to testers. Both hosts 503 until it exists
-   and never disarm.
+   with a credential distinct from staging's. A present key challenges; a KVS error returns 503.
+   Keep the separate `origin-secret` key for campaign API paths.
 5. **Campaign stamp (prod).** From `packages/launch-campaign-web`, run
    `pnpm build:api-lambda`, then apply `iac/launch-campaign` as prod. That apply gives the API and
    authorizer Lambdas `CAMPAIGN_PREVIEW_HOST_SUFFIX` and keys the authorizer cache on

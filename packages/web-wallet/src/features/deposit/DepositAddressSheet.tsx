@@ -11,6 +11,7 @@ import { StyledQr } from "../../ui/StyledQr"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useTabBoundOperation } from "../operations/operations"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
+import { DepositFact } from "../../ui/screens/DepositFact"
 import { tokenAmountLabel } from "./AddressLimits"
 import type { DepositTokenOption } from "./loadDepositFacts"
 import { WaitingBlock } from "./WaitingBlock"
@@ -184,16 +185,20 @@ export function DepositAddressSheet({
       : `Your funds are on their way to your private balance and should arrive in about ${arrivalPhrase}.`
 
   const showQr = !phone && !!paymentUri
-  /** The address card; while waiting it also carries the live status, one card for one address. */
+  /**
+   * The address card, in the sheets' fact-card shape: the code, then Network, the address and its
+   * status as rows; while waiting it also carries the live block, one card for one address.
+   */
   const card = (live?: ReactNode) => (
-    <div className={`ww-deposit-sheet__card${live ? " ww-deposit-sheet__card--live" : ""}`}>
-      <span className="ww-deposit-sheet__pill">
-        <span>Network</span>
-        <b>{chainName}</b>
-      </span>
+    <div className="ww-sheet__facts ww-deposit-sheet__card">
       {phase === "creating"
         ? !phone && (
-            <div className="ww-deposit-sheet__qr ww-deposit-sheet__qr--pulse" aria-hidden="true" />
+            <div className="ww-deposit-sheet__qr-wrap">
+              <div
+                className="ww-deposit-sheet__qr ww-deposit-sheet__qr--pulse"
+                aria-hidden="true"
+              />
+            </div>
           )
         : showQr && (
             <div className="ww-deposit-sheet__qr-wrap">
@@ -215,22 +220,32 @@ export function DepositAddressSheet({
               )}
             </div>
           )}
-      {address ? (
-        <button
-          type="button"
-          className="zkm-btn-reset ww-deposit-sheet__addr"
-          data-testid="deposit-address"
-          title={address}
-          aria-label={copied ? "Address copied" : "Copy address"}
-          disabled={!canCopy}
-          onClick={onCopy}
-        >
-          <AddressText address={address} />
-        </button>
-      ) : (
-        <span className="ww-deposit-sheet__hint">Waiting for address...</span>
+      <DepositFact label="Network">
+        <b>{chainName}</b>
+      </DepositFact>
+      <div className="ww-sheet__fact ww-deposit-sheet__fact--address">
+        <span>Address</span>
+        {address ? (
+          <button
+            type="button"
+            className="zkm-btn-reset ww-deposit-sheet__addr"
+            data-testid="deposit-address"
+            title={address}
+            aria-label={copied ? "Address copied" : "Copy address"}
+            disabled={!canCopy}
+            onClick={onCopy}
+          >
+            <AddressText address={address} />
+          </button>
+        ) : (
+          <span className="ww-deposit-sheet__hint">Waiting for address...</span>
+        )}
+      </div>
+      {publishing && address && (
+        <DepositFact label="Status">
+          <BroadcastStatusRow address={address} />
+        </DepositFact>
       )}
-      {publishing && address && <BroadcastStatusRow address={address} />}
       {live}
     </div>
   )

@@ -97,14 +97,14 @@ it("imports only a valid profile, then saves it as a tab draft even when the liv
   enterUrl(BAD_URL)
   await click("Load JSON")
   expect(editor.value).toBe("")
-  expect(container.querySelector("#ww-config-profile-url-error")?.textContent).toContain(
-    'this build expects "sandbox"',
+  expect(container.querySelector("#ww-config-profile-issues")?.textContent).toContain(
+    "1 error loading the JSON",
   )
 
   enterUrl(IMPORT_URL)
   await click("Load JSON")
   expect(editor.value).toContain("http://imported-node.test")
-  expect(container.querySelector("#ww-config-profile-url-error")).toBeNull()
+  expect(container.querySelector("#ww-config-profile-issues")).toBeNull()
   expect(profileDraft(PROFILE_URL)).toBeUndefined()
 
   await click("Save & reload")

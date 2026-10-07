@@ -187,7 +187,7 @@ output "web_wallet_prod_preview_host_zone" {
 }
 
 output "web_wallet_prod_preview_auth_kvs_arn" {
-  description = "KeyValueStore ARN holding the prod-backed preview host's preview-basic-auth credential (operator-written)."
+  description = "KeyValueStore ARN holding the optional prod-backed preview credential and required campaign origin-secret (operator-written)."
   value       = one(module.web_wallet_prod_previews[*].auth_kvs_arn)
 }
 

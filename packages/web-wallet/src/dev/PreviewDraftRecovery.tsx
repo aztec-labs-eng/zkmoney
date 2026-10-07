@@ -4,7 +4,7 @@ import { clearProfileDraft, hasProfileDraft } from "./configDraft"
 
 export function PreviewDraftRecovery() {
   const [error, setError] = useState<string>()
-  if (!hasProfileDraft()) return null
+  if (!hasProfileDraft() && !error) return null
 
   const clear = async () => {
     try {
@@ -19,7 +19,7 @@ export function PreviewDraftRecovery() {
     <>
       <button
         type="button"
-        onClick={clear}
+        onClick={() => void clear()}
         style={{ minHeight: 44, padding: "0 20px", fontSize: 16 }}
       >
         Use live config profile
