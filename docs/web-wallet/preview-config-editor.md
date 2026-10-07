@@ -1,15 +1,15 @@
 # Preview wallet configuration editor
 
-The preview editor opens from Settings → Advanced → Config profile when `VITE_CONFIG_EDITOR=true` is baked into the wallet. It uses the shared centered page modal, whose header and actions stay fixed while one inner viewport scrolls. The JSON editor expands inside that viewport. It shows the profile identity, selected version, network, RPCs, services, assets, portal, and contract count. The full document is editable as JSON. A valid draft is stored in the current tab's session storage and applied through the normal boot path after a reload. The preview CI build enables the flag; production builds do not.
+The preview editor opens from Settings → Advanced → Config profile when `VITE_CONFIG_EDITOR=true` is baked into the wallet. It uses the shared centered page modal, whose header and actions stay fixed. The summary fits its content up to 80% of the viewport height and scrolls in the inner viewport when needed; the edit view uses 80% of the viewport height and scrolls only the JSON textarea. The summary shows the network, RPCs, services, assets, portal, and contract count, with a primary Edit JSON action. The edit view replaces that action with Save & reload and offers a Back to summary link. The full document is editable as JSON, or can be loaded from an HTTP(S) URL after passing the same validation. A valid draft is stored in the current tab's session storage and applied through the normal boot path after a reload. The preview CI build enables the flag; production builds do not.
 
-The tables map every profile field and the adjacent build and browser inputs. The editor's JSON view can change any profile field that passes the same schema and identity checks as boot. Individual form fields beyond the version selector remain a UI follow-up.
+The tables map every profile field and the adjacent build and browser inputs. The editor's JSON view can change any profile field that passes the same schema and identity checks as boot. Structured field controls remain a UI follow-up.
 
 ## Profile document
 
 | Field | Wallet effect | Editing consideration |
 | --- | --- | --- |
-| `profileId`, `network` | Must match `VITE_CONFIG_EXPECTED_PROFILE_ID` and `VITE_NETWORK`. `network` fixes the L1 chain ID. | Show as fixed build identity. Changing either requires a different build. |
-| `current`, `versions` | Selects the active deployment snapshot. Old entries can remain alongside new ones. | Select an existing version in the card; JSON editing can add a version. |
+| `profileId`, `network` | Must match `VITE_CONFIG_EXPECTED_PROFILE_ID` and `VITE_NETWORK`. `network` fixes the L1 chain ID. | `network` is shown in the summary. Edit `profileId` in JSON or load another document, but it must still match the build. |
+| `current`, `versions` | Selects the active deployment snapshot. Old entries can remain alongside new ones. | Edit `current` in JSON or load another document. |
 | `shared.rollupVersion` | Chooses wallet storage partition and must match the L1 portal and node identity. | Show as a deployment identity with a matching-chain warning, not an ordinary text preference. |
 | `shared.l1ChainId` | Schema derives it from `network`; the app also derives it from the build network. | Read-only derived value. |
 | `shared.xmtpEnv` | Selects the XMTP environment. The profile wins even if `VITE_XMTP_ENV` is present in the build. | Editable in the profile JSON. |
@@ -20,7 +20,7 @@ The tables map every profile field and the adjacent build and browser inputs. Th
 | `versions[current].contracts` | ContractService snapshot: each known L2 name has `classId`, optional fleet address, optional `meta`. Per-instance names cannot have an address. `claimFpc.address` also feeds registration. | Structured rows for known contracts, with an advanced JSON escape hatch for `meta` and future keys. Class IDs must agree with deployed classes/artifacts. |
 | `versions[current].artifactManifestSha256` | Pins the artifact catalog used when resolving unbundled historical classes. Its URLs derive from the profile URL and selected version. | Advanced field; changing it requires a matching catalog and blobs at the derived URLs. |
 | `versions[current].vkeys.zkJwtVkeyHash` | Compared with the bundled key and reported as skew; it does not replace the bundled key. | Diagnostic/advanced field. |
-| `versions[current].assets` | Schema validates asset symbols, portals, and pins. The web boot currently does not carry this list into `WebWalletConfig`; its token data is resolved elsewhere. | Display/edit as profile data, but mark that a change alone does not switch wallet asset behavior. |
+| `versions[current].assets` | Schema validates asset symbols, portals, and pins. Web boot carries the list into `WebWalletConfig`; Savings uses the `sUSDS` entry when present. | Display/edit as profile data; the portal must match the Oxide deployment. |
 | `versions[current].zkmoneyApiUrl`, `.paylinkDomain` | Required profile fields, but the web wallet currently does not read these into its effective config. Analytics uses `VITE_ZKMONEY_API_URL`; paylink behavior uses other sources. | Shown in the summary; changing them does not change wallet analytics or paylink routing. |
 | `publishedAt`, `expiresAt`, top-level `gitSha`; per-version `schemaVersion`, `gitSha`, `deployedAt` | Freshness, compatibility, and publication metadata. Expiry can refuse boot. | Show as metadata; allow advanced edits only where valid. Never auto-stamp a local draft as a published release. |
 
@@ -49,8 +49,8 @@ Sources: `packages/config-client/src/schema.ts`, `walletProfile.ts`, `toContract
 1. **Scope:** the draft replaces the document body at the build's profile URL. It cannot change the expected profile ID or network, and it cannot change build values or saved endpoint overrides that mask profile fields. The card names build fields that override the profile. Endpoint overrides remain in the existing Endpoints editor.
 2. **Apply:** configuration, PXE, and services are created at boot. Save validates the document and reloads. It refuses to reload while a transaction is being sent.
 3. **Recovery:** a saved draft can be cleared from Settings or either boot error screen. A broken live profile with no saved draft still requires fixing the config service or build URL.
-4. **Consistency:** migration detection uses the same profile fetch wrapper as boot, so a draft remains the comparison target. Artifact catalog URLs continue to derive from the original profile URL; changing the pin requires matching artifacts at those URLs.
-5. **Storage:** the draft is scoped to one tab and one profile URL. It is not published to the config service and can be reset with “Use live profile.” Export, field-level forms, and a display of saved endpoint precedence are UI follow-ups.
+4. **Consistency:** migration detection uses the same profile fetch wrapper as boot, so a draft remains the comparison target. Loading JSON from another URL imports its document only; artifact catalog URLs continue to derive from the build's original profile URL, so a changed pin requires matching artifacts there.
+5. **Storage:** the draft is scoped to one tab and one profile URL. Loading a URL does not save or publish it. Save stores its validated JSON as the tab's draft, which can be reset with “Use live profile.” Export, field-level forms, and a display of saved endpoint precedence are UI follow-ups.
 6. **Build boundary:** `VITE_CONFIG_EDITOR=true` gates both the Settings row and boot override. The preview workflow bakes it into preview bundles. Production builds should omit the editor UI and ignore stored drafts.
 
 ## Local setup

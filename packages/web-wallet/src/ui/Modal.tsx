@@ -305,24 +305,39 @@ export function Modal({
   )
 }
 
-/** Large centered modal with a fixed header and footer; only its child panels scroll. */
-export function PageModal({ title, onClose, footer, children }: {
+/** Large centered modal with a fixed header and footer. */
+export function PageModal({ title, onClose, footer, children, fitContent = false }: {
   title: string
   onClose: () => void
   footer?: ReactNode
   children: ReactNode
+  fitContent?: boolean
 }) {
   return (
-    <Modal title={title} onClose={onClose} variant="page">
+    <Modal title={title} onClose={onClose} variant="page" className={fitContent ? "ww-modal--page-fit" : undefined}>
       <div className="ww-page-modal__content">{children}</div>
       {footer && <div className="ww-page-modal__footer">{footer}</div>}
     </Modal>
   )
 }
 
-export function PageModalPanel({ children, className }: { children: ReactNode; className?: string }) {
+export function PageModalPanel({
+  children,
+  className,
+  scrollable = true,
+}: {
+  children: ReactNode
+  className?: string
+  scrollable?: boolean
+}) {
   return (
-    <div className="ww-page-modal__surface">
+    <div
+      className={
+        scrollable
+          ? "ww-page-modal__surface"
+          : "ww-page-modal__surface ww-page-modal__surface--fixed"
+      }
+    >
       <div className="ww-page-modal__scroll">
         <div className={["ww-page-modal__panel", className].filter(Boolean).join(" ")}>{children}</div>
       </div>
