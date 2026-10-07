@@ -6,6 +6,7 @@
  * read; a counted move with neither is named and leaves the total unknown, since a missing figure
  * must never count as zero.
  */
+import { isSavingsMovePending, needsVaultFigures } from "../../../oxide/savingsMoves"
 import type { WithdrawalRecord } from "../bridge/types"
 import type { SavingsMoveRecord } from "./types"
 
@@ -52,9 +53,13 @@ export interface SavingsLedger {
   counted: number
   /** Shares the counted moves add up to, to compare with the shares held. */
   shares: bigint
-  /** Counted moves left out because their figures cannot be derived. */
-  excluded: { withdrawalLocalId: string; reason: string }[]
+  /** Counted moves left out because their figures cannot be derived; `backfilling` while a pass may still read them. */
+  excluded: { withdrawalLocalId: string; reason: string; backfilling: boolean }[]
 }
+
+/** A pass may still read the figure: the escrow run's receipt is owed, or the deposit not yet found. */
+const stillReading = (move: SavingsMoveRecord) =>
+  !move.vaultUnknown && (needsVaultFigures(move) || isSavingsMovePending(move))
 
 export function savingsLedger(
   moves: SavingsMoveRecord[],
@@ -71,7 +76,8 @@ export function savingsLedger(
       if (basis === undefined) {
         ledger.excluded.push({
           withdrawalLocalId: move.withdrawalLocalId,
-          reason: "no net or burn figures",
+          reason: move.vaultUnknown ?? "no net or burn figures",
+          backfilling: stillReading(move),
         })
         continue
       }
@@ -88,7 +94,8 @@ export function savingsLedger(
       if (taken === undefined) {
         ledger.excluded.push({
           withdrawalLocalId: move.withdrawalLocalId,
-          reason: "no value when it left",
+          reason: move.vaultUnknown ?? "no value when it left",
+          backfilling: stillReading(move),
         })
         continue
       }
@@ -101,3 +108,7 @@ export function savingsLedger(
 /** Earnings to date: the value now plus what left, less what was put in; unknown while a counted move lacks its figure. */
 export const savingsEarned = (ledger: SavingsLedger, valueNow: bigint): bigint | undefined =>
   ledger.excluded.length > 0 ? undefined : valueNow + ledger.takenOut - ledger.putIn
+
+/** Unknown only until the passes read the missing figures: every move left out is still being backfilled. */
+export const savingsEarningsPending = (ledger: SavingsLedger): boolean =>
+  ledger.excluded.length > 0 && ledger.excluded.every((entry) => entry.backfilling)

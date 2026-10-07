@@ -8,6 +8,7 @@ import { MemoryRouter } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi, beforeAll } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
+import { shortAddr } from "../src/ui/format"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
@@ -231,9 +232,9 @@ describe("DepositScreen with the address sheet", () => {
     )
     const address = byTestId("deposit-address")!
     expect(address.title).toBe(ADDRESS)
-    expect(address.textContent).toBe(ADDRESS)
+    // One line, shortened in the middle; the full address rides the title and the copy.
+    expect(address.textContent).toBe(shortAddr(ADDRESS))
     expect([...address.querySelectorAll("b")].map((b) => b.textContent)).toEqual(["0x7b3E", "d9F0"])
-    expect(address.querySelector("em")!.textContent).toBe("61")
     expect(qr()?.innerHTML).toContain(
       `ethereum:${USDC}@${getConfig().l1ChainId}/transfer?address=${ADDRESS}`,
     )

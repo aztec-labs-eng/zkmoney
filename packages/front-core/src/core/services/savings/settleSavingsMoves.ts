@@ -96,33 +96,42 @@ async function settlePass(
 ): Promise<void> {
   await store.load()
   await adoptSavingsMoves(store, withdrawals)
-  for (const record of store.list()) {
-    const burn = withdrawals.find((w) => w.localId === record.withdrawalLocalId)
-    // A rebuilt burn whose block time could not be read carries the rebuild's clock, which is after
-    // the deposit: the search's floor must come from the destination instead.
-    const startedAt = burn?.startTimeEstimated ? undefined : record.startTime
-    if (!isSavingsMovePending(record)) {
-      // Claimed before the vault's figures were kept: read them from the escrow run now.
-      if (needsVaultFigures(record) && deps.vault) {
-        const { move, error } = await backfillSavingsMoveFigures(record, deps, startedAt)
-        const current = store.get(record.withdrawalLocalId) ?? record
-        if (move.vault || move.deposit?.txHash !== current.deposit?.txHash || error)
-          await store.put({
-            ...current,
-            ...(move.deposit ? { deposit: move.deposit } : {}),
-            ...(move.vault ? { vault: move.vault } : {}),
-            ...(error
-              ? {
-                  lastCheck: {
-                    at: now(),
-                    message: `vault figures unreadable: ${claimRefusalMessage(error)}`,
-                  },
-                }
-              : {}),
-          })
-      }
-      continue
+  // A rebuilt burn whose block time could not be read carries the rebuild's clock, which is after
+  // the deposit: the search's floor must come from the destination instead.
+  const startedAtOf = (record: SavingsMoveRecord) =>
+    withdrawals.find((w) => w.localId === record.withdrawalLocalId)?.startTimeEstimated
+      ? undefined
+      : record.startTime
+  // Claimed before the vault's figures were kept: read them from the escrow run, before any claim.
+  if (deps.vault)
+    for (const record of store.list().filter(needsVaultFigures)) {
+      const { move, error } = await backfillSavingsMoveFigures(record, deps, startedAtOf(record))
+      const current = store.get(record.withdrawalLocalId) ?? record
+      if (
+        move.vault ||
+        move.vaultUnknown ||
+        move.deposit?.txHash !== current.deposit?.txHash ||
+        error
+      )
+        await store.put({
+          ...current,
+          ...(move.deposit ? { deposit: move.deposit } : {}),
+          ...(move.vault ? { vault: move.vault } : {}),
+          ...(move.vaultUnknown ? { vaultUnknown: move.vaultUnknown } : {}),
+          ...(error
+            ? {
+                lastCheck: {
+                  at: now(),
+                  message: `vault figures unreadable: ${claimRefusalMessage(error)}`,
+                },
+              }
+            : {}),
+        })
     }
+  for (const record of store.list()) {
+    if (!isSavingsMovePending(record)) continue
+    const burn = withdrawals.find((w) => w.localId === record.withdrawalLocalId)
+    const startedAt = startedAtOf(record)
     if (burn?.phase === "failed") continue
     const { move, claimError } = await settleSavingsMove(record, deps, startedAt)
     if (claimError) onClaimError(record, claimError)

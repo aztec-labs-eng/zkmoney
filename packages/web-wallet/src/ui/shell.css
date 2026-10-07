@@ -437,6 +437,7 @@
 }
 /* The four digits that tick under the Savings figure between reads (Harry's, #2198). */
 .ww-home__balance-value small,
+.ww-home__balance .ww-earn-hero__rewards small,
 .ww-account-switcher__menu strong small,
 .ww-account-switcher__total b small {
   margin-left: 2px;
@@ -459,6 +460,9 @@
 }
 .ww-home__balance .ww-earn-hero__rewards b[data-positive] {
   color: #56e79d;
+}
+.ww-home__balance .ww-earn-hero__rewards small {
+  font-size: 0.85em;
 }
 /* The loading shimmer clipped to the glyphs, in step with the "Syncing deposits" pill: the figure
    is real but may still rise as replayed deposits land. */
@@ -3627,16 +3631,6 @@
   position: relative;
   align-self: center;
 }
-/* The address is a row of its own: the label above, the hex in full below, wrapping inside the card.
-   Doubled class: the base row centers its items and spreads them, and is declared later. */
-.ww-sheet__fact.ww-deposit-sheet__fact--address {
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 4px;
-  min-height: 0;
-  text-align: left;
-}
 /* A white tile: cameras read dark-on-light codes that inverted ones defeat. */
 .ww-deposit-sheet__qr {
   display: flex;
@@ -3740,14 +3734,12 @@
   border-radius: 50%;
   background: var(--accent-green);
 }
-/* The address copies on press; the ends brighten on hover to say so. */
+/* The address copies on press; the ends brighten on hover to say so. One line, shortened in the middle. */
 .zkm-btn-reset.ww-deposit-sheet__addr {
-  width: 100%;
   font-size: 13px;
   line-height: 1.4;
   color: var(--text-secondary);
-  text-align: left;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   cursor: pointer;
 }
 /* The broadcast line sits as a row's value, flush with the other values. */

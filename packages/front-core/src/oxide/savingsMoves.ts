@@ -46,12 +46,20 @@ export interface SavingsMove {
    * The destination portal's deposit once the escrow has run, and whether this account claimed it.
    * `txHash` is the escrow run that made it.
    */
-  deposit?: { inboxIndex: string; amount: string; claimed: boolean; txHash?: Hex }
+  deposit?: {
+    inboxIndex: string
+    amount: string
+    claimed: boolean
+    txHash?: Hex
+    blockNumber?: string
+  }
   /**
    * The vault's own figures from the escrow run's receipt: the USDS it took in for a move in, or
    * paid out for a move out, and the shares. Exact where the quote only estimated.
    */
   vault?: { txHash: Hex; assets: string; shares: string }
+  /** The escrow run's receipt was read and holds no vault event: the exact figures cannot be known. */
+  vaultUnknown?: string
   /** Where the escrow's funds were sent when it never ran. */
   recovered?: { to: Address; txHashes: Hex[] }
 }
@@ -82,7 +90,7 @@ export const isSavingsMovePending = (move: SavingsMove) => !move.recovered && !m
 
 /** A claimed move still without the vault's figures: the next pass reads them from its escrow run. */
 export const needsVaultFigures = (move: SavingsMove) =>
-  !!move.deposit?.claimed && !move.recovered && !move.vault
+  !!move.deposit?.claimed && !move.recovered && !move.vault && !move.vaultUnknown
 
 /** The move a rebuilt withdrawal record funds, for a front restored without its move records. */
 export function savingsMoveOfWithdrawal(record: WithdrawalRecord): SavingsMove | undefined {
@@ -184,7 +192,8 @@ export async function readVaultFigures(
 /**
  * Gives a claimed move the vault's figures it was claimed without: its escrow run is found again
  * by the deposit's hash, or by the deposit log from the move's floor, and its receipt read. An
- * unreadable receipt comes back as `error`, for the next pass to try again.
+ * unreadable receipt comes back as `error`, for the next pass to try again; a receipt with no
+ * vault event settles the move as unknown, so no pass reads it again.
  */
 export async function backfillSavingsMoveFigures(
   move: SavingsMove,
@@ -202,11 +211,19 @@ export async function backfillSavingsMoveFigures(
       startedAtMs,
     )
     if (!found.deposit?.txHash) return { move }
-    deposit = { ...deposit, txHash: found.deposit.txHash }
+    deposit = {
+      ...deposit,
+      txHash: found.deposit.txHash,
+      ...(found.deposit.blockNumber ? { blockNumber: found.deposit.blockNumber } : {}),
+    }
   }
   try {
     const vault = await readVaultFigures(move, deposit.txHash, deps)
-    return { move: { ...move, deposit, ...(vault ? { vault } : {}) } }
+    return {
+      move: vault
+        ? { ...move, deposit, vault }
+        : { ...move, deposit, vaultUnknown: "no vault event on the escrow run" },
+    }
   } catch (error) {
     return { move: { ...move, deposit }, error }
   }
@@ -258,6 +275,7 @@ async function findDeposit(
         amount: log.args.amount!.toString(),
         claimed: false,
         ...(log.transactionHash ? { txHash: log.transactionHash } : {}),
+        ...(log.blockNumber ? { blockNumber: log.blockNumber.toString() } : {}),
       }
       return { deposit, scanFrom: from.toString(), scanFloor }
     }

@@ -70,7 +70,9 @@ function harness(deposit = true) {
   })
   const publicClient = {
     getContractEvents: vi.fn(async () =>
-      deposit ? [{ args: { index: 12n, amount: 34n }, transactionHash: RUN_TX }] : [],
+      deposit
+        ? [{ args: { index: 12n, amount: 34n }, transactionHash: RUN_TX, blockNumber: 36n }]
+        : [],
     ),
     getTransactionReceipt: vi.fn(async () => ({ logs: [vaultLog("Deposit", 33n, 34n)] })),
     getBlockNumber: vi.fn(async () => 100n),
@@ -163,6 +165,7 @@ describe("settleSavingsMoves", () => {
       amount: "34",
       claimed: false,
       txHash: RUN_TX,
+      blockNumber: "36",
     })
     expect(store.get("w1")?.lastCheck?.message).toBe("claim refused: No L1 to L2 message found")
     // The next pass claims without searching again.
@@ -232,6 +235,7 @@ describe("settleSavingsMoves", () => {
       amount: "34",
       claimed: true,
       txHash: RUN_TX,
+      blockNumber: "36",
     })
     expect(settled.vault).toEqual({ txHash: RUN_TX, assets: "33", shares: "34" })
     expect(publicClient.getTransactionReceipt).toHaveBeenCalledWith({ hash: RUN_TX })
@@ -267,6 +271,30 @@ describe("settleSavingsMoves", () => {
     expect(store.get("w2")?.vault).toBeUndefined()
     expect(store.get("w2")?.deposit?.txHash).toBe(RUN_TX)
     expect(store.get("w2")?.lastCheck?.message).toBe("vault figures unreadable: receipt pruned")
+  })
+
+  it("backfills missing figures before any claim, and settles a run with no vault event as unknown", async () => {
+    const { store, deps, claims, publicClient } = harness()
+    await store.load()
+    await store.put(move())
+    await store.put(
+      move({ withdrawalLocalId: "w2", deposit: { inboxIndex: "13", amount: "1", claimed: true } }),
+    )
+    publicClient.getTransactionReceipt.mockResolvedValueOnce({ logs: [] })
+    await settleSavingsMoves(store, deps)
+    // The claimed move's receipt was read before the pending move's claim.
+    expect(publicClient.getTransactionReceipt.mock.invocationCallOrder[0]).toBeLessThan(
+      claims.savings.mock.invocationCallOrder[0],
+    )
+    const filled = store.get("w2")!
+    expect(filled.deposit?.txHash).toBe(RUN_TX)
+    expect(filled.deposit?.blockNumber).toBe("36")
+    expect(filled.vault).toBeUndefined()
+    expect(filled.vaultUnknown).toBe("no vault event on the escrow run")
+    // Known for good: a later pass reads nothing for it.
+    publicClient.getTransactionReceipt.mockClear()
+    await settleSavingsMoves(store, deps)
+    expect(publicClient.getTransactionReceipt).not.toHaveBeenCalled()
   })
 
   it("keeps the cursor of a move adopted while its burn still proves", async () => {

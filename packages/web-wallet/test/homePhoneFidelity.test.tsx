@@ -20,7 +20,7 @@ const state = vi.hoisted(() => ({
         takenOut: bigint
         counted: number
         shares: bigint
-        excluded: { withdrawalLocalId: string; reason: string }[]
+        excluded: { withdrawalLocalId: string; reason: string; backfilling: boolean }[]
       }
     | undefined,
 }))
@@ -48,6 +48,8 @@ vi.mock("@obsidion/front-core", () => ({
     ledger: { putIn: bigint; takenOut: bigint; excluded: unknown[] },
     valueNow: bigint,
   ) => (ledger.excluded.length ? undefined : valueNow + ledger.takenOut - ledger.putIn),
+  savingsEarningsPending: (ledger: { excluded: { backfilling: boolean }[] }) =>
+    ledger.excluded.length > 0 && ledger.excluded.every((e) => e.backfilling),
   useAztecContext: () => ({}),
   useContractServiceContext: () => ({}),
   formatDateLabel: () => "Today",
@@ -390,7 +392,7 @@ describe("Savings earnings", () => {
     takenOut,
     counted,
     shares: 100n * WAD,
-    excluded: [] as { withdrawalLocalId: string; reason: string }[],
+    excluded: [] as { withdrawalLocalId: string; reason: string; backfilling: boolean }[],
   })
   it("says what the position earned to date: its value plus what left, less what was put in", async () => {
     state.savings = funded
@@ -420,11 +422,11 @@ describe("Savings earnings", () => {
     state.savingsLedger = ledger(752n * WAD, 0n, 1)
     await renderHome(true, "/savings")
     expect(host.querySelector(".ww-earn-hero__rewards")).toBeNull()
-    // A counted move without its figures: the total is unknown, never the full value.
+    // A counted move whose figures are gone for good: the total is unknown, never the full value.
     state.savings = funded
     state.savingsLedger = {
       ...ledger(0n, 0n, 1),
-      excluded: [{ withdrawalLocalId: "w1", reason: "no net" }],
+      excluded: [{ withdrawalLocalId: "w1", reason: "no vault event", backfilling: false }],
     }
     await renderHome(true, "/savings")
     expect(host.querySelector(".ww-earn-hero__rewards")).toBeNull()
@@ -435,13 +437,48 @@ describe("Savings earnings", () => {
     expect(host.textContent).not.toContain("earned")
   })
 
+  it("says it is calculating while a move's figures are still being read from its escrow run", async () => {
+    state.savings = funded
+    state.savingsLedger = {
+      ...ledger(0n, 0n, 1),
+      excluded: [{ withdrawalLocalId: "w1", reason: "no net or burn figures", backfilling: true }],
+    }
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe(
+      "Calculating earnings…",
+    )
+    expect(host.querySelector(".ww-earn-hero__rewards b")?.hasAttribute("data-positive")).toBe(
+      false,
+    )
+  })
+
+  it("ticks a gain's small digits like the balance, so a tiny gain visibly moves", async () => {
+    state.savings = {
+      ...funded,
+      position: {
+        ...funded.position,
+        value: 1000n * WAD + 58n * 10n ** 14n,
+        apy: 0.055,
+        readAt: Date.now(),
+      },
+    }
+    state.savingsLedger = ledger(1000n * WAD)
+    await renderHome(true, "/savings")
+    const figure = host.querySelector(".ww-earn-hero__rewards b")!
+    expect(figure.textContent).toBe("+$0.005800 earned")
+    expect(figure.querySelector("small")?.textContent).toBe("5800")
+    expect(figure.hasAttribute("data-positive")).toBe(true)
+  })
+
   it("puts the APY pill and the earned figure on one row under the balance", async () => {
     state.savings = { ...funded, position: { ...funded.position, apy: 0.055, readAt: Date.now() } }
     state.savingsLedger = ledger(980n * WAD)
     await renderHome(true, "/savings")
     const row = host.querySelector(".ww-home__balance > .ww-home__balance-meta")
     expect(row?.querySelector(".ww-pill")?.textContent).toBe("5.5% APY")
-    expect(row?.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$20.00 earned")
+    // Ticking like the balance: the whole figure, then the four small digits.
+    expect(row?.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$20.000000 earned")
+    expect(row?.querySelector(".ww-earn-hero__rewards small")?.textContent).toBe("0000")
   })
 })
 
