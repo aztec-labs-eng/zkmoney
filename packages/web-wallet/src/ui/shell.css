@@ -6720,9 +6720,13 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-shell .ww-calc__horizon button {
   flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   padding: 5px;
   border-radius: var(--radius-full);
   font-size: 12px;
+  text-align: center;
   color: var(--text-secondary);
 }
 .ww-shell .ww-calc__horizon button[aria-pressed="true"] {
