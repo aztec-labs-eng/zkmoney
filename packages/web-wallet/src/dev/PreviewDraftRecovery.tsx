@@ -1,14 +1,15 @@
 import { useState } from "react"
+import { reloadPage } from "../platform/storage/walletStorage"
 import { clearProfileDraft, hasProfileDraft } from "./configDraft"
 
 export function PreviewDraftRecovery() {
   const [error, setError] = useState<string>()
-  if (!hasProfileDraft()) return null
+  if (!hasProfileDraft() && !error) return null
 
-  const clear = () => {
+  const clear = async () => {
     try {
       clearProfileDraft()
-      location.reload()
+      await reloadPage()
     } catch (cause) {
       setError((cause as Error).message)
     }
@@ -18,7 +19,7 @@ export function PreviewDraftRecovery() {
     <>
       <button
         type="button"
-        onClick={clear}
+        onClick={() => void clear()}
         style={{ minHeight: 44, padding: "0 20px", fontSize: 16 }}
       >
         Use live config profile
