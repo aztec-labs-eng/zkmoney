@@ -217,8 +217,7 @@ export function MoveFundsSheet({
                   setMaxed(false)
                 }}
               >
-                {/* From and To sit side by side, so the swap's arrows point across. */}
-                <Icon name="payments-arrows" size={16} style={{ transform: "rotate(90deg)" }} />
+                <Icon name="payments-arrows-horizontal" size={16} />
               </button>
               <span>
                 <small>To</small>

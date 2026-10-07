@@ -173,7 +173,7 @@ export function HomeScreen() {
   const actions: HomeAction[] = onSavings
     ? [
         { title: "Add funds", icon: "receive", phoneIcon: "arrow-down", run: () => setSheet("in") },
-        { title: "Move to Main", icon: "payments-arrows", run: () => setSheet("out") },
+        { title: "Move to Main", icon: "payments-arrows-horizontal", run: () => setSheet("out") },
         { title: "Calculator", icon: "calculator", run: () => setSheet("calculator") },
       ]
     : savings.available

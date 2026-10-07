@@ -57,6 +57,7 @@ export type IconName =
   | "message"
   | "minus"
   | "payments-arrows"
+  | "payments-arrows-horizontal"
   | "pencil"
   | "person"
   | "person-circle"
@@ -538,6 +539,16 @@ const ICONS: Record<IconName, IconDef> = {
         <path d="M10 5L6.001 5L6 17L4 17L4 5L0 5L5 0L10 5Z" />
         <path d="M20 13L15 18L10 13L14 13L14 1L16 1L16 13L20 13Z" />
       </>
+    ),
+  },
+  // The same pair turned to point across, for a swap between two things side by side.
+  "payments-arrows-horizontal": {
+    viewBox: "1 -1 18 20",
+    content: (
+      <g transform="rotate(90 10 9)">
+        <path d="M10 5L6.001 5L6 17L4 17L4 5L0 5L5 0L10 5Z" />
+        <path d="M20 13L15 18L10 13L14 13L14 1L16 1L16 13L20 13Z" />
+      </g>
     ),
   },
   "pencil": {
