@@ -3626,13 +3626,15 @@
 .ww-deposit-sheet__qr-wrap {
   position: relative;
   align-self: center;
-  margin-bottom: 4px;
 }
-/* The address is a row of its own: the label above, the hex in full below, wrapping inside the card. */
-.ww-deposit-sheet__fact--address {
+/* The address is a row of its own: the label above, the hex in full below, wrapping inside the card.
+   Doubled class: the base row centers its items and spreads them, and is declared later. */
+.ww-sheet__fact.ww-deposit-sheet__fact--address {
   flex-direction: column;
-  align-items: stretch;
+  align-items: flex-start;
+  justify-content: flex-start;
   gap: 4px;
+  min-height: 0;
   text-align: left;
 }
 /* A white tile: cameras read dark-on-light codes that inverted ones defeat. */
