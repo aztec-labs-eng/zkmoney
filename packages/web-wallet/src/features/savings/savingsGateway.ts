@@ -298,6 +298,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       releaseTip: priced.releaseTip.toString(),
       escrowTip: priced.escrowTip.toString(),
       depositScanFrom,
+      depositScanFloor: depositScanFrom,
       startTime: record.startTime,
       value: priced.value.toString(),
       net: priced.net.toString(),
@@ -377,9 +378,16 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     )
   }
 
+  let waitingForKey = false
   const settle = async () => {
     const masterSecret = await getAuthService().getSecretKey()
-    if (!masterSecret) return
+    if (!masterSecret) {
+      // Locked: the pass runs again on the next tick once the key is back.
+      if (!waitingForKey) console.info("[savingsGateway] settle pass waits for the unlocked key")
+      waitingForKey = true
+      return
+    }
+    waitingForKey = false
     const { main, savings } = await deployments()
     const destination = (tuple: OxideEnvTuple, claimer: () => Promise<TokenService>) => ({
       portal: tupleField(tuple, "portal"),

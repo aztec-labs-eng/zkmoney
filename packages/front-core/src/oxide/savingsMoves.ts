@@ -30,6 +30,11 @@ export interface SavingsMove {
   proverTip?: string
   /** The L1 block the next search for the deposit starts at: where the move began, then where the last search ended. */
   depositScanFrom?: string
+  /**
+   * The L1 block the search's range begins at: the head at the burn, or a block before the burn's time. A cursor
+   * without it is from before the floor was kept, and the next search starts over at the floor.
+   */
+  depositScanFloor?: string
   /** The destination portal's deposit once the escrow has run, and whether this account claimed it. */
   deposit?: { inboxIndex: string; amount: string; claimed: boolean }
   /** Where the escrow's funds were sent when it never ran. */
@@ -69,7 +74,9 @@ export function savingsMoveOfWithdrawal(record: WithdrawalRecord): SavingsMove |
     ...(record.relayerTip ? { releaseTip: record.relayerTip } : {}),
     escrowTip: sky.relayerTip,
     ...(record.proverTip && BigInt(record.proverTip) > 0n ? { proverTip: record.proverTip } : {}),
-    ...(sky.depositScanFrom !== undefined ? { depositScanFrom: sky.depositScanFrom } : {}),
+    ...(sky.depositScanFrom !== undefined
+      ? { depositScanFrom: sky.depositScanFrom, depositScanFloor: sky.depositScanFrom }
+      : {}),
   }
 }
 
@@ -96,12 +103,14 @@ export async function settleSavingsMove(
   let deposit = move.deposit
   if (!deposit) {
     const found = await findDeposit(move, destination, deps.publicClient, startedAtMs)
+    const range = { depositScanFrom: found.scanFrom, depositScanFloor: found.scanFloor }
     if (!found.deposit) {
-      return found.scanFrom === move.depositScanFrom
+      return found.scanFrom === move.depositScanFrom && found.scanFloor === move.depositScanFloor
         ? { move }
-        : { move: { ...move, depositScanFrom: found.scanFrom } }
+        : { move: { ...move, ...range } }
     }
     deposit = found.deposit
+    move = { ...move, ...range }
   }
   try {
     const claimer = await destination.claimer()
@@ -123,25 +132,31 @@ type SavingsDeposit = NonNullable<SavingsMove["deposit"]>
 
 /**
  * Searches the destination portal a window at a time from the move's cursor, up to the head, and returns where the
- * next search starts. The cursor stops at the first block that is not final, so a block a provider has not indexed
- * yet, or that a reorg replaces, is searched again.
+ * next search starts and the floor its range begins at. The cursor stops at the first block that is not final, so a
+ * block a provider has not indexed yet, or that a reorg replaces, is searched again. A cursor kept without its floor
+ * may sit past the deposit, so the search starts over at the floor: a block before the burn's time, or the
+ * destination's first block when that time is unknown.
  */
 async function findDeposit(
   move: SavingsMove,
   destination: SavingsMoveDestination,
   client: SavingsMoveSettleDeps["publicClient"],
   startedAtMs?: number,
-): Promise<{ deposit?: SavingsDeposit; scanFrom: string }> {
+): Promise<{ deposit?: SavingsDeposit; scanFrom: string; scanFloor: string }> {
   const [head, finalized] = await Promise.all([
     client.getBlockNumber(),
     client.getBlock({ blockTag: "finalized" }).then((block) => block.number),
   ])
-  const start =
-    move.depositScanFrom !== undefined
-      ? BigInt(move.depositScanFrom)
+  const floor =
+    move.depositScanFloor !== undefined
+      ? BigInt(move.depositScanFloor)
       : startedAtMs !== undefined
       ? await blockAround(client, head, startedAtMs, destination.fromBlock ?? 0n)
       : destination.fromBlock ?? 0n
+  const cursor = move.depositScanFrom !== undefined ? BigInt(move.depositScanFrom) : undefined
+  const start =
+    move.depositScanFloor !== undefined && cursor !== undefined && cursor >= floor ? cursor : floor
+  const scanFloor = floor.toString()
   let from = start
   for (let window = 0; window < DEPOSIT_SCAN_WINDOWS_PER_SYNC && from <= head; window++) {
     const to = from + DEPOSIT_SCAN_WINDOW - 1n < head ? from + DEPOSIT_SCAN_WINDOW - 1n : head
@@ -159,12 +174,12 @@ async function findDeposit(
         amount: log.args.amount!.toString(),
         claimed: false,
       }
-      return { deposit, scanFrom: from.toString() }
+      return { deposit, scanFrom: from.toString(), scanFloor }
     }
     from = to + 1n
   }
   const next = from < finalized + 1n ? from : finalized + 1n
-  return { scanFrom: (next > start ? next : start).toString() }
+  return { scanFrom: (next > start ? next : start).toString(), scanFloor }
 }
 
 /**

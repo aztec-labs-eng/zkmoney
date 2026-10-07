@@ -36,6 +36,30 @@ export function claimRefusalMessage(error: unknown): string {
 const laterBlock = (a?: string, b?: string): string | undefined =>
   a === undefined ? b : b === undefined ? a : BigInt(a) > BigInt(b) ? a : b
 
+type ScanRange = Pick<SavingsMoveRecord, "depositScanFrom" | "depositScanFloor">
+const floorOf = (range: ScanRange) =>
+  range.depositScanFloor === undefined ? -1n : BigInt(range.depositScanFloor)
+const defined = (range: ScanRange): ScanRange => ({
+  ...(range.depositScanFrom !== undefined ? { depositScanFrom: range.depositScanFrom } : {}),
+  ...(range.depositScanFloor !== undefined ? { depositScanFloor: range.depositScanFloor } : {}),
+})
+
+/**
+ * The search range to keep when a pass and another writer both moved it: the one whose floor is
+ * higher (the tighter, better-known start: the move flow's head at the burn beats a floor a pass
+ * estimated), else the later cursor of the same range. A cursor never moves backwards within its
+ * range.
+ */
+function scanRange(current: ScanRange, pass: ScanRange): ScanRange {
+  const a = floorOf(current)
+  const b = floorOf(pass)
+  if (a !== b) return defined(a > b ? current : pass)
+  return defined({
+    depositScanFrom: laterBlock(current.depositScanFrom, pass.depositScanFrom),
+    depositScanFloor: current.depositScanFloor,
+  })
+}
+
 /** The pass running on each store, so a caller during a pass joins it. */
 const passes = new WeakMap<SavingsMoveStorage, Promise<void>>()
 
@@ -72,15 +96,18 @@ async function settlePass(
   await adoptSavingsMoves(store, withdrawals)
   for (const record of store.list()) {
     if (!isSavingsMovePending(record)) continue
-    if (withdrawals.find((w) => w.localId === record.withdrawalLocalId)?.phase === "failed")
-      continue
-    const { move, claimError } = await settleSavingsMove(record, deps, record.startTime)
+    const burn = withdrawals.find((w) => w.localId === record.withdrawalLocalId)
+    if (burn?.phase === "failed") continue
+    // A rebuilt burn whose block time could not be read carries the rebuild's clock, which is after
+    // the deposit: the search's floor must come from the destination instead.
+    const startedAt = burn?.startTimeEstimated ? undefined : record.startTime
+    const { move, claimError } = await settleSavingsMove(record, deps, startedAt)
     if (claimError) onClaimError(record, claimError)
-    // A claim another writer recorded meanwhile stands, and so does a later cursor: neither is
-    // written back.
+    // A claim another writer recorded meanwhile stands, and so does a better search range: neither
+    // is written back.
     const current = store.get(record.withdrawalLocalId) ?? record
     const deposit = current.deposit?.claimed ? current.deposit : move.deposit
-    const depositScanFrom = laterBlock(current.depositScanFrom, move.depositScanFrom)
+    const range = scanRange(current, move)
     const lastCheck = {
       at: now(),
       message: deposit?.claimed
@@ -89,13 +116,15 @@ async function settlePass(
         ? `claim refused: ${claimRefusalMessage(claimError)}`
         : deposit
         ? "deposit found, claim pending"
-        : `no deposit on the destination portal yet, searched to block ${depositScanFrom ?? "0"}`,
+        : `no deposit on the destination portal yet, searched to block ${
+            range.depositScanFrom ?? "0"
+          }`,
     }
     await store.put({
       ...current,
       ...move,
       ...(deposit ? { deposit } : {}),
-      ...(depositScanFrom !== undefined ? { depositScanFrom } : {}),
+      ...range,
       lastCheck,
       ...(deposit?.claimed ? { endTime: current.endTime ?? now() } : {}),
     })
