@@ -43,10 +43,6 @@ describe("artifactManifestUrl", () => {
       "https://cdn.staging.zk.money/profiles/v5/0.5.1.json",
       "https://cdn.staging.zk.money/artifacts/v5/0.5.1.json",
     ],
-    [
-      "https://cdn.staging.zk.money/profiles/preview-v5/current.json",
-      "https://cdn.staging.zk.money/artifacts/preview-v5/0.5.1.json",
-    ],
   ])("derives the versioned manifest from %s", (profileUrl, expected) => {
     expect(artifactManifestUrl(profileUrl, VERSION_ID)).toBe(expected)
   })
@@ -66,7 +62,6 @@ describe("assertProfileUrlShape", () => {
   it.each([
     "https://cdn.example/profiles/v5/current.json",
     "https://cdn.example/profiles/v5/1.2.3.json",
-    "https://cdn.example/profiles/preview-v5/current.json",
   ])("accepts %s", (profileUrl) => {
     expect(() => assertProfileUrlShape(profileUrl)).not.toThrow()
   })
@@ -92,12 +87,6 @@ describe("artifactBlobUrl", () => {
     expect(artifactBlobUrl(profileUrl, ARTIFACT_SHA)).toBe(
       `https://cdn.zk.money/artifacts/v5/${ARTIFACT_SHA}.json`,
     )
-  })
-
-  it("derives the blob from a named preview generation", () => {
-    expect(
-      artifactBlobUrl("https://cdn.staging.zk.money/profiles/preview-v5/current.json", ARTIFACT_SHA),
-    ).toBe(`https://cdn.staging.zk.money/artifacts/preview-v5/${ARTIFACT_SHA}.json`)
   })
 
   it("rejects a checksum that is not lowercase SHA-256", () => {

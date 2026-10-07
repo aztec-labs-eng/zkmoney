@@ -100,7 +100,7 @@ function parseProfileUrl(profileUrl: string): { url: URL; generation: string; fi
     )
   }
   const match =
-    /^\/profiles\/([a-z0-9][a-z0-9-]*)\/(current|(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\.json$/.exec(
+    /^\/profiles\/(v[1-9]\d*)\/(current|(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\.json$/.exec(
       url.pathname,
     )
   if (!match) {
