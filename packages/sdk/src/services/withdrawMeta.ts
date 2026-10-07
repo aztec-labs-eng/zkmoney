@@ -15,15 +15,17 @@
  *               0x07 recipient the executor pays (20 bytes; the escrow on a swap or a Sky move),
  *               0x08 group id (16 bytes), 0x09 group leg (1 byte: 0x01 gas, 0x02 funds),
  *               0x0a Sky route (1 byte, the escrow's `SkyRoute`), 0x0b Sky recipient
- *               commitment (32 bytes)
+ *               commitment (32 bytes), 0x0c swap daiForGas, 0x0d swap minEthForGas (1-32 bytes,
+ *               uint256 big-endian, written only when nonzero)
  *   then        0x00 terminator, zero fill
  *
  * The group entries label the two burns of a fresh-address withdrawal so a rescan pairs them.
- * A swap burn with a group uses 193 of the 217 bytes, a Sky burn 184.
+ * A swap burn with a group uses 193 of the 217 bytes, one with both gas entries at most 194 (each
+ * fits 9 bytes, since `daiForGas` is at most 50 DAI), and a Sky burn 184.
  *
  * Decoding is total — any input yields a (possibly empty) WithdrawMeta, never a throw — and a swap
- * or Sky move is reported only when all six of its entries are present and well-formed, a group
- * only when both of its entries are. The values are what the wallet asserted at burn time;
+ * or Sky move is reported only when all six of its required entries are present and well-formed, a
+ * group only when both of its entries are. The values are what the wallet asserted at burn time;
  * `withdrawEventSource.ts` checks them against the escrow the burn actually paid before a reader
  * trusts them.
  */
@@ -34,7 +36,7 @@ import { getAddress, isAddress, type Address, type Hex } from "viem"
 import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { WITHDRAW_META_LEN } from "@obsidion/core/constants"
 import { swapOutputForRoute, swapRouteForOutput } from "../oxide/swapOnWithdraw.js"
-import type { SwapOnWithdrawOutput, WithdrawalGroupLeg } from "@obsidion/core/types"
+import type { SwapEscrowOutput, WithdrawalGroupLeg } from "@obsidion/core/types"
 import { metaCapacity, packMetaFields, unpackMetaFields } from "./metaFields.js"
 
 const META_CAPACITY = metaCapacity(WITHDRAW_META_LEN)
@@ -52,6 +54,8 @@ const TYPE_GROUP_ID = 0x08
 const TYPE_GROUP_LEG = 0x09
 const TYPE_SKY_ROUTE = 0x0a
 const TYPE_RECIPIENT_COMMITMENT = 0x0b
+const TYPE_DAI_FOR_GAS = 0x0c
+const TYPE_MIN_ETH_FOR_GAS = 0x0d
 
 const ADDRESS_LEN = 20
 const WORD_LEN = 32
@@ -62,7 +66,7 @@ const GROUP_LEGS: readonly WithdrawalGroupLeg[] = ["gas", "funds"]
 
 /** What a swap-on-withdraw's escrow address commits to, beside the escrow itself. */
 export interface SwapWithdrawMeta {
-  output: SwapOnWithdrawOutput
+  output: SwapEscrowOutput
   /** Where the swap output lands. */
   recipient: Address
   /** The `SwapEscrowFactory` the escrow address was derived from. */
@@ -70,6 +74,10 @@ export interface SwapWithdrawMeta {
   recoveryCommitment: Hex
   relayerTip: bigint
   nonce: Hex
+  /** DAI the escrow swaps to ETH for `recipient`. 0 when the meta has no entry. */
+  daiForGas: bigint
+  /** The least ETH the gas swap must pay. 0 when the meta has no entry. */
+  minEthForGas: bigint
 }
 
 /** What a Sky savings move's escrow address commits to, beside the escrow itself. */
@@ -104,6 +112,8 @@ export function buildWithdrawMeta(input: WithdrawMeta): Fr[] {
   buf[0] = TLV_VERSION
   let pos = 1
   const put = (type: number, value: Buffer) => {
+    if (pos + 2 + value.length > META_CAPACITY)
+      throw new Error("withdraw meta overflows its fields")
     buf[pos] = type
     buf[pos + 1] = value.length
     value.copy(buf, pos + 2)
@@ -117,6 +127,8 @@ export function buildWithdrawMeta(input: WithdrawMeta): Fr[] {
     put(TYPE_RECOVERY_COMMITMENT, hexBytes(swap.recoveryCommitment, WORD_LEN, "recoveryCommitment"))
     put(TYPE_RELAYER_TIP, wordBytes(swap.relayerTip))
     put(TYPE_ESCROW_NONCE, hexBytes(swap.nonce, WORD_LEN, "nonce"))
+    if (swap.daiForGas > 0n) put(TYPE_DAI_FOR_GAS, uintBytes(swap.daiForGas))
+    if (swap.minEthForGas > 0n) put(TYPE_MIN_ETH_FOR_GAS, uintBytes(swap.minEthForGas))
   }
   if (input.sky) {
     const { sky } = input
@@ -154,6 +166,8 @@ export function decodeWithdrawMeta(meta: readonly FieldLike[] | undefined): With
   const swap: Partial<SwapWithdrawMeta> = {}
   let skyRoute: SkyRoute | undefined
   let recipientCommitment: Hex | undefined
+  let daiForGas: bigint | undefined
+  let minEthForGas: bigint | undefined
   let recipient: Address | undefined
   let groupId: Hex | undefined
   let groupLeg: WithdrawalGroupLeg | undefined
@@ -199,9 +213,15 @@ export function decodeWithdrawMeta(meta: readonly FieldLike[] | undefined): With
       len === WORD_LEN
     ) {
       recipientCommitment = nonZeroHex(value)
+    } else if (type === TYPE_DAI_FOR_GAS && daiForGas === undefined && isUintLen(len)) {
+      daiForGas = BigInt(`0x${value.toString("hex")}`)
+    } else if (type === TYPE_MIN_ETH_FOR_GAS && minEthForGas === undefined && isUintLen(len)) {
+      minEthForGas = BigInt(`0x${value.toString("hex")}`)
     }
     pos = end
   }
+  swap.daiForGas = daiForGas ?? 0n
+  swap.minEthForGas = minEthForGas ?? 0n
   const { factory, recoveryCommitment, relayerTip, nonce } = swap
   const sky = {
     route: skyRoute,
@@ -265,8 +285,17 @@ function addressBytes(address: string, what: string): Buffer {
   return Buffer.from(address.slice(2), "hex")
 }
 
+const isUintLen = (len: number) => len >= 1 && len <= WORD_LEN
+
+/** `value` in its fewest big-endian bytes. */
+function uintBytes(value: bigint): Buffer {
+  const word = wordBytes(value)
+  return word.subarray(word.findIndex((byte) => byte !== 0))
+}
+
 function wordBytes(value: bigint): Buffer {
-  if (value < 0n || value >= 1n << 256n) throw new Error(`withdraw meta tip out of range: ${value}`)
+  if (value < 0n || value >= 1n << 256n)
+    throw new Error(`withdraw meta uint256 out of range: ${value}`)
   return Buffer.from(value.toString(16).padStart(WORD_LEN * 2, "0"), "hex")
 }
 

@@ -45,7 +45,7 @@ export type OxideSandboxOutputs = {
   fpcFunder: string
   registrationController?: string
   namePortal?: string
-  swapEscrowFactory?: string
+  swapEscrowFactoryV2?: string
   l2Token: string
   l2Broadcaster: string
   rollupVersion: string
@@ -133,7 +133,7 @@ export function sandboxDeployment(
     fpcFunder: outputs.fpcFunder,
     fpcBeneficiary: meta.fpcBeneficiary,
     fpcBeneficiarySalt: meta.fpcBeneficiarySalt,
-    ...optional("swapEscrowFactory", outputs.swapEscrowFactory),
+    ...optional("swapEscrowFactoryV2", outputs.swapEscrowFactoryV2),
     nameRegistry: outputs.registry,
     accountMetadataRegistry: outputs.accountMetadataRegistry,
     ...optional("registrationController", outputs.registrationController),

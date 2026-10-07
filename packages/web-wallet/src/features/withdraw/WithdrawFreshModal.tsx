@@ -1,6 +1,6 @@
 import { Modal } from "../../ui/Modal"
 import { useRef, useState } from "react"
-import { formatUnits, parseUnits, type Address, type Hex } from "viem"
+import { formatUnits, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   NOMINAL_USD_VALUATION,
@@ -23,7 +23,14 @@ import {
 import { chargedAmount } from "../deposit/DepositFromWalletModal"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { amountError, decimalInput, parseAmount, shortAddr, usdFigure } from "../../ui/format"
+import {
+  amountError,
+  decimalInput,
+  parseAmount,
+  shortAddr,
+  tokenAmount,
+  usdFigure,
+} from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { useUserFlowActive } from "../provingGate"
@@ -37,15 +44,14 @@ import {
   FEE_UNAVAILABLE_COPY,
   SwapFeeNote,
   useSwapSimulation,
-  type WithdrawalQuoteState,
+  type SwapEstimate,
 } from "./withdrawQuote"
 import { networkHasSwapStack } from "./freshAddressAvailability"
 import {
-  resumeFreshAddressFunds,
+  freshBurnAmount,
+  freshDaiForGas,
   submitFreshAddressWithdrawal,
-  type FreshLeg,
-  type FreshLegQuote,
-  type FreshWithdrawStage,
+  type FreshQuote,
 } from "./freshAddressGateway"
 import { AssetPicker } from "./WithdrawalAssetPicker"
 import { estimateText, WithdrawReview } from "./WithdrawReview"
@@ -61,53 +67,38 @@ import { LimitLine, LimitNotice, usdFigureGrouped } from "../limits/publicLimit"
 import { LimitsInfoButton } from "../limits/AboutLimitsSheet"
 import { withdrawalLimitProblem } from "../limits/withdrawalLimit"
 
-/** Dollars of the wallet asset that land as ETH, on top of the funds. $0 sends the funds alone. */
-const GAS_CHIPS = [0, 1, 5, 10, 15]
+/** Dollars of the wallet asset that land as ETH, on top of the funds. Each is at most `MAX_DAI_FOR_GAS`. */
+export const GAS_CHIPS = [0, 1, 5, 10, 15]
 const DEFAULT_GAS = 5
 
-/** No gas leg, on a resume or at a $0 share; the gateway's input still names one. */
-const NO_GAS_QUOTE: FreshLegQuote = { relayerTip: 0n, amountOut: 0n, decimals: 18 }
-
-/** A network without a swap stack cannot price the gas leg, so the sheet stops at the amount step. */
+/** A network without a swap stack cannot price the escrow, so the sheet stops at the amount step. */
 export const NO_SWAP_STACK_COPY =
   "Swap routes are not available on this network, so this withdrawal cannot be priced here."
 
 const dollars = (atomic?: bigint) =>
   atomic === undefined ? "$--" : usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
 
-/** What a leg commits to at confirm; undefined until its route has priced the exact burn. */
-const legQuote = ({ status, fee, estimate }: WithdrawalQuoteState): FreshLegQuote | undefined =>
-  status === "ready" && fee && estimate
-    ? { ...estimate, relayerTip: fee.swapRelayerTip, proverTip: fee.proverTip }
-    : undefined
-
 /**
- * Amount entry → review → two sponsored burns to a fresh L1 address: the gas leg (ETH) first, the
- * funds leg (the picked asset) once the gas leg has mined. Each leg burns its round figure (the
- * typed amount or the gas chip, see `roundAmount.ts`) and its route's floor comes out of it.
+ * Amount entry → review → one sponsored burn to a fresh L1 address. The burn pays one swap escrow,
+ * which lands the funds as the picked asset and swaps the gas share to ETH; on the ETH route the gas
+ * share is more ETH, and DAI with no gas share is a direct withdrawal. The burn is the funds plus
+ * the gas share, a round figure (see `roundAmount.ts`); the route's floor comes out of it, so what
+ * lands is the funds less the floor. The burn is one withdrawal under the per-withdrawal limit.
  *
  * The passkey ceremony is the last beat needing the user: `OperationHandOff` closes the sheet when
- * it ends, and the burns carry on under the bell, which reports their outcome. Cancel is honored
- * only while the first leg is still building. A failure or a closed passkey prompt while the sheet
- * is up returns to confirm, unless the gas leg has mined: the sheet then closes and the bell
- * reports the funds leg. `onDone` fires once: at the hand-off, or when the flow ends first.
- * Each burn, its floor included, is its own withdrawal under the per-withdrawal limit.
- * `resume` sends the funds leg alone, and so does a $0 gas share: one burn, no ETH for the address.
- * Faster tips the funds leg only: it lands last, and every proof that releases it releases the gas
- * leg too.
+ * it ends, and the burn carries on under the bell, which reports its outcome. Cancel is honored only
+ * while the burn is still building. A failure or a closed passkey prompt while the sheet is up
+ * returns to confirm. `onDone` fires once: at the hand-off, or when the flow ends first.
  */
 export function WithdrawFreshModal({
   recipient,
   walletName,
-  resume,
   onClose,
   onDone,
 }: {
   recipient: Address
   /** User label for the destination; saved with the contact on success. */
   walletName?: string
-  /** The funds leg alone, under a group whose gas leg went out. */
-  resume?: { groupId: Hex; fundsDisplay?: string; fundsAsset?: WithdrawalReceiveAsset }
   onClose: () => void
   onDone: () => void
 }) {
@@ -118,18 +109,16 @@ export function WithdrawFreshModal({
   const { walletAsset, walletBalance, assetsLoaded } = useBalance()
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(recipient, "withdraw")
 
-  const resuming = resume !== undefined
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
   const [cancellable, setCancellable] = useState(true)
-  const [amount, setAmount] = useState(resume?.fundsDisplay ?? "")
-  // MAX sticks: the amount follows the chip, the asset and the priced fee until it is edited.
+  const [amount, setAmount] = useState("")
+  // MAX sticks: the amount follows the chip and the asset until it is edited.
   const [maxed, setMaxed] = useState(false)
-  const [fundsAsset, setFundsAsset] = useState(resume?.fundsAsset ?? "DAI")
-  const [gasChoice, setGasChoice] = useState(DEFAULT_GAS)
+  const [fundsAsset, setFundsAsset] = useState<WithdrawalReceiveAsset>("DAI")
+  const [gas, setGas] = useState(DEFAULT_GAS)
   const [failedOnce, setFailedOnce] = useState(false)
   const cancelled = useRef(false)
   const left = useRef(false)
-  const legReached = useRef<FreshLeg>("funds")
 
   const outcome = useProvingOutcome("withdraw")
   const network = getConfig().network
@@ -144,173 +133,148 @@ export function WithdrawFreshModal({
   // The decimal-safe parse: undefined for anything the burn would reject.
   const charged = chargedAmount(amount, "0", DEFAULT_DECIMALS)
   const fundsAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
-  const roundProblem = charged !== undefined ? roundAmountError(amount) : undefined
-
-  const gas = resuming ? 0 : gasChoice
   const gasAtomic = parseUnits(String(gas), DEFAULT_DECIMALS)
-  // No ETH goes out on a resume or at a $0 share: the funds burn alone, under its own signature.
-  const gasLeg = gas > 0
-  const firstLeg: FreshLeg = gasLeg ? "gas" : "funds"
+  const burnAtomic = charged !== undefined ? freshBurnAmount(charged, String(gas)) : undefined
+  // The gas share is in the burn, so it counts toward the round figure.
+  const roundProblem =
+    burnAtomic !== undefined
+      ? roundAmountError(formatUnits(burnAtomic, DEFAULT_DECIMALS))
+      : undefined
+  const daiForGas = freshDaiForGas(fundsAsset, gasAtomic)
+  // DAI with no gas share is a direct withdrawal: no escrow, no swap tip.
+  const direct = withdrawalReceiveAsset(fundsAsset).direct && daiForGas === 0n
 
-  const legs = gasLeg ? 2 : 1
   // Kept through the working phase, so a failed or cancelled flow comes back to the same choice.
-  const speed = useSpeedChoice({ active: phase !== "amount", node: obsidionWallet?.node, legs })
-  const fundsQuote = useSwapSimulation({
+  const speed = useSpeedChoice({ active: phase !== "amount", node: obsidionWallet?.node })
+  const quote = useSwapSimulation({
     receiveAsset: fundsAsset,
-    amountAtomic: fundsAtomic,
+    amountAtomic: burnAtomic,
     recipient,
     network,
     proverTip: speed.pricedTip,
-  })
-  const ethQuote = useSwapSimulation({
-    // Without a gas leg, price the direct route instead, which reads one portal value.
-    receiveAsset: gasLeg ? "ETH" : "DAI",
-    amountAtomic: gasLeg ? gasAtomic : undefined,
-    recipient,
-    network,
+    daiForGas,
   })
 
-  const quotes = {
-    funds: legQuote(fundsQuote),
-    gas: gasLeg ? legQuote(ethQuote) : NO_GAS_QUOTE,
-  }
-  const fundsFee = fundsQuote.fee?.floorAtomic
-  const gasFee = gasLeg ? ethQuote.fee?.floorAtomic : 0n
-  const feeAtomic = fundsFee !== undefined && gasFee !== undefined ? fundsFee + gasFee : undefined
-  const totalAtomic = fundsAtomic !== undefined ? fundsAtomic + gasAtomic : undefined
-  const unavailable =
-    fundsQuote.status === "unavailable" || (gasLeg && ethQuote.status === "unavailable")
-  const complete =
-    charged !== undefined && parsed >= 1 && quotes.funds !== undefined && quotes.gas !== undefined
-  // The gas chips are under the limit on their own.
-  const problem = fundsAtomic !== undefined ? withdrawalLimitProblem(fundsAtomic) : undefined
-  // A burn its own fee consumes sends nothing, and the sheet says so. A gas chip the ETH floor
-  // consumes gets no estimate, which holds `complete`; the chip note names it.
-  const consumed =
-    parsed >= 1 && fundsAtomic !== undefined && fundsFee !== undefined && fundsAtomic <= fundsFee
-      ? `The withdrawal fee (${dollars(fundsFee)}) would use up this amount.`
+  // What the burn commits to at confirm; undefined until the route has priced the exact burn.
+  const committed: FreshQuote | undefined =
+    quote.status === "ready" && quote.fee && quote.estimate
+      ? { ...quote.estimate, relayerTip: quote.fee.swapRelayerTip, proverTip: quote.fee.proverTip }
       : undefined
-  const valid = complete && !problem && !roundProblem && fundsFee !== undefined && !consumed
+  const feeAtomic = quote.fee?.floorAtomic
+  const complete = charged !== undefined && parsed >= 1 && committed !== undefined
+  const problem = burnAtomic !== undefined ? withdrawalLimitProblem(burnAtomic) : undefined
+  // The fee comes out of the funds; a burn whose funds the fee consumes sends nothing, and the
+  // sheet says so.
+  const consumed =
+    parsed >= 1 && fundsAtomic !== undefined && feeAtomic !== undefined && fundsAtomic <= feeAtomic
+      ? `The withdrawal fee (${dollars(feeAtomic)}) would use up this amount.`
+      : undefined
+  const valid = complete && !problem && !roundProblem && !consumed
   const balance = walletAsset?.balanceAtomic ?? 0n
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
-  const overspent = assetsLoaded && complete && totalAtomic !== undefined && totalAtomic > balance
-  // The gas share rides beside the funds, so MAX leaves room for it. The fees come out of each
-  // burn. Under the $1 minimum, or under the funds fee, there is nothing to send, and the sheet says why.
-  const tipInFee = fundsQuote.fee?.proverTip ?? 0n
+  const overspent = assetsLoaded && complete && burnAtomic !== undefined && burnAtomic > balance
+  // The gas share rides beside the funds, so MAX leaves room for it; the burn is the balance within
+  // the limit, rounded down to a round figure. Under the $1 minimum, or under the fee, there is
+  // nothing to send, and the sheet says why.
+  const tipInFee = quote.fee?.proverTip ?? 0n
   const room = balance - gasAtomic
   const minimum = parseUnits("1", DEFAULT_DECIMALS)
   const short =
     assetsLoaded &&
-    fundsFee !== undefined &&
+    feeAtomic !== undefined &&
     walletAsset !== null &&
-    (room < minimum || room <= fundsFee - tipInFee)
+    (room < minimum || room <= feeAtomic - tipInFee)
       ? `Your balance can't cover ${
-          gasLeg ? `the gas share (${dollars(gasAtomic)}), ` : ""
-        }the $1 minimum and the withdrawal fee (${dollars(fundsFee - tipInFee)}).`
+          gas > 0 ? `the gas share (${dollars(gasAtomic)}), ` : ""
+        }the $1 minimum and the withdrawal fee (${dollars(feeAtomic - tipInFee)}).`
       : undefined
   const max = walletAsset
     ? withdrawalMax({
-        spendableAtomic: room,
+        spendableAtomic: balance,
         decimals: DEFAULT_DECIMALS,
         valuation: NOMINAL_USD_VALUATION,
       })
     : undefined
-  const maxAtomic = max?.status === "available" ? floorToSigFigs(max.atomic) : undefined
+  const maxAtomic = max?.status === "available" ? floorToSigFigs(max.atomic) - gasAtomic : undefined
   const maxAmount =
     maxAtomic !== undefined && maxAtomic >= minimum
       ? formatUnits(maxAtomic, DEFAULT_DECIMALS)
       : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
-  // The tip comes out of the funds burn, so Faster is refused when the burn would not cover it.
+  // The tip comes out of the funds too, so Faster is refused when they would not cover it.
   const covers =
-    speed.offer && fundsFee !== undefined && fundsAtomic !== undefined
-      ? fundsAtomic > fundsFee - tipInFee + speed.offer.proverTip
+    speed.offer && feeAtomic !== undefined && fundsAtomic !== undefined
+      ? fundsAtomic > feeAtomic - tipInFee + speed.offer.proverTip
       : undefined
   const speedOutcome = useSpeedOutcome(speed, covers)
   const { proverTip } = speedOutcome
-  // The fee on screen was priced with the tip the funds burn will carry.
-  const confirmable = fundsQuote.fee?.proverTip === proverTip
+  // The fee on screen was priced with the tip the burn will carry.
+  const confirmable = quote.fee?.proverTip === proverTip
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
   const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
-  const confirmTitle = resuming ? "Send remaining funds" : "Withdraw privately"
 
   const run = async () => {
-    if (!valid || !quotes.funds || !quotes.gas) return
+    if (!valid || !committed || charged === undefined) return
     if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
     outcome.start("building")
     setPhase("working")
     setCancellable(true)
     const cancellation = new Error("Cancelled")
     cancelled.current = false
-    legReached.current = firstLeg
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
-    const burnElapsed = lapTimer()
-    // A burn resolves only after its L2 receipt, so submitted == L2 mined; duration spans
-    // confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
-    const submitted = (legDollars: number) =>
-      fireEvent("withdraw_submitted", {
-        duration_ms: elapsed(),
-        amount_bucket: amountBucket(BigInt(Math.floor(legDollars)), 0),
-      })
-    const input = {
-      recipient,
-      recipientAlias: walletName,
-      fundsDisplay: charged,
-      gasDisplay: String(gas),
-      fundsAsset,
-      quotes: { funds: quotes.funds, gas: quotes.gas },
-    }
-    const onStage = (s: FreshWithdrawStage) => {
-      // Only here. `submitting` lands after the burn has mined, and the gateway answers a cancel
-      // by dropping the record — past this point that would erase a real withdrawal.
-      if (s.leg === firstLeg && s.stage === "proving" && cancelled.current) throw cancellation
-      // Only the first leg spans confirm → mined; the second starts after the signature.
-      if (s.leg === firstLeg && s.stage === "submitting") void recordBurnDuration(burnElapsed())
-      legReached.current = s.leg
-      outcome.updateStage(s.stage)
-      if (!left.current) setCancellable(s.leg === firstLeg && s.stage === "building")
-    }
     try {
       // The confirm CTA gates on `ready`, so the four context values are present here.
-      const deps = {
-        wallet: obsidionWallet!,
-        account: obsidionAccount!,
-        tokenService: tokenService!,
-        contractService: contractService!,
-        screener,
-      }
-      const result = resume
-        ? await resumeFreshAddressFunds(deps, { ...input, groupId: resume.groupId }, onStage)
-        : await submitFreshAddressWithdrawal(deps, input, onStage)
+      const record = await submitFreshAddressWithdrawal(
+        {
+          wallet: obsidionWallet!,
+          account: obsidionAccount!,
+          tokenService: tokenService!,
+          contractService: contractService!,
+          screener,
+        },
+        {
+          recipient,
+          recipientAlias: walletName,
+          fundsDisplay: charged,
+          gasDisplay: String(gas),
+          fundsAsset,
+          quote: committed,
+        },
+        (s) => {
+          // Only here. `submitting` lands after the burn has mined, and the gateway answers a
+          // cancel by dropping the record — past this point that would erase a real withdrawal.
+          if (s === "proving" && cancelled.current) throw cancellation
+          outcome.updateStage(s)
+          if (!left.current) setCancellable(s === "building")
+        },
+      )
       outcome.finish()
-      if (result.gas && result.gas.phase !== "submitting") submitted(gas)
-      if (result.funds && result.funds.phase !== "submitting") submitted(parsed)
+      // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
+      // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
+      if (record.phase !== "submitting") {
+        const durationMs = elapsed()
+        void recordBurnDuration(durationMs)
+        fireEvent("withdraw_submitted", {
+          duration_ms: durationMs,
+          amount_bucket: amountBucket(BigInt(Math.floor(parsed + gas)), 0),
+        })
+      }
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
       if (!left.current) onDone()
     } catch (e) {
-      const cancel = e === cancellation || isPasskeyCancelled(e)
-      if (cancel) outcome.cancel()
-      else {
-        outcome.finish()
-        fireEvent("action_failed", { action: "withdraw:submit", code: failureCode(e) })
+      if (e === cancellation || isPasskeyCancelled(e)) {
+        outcome.cancel()
+        if (!left.current) setPhase("confirm")
+        return
       }
-      // The funds leg starts only once the gas leg has mined, so reaching it means a withdrawal
-      // is on chain whatever failed after.
-      const gasMined = gasLeg && legReached.current === "funds"
-      if (gasMined) {
-        submitted(gas)
-        void upsertSavedL1WalletContact({ address: recipient, name: walletName })
-      }
+      outcome.finish()
+      fireEvent("action_failed", { action: "withdraw:submit", code: failureCode(e) })
       if (left.current) return
-      // A retry from confirm would burn the gas a second time.
-      if (gasMined) return onDone()
-      if (!cancel) {
-        showReportableError(e, "withdraw:submit")
-        setFailedOnce(true)
-      }
+      showReportableError(e, "withdraw:submit")
+      setFailedOnce(true)
       setPhase("confirm")
     }
   }
@@ -410,39 +374,36 @@ export function WithdrawFreshModal({
               overspent && <span className="ww-pay__error">Balance not enough</span>
             )}
             {amountError(amount) && <span className="ww-pay__error">{amountError(amount)}</span>}
-            {roundProblem && <span className="ww-pay__error">{roundProblem}</span>}
-            {consumed && <span className="ww-pay__error">{consumed}</span>}
-            {!resuming && (
-              <div className="ww-sheet__facts">
-                <div className="ww-sheet__fact">
-                  <b>Gas for the address</b>
-                  <span className="ww-withdraw__tag ww-withdraw__tag--private">Fresh mode</span>
-                </div>
-                <p className="ww-sheet__note">
-                  A share can arrive as ETH in a second withdrawal, so the address can spend without
-                  anyone funding it with gas.
-                </p>
-                <AmountChipRow
-                  values={GAS_CHIPS}
-                  glass={false}
-                  selectedValue={gas}
-                  onSelect={setGasChoice}
-                />
-                <small>
-                  {gasLeg
-                    ? gasFee !== undefined && gasAtomic <= gasFee
-                      ? `The ETH route's fee (${dollars(
-                          gasFee,
-                        )}) would use up this share. Pick a larger one.`
-                      : `${usdFigure(String(gas))} is burned for ETH; about ${dollars(
-                          gasFee !== undefined ? gasAtomic - gasFee : undefined,
-                        )} of it lands with the funds.`
-                    : fundsAsset === "ETH"
-                    ? "No separate gas withdrawal. The funds arrive as ETH, so the address can spend them."
-                    : "No separate gas withdrawal. The address needs ETH from elsewhere before it can spend."}
-                </small>
-              </div>
+            {roundProblem && (
+              <span className="ww-pay__error">
+                {roundProblem}
+                {gas > 0 && " The gas share counts toward it."}
+              </span>
             )}
+            {consumed && <span className="ww-pay__error">{consumed}</span>}
+            <div className="ww-sheet__facts">
+              <div className="ww-sheet__fact">
+                <b>Gas for the address</b>
+                <span className="ww-withdraw__tag ww-withdraw__tag--private">Fresh mode</span>
+              </div>
+              <p className="ww-sheet__note">
+                A share can arrive as ETH with the funds, so the address can spend without anyone
+                funding it with gas.
+              </p>
+              <AmountChipRow
+                values={GAS_CHIPS}
+                glass={false}
+                selectedValue={gas}
+                onSelect={setGas}
+              />
+              <small>
+                {gas > 0
+                  ? `About ${usdFigure(String(gas))} of ETH lands with the funds.`
+                  : fundsAsset === "ETH"
+                  ? "No gas share. The funds arrive as ETH, so the address can spend them."
+                  : "No gas share. The address needs ETH from elsewhere before it can spend."}
+              </small>
+            </div>
             <div className="ww-deposit__facts">
               <AssetPicker
                 value={fundsAsset}
@@ -452,10 +413,10 @@ export function WithdrawFreshModal({
               <DepositFact label="Withdrawal fee">
                 <b>{dollars(feeAtomic)}</b>
               </DepositFact>
-              {/* The gas leg always swaps, so its tip is the bulk of the fee: say what it was priced on,
-                  once the whole fee above it is. */}
-              {gasLeg && feeAtomic !== undefined && <SwapFeeNote state={ethQuote} />}
-              {unavailable && (
+              {/* An escrow's swap tip is the bulk of the fee: say what it was priced on, once the
+                  whole fee above it is. */}
+              {!direct && feeAtomic !== undefined && <SwapFeeNote state={quote} />}
+              {quote.status === "unavailable" && (
                 <Warning
                   title={networkHasSwapStack(network) ? FEE_UNAVAILABLE_COPY : NO_SWAP_STACK_COPY}
                 />
@@ -487,18 +448,10 @@ export function WithdrawFreshModal({
               recipient={recipient}
               walletName={walletName}
               asset={fundsAsset}
-              send={
-                withdrawalReceiveAsset(fundsAsset).direct
-                  ? dollars(valid ? fundsAtomic! - fundsFee! : undefined)
-                  : `≈ ${estimateText(quotes.funds, fundsAsset)}`
-              }
-              gas={
-                gasLeg
-                  ? `${usdFigure(String(gas))} ≈ ${estimateText(quotes.gas, "ETH")}`
-                  : undefined
-              }
+              send={sendText(fundsAsset, valid ? fundsAtomic! - feeAtomic! : undefined, committed)}
+              gas={gasText(fundsAsset, gas, committed)}
               fee={dollars(feeAtomic)}
-              total={dollars(totalAtomic)}
+              total={dollars(burnAtomic)}
               speed={<SpeedRow choice={speed} outcome={speedOutcome} />}
             />
             {/* Reachable when the balance lands or a fee moves after review — the CTA is dead
@@ -510,7 +463,7 @@ export function WithdrawFreshModal({
             )}
           </div>
           <PrimaryGradientButton
-            title={busy ? busyLabel : ready ? confirmTitle : "Connecting…"}
+            title={busy ? busyLabel : ready ? "Withdraw privately" : "Connecting…"}
             isDisabled={!ready || !valid || overspent || !confirmable || busy}
             onClick={run}
             style={{ width: "100%", height: 48 }}
@@ -526,4 +479,27 @@ export function WithdrawFreshModal({
       )}
     </Modal>
   )
+}
+
+/** What the funds land as: the funds less the fee, or a swap route's estimate of them (the ETH route's gas share is in the same ETH). */
+function sendText(
+  asset: WithdrawalReceiveAsset,
+  netAtomic: bigint | undefined,
+  estimate: SwapEstimate | undefined,
+): string {
+  if (withdrawalReceiveAsset(asset).direct) return dollars(netAtomic)
+  return `≈ ${estimateText(estimate, asset)}`
+}
+
+/** What the gas share lands as: its own ETH from the escrow's gas swap, or part of the ETH route. */
+function gasText(
+  asset: WithdrawalReceiveAsset,
+  gas: number,
+  estimate: SwapEstimate | undefined,
+): string | undefined {
+  if (gas === 0) return undefined
+  if (asset === "ETH") return `${usdFigure(String(gas))}, in the ETH above`
+  const eth =
+    estimate?.gasOut === undefined ? "…" : `${tokenAmount(formatUnits(estimate.gasOut, 18))} ETH`
+  return `${usdFigure(String(gas))} ≈ ${eth}`
 }

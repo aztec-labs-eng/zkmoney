@@ -5,7 +5,8 @@ import { getAddress, type Address, type Hex } from "viem"
 import { SkyRoute, predictSkyEscrowAddressLocally } from "@oxide/experiments/sky/sky_savings.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { WITHDRAW_META_LEN, emptyWithdrawMeta } from "@obsidion/core/constants"
-import { planSwapOnWithdraw } from "../src/oxide/swapOnWithdraw.js"
+import { SwapRoute } from "@oxide/l1-contracts"
+import { planSwapOnWithdraw, predictSwapEscrow } from "../src/oxide/swapOnWithdraw.js"
 import {
   buildWithdrawMeta,
   decodeWithdrawMeta,
@@ -45,6 +46,8 @@ const SWAP: SwapWithdrawMeta = {
   ).toString(),
   relayerTip: 5n * 10n ** 18n,
   nonce: `0x${"77".repeat(32)}` as Hex,
+  daiForGas: 0n,
+  minEthForGas: 0n,
 }
 
 const GROUP: WithdrawGroupMeta = { id: `0x${"c1".repeat(16)}` as Hex, leg: "funds" }
@@ -301,6 +304,39 @@ describe("withdrawMeta", () => {
     expect(decodeWithdrawMeta(packRaw(badLeg))).toEqual({ recipient: RECIPIENT, swap: SWAP })
   })
 
+  it("round-trips the gas swap in its fewest bytes, at most 194 of the 217", () => {
+    const gas = { ...SWAP, daiForGas: 15n * 10n ** 18n, minEthForGas: 4_000_000_000_000_000n }
+    const meta = buildWithdrawMeta({ recipient: RECIPIENT, swap: gas })
+    const daiBytes = hex(`0x${gas.daiForGas.toString(16).padStart(16, "0")}`)
+    const ethBytes = hex(`0x${gas.minEthForGas.toString(16).padStart(14, "0")}`)
+    const stream = withRecipient(
+      withEntry(
+        withEntry(swapStream(), 0x0c, daiBytes, 1 + SWAP_ENTRIES_LEN),
+        0x0d,
+        ethBytes,
+        1 + SWAP_ENTRIES_LEN + 2 + daiBytes.length,
+      ),
+      RECIPIENT,
+      1 + SWAP_ENTRIES_LEN + 4 + daiBytes.length + ethBytes.length,
+    )
+    expect(meta).toEqual(packRaw(stream))
+    expect(decodeWithdrawMeta(meta)).toEqual({ recipient: RECIPIENT, swap: gas })
+
+    const max = { ...SWAP, daiForGas: 50n * 10n ** 18n, minEthForGas: 50n * 10n ** 18n }
+    const maxMeta = buildWithdrawMeta({ recipient: RECIPIENT, swap: max })
+    expect(decodeWithdrawMeta(maxMeta)).toEqual({ recipient: RECIPIENT, swap: max })
+    const bytes = new Uint8Array(CAPACITY)
+    maxMeta.forEach((field, i) => bytes.set(field.toBuffer().subarray(1), i * 31))
+    expect(usedBytes(bytes)).toBe(194)
+  })
+
+  it("ignores a gas entry of no bytes or more than a word", () => {
+    for (const value of [[], Array(33).fill(1)]) {
+      const stream = withEntry(swapStream(), 0x0c, value, 1 + SWAP_ENTRIES_LEN)
+      expect(decodeWithdrawMeta(packRaw(stream))).toEqual({ swap: SWAP })
+    }
+  })
+
   it("refuses to encode a malformed value", () => {
     expect(() => buildWithdrawMeta({ swap: { ...SWAP, recipient: "0x12" as Address } })).toThrow(
       /recipient/,
@@ -309,7 +345,7 @@ describe("withdrawMeta", () => {
     expect(() =>
       buildWithdrawMeta({ swap: { ...SWAP, recoveryCommitment: RECOVERY.account } }),
     ).toThrow(/recoveryCommitment/)
-    expect(() => buildWithdrawMeta({ swap: { ...SWAP, relayerTip: -1n } })).toThrow(/tip/)
+    expect(() => buildWithdrawMeta({ swap: { ...SWAP, relayerTip: -1n } })).toThrow(/out of range/)
     expect(() => buildWithdrawMeta({ recipient: "0x12" as Address })).toThrow(/recipient/)
     expect(() => buildWithdrawMeta({ group: { ...GROUP, id: "0x77" as Hex } })).toThrow(/group id/)
     expect(() => buildWithdrawMeta({ sky: { ...SKY, route: 7 as SkyRoute } })).toThrow(/Sky route/)
@@ -350,7 +386,7 @@ describe("skyMetaForEscrow", () => {
 
 describe("swapMetaForEscrow", () => {
   const plan = planSwapOnWithdraw({
-    swapEscrowFactory: SWAP.factory,
+    swapEscrowFactoryV2: SWAP.factory,
     output: SWAP.output,
     l1Recipient: SWAP.recipient,
     recovery: RECOVERY,
@@ -363,8 +399,22 @@ describe("swapMetaForEscrow", () => {
   })
 
   it("keeps the meta whose args derive the escrow the burn paid", () => {
-    expect(swapMetaForEscrow(SWAP, plan.escrow)).toEqual(SWAP)
-    expect(swapMetaForEscrow(SWAP, plan.escrow.toLowerCase() as Address)).toEqual(SWAP)
+    expect(swapMetaForEscrow(SWAP, plan.escrow)).toEqual({ ...SWAP, layout: "v2" })
+    expect(swapMetaForEscrow(SWAP, plan.escrow.toLowerCase() as Address)).toEqual({
+      ...SWAP,
+      layout: "v2",
+    })
+  })
+
+  it("reads a burn to a legacy factory as the legacy layout", () => {
+    const { daiForGas: _, minEthForGas: __, output: ___, factory, ...rest } = SWAP
+    const legacyEscrow = predictSwapEscrow(factory, {
+      layout: "legacy",
+      args: { ...rest, route: SwapRoute.USDC },
+    })
+    expect(swapMetaForEscrow(SWAP, legacyEscrow)).toEqual({ ...SWAP, layout: "legacy" })
+    // A legacy escrow commits to no gas swap, so a meta that names one is not its meta.
+    expect(swapMetaForEscrow({ ...SWAP, daiForGas: 1n }, legacyEscrow)).toBe(undefined)
   })
 
   it("drops a meta that does not, and no meta at all", () => {
@@ -380,7 +430,7 @@ describe("swapMetaForEscrow", () => {
 
 describe("createWithdrawEventSource", () => {
   const plan = planSwapOnWithdraw({
-    swapEscrowFactory: SWAP.factory,
+    swapEscrowFactoryV2: SWAP.factory,
     output: SWAP.output,
     l1Recipient: SWAP.recipient,
     recovery: RECOVERY,
@@ -416,7 +466,10 @@ describe("createWithdrawEventSource", () => {
 
   it("keeps the swap only when its args derive the escrow the meta names", async () => {
     const [swap] = await listed(buildWithdrawMeta({ recipient: plan.escrow, swap: SWAP }))
-    expect(swap).toMatchObject({ l1Recipient: getAddress(plan.escrow), swap: SWAP })
+    expect(swap).toMatchObject({
+      l1Recipient: getAddress(plan.escrow),
+      swap: { ...SWAP, layout: "v2" },
+    })
 
     const [other] = await listed(buildWithdrawMeta({ recipient: RECIPIENT, swap: SWAP }))
     expect(other).toMatchObject({ l1Recipient: RECIPIENT, swap: undefined })
