@@ -63,15 +63,12 @@ export function LimitsRow({
   )
 }
 
-/** `0x7b3E` and the last four stand out, the middle is muted; a short fixture address stays plain. */
+/** The address shortened in the middle, `0x7b3E…d9F0`, its ends standing out; a short fixture address stays plain. */
 function AddressText({ address }: { address: string }) {
-  if (address.length < 14) return <>{address}</>
+  if (address.length <= 10) return <>{address}</>
   return (
     <>
-      <b>{address.slice(0, 6)}</b>
-      {address.slice(6, -6)}
-      <em>{address.slice(-6, -4)}</em>
-      <b>{address.slice(-4)}</b>
+      <b>{address.slice(0, 6)}</b>…<b>{address.slice(-4)}</b>
     </>
   )
 }
@@ -223,8 +220,7 @@ export function DepositAddressSheet({
       <DepositFact label="Network">
         <b>{chainName}</b>
       </DepositFact>
-      <div className="ww-sheet__fact ww-deposit-sheet__fact--address">
-        <span>Address</span>
+      <DepositFact label="Address">
         {address ? (
           <button
             type="button"
@@ -240,7 +236,7 @@ export function DepositAddressSheet({
         ) : (
           <span className="ww-deposit-sheet__hint">Waiting for address...</span>
         )}
-      </div>
+      </DepositFact>
       {publishing && address && (
         <DepositFact label="Status">
           <BroadcastStatusRow address={address} />
