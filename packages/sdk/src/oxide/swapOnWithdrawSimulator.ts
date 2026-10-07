@@ -168,7 +168,7 @@ export class SwapOnWithdrawSimulator {
   constructor(
     private readonly client: PublicClient,
     private readonly tuple: {
-      swapEscrowFactory: Address
+      swapEscrowFactoryV2: Address
       operationExecutor: Address
       token: Address
     },
@@ -192,7 +192,7 @@ export class SwapOnWithdrawSimulator {
       ethUsdFeed: deployment.ethUsdFeed,
       payout: SIMULATION_TIP,
       operation: {
-        target: this.tuple.swapEscrowFactory,
+        target: this.tuple.swapEscrowFactoryV2,
         calldata: encodeSwapEscrowDeploy(simulatedArgs),
         payoutToken: this.tuple.token,
       },
@@ -224,6 +224,8 @@ export class SwapOnWithdrawSimulator {
     return {
       route: swapRouteForOutput(args.output),
       recipient: args.recipient,
+      daiForGas: 0n,
+      minEthForGas: 0n,
       recoveryCommitment: SIMULATION_RECOVERY_COMMITMENT,
       relayerTip,
       nonce: SIMULATION_NONCE,
@@ -236,7 +238,7 @@ export class SwapOnWithdrawSimulator {
     escrowFunding: bigint,
     balanceOfSlot: bigint,
   ): StateOverride {
-    const escrow = predictSwapEscrowAddressLocally(this.tuple.swapEscrowFactory, escrowArgs)
+    const escrow = predictSwapEscrowAddressLocally(this.tuple.swapEscrowFactoryV2, escrowArgs)
     return [
       {
         address: this.tuple.token,
@@ -283,7 +285,7 @@ export class SwapOnWithdrawSimulator {
     const calls: Multicall3Call[] = [
       balanceCall,
       {
-        target: this.tuple.swapEscrowFactory,
+        target: this.tuple.swapEscrowFactoryV2,
         allowFailure: false,
         callData: encodeSwapEscrowDeploy(escrowArgs),
       },
@@ -305,7 +307,7 @@ export class SwapOnWithdrawSimulator {
   private readDeployment() {
     this.deployment ??= (async () => {
       const implementation = await this.client.readContract({
-        address: this.tuple.swapEscrowFactory,
+        address: this.tuple.swapEscrowFactoryV2,
         abi: SwapEscrowFactoryAbi,
         functionName: "IMPLEMENTATION",
       })

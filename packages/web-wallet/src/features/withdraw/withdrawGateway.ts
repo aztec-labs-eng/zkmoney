@@ -31,6 +31,7 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
   type SponsoredExitAuthorization,
+  type SwapEscrowArgs,
   type SwapOnWithdrawOutput,
   type SwapOnWithdrawPlan,
   type SwapSimulation,
@@ -365,12 +366,12 @@ export async function planSwapLeg(
   if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
   const tuple = source ?? (await getOxideTuple(getConfig()))
   requireTupleField(tuple, "l2Broadcaster")
-  const swapEscrowFactory = requireTupleField(tuple, "swapEscrowFactory") as Address
+  const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
   const cut = await fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
   const nonce = Fr.random().toString() as Hex
   const { account, secret } = recoverer ?? (await ownSwapRecoverer(tuple))
   const plan = planSwapOnWithdraw({
-    swapEscrowFactory,
+    swapEscrowFactoryV2,
     output: receiveAsset,
     l1Recipient: recipient,
     amount,
@@ -386,7 +387,7 @@ export async function planSwapLeg(
     output: receiveAsset,
     source: { portal: tuple.portal, l2Token: tuple.l2Token },
     plan,
-    factory: swapEscrowFactory,
+    factory: swapEscrowFactoryV2,
   }
 }
 
@@ -399,11 +400,9 @@ export async function withdrawalOptions(
   tuple: OxideEnvTuple,
   swap?: SwapLeg,
 ): Promise<WithdrawalOptions> {
-  const portal = await readPortalWithdrawalState(
-    l1PublicClient(getConfig()),
-    requireTupleField(tuple, "portal") as Address,
-  )
-  return { tuple, portal, ...(swap ? { swap: swap.plan } : {}) }
+  const l1 = l1PublicClient(getConfig())
+  const portal = await readPortalWithdrawalState(l1, requireTupleField(tuple, "portal") as Address)
+  return { tuple, portal, ...(swap ? { swap: { ...swap.plan, l1 } } : {}) }
 }
 
 /** What a swap leg writes on the record before its burn is sent, plus the confirm-time quote for the detail sheet. */
@@ -416,11 +415,20 @@ export function swapRecordFields(
     swapOutput: swap.output,
     swapEscrow: swap.plan.escrow,
     swapEscrowFactory: swap.factory,
+    swapEscrowLayout: "v2",
     swapRecoveryCommitment: swap.plan.escrowArgs.recoveryCommitment,
     swapNonce: swap.plan.escrowArgs.nonce,
     swapRelayerTip: swap.plan.escrowArgs.relayerTip.toString(),
+    ...gasRecordFields(swap.plan.escrowArgs),
     swapEstimatedOut: quote?.amountOut.toString(),
     swapOutputDecimals: quote?.decimals,
+  }
+}
+
+function gasRecordFields(args: SwapEscrowArgs): Partial<WithdrawalRecord> {
+  return {
+    ...(args.daiForGas > 0n ? { swapDaiForGas: args.daiForGas.toString() } : {}),
+    ...(args.minEthForGas > 0n ? { swapMinEthForGas: args.minEthForGas.toString() } : {}),
   }
 }
 

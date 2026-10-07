@@ -64,8 +64,8 @@ test("fresh address: two sponsored burns land USDC and ETH", async ({ context, p
   const recipient = privateKeyToAccount(generatePrivateKey()).address
   const l1 = createPublicClient({ transport: http(L1_RPC) })
 
-  const factory = (await pinnedDeployment()).swapEscrowFactory as Address | undefined
-  expect(factory, "the pinned sandbox deployment must publish a swapEscrowFactory").toBeTruthy()
+  const factory = (await pinnedDeployment()).swapEscrowFactoryV2 as Address | undefined
+  expect(factory, "the pinned sandbox deployment must publish a swapEscrowFactoryV2").toBeTruthy()
   const implementation = await l1.readContract({
     address: factory!,
     abi: SWAP_ESCROW_FACTORY_ABI,

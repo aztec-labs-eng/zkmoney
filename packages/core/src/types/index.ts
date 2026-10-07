@@ -212,9 +212,10 @@ export interface OxideEnvTuple {
   unprocessedDepositRefundVerifier?: string
   frozenNotesRefundVkSha256?: string
   frozenDepositRefundVkSha256?: string
-  /** L1 SwapEscrowFactory for swap-on-withdraw. Deployment-coupled (`current` only); a swap
-   *  withdrawal fails loudly at submit where the manifest hasn't published one yet. */
-  swapEscrowFactory?: string
+  /** L1 SwapEscrowFactory for swap-on-withdraw: the factory whose `Args` carry `daiForGas`. The manifest's older
+   *  `swapEscrowFactory` key names a factory with another layout and is never read. Without this key the wallet offers
+   *  no swap routes. */
+  swapEscrowFactoryV2?: string
   /** L1 SkyEscrowFactory that moves funds between this deployment and its Sky savings deployment. */
   skyEscrowFactory?: string
   /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. The swap-on-withdraw

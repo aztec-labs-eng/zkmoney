@@ -15,7 +15,7 @@ const SHOWCASE = import.meta.env.VITE_FRESH_ADDRESS_SHOWCASE === "true"
 
 /** The optional manifest fields a fresh-address quote or burn reads. */
 const REQUIRED: readonly (keyof OxideEnvTuple)[] = [
-  "swapEscrowFactory",
+  "swapEscrowFactoryV2",
   "operationExecutor",
   "accountFactory",
   "l2Broadcaster",

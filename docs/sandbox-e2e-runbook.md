@@ -160,10 +160,10 @@ Read the escrow arguments the wallet committed to — in the DevTools console of
 
 ```shell
 cd packages/tooling/sandbox-env
-pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce>
+pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce> [swapDaiForGas] [swapMinEthForGas]
 ```
 
-The arguments are the record's fields under their own names, so they transcribe straight across — `swapOutput` is `USDC`, `USDT` or `ETH`. Run it through `pnpm exec`: `tsx` is a `@obsidion/sandbox-env` dependency, not a global binary.
+The arguments are the record's fields under their own names, so they transcribe straight across — `swapOutput` is `USDC`, `USDT` or `ETH`; pass `swapDaiForGas` and `swapMinEthForGas` when the record has them. The script runs the `swapEscrowFactoryV2` factory, so it cannot finish a record without `swapEscrowLayout: "v2"`. Run it through `pnpm exec`: `tsx` is a `@obsidion/sandbox-env` dependency, not a global binary.
 
 It prints `SWAP_OUTPUT_DELTA: <raw units>` — the recipient's output-token gain — and `RELAYER_TIP_PAID: <raw units>`, the DAI the escrow paid the sending account, which is the record's `swapRelayerTip` exactly. Point `recipient` at an address you are not also signing from: the script sends from Anvil account #0, so on the ETH route naming that same account makes the delta read low by the gas it just spent.
 
@@ -177,7 +177,7 @@ The authoritative check is the execution itself, and it holds for any recipient:
 
 ```shell
 RPC=http://127.0.0.1:8545
-FACTORY=$(jq -r '.deployments[-1].swapEscrowFactory' packages/backend/config-service/generated/oxide/sandbox.json)
+FACTORY=$(jq -r '.deployments[-1].swapEscrowFactoryV2' packages/backend/config-service/generated/oxide/sandbox.json)
 
 # Did the swap run at all, and against which escrow?
 cast logs --from-block 0 --address "$FACTORY" 'EscrowExecuted(address,address)' --rpc-url $RPC

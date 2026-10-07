@@ -9,7 +9,6 @@ import {
   decodeFunctionData,
   encodeAbiParameters,
   encodeFunctionResult,
-  maxUint256,
   multicall3Abi,
   parseGwei,
   type Address,
@@ -25,6 +24,7 @@ import {
 import { weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
 import {
   EXECUTOR_MIN_PAYOUT_CALLDATA_GAS,
+  SIMULATED_SENDER_BALANCE,
   estimateL1OperationFeeValues,
 } from "@oxide/oxide-client/l1_operation_quote.js"
 import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
@@ -194,7 +194,7 @@ describe("SwapOnWithdrawSimulator", () => {
 
   const simulator = (client: ReturnType<typeof fakeClient>) =>
     new SwapOnWithdrawSimulator(client as unknown as PublicClient, {
-      swapEscrowFactory: FACTORY,
+      swapEscrowFactoryV2: FACTORY,
       operationExecutor: OPERATION_EXECUTOR,
       token: DAI,
     })
@@ -274,7 +274,7 @@ describe("SwapOnWithdrawSimulator", () => {
     // The counterfactual escrow holds exactly what the portal will release to it.
     const escrow = predictSwapEscrowAddressLocally(FACTORY, simulatedArgs)
     expect(simulated.stateOverride).toEqual([
-      { address: simulated.from, balance: maxUint256 },
+      { address: simulated.from, balance: SIMULATED_SENDER_BALANCE },
       {
         address: DAI,
         stateDiff: [

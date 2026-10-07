@@ -19,7 +19,10 @@ import {
   buildSwapEscrowExecuteCall,
   buildSwapEscrowRecoverCall,
   planSwapOnWithdraw,
+  predictSwapEscrow,
   swapRouteForOutput,
+  type LegacySwapEscrowArgs,
+  type SwapEscrowCommitment,
   type SwapRecovery,
 } from "../../src/oxide/swapOnWithdraw.js"
 
@@ -38,7 +41,7 @@ const commitment = (recovery: SwapRecovery) =>
 
 const plan = (overrides: Partial<Parameters<typeof planSwapOnWithdraw>[0]> = {}) =>
   planSwapOnWithdraw({
-    swapEscrowFactory: FACTORY,
+    swapEscrowFactoryV2: FACTORY,
     output: "USDT",
     l1Recipient: RECIPIENT,
     recovery: RECOVERY,
@@ -68,6 +71,8 @@ describe("planSwapOnWithdraw", () => {
     expect(decoded.args[0]).toMatchObject({
       route: SwapRoute.USDT,
       recipient: expect.stringMatching(new RegExp(RECIPIENT, "i")),
+      daiForGas: 0n,
+      minEthForGas: 0n,
       recoveryCommitment: commitment(RECOVERY),
       relayerTip: 5n * 10n ** 18n,
       nonce: NONCE,
@@ -127,7 +132,7 @@ describe("swap escrow self-execution and recovery calls", () => {
         deployed,
         factory: FACTORY,
         escrow: result.escrow,
-        args: result.escrowArgs,
+        commitment: { layout: "v2", args: result.escrowArgs },
         recovery: result.recovery,
         signature: SIG,
         target: TARGET,
@@ -149,7 +154,7 @@ describe("swap escrow self-execution and recovery calls", () => {
 
   it("execute is the same factory.deployAndExecute the broadcast carries", () => {
     const result = plan()
-    const call = buildSwapEscrowExecuteCall(FACTORY, result.escrowArgs)
+    const call = buildSwapEscrowExecuteCall(FACTORY, { layout: "v2", args: result.escrowArgs })
     expect(call).toEqual({ to: FACTORY, data: result.deployCalldata })
   })
 
@@ -184,5 +189,61 @@ describe("swap escrow self-execution and recovery calls", () => {
     expect(recoverLeg!.target.toLowerCase()).toBe(result.escrow.toLowerCase())
     expect(recoverLeg!.allowFailure).toBe(false)
     expect(recoverLeg!.callData).toBe(recoverCall(true).call.data)
+  })
+})
+
+describe("legacy swap escrows", () => {
+  // The prod manifest's `swapEscrowFactory`: its `predictEscrowAddress` returns ESCROW for ARGS.
+  const LEGACY_FACTORY = "0x03b21bba8e75a1bd0354c5ecbec078cf59c85343"
+  const ARGS: LegacySwapEscrowArgs = {
+    route: SwapRoute.USDC,
+    recipient: "0x1111111111111111111111111111111111111111",
+    recoveryCommitment: `0x${"22".repeat(32)}`,
+    relayerTip: 1234567890123456789n,
+    nonce: `0x${"33".repeat(32)}`,
+  }
+  const ESCROW = "0x989bF68BCd5EBF60655AD10e45d7d182f5Afe6b0"
+  const ENCODED = `${"0".repeat(64)}${"0".repeat(24)}${"11".repeat(20)}${"22".repeat(
+    32,
+  )}${"112210f47de98115".padStart(64, "0")}${"33".repeat(32)}`
+  const legacy: SwapEscrowCommitment = { layout: "legacy", args: ARGS }
+
+  it("derives the escrow the legacy factory deploys", () => {
+    expect(predictSwapEscrow(LEGACY_FACTORY, legacy)).toBe(ESCROW)
+    expect(
+      predictSwapEscrow(LEGACY_FACTORY, {
+        layout: "v2",
+        args: { ...ARGS, daiForGas: 0n, minEthForGas: 0n },
+      }),
+    ).not.toBe(ESCROW)
+  })
+
+  it("runs the swap with the legacy deployAndExecute", () => {
+    expect(buildSwapEscrowExecuteCall(LEGACY_FACTORY, legacy)).toEqual({
+      to: LEGACY_FACTORY,
+      data: `0xd1cb17ef${ENCODED}`,
+    })
+  })
+
+  it("deploys an escrow without code with the legacy deploy before the recovery", () => {
+    const call = buildSwapEscrowRecoverCall({
+      deployed: false,
+      factory: LEGACY_FACTORY,
+      escrow: ESCROW,
+      commitment: legacy,
+      recovery: RECOVERY,
+      signature: `0x${"ab".repeat(65)}`,
+      target: RECIPIENT,
+      token: DAI,
+      nonce: OTHER_NONCE,
+      deadline: 1_800_000_000n,
+    })
+    const decoded = decodeFunctionData({ abi: multicall3Abi, data: call.data }) as {
+      args: readonly [readonly { target: string; callData: `0x${string}` }[]]
+    }
+    const [deployLeg, recoverLeg] = decoded.args[0]
+    expect(deployLeg!.target.toLowerCase()).toBe(LEGACY_FACTORY)
+    expect(deployLeg!.callData).toBe(`0xebd3470d${ENCODED}`)
+    expect(recoverLeg!.target.toLowerCase()).toBe(ESCROW.toLowerCase())
   })
 })

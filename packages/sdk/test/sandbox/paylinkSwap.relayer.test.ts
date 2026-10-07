@@ -98,7 +98,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
     }
     const { amount, quote } = await quoteFundedSandboxSwap(
       new SwapOnWithdrawSimulator(client, {
-        swapEscrowFactory: factory,
+        swapEscrowFactoryV2: factory,
         operationExecutor: tuple.operationExecutor as `0x${string}`,
         token,
       }),
@@ -128,7 +128,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
     )
     await waitForPaylinkDepositMined(node, link)
     const plan = planSwapOnWithdraw({
-      swapEscrowFactory: factory,
+      swapEscrowFactoryV2: factory,
       output: "USDC",
       l1Recipient,
       recovery: { account: l1Recipient, salt: Fr.random() },
@@ -147,7 +147,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
         withdrawal: {
           tuple,
           portal: await readPortalWithdrawalState(client, portal),
-          swap: plan,
+          swap: { ...plan, l1: client },
         },
       },
       recipient.sponsor,
