@@ -122,7 +122,7 @@ describe("profile mode", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
-  it("an explicitly-set VITE_* still wins over the profile", async () => {
+  it("build overrides win for node, L1 RPC and XMTP, while the profile owns account service", async () => {
     const result = await boot(
       {
         ...PROFILE_ENV,
@@ -136,8 +136,19 @@ describe("profile mode", () => {
 
     expect(result.config.nodeUrl).toBe("http://env-node.test")
     expect(result.config.l1RpcUrl).toBe("http://env-l1.test")
-    expect(result.config.accountServiceUrl).toBe("http://env-account.test")
+    expect(result.config.accountServiceUrl).toBe("http://profile-account.test")
     expect(result.config.xmtpEnv).toBe("production")
+  })
+
+  it("routes only the browser-restricted local account-service port through the proxy", async () => {
+    const profile = sandboxProfile()
+    profile.versions["0.0.1"].accountServiceUrl = "http://localhost:5060"
+    const env = { ...PROFILE_ENV, VITE_ACCOUNT_SERVICE_URL: "http://env-account.test" }
+
+    expect((await boot(env, serve(profile))).config.accountServiceUrl).toBe("/svc/account")
+
+    profile.versions["0.0.1"].accountServiceUrl = "http://localhost:8060"
+    expect((await boot(env, serve(profile))).config.accountServiceUrl).toBe("http://localhost:8060")
   })
 
   it("leaves the analytics endpoint alone", async () => {
