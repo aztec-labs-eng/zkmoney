@@ -1391,10 +1391,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
     // NO_FROM: the entrypoint's subscription is the eligibility — no user signature at all. The
     // `SIPA` event is sent to the recipient, whose keys this PXE holds, so it discovers what it
-    // just broadcast. Resolves once mined.
+    // just broadcast. A pot's goes out tagged as the escrow: that is the one sender every link
+    // holder's PXE registers, so each of them finds the announcement. Resolves once mined.
     const { receipt } = await wallet.sendTx(payload, {
       from: NO_FROM,
-      sendMessagesAs: user,
+      sendMessagesAs: recipient,
       additionalScopes: recipient.equals(user) ? [user] : [user, recipient],
       fee: claimFpcSponsoredFee(policy, common.innerCalls),
       operationId,
