@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 
 export type SavingsAccount = "main" | "savings"
@@ -16,10 +16,10 @@ export function AccountSwitcher({
 }: {
   selected: SavingsAccount
   onSelect: (account: SavingsAccount) => void
-  /** Display figures, hidden or unknown as the caller decides. */
+  /** Display figures, hidden or unknown as the caller decides; Savings and the total may carry ticking digits. */
   mainBalance: string
-  savingsBalance: string
-  total: string
+  savingsBalance: ReactNode
+  total: ReactNode
   apyLabel?: string
 }) {
   const [open, setOpen] = useState(false)
@@ -47,7 +47,7 @@ export function AccountSwitcher({
     account: SavingsAccount,
     avatar: React.ReactNode,
     note: string,
-    figure: string,
+    figure: ReactNode,
   ) => (
     <button
       type="button"

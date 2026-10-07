@@ -3,6 +3,7 @@ import {
   SHARE,
   apyFromSsr,
   projectSavings,
+  projectValueAtomic,
   savingsValue,
 } from "../../../src/core/services/savings/savingsMath"
 
@@ -20,6 +21,22 @@ describe("savingsValue", () => {
     expect(savingsValue((232492n * SHARE) / 10000n, price)).toBe((24876644n * SHARE) / 1000000n)
     expect(savingsValue(0n, price)).toBe(0n)
     expect(savingsValue(5n * SHARE, SHARE)).toBe(5n * SHARE)
+  })
+})
+
+describe("projectValueAtomic", () => {
+  it("carries a value forward at the rate, and leaves it alone with no time, no value or no rate", () => {
+    const YEAR = 365 * 24 * 3600 * 1000
+    const value = 1000n * SHARE
+    const readAt = 1_700_000_000_000
+    const later = projectValueAtomic(value, readAt, readAt + YEAR, 0.055)
+    expect(Number(later) / 1e18).toBeCloseTo(1055, 6)
+    expect(projectValueAtomic(value, readAt, readAt + 1000, 0.055)).toBeGreaterThan(value)
+    expect(projectValueAtomic(value, readAt, readAt, 0.055)).toBe(value)
+    expect(projectValueAtomic(value, readAt, readAt - 1000, 0.055)).toBe(value)
+    expect(projectValueAtomic(0n, readAt, readAt + YEAR, 0.055)).toBe(0n)
+    expect(projectValueAtomic(value, readAt, readAt + YEAR, 0)).toBe(value)
+    expect(projectValueAtomic(value, readAt, readAt + YEAR, Number.NaN)).toBe(value)
   })
 })
 

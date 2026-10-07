@@ -30,6 +30,11 @@ import { AccountSwitcher, type SavingsAccount } from "../../features/savings/Acc
 import { EarningsCalculatorSheet, apyPercent } from "../../features/savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../features/savings/MoveFundsSheet"
 import { SavingsCards } from "../../features/savings/SavingsCards"
+import {
+  ESTIMATE_TITLE,
+  splitTicking,
+  useSavingsEstimate,
+} from "../../features/savings/savingsEstimate"
 import { usdAtomic, usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
 import { BalanceSkeleton } from "../Skeletons"
@@ -94,12 +99,28 @@ export function HomeScreen() {
   const apy = savings.position?.apy
   const apyLabel = apy === undefined ? undefined : `${apyPercent(apy)} APY`
   const mainText = hideBal ? HIDDEN : usdBalance(walletBalance)
-  const savingsText = hideBal ? HIDDEN : savings.position ? usdAtomic(savings.position.value) : "—"
-  const totalText = hideBal
-    ? HIDDEN
-    : savings.position && balanceKnown
-    ? usdAtomic(parseUnits(walletBalance, DEFAULT_DECIMALS) + savings.position.value)
-    : "—"
+  // Between reads the Savings value is carried to now at its rate; its last four digits tick.
+  const estimate = useSavingsEstimate(savings.position, !hideBal)
+  const figure = (value: bigint | undefined) =>
+    value === undefined
+      ? undefined
+      : estimate.ticking
+      ? splitTicking(value)
+      : { whole: usdAtomic(value), ticking: undefined }
+  const savingsFigure = figure(estimate.value)
+  const totalFigure = figure(
+    estimate.value !== undefined && balanceKnown
+      ? parseUnits(walletBalance, DEFAULT_DECIMALS) + estimate.value
+      : undefined,
+  )
+  const digits = (f: typeof savingsFigure) =>
+    f?.ticking ? (
+      <small aria-hidden title={ESTIMATE_TITLE}>
+        {f.ticking}
+      </small>
+    ) : null
+  const savingsText = hideBal ? HIDDEN : savingsFigure?.whole ?? "—"
+  const totalText = hideBal ? HIDDEN : totalFigure?.whole ?? "—"
   const balanceText = onSavings ? savingsText : mainText
   const balanceShown = onSavings ? savings.hydrated : balanceKnown
   const syncing = !onSavings && balanceKnown && balanceSyncing
@@ -185,8 +206,18 @@ export function HomeScreen() {
               selected={account}
               onSelect={setAccount}
               mainBalance={balanceKnown ? mainText : "—"}
-              savingsBalance={savingsText}
-              total={totalText}
+              savingsBalance={
+                <>
+                  {savingsText}
+                  {!hideBal && digits(savingsFigure)}
+                </>
+              }
+              total={
+                <>
+                  {totalText}
+                  {!hideBal && digits(totalFigure)}
+                </>
+              }
               apyLabel={apyLabel}
             />
           ) : (
@@ -247,6 +278,7 @@ export function HomeScreen() {
             aria-busy={syncing}
           >
             {balanceText}
+            {onSavings && !hideBal && digits(savingsFigure)}
           </span>
         )}
         {onSavings && apyLabel && <span className="ww-pill ww-pill--green">{apyLabel}</span>}

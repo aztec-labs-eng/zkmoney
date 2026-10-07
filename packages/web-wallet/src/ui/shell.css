@@ -1511,7 +1511,17 @@
     font-size: 50px;
     overflow-wrap: anywhere;
   }
-  .ww-home__balance-value--long {
+  /* The four digits that tick under the Savings figure between reads (Harry's, #2198). */
+.ww-home__balance-value small,
+.ww-account-switcher__menu strong small,
+.ww-account-switcher__total b small {
+  margin-left: 2px;
+  font-size: 0.42em;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.ww-home__balance-value--long {
     font-size: clamp(24px, 8.5vw, 40px);
   }
   .ww-home__cta {
