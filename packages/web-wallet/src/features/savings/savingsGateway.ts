@@ -30,10 +30,13 @@ import {
   type SavingsDeployments,
   type SavingsDirection,
   type SavingsMoveRecord,
+  type SavingsMoveStorage,
   type SavingsMoveStage,
   type SavingsPosition,
   type SavingsSource,
   type SkyFactory,
+  type WithdrawalRecord,
+  type WithdrawalStorage,
 } from "@obsidion/front-core"
 import { useSyncExternalStore } from "react"
 import { formatUnits, type Address, type Hex } from "viem"
@@ -125,6 +128,19 @@ function once<T>(make: () => Promise<T>): () => Promise<T> {
     }
     return pending
   }
+}
+
+/**
+ * `runBurn` drops a seed that never went out (a cancel, a burn a node refused for a pending one);
+ * the move goes with it. A seed kept as failed keeps its move, whose row reads Failed.
+ */
+export async function dropMoveWithSeed(
+  moves: Pick<SavingsMoveStorage, "remove">,
+  burns: Pick<WithdrawalStorage, "get">,
+  localId: string | undefined,
+): Promise<void> {
+  if (!localId || burns.get(localId)) return
+  await moves.remove(localId).catch(() => {})
 }
 
 /**
@@ -249,6 +265,21 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     // The escrow's deposit lands after the burn, so its search starts here; the burn's meta carries
     // it too, so a move rebuilt from the burn keeps it.
     const depositScanFrom = (await client.getBlockNumber()).toString()
+    const moveOf = (record: WithdrawalRecord): SavingsMoveRecord => ({
+      direction,
+      withdrawalLocalId: record.localId,
+      escrow: build.escrow,
+      nonce: build.nonce,
+      recipientCommitment: build.recipientCommitment,
+      amount: amount.toString(),
+      releaseTip: priced.releaseTip.toString(),
+      escrowTip: priced.escrowTip.toString(),
+      depositScanFrom,
+      startTime: record.startTime,
+      value: priced.value.toString(),
+      net: priced.net.toString(),
+    })
+    let seeded: WithdrawalRecord | undefined
     const { record, result } = await runBurn({
       op,
       wallet: deps.wallet,
@@ -266,6 +297,11 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         deployment: { portal: source.portal as Hex, l2Token: source.l2Token },
         skyMove: { ...build.skyMove, depositScanFrom },
       },
+      // The move is on both feeds from the seed, while the burn is still proving.
+      onSeeded: async (record) => {
+        seeded = record
+        await moves.put(moveOf(record))
+      },
       burn: () => {
         onStage("proving")
         return sourceToken.exitToL1PrivateSponsored(
@@ -280,21 +316,11 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
           },
         )
       },
+    }).catch(async (err: unknown) => {
+      await dropMoveWithSeed(moves, getWithdrawalStore(), seeded?.localId)
+      throw err
     })
-    const move = await moves.put({
-      direction,
-      withdrawalLocalId: record.localId,
-      escrow: build.escrow,
-      nonce: build.nonce,
-      recipientCommitment: build.recipientCommitment,
-      amount: amount.toString(),
-      releaseTip: priced.releaseTip.toString(),
-      escrowTip: priced.escrowTip.toString(),
-      depositScanFrom,
-      startTime: record.startTime,
-      value: priced.value.toString(),
-      net: priced.net.toString(),
-    })
+    const move = moves.get(record.localId) ?? (await moves.put(moveOf(record)))
     if (!result) return move
     onStage("submitting")
     try {
