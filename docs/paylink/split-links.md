@@ -277,10 +277,11 @@ family per member.
 ## 10. Known limits
 
 - The wallet resolves the escrow's artifact through the config profile's `paylinkSplit` class pin
-  (per-instance, class only, like the other paylink flavors). A profile version without that pin
-  cannot mint, open or fund a pot: the artifact lookup fails before any address is derived. The
-  deployer's manifest slice and the sandbox profile generator both carry it; a hosted profile gains
-  it on its next contracts deploy.
+  (per-instance, class only, like the other paylink flavors). A profile that pins none serves the
+  build's bundled artifact instead, so a profile predating pots still mints and opens them; links
+  minted under an unpinned class reopen only on builds whose bundle still carries that class, until
+  a profile pins it. The deployer's manifest slice and the sandbox profile generator both carry the
+  pin; a hosted profile gains it on its next contracts deploy.
 - The pot view and all actions are member-only; a non-member holding the URL sees nothing.
 - The signature count is device-local and eventually consistent (§6); a member whose tag cannot be
   resolved (no contact, no fragment tag) does not receive signatures until they re-open the pot.
