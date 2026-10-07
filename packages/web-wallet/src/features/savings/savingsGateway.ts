@@ -23,7 +23,6 @@ import {
   quoteSavingsMove,
   readSavingsPosition,
   readSavingsVault,
-  readSharesValue,
   resolveSkyFactory,
   savingsValue,
   settleSavingsMoves,
@@ -344,7 +343,6 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       moves,
       {
         publicClient: client,
-        priceShares: async (shares) => readSharesValue(client, await vault(), shares),
         masterSecret,
         recipient: deps.account.getAddress(),
         main: destination(main, async () => deps.tokenService),

@@ -44,14 +44,9 @@ const passes = new WeakMap<SavingsMoveStorage, Promise<void>>()
  * each one's deposit. A burn that failed is left alone; it funded nothing. Each pass leaves what it
  * found on the record, so a row can say why the move still waits. One pass runs per store at a time.
  */
-export interface SavingsSettleDeps extends SavingsMoveSettleDeps {
-  /** The vault's value of `shares`, to fix a landed deposit's cost basis; absent, no basis is kept. */
-  priceShares?: (shares: bigint) => Promise<bigint>
-}
-
 export function settleSavingsMoves(
   store: SavingsMoveStorage,
-  deps: SavingsSettleDeps,
+  deps: SavingsMoveSettleDeps,
   withdrawals: WithdrawalRecord[] = [],
   /** A found deposit the claim refused; the next pass tries again. */
   onClaimError: (move: SavingsMoveRecord, error: unknown) => void = () => {},
@@ -68,7 +63,7 @@ export function settleSavingsMoves(
 
 async function settlePass(
   store: SavingsMoveStorage,
-  deps: SavingsSettleDeps,
+  deps: SavingsMoveSettleDeps,
   withdrawals: WithdrawalRecord[],
   onClaimError: (move: SavingsMoveRecord, error: unknown) => void,
   now: () => number,
@@ -86,15 +81,6 @@ async function settlePass(
     const current = store.get(record.withdrawalLocalId) ?? record
     const deposit = current.deposit?.claimed ? current.deposit : move.deposit
     const depositScanFrom = laterBlock(current.depositScanFrom, move.depositScanFrom)
-    // A move in's landed shares are priced once, when the deposit is first seen.
-    const landedValue =
-      current.landedValue ??
-      (record.direction === "in" && deposit && deps.priceShares
-        ? await deps.priceShares(BigInt(deposit.amount)).then(
-            (value) => value.toString(),
-            () => undefined,
-          )
-        : undefined)
     const lastCheck = {
       at: now(),
       message: deposit?.claimed
@@ -110,7 +96,6 @@ async function settlePass(
       ...move,
       ...(deposit ? { deposit } : {}),
       ...(depositScanFrom !== undefined ? { depositScanFrom } : {}),
-      ...(landedValue !== undefined ? { landedValue } : {}),
       lastCheck,
       ...(deposit?.claimed ? { endTime: current.endTime ?? now() } : {}),
     })
