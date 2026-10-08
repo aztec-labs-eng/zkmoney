@@ -455,10 +455,9 @@ export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
  */
 export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
 export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_250_000
-
-/** ClaimFPC fee-per-gas knob: every policy budget is priced at it, and a sponsored tx declares at most it. */
-export const CLAIM_FPC_MAX_FEE_PER_DA_GAS = 10n ** 13n
-export const CLAIM_FPC_MAX_FEE_PER_L2_GAS = 10n ** 13n
+/** The fee-per-gas the deployed ClaimFPC sponsors at, in both dimensions. Above it every sponsored tx
+ * fails the FPC's fee cap. */
+export const CLAIM_FPC_MAX_FEE_PER_GAS = 10n ** 13n
 
 // Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, DAI on
 // mainnet). The resolver + fail-loud guard are retained so a future token with

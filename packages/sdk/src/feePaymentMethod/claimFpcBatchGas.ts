@@ -34,8 +34,7 @@ import type { FunctionCall } from "@aztec/stdlib/abi"
 import {
   CLAIM_FPC_MAX_BATCH_DA_GAS,
   CLAIM_FPC_MAX_BATCH_L2_GAS,
-  CLAIM_FPC_MAX_FEE_PER_DA_GAS,
-  CLAIM_FPC_MAX_FEE_PER_L2_GAS,
+  CLAIM_FPC_MAX_FEE_PER_GAS,
   PROOF_FIELD_COUNT,
   VKEY_FIELD_COUNT,
 } from "@obsidion/core/constants"
@@ -60,8 +59,8 @@ export const CLAIM_FPC_BATCH_CAPS: ClaimFpcMeasuredTx = {
 }
 
 export const CLAIM_FPC_MAX_FEES_PER_GAS = new GasFees(
-  CLAIM_FPC_MAX_FEE_PER_DA_GAS,
-  CLAIM_FPC_MAX_FEE_PER_L2_GAS,
+  CLAIM_FPC_MAX_FEE_PER_GAS,
+  CLAIM_FPC_MAX_FEE_PER_GAS,
 )
 
 /** The sponsorable calls a per-call policy can commit, keyed by the function name it matches on. */

@@ -15,11 +15,15 @@ import { stubSimulateTx } from "../utils/stubSimulateTx.js"
 const byAny = { kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 1n }
 const sponsored = claimFpcSponsoredFee(await buildClaimFpcPolicy([byAny]), [])
 
-async function estimatedAndSentMaxFees(minFees: GasFees, fee: object): Promise<GasFees[]> {
+function walletAt(minFees: GasFees): any {
   const info = { l1ChainId: 1, rollupVersion: 1, txsLimits: { gas: { daGas: 1e6, l2Gas: 1e7 } } }
   const node = { getPredictedMinFees: async () => [minFees], getNodeInfo: async () => info }
   const pxe = { sync: async () => {}, getSyncedBlockHeader: async () => ({}) }
-  const wallet: any = new ObsidionWallet(pxe as any, node as any)
+  return new ObsidionWallet(pxe as any, node as any)
+}
+
+async function estimatedAndSentMaxFees(minFees: GasFees, fee: object): Promise<GasFees[]> {
+  const wallet = walletAt(minFees)
   const declared: GasFees[] = []
   wallet.simulateViaEntrypoint = async (_: unknown, { feeOptions }: any) => {
     declared.push(feeOptions.gasSettings.maxFeesPerGas)
@@ -40,4 +44,11 @@ it.each([
   ["a refuel at a high min fee", claimFpcRefuelFee(), CAP],
 ])("%s declares the config fee-per-gas", async (_, fee, minFees) => {
   expect(await estimatedAndSentMaxFees(minFees, fee)).toEqual([CAP, CAP])
+})
+
+it.each([
+  ["at the config fee-per-gas", CAP, false],
+  ["above it", new GasFees(CAP.feePerDaGas, CAP.feePerL2Gas + 1n), true],
+])("sponsoredFeesAboveCap with a min fee %s is %s", async (_, minFees, above) => {
+  expect(await walletAt(minFees).sponsoredFeesAboveCap()).toBe(above)
 })
