@@ -59,11 +59,24 @@ describe("shared metadata migration", () => {
     observed.subscriptionStatus = "included"
     observed.recurringSponsorship = true
     await drive()
-    expect(steps.recoverRemaining).toHaveBeenCalledWith("signed-plan")
+    expect(steps.recoverRemaining).toHaveBeenCalledWith("signed-plan", true)
     observed.complete = true
     await drive()
     expect(stored().phase).toBe("done")
     expect(steps.prepare).toHaveBeenCalledTimes(1)
+  })
+
+  it("recovers without a bootstrap when the destination record is already current", async () => {
+    const { drive, steps, observed, stored } = fixture()
+    observed.metadataSettled = true
+    observed.recurringSponsorship = true
+    await drive()
+    expect(steps.broadcast).not.toHaveBeenCalled()
+    expect(steps.recoverRemaining).toHaveBeenCalledWith("signed-plan", false)
+    expect(stored().phase).toBe("recovering")
+    observed.complete = true
+    await drive()
+    expect(stored().phase).toBe("done")
   })
 
   it("reprepares a rejected unpublished plan on the next authorized attempt", async () => {
