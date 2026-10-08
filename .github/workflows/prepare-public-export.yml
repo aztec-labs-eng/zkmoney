@@ -64,6 +64,7 @@ jobs:
           app-id: ${{ secrets.DEPLOYER_APP_ID }}
           private-key: ${{ secrets.DEPLOYER_APP_PRIVATE_KEY }}
           permission-contents: write
+          permission-workflows: write
       - name: Stage private export branch
         if: inputs.stage_private_branch
         env:
