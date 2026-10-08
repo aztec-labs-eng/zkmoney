@@ -44,6 +44,7 @@ vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
 }))
 vi.mock("../src/features/limits/AboutLimitsSheet", () => ({ WalletAboutLimitsSheet: () => null }))
 vi.mock("../src/ui/ContractAddressesModal", () => ({ ContractAddressesModal: () => null }))
+vi.mock("../src/dev/ConfigProfileModal", () => ({ ConfigProfileModal: () => null }))
 vi.mock("../src/ui/EndpointsModal", () => ({
   EndpointsModal: () => null,
   customEndpointsLabel: () => undefined,
