@@ -11,10 +11,15 @@
  */
 
 import { createHash, randomBytes } from "crypto"
-import type { NameClaimResponse, NameReservationResponse } from "@obsidion/core/types"
+import type {
+  DrawnNameResponse,
+  NameClaimResponse,
+  NameReservationResponse,
+} from "@obsidion/core/types"
 import { buildNameClaimTypedData, predictAccountAddressLocally } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 
+import { composeWireNameHash } from "../../db/seed/wireNameHash.js"
 import { HttpError } from "../../httpError.js"
 import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../../stores/PgClaimStore.js"
@@ -31,6 +36,7 @@ import {
   type TicketBinding,
 } from "../../stores/PgNamePolicyStore.js"
 import type { DomainConfig } from "./config.js"
+import { randomDrawnTag } from "./drawnNames.js"
 import { buildSignedTermsTypedData } from "./registrationTerms.js"
 
 // A chain-read blip clears in a block or two, so the client should come straight back.
@@ -39,6 +45,10 @@ const RETRY_AFTER_CLOCK_SEC = 15
 const CLOCK_STALENESS_WINDOW_MS = 60_000
 /** The unauthenticated availability probe reuses a chain read this young, so a flood costs one L1 call, not one each. */
 const PROBE_CLOCK_FRESH_MS = 5_000
+/** How long an unspent draw holds its name. Wall time: the sweep revokes on the database clock. */
+const DRAWN_GRANT_TTL_SECONDS = 86_400
+/** Names tried per draw before giving up; each miss is a name someone else holds. */
+const DRAW_ATTEMPTS = 8
 
 export interface SignNameInput {
   keyId: string
@@ -197,6 +207,52 @@ export class DomainService {
       nameHash,
       hold: { deadline: deadline.toString() },
     }))
+  }
+
+  /**
+   * A random free name for a wallet that has no passkey yet. The service mints the name's grant, so
+   * only names it drew are priced as drawn. The wire domain is the caller's, since a deployment may
+   * leave it to the app; one the profile pins must match.
+   */
+  async drawName(ensDomain: string): Promise<DrawnNameResponse> {
+    const pinned = this.config.ensDomain
+    if (pinned && pinned !== ensDomain) {
+      throw new HttpError(403, "ensDomain is not this deployment's wire domain", {
+        details: { reason: "domain_mismatch" },
+      })
+    }
+    const nowSeconds = await this.nowSeconds(PROBE_CLOCK_FRESH_MS)
+    const expiresAt = new Date(Date.now() + DRAWN_GRANT_TTL_SECONDS * 1000)
+    for (let attempt = 0; attempt < DRAW_ATTEMPTS; attempt++) {
+      const tag = randomDrawnTag()
+      const nameHash = composeWireNameHash(tag, ensDomain)
+      const grantToken = randomBytes(24).toString("base64url")
+      const tokenHash = createHash("sha256").update(grantToken, "utf8").digest()
+      let open: AvailabilityResult
+      try {
+        open = await this.policy.checkAvailability(nameHash, nowSeconds)
+      } catch {
+        throw new HttpError(503, "name policy store unavailable")
+      }
+      if (open.status !== "available") continue
+      let minted: boolean
+      try {
+        minted = await this.policy.mintDrawnGrant(tokenHash, nameHash, expiresAt)
+      } catch {
+        throw new HttpError(503, "name policy store unavailable")
+      }
+      if (minted) {
+        return {
+          tag,
+          nameHash,
+          grantToken,
+          expiresAt: Math.floor(expiresAt.getTime() / 1000),
+        }
+      }
+    }
+    throw new HttpError(503, "no free name could be drawn", {
+      retryAfterSec: RETRY_AFTER_CLOCK_SEC,
+    })
   }
 
   async signName(input: SignNameInput): Promise<NameClaimResponse> {
