@@ -21,7 +21,15 @@ export const seedDemo: typeof actual = async (scenario) => {
   if (!seeded || !isDemoMode() || !fixtureState()) return seeded
   const config = getConfig()
   if (scenario === "onboarding") installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
-  primeOxideTuple(getConfig(), { ...DEMO_OXIDE_TUPLE, l2Token: TOKEN, swapEscrowFactoryV2: SIPA })
+  primeOxideTuple(getConfig(), {
+    ...DEMO_OXIDE_TUPLE,
+    l2Token: TOKEN,
+    swapEscrowFactoryV2: SIPA,
+    // The fields a fresh-address withdrawal quotes and burns through; the demo tuple is thin.
+    accountFactory: "0xac70000000000000000000000000000000fa07",
+    l2Broadcaster: "0xb10a0000000000000000000000000000000dc457",
+    operationExecutor: "0x09e5a00000000000000000000000000000ec01e",
+  })
   const query = new URLSearchParams(location.search)
   const registration = query.get("registrationFixture")
   if (registration) await seedRegistration(registration)

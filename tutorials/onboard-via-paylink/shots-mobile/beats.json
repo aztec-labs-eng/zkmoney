@@ -1,0 +1,119 @@
+{
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "deviceScaleFactor": 3,
+  "beats": [
+    {
+      "id": "visitor",
+      "at": 7.332978541,
+      "frame": "beat-00-visitor.png",
+      "url": "http://127.0.0.1:55724/link?demo=onboarding&flowFixture=no-voucher#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "note": "link opens signup: someone sent you",
+      "proof": "shots/01-visitor.jpg"
+    },
+    {
+      "id": "tag",
+      "at": 12.461519583,
+      "frame": "beat-01-tag.png",
+      "url": "http://127.0.0.1:55724/link?demo=onboarding&flowFixture=no-voucher#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "note": "tag picked inside the link",
+      "proof": "shots/02-tag.jpg"
+    },
+    {
+      "id": "after-create",
+      "at": 15.243018874999997,
+      "frame": "beat-02-after-create.png",
+      "url": "http://127.0.0.1:55724/link?demo=onboarding&flowFixture=no-voucher#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "note": "post-tag step",
+      "proof": "shots/03-after-create.jpg"
+    },
+    {
+      "id": "reg-deposit",
+      "at": 18.581736833,
+      "frame": "beat-03-reg-deposit.png",
+      "url": "http://127.0.0.1:55724/link?demo=onboarding&flowFixture=no-voucher&mock=deposit&handle=demo#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "note": "funding panel inside the link",
+      "proof": "shots/04-reg-deposit.jpg"
+    },
+    {
+      "id": "funded",
+      "at": 22.132472666,
+      "frame": "beat-04-funded.png",
+      "url": "http://127.0.0.1:55724/link?demo=onboarding&flowFixture=no-voucher&mock=funded&handle=demo#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "note": "deposit received",
+      "proof": "shots/05-funded.jpg"
+    },
+    {
+      "id": "landed-claim",
+      "at": 26.398923916,
+      "frame": "beat-05-landed-claim.png",
+      "url": "http://127.0.0.1:55724/",
+      "note": "claimed-link prompt on landing",
+      "proof": "shots/06-landed-claim.jpg"
+    },
+    {
+      "id": "claiming",
+      "at": 26.779922916,
+      "frame": "beat-06-claiming.png",
+      "url": "http://127.0.0.1:55724/",
+      "note": "claim in progress (fixture)",
+      "proof": "shots/07-claiming.jpg"
+    },
+    {
+      "id": "home",
+      "at": 30.050336124999998,
+      "frame": "beat-07-home.png",
+      "url": "http://127.0.0.1:55724/",
+      "note": "wallet created, payment received",
+      "proof": "shots/08-home.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "click",
+      "at": 7.620188415999999,
+      "x": 166.4921875,
+      "y": 615.9974365234375,
+      "target": "Your tag"
+    },
+    {
+      "type": "type",
+      "at": 7.975302040999999,
+      "keys": [
+        7.975302040999999,
+        8.644694874999999,
+        8.802003290999998,
+        8.974684290999999
+      ],
+      "target": "Your tag"
+    },
+    {
+      "type": "click",
+      "at": 12.589424999999999,
+      "x": 195,
+      "y": 692,
+      "target": "Create account"
+    },
+    {
+      "type": "nav",
+      "at": 15.24303775
+    },
+    {
+      "type": "nav",
+      "at": 18.581757999999997
+    },
+    {
+      "type": "nav",
+      "at": 22.132489416000002
+    },
+    {
+      "type": "click",
+      "at": 26.406228,
+      "x": 282,
+      "y": 738.703125,
+      "target": "Accept"
+    }
+  ]
+}

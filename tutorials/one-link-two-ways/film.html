@@ -1,0 +1,228 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: Sen; src: url('__SEN__'); font-weight: 100 900 }
+  body { margin: 0; background: #181818 }
+  canvas { display: block }
+</style>
+<canvas width="1920" height="1080"></canvas>
+<script>
+const canvas = document.querySelector('canvas')
+const g = canvas.getContext('2d')
+const icons = __ICONS__
+const W = 1920, H = 1080, TAU = Math.PI * 2
+const WHITE = '#FDFDFD', MUTED = '#BFC2D7'
+const clamp = x => Math.max(0, Math.min(1, x))
+const smooth = x => { const p = clamp(x); return p * p * (3 - 2 * p) }
+const mix = (a, b, p) => a + (b - a) * p
+const prepared = new Map()
+function gradient(x, y, w, h = 0) {
+  const fill = g.createLinearGradient(x, y, x + w, y + h)
+  fill.addColorStop(0, '#A000FF')
+  fill.addColorStop(1, '#0099FF')
+  return fill
+}
+function text(s, x, y, size, fill = WHITE, weight = 500) {
+  g.font = `${weight} ${size}px Sen`
+  g.textAlign = 'center'
+  g.fillStyle = fill
+  g.fillText(s, x, y)
+}
+function round(x, y, w, h, r) {
+  g.beginPath()
+  g.roundRect(x, y, w, h, r)
+}
+function glass(x, y, w, h, r, edge = false) {
+  g.save()
+  g.shadowColor = '#00000040'
+  g.shadowBlur = 45
+  g.shadowOffsetY = 22
+  round(x, y, w, h, r)
+  g.fillStyle = 'rgba(7,7,7,0.75)'
+  g.fill()
+  g.shadowBlur = 0
+  g.shadowOffsetY = 0
+  const sheen = g.createLinearGradient(x, y, x + w, y + h)
+  sheen.addColorStop(0, '#ffffff0c')
+  sheen.addColorStop(0.48, '#ffffff02')
+  sheen.addColorStop(1, '#ffffff00')
+  g.fillStyle = sheen
+  g.fill()
+  g.strokeStyle = '#ffffff17'
+  g.lineWidth = 1
+  g.stroke()
+  if (edge) {
+    g.save()
+    g.globalAlpha *= 0.55
+    g.shadowColor = '#a000ff44'
+    g.shadowBlur = 24
+    g.strokeStyle = gradient(x, y, w, h)
+    g.lineWidth = 1.4
+    g.stroke()
+    g.restore()
+  }
+  g.restore()
+}
+function icon(name, x, y, size, color = MUTED, trace = 1, outline = false) {
+  const def = prepared.get(name)
+  if (!def) throw Error(`Missing icon ${name}`)
+  const [vx, vy, vw, vh] = def.viewBox
+  const width = size * vw / vh
+  g.save()
+  g.translate(x - width / 2, y - size / 2)
+  g.scale(size / vh, size / vh)
+  g.translate(-vx, -vy)
+  const fill = color === 'brand' ? gradient(vx, vy, vw, vh) : color
+  g.strokeStyle = fill
+  g.fillStyle = fill
+  g.lineWidth = outline && !def.stroke ? 0.3 : 1.55
+  g.lineCap = 'round'
+  g.lineJoin = 'round'
+  let consumed = 0
+  for (const shape of def.shapes) {
+    if (def.stroke || outline) {
+      const amount = clamp((trace * def.total - consumed) / shape.length)
+      if (amount > 0) {
+        g.setLineDash(amount < 1 ? [shape.length * amount, shape.length * 2] : [])
+        g.stroke(shape.path)
+      }
+    } else g.fill(shape.path, shape.evenodd ? 'evenodd' : 'nonzero')
+    consumed += shape.length
+  }
+  g.restore()
+}
+
+function background(t) {
+  g.fillStyle = '#101018'; g.fillRect(0,0,W,H)
+  for (const [x,y,r,c] of [[150+80*Math.sin(t/7),80,1100,'160,0,255'],[1770,870+60*Math.cos(t/6),1000,'0,153,255']]) {
+    const fill=g.createRadialGradient(x,y,0,x,y,r)
+    fill.addColorStop(0,`rgba(${c},0.28)`); fill.addColorStop(1,`rgba(${c},0)`)
+    g.fillStyle=fill; g.fillRect(0,0,W,H)
+  }
+  text('zk.money',180,95,38,WHITE,700)
+  text('PAYLINKS',1730,91,22,MUTED,600)
+  g.fillStyle='#ffffff12'; g.fillRect(90,132,1740,1)
+}
+function scene(t,a,b,draw) {
+  if(t<a || t>b)return
+  const opacity=smooth((t-a)/.45)*(b===28?1:1-smooth((t-b+.4)/.4))
+  g.save();g.globalAlpha=opacity;g.translate(0,(1-smooth((t-a)/.6))*24);draw(t-a);g.restore()
+}
+function left(s,x,y,size=68,color=WHITE) {g.save();g.textAlign='left';g.font=`600 ${size}px Sen`;g.fillStyle=color;g.fillText(s,x,y);g.restore()}
+function badge(s,x,y,w=240) {glass(x-w/2,y-30,w,60,30,true);text(s,x,y+8,23,MUTED)}
+function linkCard(x,y,scale=1) {
+  g.save();g.translate(x,y);g.scale(scale,scale)
+  glass(-250,-140,500,280,35,true)
+  icon('link',-170,-60,45,'brand');left('Payment link',-120,-47,29)
+  left('$....',-185,65,80)
+  icon('arrow-down',180,45,38,WHITE)
+  g.restore()
+}
+function line(x1,y1,x2,y2,p=1) {
+  g.save();g.strokeStyle=gradient(x1,y1,x2-x1,y2-y1);g.lineWidth=4;g.lineCap='round'
+  g.beginPath();g.moveTo(x1,y1);g.lineTo(mix(x1,x2,p),mix(y1,y2,p));g.stroke();g.restore()
+}
+function choice(x,y,name,sub,kind,active=true) {
+  glass(x-330,y-145,660,290,34,active)
+  icon(kind,x-235,y-55,51,'brand')
+  left(name,x-185,y-39,39)
+  left(sub,x-270,y+48,27,MUTED)
+  left('Receive funds',x-270,y+105,25,WHITE)
+  icon('arrow-down',x+245,y+86,31,WHITE)
+}
+window.render=t=>{
+  g.globalAlpha=1;g.filter='none';background(t)
+  scene(t,0,4,u=>{
+    text('Send money.',960,345,112,WHITE,700)
+    text('Just share a link.',960,475,112,gradient(430,0,1060),700)
+    const p=smooth((u-.5)/1.1)
+    g.save();g.translate(960,715);g.rotate((1-p)*-.12);linkCard(0,0,.55+.2*p);g.restore()
+    text('Even if they’ve never used zk.money.',960,965,32,MUTED)
+  })
+  scene(t,4,8,u=>{
+    left('Anyone.',155,390,105)
+    left('Anywhere.',155,510,105,gradient(155,0,620))
+    left('Message. Email. QR code.',160,606,33,MUTED)
+    glass(1050,250,680,590,45)
+    badge('A conversation',1390,305,280)
+    glass(1120,365,400,68,30);text('Here you go.',1320,410,30)
+    const p=smooth((u-.45)/1.15)
+    linkCard(mix(860,1390,p),mix(670,600,p),.87)
+    g.save();g.globalAlpha*=smooth((u-1.6)/.5);badge('Open link',1390,790,230);g.restore()
+    text('No recipient wallet address needed to send.',960,960,32,MUTED)
+  })
+  scene(t,8,12,u=>{
+    text('They choose where it lands.',960,280,79,WHITE,700)
+    linkCard(960,455,.5)
+    const p=smooth((u-.4)/.8)
+    line(960,525,960,577,p);line(960,577,530,645,p);line(960,577,1390,645,p)
+    choice(530,795,'Ethereum','Claim to an L1 address.','wallet')
+    choice(1390,795,'zk.money','Create an account. Receive it there.','at')
+  })
+  scene(t,12,17,u=>{
+    badge('OPTION 01',290,270,250)
+    left('Straight to',165,415,83)
+    left('Ethereum.',165,515,105,gradient(165,0,600))
+    left('Claim to your L1 address.',170,610,34,MUTED)
+    left('No zk.money account required.',170,665,31,MUTED)
+    glass(1060,290,645,520,45,true)
+    icon('wallet',1382,382,70,'brand')
+    text('Ethereum address',1382,480,32,MUTED)
+    glass(1130,520,505,90,22);text('0x •••• •••• ••••',1382,579,36)
+    const p=smooth((u-1)/1.7)
+    line(1160,670,1600,670,p)
+    icon('arrow-down',mix(1160,1600,p),670,35,WHITE)
+    text('Claim to Ethereum',1382,751,32,WHITE,600)
+    text('Direct Ethereum claims require a sponsored link. Fees apply.',960,953,27,MUTED)
+  })
+  scene(t,17,23,u=>{
+    badge('OPTION 02',290,270,250)
+    left('A fresh start.',165,415,83)
+    left('Already funded.',165,520,85,gradient(165,0,750))
+    left('Create your zk.money account.',170,625,33,MUTED)
+    left('Receive the payment there.',170,678,33,MUTED)
+    glass(1100,265,595,570,45,true)
+    const p=smooth((u-2.3)/.65)
+    g.save();g.globalAlpha*=1-p
+    icon('fingerprint',1397,400,90,'brand')
+    text('Create account',1397,527,43,WHITE,600)
+    badge('Set up your passkey',1397,661,395)
+    g.restore()
+    g.save();g.globalAlpha*=p
+    icon('check-seal',1397,385,78,'#56E79D')
+    text('Payment received',1397,503,40,WHITE,600)
+    text('$....',1397,640,95,WHITE,600)
+    icon('eye-off',1397,745,42,MUTED)
+    g.restore()
+    text('Your balance, private by default.',960,951,32,MUTED)
+  })
+  scene(t,23,28,u=>{
+    text('One link.',960,360,112,WHITE,700)
+    text('Their choice.',960,495,112,gradient(570,0,780),700)
+    badge('Ethereum',720,651,320);text('or',960,660,28,MUTED);badge('zk.money',1200,651,320)
+    text('Send anyone a paylink.',960,815,42,WHITE,600)
+    text('launch.zk.money',960,920,45,gradient(725,0,470),600)
+  })
+  if(t>=4 && t<23) text('Illustrated flow · Timing condensed',960,1036,18,'#8d8ba3')
+}
+window.ready = document.fonts.load('500 80px Sen').then(async () => {
+  await document.fonts.load('700 110px Sen')
+  const measurement = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  measurement.style.cssText = 'position:absolute;top:0;left:0;opacity:0;pointer-events:none'
+  document.body.append(measurement)
+  for (const [name, def] of Object.entries(icons)) {
+    const shapes = def.shapes.map(shape => {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', shape.tag)
+      for (const [key, val] of Object.entries(shape.attrs)) el.setAttribute(key, val)
+      measurement.append(el)
+      const path = new Path2D()
+      if (shape.tag === 'path') path.addPath(new Path2D(shape.attrs.d))
+      if (shape.tag === 'circle') path.arc(+shape.attrs.cx, +shape.attrs.cy, +shape.attrs.r, 0, TAU)
+      if (shape.tag === 'rect') path.roundRect(+shape.attrs.x, +shape.attrs.y, +shape.attrs.width, +shape.attrs.height, +shape.attrs.rx || 0)
+      return { path, length: el.getTotalLength(), evenodd: shape.attrs['fill-rule'] === 'evenodd' }
+    })
+    prepared.set(name, { ...def, shapes, total: shapes.reduce((n, s) => n + s.length, 0) })
+  }
+  measurement.remove()
+})
+</script>

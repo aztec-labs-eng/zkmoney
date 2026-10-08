@@ -1,0 +1,154 @@
+{
+  "ok": true,
+  "scenario": "onboarding",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "deviceScaleFactor": 2,
+  "fixtureTime": "2026-09-01T12:00:00.000Z",
+  "beats": [
+    {
+      "id": "visitor",
+      "at": 6.825220584,
+      "frame": "beat-00-visitor.png",
+      "url": "http://127.0.0.1:52739/link?demo=onboarding&flowFixture=no-voucher#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "note": "link opens signup: someone sent you",
+      "proof": "shots/01-visitor.jpg"
+    },
+    {
+      "id": "tag",
+      "at": 11.855988584,
+      "frame": "beat-01-tag.png",
+      "url": "http://127.0.0.1:52739/link?demo=onboarding&flowFixture=no-voucher#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "note": "tag picked inside the link",
+      "proof": "shots/02-tag.jpg"
+    },
+    {
+      "id": "after-create",
+      "at": 15.207382584000001,
+      "frame": "beat-02-after-create.png",
+      "url": "http://127.0.0.1:52739/link?demo=onboarding&flowFixture=no-voucher#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "note": "post-tag step",
+      "proof": "shots/03-after-create.jpg"
+    },
+    {
+      "id": "reg-deposit",
+      "at": 19.795403375,
+      "frame": "beat-03-reg-deposit.png",
+      "url": "http://127.0.0.1:52739/link?demo=onboarding&flowFixture=no-voucher&mock=deposit&handle=demo#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "note": "funding panel inside the link",
+      "proof": "shots/04-reg-deposit.jpg"
+    },
+    {
+      "id": "funded",
+      "at": 24.277286,
+      "frame": "beat-04-funded.png",
+      "url": "http://127.0.0.1:52739/link?demo=onboarding&flowFixture=no-voucher&mock=funded&handle=demo#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "note": "deposit received",
+      "proof": "shots/05-funded.jpg"
+    },
+    {
+      "id": "landed-claim",
+      "at": 28.293196208999998,
+      "frame": "beat-05-landed-claim.png",
+      "url": "http://127.0.0.1:52739/",
+      "note": "claimed-link prompt on landing",
+      "proof": "shots/06-landed-claim.jpg"
+    },
+    {
+      "id": "claiming",
+      "at": 29.315837625,
+      "frame": "beat-06-claiming.png",
+      "url": "http://127.0.0.1:52739/",
+      "note": "claim in progress (fixture)",
+      "proof": "shots/07-claiming.jpg"
+    },
+    {
+      "id": "home",
+      "at": 32.281378709,
+      "frame": "beat-07-home.png",
+      "url": "http://127.0.0.1:52739/",
+      "note": "wallet created, payment received",
+      "proof": "shots/08-home.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "click",
+      "at": 7.216899500000001,
+      "x": 931.4921875,
+      "y": 710,
+      "target": "Your tag"
+    },
+    {
+      "type": "type",
+      "at": 7.508529042,
+      "keys": [
+        7.508529042,
+        7.701231250000001,
+        7.939498625000001,
+        8.185060000000002
+      ],
+      "target": "Your tag"
+    },
+    {
+      "type": "click",
+      "at": 12.039591542,
+      "x": 960,
+      "y": 786,
+      "target": "Create account"
+    },
+    {
+      "type": "nav",
+      "at": 15.207402791999998
+    },
+    {
+      "type": "nav",
+      "at": 19.795417750000002
+    },
+    {
+      "type": "nav",
+      "at": 24.277301625
+    },
+    {
+      "type": "click",
+      "at": 28.298931042,
+      "x": 1054.5,
+      "y": 693.4140625,
+      "target": "Accept"
+    }
+  ],
+  "commit": null,
+  "externalRequests": [],
+  "proxyRequests": [],
+  "blockedWebSockets": [],
+  "blockedRedirects": [],
+  "requestErrors": [],
+  "pageErrors": [],
+  "consoleErrors": [],
+  "bootstrap": "/link?demo=onboarding&flowFixture=no-voucher&flowEntry=visitor",
+  "captureRetries": 0,
+  "endedAt": 32.741427584,
+  "sentinelBlocked": [
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info"
+  ],
+  "verificationErrors": []
+}

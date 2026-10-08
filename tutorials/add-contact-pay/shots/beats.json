@@ -1,0 +1,199 @@
+{
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "deviceScaleFactor": 2,
+  "beats": [
+    {
+      "id": "home",
+      "at": 5.4365686669999995,
+      "frame": "beat-00-home.png",
+      "url": "http://127.0.0.1:56043/?demo=contact-search&flowFixture=success",
+      "note": "funded home",
+      "proof": "shots/01-home.jpg"
+    },
+    {
+      "id": "contacts",
+      "at": 7.1877407920000005,
+      "frame": "beat-01-contacts.png",
+      "url": "http://127.0.0.1:56043/contacts",
+      "note": "contacts list",
+      "proof": "shots/02-contacts.jpg"
+    },
+    {
+      "id": "search-result",
+      "at": 12.610554959000002,
+      "frame": "beat-02-search-result.png",
+      "url": "http://127.0.0.1:56043/contacts",
+      "note": "resolved tag, not yet a contact",
+      "proof": "shots/03-search-result.jpg"
+    },
+    {
+      "id": "detail-unsaved",
+      "at": 14.282132834,
+      "frame": "beat-03-detail-unsaved.png",
+      "url": "http://127.0.0.1:56043/contacts/newfriend",
+      "note": "contact page, not saved",
+      "proof": "shots/04-detail-unsaved.jpg"
+    },
+    {
+      "id": "detail-saved",
+      "at": 16.571928375,
+      "frame": "beat-04-detail-saved.png",
+      "url": "http://127.0.0.1:56043/contacts/newfriend",
+      "note": "saved to contacts",
+      "proof": "shots/05-detail-saved.jpg"
+    },
+    {
+      "id": "pay-amount",
+      "at": 18.310736667,
+      "frame": "beat-05-pay-amount.png",
+      "url": "http://127.0.0.1:56043/contacts/newfriend/send",
+      "note": "send form, contact identity",
+      "proof": "shots/06-pay-amount.jpg"
+    },
+    {
+      "id": "pay-form",
+      "at": 19.89492075,
+      "frame": "beat-06-pay-form.png",
+      "url": "http://127.0.0.1:56043/contacts/newfriend/send",
+      "note": "amount + note",
+      "proof": "shots/07-pay-form.jpg"
+    },
+    {
+      "id": "pay-confirm",
+      "at": 21.750030834,
+      "frame": "beat-07-pay-confirm.png",
+      "url": "http://127.0.0.1:56043/contacts/newfriend/send",
+      "note": "confirm sheet",
+      "proof": "shots/08-pay-confirm.jpg"
+    },
+    {
+      "id": "pay-working",
+      "at": 24.006128084,
+      "frame": "beat-08-pay-working.png",
+      "url": "http://127.0.0.1:56043/contacts/newfriend/send",
+      "note": "passkey + proving (fixture)",
+      "proof": "shots/09-pay-working.jpg"
+    },
+    {
+      "id": "pay-sent",
+      "at": 29.166138167,
+      "frame": "beat-09-pay-sent.png",
+      "url": "http://127.0.0.1:56043/contacts/newfriend",
+      "note": "sent state",
+      "proof": "shots/10-pay-sent.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "click",
+      "at": 5.447598834000001,
+      "x": 153.5,
+      "y": 227,
+      "target": "Contacts"
+    },
+    {
+      "type": "click",
+      "at": 7.192271624999999,
+      "x": 1105.85546875,
+      "y": 190.296875,
+      "target": "Add contact"
+    },
+    {
+      "type": "click",
+      "at": 8.198643625,
+      "x": 845.8984375,
+      "y": 67.1484375,
+      "target": "Search @tag"
+    },
+    {
+      "type": "type",
+      "at": 8.378596292000001,
+      "keys": [
+        8.378596292000001,
+        8.561791459,
+        8.727665167000001,
+        8.912260375,
+        9.11247125,
+        9.298142709,
+        9.459052084000001,
+        9.646150125,
+        9.809781791999999
+      ],
+      "target": "Search @tag"
+    },
+    {
+      "type": "click",
+      "at": 12.614308375,
+      "x": 871,
+      "y": 160.59375,
+      "target": "Open @newfriend"
+    },
+    {
+      "type": "click",
+      "at": 14.285021292000001,
+      "x": 1117.75,
+      "y": 252.7890625,
+      "target": "Add contact"
+    },
+    {
+      "type": "click",
+      "at": 16.574499917,
+      "x": 1057.5,
+      "y": 948,
+      "target": "main >> role=button[name=\"Send\"]"
+    },
+    {
+      "type": "click",
+      "at": 18.548008084,
+      "x": 940.26953125,
+      "y": 548.09375,
+      "target": "Amount"
+    },
+    {
+      "type": "type",
+      "at": 18.642751084,
+      "keys": [
+        18.642751084
+      ],
+      "target": "Amount"
+    },
+    {
+      "type": "click",
+      "at": 18.778068542,
+      "x": 960,
+      "y": 642.9375,
+      "target": "Add note (optional)"
+    },
+    {
+      "type": "type",
+      "at": 18.842701417,
+      "keys": [
+        18.842701417,
+        18.907232042,
+        18.971884834,
+        19.036493667,
+        19.194002,
+        19.25847525,
+        19.322548917
+      ],
+      "target": "Add note (optional)"
+    },
+    {
+      "type": "click",
+      "at": 19.897286959000002,
+      "x": 960,
+      "y": 714.9375,
+      "target": "Send funds"
+    },
+    {
+      "type": "click",
+      "at": 21.753437584,
+      "x": 960,
+      "y": 702.5390625,
+      "target": "Confirm & send"
+    }
+  ]
+}

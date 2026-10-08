@@ -1,0 +1,26 @@
+export default {
+  title: { text: "Claim. Deposit. Pay anyone.", sub: "Create a zk.money wallet, deposit money from L1, share a paylink", dur: 3.0 },
+  outro: { text: "Your tag is your address", sub: "Try it: zk.money → claim a tag → send a paylink", dur: 3.2 },
+  poster: "paylink-created",
+  defaultZoom: 1,
+  noZoomFrom: "home", // working views stay zoomed out
+  beats: {
+    invite: { caption: "Pick a tag to start", capPos: "bottom", hold: 1.2 },
+    tag: { caption: "Availability checks as you type", capPos: "bottom" },
+    claim: { caption: "A small deposit claims your tag", capPos: "bottom" },
+    passkey: { caption: "Secure it with a passkey — no passwords", capPos: "bottom" },
+    "reg-deposit": { caption: "Deposit money on L1 — DAI, USDC or USDT", capPos: "bottom" },
+    funded: { caption: "Deposit in — the name confirms on-chain", capPos: "bottom" },
+    home: { caption: "Your wallet, private by default", capPos: "bottom", hold: 0.8 },
+    "deposit-notice": { caption: "Every deposit mints a fresh address", capPos: "bottom" },
+    "deposit-address": { caption: "Scan, copy, or connect a wallet to deposit money", capPos: "bottom" },
+    qr: { caption: "Use each address once — a new one every visit", capPos: "bottom" },
+    "paylink-new": { caption: "Paylinks pay anyone — no account needed", capPos: "bottom" },
+    "paylink-form": { caption: "Set an amount and a note", capPos: "bottom" },
+    "paylink-options": { caption: "Fee and expiry, then confirm", capPos: "bottom" },
+    "paylink-review": { caption: "Review before it goes out", capPos: "bottom" },
+    "paylink-sign": { caption: "Confirm with your passkey", capPos: "bottom", badge: "Sped up", speed: 4, cursor: false },
+    "paylink-created": { caption: "Share the link — they claim without an account", capPos: "bottom", hold: 1.0 },
+    "paylink-copied": { caption: "Copied — send it anywhere", capPos: "bottom" },
+  },
+}

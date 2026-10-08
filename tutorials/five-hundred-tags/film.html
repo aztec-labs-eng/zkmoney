@@ -1,0 +1,218 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: Sen; src: url('__SEN__'); font-weight: 100 900 }
+  body { margin: 0; background: #070707 }
+  canvas { display: block }
+</style>
+<canvas width="1080" height="1920"></canvas>
+<script>
+const canvas = document.querySelector('canvas')
+const ctx = canvas.getContext('2d')
+const W = 1080, H = 1920
+const WHITE = '#FDFDFD', MUTED = '#BFC2D7', PURPLE = '#A000FF', BLUE = '#0099FF'
+const clamp = (x) => Math.max(0, Math.min(1, x))
+const ease = (x) => 1 - (1 - clamp(x)) ** 3
+const quart = (x) => 1 - (1 - clamp(x)) ** 4
+const smooth = (x) => { const p = clamp(x); return p * p * (3 - 2 * p) }
+const mix = (a, b, p) => a + (b - a) * p
+
+const gradient = (x0 = 0, y0 = 0, x1 = W, y1 = 0, alpha = 1) => {
+  const g = ctx.createLinearGradient(x0, y0, x1, y1)
+  g.addColorStop(0, `rgba(160,0,255,${alpha})`)
+  g.addColorStop(1, `rgba(0,153,255,${alpha})`)
+  return g
+}
+function text(s, x, y, size = 40, color = WHITE, weight = 500, align = 'center') {
+  ctx.font = `${weight} ${size}px Sen`
+  ctx.fillStyle = color
+  ctx.textAlign = align
+  ctx.textBaseline = 'alphabetic'
+  ctx.fillText(s, x, y)
+}
+function box(x, y, w, h, r, fill, stroke, lw = 1.5) {
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, r)
+  if (fill) { ctx.fillStyle = fill; ctx.fill() }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke() }
+}
+
+/**
+ * A "tag" card: rounded rect, the tag hole on the left, two abstract bars as
+ * the mark — deliberately not a real handle.
+ */
+function tagCard(cx, cy, w, h, opts = {}) {
+  const { fill = '#070707', stroke = 'rgba(255,255,255,0.09)', glow = 0, barW = 0, empty = false } = opts
+  ctx.save()
+  if (glow > 0) {
+    ctx.shadowColor = PURPLE
+    ctx.shadowBlur = 42 * glow
+  }
+  box(cx - w / 2, cy - h / 2, w, h, h * 0.28, fill, glow > 0 ? gradient(cx - w / 2, cy, cx + w / 2, cy) : stroke, glow > 0 ? 2.4 : 1.5)
+  ctx.restore()
+  // tag hole
+  ctx.beginPath()
+  ctx.arc(cx - w / 2 + h * 0.34, cy, h * 0.11, 0, Math.PI * 2)
+  ctx.strokeStyle = glow > 0 ? 'rgba(230,220,255,0.85)' : 'rgba(191,194,215,0.5)'
+  ctx.lineWidth = 2
+  ctx.stroke()
+  if (empty) return
+  // abstract text marks — rounded bars, never a readable handle
+  const bw = barW || w * 0.42
+  const bh = Math.max(6, h * 0.085)
+  const bx = cx - w / 2 + h * 0.62
+  ctx.fillStyle = 'rgba(191,194,215,0.32)'
+  ctx.beginPath(); ctx.roundRect(bx, cy - bh * 1.4, bw, bh, bh / 2); ctx.fill()
+  ctx.fillStyle = 'rgba(191,194,215,0.18)'
+  ctx.beginPath(); ctx.roundRect(bx, cy + bh * 0.55, bw * 0.62, bh, bh / 2); ctx.fill()
+}
+
+// The grid: 3 cols x 4 rows around the upper half. Staggered birth, gentle sway.
+const COLS = 3, ROWS = 4
+const CARD_W = 236, CARD_H = 96, GAP_X = 30, GAP_Y = 26
+const GRID_W = COLS * CARD_W + (COLS - 1) * GAP_X
+const GRID_X = (W - GRID_W) / 2, GRID_Y = 300
+const cardPos = (i, t) => {
+  const col = i % COLS, row = Math.floor(i / COLS)
+  const p = ease((t - 0.18 - i * 0.065) / 0.7)
+  let x = GRID_X + col * (CARD_W + GAP_X) + CARD_W / 2
+  let y = GRID_Y + row * (CARD_H + GAP_Y) + CARD_H / 2 + (1 - p) * 46
+  // part: left col sweeps left, right col right, middle lifts up
+  const part = smooth((t - 8) / 0.85)
+  if (col === 0) x -= part * 190
+  else if (col === 2) x += part * 190
+  else y -= part * 150
+  y += Math.sin(t * 0.55 + i * 1.7) * 2.4 * (1 - part)
+  return { x, y, alpha: p * (1 - part * 0.9) }
+}
+
+function background(t) {
+  // near-black base, deep purple atmosphere settling toward the top
+  const g = ctx.createLinearGradient(0, H, 0, 0)
+  g.addColorStop(0, '#070707')
+  g.addColorStop(0.5, '#0d0b17')
+  g.addColorStop(1, '#3B1D84')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, W, H)
+  for (const [x, y, r, rgb, a] of [
+    [W * 0.82 + Math.sin(t * 0.24) * 60, 300, 720, '160,0,255', 0.30],
+    [W * 0.18, 1250 + Math.sin(t * 0.18) * 70, 780, '0,153,255', 0.22],
+  ]) {
+    const rg = ctx.createRadialGradient(x, y, 0, x, y, r)
+    rg.addColorStop(0, `rgba(${rgb},${a})`)
+    rg.addColorStop(1, `rgba(${rgb},0)`)
+    ctx.fillStyle = rg
+    ctx.fillRect(0, 0, W, H)
+  }
+}
+
+// ---- counter ----------------------------------------------------------------
+const countAt = (t) => Math.round(500 * quart((t - 0.45) / 2.75))
+const LAND_T = 4.0 // the count visually parks on 500 here
+
+function counter(t, alpha) {
+  if (alpha <= 0) return
+  ctx.save()
+  ctx.globalAlpha = alpha
+  const n = countAt(t)
+  // landing pulse: a soft purple->blue bloom behind the number
+  const p = clamp((t - LAND_T) / 0.9)
+  if (p > 0 && p < 1) {
+    const r = mix(120, 640, quart(p))
+    const rg = ctx.createRadialGradient(540, 1050, 0, 540, 1050, r)
+    rg.addColorStop(0, `rgba(160,0,255,${0.55 * (1 - p)})`)
+    rg.addColorStop(0.6, `rgba(0,153,255,${0.3 * (1 - p)})`)
+    rg.addColorStop(1, 'rgba(0,153,255,0)')
+    ctx.fillStyle = rg
+    ctx.fillRect(0, 0, W, H)
+  }
+  const settle = smooth((t - LAND_T) / 0.5)
+  const size = mix(236, 250, settle) // a breath of growth as it lands
+  ctx.font = `800 ${size}px Sen`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  // digits glow briefly at the landing
+  if (p > 0 && p < 1) { ctx.shadowColor = BLUE; ctx.shadowBlur = 60 * (1 - p) }
+  ctx.fillStyle = WHITE
+  ctx.fillText(String(n), 540, 1055)
+  ctx.restore()
+}
+
+// ---- scenes -----------------------------------------------------------------
+window.render = (t) => {
+  ctx.globalAlpha = 1
+  background(t)
+
+  // grid of claimed tags — dims and parts at 8s for the reveal
+  const gridDim = t < 10.7 ? 1 : 1 - smooth((t - 10.7) / 0.5)
+  if (gridDim > 0) {
+    ctx.save()
+    ctx.globalAlpha = gridDim
+    for (let i = 0; i < COLS * ROWS; i++) {
+      const { x, y, alpha } = cardPos(i, t)
+      if (alpha <= 0.01) continue
+      ctx.save()
+      ctx.globalAlpha *= alpha
+      tagCard(x, y, CARD_W, CARD_H, { barW: CARD_W * (0.3 + (i % 4) * 0.08) })
+      ctx.restore()
+    }
+    ctx.restore()
+  }
+
+  // the counter rules 0.4 → ~8.7, then steps aside for the reveal
+  counter(t, t < 8 ? 1 : 1 - smooth((t - 8) / 0.7))
+
+  // "tags claimed." — holds while the milestone registers
+  const claimA = smooth((t - 4.25) / 0.55) * (t < 8 ? 1 : 1 - smooth((t - 8) / 0.7))
+  if (claimA > 0) {
+    ctx.save()
+    ctx.globalAlpha = claimA
+    ctx.translate(0, 22 * (1 - ease((t - 4.25) / 0.55)))
+    text('tags claimed.', 540, 1205, 66, MUTED, 600)
+    ctx.restore()
+  }
+
+  // 8–11: one empty tag, glowing outline, blinking caret
+  const reveal = smooth((t - 8.25) / 0.8)
+  if (reveal > 0 && t < 11.25) {
+    const out = t < 10.75 ? 1 : 1 - smooth((t - 10.75) / 0.5)
+    ctx.save()
+    ctx.globalAlpha = reveal * out
+    const cy = 880
+    const cw = 470, ch = 158
+    const glow = 0.55 + 0.45 * Math.sin(t * 2.4) // breathing outline
+    tagCard(540, cy, cw, ch, { glow, fill: 'rgba(7,7,7,0.75)', empty: true })
+    // blinking caret inside, just right of the hole
+    if (Math.floor(t * 1.9) % 2 === 0 && t > 8.6) {
+      ctx.fillStyle = WHITE
+      ctx.fillRect(540 - cw / 2 + 96, cy - 26, 4, 52)
+    }
+    ctx.restore()
+    ctx.save()
+    ctx.globalAlpha = smooth((t - 8.7) / 0.6) * out
+    ctx.translate(0, 24 * (1 - ease((t - 8.7) / 0.6)))
+    text('Make yours next.', 540, 1130, 92, WHITE, 700)
+    ctx.restore()
+  }
+
+  // 11–15: clean end card, URL held still for the full final stretch
+  const end = smooth((t - 10.9) / 0.4)
+  if (end > 0) {
+    ctx.save()
+    ctx.globalAlpha = end
+    ctx.translate(0, 16 * (1 - ease((t - 10.9) / 0.4)))
+    text('zk.money', 540, 790, 58, MUTED, 600)
+    text('Claim your tag.', 540, 950, 108, WHITE, 800)
+    // gradient rule
+    ctx.fillStyle = gradient(390, 1006, 300, 0)
+    ctx.beginPath(); ctx.roundRect(390, 1000, 300, 7, 3.5); ctx.fill()
+    text('launch.zk.money', 540, 1118, 62, gradient(330, 1118, 420, 0), 700)
+    ctx.restore()
+  }
+}
+window.ready = Promise.all([
+  document.fonts.load('800 200px Sen'),
+  document.fonts.load('700 92px Sen'),
+  document.fonts.load('600 58px Sen'),
+])
+</script>

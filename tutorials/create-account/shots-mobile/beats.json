@@ -1,0 +1,138 @@
+{
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "deviceScaleFactor": 3,
+  "beats": [
+    {
+      "id": "landing",
+      "at": 3.1652018749999997,
+      "frame": "beat-00-landing.png",
+      "url": "http://127.0.0.1:55560/",
+      "note": "campaign landing, coin ring backdrop",
+      "proof": "shots/01-landing.jpg"
+    },
+    {
+      "id": "tag",
+      "at": 4.744498291999999,
+      "frame": "beat-01-tag.png",
+      "url": "http://127.0.0.1:55560/",
+      "note": "choose-your-tag sheet",
+      "proof": "shots/02-tag.jpg"
+    },
+    {
+      "id": "available",
+      "at": 6.821916334000001,
+      "frame": "beat-02-available.png",
+      "url": "http://127.0.0.1:55560/",
+      "note": "live availability tick",
+      "proof": "shots/03-available.jpg"
+    },
+    {
+      "id": "claim-entry",
+      "at": 12.070333959,
+      "frame": "beat-03-claim-entry.png",
+      "url": "http://127.0.0.1:55566/claim/demo?demo=onboarding",
+      "note": "wallet picks up the reserved tag",
+      "proof": "shots/04-claim-entry.jpg"
+    },
+    {
+      "id": "claim",
+      "at": 14.334091042,
+      "frame": "beat-04-claim.png",
+      "url": "http://127.0.0.1:55566/claim/demo?demo=onboarding",
+      "note": "instant-access claim card",
+      "proof": "shots/05-claim.jpg"
+    },
+    {
+      "id": "passkey",
+      "at": 16.11975,
+      "frame": "beat-05-passkey.png",
+      "url": "http://127.0.0.1:55566/claim/demo?demo=onboarding",
+      "note": "passkey choice card",
+      "proof": "shots/06-passkey.jpg"
+    },
+    {
+      "id": "reg-deposit",
+      "at": 19.213298459,
+      "frame": "beat-06-reg-deposit.png",
+      "url": "http://127.0.0.1:55566/claim?demo=onboarding&mock=deposit&handle=demo",
+      "note": "claim deposit panel, fresh L1 address",
+      "proof": "shots/07-reg-deposit.jpg"
+    },
+    {
+      "id": "funded",
+      "at": 22.039104375,
+      "frame": "beat-07-funded.png",
+      "url": "http://127.0.0.1:55566/claim?demo=onboarding&mock=funded&handle=demo",
+      "note": "deposit received",
+      "proof": "shots/08-funded.jpg"
+    },
+    {
+      "id": "home",
+      "at": 24.788736125,
+      "frame": "beat-08-home.png",
+      "url": "http://127.0.0.1:55566/?demo=funded",
+      "note": "home with money, deposit in history",
+      "proof": "shots/09-home.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "click",
+      "at": 3.3347845420000004,
+      "x": 194.99739837646484,
+      "y": 452,
+      "target": "Choose your tag"
+    },
+    {
+      "type": "click",
+      "at": 4.762903292,
+      "x": 156.8984375,
+      "y": 452.1979217529297,
+      "target": ".lcw-field__raw"
+    },
+    {
+      "type": "type",
+      "at": 5.009283292000001,
+      "keys": [
+        5.009283292000001,
+        5.132283084,
+        5.325054584,
+        5.449853292000001
+      ],
+      "target": ".lcw-field__raw"
+    },
+    {
+      "type": "nav",
+      "at": 7.047806417
+    },
+    {
+      "type": "click",
+      "at": 12.205081875,
+      "x": 218,
+      "y": 534.7395935058594,
+      "target": "unlock-access"
+    },
+    {
+      "type": "click",
+      "at": 14.340818792000002,
+      "x": 195,
+      "y": 783,
+      "target": "Deposit $"
+    },
+    {
+      "type": "nav",
+      "at": 16.119765792000003
+    },
+    {
+      "type": "nav",
+      "at": 19.213314
+    },
+    {
+      "type": "nav",
+      "at": 22.039124917000002
+    }
+  ]
+}

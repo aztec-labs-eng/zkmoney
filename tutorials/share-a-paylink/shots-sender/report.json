@@ -1,0 +1,251 @@
+{
+  "ok": true,
+  "scenario": "funded",
+  "variant": "sender",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "deviceScaleFactor": 3,
+  "fixtureTime": "2026-09-01T12:00:00.000Z",
+  "beats": [
+    {
+      "id": "home",
+      "at": 5.032339125,
+      "frame": "beat-00-home.png",
+      "url": "http://127.0.0.1:55442/?demo=funded&flowFixture=success&balanceFixture=250",
+      "note": "home with money",
+      "proof": "shots/01-home.jpg"
+    },
+    {
+      "id": "send-menu",
+      "at": 5.684444750000001,
+      "frame": "beat-01-send-menu.png",
+      "url": "http://127.0.0.1:55442/send",
+      "note": "send options",
+      "proof": "shots/02-send-menu.jpg"
+    },
+    {
+      "id": "paylink-new",
+      "at": 6.416273041,
+      "frame": "beat-02-paylink-new.png",
+      "url": "http://127.0.0.1:55442/links/new",
+      "note": "amount form",
+      "proof": "shots/03-paylink-new.jpg"
+    },
+    {
+      "id": "paylink-form",
+      "at": 11.365925833,
+      "frame": "beat-03-paylink-form.png",
+      "url": "http://127.0.0.1:55442/links/new",
+      "note": "amount + note",
+      "proof": "shots/04-paylink-form.jpg"
+    },
+    {
+      "id": "paylink-options",
+      "at": 12.026533291,
+      "frame": "beat-04-paylink-options.png",
+      "url": "http://127.0.0.1:55442/links/new",
+      "note": "expiry",
+      "proof": "shots/05-paylink-options.jpg"
+    },
+    {
+      "id": "paylink-review",
+      "at": 13.378131708000002,
+      "frame": "beat-05-paylink-review.png",
+      "url": "http://127.0.0.1:55442/links/new",
+      "note": "review: no account needed",
+      "proof": "shots/06-paylink-review.jpg"
+    },
+    {
+      "id": "paylink-sign",
+      "at": 14.901365041000002,
+      "frame": "beat-06-paylink-sign.png",
+      "url": "http://127.0.0.1:55442/links/new",
+      "note": "passkey confirm (fixture)",
+      "proof": "shots/07-paylink-sign.jpg"
+    },
+    {
+      "id": "paylink-created",
+      "at": 19.822522,
+      "frame": "beat-07-paylink-created.png",
+      "url": "http://127.0.0.1:55442/activity",
+      "note": "created link",
+      "proof": "shots/08-paylink-created.jpg"
+    },
+    {
+      "id": "paylink-copied",
+      "at": 20.397923083000002,
+      "frame": "beat-08-paylink-copied.png",
+      "url": "http://127.0.0.1:55442/activity",
+      "note": "copied",
+      "proof": "shots/09-paylink-copied.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "click",
+      "at": 5.053688166,
+      "x": 240.25,
+      "y": 272.2630310058594,
+      "target": "Send"
+    },
+    {
+      "type": "click",
+      "at": 5.687055624999999,
+      "x": 195,
+      "y": 206.9947967529297,
+      "target": "Send via paylink"
+    },
+    {
+      "type": "click",
+      "at": 6.424196374999999,
+      "x": 175.27084350585938,
+      "y": 536.8541870117188,
+      "target": "Amount"
+    },
+    {
+      "type": "type",
+      "at": 6.5809021659999996,
+      "keys": [
+        6.5809021659999996,
+        6.738372375000001,
+        6.896505666000001
+      ],
+      "target": "Amount"
+    },
+    {
+      "type": "click",
+      "at": 7.326361958,
+      "x": 195,
+      "y": 631.703125,
+      "target": "Add note (optional)"
+    },
+    {
+      "type": "type",
+      "at": 7.3735575,
+      "keys": [
+        7.3735575,
+        7.420927583000001,
+        7.468359958000001,
+        7.51487875,
+        7.562376958000001,
+        7.610960708,
+        7.658434916,
+        7.707382791,
+        7.755043416,
+        7.802678291,
+        7.849067333000001,
+        7.896281624999999,
+        7.943493041,
+        7.989321750000001,
+        8.036404291,
+        8.083392250000001,
+        8.129600583,
+        8.176973208,
+        8.224083125000002,
+        8.270030541,
+        8.317786333,
+        8.365806333,
+        8.4116055,
+        8.468775333,
+        8.520587958,
+        8.57391625,
+        8.627536166,
+        8.68139125,
+        8.728569375000001,
+        8.778858625000002,
+        8.825990541000001,
+        8.873547582999999,
+        8.921101375000001,
+        8.968797,
+        9.015971041,
+        9.064048416,
+        9.111706791000001,
+        9.1587855,
+        9.205441416,
+        9.251913791000002,
+        9.299433500000001,
+        9.347033125,
+        9.393532166000002,
+        9.441064749999999,
+        9.488730625,
+        9.536231958,
+        9.58277475,
+        9.629573083,
+        9.673843083,
+        9.71999875,
+        9.765642041000001,
+        9.810857041000002,
+        9.855972416,
+        9.901332625,
+        9.945525583,
+        9.991089250000002,
+        10.037555625000001,
+        10.082169291,
+        10.128266250000001,
+        10.174526958,
+        10.22051525,
+        10.266022583,
+        10.312760791,
+        10.358940875,
+        10.404546916000001,
+        10.449796083,
+        10.49440675,
+        10.539582458,
+        10.584339416,
+        10.630684625,
+        10.676600833
+      ],
+      "target": "Add note (optional)"
+    },
+    {
+      "type": "click",
+      "at": 11.369358708,
+      "x": 195,
+      "y": 784,
+      "target": "Next"
+    },
+    {
+      "type": "click",
+      "at": 12.028931875,
+      "x": 195,
+      "y": 784,
+      "target": "Confirm"
+    },
+    {
+      "type": "click",
+      "at": 13.380687458,
+      "x": 195,
+      "y": 784,
+      "target": "Create paylink"
+    },
+    {
+      "type": "click",
+      "at": 19.826207041,
+      "x": 195,
+      "y": 704,
+      "target": "Copy paylink"
+    }
+  ],
+  "commit": null,
+  "externalRequests": [],
+  "proxyRequests": [],
+  "blockedWebSockets": [],
+  "blockedRedirects": [],
+  "requestErrors": [],
+  "pageErrors": [],
+  "consoleErrors": [],
+  "bootstrap": "/?demo=funded&flowFixture=success&balanceFixture=250",
+  "captureRetries": 0,
+  "endedAt": 21.316219041,
+  "sentinelBlocked": [
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info",
+    "http://account.ui-capture.invalid/domain/info"
+  ],
+  "verificationErrors": []
+}

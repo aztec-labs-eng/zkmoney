@@ -118,3 +118,19 @@ ds-bundle/
 .noir-store/
 .pw-browsers/
 .nargo-home/
+
+# Tutorial capture/render working dirs (regenerate via capture.mjs + build.sh)
+tutorials/*/.frames*/
+tutorials/*/review*/
+# Tutorial render outputs — masters, previews, posters, proofs and audio
+# regenerate via each tutorial's capture.mjs + build.sh; keeping them out of
+# git keeps the checkout small. shots*/ JSON (beats/build/report) stays
+# committed — it is the timing contract specs are authored against.
+tutorials/**/*.mp4
+tutorials/**/*.webm
+tutorials/**/*.mov
+tutorials/**/*.wav
+tutorials/**/*poster*.png
+tutorials/**/*preview*.png
+tutorials/*/shots*/**/*.png
+tutorials/*/shots*/**/*.jpg

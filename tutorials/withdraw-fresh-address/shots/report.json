@@ -1,0 +1,218 @@
+{
+  "ok": true,
+  "scenario": "activity",
+  "variant": null,
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "deviceScaleFactor": 2,
+  "fixtureTime": "2026-09-01T12:00:00.000Z",
+  "beats": [
+    {
+      "id": "home",
+      "at": 4.361829875000001,
+      "frame": "beat-00-home.png",
+      "url": "http://127.0.0.1:52791/?demo=activity&flowFixture=success",
+      "note": "wallet home: balance and feed",
+      "proof": "shots/01-home.jpg"
+    },
+    {
+      "id": "method",
+      "at": 6.915618583,
+      "frame": "beat-01-method.png",
+      "url": "http://127.0.0.1:52791/withdraw",
+      "note": "fresh vs existing address",
+      "proof": "shots/02-method.jpg"
+    },
+    {
+      "id": "howto",
+      "at": 9.551946749999999,
+      "frame": "beat-02-howto.png",
+      "url": "http://127.0.0.1:52791/withdraw",
+      "note": "where a fresh address comes from",
+      "proof": "shots/03-howto.jpg"
+    },
+    {
+      "id": "paste",
+      "at": 11.269713083000001,
+      "frame": "beat-03-paste.png",
+      "url": "http://127.0.0.1:52791/withdraw/fresh",
+      "note": "the fresh-address field",
+      "proof": "shots/04-paste.jpg"
+    },
+    {
+      "id": "verdict",
+      "at": 13.569527707999999,
+      "frame": "beat-04-verdict.png",
+      "url": "http://127.0.0.1:52791/withdraw/fresh",
+      "note": "the history check answers",
+      "proof": "shots/05-verdict.jpg"
+    },
+    {
+      "id": "amount",
+      "at": 16.161922041999997,
+      "frame": "beat-05-amount.png",
+      "url": "http://127.0.0.1:52791/withdraw/fresh",
+      "note": "the funds amount",
+      "proof": "shots/06-amount.jpg"
+    },
+    {
+      "id": "gas",
+      "at": 18.26161875,
+      "frame": "beat-06-gas.png",
+      "url": "http://127.0.0.1:52791/withdraw/fresh",
+      "note": "the ETH gas share",
+      "proof": "shots/07-gas.jpg"
+    },
+    {
+      "id": "asset",
+      "at": 20.651042167,
+      "frame": "beat-07-asset.png",
+      "url": "http://127.0.0.1:52791/withdraw/fresh",
+      "note": "DAI, USDC, USDT or ETH",
+      "proof": "shots/08-asset.jpg"
+    },
+    {
+      "id": "review",
+      "at": 24.661064666999998,
+      "frame": "beat-08-review.png",
+      "url": "http://127.0.0.1:52791/withdraw/fresh",
+      "note": "the two-withdrawal review",
+      "proof": "shots/09-review.jpg"
+    },
+    {
+      "id": "signing",
+      "at": 28.509089667,
+      "frame": "beat-09-signing.png",
+      "url": "http://127.0.0.1:52791/withdraw/fresh",
+      "note": "one passkey covers both burns",
+      "proof": "shots/10-signing.jpg"
+    },
+    {
+      "id": "feed",
+      "at": 37.473662792000006,
+      "frame": "beat-10-feed.png",
+      "url": "http://127.0.0.1:52791/",
+      "note": "the withdrawal group in the feed",
+      "proof": "shots/11-feed.jpg"
+    },
+    {
+      "id": "detail",
+      "at": 40.906193125,
+      "frame": "beat-11-detail.png",
+      "url": "http://127.0.0.1:52791/",
+      "note": "gas and funds legs in one sheet",
+      "proof": "shots/12-detail.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "click",
+      "at": 6.576201375,
+      "x": 153.5,
+      "y": 499,
+      "target": "Withdraw"
+    },
+    {
+      "type": "click",
+      "at": 8.724712833,
+      "x": 934,
+      "y": 405.984375,
+      "target": "Need a fresh address? See how to create one."
+    },
+    {
+      "type": "click",
+      "at": 10.959976042000001,
+      "x": 934,
+      "y": 310.640625,
+      "target": "Withdraw to a fresh address"
+    },
+    {
+      "type": "click",
+      "at": 12.574938916999999,
+      "x": 895.1484375,
+      "y": 283.69140625,
+      "target": ""
+    },
+    {
+      "type": "click",
+      "at": 14.474170999999998,
+      "x": 934,
+      "y": 530.1328125,
+      "target": "Continue"
+    },
+    {
+      "type": "click",
+      "at": 15.113798,
+      "x": 930.5693664550781,
+      "y": 421.2559356689453,
+      "target": ".ww-fund__amount input"
+    },
+    {
+      "type": "type",
+      "at": 15.246608583,
+      "keys": [
+        15.246608583,
+        15.380773708000001,
+        15.510165042
+      ],
+      "target": ".ww-fund__amount input"
+    },
+    {
+      "type": "click",
+      "at": 17.366606917000002,
+      "x": 999.25,
+      "y": 600.890625,
+      "target": "[role=\"dialog\"][aria-label=\"Withdraw\"] .zkm-amount-chip:has-text(\"$10\")"
+    },
+    {
+      "type": "click",
+      "at": 19.866560083,
+      "x": 1077.36328125,
+      "y": 709.94921875,
+      "target": "Receive as"
+    },
+    {
+      "type": "click",
+      "at": 22.456372416999997,
+      "x": 1014,
+      "y": 695.56640625,
+      "target": "DAI"
+    },
+    {
+      "type": "click",
+      "at": 23.712788042,
+      "x": 960,
+      "y": 850.34375,
+      "target": "Review"
+    },
+    {
+      "type": "click",
+      "at": 26.465941875000002,
+      "x": 960,
+      "y": 818.84375,
+      "target": "Withdraw privately"
+    },
+    {
+      "type": "click",
+      "at": 39.878835916999996,
+      "x": 925,
+      "y": 983.6171875,
+      "target": ".zkm-activity-row:has-text(\"0x9999\")"
+    }
+  ],
+  "commit": null,
+  "externalRequests": [],
+  "proxyRequests": [],
+  "blockedWebSockets": [],
+  "blockedRedirects": [],
+  "requestErrors": [],
+  "pageErrors": [],
+  "consoleErrors": [],
+  "bootstrap": "/?demo=activity&flowFixture=success",
+  "captureRetries": 0,
+  "endedAt": 41.340615667,
+  "sentinelBlocked": [],
+  "verificationErrors": []
+}

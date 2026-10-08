@@ -1,0 +1,96 @@
+{
+  "video": {
+    "width": 1170,
+    "height": 2532,
+    "fps": "60/1",
+    "duration": "33.500000"
+  },
+  "specDuration": 33.55141458400001,
+  "segments": [
+    {
+      "kind": "card",
+      "beat": "title",
+      "dur": 3
+    },
+    {
+      "kind": "frames",
+      "beat": "home",
+      "dur": 2.903179875,
+      "caption": "Your wallet, private by default",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "contacts",
+      "dur": 3.6482347089999996,
+      "caption": "Contacts keep the people you pay",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "search-result",
+      "dur": 2.6,
+      "caption": "Search any @tag — the registry resolves it",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "detail-unsaved",
+      "dur": 2.6,
+      "caption": "Not a contact yet — one tap saves it",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "detail-saved",
+      "dur": 2.6,
+      "caption": "Saved — ready to send or request",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "pay-amount",
+      "dur": 2.6,
+      "caption": "Send money straight to their tag",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "pay-form",
+      "dur": 2.6,
+      "caption": "Amount, plus a note they'll see",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "pay-confirm",
+      "dur": 2.6,
+      "caption": "Review before it goes out",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "pay-working",
+      "dur": 2.6,
+      "caption": "Confirm with passkey — proven privately",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "pay-sent",
+      "dur": 2.6,
+      "caption": "Sent — and it lands in their notifications",
+      "zoom": 1
+    },
+    {
+      "kind": "card",
+      "beat": "outro",
+      "dur": 3.2
+    }
+  ],
+  "files": {
+    "add-contact-pay-mobile.mp4": 22412021,
+    "preview-mobile.mp4": 19475698,
+    "poster-mobile.png": 167671
+  }
+}

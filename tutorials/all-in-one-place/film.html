@@ -1,0 +1,366 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: Sen; src: url('__SEN__'); font-weight: 100 900 }
+  body { margin: 0; background: #181818 }
+  canvas { display: block }
+</style>
+<canvas width="1920" height="1080"></canvas>
+<script>
+const canvas = document.querySelector('canvas')
+const g = canvas.getContext('2d')
+const SOURCES = __SOURCES__
+const W = 1920, H = 1080, TAU = Math.PI * 2, CX = 960
+const WHITE = '#FDFDFD', MUTED = '#BFC2D7', FAINT = '#8d8ba3'
+const DUR = 36
+const clamp = x => Math.max(0, Math.min(1, x))
+const smooth = x => { const p = clamp(x); return p * p * (3 - 2 * p) }
+const mix = (a, b, p) => a + (b - a) * p
+const img = {}
+
+/* Deterministic noise so clouds, stars and comets are identical on every build. */
+const rand = seed => { const x = Math.sin(seed * 127.1) * 43758.5453; return x - Math.floor(x) }
+
+function gradient(x, y, w, h = 0) {
+  const fill = g.createLinearGradient(x, y, x + w, y + h)
+  fill.addColorStop(0, '#A000FF')
+  fill.addColorStop(1, '#0099FF')
+  return fill
+}
+function text(s, x, y, size, fill = WHITE, weight = 500) {
+  g.font = `${weight} ${size}px Sen`
+  g.textAlign = 'center'
+  g.fillStyle = fill
+  g.fillText(s, x, y)
+}
+function left(s, x, y, size, fill = WHITE, weight = 600) {
+  g.save()
+  g.textAlign = 'left'
+  g.font = `${weight} ${size}px Sen`
+  g.fillStyle = fill
+  g.fillText(s, x, y)
+  g.restore()
+}
+function width(s, size, weight = 600) {
+  g.font = `${weight} ${size}px Sen`
+  return g.measureText(s).width
+}
+function round(x, y, w, h, r) {
+  g.beginPath()
+  g.roundRect(x, y, w, h, r)
+}
+function glass(x, y, w, h, r, edge = false, alpha = 0.78) {
+  g.save()
+  g.shadowColor = '#00000055'
+  g.shadowBlur = 48
+  g.shadowOffsetY = 24
+  round(x, y, w, h, r)
+  g.fillStyle = `rgba(7,7,7,${alpha})`
+  g.fill()
+  g.shadowBlur = 0
+  g.shadowOffsetY = 0
+  const sheen = g.createLinearGradient(x, y, x + w, y + h)
+  sheen.addColorStop(0, '#ffffff0e')
+  sheen.addColorStop(0.5, '#ffffff03')
+  sheen.addColorStop(1, '#ffffff00')
+  g.fillStyle = sheen
+  g.fill()
+  g.strokeStyle = '#ffffff1a'
+  g.lineWidth = 1
+  g.stroke()
+  if (edge) {
+    g.save()
+    g.globalAlpha *= 0.6
+    g.shadowColor = '#a000ff55'
+    g.shadowBlur = 26
+    g.strokeStyle = gradient(x, y, w, h)
+    g.lineWidth = 1.5
+    g.stroke()
+    g.restore()
+  }
+  g.restore()
+}
+
+/* ---- Continuous background: aurora, clouds, stars, occasional comets ---- */
+function background(t) {
+  g.fillStyle = '#0d0a18'
+  g.fillRect(0, 0, W, H)
+  const blobs = [
+    [260 + 110 * Math.sin(t / 8.5), 120 + 60 * Math.cos(t / 11), 1250, '160,0,255', 0.34],
+    [1680 + 90 * Math.cos(t / 9.5), 900 + 70 * Math.sin(t / 7.5), 1150, '0,153,255', 0.3],
+    [980 + 140 * Math.sin(t / 13), 540, 900, '120,40,220', 0.16],
+  ]
+  for (const [x, y, r, c, a] of blobs) {
+    const fill = g.createRadialGradient(x, y, 0, x, y, r)
+    fill.addColorStop(0, `rgba(${c},${a})`)
+    fill.addColorStop(1, `rgba(${c},0)`)
+    g.fillStyle = fill
+    g.fillRect(0, 0, W, H)
+  }
+  g.save()
+  for (let i = 0; i < 7; i++) {
+    const speed = 11 + rand(i + 3) * 16
+    const x = ((rand(i + 1) * W + W * 1.4) - t * speed) % (W * 1.4) - W * 0.2
+    const y = 90 + rand(i + 2) * (H - 220)
+    const r = 150 + rand(i + 5) * 230
+    const fill = g.createRadialGradient(x, y, 0, x, y, r)
+    fill.addColorStop(0, `rgba(190,170,255,${0.05 + rand(i + 7) * 0.05})`)
+    fill.addColorStop(1, 'rgba(190,170,255,0)')
+    g.fillStyle = fill
+    g.beginPath()
+    g.ellipse(x, y, r, r * 0.52, 0, 0, TAU)
+    g.fill()
+  }
+  g.restore()
+  for (let i = 0; i < 90; i++) {
+    const x = rand(i + 11) * W
+    const y = rand(i + 29) * H
+    const twinkle = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * (0.6 + rand(i + 41) * 1.4) + rand(i + 53) * TAU))
+    g.globalAlpha = (0.12 + rand(i + 61) * 0.4) * twinkle
+    g.fillStyle = '#ffffff'
+    g.beginPath()
+    g.arc(x, y, 0.9 + rand(i + 71) * 1.5, 0, TAU)
+    g.fill()
+  }
+  g.globalAlpha = 1
+  for (let i = 0; i < 6; i++) {
+    const start = 1.5 + i * 6.4
+    const p = (t - start) / 1.6
+    if (p < 0 || p > 1) continue
+    const fade = Math.sin(clamp(p) * Math.PI)
+    const x0 = -200 + rand(i + 101) * W * 0.5
+    const y0 = 40 + rand(i + 103) * H * 0.55
+    const x = x0 + p * 1150
+    const y = y0 + p * 420
+    const tail = g.createLinearGradient(x, y, x - 230, y - 84)
+    tail.addColorStop(0, `rgba(255,255,255,${0.75 * fade})`)
+    tail.addColorStop(1, 'rgba(255,255,255,0)')
+    g.strokeStyle = tail
+    g.lineWidth = 2.2
+    g.lineCap = 'round'
+    g.beginPath()
+    g.moveTo(x, y)
+    g.lineTo(x - 230, y - 84)
+    g.stroke()
+  }
+}
+
+/* ---- The wallet itself: four captured screens in one floating window ---- */
+const WX = 92, WY = 236, WW = 992, WH = 620, WR = 30
+const SCREENS = [
+  { id: 'home', label: 'Home', t0: 3.6, t1: 8.2 },
+  { id: 'send', label: 'Send', t0: 8.2, t1: 13.2 },
+  { id: 'receive', label: 'Receive', t0: 13.2, t1: 19.2 },
+  { id: 'deposit', label: 'Deposit', t0: 19.2, t1: 23.6 },
+]
+const APP_IN = SCREENS[0].t0, APP_OUT = SCREENS[3].t1
+
+function windowBase() {
+  g.save()
+  g.shadowColor = '#00000099'
+  g.shadowBlur = 72
+  g.shadowOffsetY = 34
+  round(WX, WY, WW, WH, WR)
+  g.fillStyle = '#070707'
+  g.fill()
+  g.restore()
+}
+function windowEdge() {
+  round(WX, WY, WW, WH, WR)
+  g.strokeStyle = '#ffffff38'
+  g.lineWidth = 1.2
+  g.stroke()
+  g.save()
+  g.globalAlpha *= 0.8
+  g.shadowColor = '#a000ff55'
+  g.shadowBlur = 26
+  g.strokeStyle = gradient(WX, WY, WW, WH)
+  g.lineWidth = 1.5
+  g.stroke()
+  g.restore()
+}
+function activeIndex(t) {
+  let i = 0
+  for (const [k, s] of SCREENS.entries()) if (t >= s.t0) i = k
+  return i
+}
+/* Floating labels above the window, one per screen already reached. */
+function floatingPills(t) {
+  const active = activeIndex(t)
+  let x = WX + 10
+  for (const [i, s] of SCREENS.entries()) {
+    if (t < s.t0) break
+    const p = smooth((t - s.t0) / 0.45)
+    const w = width(s.label, 22, 600) + 56
+    g.save()
+    g.globalAlpha *= mix(0.25, 1, p) * (i === active ? 1 : 0.5)
+    g.translate(0, (1 - p) * 14)
+    glass(x, WY - 76, w, 50, 25, i === active)
+    left(s.label, x + 28, WY - 43, 22, i === active ? WHITE : MUTED, 600)
+    g.restore()
+    x += w + 12
+  }
+}
+
+const CL = 1160 /* caption left edge */
+function caption(lines, y = 452, size = 66) {
+  for (const [i, line] of lines.entries()) {
+    const span = Array.isArray(line) ? line : [line, WHITE]
+    const fill = span[1] === 'brand' ? gradient(CL, 0, width(span[0], size, 700)) : span[1]
+    left(span[0], CL, y + i * (size + 14), size, fill, 700)
+  }
+}
+function sub(lines, y) {
+  for (const [i, line] of lines.entries()) left(line, CL, y + i * 44, 29, MUTED, 500)
+}
+const CAPTIONS = [
+  () => { caption([['Everything you hold,', WHITE], ['in one place.', 'brand']]); sub(['Balance, requests and activity —', 'without publishing any of it.'], 600) },
+  () => { caption([['Pay a name.', WHITE], ['Not 42 characters.', 'brand']]); sub(['Send to a @tag, or to anyone', 'at all with a payment link.'], 600) },
+  () => { caption([['Get paid', WHITE], ['with one link.', 'brand']]); sub(['Name your amount, share the link.', 'Anyone can pay you — no account.'], 600) },
+  () => { caption([['The shortest', WHITE], ['path in.', 'brand']]); sub(['Pick a token and get a fresh address', 'nothing links to your account.'], 600) },
+]
+
+/* ---- Title beats ---- */
+function titleBeat(t, a, b, draw) {
+  if (t < a - 0.5 || t > b) return
+  const alpha = smooth((t - a) / 0.6) * (1 - smooth((t - (b - 0.45)) / 0.45))
+  if (alpha <= 0) return
+  g.save()
+  g.globalAlpha = alpha
+  g.translate(0, (1 - smooth((t - a) / 0.8)) * 18)
+  draw(t - a)
+  g.restore()
+}
+
+/**
+ * The brand coin, spinning on its vertical axis. The shared sprite sits on an
+ * opaque black disc, so the face is clipped to the art inside it. Horizontal
+ * foreshortening is cos(angle); the sign of it flips the face, so the back
+ * reads as a mirror. The gradient slab behind gives the disc its thickness.
+ */
+const COIN_ART = 0.385 /* art radius inside the sprite, as a fraction of its width */
+function spinCoin(x, y, size, angle) {
+  const c = Math.cos(angle)
+  const d = size * COIN_ART * 2
+  g.save()
+  g.translate(x, y)
+  const bloom = g.createRadialGradient(0, 0, d * 0.5, 0, 0, d * 1.2)
+  bloom.addColorStop(0, 'rgba(160,0,255,0.3)')
+  bloom.addColorStop(1, 'rgba(160,0,255,0)')
+  g.fillStyle = bloom
+  g.beginPath()
+  g.arc(0, 0, d * 1.2, 0, TAU)
+  g.fill()
+  const edge = d * 0.075
+  round(-edge / 2, -d / 2, edge, d, edge / 2)
+  g.fillStyle = gradient(-edge / 2, -d / 2, edge, d)
+  g.fill()
+  /* Edge-on, the face compresses to noise: let it dissolve into the rim. */
+  const facing = smooth(Math.abs(c) / 0.28)
+  if (facing > 0.01) {
+    g.save()
+    g.globalAlpha *= facing
+    g.scale(c, 1)
+    g.beginPath()
+    g.arc(0, 0, size * COIN_ART, 0, TAU)
+    g.clip()
+    g.drawImage(img.coin, -size / 2, -size / 2, size, size)
+    g.restore()
+  }
+  g.restore()
+}
+function endCard(u) {
+  const p = smooth(u / 0.9)
+  g.save()
+  g.globalAlpha *= p
+  spinCoin(CX, 366, mix(222, 247, p), (TAU * u) / 1.9)
+  g.restore()
+  text('zk.money', CX, 566, 86, WHITE, 700)
+  g.save()
+  g.globalAlpha *= smooth((u - 0.6) / 0.6)
+  text('Explore the zk.money wallet', CX, 648, 34, MUTED, 500)
+  const w = 560
+  glass(CX - w / 2, 716, w, 92, 46, true)
+  text('Visit launch.zk.money today', CX, 775, 34, WHITE, 700)
+  g.restore()
+}
+
+window.render = t => {
+  g.globalAlpha = 1
+  g.filter = 'none'
+  background(t)
+
+  titleBeat(t, 0.25, 3.6, u => {
+    text('Your money,', CX, 492, 112, WHITE, 700)
+    text('private by default.', CX, 626, 112, gradient(CX - 455, 0, 910), 700)
+    g.save()
+    g.globalAlpha *= smooth((u - 1.1) / 0.7)
+    text('The zk.money wallet', CX, 726, 34, MUTED, 500)
+    g.restore()
+  })
+
+  if (t >= APP_IN - 0.5 && t <= APP_OUT + 0.5) {
+    const alpha = smooth((t - (APP_IN - 0.35)) / 0.6) * (1 - smooth((t - APP_OUT) / 0.45))
+    if (alpha > 0) {
+      g.save()
+      g.globalAlpha = alpha
+      g.translate((1 - smooth((t - (APP_IN - 0.35)) / 0.9)) * -40, 0)
+      windowBase()
+      g.save()
+      round(WX, WY, WW, WH, WR)
+      g.clip()
+      for (const s of SCREENS) {
+        const a = smooth((t - (s.t0 - 0.18)) / 0.3) * (1 - smooth((t - (s.t1 - 0.18)) / 0.3))
+        if (a <= 0) continue
+        g.save()
+        g.globalAlpha *= a
+        g.drawImage(img[s.id], WX, WY, WW, WH)
+        g.restore()
+      }
+      g.restore()
+      windowEdge()
+      floatingPills(t)
+      g.restore()
+      for (const [i, s] of SCREENS.entries()) {
+        const a = smooth((t - s.t0) / 0.28) * (1 - smooth((t - (s.t1 - 0.22)) / 0.22))
+        if (a <= 0) continue
+        g.save()
+        g.globalAlpha = a * alpha
+        g.translate((1 - smooth((t - s.t0) / 0.6)) * -34, 0)
+        CAPTIONS[i]()
+        g.restore()
+      }
+    }
+  }
+
+  titleBeat(t, 23.9, 27.7, () => {
+    text('Everything a wallet does.', CX, 560, 96, WHITE, 700)
+  })
+  titleBeat(t, 27.7, 31.5, () => {
+    text('None of what it', CX, 498, 96, WHITE, 700)
+    text('tells the world.', CX, 620, 96, gradient(CX - 380, 0, 760), 700)
+  })
+  titleBeat(t, 31.5, DUR, endCard)
+
+  if (t >= APP_IN && t < APP_OUT) text('Captured in demo mode · Fixture data', CX, 1042, 18, FAINT)
+}
+
+window.ready = (async () => {
+  await document.fonts.load('500 80px Sen')
+  await document.fonts.load('700 112px Sen')
+  await Promise.all(
+    Object.entries(SOURCES).map(
+      ([key, src]) =>
+        new Promise((resolve, reject) => {
+          const el = new Image()
+          el.onload = () => {
+            img[key] = el
+            resolve()
+          }
+          el.onerror = () => reject(new Error(`Failed to load ${key}`))
+          el.src = src
+        }),
+    ),
+  )
+})()
+</script>

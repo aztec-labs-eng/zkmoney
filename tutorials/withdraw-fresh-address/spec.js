@@ -1,0 +1,20 @@
+export default {
+  title: { text: "Withdraw to a fresh address", sub: "Privately exit to a new Ethereum address", dur: 3.0 },
+  outro: { text: "Your fresh address, funded privately", sub: "launch.zk.money", dur: 3.2 },
+  poster: "verdict",
+  defaultZoom: 1,
+  beats: {
+    home: { caption: "Have funds? You can leave privately", capPos: "bottom" },
+    method: { caption: "Step 1: pick Withdraw to a fresh address", capPos: "bottom" },
+    howto: { capPos: "bottom", cursor: false },
+    paste: { caption: "Paste the new address", capPos: "bottom", cursor: false },
+    verdict: { caption: "We check it has no history", capPos: "bottom" },
+    amount: { caption: "Step 2: pick the amount to withdraw", capPos: "bottom" },
+    gas: { caption: "and the gas your fresh address needs", capPos: "bottom" },
+    asset: { caption: "As DAI, USDC, USDT or ETH", capPos: "bottom" },
+    review: { caption: "Step 3: confirm the two transactions", capPos: "bottom" },
+    signing: { caption: "One passkey signs both", capPos: "bottom", badge: "Sped up", speed: 3, cursor: false },
+    feed: { caption: "Releasing to Ethereum takes up to 40 minutes", capPos: "bottom" },
+    detail: { caption: "Both transactions, one record", capPos: "bottom" },
+  },
+}

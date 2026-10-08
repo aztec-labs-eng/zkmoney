@@ -1,0 +1,89 @@
+{
+  "video": {
+    "width": 1170,
+    "height": 2532,
+    "fps": "60/1",
+    "duration": "37.495000"
+  },
+  "specDuration": 37.494946,
+  "segments": [
+    {
+      "kind": "card",
+      "beat": "title",
+      "dur": 3
+    },
+    {
+      "kind": "frames",
+      "beat": "landing",
+      "dur": 3.6143585419999993,
+      "caption": "Start at zk.money",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "tag",
+      "dur": 2.6,
+      "caption": "Choose your tag",
+      "zoom": 1
+    },
+    {
+      "kind": "still",
+      "beat": "available",
+      "dur": 2.4,
+      "caption": "Availability checks as you type",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "claim-entry",
+      "dur": 3.536345083,
+      "caption": "zk.money picks up your reserved tag",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "claim",
+      "dur": 3.2895287499999974,
+      "caption": "A small deposit claims your tag",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "passkey",
+      "dur": 3.8000000000000003,
+      "caption": "Secure it with a passkey — no passwords",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "reg-deposit",
+      "dur": 3.8000000000000003,
+      "caption": "Deposit money on L1 — DAI, USDC or USDT",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "funded",
+      "dur": 3.8000000000000003,
+      "caption": "Deposit in — the tag registers on-chain",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "home",
+      "dur": 3.8547136250000014,
+      "caption": "Money in — private by default",
+      "zoom": 1
+    },
+    {
+      "kind": "card",
+      "beat": "outro",
+      "dur": 3.8
+    }
+  ],
+  "files": {
+    "create-account-mobile.mp4": 35622354,
+    "preview-mobile.mp4": 29588621,
+    "poster-mobile.png": 185998
+  }
+}

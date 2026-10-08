@@ -1,0 +1,89 @@
+{
+  "ok": true,
+  "scenario": "activity",
+  "variant": "mobile",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "deviceScaleFactor": 3,
+  "fixtureTime": "2026-09-01T12:00:00.000Z",
+  "beats": [
+    {
+      "id": "claim-prompt",
+      "at": 5.509673583,
+      "frame": "beat-00-claim-prompt.png",
+      "url": "http://127.0.0.1:55473/",
+      "note": "claim prompt over the wallet",
+      "proof": "shots/01-claim-prompt.jpg"
+    },
+    {
+      "id": "claiming",
+      "at": 6.1380722080000005,
+      "frame": "beat-01-claiming.png",
+      "url": "http://127.0.0.1:55473/",
+      "note": "claim in progress (fixture)",
+      "proof": "shots/02-claiming.jpg"
+    },
+    {
+      "id": "handoff",
+      "at": 9.491121707999998,
+      "frame": "beat-02-handoff.png",
+      "url": "http://127.0.0.1:55473/",
+      "note": "claim handed off to the bell",
+      "proof": "shots/03-handoff.jpg"
+    },
+    {
+      "id": "notification",
+      "at": 12.368893333,
+      "frame": "beat-03-notification.png",
+      "url": "http://127.0.0.1:55473/",
+      "note": "Received notification",
+      "proof": "shots/04-notification.jpg"
+    },
+    {
+      "id": "tx-detail",
+      "at": 13.660487292000001,
+      "frame": "beat-04-tx-detail.png",
+      "url": "http://127.0.0.1:55473/activity",
+      "note": "claim transaction detail",
+      "proof": "shots/05-tx-detail.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "click",
+      "at": 5.572251583,
+      "x": 282,
+      "y": 738.703125,
+      "target": "Accept"
+    },
+    {
+      "type": "click",
+      "at": 9.493599750000001,
+      "x": 250,
+      "y": 40,
+      "target": "Notifications"
+    },
+    {
+      "type": "click",
+      "at": 12.372122625,
+      "x": 177,
+      "y": 276.4583435058594,
+      "target": ".ww-notifications__item:has(.ww-notifications__title:text-is(\"Received\")) .ww-notifications__row"
+    }
+  ],
+  "commit": null,
+  "externalRequests": [],
+  "proxyRequests": [],
+  "blockedWebSockets": [],
+  "blockedRedirects": [],
+  "requestErrors": [],
+  "pageErrors": [],
+  "consoleErrors": [],
+  "bootstrap": "/link?demo=activity&flowFixture=success&flowEntry=visitor",
+  "captureRetries": 0,
+  "endedAt": 13.886180667000001,
+  "sentinelBlocked": [],
+  "verificationErrors": []
+}

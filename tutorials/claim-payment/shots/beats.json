@@ -1,0 +1,72 @@
+{
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "deviceScaleFactor": 2,
+  "beats": [
+    {
+      "id": "claim-prompt",
+      "at": 5.541388375,
+      "frame": "beat-00-claim-prompt.png",
+      "url": "http://127.0.0.1:50289/",
+      "note": "claim prompt over the wallet",
+      "proof": "shots/01-claim-prompt.jpg"
+    },
+    {
+      "id": "claiming",
+      "at": 6.43264775,
+      "frame": "beat-01-claiming.png",
+      "url": "http://127.0.0.1:50289/",
+      "note": "claim in progress (fixture)",
+      "proof": "shots/02-claiming.jpg"
+    },
+    {
+      "id": "handoff",
+      "at": 9.483133333,
+      "frame": "beat-02-handoff.png",
+      "url": "http://127.0.0.1:50289/",
+      "note": "claim handed off to the bell",
+      "proof": "shots/03-handoff.jpg"
+    },
+    {
+      "id": "notification",
+      "at": 12.976037292000001,
+      "frame": "beat-03-notification.png",
+      "url": "http://127.0.0.1:50289/",
+      "note": "Received notification",
+      "proof": "shots/04-notification.jpg"
+    },
+    {
+      "id": "tx-detail",
+      "at": 14.416492958,
+      "frame": "beat-04-tx-detail.png",
+      "url": "http://127.0.0.1:50289/activity",
+      "note": "claim transaction detail",
+      "proof": "shots/05-tx-detail.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "click",
+      "at": 5.550456582999999,
+      "x": 1054.5,
+      "y": 693.4140625,
+      "target": "Accept"
+    },
+    {
+      "type": "click",
+      "at": 9.629668042,
+      "x": 1253,
+      "y": 67.1484375,
+      "target": "Notifications"
+    },
+    {
+      "type": "click",
+      "at": 12.979287083000001,
+      "x": 1386,
+      "y": 318.2421875,
+      "target": ".ww-notifications__item:has(.ww-notifications__title:text-is(\"Received\")) .ww-notifications__row"
+    }
+  ]
+}

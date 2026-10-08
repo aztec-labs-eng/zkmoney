@@ -1,0 +1,145 @@
+{
+  "video": {
+    "width": 1170,
+    "height": 2532,
+    "fps": "60/1",
+    "duration": "53.482000"
+  },
+  "specDuration": 53.48166420800002,
+  "segments": [
+    {
+      "kind": "card",
+      "beat": "title",
+      "dur": 3
+    },
+    {
+      "kind": "frames",
+      "beat": "invite",
+      "dur": 5.681664208,
+      "caption": "Pick a tag to start",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "tag",
+      "dur": 2.6,
+      "caption": "Availability checks as you type",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "claim",
+      "dur": 2.6,
+      "caption": "A small deposit claims your tag",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "passkey",
+      "dur": 2.6,
+      "caption": "Secure it with a passkey — no passwords",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "reg-deposit",
+      "dur": 2.6,
+      "caption": "Deposit money on L1 — DAI, USDC or USDT",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "funded",
+      "dur": 2.6,
+      "caption": "Deposit in — the name confirms on-chain",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "home",
+      "dur": 2.6,
+      "caption": "Your wallet, private by default",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "deposit-notice",
+      "dur": 2.6,
+      "caption": "Every deposit mints a fresh address",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "deposit-address",
+      "dur": 2.6,
+      "caption": "Scan, copy, or connect a wallet to deposit money",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "qr",
+      "dur": 2.6,
+      "caption": "Use each address once — a new one every visit",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "paylink-new",
+      "dur": 2.6,
+      "caption": "Paylinks pay anyone — no account needed",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "paylink-form",
+      "dur": 2.6,
+      "caption": "Set an amount and a note",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "paylink-options",
+      "dur": 2.6,
+      "caption": "Fee and expiry, then confirm",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "paylink-review",
+      "dur": 2.6,
+      "caption": "Review before it goes out",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "paylink-sign",
+      "dur": 2.6,
+      "caption": "Confirm with your passkey",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "paylink-created",
+      "dur": 2.6,
+      "caption": "Share the link — they claim without an account",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "paylink-copied",
+      "dur": 2.6,
+      "caption": "Copied — send it anywhere",
+      "zoom": 1
+    },
+    {
+      "kind": "card",
+      "beat": "outro",
+      "dur": 3.2
+    }
+  ],
+  "files": {
+    "onboard-fund-paylink-mobile.mp4": 41866540,
+    "preview-mobile.mp4": 36227433,
+    "poster-mobile.png": 146547
+  }
+}

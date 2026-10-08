@@ -1,0 +1,61 @@
+{
+  "video": {
+    "width": 3840,
+    "height": 2160,
+    "fps": "60/1",
+    "duration": "20.548000"
+  },
+  "specDuration": 20.547866167,
+  "segments": [
+    {
+      "kind": "card",
+      "beat": "title",
+      "dur": 3
+    },
+    {
+      "kind": "frames",
+      "beat": "claim-prompt",
+      "dur": 2.6,
+      "caption": "A payment link opens the claim prompt — amount, note, one tap",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "claiming",
+      "dur": 2.6,
+      "caption": "Confirm with passkey — claimed privately",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "handoff",
+      "dur": 3.9478661669999995,
+      "caption": "The claim hands off to your notifications",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "notification",
+      "dur": 2.6,
+      "caption": "Received — it's in your balance already",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "tx-detail",
+      "dur": 2.6,
+      "caption": "Every claim leaves a receipt you can open",
+      "zoom": 1
+    },
+    {
+      "kind": "card",
+      "beat": "outro",
+      "dur": 3.2
+    }
+  ],
+  "files": {
+    "claim-payment.mp4": 17344306,
+    "preview-1080p.mp4": 15195450,
+    "poster.png": 334984
+  }
+}

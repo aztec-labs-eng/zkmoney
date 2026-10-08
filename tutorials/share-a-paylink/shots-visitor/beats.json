@@ -1,0 +1,75 @@
+{
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "deviceScaleFactor": 3,
+  "beats": [
+    {
+      "id": "choice",
+      "at": 6.806716917,
+      "frame": "beat-00-choice.png",
+      "url": "http://127.0.0.1:55666/link?demo=onboarding&flowFixture=success&nameFixture=available#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "note": "open the link: $100, two ways to receive",
+      "proof": "shots/01-choice.jpg"
+    },
+    {
+      "id": "tag",
+      "at": 7.8769195419999996,
+      "frame": "beat-01-tag.png",
+      "url": "http://127.0.0.1:55666/link?demo=onboarding&flowFixture=success&nameFixture=available#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "note": "signup step 1: choose a @tag",
+      "proof": "shots/02-tag.jpg"
+    },
+    {
+      "id": "tag-filled",
+      "at": 9.386233,
+      "frame": "beat-02-tag-filled.png",
+      "url": "http://127.0.0.1:55666/link?demo=onboarding&flowFixture=success&nameFixture=available#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "note": "@maya ready",
+      "proof": "shots/03-tag-filled.jpg"
+    },
+    {
+      "id": "create",
+      "at": 11.768636084,
+      "frame": "beat-03-create.png",
+      "url": "http://127.0.0.1:55666/link?demo=onboarding&flowFixture=success&nameFixture=available#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "note": "signup step 2: the link pays for the account",
+      "proof": "shots/04-create.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "click",
+      "at": 6.815247917000001,
+      "x": 195,
+      "y": 589.0026245117188,
+      "target": "Receive to zk.money"
+    },
+    {
+      "type": "click",
+      "at": 7.8923657920000005,
+      "x": 166.4921875,
+      "y": 662.9974365234375,
+      "target": "Your tag"
+    },
+    {
+      "type": "type",
+      "at": 8.09668175,
+      "keys": [
+        8.09668175,
+        8.242183917,
+        8.385532125,
+        8.529984375
+      ],
+      "target": "Your tag"
+    },
+    {
+      "type": "click",
+      "at": 9.388411209,
+      "x": 195,
+      "y": 739,
+      "target": "Claim tag"
+    }
+  ]
+}

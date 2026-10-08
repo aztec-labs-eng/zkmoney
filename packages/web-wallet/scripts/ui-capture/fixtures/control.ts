@@ -38,8 +38,9 @@ export function inOperation<T>(
   summary: string,
   run: () => Promise<T>,
   txHashOf?: (result: T) => string | undefined,
+  operationId?: string,
 ): Promise<T> {
-  const operationId = `capture-op-${++operationSequence}`
+  operationId ??= `capture-op-${++operationSequence}`
   return runOperation(
     { operationId, flow, summary },
     async () => {

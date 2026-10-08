@@ -1,0 +1,117 @@
+{
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "deviceScaleFactor": 3,
+  "beats": [
+    {
+      "id": "claim-prompt",
+      "at": 5.877467625,
+      "frame": "beat-00-claim-prompt.png",
+      "url": "http://127.0.0.1:53502/",
+      "note": "claim your payment",
+      "proof": "shots/01-claim-prompt.jpg"
+    },
+    {
+      "id": "claim-l1-form",
+      "at": 6.855098166,
+      "frame": "beat-01-claim-l1-form.png",
+      "url": "http://127.0.0.1:53502/",
+      "note": "L1 claim: recipient field",
+      "proof": "shots/02-claim-l1-form.jpg"
+    },
+    {
+      "id": "claim-l1-filled",
+      "at": 8.808097166,
+      "frame": "beat-02-claim-l1-filled.png",
+      "url": "http://127.0.0.1:53502/",
+      "note": "L1 claim: address + fee",
+      "proof": "shots/03-claim-l1-filled.jpg"
+    },
+    {
+      "id": "claim-l1-review",
+      "at": 9.660670083000001,
+      "frame": "beat-03-claim-l1-review.png",
+      "url": "http://127.0.0.1:53502/",
+      "note": "L1 claim: review",
+      "proof": "shots/04-claim-l1-review.jpg"
+    },
+    {
+      "id": "claim-prompt-back",
+      "at": 11.04178975,
+      "frame": "beat-04-claim-prompt-back.png",
+      "url": "http://127.0.0.1:53502/",
+      "note": "back to the claim prompt",
+      "proof": "shots/05-claim-prompt-back.jpg"
+    },
+    {
+      "id": "claiming",
+      "at": 11.272656749999998,
+      "frame": "beat-05-claiming.png",
+      "url": "http://127.0.0.1:53502/",
+      "note": "claim in progress (fixture)",
+      "proof": "shots/06-claiming.jpg"
+    },
+    {
+      "id": "home",
+      "at": 14.451378540999999,
+      "frame": "beat-06-home.png",
+      "url": "http://127.0.0.1:53502/",
+      "note": "payment received",
+      "proof": "shots/07-home.jpg"
+    },
+    {
+      "id": "home-settled",
+      "at": 16.823683916,
+      "frame": "beat-07-home-settled.png",
+      "url": "http://127.0.0.1:53502/",
+      "note": "feed settled",
+      "proof": "shots/08-home-settled.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "click",
+      "at": 5.886180291,
+      "x": 194.99740600585938,
+      "y": 800.8515625,
+      "target": "Claim to an Ethereum wallet instead"
+    },
+    {
+      "type": "click",
+      "at": 6.857501208,
+      "x": 156.1484375,
+      "y": 348.9270935058594,
+      "target": ""
+    },
+    {
+      "type": "click",
+      "at": 8.811328249999999,
+      "x": 195,
+      "y": 796,
+      "target": "Claim"
+    },
+    {
+      "type": "click",
+      "at": 9.664998082999999,
+      "x": 194.99739837646484,
+      "y": 809.8515625,
+      "target": "Cancel"
+    },
+    {
+      "type": "click",
+      "at": 10.187575416,
+      "x": 346,
+      "y": 184.734375,
+      "target": "[role=\"dialog\"][aria-label=\"Claim to an Ethereum wallet\"] [aria-label=\"Close\"]"
+    },
+    {
+      "type": "click",
+      "at": 11.044421083000001,
+      "x": 282,
+      "y": 738.703125,
+      "target": "Accept"
+    }
+  ]
+}

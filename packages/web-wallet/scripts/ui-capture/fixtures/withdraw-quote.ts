@@ -31,4 +31,6 @@ const simulate: actual.SimulateSwap = async ({ output, amountAtomic, proverTip =
   }
 }
 export const useSwapSimulation: typeof actual.useSwapSimulation = (opts) =>
-  actual.useSwapSimulation(fixtureState() ? { ...opts, simulate } : opts)
+  actual.useSwapSimulation(fixtureState() ? { ...opts, simulate, readCut: captureCut } : opts)
+
+const captureCut = async () => DEMO_FPC_FUNDING_CUT

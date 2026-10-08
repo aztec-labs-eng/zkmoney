@@ -1,0 +1,42 @@
+{
+  "duration": 12,
+  "fps": 60,
+  "reviewTimes": [
+    0,
+    1.6,
+    2.8,
+    3.8,
+    5.2,
+    6.35,
+    7.4,
+    8.55,
+    9,
+    10.5,
+    11.9833333333
+  ],
+  "metadata": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "profile": "High",
+        "width": 1080,
+        "height": 1920,
+        "r_frame_rate": "60/1",
+        "duration": "12.000000",
+        "side_data_list": [
+          {}
+        ]
+      },
+      {
+        "codec_name": "aac",
+        "profile": "LC",
+        "sample_rate": "48000",
+        "channels": 2,
+        "r_frame_rate": "0/0",
+        "duration": "12.000000"
+      }
+    ]
+  }
+}

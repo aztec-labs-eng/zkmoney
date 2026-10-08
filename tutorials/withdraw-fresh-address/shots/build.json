@@ -1,0 +1,110 @@
+{
+  "video": {
+    "width": 3840,
+    "height": 2160,
+    "fps": "60/1",
+    "duration": "40.326000"
+  },
+  "specDuration": 40.32640357000001,
+  "segments": [
+    {
+      "kind": "card",
+      "beat": "title",
+      "dur": 3
+    },
+    {
+      "kind": "frames",
+      "beat": "home",
+      "dur": 2.6,
+      "caption": "Have funds? You can leave privately",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "method",
+      "dur": 2.6258534996666665,
+      "caption": "Step 1: pick Withdraw to a fresh address",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "howto",
+      "dur": 1.6915765416666675,
+      "caption": null,
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "paste",
+      "dur": 2.6,
+      "caption": "Paste the new address",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "verdict",
+      "dur": 2.6,
+      "caption": "We check it has no history",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "amount",
+      "dur": 2.6,
+      "caption": "Step 2: pick the amount to withdraw",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "gas",
+      "dur": 2.6,
+      "caption": "and the gas your fresh address needs",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "asset",
+      "dur": 3.9891359589999986,
+      "caption": "As DAI, USDC, USDT or ETH",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "review",
+      "dur": 3.829797375000002,
+      "caption": "Step 3: confirm the two transactions",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "signing",
+      "dur": 2.9830434030000013,
+      "caption": "One passkey signs both",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "feed",
+      "dur": 3.406996791666672,
+      "caption": "Releasing to Ethereum takes up to 40 minutes",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "detail",
+      "dur": 2.6,
+      "caption": "Both transactions, one record",
+      "zoom": 1
+    },
+    {
+      "kind": "card",
+      "beat": "outro",
+      "dur": 3.2
+    }
+  ],
+  "files": {
+    "withdraw-fresh-address.mp4": 38884627,
+    "preview-1080p.mp4": 31239420,
+    "poster.png": 380514
+  }
+}

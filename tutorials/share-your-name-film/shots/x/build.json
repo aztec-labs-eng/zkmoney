@@ -1,0 +1,37 @@
+{
+  "duration": 8,
+  "fps": 30,
+  "reviewTimes": [
+    0.6,
+    2.5,
+    4,
+    4.5,
+    5,
+    7.9
+  ],
+  "metadata": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "profile": "High",
+        "width": 1080,
+        "height": 1350,
+        "r_frame_rate": "30/1",
+        "duration": "8.000000",
+        "side_data_list": [
+          {}
+        ]
+      },
+      {
+        "codec_name": "aac",
+        "profile": "LC",
+        "sample_rate": "48000",
+        "channels": 2,
+        "r_frame_rate": "0/0",
+        "duration": "8.000000"
+      }
+    ]
+  }
+}
