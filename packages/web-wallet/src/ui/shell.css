@@ -1609,12 +1609,10 @@
   }
   .ww-modal-overlay {
     align-items: flex-end;
-    /* The keyboard's height where it overlays the page instead of resizing it (iOS): the sheet sits above it. */
-    padding-bottom: var(--ww-keyboard-inset, 0px);
   }
   .ww-modal {
     width: 100%;
-    max-height: min(92dvh, calc(var(--ww-visible-height, 100dvh) - 8dvh));
+    max-height: 92dvh;
     border-radius: var(--radius-32) var(--radius-32) 0 0;
     animation: ww-sheet-in 0.26s ease;
   }

@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react"
@@ -39,18 +40,27 @@ export function SavingsProvider({
   children: ReactNode
 }) {
   const { records: moves } = useCachedRecords(source?.moves ?? NO_MOVES)
-  const [position, setPosition] = useState<SavingsPosition | null>(null)
-  const [hydrated, setHydrated] = useState(false)
+  // Tagged with its source, so a new source starts unread; only the latest read lands.
+  const [read, setRead] = useState<{ source: SavingsSource; position: SavingsPosition | null }>()
+  const latest = useRef(0)
   const refresh = useCallback(async () => {
     if (!source) return
+    const id = ++latest.current
+    let position: SavingsPosition | null | undefined
     try {
-      setPosition(await source.read())
+      position = await source.read()
     } catch (err) {
       console.warn("[useSavings] position read failed:", err)
-    } finally {
-      setHydrated(true)
     }
+    if (id !== latest.current) return
+    setRead((prev) => ({
+      source,
+      position: position ?? (prev?.source === source ? prev.position : null),
+    }))
   }, [source])
+  const current = read?.source === source ? read : undefined
+  const position = current?.position ?? null
+  const hydrated = !!current
   const claimed = moves.filter((move) => move.deposit?.claimed).length
   useEffect(() => {
     if (!source) return

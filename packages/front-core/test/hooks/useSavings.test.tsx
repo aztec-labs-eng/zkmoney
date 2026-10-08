@@ -80,4 +80,46 @@ describe("useSavings", () => {
     expect(source.move).toHaveBeenCalledWith("in", 5n, expect.any(Function))
     await waitFor(() => expect(source.read).toHaveBeenCalledTimes(2))
   })
+
+  it("drops a slow read from the source it replaced, and starts the new source unread", async () => {
+    const position = (value: bigint): SavingsPosition => ({
+      shares: 1n,
+      value,
+      sharePrice: 10n ** 18n,
+      readAt: 0,
+    })
+    let answerOld!: (p: SavingsPosition) => void
+    const { source: old } = fakeSource()
+    vi.mocked(old.read).mockImplementation(() => new Promise((resolve) => (answerOld = resolve)))
+    const { source: next } = fakeSource()
+    let answerNext!: (p: SavingsPosition) => void
+    vi.mocked(next.read).mockImplementation(() => new Promise((resolve) => (answerNext = resolve)))
+    let current: SavingsSource = old
+    const { result, rerender } = renderHook(() => useSavings(), {
+      wrapper: ({ children }) => <SavingsProvider source={current}>{children}</SavingsProvider>,
+    })
+    current = next
+    rerender()
+    expect(result.current.hydrated).toBe(false)
+    await act(async () => answerNext(position(7n)))
+    await act(async () => answerOld(position(99n)))
+    expect(result.current.position?.value).toBe(7n)
+  })
+
+  it("keeps the latest of two overlapping reads", async () => {
+    const { source } = fakeSource()
+    const answers: ((value: bigint) => void)[] = []
+    vi.mocked(source.read).mockImplementation(
+      () =>
+        new Promise((resolve) =>
+          answers.push((value) => resolve({ shares: 1n, value, sharePrice: 1n, readAt: 0 })),
+        ),
+    )
+    const { result } = renderHook(() => useSavings(), { wrapper: wrap(source) })
+    await waitFor(() => expect(answers).toHaveLength(1))
+    act(() => void result.current.refresh())
+    await act(async () => answers[1](2n))
+    await act(async () => answers[0](1n))
+    expect(result.current.position?.value).toBe(2n)
+  })
 })
