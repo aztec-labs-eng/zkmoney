@@ -1,17 +1,19 @@
-import { useState } from "react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { useState, type ComponentProps } from "react"
+import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import { OnboardingCard } from "../OnboardingCard"
 import { nameIsUnavailable, useNameAvailability, type RouteNameGrant } from "../nameAvailability"
+import { GoldenTicketHead } from "./GoldenTicketHead"
 import { SignupStepper } from "./SignupStepper"
 import { TagAvailabilityNotes, type InviteNotice } from "./TagAvailabilityNotes"
 
 /**
- * Step one of a paylink-funded signup (Figma 11118:53472): the tag field inside the stepper modal,
- * over the invitation the visitor came from. "Claim tag" checks the name with the claim server and
+ * Step one of a paylink-funded signup (mockup frame 6): the golden ticket, what the link pays, and
+ * the tag field inside the stepper modal, over the invitation the visitor came from. "Claim tag" checks the name with the claim server and
  * moves to the passkey step.
  */
 export function ChooseTagStep({
+  ticket,
   initialHandle,
   busy,
   notice,
@@ -24,6 +26,7 @@ export function ChooseTagStep({
   onCancel,
   onClose,
 }: {
+  ticket: ComponentProps<typeof GoldenTicketHead>
   initialHandle?: string
   busy: boolean
   notice?: InviteNotice
@@ -68,16 +71,7 @@ export function ChooseTagStep({
         }}
       >
         <SignupStepper current={0} />
-        <div className="ww-invite-modal-head">
-          <span className="ww-invite-modal-badge">
-            <Icon name="user-search" size={32} color="#fff" />
-          </span>
-          <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">
-            Choose your
-            <br />
-            zk.money @tag
-          </h2>
-        </div>
+        <GoldenTicketHead {...ticket} />
         <label className="ww-invite-field">
           <span className="ww-invite-field__label">Your tag</span>
           <span className="ww-invite-field__input">
