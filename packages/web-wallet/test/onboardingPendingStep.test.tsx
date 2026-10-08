@@ -71,6 +71,12 @@ const h = vi.hoisted(() => ({
   adoptHandoff: vi.fn(),
   buildRetrySignDeps: vi.fn(),
   routeGrantIsCurrent: vi.fn(async () => true),
+  drawTag: vi.fn(async () => ({
+    tag: "brisk-otter",
+    nameHash: `0x${"d7".repeat(32)}`,
+    grantToken: "draw-token",
+    expiresAt: 0,
+  })),
   runDetectionTick: vi.fn(),
   buildWebDetectionDeps: vi.fn(),
   createAccount: vi.fn(),
@@ -177,6 +183,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 vi.mock("../src/features/onboarding/nameAvailability", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/nameAvailability")>()),
   routeGrantIsCurrent: h.routeGrantIsCurrent,
+  drawTag: h.drawTag,
   useNameAvailability: () => ({ status: "available" as const, checking: false }),
 }))
 vi.mock("../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
@@ -4095,12 +4102,47 @@ describe("the wallet owns signup", () => {
     }
   }
 
-  it("a bare visit stays on the wallet's own signup", async () => {
+  it("a bare visit lands on the wallet's own landing, with no tag to type", async () => {
     await withStubbedAssign(async (assign) => {
       await render("/claim")
       await settleReads()
       expect(assign).not.toHaveBeenCalled()
-      expect(container.textContent).toContain("landing-signin")
+      expect(container.textContent).toContain("Create wallet")
+      expect(container.textContent).not.toContain("landing-signin")
+    })
+  })
+
+  it("a bare visit draws a tag and enters on it with one passkey and no terms sheet", async () => {
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: { ...CLAIM, terms: TERMS }, oxideAccount: ACCOUNT }
+    })
+    await withStubbedAssign(async (assign) => {
+      await render("/claim")
+      await click("Create wallet")
+      await settleReads()
+      expect(assign).not.toHaveBeenCalled()
+      expect(h.drawTag).toHaveBeenCalledTimes(1)
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(sessionStorage.getItem("obsidion.name-grant")).toBe("draw-token")
+      expect(h.claimTag.mock.calls[0][0]).toBe("brisk-otter")
+      // The drawn tag must come back at the free price.
+      expect(h.claimTag.mock.calls[0][5]).toBe(true)
+      expect(button("I'll do this later")).toBeUndefined()
+      expect(container.textContent).toContain("all-set")
+      expect(loadWalletIdentity()).toMatchObject({ handle: "brisk-otter", pending: true })
+    })
+  })
+
+  it("a failed draw says so and keeps the landing", async () => {
+    h.drawTag.mockRejectedValueOnce(new Error("offline"))
+    await withStubbedAssign(async () => {
+      await render("/claim")
+      await click("Create wallet")
+      await settleReads()
+      expect(container.textContent).toContain("Couldn't pick a tag for you")
+      expect(container.textContent).toContain("Create wallet")
+      expect(sessionStorage.getItem("obsidion.name-grant")).toBeNull()
     })
   })
 
@@ -6282,10 +6324,10 @@ describe("deposit terms step — before any passkey prompt", () => {
       pendingClaim(TICKET_CLAIM)
       await render("/claim")
       await settleReads()
-      // The ordinary invitation, not the three-step modal; the marker is left where it was.
+      // The ordinary landing, not the three-step modal; the marker is left where it was.
       expect(container.textContent).not.toContain("Choose your")
       expect(container.querySelector("dialog")).toBeNull()
-      expect(container.textContent).toContain("landing-signin")
+      expect(container.textContent).toContain("Create wallet")
       expect(h.claimTag).not.toHaveBeenCalled()
       expect(sessionStorage.getItem(TICKET_STASH_KEY)).not.toBeNull()
     })
