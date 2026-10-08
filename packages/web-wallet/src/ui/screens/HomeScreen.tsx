@@ -41,6 +41,7 @@ import {
   splitTicking,
   useSavingsEstimate,
 } from "../../features/savings/savingsEstimate"
+import { RequestsUnavailableNotice } from "../../features/requests/RequestsUnavailableNotice"
 import { usdAtomicFloor, usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
 import { BalanceSkeleton } from "../Skeletons"
@@ -127,8 +128,15 @@ export function HomeScreen() {
         {f.ticking}
       </small>
     ) : null
-  const { entries, savingsEntries, savingsHydrated, savingsLedger, hydrated, detailModals } =
-    useActivityEntries()
+  const {
+    entries,
+    savingsEntries,
+    savingsHydrated,
+    savingsLedger,
+    hydrated,
+    requestsUnavailable,
+    detailModals,
+  } = useActivityEntries()
   const savingsText = hideBal ? HIDDEN : savingsFigure?.whole ?? "—"
   // Earnings to date: the value (ticking when it ticks) plus what left, less what was put in.
   // Shown once the position's value is read, while there is a position or a counted move, and
@@ -354,6 +362,7 @@ export function HomeScreen() {
         )
       ) : (
         <>
+          {hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
           {hydrated &&
             requestEntries.map((e) => (
               <div key={e.id} className="ww-home__request">

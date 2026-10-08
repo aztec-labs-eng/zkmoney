@@ -4,7 +4,7 @@
   "description": "zk.money Desktop: an Electron launcher that serves the bundled zk.money wallet over loopback HTTPS at the wallet's own hostname and opens it in a dedicated Chrome profile, so the passkey bound to that origin keeps working when zk.money's hosting is down.",
   "main": "src/main.js",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "setup": "npm install --workspaces=false",
     "build:web": "./scripts/build-web.sh",
