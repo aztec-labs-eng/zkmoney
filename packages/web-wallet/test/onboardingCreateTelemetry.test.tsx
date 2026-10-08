@@ -666,6 +666,25 @@ describe("signup create on this computer — passkey telemetry", () => {
       },
     )
 
+    it("follows missing key material to the chained assertion, which a script may answer on its own", async () => {
+      h.probeLaptopCreation.mockResolvedValue(MAC_1P)
+      install({ create: Promise.resolve.bind(Promise), get: async () => null })
+      refusedCreate(UNNAMED_ANSWER, () =>
+        markPasskeyWritten(new NoPrfError({ localManagers: ["gpm", "1password"] })),
+      )
+      await toLocalSheet()
+      await press(() => byTestId("phone-steps-local"))
+      expect(byTestId("create-refused")!.dataset.reason).toBe("NoPrfError")
+      expect(advice()?.textContent).toBe(EXTENSION_ADVICE_COPY["no-key-material"])
+
+      // An unnamed answer is the creation's own: a script on the sign-in call alone says nothing.
+      refusedCreate(UNNAMED_ANSWER, () => markPasskeyWritten(unnamed()))
+      await press(() => byTestId("create-retry"))
+      await press(() => byTestId("phone-steps-local"))
+      expect(byTestId("create-refused")!.dataset.reason).toBe("LaptopPasskeyRefusedError")
+      expect(advice()).toBeNull()
+    })
+
     it("stays off on a row without 1Password, where following it would end in another refusal", async () => {
       install({ create: async () => null })
       refusedCreate(UNNAMED_ANSWER, () =>

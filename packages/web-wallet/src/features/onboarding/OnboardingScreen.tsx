@@ -303,7 +303,14 @@ function extensionAdviceFor(
       : err instanceof LaptopPasskeyRefusedError && err.kind === "unnamed"
       ? "unnamed"
       : undefined
-  return kind && extensionAnswersPasskeys("create") ? kind : undefined
+  if (!kind) return undefined
+  // A creation's key material may come from its chained assertion, so a script on either call may
+  // have withheld it; an unnamed answer is the creation's own.
+  const answered =
+    kind === "unnamed"
+      ? extensionAnswersPasskeys("create")
+      : extensionAnswersPasskeys("create") || extensionAnswersPasskeys("get")
+  return answered ? kind : undefined
 }
 
 const variantFor = (route?: SignInRoute): SheetVariant | undefined =>
