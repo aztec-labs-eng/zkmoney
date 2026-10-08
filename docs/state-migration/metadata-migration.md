@@ -12,7 +12,11 @@ sdk owns contract interaction, front-core owns the durable flow and its persiste
 
 The wallet derives the destination `UserRecord` from its own keys: destination address, stealth key and resolver operator. It never reads the old record, so the destination may hold an older record or none. The update commits to the destination record's current state and to the live registry, controller, rollup, NamePortal and FPC; if any of them changes before submission, the wallet prepares again.
 
-The update executes when its update-metadata SIPA is funded and swept. Funding must exceed the SIPA's deposit fee plus the destination portal's funding cut, and the rest is deposited to the account. The SIPA's deposit and the metadata update execute in one public L1 transaction, so they are linkable.
+## Source proof systems
+
+The destination pin does not select a source refund proof system. Each frozen source must retain its own pinned toolchain and artifacts, with recorded provenance. Source artifacts and dependencies must never resolve through destination `vendor/oxide`, and generated files or dependency directories must not be shared between worktrees with symlinks. A browser source adapter must consume an isolated source runtime through an explicit interface.
+
+## Validation
 
 ## Consent
 
@@ -28,7 +32,7 @@ The migration is a saved state machine that takes at most one transaction step p
 
 ## Sources
 
-The source funds the SIPA with a first batch, then moves the rest into ordinary DepositSIPAs under recurring sponsorship, one batch at a time. A source portal must escrow the destination's underlying asset; nothing is converted. The migration completes when the destination has received every batch and the source has nothing left.
+Live sources use sponsored withdrawals that settle into the source's plain withdrawal executor; the exit pays `WITHDRAW_RELAYER_TIP` and the source portal's funding cut. Frozen sources supply a generation-bound `FrozenMigrationRuntime`; the source adapter selects a sufficient batch within that runtime's note limit and retains the exact selection for a retry. Remaining batches publish a refund operation and an ordinary DepositSIPA through recurring sponsorship. Completion requires source refund evidence and destination message/receipt evidence. The included `FrozenNotesMigrationRuntime` supports the pinned Aztec 5.2.0 proof generation: Oxide's `buildRefundFrozenNotesPortalCalldata` pays the SIPA through the source's plain withdrawal executor, and the account's passkey authorizes the refund. An older runtime must execute independently and implement the same public-data interface. The browser's historic-deployment discovery still covers same-rollup deployments; inter-version browser runtime loading and complete inter-rollup tests remain outstanding.
 
 - **No source funds:** the user funds the SIPA from L1.
 - **Live portal:** a sponsored private withdrawal into the SIPA through the source's plain withdrawal executor. Each exit pays the relayer tip and the source portal's funding cut. A live source must share the destination's rollup.
@@ -43,6 +47,10 @@ When the pinned deployment publishes `updateMetadataSIPAImplementation`, the wal
 
 The wallet encodes only the current record schema, so a destination registry with another layout is not supported. Settlement is tested on Aztec 5.2.0 only; cross-version and historical-release compatibility is tracked in [ULT-966](https://linear.app/aztec-labs/issue/ULT-966/track-wallet-version-compatibility-testing).
 
-## Tests
+Run the settlement test with `METADATA_LIVE_SOURCE=1`. It deploys a second live portal on the same Aztec 5.2.0 rollup, funds the source with 50 tokens, and selects source sponsorship by reading the real ClaimFPC subscription. The wallet broadcasts the metadata SIPA, performs a sponsored source withdrawal into the source's plain withdrawal executor, and the relayer releases it to that SIPA. After metadata settlement and registered subscription, it withdraws the remainder through an ordinary DepositSIPA. The final balance is the 50 tokens less each recorded exit fee, the metadata fee and the ordinary deposit fee. The source portal is asserted live before and after the flow; the fixture never freezes it. The case passed in 178s.
+
+## Compatibility follow-up
+
+Real cross-Aztec and historical-release compatibility testing is tracked separately in [ULT-966](https://linear.app/aztec-labs/issue/ULT-966/track-wallet-version-compatibility-testing). Real settlement tests use Aztec 5.2.0. Future-rollup mocks can establish wallet routing, authorization, sequencing, and recovery behavior, but cannot establish compatibility with a future protocol or proof system. Frozen-note and frozen-deposit refund settlement, paylink escrows, production relayer economics, and hardware WebAuthn are outside the settlement coverage described here.
 
 `pnpm test:e2e:metadata-bootstrap` and `pnpm test:e2e:metadata-settlement` in `packages/front-core` run against `aztec start --local-network` and Oxide's relayer, after `pnpm build-contracts` and `pnpm build:test` in `packages/tooling/sandbox-env/oxide-relayer`. `metadataSettlement.e2e.ts` describes the settlement modes.

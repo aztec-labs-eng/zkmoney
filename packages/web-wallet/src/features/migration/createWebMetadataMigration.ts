@@ -1,6 +1,6 @@
 import { createMetadataMigrationSession, pubkeyToR1KeyArg } from "@obsidion/front-core"
 import {
-  LiveMetadataMigrationSource,
+  createLocalMetadataMigrationSource,
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -95,10 +95,11 @@ export async function createWebMetadataMigration(params: {
           recoverRemaining: async () => {},
           remainingComplete: async () => true,
         }
-      return new LiveMetadataMigrationSource({
+      return createLocalMetadataMigrationSource({
         ...context,
         client,
         wallet: params.wallet,
+        teeSigner: sourceContext!.teeSigner,
         account: params.account,
         batches,
         source: { tuple: params.historic, tokenService: sourceToken },
