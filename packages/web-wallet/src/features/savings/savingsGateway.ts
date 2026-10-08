@@ -324,7 +324,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         phase: "submitting",
         startTime: Date.now(),
         deployment: { portal: source.portal as Hex, l2Token: source.l2Token },
-        skyMove: { ...build.skyMove, depositScanFrom },
+        skyMove: { ...build.skyMove, depositScanFrom, value: priced.value.toString() },
       },
       // The move is on both feeds from the seed, while the burn is still proving.
       onSeeded: async (record) => {

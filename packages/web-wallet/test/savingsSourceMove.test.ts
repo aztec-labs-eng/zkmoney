@@ -150,4 +150,11 @@ describe("createSavingsSource move", () => {
     )
     expect(h.runBurn).not.toHaveBeenCalled()
   })
+
+  it("names a move's dollar value on its burn, for the bell to show instead of a share count", async () => {
+    h.signerLoad.mockResolvedValue({})
+    h.quote.mockResolvedValue({ ...quoteOf(90n), value: 105n })
+    await source().move("out", 100n, () => {})
+    expect(h.runBurn.mock.calls[0][0].record.skyMove).toMatchObject({ value: "105" })
+  })
 })
