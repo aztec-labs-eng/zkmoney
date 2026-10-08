@@ -4078,7 +4078,7 @@ describe("the setup spinner holds until there is something to enter on", () => {
   })
 })
 
-describe("the wallet keeps no signup of its own", () => {
+describe("the wallet owns signup", () => {
   const withStubbedAssign = async (run: (assign: ReturnType<typeof vi.fn>) => Promise<void>) => {
     h.config.campaignUrl = "https://launch.test.invalid"
     const assign = vi.fn()
@@ -4095,19 +4095,21 @@ describe("the wallet keeps no signup of its own", () => {
     }
   }
 
-  it("a bare visit leaves for the campaign's landing, which owns signup", async () => {
+  it("a bare visit stays on the wallet's own signup", async () => {
     await withStubbedAssign(async (assign) => {
       await render("/claim")
-      await act(async () => new Promise((r) => setTimeout(r, 0)))
-      expect(assign).toHaveBeenCalledWith("https://launch.test.invalid")
+      await settleReads()
+      expect(assign).not.toHaveBeenCalled()
+      expect(container.textContent).toContain("landing-signin")
     })
   })
 
-  it("a name in the path is not a hand-off, and goes back to the campaign", async () => {
+  it("a name in the path is not a hand-off, and opens the field for it", async () => {
     await withStubbedAssign(async (assign) => {
       await render("/claim/taga")
-      await act(async () => new Promise((r) => setTimeout(r, 0)))
-      expect(assign).toHaveBeenCalledWith("https://launch.test.invalid")
+      await settleReads()
+      expect(assign).not.toHaveBeenCalled()
+      expect(container.textContent).toContain("landing-signin")
     })
   })
 
@@ -4131,7 +4133,7 @@ describe("the wallet keeps no signup of its own", () => {
     })
   })
 
-  it("clears a revoked grant and sends the visitor back to the campaign", async () => {
+  it("clears a revoked grant and keeps the visitor on the field", async () => {
     sessionStorage.setItem("obsidion.name-grant", "revoked-token")
     sessionStorage.setItem("obsidion.name-grant-handle", "taga")
     h.routeGrantIsCurrent.mockResolvedValue(false)
@@ -4140,7 +4142,8 @@ describe("the wallet keeps no signup of its own", () => {
       await settleReads()
       expect(h.routeGrantIsCurrent).toHaveBeenCalledWith("taga", "revoked-token")
       expect(sessionStorage.getItem("obsidion.name-grant")).toBeNull()
-      expect(assign).toHaveBeenCalledWith("https://launch.test.invalid")
+      expect(assign).not.toHaveBeenCalled()
+      expect(container.textContent).toContain("landing-signin")
     })
   })
 
@@ -4156,11 +4159,12 @@ describe("the wallet keeps no signup of its own", () => {
     })
   })
 
-  it("a hand-off naming another wallet's RP is no hand-off either", async () => {
+  it("a hand-off naming another wallet's RP is no hand-off either, and opens the field", async () => {
     await withStubbedAssign(async (assign) => {
       await render("/claim/taga?entry=passkey&rp=wallet.zk.money&cred=cred-1&pk=ab12")
-      await act(async () => new Promise((r) => setTimeout(r, 0)))
-      expect(assign).toHaveBeenCalledWith("https://launch.test.invalid")
+      await settleReads()
+      expect(assign).not.toHaveBeenCalled()
+      expect(container.textContent).toContain("landing-signin")
     })
   })
 
