@@ -4,6 +4,7 @@ import { Buffer32 } from "@aztec/foundation/buffer"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { SignatureBudget } from "@oxide/tee-enclave/signature_budget.js"
 import { BroadcasterContract, DEFAULT_CONTRACTS, getBroadcasterArtifact } from "@obsidion/sdk"
+import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { TokenService } from "../../../../sdk/src/services/TokenService.js"
 import type { ObsidionAccount } from "../../../../sdk/src/obsidion/alpha/account/ObsidionAccount.js"
@@ -14,9 +15,32 @@ import {
   type OxideTokenSandbox,
 } from "../../../../sdk/test/utils/oxideTokenSandbox.js"
 
-/** A second live portal on the destination rollup, holding the user's funds. The fixture never freezes it. */
-export async function prepareLiveMetadataSource(sandbox: OxideTokenSandbox, user: ObsidionAccount) {
-  const { wallet, node, contractService, sponsoredFeePaymentMethod, accounts } = sandbox
+/** The rollup a source portal lives on, reached through its own test wallet. */
+export type SourceChain = Pick<
+  OxideTokenSandbox,
+  "wallet" | "node" | "accounts" | "sponsoredFeePaymentMethod" | "rollupVersion"
+> & {
+  nodeUrl: string
+  /** The node's admin API, which the L1-to-L2 message wait drives; unset is the sandbox default. */
+  adminUrl?: string
+}
+
+export const destinationChain = (sandbox: OxideTokenSandbox): SourceChain => ({
+  ...sandbox,
+  nodeUrl: AZTEC_NODE_URL,
+})
+
+/**
+ * A second live portal holding the user's funds, on `chain` (default: the destination rollup). `user` is the account
+ * in `chain`'s wallet. The fixture never freezes it.
+ */
+export async function prepareLiveMetadataSource(
+  sandbox: OxideTokenSandbox,
+  user: ObsidionAccount,
+  chain: SourceChain = destinationChain(sandbox),
+) {
+  const { wallet, node, sponsoredFeePaymentMethod, accounts, rollupVersion } = chain
+  const { contractService } = sandbox
   const secret = Buffer32.random()
   let teeSigner = new LocalTeeSigner(
     secret,
@@ -24,7 +48,7 @@ export async function prepareLiveMetadataSource(sandbox: OxideTokenSandbox, user
       l1Portal: EthAddress.ZERO,
       l1ChainId: 31337n,
       l2Portal: AztecAddress.ZERO,
-      rollupVersion: sandbox.rollupVersion,
+      rollupVersion,
     },
     SignatureBudget.create(),
   )
@@ -46,7 +70,7 @@ export async function prepareLiveMetadataSource(sandbox: OxideTokenSandbox, user
     l1Portal: EthAddress.fromString(stack.l1Deployment.tokenPortal),
     l1ChainId: 31337n,
     l2Portal: token.address,
-    rollupVersion: sandbox.rollupVersion,
+    rollupVersion,
   })
   tokenService.setTeeSigner(teeSigner)
   await initializePortalAndRegisterTeeForOxideToken({
@@ -70,6 +94,7 @@ export async function prepareLiveMetadataSource(sandbox: OxideTokenSandbox, user
     l1ChainId: 31337n,
     teeSigner,
     tokenContract: token,
+    adminUrl: chain.adminUrl,
   })
   // The relayer releases source withdrawals from the source's own broadcaster.
   const { contract: broadcaster } = await BroadcasterContract.deploy(
@@ -88,7 +113,7 @@ export async function prepareLiveMetadataSource(sandbox: OxideTokenSandbox, user
     l2Token: token.address.toString(),
     plainWithdrawalExecutor: d.plainWithdrawalExecutor,
     l2Broadcaster: broadcaster.address.toString(),
-    rollupVersion: String(sandbox.rollupVersion),
+    rollupVersion: String(rollupVersion),
   } as OxideEnvTuple
   return {
     total,
@@ -100,7 +125,7 @@ export async function prepareLiveMetadataSource(sandbox: OxideTokenSandbox, user
       secret: secret.toString(),
       portal: d.tokenPortal,
       l2Token: token.address.toString(),
-      rollupVersion: sandbox.rollupVersion,
+      rollupVersion,
     },
   }
 }
