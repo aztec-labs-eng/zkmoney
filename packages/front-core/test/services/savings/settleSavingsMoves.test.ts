@@ -28,7 +28,12 @@ const move = (extra: Partial<SavingsMoveRecord> = {}): SavingsMoveRecord => ({
 const VAULT = "0x00000000000000000000000000000000000000cc" as Address
 const RUN_TX = `0x${"ab".repeat(32)}` as Hex
 /** The vault's ERC-4626 event as a receipt log: `Deposit(sender, owner, assets, shares)` or `Withdraw(...)`. */
-const vaultLog = (eventName: "Deposit" | "Withdraw", assets: bigint, shares: bigint) => ({
+const vaultLog = (
+  eventName: "Deposit" | "Withdraw",
+  assets: bigint,
+  shares: bigint,
+  party: Address = ESCROW,
+) => ({
   address: VAULT,
   topics: encodeEventTopics({
     abi: erc4626Abi,
@@ -36,8 +41,8 @@ const vaultLog = (eventName: "Deposit" | "Withdraw", assets: bigint, shares: big
     args:
       // viem names the vault's Deposit parties `sender` and `receiver`.
       eventName === "Deposit"
-        ? { sender: ESCROW, receiver: ESCROW }
-        : { sender: ESCROW, receiver: ESCROW, owner: ESCROW },
+        ? { sender: party, receiver: party }
+        : { sender: party, receiver: party, owner: party },
   } as never),
   data: encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [assets, shares]),
 })
@@ -527,5 +532,26 @@ describe("settleSavingsMoves", () => {
     expect(claims.savings).toHaveBeenCalledTimes(1)
     expect(store.get("ok")?.deposit?.claimed).toBe(true)
     expect(store.get("broken")?.lastCheck?.message).toBe("search failed: logs unavailable")
+  })
+
+  it("takes the vault event of its own escrow when several escrows ran in one transaction", async () => {
+    const { store, deps, publicClient, unknown } = harness()
+    const OTHER = "0x00000000000000000000000000000000000000ef" as Address
+    await store.load()
+    await store.put(move())
+    // The deposit lands 34 shares; another escrow's Deposit comes first, and neither matches 34.
+    publicClient.getTransactionReceipt.mockResolvedValueOnce({
+      logs: [vaultLog("Deposit", 50n, 60n, OTHER), vaultLog("Deposit", 33n, 35n)],
+    })
+    await settleSavingsMoves(store, deps)
+    expect(store.get("w1")?.vault).toEqual({ txHash: RUN_TX, assets: "33", shares: "35" })
+    // Two other escrows' events and none of its own: no figure is taken from them.
+    await store.put(move({ withdrawalLocalId: "w2" }))
+    publicClient.getTransactionReceipt.mockResolvedValueOnce({
+      logs: [vaultLog("Deposit", 50n, 60n, OTHER), vaultLog("Deposit", 51n, 61n, OTHER)],
+    })
+    await settleSavingsMoves(store, deps)
+    expect(store.get("w2")?.vault).toBeUndefined()
+    expect(unknown).not.toHaveBeenCalled()
   })
 })
