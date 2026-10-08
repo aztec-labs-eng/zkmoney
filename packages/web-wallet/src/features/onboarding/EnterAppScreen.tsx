@@ -29,14 +29,12 @@ import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { EndpointsModal } from "../../ui/EndpointsModal"
 import { useHoldEndpoints } from "../../ui/endpointsHold"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
-import { checkAdmission, type AdmissionCheck } from "../identity/admission"
 import { campaignSignedOutUrl } from "../identity/campaignReturn"
 import { type CeremonyGate, isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { InAppBrowserNotice } from "../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../identity/inAppUpFront"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
-  ADMISSION_UNAVAILABLE,
   DIFFERENT_PASSKEY,
   GRANTED_REGISTRATION,
   INCONCLUSIVE,
@@ -47,7 +45,6 @@ import {
   PASSKEY_NOT_ON_DEVICE,
   PasskeyRefusal,
   isPasskeyNotOffered,
-  QUEUED_REGISTRATION,
   REGISTRY_UNANCHORED,
   RESERVED_REGISTRATION,
   STORED_ADDRESS_MISMATCH,
@@ -55,7 +52,6 @@ import {
   type RouteRefusal,
 } from "../identity/PasskeyRefusal"
 import { GateStep } from "../identity/PhoneSteps"
-import { oweCampaignClaimNotice } from "../identity/campaignClaimNotice"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { mismatchVerdictOf } from "../../platform/auth/WebAlphaAuthService"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -119,16 +115,13 @@ type Entry = {
   moreKeys?: boolean
 }
 
-/** The campaign's answer for a nameless account, once the caller's operation is still running. */
-type CampaignAnswer = Exclude<AdmissionCheck, { status: "cancelled" }>
-
 /** What the refusal card's retry re-runs: whichever action ran last. */
 type LastAction =
   | { kind: "probe" }
   | { kind: "enter" }
   | ({ kind: "pinned" } & Found)
   | { kind: "bound-grant"; result: Unclaimed; entry: Omit<Entry, "op"> }
-  | { kind: "nameless"; result: Unclaimed; entry: Omit<Entry, "op">; check: CampaignAnswer }
+  | { kind: "nameless"; result: Unclaimed; entry: Omit<Entry, "op"> }
 
 /**
  * `committed` marks a refusal raised after an account was committed and its signup may hold a tag,
@@ -388,12 +381,6 @@ export function EnterAppScreen() {
   // the event as the search string.
   const toClaim = () => claimRoute("")
 
-  // The waitlist reports a position when it has one, and the wording only names it then.
-  const queuedMessage = (position: number | null) =>
-    `This passkey signed up and your tag is held for you${
-      position === null ? "" : `. You're number ${position.toLocaleString()} in line`
-    }. Pick it back up below to deposit and skip the queue.`
-
   // The account active when this screen opened.
   const previousStorageId = useRef(getActiveStorageId())
   // The account changed while this screen was open, or a commit on this page (possibly before it
@@ -447,8 +434,6 @@ export function EnterAppScreen() {
     setObsidionAccount(account)
     await saveWalletIdentity({ ...entered, claimedAt: Date.now() }, live)
     if (!live()) return
-    // The name was read from the Registry, so the campaign may stop reminding it.
-    void oweCampaignClaimNotice({ l2Address: entered.address, tag: entered.handle })
     // Replace: onboarding panes must never be back targets once in the wallet (useBack pops history).
     // A stashed inbound paylink claims on Home (ClaimLinkModal), not back on /link's split layout.
     navigate(peekClaimStash() ? "/" : next ?? "/", { replace: true })
@@ -506,22 +491,18 @@ export function EnterAppScreen() {
    * naming it — the attempt's own, the name the passkey carries, or the one the user confirms.
    * False when it holds none, for the caller's usual outcome.
    */
-  const resumeReservation = async (
-    result: Unclaimed,
-    entry: Entry,
-    check: CampaignAnswer,
-    mayConfirm: boolean,
-  ): Promise<boolean> => {
+  const resumeReservation = async (result: Unclaimed, entry: Entry): Promise<boolean> => {
+    // In test mode a key has its own way on, so only a reservation the attempt or passkey names resumes.
+    const mayConfirm = !config.accountServiceTestMode
     let nameHashes: Hex[]
     try {
       nameHashes = await reservedNameHashes(result.bootstrap)
     } catch (e) {
       if (entry.op.signal.aborted) return true
-      // Ungated, the lookup is the way in, so its failure is the committed error with a retry.
-      // Gated, the campaign's verdict stands, so a lookup that cannot answer yields to it.
+      // The lookup is the way in, so its failure is the committed error with a retry.
       if (!mayConfirm) return false
       const { tag, action, l2Address } = entry
-      lastAction.current = { kind: "nameless", result, entry: { tag, action, l2Address }, check }
+      lastAction.current = { kind: "nameless", result, entry: { tag, action, l2Address } }
       setRefusal({ name: "error", message: NETWORK_MESSAGE, committed: true })
       throw e
     }
@@ -538,8 +519,7 @@ export function EnterAppScreen() {
       await resumeClaim(result, matched, entry)
       return true
     }
-    // A held reservation nothing named: only the ungated path asks the user to type it, where the
-    // lookup names exactly one account. Elsewhere the caller's verdict stands.
+    // A held reservation nothing named: the user types it, since the lookup names exactly one account.
     if (!mayConfirm) return false
     claimRef.current = undefined
     accountRef.current = undefined
@@ -554,29 +534,10 @@ export function EnterAppScreen() {
     return true
   }
 
-  /** A nameless account's way on, once the campaign has answered. */
-  const settleNameless = async (result: Unclaimed, entry: Entry, check: CampaignAnswer) => {
-    // A reservation the passkey's own name (or the attempt's tag) hashes to is this user's own
-    // signup: reopen the wallet on it, whatever the campaign or test mode would say. Only the
-    // typed-tag fallback stays gated to the ungated path, where the lookup names one account; a key
-    // the campaign or test mode admits has its own way on for a reservation nothing named.
-    const campaignDecides = config.admissionGate && check.status !== "unknown"
-    const mayConfirm = !campaignDecides && !config.accountServiceTestMode
-    if (await resumeReservation(result, entry, check, mayConfirm)) return
-    if (check.status === "unknown") {
-      // A key the waitlist has never seen: an ordinary signup, not a resumption.
-      toClaim()
-    } else if (check.status === "unavailable") {
-      setRefusal({ name: ADMISSION_UNAVAILABLE, message: "" })
-    } else {
-      // Through the queue or still in it: either way a tag is held, and the exit picks that
-      // reservation back up rather than starting a signup from nothing.
-      setRefusal(
-        check.status === "granted"
-          ? { name: GRANTED_REGISTRATION, message: "" }
-          : { name: QUEUED_REGISTRATION, message: queuedMessage(check.queuePosition) },
-      )
-    }
+  /** A nameless account's way on: its reservation, else the signup it continues. */
+  const settleNameless = async (result: Unclaimed, entry: Entry) => {
+    if (await resumeReservation(result, entry)) return
+    setRefusal({ name: GRANTED_REGISTRATION, message: "" })
   }
 
   /**
@@ -820,17 +781,8 @@ export function EnterAppScreen() {
         return
       }
       // A recovered account with no name has nothing to open — every route that moves money sits
-      // behind a registered name — so the way on is always the signup. The waitlist is asked to
-      // decide which of these is true, not whether to admit anyone, which is also why nothing
-      // here reads which probe recognized the key.
-      const check = await checkAdmission(
-        result.bootstrap,
-        result.account.getAddress().toString(),
-        "enter",
-        live,
-      )
-      if (!live() || check.status === "cancelled") return
-      await settleNameless(result, entry, check)
+      // behind a registered name — so the way on is always the signup.
+      await settleNameless(result, entry)
     }
   }
 
@@ -1045,16 +997,12 @@ export function EnterAppScreen() {
 
   /**
    * A committed account's way on again, after its reservation lookup failed: no passkey prompt (the
-   * sign-in's chooser flag would ask again) and no second campaign verify.
+   * sign-in's chooser flag would ask again).
    */
   const settleNamelessAgain = (last: Extract<LastAction, { kind: "nameless" }>) => {
     const op = startOp()
     setRefusal(undefined)
-    void run(
-      () => settleNameless(last.result, { ...last.entry, op }, last.check),
-      last.entry.action,
-      "enter",
-    )
+    void run(() => settleNameless(last.result, { ...last.entry, op }), last.entry.action, "enter")
   }
 
   const retryBoundGrant = (last: Extract<LastAction, { kind: "bound-grant" }>) => {
@@ -1193,7 +1141,7 @@ export function EnterAppScreen() {
 
   // These two cards leave for a signup already begun rather than a new one: the tag is reserved
   // under this account's own key, and the claim server settles that when it is submitted.
-  const resuming = refusal?.name === QUEUED_REGISTRATION || refusal?.name === GRANTED_REGISTRATION
+  const resuming = refusal?.name === GRANTED_REGISTRATION
 
   // The spinner and the security-key step: a sign-in is running.
   useHoldEndpoints(!confirming && !refusal && (gateState.kind === "awaiting-action" || !start))

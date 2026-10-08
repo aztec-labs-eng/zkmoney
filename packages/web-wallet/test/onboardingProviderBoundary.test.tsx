@@ -47,7 +47,6 @@ vi.mock("../src/config/env", async (importOriginal) => ({
     l1RpcUrl: "http://127.0.0.1:8545",
     accountServiceUrl: "http://127.0.0.1:5060",
     accountServiceTestMode: false,
-    admissionGate: false,
     campaignUrl: "",
     rpId: "localhost",
     rpName: "zk.money",

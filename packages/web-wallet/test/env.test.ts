@@ -95,34 +95,17 @@ describe("loadConfig", () => {
     })
   })
 
-  describe("the campaign and its admission gate", () => {
-    it("no campaign: gate off", () => {
-      const config = loadConfig(testnetEnv)
-      expect(config.campaignUrl).toBe("")
-      expect(config.admissionGate).toBe(false)
+  describe("the campaign URL", () => {
+    it("no campaign: empty", () => {
+      expect(loadConfig(testnetEnv).campaignUrl).toBe("")
     })
 
-    it("a campaign URL arms nothing by itself", () => {
+    it("keeps a configured campaign URL", () => {
       const config = loadConfig({
         ...testnetEnv,
         VITE_CAMPAIGN_URL: "https://launch.staging.zk.money/some/path/",
       })
       expect(config.campaignUrl).toBe("https://launch.staging.zk.money/some/path/")
-      expect(config.admissionGate).toBe(false)
-    })
-
-    it("the flag arms nothing: entry asks no waitlist even with a campaign", () => {
-      expect(
-        loadConfig({
-          ...testnetEnv,
-          VITE_CAMPAIGN_URL: "https://launch.staging.zk.money",
-          VITE_ADMISSION_GATE: "true",
-        }).admissionGate,
-      ).toBe(false)
-      expect(
-        loadConfig({ VITE_CAMPAIGN_URL: "http://localhost:3000", VITE_ADMISSION_GATE: "true" })
-          .admissionGate,
-      ).toBe(false)
     })
 
     it("a plain-http campaign refuses to load", () => {

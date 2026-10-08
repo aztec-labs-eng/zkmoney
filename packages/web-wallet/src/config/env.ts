@@ -83,13 +83,10 @@ export type WebWalletConfig = {
   claimFpcAddress?: string
   accountServiceUrl: string
   /**
-   * Launch-campaign API base: the admission verify call, the hand-off anchor tier, and (as an
-   * origin) the one referrer the sealed hand-off accepts material from. Empty means no campaign, for
-   * sandbox and self-hosted setups.
+   * Launch-campaign API base: the hand-off anchor tier, and (as an origin) the one referrer the
+   * sealed hand-off accepts material from. Empty means no campaign, for sandbox and self-hosted setups.
    */
   campaignUrl: string
-  /** Always false: wallet entry asks no waitlist. `VITE_ADMISSION_GATE` is accepted and arms nothing. */
-  admissionGate: boolean
   /**
    * Skip the account-service attestation gate. Only valid against an
    * `IS_TEST_MODE=true` instance: the browser has no App Attest, so a client
@@ -306,7 +303,6 @@ export function loadConfig(
     // 5060 port (SIP, restricted).
     accountServiceUrl: "/svc/account",
     campaignUrl: resolveCampaignUrl(env),
-    admissionGate: false,
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: defaultEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",

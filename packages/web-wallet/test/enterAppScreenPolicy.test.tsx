@@ -275,7 +275,7 @@ const leftForSignInStart = () =>
   leaveAssign.mock.calls.some((call) => call[0] === "https://launch.test.invalid/?signedout=1")
 
 const L2 = `0x${"ac".repeat(32)}`
-/** A recovered account with no registered name — the state the waitlist answer decides. */
+/** A recovered account with no registered name. */
 const nameless = (address = L2) => ({
   entered: false,
   reason: "unclaimed",
@@ -287,14 +287,6 @@ const nameless = (address = L2) => ({
   ensDomain: "zk.money",
 })
 
-/** One campaign answer, as the verify endpoint returns it. */
-const answers = (body: unknown, status = 200) =>
-  fetchMock.mockImplementationOnce(async () => ({
-    ok: status < 400,
-    status,
-    json: async () => body,
-  }))
-const fetchMock = vi.fn()
 const refused = () => container.querySelector<HTMLElement>('[data-testid="enter-refused"]')
 const retry = () => container.querySelector<HTMLButtonElement>('[data-testid="enter-retry"]')!
 const screen = () => byTestId("sign-in-start")
@@ -328,13 +320,10 @@ beforeEach(() => {
   h.getConfig.mockReturnValue({
     rpId: "localhost",
     campaignUrl: "https://launch.test.invalid",
-    admissionGate: true,
     accountServiceTestMode: false,
   })
-  fetchMock.mockReset()
   leaveAssign.mockClear()
   vi.stubGlobal("location", addressed("/enter"))
-  vi.stubGlobal("fetch", fetchMock)
   localStorage.clear()
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -404,91 +393,17 @@ describe("EnterAppScreen refusals", () => {
     expect(h.navigate).not.toHaveBeenCalledWith("/", { replace: true })
   })
 
-  it("a granted account with no name is sent to finish signing up, not into the wallet", async () => {
-    h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    answers({ status: "granted" })
-    await render()
-    expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
-    expect(container.textContent).toContain("You're through the queue")
-    expect(container.textContent).not.toContain("still in line")
-    // Nothing without a name reaches the wallet: no identity is saved and nothing navigates itself.
-    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
-    expect(leftForSignInStart()).toBe(false)
-
-    await act(async () => byTestId("enter-cancel")!.click())
-    await flush()
-    expect(h.navigate).toHaveBeenCalledWith("/claim?resume=1", { replace: true })
-  })
-
-  it("a nameless account stays out of the wallet even with the gate switched off", async () => {
-    h.getConfig.mockReturnValue({ rpId: "localhost", campaignUrl: "", admissionGate: false })
+  it("a nameless account with no reservation is sent to finish signing up, not into the wallet", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     await render()
-    expect(fetchMock).not.toHaveBeenCalled()
-    // With the gate off the campaign gave no answer, so account-service is asked, and holds nothing.
     expect(h.reservedNameHashes).toHaveBeenCalledTimes(1)
-    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
     expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
-  })
-
-  it("a queued account is told its place in line and offered the way to skip it", async () => {
-    h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    answers({ status: "queued", queuePosition: 812 })
-    await render()
-    expect(refused()?.dataset.reason).toBe("QueuedRegistrationError")
-    expect(container.textContent).toContain("You're still in line")
-    expect(container.textContent).toContain("number 812 in line")
-    // The wallet is not opened and nothing navigates on its own: the exit is the way on.
     expect(h.saveWalletIdentity).not.toHaveBeenCalled()
     expect(leftForSignInStart()).toBe(false)
 
-    // The exit resumes the signup that is already begun, rather than starting a new one.
     await act(async () => byTestId("enter-cancel")!.click())
     await flush()
     expect(h.navigate).toHaveBeenCalledWith("/claim?resume=1", { replace: true })
-  })
-
-  it("a queue with no position given says so without inventing one", async () => {
-    h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    answers({ status: "queued" })
-    await render()
-    expect(refused()?.dataset.reason).toBe("QueuedRegistrationError")
-    expect(container.textContent).toContain("held for you")
-    expect(container.textContent).not.toMatch(/in line\./)
-  })
-
-  it("a waitlist that could not answer offers another attempt, not a place in line", async () => {
-    h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    answers({}, 503)
-    await render()
-    expect(refused()?.dataset.reason).toBe("AdmissionUnavailableError")
-    expect(container.textContent).toContain("Couldn't check your place in line")
-    expect(container.textContent).not.toContain("You're still in line")
-    expect(retry()).not.toBeNull()
-    expect(leftForSignInStart()).toBe(false)
-  })
-
-  it("a key the waitlist has never seen signs up rather than being given a place in line", async () => {
-    h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    answers({}, 404)
-    await render()
-    expect(refused()).toBeNull()
-    expect(leftForSignInStart()).toBe(true)
-  })
-
-  it("a second attempt reads the cached grant rather than asking the campaign again", async () => {
-    h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    answers({ status: "granted" })
-    await render()
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
-
-    act(() => root.unmount())
-    root = createRoot(container)
-    h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    await render()
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
   })
 
   it("an arrival read that could not answer shows the screen, unreported, and keeps the user off /claim", async () => {
@@ -781,7 +696,6 @@ describe("EnterAppScreen miss diagnosis", () => {
 describe("EnterAppScreen reservation", () => {
   const hashOf = (tag: string) => namehash(`${tag}.zk.money`)
   const confirmStep = () => byTestId("confirm-tag")
-  const unknownToCampaign = () => answers({}, 404)
   /** A promise and the functions that settle it. */
   const deferred = <T,>() => {
     let resolve!: (value: T) => void
@@ -793,9 +707,8 @@ describe("EnterAppScreen reservation", () => {
     return { promise, resolve, reject }
   }
 
-  it("a key the campaign never saw, with a claim, confirms its tag; the card then resumes that signup", async () => {
+  it("a nameless key with a claim confirms its tag; the card then resumes that signup", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    unknownToCampaign()
     h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
     await render()
     expect(h.reservedNameHashes.mock.calls[0]![0].address).toBe(nameless().bootstrap.address)
@@ -816,7 +729,6 @@ describe("EnterAppScreen reservation", () => {
 
   it("the reserved card's Back returns to the screen and forgets the reservation", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    unknownToCampaign()
     h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
     await render()
     h.typedTag = "cris"
@@ -848,7 +760,6 @@ describe("EnterAppScreen reservation", () => {
 
   it("a tag the link already carries that names the claim skips the step, not the card", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    unknownToCampaign()
     h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
     await render("/enter?handle=cris")
     expect(confirmStep()).toBeNull()
@@ -860,7 +771,6 @@ describe("EnterAppScreen reservation", () => {
 
   it("a link's tag that names no claim is only the step's seed", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    unknownToCampaign()
     h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
     await render("/enter?handle=alice")
     expect(confirmStep()?.dataset.handle).toBe("alice")
@@ -869,7 +779,6 @@ describe("EnterAppScreen reservation", () => {
 
   it("a tag that names none of the claims is refused on the step; decorated forms still match", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    unknownToCampaign()
     h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
     await render()
 
@@ -892,7 +801,6 @@ describe("EnterAppScreen reservation", () => {
       act(() => root.unmount())
       root = createRoot(container)
       h.enterWithPasskey.mockResolvedValueOnce(nameless())
-      unknownToCampaign()
       h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris"), hashOf("cris2")])
       await render()
       h.typedTag = tag
@@ -904,30 +812,7 @@ describe("EnterAppScreen reservation", () => {
     }
   })
 
-  it("no claim is today's signup page", async () => {
-    h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    unknownToCampaign()
-    await render()
-    expect(h.reservedNameHashes).toHaveBeenCalledTimes(1)
-    expect(confirmStep()).toBeNull()
-    expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
-  })
-
-  it.each([{ status: "granted" }, { status: "queued", queuePosition: 3 }])(
-    "a campaign that knows the key still checks the reservation, and keeps its card when the passkey names none (%o)",
-    async (body) => {
-      h.enterWithPasskey.mockResolvedValueOnce(nameless())
-      answers(body)
-      await render()
-      // The lookup runs so a passkey that already holds a reservation resumes in place; with none
-      // named the campaign's verdict stands and never asks the user to type.
-      expect(h.reservedNameHashes).toHaveBeenCalledTimes(1)
-      expect(refused()?.dataset.reason).toMatch(/GrantedRegistrationError|QueuedRegistrationError/)
-    },
-  )
-
-  it("with the gate off a claim still confirms its tag instead of the granted card", async () => {
-    h.getConfig.mockReturnValue({ rpId: "localhost", campaignUrl: "", admissionGate: false })
+  it("a claim confirms its tag instead of the granted card", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
     await render()
@@ -939,7 +824,6 @@ describe("EnterAppScreen reservation", () => {
     h.getConfig.mockReturnValue({
       rpId: "localhost",
       campaignUrl: "",
-      admissionGate: false,
       accountServiceTestMode: true,
     })
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
@@ -955,7 +839,6 @@ describe("EnterAppScreen reservation", () => {
     const { AccountServiceTimeoutError } = await import("@obsidion/front-core")
     await render("/enter?choose=1")
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    unknownToCampaign()
     h.reservedNameHashes.mockRejectedValueOnce(
       new AccountServiceTimeoutError("/domain/reservation", 15_000),
     )
@@ -970,20 +853,16 @@ describe("EnterAppScreen reservation", () => {
     })
     expect(leftForSignInStart()).toBe(false)
 
-    // A campaign that cannot answer by now would change nothing: the retry does not ask it again.
-    answers({}, 503)
     h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
     await act(async () => retry().click())
     await flush()
     expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
-    expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(h.reservedNameHashes).toHaveBeenCalledTimes(2)
     expect(confirmStep()).not.toBeNull()
   })
 
   it("the committed refusal's way on continues the signup rather than starting one", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    unknownToCampaign()
     h.reservedNameHashes.mockRejectedValueOnce(new Error("offline"))
     await render()
     await act(async () => byTestId("enter-continue")!.click())
@@ -993,7 +872,6 @@ describe("EnterAppScreen reservation", () => {
 
   it("closing the reserved step continues the signup, where the reserved tag is not refused", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    unknownToCampaign()
     h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
     await render()
     await act(async () => byTestId("confirm-tag-close")!.click())
@@ -1017,7 +895,6 @@ describe("EnterAppScreen reservation", () => {
 
   it("Cancel sign-in during the lookup hands back, and its late answer does nothing", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    unknownToCampaign()
     const pending = deferred<string[]>()
     h.reservedNameHashes.mockReturnValueOnce(pending.promise)
     await render()
@@ -1035,7 +912,6 @@ describe("EnterAppScreen reservation", () => {
 
   it("a failed lookup answering after Cancel sign-in reports nothing", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    unknownToCampaign()
     const pending = deferred<string[]>()
     h.reservedNameHashes.mockReturnValueOnce(pending.promise)
     await render()
@@ -1049,7 +925,6 @@ describe("EnterAppScreen reservation", () => {
 
   it("Cancel sign-in during the retry's lookup leaves nothing behind either", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    unknownToCampaign()
     h.reservedNameHashes.mockRejectedValueOnce(new Error("offline"))
     await render()
     const pending = deferred<string[]>()
@@ -1067,7 +942,6 @@ describe("EnterAppScreen reservation", () => {
 
   it("from a reservation to a registered passkey: the registered tag enters the wallet", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    unknownToCampaign()
     h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
     await render()
     h.typedTag = "bob"
@@ -1116,7 +990,6 @@ describe("EnterAppScreen reservation", () => {
     await act(async () => byTestId("confirm-back")!.click())
     await flush()
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
-    unknownToCampaign()
     h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
     await act(async () => byTestId("sign-in-show-passkeys")!.click())
     await flush()
@@ -1217,13 +1090,12 @@ describe("EnterAppScreen account switch", () => {
     expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
   })
 
-  it("replaces the document before asking the waitlist when a different account is committed", async () => {
+  it("replaces the document before the reservation lookup when a different account is committed", async () => {
     commits("storage-b")
-    answers({ status: "granted" })
     await render()
     expect(assign).toHaveBeenCalledWith("/enter")
     // Nothing after the switch runs against the previous account's loaded records.
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(h.reservedNameHashes).not.toHaveBeenCalled()
     expect(refused()).toBeNull()
     expect(leftForSignInStart()).toBe(false)
   })
@@ -1300,7 +1172,6 @@ describe("EnterAppScreen account switch", () => {
     act(() => root.unmount())
     root = createRoot(container)
     commits("storage-b")
-    answers({}, 404)
     h.reservedNameHashes.mockResolvedValueOnce([namehash("cris.zk.money")])
     await render("/enter?handle=cris")
     expect(assign).toHaveBeenCalledTimes(1)
@@ -1318,12 +1189,11 @@ describe("EnterAppScreen account switch", () => {
   describe("signed out, as after a logout", () => {
     beforeEach(() => walletStorage.commitRemove("webwallet.storageId"))
 
-    it("replaces the document before asking the waitlist when the account's records are stale", async () => {
+    it("replaces the document before the reservation lookup when the account's records are stale", async () => {
       commits("storage-b", nameless(), true)
-      answers({ status: "granted" })
       await render()
       expect(assign).toHaveBeenCalledWith("/enter")
-      expect(fetchMock).not.toHaveBeenCalled()
+      expect(h.reservedNameHashes).not.toHaveBeenCalled()
       expect(refused()).toBeNull()
       expect(leftForSignInStart()).toBe(false)
     })
@@ -1376,12 +1246,11 @@ describe("EnterAppScreen account switch", () => {
       expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     })
 
-    it("sends a key the waitlist has never seen to sign up, in place", async () => {
+    it("sends a nameless key to finish signing up, in place", async () => {
       commits("storage-b")
-      answers({}, 404)
       await render()
       expect(assign).not.toHaveBeenCalled()
-      expect(leftForSignInStart()).toBe(true)
+      expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
     })
 
     it("treats a page with no auth service as fresh", async () => {
@@ -1767,12 +1636,11 @@ describe("EnterAppScreen passkey telemetry", () => {
     ])
   })
 
-  it("a nameless account succeeds, and the waitlist's refusal after it sends no passkey event", async () => {
+  it("a nameless account succeeds, and the refusal after it sends no passkey event", async () => {
     await toScreen()
     answeredEntry(() => nameless())
-    answers({ status: "queued", queuePosition: 3 })
     await click("sign-in-show-passkeys")
-    expect(refused()?.dataset.reason).toBe("QueuedRegistrationError")
+    expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
     expect(events()).toEqual([expect.objectContaining({ outcome: "succeeded" })])
   })
 
