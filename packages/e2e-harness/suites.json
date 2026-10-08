@@ -128,6 +128,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "sdk-sky-savings",
+    "runner": "vitest",
+    "path": "test/sandbox/skySavings.relayer.test.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "payments-paylink",
     "runner": "playwright",
     "path": "payments/paylink.spec.ts",

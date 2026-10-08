@@ -12,7 +12,7 @@ SANDBOX_DEPLOY_STATE="$REPO_ROOT/packages/tooling/l2-contracts-deployer/.deploy-
 say() { echo ">>> $*"; }
 
 # Every backend/chain port the sandbox stack binds. 5097 serves the sanctions-list fixture.
-SANDBOX_PORTS=(8080 8083 8545 5001 5060 5070 5071 5090 5097)
+SANDBOX_PORTS=(8080 8083 8545 5001 5002 5060 5070 5071 5072 5090 5097)
 
 # PIDs LISTENING on a port. Deliberately NOT plain `lsof -ti:PORT`: that also
 # returns processes with an *established* connection to the port — e.g. a browser
