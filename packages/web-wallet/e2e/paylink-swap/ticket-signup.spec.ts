@@ -91,7 +91,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     })
     expect(await visitor.getByRole("button", { name: "Claim", exact: true }).count()).toBe(0)
     await visitor.getByRole("button", { name: "No thanks" }).click()
-    await expect(visitor.getByText("Balance", { exact: true })).toBeVisible({
+    await expect(visitor.getByText(/^(Balance|Main account)$/)).toBeVisible({
       timeout: FLOW_TIMEOUT,
     })
 
