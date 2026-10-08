@@ -8,6 +8,17 @@ export function ticketAmountFigure(amount: bigint, decimals: number): string {
   })
 }
 
+/** `Claim @river and 25.00 DAI`; undefined until the amount is read. */
+export function ticketClaimLabel(
+  tag: string,
+  amount: bigint | undefined,
+  decimals: number,
+  symbol: string,
+): string | undefined {
+  if (amount === undefined) return undefined
+  return `Claim @${tag} and ${ticketAmountFigure(amount, decimals)} ${symbol}`
+}
+
 /** What the link pays the new account. */
 export function TicketPaymentCard({
   amount,
