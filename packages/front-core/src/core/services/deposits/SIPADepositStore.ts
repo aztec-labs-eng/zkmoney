@@ -130,6 +130,9 @@ export interface SIPADepositRecord {
    * when several accepted tokens were sent. `tokenSymbol` is the credited token once swept.
    */
   fundingTokenSymbol?: string
+  /** The first funding transfer's amount, raw units of `fundingTokenDecimals`: what was sent. */
+  fundingAmount?: string
+  fundingTokenDecimals?: number
   /**
    * Sender-wallet display identity: the connected wallet on self-initiated
    * deposits, backfilled from `fundingFromAddress` on third-party ones once

@@ -464,6 +464,10 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   return result
 }
 
+function isAttributed(record: SIPADepositRecord | null | undefined): boolean {
+  return !!record?.fundingFromAddress && record.fundingAmount != null
+}
+
 /** Stamp the funder + funding tx off the first observed `Transfer(to = sipa)` and fire the contact hook. */
 async function attributeFunding(
   deps: SipaDepositSyncDeps,
@@ -485,6 +489,8 @@ async function attributeFunding(
     fundingTxHash: first.txHash,
     fundingFromAddress: first.from,
     fundingTokenSymbol: fundedWith.symbol,
+    fundingAmount: first.amount.toString(),
+    fundingTokenDecimals: fundedWith.decimals,
   }
   // Attribution can arrive after a sweep or claim; keep the credited token in that case.
   if (current?.netAmount == null) {
@@ -565,7 +571,7 @@ async function readDueScans(
   }
   const windows = due.map((d) => ({ sipa: d.sipaAddress, fromBlock: d.fromBlock }))
   const unattributed = due
-    .filter((d) => !d.record?.fundingFromAddress)
+    .filter((d) => !isAttributed(d.record))
     .map((d) => ({ sipa: d.sipaAddress, fromBlock: d.fromBlock }))
   const [sweeps, fundings] = await Promise.all([
     soft(() => readSweepEventsMany(deps.publicClient, windows, run.head)),
@@ -725,9 +731,12 @@ async function syncOneEvent(
   // reads from the account's history start once. The reader chunks the range itself, so a cursor
   // far behind the head still reaches it in one tick.
   const scannedThrough = record?.lastScannedBlock ? BigInt(record.lastScannedBlock) : undefined
+  // An attribution written before the funding amount was recorded reads it from the start too.
   const fromStart =
     scannedThrough === undefined ||
-    (!!record?.replayed && isUnfundedSipaDeposit(record) && !record.historyScanned)
+    (!record?.historyScanned &&
+      ((!!record?.replayed && isUnfundedSipaDeposit(record)) ||
+        (!!record?.fundingFromAddress && record.fundingAmount == null)))
   const start = fromStart ? await run.historyStart() : undefined
   const fromBlock =
     start ??
@@ -763,7 +772,7 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
   // alongside the sweep scan on its window and stops reading once stamped, so it
   // costs nothing at steady state.
   // Isolated: attribution is auxiliary and must not fail the claim path.
-  const funding = record?.fundingFromAddress
+  const funding = isAttributed(record)
     ? undefined
     : attributeFunding(deps, sipaAddress, fallback, fromBlock, run, reads).catch((err) => {
         logger.warn("[sipaClaims] funding attribution failed (will retry next sync):", err)

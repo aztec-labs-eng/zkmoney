@@ -2095,6 +2095,7 @@ describe("syncSipaDeposits funding attribution", () => {
     expect(store.records.get(SIPA_A)).toMatchObject({
       fundingTxHash: FUNDING_TX,
       fundingFromAddress: FUNDER,
+      fundingAmount: "1000000",
       walletAddress: FUNDER,
     })
     // Third-party deposit: no session identity to pass through.
@@ -2141,6 +2142,7 @@ describe("syncSipaDeposits funding attribution", () => {
       phase: "sweeping",
       fundingFromAddress: FUNDER,
       fundingTxHash: FUNDING_TX,
+      fundingAmount: "1000000",
       messageSecret: SECRET_A.toString(),
     })
     const { deps } = makeDeps(store)
@@ -2157,6 +2159,41 @@ describe("syncSipaDeposits funding attribution", () => {
     await syncSipaDeposits(deps)
 
     expect(mocks.readFundingTransfers).not.toHaveBeenCalled()
+  })
+
+  it("reads a funding amount an earlier attribution lacks once, from the history start", async () => {
+    const START = HEAD - 400_000n
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "claimed",
+      fundingFromAddress: FUNDER,
+      fundingTxHash: FUNDING_TX,
+      messageSecret: SECRET_A.toString(),
+      lastScannedBlock: (HEAD - 10n).toString(),
+      lastScanAt: 0,
+    })
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readFundingTransfers.mockResolvedValue([transfer])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 0n,
+      scaledBalance: 0n,
+      fee: 100n,
+      fpcFundingCut: 40n,
+      sweepable: false,
+    })
+
+    await syncSipaDeposits({ ...deps, historyStartBlock: async () => START })
+    store.records.get(SIPA_A)!.lastScanAt = 0
+    await syncSipaDeposits({ ...deps, historyStartBlock: async () => START })
+
+    expect(mocks.readFundingTransfers).toHaveBeenCalledTimes(1)
+    expect(mocks.readFundingTransfers.mock.calls[0]![3]).toBe(START)
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      fundingAmount: "1000000",
+      historyScanned: true,
+    })
   })
 
   it("keeps the connected-session identity when the on-chain funder differs, and passes it when matching", async () => {

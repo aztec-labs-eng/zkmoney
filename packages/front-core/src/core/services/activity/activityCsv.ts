@@ -5,7 +5,7 @@
  * phase, intent or feed item kind fails the build until someone decides how it is reported.
  */
 import { formatUnits } from "viem"
-import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import type { Transaction, TransactionStatus } from "../../../types/transactions"
 import { requestLinkedSipaAddresses } from "../../paymentRequest/sipaRequestFulfillment"
@@ -13,7 +13,6 @@ import type { PaymentRequest } from "../../storages/RequestStorage"
 import type { ActivityItem } from "../bridge/BridgeActivityFeed"
 import type { WithdrawalRecord } from "../bridge/types"
 import { withdrawalAmounts } from "../bridge/withdrawalAmounts"
-import { depositAmounts } from "../deposits/depositAmounts"
 import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
 
 export const ACTIVITY_CSV_COLUMNS = [
@@ -294,19 +293,23 @@ function counterpartyOf(who: string | undefined): string | undefined {
   return who.startsWith("0x") ? `Aztec address ${who}` : `zk.money user @${who.replace(/^@/, "")}`
 }
 
-function positive(amount: bigint, display: string, currency: string): Money | undefined {
-  return amount > 0n ? { amount: display, currency } : undefined
+/** Undefined for a non-positive amount: a fee the chain shows as none is left blank, not 0. */
+function money(atomic: bigint, decimals: number, currency: string): Money | undefined {
+  return atomic > 0n ? { amount: formatUnits(atomic, decimals), currency } : undefined
 }
 
 function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
-  const amounts = withdrawalAmounts(record)
+  const gross = withdrawalAmounts(record).grossAtomic
   const currency = record.tokenSymbol || WALLET_TOKEN_SYMBOL
   const paidTo = (record.phase === "recovered" && record.recoveryTarget) || record.recipient
+  // Only a direct withdrawal arrives in the burned token, so only its difference is a fee.
+  const received =
+    record.receivedAmount != null && !record.swapOutput ? BigInt(record.receivedAmount) : undefined
   return {
     timestampMs: record.endTime ?? record.startTime,
     type: WITHDRAWAL_TYPE[withdrawalKind(record)],
-    sent: { amount: amounts.grossDisplay, currency },
-    fee: amounts.feeKnown ? positive(amounts.feeAtomic, amounts.feeDisplay, currency) : undefined,
+    sent: money(gross, DEFAULT_DECIMALS, currency),
+    fee: received === undefined ? undefined : money(gross - received, DEFAULT_DECIMALS, currency),
     counterparty: `Ethereum address ${paidTo}`,
     aztecTxHash: record.l2TxHash,
     ethereumTxHash: record.swapExecuteTxHash ?? record.recoveryTxHash ?? record.l1TxHash,
@@ -324,14 +327,22 @@ function depositRow(record: SIPADepositRecord, ctx: ItemContext): ActivityCsvRow
           ? "request"
           : "deposit")
     ]
-  const amounts = depositAmounts(record)
   const currency = record.tokenSymbol || WALLET_TOKEN_SYMBOL
+  const sentCurrency = record.fundingTokenSymbol ?? currency
+  const sentDecimals = record.fundingTokenDecimals ?? DEFAULT_DECIMALS
+  const sent = record.fundingAmount != null ? BigInt(record.fundingAmount) : undefined
+  const net = record.netAmount != null ? BigInt(record.netAmount) : undefined
+  // A deposit swapped into another token has no fee in one currency.
+  const fee =
+    sent !== undefined && net !== undefined && sentCurrency === currency
+      ? sent * 10n ** BigInt(DEFAULT_DECIMALS - sentDecimals) - net
+      : undefined
   return {
     timestampMs: record.startTime,
     type,
-    sent: { amount: amounts.grossDisplay, currency: record.fundingTokenSymbol ?? currency },
-    received: { amount: amounts.netDisplay, currency },
-    fee: amounts.feeKnown ? positive(amounts.feeAtomic, amounts.feeDisplay, currency) : undefined,
+    sent: sent === undefined ? undefined : money(sent, sentDecimals, sentCurrency),
+    received: net === undefined ? undefined : money(net, DEFAULT_DECIMALS, currency),
+    fee: fee === undefined ? undefined : money(fee, DEFAULT_DECIMALS, currency),
     counterparty: record.fundingFromAddress
       ? `Ethereum address ${record.fundingFromAddress}`
       : undefined,

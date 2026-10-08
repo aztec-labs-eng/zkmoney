@@ -60,6 +60,7 @@ function withdrawal(extra: Partial<WithdrawalRecord> = {}): ActivityItem {
       endTime: T0 + 1000,
       l2TxHash: "0xl2",
       l1TxHash: "0xl1",
+      receivedAmount: parseUnits("9.25", 18).toString(),
       ...extra,
     } as WithdrawalRecord,
   }
@@ -77,6 +78,9 @@ function deposit(extra: Partial<SIPADepositRecord> = {}): ActivityItem {
       phase: "claimed",
       startTime: T0,
       fundingFromAddress: "0x00000000000000000000000000000000000000cc",
+      fundingTokenSymbol: "DAI",
+      fundingAmount: parseUnits("20", 18).toString(),
+      fundingTokenDecimals: 18,
       fundingTxHash: "0xfund",
       claimTxHash: "0xclaim",
       ...extra,
@@ -242,7 +246,7 @@ describe("withdrawals", () => {
     expect(only({ items: [withdrawal(extra)] })?.type).toBe(type)
   })
 
-  it("reports the gross sent and the fee taken", () => {
+  it("reports the gross sent and the fee as gross less what arrived", () => {
     expect(only({ items: [withdrawal()] })).toMatchObject({
       sent: { amount: "10", currency: "DAI" },
       fee: { amount: "0.75", currency: "DAI" },
@@ -278,33 +282,59 @@ describe("deposits", () => {
 })
 
 describe("registrations", () => {
-  it("a registration deposit reports what was sent, the fee including the name, and the return", () => {
+  it("a registration deposit reports what was sent and what was credited; the rest is the fee", () => {
     const row = only({
       items: [
         deposit({
           intent: "registration",
-          amount: "7",
+          fundingAmount: parseUnits("7", 18).toString(),
           netAmount: parseUnits("2", 18).toString(),
-          fee: parseUnits("5", 18).toString(),
-          registrationFee: parseUnits("4.5", 18).toString(),
-          fundingTokenSymbol: "USDC",
         }),
       ],
     })
     expect(row).toMatchObject({
       type: "Name registration",
-      sent: { amount: "7", currency: "USDC" },
-      fee: { amount: "5", currency: "DAI" },
+      sent: { amount: "7", currency: "DAI" },
       received: { amount: "2", currency: "DAI" },
+      fee: { amount: "5", currency: "DAI" },
     })
   })
 
-  it("a registration paid from the balance reports the gross burned and its fee", () => {
+  it("a registration paid from the balance reports the gross burned and what arrived", () => {
     expect(only({ items: [withdrawal({ intent: "registration" })] })).toMatchObject({
       type: "Name registration",
       sent: { amount: "10", currency: "DAI" },
       fee: { amount: "0.75", currency: "DAI" },
     })
+  })
+})
+
+describe("fees come from chain amounts only", () => {
+  it("a deposit sent in another token reports both amounts and no fee", () => {
+    const row = only({
+      items: [
+        deposit({ fundingTokenSymbol: "USDC", fundingAmount: "20000000", fundingTokenDecimals: 6 }),
+      ],
+    })
+    expect(row).toMatchObject({
+      sent: { amount: "20", currency: "USDC" },
+      received: { amount: "19" },
+    })
+    expect(row?.fee).toBeUndefined()
+  })
+
+  it("a deposit whose funding amount was never read leaves sent and fee blank", () => {
+    const row = only({ items: [deposit({ fundingAmount: undefined })] })
+    expect(row?.sent).toBeUndefined()
+    expect(row?.fee).toBeUndefined()
+  })
+
+  it("a withdrawal with no read payout leaves the fee blank", () => {
+    expect(only({ items: [withdrawal({ receivedAmount: undefined })] })?.fee).toBeUndefined()
+  })
+
+  it("a swap withdrawal arrives in another token, so it has no fee", () => {
+    expect(only({ items: [withdrawal({ swapOutput: "USDC" as never })] })?.fee).toBeUndefined()
   })
 })
 
