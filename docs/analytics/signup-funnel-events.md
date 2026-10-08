@@ -1,77 +1,104 @@
 ---
-title: Signup funnel events before consent
+title: Onboarding funnel and usage analytics
 ---
 
-# Signup funnel events before consent
+# Onboarding funnel and usage analytics
 
-A new wallet signup is invisible to the dashboards today until the user grants analytics consent at the end of signup ([What consent lets the dashboards see](./dashboards.md#what-consent-lets-the-dashboards-see)). This page decides which signup steps the wallet sends before that answer, and in what form. Decision for the reviewer of ULT-1395: approve the five pre-consent steps below (four new events and the existing passkey result) before ULT-1412, ULT-1417 and ULT-1403 implement them.
+The wallet's analytics split into two streams. The **onboarding funnel** is always on: every signup reports its steps, from the "Create wallet" screen to the confirmed tag, without an identifier and without a consent question. **Usage** analytics stay opt-in: everything after onboarding leaves the browser only when the user turns on "Share anonymous usage data". Decision owner: Theo reviews this split before ULT-1412, ULT-1417 and ULT-1403 implement it.
 
-The decision in one rule: **the wallet sends identifier-free counts from the landing until the account exists, and nothing after the consent answer except what that answer permits.** A user who says no sends nothing after the no. A user who has not been asked sends only counts that identify no person, browser or session.
+Today the wallet asks for consent at the end of signup and drops every event before the answer, so a first signup is invisible until it enters the wallet ([What consent lets the dashboards see](./dashboards.md#what-consent-lets-the-dashboards-see)). The campaign site, which counted first signups, closes with the campaign-into-wallet project.
 
-## The rule and its mechanism
+## The two streams
 
-| Claim | Mechanism | Test that holds it |
+| | Onboarding funnel | Usage |
 | --- | --- | --- |
-| A pre-consent event carries no identifier, no cookie and no viewport | `fireSignupEvent` sends no `session_id` and `credentials: "omit"` (`packages/web-wallet/src/lib/analytics.ts:349-361`) | `packages/web-wallet/test/handoffHealth.test.ts:161-169` (`credentials: "omit"`) and `test/analyticsGeography.test.ts:161` (no geography on the signup stream) |
-| zkmoney-api keeps no user agent, no session id and no exact time | The route picks a projection by event name alone, before the generic path (`packages/backend/zkmoney-api/src/routes/events.ts:892-914`); the projection sets `session_id` and `user_agent` to null and stores the UTC hour (`events.ts:785-801`, `:813`) | An ingest test per new event, as for the hand-off events. ULT-1412 adds it |
-| PostHog cannot order or link the rows | The hourly job sends closed hours only, shuffled, at the hour, under `distinct_id: "anonymous"` and a keyed uuid (`src/posthog/passkeyForward.ts:127-131`, `:253`) | Existing passkey forward tests; the new names join `PASSKEY_ROWS` (`passkeyForward.ts:75`) |
-| No pre-consent event fires after the consent answer | Each event fires at a call site that runs before the prompt | ULT-1412 adds a component test: a declined answer sends no further `web-signup` event |
+| Span | "Create wallet" screen to tag confirmed (rows 1 to 16 below) | Every other wallet event |
+| Consent | None; no toggle | `analyticsConsent`, asked once after onboarding and in Settings |
+| Identifier | None: no device id, no cookie, no viewport | The per-device id (`analytics.ts:234`) |
+| What zkmoney-api keeps | Event name, platform, build version, and the closed vocabulary props. No session id, no user agent, the time at the UTC hour | The full row, with the device id, the user agent and the exact time |
+| What PostHog receives | Closed hours from the hourly job, shuffled, at the hour, under `distinct_id: "anonymous"`, with no build version and no country | At once, under the device id, with `FORWARDED_PROPS` (`events.ts:157-425`), the country and the region |
+| Dashboard shape | Daily count ladders, not per-person funnels | Per-device funnels |
 
-An event on the `web-signup` channel without a projection takes the ordinary path. That path keeps the user agent and the exact time in Postgres (`events.ts:915-935`). The campaign pings use that path today. Every new pre-consent event therefore needs its own projection; the channel name alone protects nothing.
+The onboarding stream extends the existing identifier-free signup stream: `fireSignupEvent` (`packages/web-wallet/src/lib/analytics.ts:349-361`) and its projection in zkmoney-api (`packages/backend/zkmoney-api/src/routes/events.ts:734-801`, hourly job `src/posthog/passkeyForward.ts`). The campaign used the same footing: counts that identify no person process no personal data, so they need no consent surface (`packages/launch-campaign-web/README.md`, "Analytics and consent").
 
-## The table
+Three rules hold the split:
 
-Channel `web-signup` is the identifier-free stream that the wallet sends before consent. Channel `consented` is `fireEvent` with `platform: "web"`, which leaves the browser only when `analyticsConsent` is on (`analytics.ts:367-388`).
+1. Each event belongs to one stream. An onboarding event never also goes on the usage stream, so nothing counts twice.
+2. Each onboarding event has its own entry in the zkmoney-api projection, chosen by event name before the generic path (`events.ts:892-914`). Without one, the generic path keeps the user agent and the exact time (`events.ts:915-935`), as it does for the campaign pings today.
+3. No onboarding event carries a tag, an address, an amount or free text. A price is implied by the route, and a duration is a rounded integer.
 
-| # | Event | Channel | When it fires | Properties | Projection: what zkmoney-api keeps, how it buckets | Panel that reads it |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | `signup_landing_view` (new) | `web-signup` | The "Create wallet" screen renders, once per page load | `source`: `email`, `x-post`, `x-ads`, `invite`, `direct` | Signup projection (see below) | Signup funnel: `landing`. Landings by source |
-| 2 | `signup_create_attempted` (new) | `web-signup` | Each "Create wallet" click, a Try again included | `attempt`: `1`, `2+` (within the page load) | Signup projection | Signup funnel: `attempts`, `first_attempts` |
-| 3 | `passkey_ceremony` (exists), `ceremony=create` | `web-signup` | The passkey step ends | The passkey-web vocabulary (`events.ts:557-632`). The projection drops `flow` off the `web` platform (`events.ts:674`) | Passkey projection: same terms as the signup projection (`events.ts:710-726`) | Signup funnel: `passkeys_created` (`outcome=succeeded`). Passkeys: "Wallet signup creation share by provider, weekly" (`seedSpec.ts:2091`) |
-| 4 | `signup_create_failed` (new) | `web-signup` | An attempt ends without an account, outside the passkey step | `step`: `draw`, `account`. `code`: one `FailureCode` (`analytics.ts:503-547`), from `failureCode` (`analytics.ts:587`), which maps an unmatched error to `unknown` | Signup projection | Create failures, by `step` and `code` |
-| 5 | `signup_wallet_created` (new) | `web-signup` | The account exists and the consent prompt is about to show | none | Signup projection | Signup funnel: `created`, and the denominator of `consent_share` |
-| 6 | `wallet_entered` (exists) | consented | The signup leaves for Home with consent granted, once per account (`OnboardingScreen.tsx:681-688`) | `entry`: `campaign`, `link`, `direct`. `has_claim_link` | Consented projection (see below) | Signup funnel: `entered`, `consent_share`. Activation: "New wallet activation funnel" (`seedSpec.ts:1281`) |
-| 7 | `deposit_sheet_opened` (exists) | consented | The deposit screen mounts (`DepositScreen.tsx:248`) | none | Consented projection | Signup funnel: `deposit_opened`. Deposit (SIPA): "Deposit funnel" |
-| 8 | `name_sheet_opened` (new) | consented | The "Choose your name" sheet opens | `screen`: `deposit`, `settings` | Consented projection. `screen` gains the two values in `FORWARDED_PROPS` | Choose-your-name sheet |
-| 9 | `name_checked` (new) | consented | The sheet shows an availability verdict, once per distinct name | `status`: `available`, `taken`, `blocked` | Consented projection. The values exist in `FORWARDED_PROPS.status` (`events.ts:405`) | Name-check verdicts (moves from the campaign dashboard, `seedSpec.ts:1623`) |
-| 10 | `registration_deposit_shown` (exists) | consented | The registration deposit address shows, once per registration (`registrationFunnel.ts:37`) | `kind`: `standard`, `earned_tag`, plus the drawn-tag value that ULT-1417 adds | Consented projection. The ask is a fixed figure per kind (`packages/core/src/constants/registration.ts:24-27`), so no amount is sent | Signup funnel: `ask_shown`, by `kind`. Registration deposit: "Deposit-to-skip funnel" (`seedSpec.ts:765`) |
-| 11 | `registration_deposit_funded` (exists) | consented | The deposit arrives (`registrationFunnel.ts:43`) | `duration_ms` | Consented projection | Signup funnel: `funded`. "Deposit funding time" |
-| 12 | `registration_deposit_swept` (exists) | consented | The relayer sweeps the deposit (`registrationFunnel.ts:49`) | `duration_ms` | Consented projection | Signup funnel: `swept`. "Deposit funding time" |
+## The onboarding funnel
 
-**Signup projection.** Postgres keeps the event name, `platform = web-signup`, the build version, and only the vocabulary keys and values. It keeps `session_id` and `user_agent` null and `created_at` at the UTC hour. PostHog receives the closed hour from the hourly job: shuffled, at the hour, under `distinct_id: "anonymous"`, with `platform` and the vocabulary props, and with no build version and no country.
+Status compares each step with today's wallet: **same** (the event exists and keeps its meaning; it only changes stream), **changed** (a new call site, property or meaning), **new** (no event exists).
 
-**Consented projection.** Postgres keeps the full row, with the device id, the user agent and the exact time. PostHog receives it at once under the device id as `distinct_id`, with only the `FORWARDED_PROPS` keys and values (`events.ts:157-425`), the platform, and the country and region (`events.ts:938`). The user agent stays in Postgres.
+| # | Event | Status | When it fires | Properties | Panel |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `onboarding_started` | changed | The "Create wallet" screen shows, once per page load | `entry`: `direct`, `link`, `invite`. `source`: `email`, `x-post`, `x-ads`, `invite`, `direct` | Signup funnel; Landings by source |
+| 2 | `onboarding_create_attempted` | new | Each "Create wallet" click, a Try again included | `attempt`: `1`, `2+` | Signup funnel |
+| 3 | `onboarding_tag_drawn` | new | The claim server returns a drawn tag | none | Signup funnel |
+| 4 | `passkey_ceremony`, `ceremony=create` | same | The passkey step ends | The passkey-web vocabulary (`events.ts:557-632`) | Signup funnel; Passkeys dashboard |
+| 5 | `onboarding_account_created` | same | The account exists (`OnboardingScreen.tsx:862`) | `mode`, `duration_ms` | Signup funnel |
+| 6 | `onboarding_oxide_stage` | same | Each registration stage (`OnboardingScreen.tsx:1126`) | `stage`, `prev_stage_ms` | Time before each Oxide stage |
+| 7 | `onboarding_failed` | new | A signup step ends without its result, outside the passkey step | `step`: `draw`, `account`, `claim`. `code`: one `FailureCode` (`analytics.ts:503-547`) | Onboarding failures |
+| 8 | `wallet_entered` | changed | The signup opens Home, once per account (`OnboardingScreen.tsx:681-688`) | `entry` as in row 1 | Signup funnel |
+| 9 | `registration_deposit_opened` | new | The deposit screen opens while the registration is unpaid | none | Signup funnel |
+| 10 | `name_sheet_opened` | new | The "Choose your name" sheet opens | `screen`: `deposit`, `settings` | Choose-your-name sheet |
+| 11 | `onboarding_handle_checked` | changed | The sheet shows an availability verdict, once per distinct name | `status`: `available`, `taken`, `blocked` | Name-check verdicts |
+| 12 | `name_route_chosen` | new | The user picks how to get the name | `route`: `pay`, `invite`, `past_user` | Choose-your-name sheet |
+| 13 | `registration_deposit_shown` | changed | The registration deposit address shows, once per registration, on the deposit screen | `route`: `random`, `paid`, `invite`, `past_user`, `ticket` | Signup funnel by route |
+| 14 | `registration_deposit_funded` | same | The deposit arrives (`registrationFunnel.ts:43`) | `duration_ms` | Signup funnel; Deposit funding time |
+| 15 | `registration_deposit_swept` | same | The relayer sweeps it (`registrationFunnel.ts:49`) | `duration_ms` | Signup funnel; Deposit funding time |
+| 16 | `onboarding_tag_claimed` | same | The tag is confirmed on the registry; onboarding ends | `custody_to_confirmed_ms` or `duration_ms` | Signup funnel; Tag confirmation delay |
+| 17 | `registration_lapsed` | changed | A drawn or chosen tag expires unpaid | `phase` | Lapsed reservations |
 
-## How the dashboard reads the funnel
+`onboarding_tag_custody` and `onboarding_completed` stay on the onboarding stream with their current props, except that `onboarding_completed` drops `fee_waived`: every drawn tag takes the reduced schedule, so the value is always true. `route` replaces `kind` (`packages/core/src/types/registration.ts:58`), which cannot tell a random, paid, invite, past-user or ticket tag apart.
 
-Pre-consent rows share one `distinct_id` and carry only the hour, so a PostHog person funnel over them collapses to one user. The "Signup funnel" panel is therefore a daily count ladder in HogQL, the same shape as the campaign "Waitlist funnel" (`seedSpec.ts:1584`). It counts events, not people, and a reload counts again. The hourly job can resend an hour, so the panel counts distinct `uuid`, as "Invite visits and signups by day" does (`seedSpec.ts:1872`).
+The invite and past-user routes add their own steps (invite link copied, past-user check result) when ULT-1396 and ULT-1393 settle those designs. They join this table on the same terms.
 
-Steps 1 to 5 count every signup. Steps 6 to 12 count only browsers that granted consent. `consent_share` is `entered / created` for the same day. The panel does not scale steps 6 to 12 by that share, because a user who declines can deposit at a different rate. The per-device path from entry to swept deposit stays on the consented events, in "New wallet activation funnel" and "Deposit-to-skip funnel".
+## How the dashboards read it
 
-## Candidates left out, and what each costs
+Onboarding rows share one `distinct_id` and carry only the hour, so the "Signup funnel" is a daily count ladder in HogQL, like the campaign "Waitlist funnel" (`packages/backend/zkmoney-api/src/posthog/seedSpec.ts:1584`). It counts events, not people: a reload counts again. The hourly job can resend an hour, so panels count distinct `uuid` (`seedSpec.ts:1872`).
 
-| Candidate | Decision | Cost |
+Every signup reports, so the steps need no consent caveat and a missing step is drop-off. The per-device onboarding funnels ("Onboarding funnel", "Tag branch", "Deposit-to-skip funnel") become count ladders. The usage panels that start at `wallet_entered` ("New wallet activation funnel", `seedSpec.ts:1281`) need a usage-stream first step, because `wallet_entered` leaves the usage stream.
+
+## What else changes from the old flow
+
+| Area | Change |
+| --- | --- |
+| Campaign pings and facts | Deleted with the campaign (ULT-1402). Both campaign dashboards go dead (`seedSpec.ts:1579`, `:1838`) |
+| Hand-off and admission | `handoff_received`, `handoff_adopted` and `admission_checked` are deleted with the bridge and the gate (ULT-1418, ULT-1419) |
+| Terms sheet | `registration_terms_accepted` is deleted. "Deposit-to-skip funnel" and "Deposit intent at terms" (`seedSpec.ts:765`, `:775`) lose their first step |
+| `entry` | `campaign` retires; `invite` is added for a friend's invite link (handoff frame 11) |
+| Consent copy | `ANALYTICS_CONSENT_COPY` and `ANALYTICS_SETTINGS_COPY` (`analytics.ts:159-163`) name "onboarding progress" as opt-in. Both must describe usage only, and the privacy policy must disclose the always-on onboarding counts |
+| Consent prompt | It leaves signup: "Create wallet" goes straight to Home. The wallet asks once after onboarding ends, and Settings keeps the toggle |
+| Usage panels | Send, Withdraw, Deposit (SIPA), Paylink, Health and Wallet geography keep working unchanged |
+
+The first deposit of a new account is a registration deposit. `deposit_swept` fires only from the SIPA deposit store (`packages/web-wallet/src/features/deposit/useSipaDeposits.ts:112`), so the usage "Deposit funnel" and the Activation panels may not see it. This is inferred, not verified.
+
+## Server-side facts
+
+Referral credit and past-user claims are server-side facts, and neither has a browser event. Today the campaign database records them (`invite_referral.reserved_at`, `packages/launch-campaign-web/src/api/invites.ts:201-205`; `eligibility_claim`, `src/api/eligibility.ts:32`), and the campaign facts forwarder copies them to PostHog (`src/api/factsForward.ts:109-140`). account-service keeps one `entitlements` row per person with the camp that earned the tag (`packages/backend/account-service/src/db/migrations/018_entitlements.sql`) and sends nothing to PostHog.
+
+In the new flow the claim server owns invites, referral credit (now a friend's first deposit) and the past-user check. The claim server needs a facts forwarder of the same shape as the campaign's, with day-truncated timestamps, a keyed uuid and the constant `distinct_id`, for tag draws, referral credits and past-user claims. Without it the "Referral credit" and "Tags earned by route" panels have no source.
+
+## Assumptions to confirm
+
+| Assumption | If false |
+| --- | --- |
+| Onboarding ends at the confirmed tag (row 16) | If it ends at the first swept deposit, row 16 moves to usage |
+| The consent prompt leaves signup and shows once after onboarding ends | If it stays at the end of signup, nothing in this table changes, but signup keeps one more screen |
+| Durations as rounded integers are acceptable on the onboarding stream | Bucket them like the passkey `elapsed` values |
+
+## Implementation issues
+
+| Issue | Work | Needs |
 | --- | --- | --- |
-| Tag drawn | Folded into steps 2 to 4: a failed draw is `signup_create_failed` with `step=draw`, and a passkey create follows only a drawn tag | The time between the draw response and the passkey prompt has no event. A tab closed in that gap counts as an attempt with no outcome |
-| Pay chosen | Folded into step 10: Pay is the only route this round, so `registration_deposit_shown` with the chosen-tag kind follows each successful Pay. A failed Pay is `action_failed` | A Pay click that ends with no address and no error, such as a closed tab, is not counted. Add the event when a second route ships |
-| `wallet_entered` on `web-signup` | Rejected: it fires after the consent answer, so a user who declined would send it after the no | Entries of users who declined are not counted. `signup_wallet_created` counts them one step earlier; only the prompt lies between |
-| A new `entry=signup` value | Rejected: `wallet_entered` fires only from the signup exit (`OnboardingScreen.tsx:684`), so the value would label every row and split none. A Create wallet visitor reports `entry=direct` | None |
-| Sheet opened, name checked and the ask on `web-signup` | Rejected: they happen on the deposit screen, after the answer | They count only browsers that granted consent |
-
-## Referral credit and past-user claims are server-side facts
-
-Both are server-side facts today, and neither has a browser event. Keep them server-side: a browser event would restate a fact that the server holds, and would need consent.
-
-| Fact | Where the server records it | PostHog copy today | After the campaign site closes |
-| --- | --- | --- | --- |
-| Referral credited | Campaign Postgres: `invite_referral.reserved_at`, set when the invited friend first reserves a tag (`packages/launch-campaign-web/src/api/invites.ts:201-205`) | `campaign_invite_reserved` from the facts forwarder (`src/api/factsForward.ts:136-140`), day-truncated, under the constant `distinct_id` `campaign` | account-service keeps one `entitlements` row per person with `camp`, and the first camp recorded stands (`packages/backend/account-service/src/db/migrations/018_entitlements.sql`). It records that a tag was earned through invites, not each credit. Nothing forwards it to PostHog |
-| Past user claimed | Campaign Postgres: `eligibility_claim` (`packages/launch-campaign-web/src/api/eligibility.ts:32`) | `campaign_eligibility_claimed` with `category` and `awarded` (`factsForward.ts:109-125`) | The same `entitlements` row, with the past-user camp. It is absent when the invites camp came first |
-
-The wallet sends no referral or invite-code data: in `packages/web-wallet/src` and `packages/front-core/src`, "invite" names only the name step of signup. No server table records a swept registration deposit; only the browser event in step 12 reports it. A server-side count of swept registrations needs the on-chain registration events, which no job reads today.
-
-## What implementation must change
-
-- zkmoney-api: a vocabulary entry per new pre-consent event beside `HANDOFF_EVENT_PROPS` (`events.ts:734`), routed by name before the generic path. Add the names to `FORWARDED_EVENTS`, to `PASSKEY_ROWS`, and to a new partial index with exactly that predicate, as migration `014_signup_forward_index.sql` does.
-- web-wallet: the new pre-consent events join `SignupEvent` (`analytics.ts:339`) and a vocabulary mirror like `SIGNUP_HANDOFF_VOCABULARY` (`analytics.ts:302`), with a drift test like `test/handoffHealth.test.ts:106`. They must not join `AnalyticsEvent`: `analyticsExportContract.test.ts` holds that union equal to `WALLET_USAGE_EVENTS` (`events.ts:25`), which gives consented rows a country.
-- The wallet has no traffic-source capture today. Step 1 needs one that resolves only to the closed `source` values and stores nothing else.
-- Seed: the new names join `KNOWN_EVENTS` (`seedSpec.ts:42`); `posthogSeed.test.ts` requires a panel for every exported event.
+| ULT-1425 | zkmoney-api projections and the hourly forward for every onboarding event | none |
+| ULT-1426 | Existing onboarding, `wallet_entered` and registration deposit events move to the onboarding stream | ULT-1425 |
+| ULT-1412 | New events: create attempted, tag drawn, onboarding failed | ULT-1425 |
+| ULT-1428 | Traffic source on `onboarding_started` | ULT-1425 |
+| ULT-1417 | Deposit-screen and sheet events, and `route` on `registration_deposit_shown` | ULT-1425 |
+| ULT-1427 | Consent prompt leaves signup; consent copy covers usage only | ULT-1426 |
+| ULT-1429 | Claim-server facts forwarder: draws, referral credits, past-user claims | ULT-1396, ULT-1393 |
+| ULT-1430 | A new account's first deposit in the usage deposit and activation panels | none |
+| ULT-1423, ULT-1424 | Signup funnel dashboard; repoint wallet panels and retire the campaign dashboards | ULT-1426 |
