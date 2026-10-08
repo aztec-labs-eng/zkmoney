@@ -167,12 +167,12 @@ iCloud Keychain passkeys do not depend on Google.
 
 The 1Password browser extension answers the passkey request inside the page, without the provider
 name zk.money checks at sign-up and, on a Mac, without your secret key. zk.money then shows "Save
-the passkey somewhere else" or "Try a different passkey manager", and when it can tell that an
-extension answers passkeys on the page, adds: "Your password manager's extension answered without
-the key material zk.money needs. If you use 1Password, turn it on in System Settings > General >
-AutoFill & Passwords (on Windows, in Settings > Passkeys), then dismiss the extension's pop-up so
-your browser's own prompt offers 1Password." The system's own prompt passes 1Password's answer with
-everything the wallet needs. Or choose the QR code option and use the 1Password app on your phone.
+the passkey somewhere else" or "Try a different passkey manager". Where 1Password is supported on
+this computer and zk.money can tell that an extension answers passkeys on the page, the card adds
+what the extension left out and the way past it: turn 1Password on in **System Settings > General >
+AutoFill & Passwords** (on Windows, in **Settings > Passkeys**), then dismiss the extension's pop-up
+so your browser's own prompt offers 1Password. That prompt passes 1Password's answer with everything
+the wallet needs. Or choose the QR code option and use the 1Password app on your phone.
 
 ### <span id="mac-wrong-key"></span>Your Mac's passkey does not open your wallet
 

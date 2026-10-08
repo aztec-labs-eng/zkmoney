@@ -153,21 +153,37 @@ describe("PasskeyRefusal", () => {
 
   it("adds the extension advice under the message when the screen says it applies, and only then", async () => {
     const e = new errors.NoPrfError()
-    const advised = { name: e.name, message: e.message, extensionAdvice: true }
+    const advised: RouteRefusal = {
+      name: e.name,
+      message: e.message,
+      extensionAdvice: "no-key-material",
+    }
+    const line = () => container.querySelector('[data-testid="passkey-extension-advice"]')
     await act(async () => root.render(<PasskeyRefusal error={advised} onRetry={() => {}} />))
-    const line = container.querySelector('[data-testid="passkey-extension-advice"]')!
-    expect(line.textContent).toBe(errors.EXTENSION_ADVICE_COPY)
+    expect(line()!.textContent).toBe(errors.EXTENSION_ADVICE_COPY["no-key-material"])
     // The refusal's own words stay the alert; the advice follows them.
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(e.message)
     expect(container.querySelector("h2")?.textContent).toBe("Try a different passkey manager")
     expect(container.querySelector('[data-testid="passkey-retry"]')).not.toBeNull()
 
+    // The screen says what the answer lacked; the card picks the sentence for it.
+    const unnamed = new errors.LaptopPasskeyRefusedError("unnamed", ["gpm", "1password"])
     await act(async () =>
       root.render(
-        <PasskeyRefusal error={{ ...advised, extensionAdvice: false }} onRetry={() => {}} />,
+        <PasskeyRefusal
+          error={{ name: unnamed.name, message: unnamed.message, extensionAdvice: "unnamed" }}
+          onRetry={() => {}}
+        />,
       ),
     )
-    expect(container.querySelector('[data-testid="passkey-extension-advice"]')).toBeNull()
+    expect(line()!.textContent).toBe(errors.EXTENSION_ADVICE_COPY.unnamed)
+
+    await act(async () =>
+      root.render(
+        <PasskeyRefusal error={{ ...advised, extensionAdvice: undefined }} onRetry={() => {}} />,
+      ),
+    )
+    expect(line()).toBeNull()
   })
 })
 

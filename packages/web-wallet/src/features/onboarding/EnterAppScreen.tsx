@@ -22,6 +22,7 @@ import {
   extensionAnswersPasskeys,
   inAppBrowserRefusal,
   isPasskeyPolicyError,
+  type ExtensionAdviceKind,
   type PasskeyAttemptHandle,
   type PasskeyClassification,
 } from "@obsidion/passkey-web"
@@ -167,8 +168,10 @@ const NO_RETRY = new Set<string>([
  * sign-ins gets the extension advice. The check cannot say the extension answered this request,
  * so the line is advice beside the refusal.
  */
-const extensionAdviceFor = (e: { name: string }): boolean =>
+const extensionAdviceFor = (e: { name: string }): ExtensionAdviceKind | undefined =>
   e.name === "NoPrfError" && currentDevicePosture() === "laptop" && extensionAnswersPasskeys("get")
+    ? "no-key-material"
+    : undefined
 
 /** The card each tag-diagnosis verdict shows. The chain marks no root, so it never asserts divergence. */
 function missDiagnosisCard(diagnosis: MissDiagnosis, tag: string): Refusal | undefined {

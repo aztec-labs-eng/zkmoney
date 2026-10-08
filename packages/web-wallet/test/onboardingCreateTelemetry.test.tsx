@@ -206,6 +206,7 @@ const continueAtSteps = () => press(() => byTestId("phone-steps-continue"))
 
 const PHONE_ONLY: LaptopCreation = { local: false, chromeTip: false }
 const MAC: LaptopCreation = { local: true, os: "macos", managers: ["apple", "gpm"], withdrawn: [] }
+const MAC_1P: LaptopCreation = { ...MAC, managers: ["apple", "gpm", "1password"] }
 const GPM_ANSWER = {
   authenticatorAttachment: "platform",
   backupEligible: true,
@@ -641,25 +642,45 @@ describe("signup create on this computer — passkey telemetry", () => {
       else delete (navigator as { credentials?: unknown }).credentials
     })
 
+    const unnamed = () => new LaptopPasskeyRefusedError("unnamed", ["gpm", "1password"])
+
     it.each([
-      ["an unnamed manager", () => new LaptopPasskeyRefusedError("unnamed", ["gpm"])],
-      ["no key material", () => new NoPrfError({ localManagers: ["gpm"] })],
-    ])("follows a refusal for %s when a script answers the page's creations", async (_n, error) => {
+      ["an unnamed manager", unnamed, EXTENSION_ADVICE_COPY.unnamed],
+      [
+        "no key material",
+        () => new NoPrfError({ localManagers: ["gpm", "1password"] }),
+        EXTENSION_ADVICE_COPY["no-key-material"],
+      ],
+    ])(
+      "follows a refusal for %s on a row that admits 1Password, when a script answers the page's creations",
+      async (_n, error, expected) => {
+        h.probeLaptopCreation.mockResolvedValue(MAC_1P)
+        install({ create: async () => null })
+        refusedCreate(UNNAMED_ANSWER, () => markPasskeyWritten(error()))
+        await toLocalSheet()
+        await press(() => byTestId("phone-steps-local"))
+        expect(byTestId("create-refused")!.dataset.reason).toBe(error().name)
+        expect(advice()?.textContent).toBe(expected)
+        expect(byTestId("passkey-leftover")).not.toBeNull()
+        expect(byTestId("passkey-phone")).not.toBeNull()
+      },
+    )
+
+    it("stays off on a row without 1Password, where following it would end in another refusal", async () => {
       install({ create: async () => null })
-      refusedCreate(UNNAMED_ANSWER, () => markPasskeyWritten(error()))
+      refusedCreate(UNNAMED_ANSWER, () =>
+        markPasskeyWritten(new LaptopPasskeyRefusedError("unnamed", ["apple", "gpm"])),
+      )
       await toLocalSheet()
       await press(() => byTestId("phone-steps-local"))
-      expect(byTestId("create-refused")!.dataset.reason).toBe(error().name)
-      expect(advice()?.textContent).toBe(EXTENSION_ADVICE_COPY)
-      expect(byTestId("passkey-leftover")).not.toBeNull()
-      expect(byTestId("passkey-phone")).not.toBeNull()
+      expect(byTestId("create-refused")!.dataset.reason).toBe("LaptopPasskeyRefusedError")
+      expect(advice()).toBeNull()
     })
 
     it("stays off where the browser's own prompt answers, and for a refusal that names its manager", async () => {
+      h.probeLaptopCreation.mockResolvedValue(MAC_1P)
       install({ create: Promise.resolve.bind(Promise) })
-      refusedCreate(UNNAMED_ANSWER, () =>
-        markPasskeyWritten(new LaptopPasskeyRefusedError("unnamed", ["gpm"])),
-      )
+      refusedCreate(UNNAMED_ANSWER, () => markPasskeyWritten(unnamed()))
       await toLocalSheet()
       await press(() => byTestId("phone-steps-local"))
       expect(byTestId("create-refused")!.dataset.reason).toBe("LaptopPasskeyRefusedError")
@@ -667,7 +688,7 @@ describe("signup create on this computer — passkey telemetry", () => {
 
       install({ create: async () => null })
       refusedCreate(APPLE_ANSWER, () =>
-        markPasskeyWritten(new LaptopPasskeyRefusedError("apple", ["gpm"])),
+        markPasskeyWritten(new LaptopPasskeyRefusedError("apple", ["gpm", "1password"])),
       )
       await press(() => byTestId("create-retry"))
       await press(() => byTestId("phone-steps-local"))

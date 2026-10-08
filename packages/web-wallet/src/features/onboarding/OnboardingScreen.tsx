@@ -73,6 +73,7 @@ import {
   isPasskeyCancelled,
   isPasskeyPolicyError,
   passkeyWritten,
+  type ExtensionAdviceKind,
   type LaptopCreation,
   type PasskeyAttemptContext,
   type PasskeyAttemptHandle,
@@ -276,6 +277,8 @@ type CreateAttempt = {
   route?: SignInRoute
   from?: SheetVariant
   reach: PhoneReach
+  /** The gate's decision for this laptop, so a refusal's advice names only what its row admits. */
+  creation?: LaptopCreation
   ticketAttemptId?: string
 }
 
@@ -283,14 +286,25 @@ type CreateAttempt = {
 type CreateRefusal = RouteRefusal & { from?: SheetVariant; ticketAttemptId?: string }
 
 /**
- * A sign-up refused for want of key material, or for a manager that withheld its id, while an
- * extension answers the page's creations gets the extension advice. The check cannot say the
- * extension answered this request, so the line is advice beside the refusal.
+ * A sign-up on this computer refused for want of key material, or for a manager that withheld its
+ * id, gets the extension advice where the row admits 1Password and an extension answers the page's
+ * creations. The check cannot say the extension answered this request, so the line is advice
+ * beside the refusal.
  */
-const extensionAdviceFor = (err: { name: string }): boolean =>
-  (err.name === "NoPrfError" ||
-    (err instanceof LaptopPasskeyRefusedError && err.kind === "unnamed")) &&
-  extensionAnswersPasskeys("create")
+function extensionAdviceFor(
+  err: { name: string },
+  attempted: CreateAttempt | undefined,
+): ExtensionAdviceKind | undefined {
+  if (attempted?.route !== "this-device" || !attempted.creation?.local) return undefined
+  if (!attempted.creation.managers.includes("1password")) return undefined
+  const kind: ExtensionAdviceKind | undefined =
+    err.name === "NoPrfError"
+      ? "no-key-material"
+      : err instanceof LaptopPasskeyRefusedError && err.kind === "unnamed"
+      ? "unnamed"
+      : undefined
+  return kind && extensionAnswersPasskeys("create") ? kind : undefined
+}
 
 const variantFor = (route?: SignInRoute): SheetVariant | undefined =>
   route === "this-device"
@@ -959,7 +973,7 @@ export function OnboardingScreen({
             name: err.name,
             message: err.message,
             leftover,
-            extensionAdvice: extensionAdviceFor(err),
+            extensionAdvice: extensionAdviceFor(err, attempted),
             ...attempted,
           })
         } else if (leftover) {
@@ -1114,7 +1128,7 @@ export function OnboardingScreen({
         })
         // A route means a laptop creation, the only gate that checks for a phone.
         if (route) attempt.notePhoneReach(reach)
-        const attempted: CreateAttempt = { route, from, reach }
+        const attempted: CreateAttempt = { route, from, reach, creation }
         attemptedRef.current = attempted
         if (ticketId && restartId) {
           restartTicketSignupAccount(config.rpId, ticketId, restartId)

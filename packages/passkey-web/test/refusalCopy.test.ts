@@ -576,14 +576,20 @@ describe("copy", () => {
     expect(LEFTOVER_PASSKEY_COPY.anchor).not.toMatch(/[#/]/)
   })
 
-  it("the extension advice says what answered, and how to let the system offer 1Password instead", () => {
-    expect(EXTENSION_ADVICE_COPY).toBe(
-      "Your password manager's extension answered without the key material zk.money needs. If you " +
-        "use 1Password, turn it on in System Settings > General > AutoFill & Passwords (on Windows, " +
-        "in Settings > Passkeys), then dismiss the extension's pop-up so your browser's own prompt " +
-        "offers 1Password.",
+  it("the extension advice says what the answer lacked, and how to let the system offer 1Password instead", () => {
+    const way =
+      "If you use 1Password, turn it on in System Settings > General > AutoFill & Passwords (on " +
+      "Windows, in Settings > Passkeys), then dismiss the extension's pop-up so your browser's own " +
+      "prompt offers 1Password."
+    expect(EXTENSION_ADVICE_COPY["no-key-material"]).toBe(
+      `Your password manager's extension answered without the key material zk.money needs. ${way}`,
+    )
+    expect(EXTENSION_ADVICE_COPY.unnamed).toBe(
+      `Your password manager's extension answered without naming itself. ${way}`,
     )
     // Advice, not a verdict: the check cannot say which surface answered.
-    expect(EXTENSION_ADVICE_COPY).not.toMatch(/refused|can't be used|isn't supported/i)
+    for (const line of Object.values(EXTENSION_ADVICE_COPY)) {
+      expect(line).not.toMatch(/refused|can't be used|isn't supported/i)
+    }
   })
 })

@@ -395,7 +395,7 @@ describe("EnterAppScreen refusals", () => {
       h.enterWithPasskey.mockRejectedValueOnce(new NoPrfError())
       await render()
       expect(refused()?.dataset.reason).toBe("NoPrfError")
-      expect(advice()?.textContent).toBe(EXTENSION_ADVICE_COPY)
+      expect(advice()?.textContent).toBe(EXTENSION_ADVICE_COPY["no-key-material"])
       expect(retry()).not.toBeNull()
     })
 
