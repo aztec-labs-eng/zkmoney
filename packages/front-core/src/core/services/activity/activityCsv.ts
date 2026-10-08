@@ -19,7 +19,6 @@ import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
 export const ACTIVITY_CSV_COLUMNS = [
   "Date (UTC)",
   "Type",
-  "Description",
   "Sent amount",
   "Sent currency",
   "Received amount",
@@ -57,7 +56,6 @@ interface Money {
 export interface ActivityCsvRow {
   timestampMs: number
   type: ActivityCsvType
-  description: string
   sent?: Money
   received?: Money
   fee?: Money
@@ -114,7 +112,6 @@ const TRANSACTION_ACTION: Record<Transaction["action"], TxRow | null> = {
   send: (tx) => ({
     ...txBase(tx),
     type: "Payment sent",
-    description: "Sent to another zk.money account",
     sent: txMoney(tx),
     counterparty: counterpartyOf(
       "toTag" in tx && tx.toTag ? tx.toTag : "to" in tx ? tx.to : undefined,
@@ -123,7 +120,6 @@ const TRANSACTION_ACTION: Record<Transaction["action"], TxRow | null> = {
   receive: (tx) => ({
     ...txBase(tx),
     type: "Payment received",
-    description: "Received from another zk.money account",
     received: txMoney(tx),
     counterparty: counterpartyOf(
       "from" in tx && tx.from ? tx.from : "senderL2Address" in tx ? tx.senderL2Address : undefined,
@@ -132,27 +128,22 @@ const TRANSACTION_ACTION: Record<Transaction["action"], TxRow | null> = {
   faucet: (tx) => ({
     ...txBase(tx),
     type: "Test funds",
-    description: "Test funds from the faucet, with no value",
     received: txMoney(tx),
   }),
   [PaylinkActionEnum.PAY]: (tx) => ({
     ...txBase(tx),
     type: "Payment link created",
-    description:
-      "Funds moved into a payment link, held until someone claims it or you take them back",
     sent: txMoney(tx),
     counterparty: "to" in tx && tx.to?.includes("@") ? tx.to : undefined,
   }),
   [PaylinkActionEnum.CLAIM]: (tx) => ({
     ...txBase(tx),
     type: "Payment link claimed",
-    description: "Claimed a payment link someone sent you",
     received: txMoney(tx),
   }),
   [PaylinkActionEnum.CLAIM_BACK]: (tx) => ({
     ...txBase(tx),
     type: "Payment link refunded",
-    description: "Funds returned from a payment link you created",
     received: txMoney(tx),
   }),
   // Status words, not movements: the funds move on the CLAIM and CLAIM_BACK rows.
@@ -169,20 +160,13 @@ type WithdrawalKind =
   | `savings-${NonNullable<WithdrawalRecord["skyMove"]>["direction"]}`
   | "balance"
 
-const WITHDRAWAL_KIND: Record<WithdrawalKind, { type: ActivityCsvType; description: string }> = {
-  "balance": { type: "Withdrawal", description: "Withdrew to an Ethereum address" },
-  "paylink": {
-    type: "Payment link paid to Ethereum",
-    description:
-      "A payment link paid straight to an Ethereum address, without passing through the balance",
-  },
-  "registration": { type: "Name registration", description: "Paid for a zk.money name" },
-  "migration": {
-    type: "Migration out",
-    description: "Own funds leaving the old network for the new one",
-  },
-  "savings-in": { type: "Savings deposit", description: "Own funds moved into savings" },
-  "savings-out": { type: "Savings withdrawal", description: "Own funds moved out of savings" },
+const WITHDRAWAL_TYPE: Record<WithdrawalKind, ActivityCsvType> = {
+  "balance": "Withdrawal",
+  "paylink": "Payment link paid to Ethereum",
+  "registration": "Name registration",
+  "migration": "Migration out",
+  "savings-in": "Savings deposit",
+  "savings-out": "Savings withdrawal",
 }
 
 function withdrawalKind(record: WithdrawalRecord): WithdrawalKind {
@@ -193,14 +177,11 @@ function withdrawalKind(record: WithdrawalRecord): WithdrawalKind {
 
 type DepositKind = NonNullable<SIPADepositRecord["intent"]> | "migration" | "request" | "deposit"
 
-const DEPOSIT_KIND: Record<DepositKind, { type: ActivityCsvType; description: string }> = {
-  deposit: { type: "Deposit", description: "Deposited from Ethereum" },
-  request: { type: "Payment request paid", description: "A payment request paid from Ethereum" },
-  registration: { type: "Deposit", description: "Deposit that also registered a zk.money name" },
-  migration: {
-    type: "Migration in",
-    description: "Own funds arriving on the new network from the old one",
-  },
+const DEPOSIT_TYPE: Record<DepositKind, ActivityCsvType> = {
+  deposit: "Deposit",
+  request: "Payment request paid",
+  registration: "Deposit",
+  migration: "Migration in",
 }
 
 type ItemRows = (item: ActivityItem, ctx: ItemContext) => ActivityCsvRow[]
@@ -230,9 +211,9 @@ export const ACTIVITY_CSV_COVERAGE = {
   transactionActions: Object.keys(TRANSACTION_ACTION),
   transactionStatuses: Object.keys(TRANSACTION_SETTLED),
   withdrawalPhases: Object.keys(WITHDRAWAL_SETTLED),
-  withdrawalKinds: Object.keys(WITHDRAWAL_KIND),
+  withdrawalKinds: Object.keys(WITHDRAWAL_TYPE),
   depositPhases: Object.keys(DEPOSIT_SETTLED),
-  depositKinds: Object.keys(DEPOSIT_KIND),
+  depositKinds: Object.keys(DEPOSIT_TYPE),
   itemKinds: Object.keys(ITEM_KIND),
 }
 
@@ -261,7 +242,6 @@ export function activityCsv(sources: ActivityCsvSources): string {
       [
         new Date(row.timestampMs).toISOString().replace("T", " ").slice(0, 19),
         row.type,
-        row.description,
         row.sent?.amount,
         row.sent?.currency,
         row.received?.amount,
@@ -319,28 +299,15 @@ function positive(amount: bigint, display: string, currency: string): Money | un
 }
 
 function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
-  const kind = WITHDRAWAL_KIND[withdrawalKind(record)]
   const amounts = withdrawalAmounts(record)
   const currency = record.tokenSymbol || WALLET_TOKEN_SYMBOL
-  const outcome =
-    record.phase === "recovered"
-      ? `. The swap could not complete; the ${currency} was recovered to ${
-          record.recoveryTarget ?? "your Ethereum address"
-        }`
-      : record.swapOutput
-      ? `. Swapped to ${record.swapOutput} on arrival`
-      : amounts.feeKnown
-      ? `. ${amounts.netDisplay} ${currency} arrived after fees`
-      : ""
+  const paidTo = (record.phase === "recovered" && record.recoveryTarget) || record.recipient
   return {
     timestampMs: record.endTime ?? record.startTime,
-    type: kind.type,
-    description: kind.description + outcome,
+    type: WITHDRAWAL_TYPE[withdrawalKind(record)],
     sent: { amount: amounts.grossDisplay, currency },
     fee: amounts.feeKnown ? positive(amounts.feeAtomic, amounts.feeDisplay, currency) : undefined,
-    counterparty: `Ethereum address ${record.recipient}${
-      record.recipientAlias ? ` (${record.recipientAlias})` : ""
-    }`,
+    counterparty: `Ethereum address ${paidTo}`,
     aztecTxHash: record.l2TxHash,
     ethereumTxHash: record.swapExecuteTxHash ?? record.recoveryTxHash ?? record.l1TxHash,
   }
@@ -348,8 +315,8 @@ function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
 
 function depositRow(record: SIPADepositRecord, ctx: ItemContext): ActivityCsvRow {
   const address = record.sipaAddress.toLowerCase()
-  const kind =
-    DEPOSIT_KIND[
+  const type =
+    DEPOSIT_TYPE[
       record.intent ??
         (ctx.migrationArrivals.has(address)
           ? "migration"
@@ -361,8 +328,7 @@ function depositRow(record: SIPADepositRecord, ctx: ItemContext): ActivityCsvRow
   const currency = record.tokenSymbol || WALLET_TOKEN_SYMBOL
   return {
     timestampMs: record.startTime,
-    type: kind.type,
-    description: kind.description,
+    type,
     received: { amount: amounts.netDisplay, currency },
     fee: amounts.feeKnown ? positive(amounts.feeAtomic, amounts.feeDisplay, currency) : undefined,
     counterparty: record.fundingFromAddress
