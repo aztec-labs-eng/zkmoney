@@ -6,7 +6,8 @@
  * still inside its claim window is reported separately: nothing can refund it until the window
  * closes, so the modal only announces it and the pending-migration store waits it out. The
  * migration-detected modal shows iff any historic deployment reports residuals — re-checked every
- * boot until drained, so there is no persisted "seen" state to go stale.
+ * boot until drained, so there is no persisted "seen" state to go stale. On a frozen portal the
+ * balance is what is still refundable: a refund pays on L1 and leaves the L2 notes in place.
  *
  * Each probe runs in its own try/catch: one failing deployment or probe must not hide residuals
  * the other probes found. A failed SIPA scan is reported as `incomplete`; it never opens the modal
@@ -36,8 +37,9 @@ export function countPendingWithdrawals(records: readonly WithdrawalRecord[]): n
 
 export interface HistoricResidualSummary {
   tuple: OxideEnvTuple
-  /** Private balance on the historic l2Token (raw units). */
+  /** Private balance on the historic l2Token (raw units); on a frozen portal, the refundable notes. */
   balance: bigint
+  frozen: boolean
   /** Swept-but-unclaimed SIPA deposits attributable to the historic portal. */
   sweptDeposits: number
   /** Broadcast SIPAs on the historic deployment that still hold L1 funds awaiting a sweep. */
@@ -59,6 +61,8 @@ export interface HistoricResidualDeps {
   current: OxideEnvTuple
   historic: OxideEnvTuple[]
   rows: Transaction[]
+  /** Refundable frozen-note total, or `undefined` while the portal is live. */
+  frozenNotes?(tuple: OxideEnvTuple): Promise<bigint | undefined>
   /**
    * Chain/PXE-only SIPA discovery for one historic deployment. The caller binds note sync, the
    * retiring token balance, and the L2 nullifier check because those need the unlocked wallet/node.
@@ -99,22 +103,39 @@ export async function probeHistoricResiduals(
   return Promise.all(
     deps.historic.map(async (tuple) => {
       let balance = 0n
+      let frozen = false
+      let incomplete = false
       try {
-        // Explicit-address pin — a service created without one captures the live registry slot.
-        const tokenService = await TokenService.create(
-          deps.wallet,
-          deps.account,
-          AztecAddress.fromStringUnsafe(tuple.l2Token),
-        )
-        balance = await tokenService.getBalance(deps.account)
+        const refundable = await deps.frozenNotes?.(tuple)
+        frozen = refundable !== undefined
+        if (refundable !== undefined) balance = refundable
       } catch (error) {
-        // Under-report; next boot retries.
-        console.warn(`[migration] balance probe failed for historic token ${tuple.l2Token}:`, error)
+        incomplete = true
+        console.warn(
+          `[migration] frozen-note probe failed for historic portal ${tuple.portal}:`,
+          error,
+        )
+      }
+      if (!frozen && !incomplete) {
+        try {
+          // Explicit-address pin — a service created without one captures the live registry slot.
+          const tokenService = await TokenService.create(
+            deps.wallet,
+            deps.account,
+            AztecAddress.fromStringUnsafe(tuple.l2Token),
+          )
+          balance = await tokenService.getBalance(deps.account)
+        } catch (error) {
+          // Under-report; next boot retries.
+          console.warn(
+            `[migration] balance probe failed for historic token ${tuple.l2Token}:`,
+            error,
+          )
+        }
       }
 
       let sweptDeposits = 0
       let inTransitDeposits = 0
-      let incomplete = false
       if (deps.sipaDiscovery) {
         try {
           const sources = await deps.sipaDiscovery.sources(tuple)
@@ -171,6 +192,7 @@ export async function probeHistoricResiduals(
       return {
         tuple,
         balance,
+        frozen,
         sweptDeposits,
         inTransitDeposits,
         paylinkEscrows,
