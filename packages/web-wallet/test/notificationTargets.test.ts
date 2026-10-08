@@ -20,8 +20,9 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
 }))
 
 const { notificationRoute } = await import("../src/ui/NotificationsPanel")
-const { bridgeDetailTarget, canFinalizeSavingsMove, detailNoticeFor, findBridgeItem } =
-  await import("../src/ui/screens/useActivityEntries")
+const { bridgeDetailTarget, detailNoticeFor, findBridgeItem, savingsMoveExitOffer } = await import(
+  "../src/ui/screens/useActivityEntries"
+)
 
 const SIPA = "0xAbCdEf0000000000000000000000000000000001"
 
@@ -146,23 +147,48 @@ describe("notification target -> activity detail", () => {
   })
 })
 
-describe("canFinalizeSavingsMove", () => {
-  it("lets a move in's burn be finalized by hand once its release is overdue, never a move out's", () => {
-    const stuck = {
-      phase: "finalizing_l1",
-      l2TxHash: "0xburn",
-      startTime: 0,
-      phaseEnteredAt: 0,
-    } as never
+describe("savingsMoveExitOffer", () => {
+  it("offers a stalled move's finalize in either direction, then the escrow's run once it is funded", () => {
     const later = Date.now() + 365 * 24 * 3_600_000
-    expect(canFinalizeSavingsMove({ direction: "in" }, stuck, later)).toBe(true)
-    expect(canFinalizeSavingsMove({ direction: "out" }, stuck, later)).toBe(false)
+    const sky = {
+      direction: "out",
+      factory: "0x00000000000000000000000000000000000000fa",
+      recipientCommitment: `0x${"02".repeat(32)}`,
+      recoveryCommitment: `0x${"03".repeat(32)}`,
+      relayerTip: "1",
+      nonce: `0x${"01".repeat(32)}`,
+    }
+    const burn = (extra: object) =>
+      ({
+        localId: "w1",
+        l2TxHash: "0xburn",
+        startTime: 0,
+        phaseEnteredAt: 0,
+        skyMove: sky,
+        ...extra,
+      } as never)
+    const move = (direction: "in" | "out", extra: object = {}) =>
+      ({
+        direction,
+        withdrawalLocalId: "w1",
+        escrow: "0x00000000000000000000000000000000000000ee",
+        nonce: sky.nonce,
+        ...extra,
+      } as never)
+    for (const direction of ["in", "out"] as const)
+      expect(savingsMoveExitOffer(move(direction), burn({ phase: "finalizing_l1" }), later)).toBe(
+        "finalize",
+      )
+    expect(savingsMoveExitOffer(move("out"), burn({ phase: "done", endTime: 0 }), later)).toBe(
+      "run",
+    )
     expect(
-      canFinalizeSavingsMove(
-        { direction: "in" },
-        { ...(stuck as object), finalizeTxHash: "0xf" } as never,
+      savingsMoveExitOffer(
+        move("out", { deposit: { inboxIndex: "1", amount: "1", claimed: false } }),
+        burn({ phase: "done", endTime: 0 }),
         later,
       ),
-    ).toBe(false)
+    ).toBeNull()
+    expect(savingsMoveExitOffer(move("in"), burn({ phase: "finalizing_l1" }), 1)).toBeNull()
   })
 })

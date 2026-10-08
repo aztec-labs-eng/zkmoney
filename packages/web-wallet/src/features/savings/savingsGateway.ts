@@ -13,6 +13,7 @@ import {
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
+  type TeeSigner,
 } from "@obsidion/sdk"
 import {
   buildSavingsMove,
@@ -192,6 +193,33 @@ export function moveSummary(
   return value === undefined ? `Savings to ${to}` : `${usdAtomicFloor(value)} to ${to}`
 }
 
+/** The Savings deployment's co-signer, which a burn out of Savings and its release need. */
+export async function connectSavingsSigner(
+  wallet: ObsidionWallet,
+  savings: OxideEnvTuple,
+): Promise<TeeSigner> {
+  const config = getConfig()
+  const signer = await createOxideTeeSignerSource({
+    l1RpcUrl: config.l1RpcUrl,
+    l1Chain: config.l1Chain,
+    transformEnclaveUrl: (url) => (config.enclaveUrl ? `${config.enclaveUrl}/rpc` : url),
+    getNode: () => wallet.node,
+    getTokenAddress: async () => AztecAddress.fromStringUnsafe(savings.l2Token),
+    getTuple: () => savings,
+  }).load()
+  if (!signer) throw new Error("The Savings co-signer isn't reachable. Try again in a moment.")
+  return signer
+}
+
+/** What finalizing a move out's burn by hand runs on: the Savings deployment and its co-signer. */
+export async function savingsFinalizeDeployment(
+  wallet: ObsidionWallet,
+): Promise<{ tuple: OxideEnvTuple; signer: TeeSigner }> {
+  const tuple = await getSavingsTuple(getConfig())
+  if (!tuple) throw new Error("Savings isn't available on this network.")
+  return { tuple, signer: await connectSavingsSigner(wallet, tuple) }
+}
+
 export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): SavingsSource {
   const config = getConfig()
   const client = l1PublicClient(config)
@@ -211,17 +239,9 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
   })
   // Reads and claims need no co-signer; only a burn out of Savings does, so it connects then, and
   // a failed connect is tried again on the next move out.
-  const savingsSigner = once(async () => {
-    const { savings } = await deployments()
-    return createOxideTeeSignerSource({
-      l1RpcUrl: config.l1RpcUrl,
-      l1Chain: config.l1Chain,
-      transformEnclaveUrl: (url) => (config.enclaveUrl ? `${config.enclaveUrl}/rpc` : url),
-      getNode: () => deps.wallet.node,
-      getTokenAddress: async () => AztecAddress.fromStringUnsafe(savings.l2Token),
-      getTuple: () => savings,
-    }).load()
-  })
+  const savingsSigner = once(async () =>
+    connectSavingsSigner(deps.wallet, (await deployments()).savings),
+  )
   const vault = once<Address>(async () =>
     readSavingsVault(client, tupleField((await deployments()).savings, "portal")),
   )
