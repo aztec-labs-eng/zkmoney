@@ -36,6 +36,7 @@ import { DepositFact } from "../../ui/screens/DepositFact"
 import { useUserFlowActive } from "../provingGate"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
+import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { Warning } from "../../ui/Warning"
@@ -478,6 +479,7 @@ export function WithdrawFreshModal({
               problem && <LimitNotice operation="withdrawal" problem={problem} />
             )}
           </div>
+          <LocalPasskeyHint />
           <PrimaryGradientButton
             title={busy ? busyLabel : ready ? "Withdraw privately" : "Connecting…"}
             isDisabled={!ready || !valid || overspent || !confirmable || busy}
