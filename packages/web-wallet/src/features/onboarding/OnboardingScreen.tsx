@@ -135,8 +135,8 @@ import {
   type OnboardingKeys,
   type PasskeyHints,
 } from "./oxideOnboarding"
-import { clearNameGrant, scopeNameGrant } from "./nameGrant"
-import { routeGrantIsCurrent } from "./nameAvailability"
+import { clearNameGrant, scopeNameGrant, stashDrawnGrant } from "./nameGrant"
+import { drawTag, routeGrantIsCurrent } from "./nameAvailability"
 import {
   abandonPendingRegistration,
   buildWebDetectionDeps,
@@ -152,6 +152,7 @@ import { noteRegistrationDepositSeen } from "./registrationRailSync"
 import { useRegistrationStage } from "./openRegistration"
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { InvitationChrome } from "./InvitationChrome"
+import { CreateWalletStep } from "./steps/CreateWalletStep"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
 import { ConnectPendingNotice } from "../contacts/ConnectPendingNotice"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
@@ -436,6 +437,22 @@ export function OnboardingScreen({
       : ownRecord(getPendingStore().current()),
   )
   const [mock] = useState(mockOnboarding)
+  // A visitor with nothing here yet: no account, no record, no link naming a tag.
+  const [freshStart] = useState(
+    () =>
+      !mock &&
+      !embedded &&
+      !fromPaylink &&
+      !routeHandle &&
+      !openRecord &&
+      !resuming &&
+      !recoveryVisit &&
+      !hasRouteGrant &&
+      !loadWalletIdentity(),
+  )
+  // This signup's tag was drawn: the claim must come back at the free price.
+  const [drawn, setDrawn] = useState(false)
+  const [drawnReady, setDrawnReady] = useState(false)
   const [step, setStepState] = useState<Step>(
     () =>
       mock?.step ??
@@ -780,6 +797,40 @@ export function OnboardingScreen({
     inviteGen.current++
     setInviteBusy(false)
   }
+
+  /** "Create wallet": the claim server draws the tag, and the passkey and claim run at once. */
+  const createDrawnWallet = async () => {
+    setInviteNotice(undefined)
+    setInviteBusy(true)
+    const gen = ++inviteGen.current
+    try {
+      const { tag, grantToken } = await drawTag()
+      if (gen !== inviteGen.current) return
+      stashDrawnGrant(tag, grantToken)
+      setHandle(tag)
+      setDrawn(true)
+      depositIntentRef.current = false
+      // An in-app browser holds at the terms sheet, which explains why no passkey can start.
+      if (inAppHold) setStep("terms")
+      else {
+        setStep("create")
+        setDrawnReady(true)
+      }
+    } catch (err) {
+      if (gen !== inviteGen.current) return
+      fireEvent("action_failed", { action: "draw_tag", code: failureCode(err) })
+      setInviteNotice({ kind: "error", message: "Couldn't pick a tag for you. Try again." })
+    } finally {
+      if (gen === inviteGen.current) setInviteBusy(false)
+    }
+  }
+  // Runs from the render that holds the drawn tag, so the claim reads it.
+  useEffect(() => {
+    if (!drawnReady) return
+    setDrawnReady(false)
+    void createAccountStep()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per draw
+  }, [drawnReady])
 
   /** Every ticket claim retry must use its durable account binding and loaded account stores. */
   const resumeTicketWithKeys = (keys: OnboardingKeys, previousStorageId = getActiveStorageId()) => {
@@ -2033,7 +2084,7 @@ export function OnboardingScreen({
       restartAfterLoss(current.tag)
     }
   }
-  const expectedEarned = freeHint || terms?.earnedExpected === true || depositAdmitted
+  const expectedEarned = freeHint || terms?.earnedExpected === true || depositAdmitted || drawn
   useEffect(() => {
     if (!freeHint || !record) return
     const saved = loadRegistrationTerms(record.account, record.tag)
@@ -3046,20 +3097,30 @@ export function OnboardingScreen({
           <LostRegistrationNoticeCard onlyTag={passkeyEntry ? routeHandle : undefined} />
         </>
       )}
-      <InvitationStep
-        initialHandle={routeHandle ?? openRecord?.tag ?? undefined}
-        busy={inviteBusy}
-        header={inviteHeader}
-        notice={step === "invite" ? inviteNotice : undefined}
-        checkAvailability={step === "invite" && !passkeyEntry}
-        grant={routeGrant}
-        resuming={resuming}
-        boundGrantOwner={boundGrantOwner}
-        onBoundGrant={(tag) => go(`/enter?handle=${encodeURIComponent(tag)}&bound=1`)}
-        onUnlock={(h) => void unlockAccess(h)}
-        onLogIn={logIn}
-        onCancelSignIn={cancelUnlock}
-      />
+      {freshStart ? (
+        <CreateWalletStep
+          busy={inviteBusy}
+          notice={step === "invite" ? inviteNotice : undefined}
+          onCreate={() => void createDrawnWallet()}
+          onLogIn={logIn}
+          onCancel={cancelUnlock}
+        />
+      ) : (
+        <InvitationStep
+          initialHandle={routeHandle ?? openRecord?.tag ?? undefined}
+          busy={inviteBusy}
+          header={inviteHeader}
+          notice={step === "invite" ? inviteNotice : undefined}
+          checkAvailability={step === "invite" && !passkeyEntry}
+          grant={routeGrant}
+          resuming={resuming}
+          boundGrantOwner={boundGrantOwner}
+          onBoundGrant={(tag) => go(`/enter?handle=${encodeURIComponent(tag)}&bound=1`)}
+          onUnlock={(h) => void unlockAccess(h)}
+          onLogIn={logIn}
+          onCancelSignIn={cancelUnlock}
+        />
+      )}
     </>
   )
 
