@@ -1,0 +1,140 @@
+/**
+ * The Savings source's move flow up to the burn: a move out connects its co-signer then, and tries
+ * again after a failed connect; a move whose fees rose since its review stops before burning.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { SavingsMoveStorage, type SavingsQuote } from "@obsidion/front-core"
+import { InMemoryStorageAdapter } from "./support/memoryStorage"
+
+const h = vi.hoisted(() => ({
+  signerLoad: vi.fn(),
+  quote: vi.fn(),
+  setTeeSigner: vi.fn(),
+  runBurn: vi.fn(),
+}))
+const moves = new SavingsMoveStorage(new InMemoryStorageAdapter())
+const TUPLE = {
+  portal: `0x${"71".repeat(20)}`,
+  token: `0x${"da".repeat(20)}`,
+  l2Token: `0x${"2b".repeat(32)}`,
+  l2Broadcaster: `0x${"2c".repeat(32)}`,
+}
+
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  TokenService: {
+    create: async () => ({
+      getBalance: async () => 10n ** 30n,
+      setTeeSigner: h.setTeeSigner,
+      fetchTokenInformation: async () => ({ symbol: "sUSDS" }),
+    }),
+  },
+  registerBroadcaster: async () => ({}),
+}))
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  createOxideTeeSignerSource: () => ({ load: h.signerLoad }),
+  quoteSavingsMove: h.quote,
+  resolveSkyFactory: async () => ({}),
+  buildSavingsMove: async () => ({
+    escrow: `0x${"ee".repeat(20)}`,
+    nonce: `0x${"01".repeat(32)}`,
+    recipientCommitment: `0x${"02".repeat(32)}`,
+    skyMove: {},
+    escrowOptions: {},
+  }),
+}))
+vi.mock("../src/config/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/env")>()),
+  getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
+}))
+vi.mock("../src/config/oxideTuple", () => ({
+  getOxideTuple: async () => TUPLE,
+  getAssetTuple: async () => undefined,
+  l1PublicClient: () => ({ getBlockNumber: async () => 100n }),
+}))
+vi.mock("../src/features/fees/fpcFundingCut", () => ({ fpcFundingCut: async () => 0n }))
+vi.mock("../src/features/limits/withdrawalLimit", () => ({ assertWithinWithdrawalLimit: () => {} }))
+vi.mock("../src/features/onboarding/claimSponsorship", () => ({
+  claimSponsorContext: async () => ({}),
+}))
+vi.mock("../src/features/operations/operations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/operations/operations")>()),
+  runOperation: (_meta: unknown, run: (op: unknown) => unknown) => run({ operationId: "op-1" }),
+}))
+vi.mock("../src/features/withdraw/withdrawGateway", () => ({
+  getWithdrawalStore: () => ({ get: () => undefined }),
+  noteSponsoredMine: () => {},
+  ownSwapRecoverer: async () => ({ secret: {}, account: {} }),
+  runBurn: h.runBurn,
+  withdrawalOptions: async () => ({}),
+}))
+vi.mock("../src/features/savings/savingsMoveStore", () => ({ getSavingsMoveStore: () => moves }))
+
+const { createSavingsSource } = await import("../src/features/savings/savingsGateway")
+const { SavingsQuoteChangedError } = await import("../src/features/savings/quoteChanged")
+
+const quoteOf = (net: bigint): SavingsQuote => ({
+  direction: "in",
+  amount: 100n,
+  value: 100n,
+  releaseTip: 1n,
+  sourceCut: 0n,
+  escrowTip: 1n,
+  arrivalCut: 0n,
+  escrowFunding: 1n,
+  net,
+  fee: 100n - net,
+})
+const source = () =>
+  createSavingsSource(
+    {
+      wallet: {},
+      account: { getAddress: () => ({}) },
+      contractService: {},
+      tokenService: {
+        getBalance: async () => 10n ** 30n,
+        fetchTokenInformation: async () => ({ symbol: "DAI" }),
+      },
+    } as never,
+    TUPLE as never,
+  )
+
+beforeEach(async () => {
+  await moves.load()
+  for (const fn of Object.values(h)) fn.mockReset()
+  h.runBurn.mockResolvedValue({
+    record: { localId: "w1", startTime: 1 },
+    result: undefined,
+  })
+})
+
+describe("createSavingsSource move", () => {
+  it("connects the Savings co-signer before a move out, and tries again after a failed connect", async () => {
+    const signer = { id: "tee" }
+    h.signerLoad.mockRejectedValueOnce(new Error("TEE not registered")).mockResolvedValue(signer)
+    h.quote.mockResolvedValue(quoteOf(90n))
+    const savings = source()
+    await savings.read().catch(() => {})
+    expect(h.signerLoad).not.toHaveBeenCalled()
+    await expect(savings.move("out", 100n, () => {})).rejects.toThrow("TEE not registered")
+    expect(h.runBurn).not.toHaveBeenCalled()
+    await savings.move("out", 100n, () => {})
+    expect(h.setTeeSigner).toHaveBeenCalledWith(signer)
+    expect(h.runBurn).toHaveBeenCalledTimes(1)
+  })
+
+  it("stops a move whose fees rose since its review, with the new quote, and burns at the reviewed fees", async () => {
+    const savings = source()
+    h.quote.mockResolvedValue(quoteOf(90n))
+    await savings.quote("in", 100n)
+    h.quote.mockResolvedValue(quoteOf(80n))
+    const refused = savings.move("in", 100n, () => {})
+    await expect(refused).rejects.toBeInstanceOf(SavingsQuoteChangedError)
+    await expect(refused).rejects.toMatchObject({ quote: { net: 80n } })
+    expect(h.runBurn).not.toHaveBeenCalled()
+    // The refused move's quote is now the one reviewed: confirming it again burns.
+    await savings.move("in", 100n, () => {})
+    expect(h.runBurn).toHaveBeenCalledTimes(1)
+  })
+})

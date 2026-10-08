@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   clearClaimStash: vi.fn(),
   endpoints: {} as Record<"node" | "l1Rpc" | "enclave", { source: string; isDefault: boolean }>,
   savings: { available: false, position: null as unknown, hydrated: false, moves: [] as unknown[] },
+  activityReads: 0,
+  growing: false,
   savingsLedger: undefined as
     | {
         putIn: bigint
@@ -42,7 +44,9 @@ vi.mock("@obsidion/front-core", () => ({
   isPaylinkWindowRevert: () => false,
   INTERRUPTED_ERRORS: {},
   // Flat between reads: the estimate is the last read value.
-  projectValueAtomic: (value: bigint) => value,
+  // A micro-dollar a millisecond while a test asks the value to grow.
+  projectValueAtomic: (value: bigint, readAt: number, now: number) =>
+    state.growing ? value + BigInt(now - readAt) * 10n ** 12n : value,
   // As the real one: unknown while a counted move lacks its figure.
   savingsEarned: (
     ledger: { putIn: bigint; takenOut: bigint; excluded: unknown[] },
@@ -193,15 +197,18 @@ vi.mock("../src/ui/hooks", async (original) => ({
   writeClipboard: vi.fn(),
 }))
 vi.mock("../src/ui/screens/useActivityEntries", () => ({
-  useActivityEntries: () => ({
-    entries: [
-      { id: "request", incomingRequest: true, node: (<div>Incoming request</div>) as ReactNode },
-    ],
-    savingsEntries: [],
-    savingsHydrated: true,
-    savingsLedger: state.savingsLedger,
-    hydrated: true,
-  }),
+  useActivityEntries: () => {
+    state.activityReads++
+    return {
+      entries: [
+        { id: "request", incomingRequest: true, node: (<div>Incoming request</div>) as ReactNode },
+      ],
+      savingsEntries: [],
+      savingsHydrated: true,
+      savingsLedger: state.savingsLedger,
+      hydrated: true,
+    }
+  },
 }))
 import { HomeScreen } from "../src/ui/screens/HomeScreen"
 import { resetRunningClaimsForTests } from "../src/features/paylink/useClaimLinkFlow"
@@ -377,11 +384,12 @@ describe("Savings Home", () => {
     await renderHome(true, "/savings")
     const cta = host.querySelector(".ww-home__cta")!
     expect(cta).not.toBeNull()
-    expect(cta.querySelector(".ww-home__deposit-art.ww-savings-art")).not.toBeNull()
-    expect(cta.querySelector(".ww-savings-art__coin img")).not.toBeNull()
+    expect(cta.querySelector(".ww-home__deposit-art .ww-savings-art__coin img")).not.toBeNull()
     expect(cta.querySelector(".ww-home__deposit-coins")).toBeNull()
     expect(cta.querySelector(".ww-home__deposit-token")).toBeNull()
-    expect(cta.querySelector(".ww-savings-art__chip")?.textContent).toBe("$Add to Savings")
+    // The art carries no label: the button under it is the one "Add to Savings".
+    expect(cta.querySelector(".ww-home__deposit-art")?.textContent).toBe("")
+    expect(cta.textContent).toBe("Add to Savings")
     expect(cta.textContent).not.toContain("From Main")
     expect(host.textContent).not.toContain("Deposit funds")
     expect(host.querySelector(".ww-home-txns")).toBeNull()
@@ -424,6 +432,27 @@ describe("Savings earnings", () => {
     shares: 100n * WAD,
     excluded: [] as { withdrawalLocalId: string; reason: string; backfilling: boolean }[],
   })
+  it("ticks the balance and the earnings without rebuilding the activity feed", async () => {
+    vi.useFakeTimers()
+    try {
+      state.growing = true
+      state.savings = { ...funded, position: { ...funded.position, apy: 0.05, readAt: Date.now() } }
+      state.savingsLedger = ledger(980n * WAD)
+      await renderHome(true, "/savings")
+      const digits = () => host.querySelector('[data-testid="savings-balance"] small')?.textContent
+      const earned = () => host.querySelector(".ww-home__earned small")?.textContent
+      const before = { reads: state.activityReads, digits: digits(), earned: earned() }
+      expect(before.digits).toBeTruthy()
+      await act(async () => void (await vi.advanceTimersByTimeAsync(600)))
+      expect(digits()).not.toBe(before.digits)
+      expect(earned()).not.toBe(before.earned)
+      expect(state.activityReads).toBe(before.reads)
+    } finally {
+      state.growing = false
+      vi.useRealTimers()
+    }
+  })
+
   it("says what the position earned to date: its value plus what left, less what was put in", async () => {
     state.savings = funded
     state.savingsLedger = ledger(980n * WAD, 30n * WAD, 2)

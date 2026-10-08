@@ -10,6 +10,7 @@ import {
 } from "@obsidion/web-ds"
 import {
   type SavingsDirection,
+  type SavingsPosition,
   savingsEarned,
   savingsEarningsPending,
   useBalance,
@@ -192,6 +193,32 @@ function CustomEndpointsPill({
   )
 }
 
+/**
+ * A Savings figure carried to now at its rate, its small digits ticking (more of them on a small
+ * balance); the tick re-renders only this. `at` maps the carried value to the figure shown.
+ */
+function TickingUsd({
+  position,
+  at,
+}: {
+  position: SavingsPosition | null
+  at: (value: bigint) => bigint
+}) {
+  const estimate = useSavingsEstimate(position, true)
+  if (estimate.value === undefined) return null
+  const value = at(estimate.value)
+  if (!estimate.ticking) return <>{usdAtomicFloor(value)}</>
+  const { whole, ticking } = splitTicking(value)
+  return (
+    <>
+      {whole}
+      <small aria-hidden title={ESTIMATE_TITLE}>
+        {ticking}
+      </small>
+    </>
+  )
+}
+
 export function HomeScreen() {
   // Track registration deposits once their claim inputs are available.
   useEffect(() => {
@@ -229,26 +256,13 @@ export function HomeScreen() {
   const apy = savings.position?.apy
   const apyLabel = apy === undefined ? undefined : `${apyPercent(apy)} APY`
   const mainText = hideBal ? HIDDEN : usdBalance(walletBalance)
-  // Between reads the Savings value is carried to now at its rate; its small digits tick, more of them on a small balance.
-  const estimate = useSavingsEstimate(savings.position, !hideBal)
-  const figure = (value: bigint | undefined) =>
-    value === undefined
-      ? undefined
-      : estimate.ticking
-      ? splitTicking(value)
-      : { whole: usdAtomicFloor(value), ticking: undefined }
-  const savingsFigure = figure(estimate.value)
-  const totalFigure = figure(
+  // The last read value; the ticking figures carry it to now in their own components.
+  const estimate = useSavingsEstimate(savings.position, false)
+  const savingsValueText = estimate.value === undefined ? undefined : usdAtomicFloor(estimate.value)
+  const totalValue =
     estimate.value !== undefined && balanceKnown
       ? parseUnits(walletBalance, DEFAULT_DECIMALS) + estimate.value
-      : undefined,
-  )
-  const digits = (f: typeof savingsFigure) =>
-    f?.ticking ? (
-      <small aria-hidden title={ESTIMATE_TITLE}>
-        {f.ticking}
-      </small>
-    ) : null
+      : undefined
   const {
     entries,
     savingsEntries,
@@ -258,7 +272,7 @@ export function HomeScreen() {
     requestsUnavailable,
     detailModals,
   } = useActivityEntries()
-  const savingsText = hideBal ? HIDDEN : savingsFigure?.whole ?? "—"
+  const savingsText = hideBal ? HIDDEN : savingsValueText ?? "—"
   // Earnings to date: the value (ticking when it ticks) plus what left, less what was put in.
   // Shown once the position's value is read, while there is a position or a counted move, and
   // only when every counted move has its figures.
@@ -270,19 +284,12 @@ export function HomeScreen() {
     earnable && savingsLedger && estimate.value !== undefined
       ? savingsEarned(savingsLedger, estimate.value)
       : undefined
-  // A gain ticks like the balance, so a tiny one visibly moves; a loss reads plain.
-  const earnedFigure =
-    earned === undefined
-      ? undefined
-      : earned < 0n
-      ? { whole: usdAtomicFloor(earned), ticking: undefined }
-      : figure(earned)
   // Figures still being read from the escrow runs: the slot says so instead of going blank.
   const calculating =
     earnable && !!savingsLedger && earned === undefined && savingsEarningsPending(savingsLedger)
   // Nothing in the slot: the console says why, with every input, once per change.
   const hiddenKey =
-    onSavings && !hideBal && !earnedFigure && !calculating
+    onSavings && !hideBal && earned === undefined && !calculating
       ? [
           savings.hydrated,
           savings.position?.shares,
@@ -318,7 +325,7 @@ export function HomeScreen() {
     // Keyed on what the line would say, so it prints once per change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hiddenKey])
-  const totalText = hideBal ? HIDDEN : totalFigure?.whole ?? "—"
+  const totalText = hideBal ? HIDDEN : totalValue === undefined ? "—" : usdAtomicFloor(totalValue)
   const balanceText = onSavings ? savingsText : mainText
   const balanceShown = onSavings ? savings.hydrated : balanceKnown
   const syncing = !onSavings && balanceKnown && balanceSyncing
@@ -460,11 +467,14 @@ export function HomeScreen() {
             data-testid={onSavings ? "savings-balance" : "wallet-balance"}
             aria-busy={syncing}
           >
-            {balanceText}
-            {onSavings && !hideBal && digits(savingsFigure)}
+            {onSavings && !hideBal && savingsValueText !== undefined ? (
+              <TickingUsd position={savings.position} at={(value) => value} />
+            ) : (
+              balanceText
+            )}
           </span>
         )}
-        {onSavings && (apyLabel || (!hideBal && (earnedFigure || calculating))) && (
+        {onSavings && (apyLabel || (!hideBal && (earned !== undefined || calculating))) && (
           <div className="ww-home__balance-meta">
             {apyLabel && (
               <span
@@ -474,16 +484,23 @@ export function HomeScreen() {
                 {apyLabel}
               </span>
             )}
-            {!hideBal && earnedFigure && earned !== undefined && (
+            {!hideBal && earned !== undefined && (
               <span className="ww-home__earned" title={EARNED_TITLE}>
                 <b data-positive={earned > 0n || undefined}>
                   {earned > 0n ? "+" : ""}
-                  {earnedFigure.whole}
-                  {digits(earnedFigure)} earned
+                  {earned < 0n || !savingsLedger ? (
+                    usdAtomicFloor(earned)
+                  ) : (
+                    <TickingUsd
+                      position={savings.position}
+                      at={(value) => savingsEarned(savingsLedger, value) ?? earned}
+                    />
+                  )}{" "}
+                  earned
                 </b>
               </span>
             )}
-            {!hideBal && !earnedFigure && calculating && (
+            {!hideBal && earned === undefined && calculating && (
               <span className="ww-home__earned" title={EARNED_TITLE}>
                 <b data-testid="earned-calculating">Calculating earnings…</b>
               </span>

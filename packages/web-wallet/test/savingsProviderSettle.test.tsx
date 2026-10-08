@@ -91,4 +91,32 @@ describe("WebSavingsProvider", () => {
     await act(async () => void (await withdrawals.create(burn("w-sky", true))))
     await vi.waitFor(() => expect(h.settle).toHaveBeenCalledTimes(2))
   })
+
+  it.each([
+    ["failed", 1],
+    ["l2_mined", 4],
+  ] as const)(
+    "with a pending move whose burn is %s, settles %i times over 90 seconds",
+    async (phase, passes) => {
+      vi.useFakeTimers()
+      try {
+        await moves.put({
+          direction: "in",
+          withdrawalLocalId: "w-move",
+          escrow: `0x${"e1".repeat(20)}`,
+          nonce: `0x${"03".repeat(32)}`,
+          recipientCommitment: `0x${"2c".repeat(32)}`,
+          amount: "1",
+          startTime: 1,
+        })
+        await withdrawals.create({ ...burn("w-move", true), phase })
+        await act(async () => root.render(<WebSavingsProvider>{null}</WebSavingsProvider>))
+        await act(async () => void (await vi.advanceTimersByTimeAsync(90_000)))
+        expect(h.settle).toHaveBeenCalledTimes(passes)
+      } finally {
+        await moves.remove("w-move")
+        vi.useRealTimers()
+      }
+    },
+  )
 })

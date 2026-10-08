@@ -45,6 +45,23 @@ describe("savingsMoveFigure", () => {
     })
     expect(savingsMoveFigure(landed, "main", PRICE)).toBe((95n * ONE) / 10n)
   })
+
+  it("debits Savings for a move out with what the vault paid, once read, whatever the price is now", () => {
+    const read = move({
+      direction: "out",
+      amount: (10n * ONE).toString(),
+      value: ((1070n * ONE) / 100n).toString(),
+      vault: {
+        txHash: "0x01",
+        assets: ((1060n * ONE) / 100n).toString(),
+        shares: (10n * ONE).toString(),
+      },
+    })
+    expect(savingsMoveFigure(read, "savings", PRICE)).toBe((1060n * ONE) / 100n)
+    expect(savingsMoveFigure({ ...read, value: undefined }, "savings", PRICE * 2n)).toBe(
+      (1060n * ONE) / 100n,
+    )
+  })
 })
 
 describe("savingsEtaCopy", () => {

@@ -201,6 +201,43 @@ describe("MoveFundsSheet", () => {
     )
   })
 
+  it("keeps the review on screen when a position refresh re-quotes it and the quote fails", async () => {
+    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+    type("21")
+    await settle()
+    act(() => button("Review").click())
+    expect(host.textContent).toContain("Confirm move")
+    state.position = { ...state.position!, value: 106n * ONE }
+    state.quote.mockRejectedValue(new Error("rpc down"))
+    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+    await settle()
+    expect(button("Confirm move").disabled).toBe(true)
+    expect(host.querySelector(".ww-pay__error")).not.toBeNull()
+    expect(host.textContent).toContain("From")
+  })
+
+  it("shows the new figures to confirm again when fees rose after the review", async () => {
+    const { SavingsQuoteChangedError } = await import("../src/features/savings/quoteChanged")
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    act(() => button("Review").click())
+    const higher = {
+      direction: "in",
+      amount: 10n * ONE,
+      value: 10n * ONE,
+      net: 7n * ONE,
+      fee: 3n * ONE,
+    }
+    state.move.mockRejectedValueOnce(new SavingsQuoteChangedError(higher as never))
+    await act(async () => button("Confirm move").click())
+    expect(host.textContent).toContain(
+      "Fees went up since your review: $3.00 now. Nothing was sent.",
+    )
+    expect(host.textContent).toContain("L1 fee$3.00")
+    expect(button("Confirm move").disabled).toBe(false)
+  })
+
   it("moves in the whole DAI balance for MAX, past the cent the field shows", async () => {
     state.balance = 50n * ONE + (129999n * ONE) / 1_000_000n
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
