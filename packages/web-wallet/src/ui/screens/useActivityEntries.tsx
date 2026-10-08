@@ -51,6 +51,7 @@ import {
   withoutAnsweredRequests,
   worstWithdrawalPhase,
   WITHDRAWAL_TERMINAL_PHASES,
+  type ActivityCsvSources,
   type ActivityItem,
   type BridgeActivityItem,
   type PaymentRequest,
@@ -464,6 +465,8 @@ export interface ActivityEntriesState {
   /** The contacts could not be read, so incoming requests are hidden. The directory retries. */
   requestsUnavailable: boolean
   detailModals: ReactNode
+  /** The stored records behind the feed, for the accounting export. */
+  csvSources: ActivityCsvSources
 }
 
 /**
@@ -1263,6 +1266,7 @@ export function useActivityEntries(): ActivityEntriesState {
       (directory.hydrated || directory.failed) &&
       !catchingUp,
     requestsUnavailable: directory.failed,
+    csvSources: { transactions, items, requests },
     detailModals: (
       <>
         {registrationDeposit?.modal}

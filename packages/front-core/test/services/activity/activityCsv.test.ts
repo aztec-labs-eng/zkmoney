@@ -1,0 +1,299 @@
+/**
+ * The accounting CSV. Each table below names every stored kind the export knows, with the row it
+ * must produce. A kind added to the source types fails the front-core build until the export maps
+ * it, and then fails here until this file pins what it reports.
+ */
+import { describe, expect, it } from "vitest"
+import { parseUnits } from "viem"
+import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import type { SIPADepositRecord } from "../../../src/core/services/deposits/SIPADepositStore"
+import type { ActivityItem } from "../../../src/core/services/bridge/BridgeActivityFeed"
+import type { Transaction } from "../../../src/types/transactions"
+import {
+  ACTIVITY_CSV_COLUMNS,
+  ACTIVITY_CSV_COVERAGE,
+  activityCsv,
+  activityCsvFileName,
+  buildActivityCsvRows,
+  type ActivityCsvRow,
+  type ActivityCsvSources,
+} from "../../../src/core/services/activity/activityCsv"
+
+const T0 = Date.UTC(2026, 0, 2, 3, 4, 5)
+const TOKEN = {
+  address: "0x1",
+  name: "Dai",
+  symbol: "DAI",
+  decimals: 18,
+  logo: "",
+  amount: 12.5,
+  price: 1,
+}
+const EMPTY: ActivityCsvSources = { transactions: [], items: [], requests: [] }
+
+function tx(action: string, extra: Record<string, unknown> = {}): Transaction {
+  return {
+    action,
+    emailPaymentAction: action,
+    status: "success",
+    timestamp: T0,
+    txHash: `0x${action.length}`,
+    token: TOKEN,
+    ...extra,
+  } as unknown as Transaction
+}
+
+function withdrawal(extra: Partial<WithdrawalRecord> = {}): ActivityItem {
+  return {
+    kind: "bridge.withdrawal",
+    record: {
+      localId: "wdraw_1",
+      recipient: "0x00000000000000000000000000000000000000aa",
+      recipientProvenance: "saved-recipient",
+      amount: "10",
+      rawAmount: parseUnits("10", 18).toString(),
+      relayerTip: parseUnits("0.5", 18).toString(),
+      fpcFundingCut: parseUnits("0.25", 18).toString(),
+      tokenSymbol: "DAI",
+      phase: "done",
+      startTime: T0,
+      endTime: T0 + 1000,
+      l2TxHash: "0xl2",
+      l1TxHash: "0xl1",
+      ...extra,
+    } as WithdrawalRecord,
+  }
+}
+
+function deposit(extra: Partial<SIPADepositRecord> = {}): ActivityItem {
+  return {
+    kind: "bridge.sipaDeposit",
+    record: {
+      sipaAddress: "0x00000000000000000000000000000000000000Bb",
+      amount: "20",
+      netAmount: parseUnits("19", 18).toString(),
+      fee: parseUnits("1", 18).toString(),
+      tokenSymbol: "DAI",
+      phase: "claimed",
+      startTime: T0,
+      fundingFromAddress: "0x00000000000000000000000000000000000000cc",
+      fundingTxHash: "0xfund",
+      claimTxHash: "0xclaim",
+      ...extra,
+    } as SIPADepositRecord,
+  }
+}
+
+function only(sources: Partial<ActivityCsvSources>): ActivityCsvRow | undefined {
+  const rows = buildActivityCsvRows({ ...EMPTY, ...sources })
+  expect(rows.length).toBeLessThanOrEqual(1)
+  return rows[0]
+}
+
+type Expected = Pick<ActivityCsvRow, "type"> & { side: "sent" | "received" }
+
+/** null: the action is left out of the export. */
+const TRANSACTION_ACTIONS: Record<string, Expected | null> = {
+  "send": { type: "Payment sent", side: "sent" },
+  "receive": { type: "Payment received", side: "received" },
+  "faucet": { type: "Test funds", side: "received" },
+  "Pay To Email": { type: "Payment link created", side: "sent" },
+  "Claim With Email": { type: "Payment link claimed", side: "received" },
+  "Claim Back": { type: "Payment link refunded", side: "received" },
+  "Refunded": null,
+  "Claimed": null,
+  "contract_call": null,
+  "create_account": null,
+  "import_account": null,
+}
+
+const TRANSACTION_STATUSES: Record<string, boolean> = {
+  success: true,
+  pending: false,
+  failed: false,
+}
+
+const WITHDRAWAL_PHASES: Record<string, boolean> = {
+  done: true,
+  recovered: true,
+  submitting: false,
+  l2_mined: false,
+  awaiting_proven: false,
+  finalizing_l1: false,
+  swapping: false,
+  recoverable: false,
+  failed: false,
+}
+
+const WITHDRAWAL_KINDS: Record<string, [Partial<WithdrawalRecord>, ActivityCsvRow["type"]]> = {
+  "balance": [{}, "Withdrawal"],
+  "paylink": [{ source: "paylink" }, "Payment link paid to Ethereum"],
+  "registration": [{ intent: "registration", source: "paylink" }, "Name registration"],
+  "migration": [{ intent: "migration" }, "Migration out"],
+  "savings-in": [
+    { skyMove: { direction: "in" } as WithdrawalRecord["skyMove"] },
+    "Savings deposit",
+  ],
+  "savings-out": [
+    { skyMove: { direction: "out" } as WithdrawalRecord["skyMove"] },
+    "Savings withdrawal",
+  ],
+}
+
+const DEPOSIT_PHASES: Record<string, boolean> = {
+  claimed: true,
+  resolved: false,
+  funding: false,
+  funded: false,
+  broadcast: false,
+  sweeping: false,
+  pendingClaim: false,
+  failed: false,
+  recoverable: false,
+  recovered: false,
+}
+
+const SIPA = "0x00000000000000000000000000000000000000bb"
+const DEPOSIT_KINDS: Record<
+  string,
+  [Partial<ActivityCsvSources>, Partial<SIPADepositRecord>, ActivityCsvRow["type"]]
+> = {
+  deposit: [{}, {}, "Deposit"],
+  registration: [{}, { intent: "registration" }, "Deposit"],
+  request: [{ requests: [{ sipaAddress: SIPA } as never] }, {}, "Payment request paid"],
+  migration: [
+    {
+      items: [
+        withdrawal({ intent: "migration", recipient: SIPA as `0x${string}`, phase: "l2_mined" }),
+      ],
+    },
+    {},
+    "Migration in",
+  ],
+}
+
+/** Feed item kinds whose rows come from somewhere else. */
+const ITEM_KINDS: Record<string, "exported" | "from transactions"> = {
+  "bridge.withdrawal": "exported",
+  "bridge.sipaDeposit": "exported",
+  "p2p": "from transactions",
+  "paylink": "from transactions",
+  "request": "from transactions",
+}
+
+const keys = (table: object) => Object.keys(table).sort()
+
+describe("every stored kind is pinned here", () => {
+  it.each([
+    ["transactionActions", TRANSACTION_ACTIONS],
+    ["transactionStatuses", TRANSACTION_STATUSES],
+    ["withdrawalPhases", WITHDRAWAL_PHASES],
+    ["withdrawalKinds", WITHDRAWAL_KINDS],
+    ["depositPhases", DEPOSIT_PHASES],
+    ["depositKinds", DEPOSIT_KINDS],
+    ["itemKinds", ITEM_KINDS],
+  ] as const)("%s", (name, table) => {
+    expect(keys(table)).toEqual([...ACTIVITY_CSV_COVERAGE[name]].sort())
+  })
+})
+
+describe("transactions", () => {
+  it.each(Object.entries(TRANSACTION_ACTIONS))("%s", (action, expected) => {
+    const row = only({ transactions: [tx(action)] })
+    if (!expected) return expect(row).toBeUndefined()
+    expect(row?.type).toBe(expected.type)
+    expect(row?.[expected.side]).toEqual({ amount: "12.5", currency: "DAI" })
+    expect(row?.[expected.side === "sent" ? "received" : "sent"]).toBeUndefined()
+  })
+
+  it.each(Object.entries(TRANSACTION_STATUSES))(
+    "a %s transaction exported: %s",
+    (status, exported) => {
+      expect(!!only({ transactions: [tx("send", { status })] })).toBe(exported)
+    },
+  )
+
+  it("prefers the verified atomic amount and names the counterparty", () => {
+    const row = only({
+      transactions: [
+        tx("receive", {
+          amountAtomic: parseUnits("3.25", 18).toString(),
+          from: "alice",
+          memo: "rent",
+        }),
+      ],
+    })
+    expect(row).toMatchObject({
+      received: { amount: "3.25", currency: "DAI" },
+      counterparty: "zk.money user @alice",
+      note: "rent",
+    })
+  })
+})
+
+describe("withdrawals", () => {
+  it.each(Object.entries(WITHDRAWAL_PHASES))("phase %s exported: %s", (phase, exported) => {
+    expect(!!only({ items: [withdrawal({ phase: phase as WithdrawalRecord["phase"] })] })).toBe(
+      exported,
+    )
+  })
+
+  it.each(Object.entries(WITHDRAWAL_KINDS))("%s", (_, [extra, type]) => {
+    expect(only({ items: [withdrawal(extra)] })?.type).toBe(type)
+  })
+
+  it("reports the gross sent and the fee taken", () => {
+    expect(only({ items: [withdrawal()] })).toMatchObject({
+      sent: { amount: "10", currency: "DAI" },
+      fee: { amount: "0.75", currency: "DAI" },
+      aztecTxHash: "0xl2",
+      ethereumTxHash: "0xl1",
+    })
+  })
+})
+
+describe("deposits", () => {
+  it.each(Object.entries(DEPOSIT_PHASES))("phase %s exported: %s", (phase, exported) => {
+    const row = only({ items: [deposit({ phase: phase as SIPADepositRecord["phase"] })] })
+    expect(!!row).toBe(exported)
+  })
+
+  it.each(Object.entries(DEPOSIT_KINDS))("%s", (_, [sources, extra, type]) => {
+    const rows = buildActivityCsvRows({
+      ...EMPTY,
+      ...sources,
+      items: [...(sources.items ?? []), deposit(extra)],
+    })
+    expect(rows.map((r) => r.type)).toEqual([type])
+  })
+
+  it("reports the net received and the fee taken", () => {
+    expect(only({ items: [deposit()] })).toMatchObject({
+      received: { amount: "19", currency: "DAI" },
+      fee: { amount: "1", currency: "DAI" },
+      ethereumTxHash: "0xfund",
+    })
+  })
+})
+
+describe("the file", () => {
+  it("has a header, UTC dates, oldest first", () => {
+    const csv = activityCsv({
+      ...EMPTY,
+      transactions: [tx("send", { timestamp: T0 + 60_000 }), tx("receive")],
+    })
+    const lines = csv.trimEnd().split("\r\n")
+    expect(lines[0]).toBe(ACTIVITY_CSV_COLUMNS.join(","))
+    expect(lines[1]).toMatch(/^2026-01-02 03:04:05,Payment received,/)
+    expect(lines[2]).toMatch(/^2026-01-02 03:05:05,Payment sent,/)
+  })
+
+  it("quotes commas and quotes, and keeps notes from running as formulas", () => {
+    const csv = activityCsv({ ...EMPTY, transactions: [tx("send", { memo: '=SUM(A1), "x"' })] })
+    expect(csv).toContain(`"'=SUM(A1), ""x"""`)
+  })
+
+  it("is named by date", () => {
+    expect(activityCsvFileName(new Date(T0))).toBe("zkmoney-activity-2026-01-02.csv")
+  })
+})
