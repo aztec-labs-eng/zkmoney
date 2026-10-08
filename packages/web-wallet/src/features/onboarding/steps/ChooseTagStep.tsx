@@ -70,79 +70,83 @@ export function ChooseTagStep({
   }
   return (
     <OnboardingCard
-      className="ww-modal--create ww-signup-step"
+      className="ww-modal--create ww-signup-step ww-ticket-step"
       onClose={busy ? undefined : onClose}
     >
       <form
+        className="ww-ticket-step__layout"
         onSubmit={(e) => {
           e.preventDefault()
           submit()
         }}
       >
-        <SignupStepper current={0} />
-        <GoldenTicketHead {...ticket} />
-        <label className="ww-invite-field">
-          <span className="ww-invite-field__label">Your tag</span>
-          <span className="ww-invite-field__input">
-            <span>@</span>
-            <input
-              aria-label="Your tag"
-              placeholder="tag"
-              value={typed}
-              autoFocus={!initialHandle}
-              data-autofocus
-              onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
-              disabled={busy}
-            />
-            <span>.zk.money</span>
-          </span>
-        </label>
-        <TagAvailabilityNotes
-          typed={typed}
-          valid={valid}
-          availability={availability}
-          checking={checking}
-          resuming={resuming}
-          allowBlocked={allowBlocked}
-          grantUnverified={grantUnverified}
-          grantBound={recoverBoundGrant}
-          notice={notice}
-          onLogIn={onLogIn}
-        />
-        {split && <div className="ww-ticket-rows">{split}</div>}
-        {warning}
-        <PrimaryGradientButton
-          title={
-            recoverBoundGrant
-              ? "Continue with passkey"
-              : (valid &&
-                  ticketClaimLabel(
-                    typed,
-                    ticket.amount,
-                    ticket.tokenDecimals,
-                    ticket.tokenSymbol,
-                  )) ||
-                "Claim tag"
-          }
-          isDisabled={!submittable || held}
-          isLoading={busy}
-          onClick={submit}
-        />
-        {busy && (
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-invite-cancel"
-            onClick={onCancel}
-          >
-            Cancel
-          </button>
-        )}
-        <p className="ww-invite-modal-foot">
-          Already have an account?{" "}
-          <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
-            Show passkeys
-          </button>
-        </p>
+        <div className="ww-ticket-step__main">
+          <SignupStepper current={0} />
+          <GoldenTicketHead {...ticket} />
+          <label className="ww-invite-field">
+            <span className="ww-invite-field__label">Your tag</span>
+            <span className="ww-invite-field__input">
+              <span>@</span>
+              <input
+                aria-label="Your tag"
+                placeholder="tag"
+                value={typed}
+                autoFocus={!initialHandle}
+                data-autofocus
+                onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
+                disabled={busy}
+              />
+              <span>.zk.money</span>
+            </span>
+          </label>
+          <TagAvailabilityNotes
+            typed={typed}
+            valid={valid}
+            availability={availability}
+            checking={checking}
+            resuming={resuming}
+            allowBlocked={allowBlocked}
+            grantUnverified={grantUnverified}
+            grantBound={recoverBoundGrant}
+            notice={notice}
+            onLogIn={onLogIn}
+          />
+          {split && <div className="ww-ticket-rows">{split}</div>}
+          {warning}
+          <PrimaryGradientButton
+            title={
+              recoverBoundGrant
+                ? "Continue with passkey"
+                : (valid &&
+                    ticketClaimLabel(
+                      typed,
+                      ticket.amount,
+                      ticket.tokenDecimals,
+                      ticket.tokenSymbol,
+                    )) ||
+                  "Claim tag"
+            }
+            isDisabled={!submittable || held}
+            isLoading={busy}
+            onClick={submit}
+          />
+          {busy && (
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-invite-cancel"
+              onClick={onCancel}
+            >
+              Cancel
+            </button>
+          )}
+          <p className="ww-invite-modal-foot">
+            Already have an account?{" "}
+            <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+              Show passkeys
+            </button>
+          </p>
+        </div>
+        <div className="ww-ticket-step__art" data-testid="ticket-art" aria-hidden />
       </form>
     </OnboardingCard>
   )

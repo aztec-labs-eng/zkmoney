@@ -1,6 +1,13 @@
+import { formatUnits } from "viem"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import type { PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
-import { DEPOSIT_TERMS_PENDING, formatTokenAmount } from "./DepositTermsRows"
+import { DEPOSIT_TERMS_PENDING } from "./DepositTermsRows"
+
+/** `0.50 DAI`: at least cents, and every digit a fee carries beyond them. */
+function centsAmount(amount: bigint, decimals: number, symbol: string): string {
+  const [whole, fraction = ""] = formatUnits(amount, decimals).split(".")
+  return `${whole}.${fraction.padEnd(2, "0")} ${symbol}`
+}
 
 /**
  * Where a paylink-funded signup's funds go: the tag price (free when the signed fee is the sweep
@@ -22,7 +29,7 @@ export function PaylinkSignupRows({
   speed?: React.ReactNode
 }) {
   const amount = (v: bigint | undefined) =>
-    v === undefined ? DEPOSIT_TERMS_PENDING : formatTokenAmount(v, tokenDecimals, tokenSymbol)
+    v === undefined ? DEPOSIT_TERMS_PENDING : centsAmount(v, tokenDecimals, tokenSymbol)
   const row = (id: string, label: string, value: React.ReactNode) => (
     <ConfirmationSheetDetailRow
       label={label}
