@@ -224,10 +224,6 @@ export function WithdrawEtherfiScreen() {
             onRetry={screened.rescreen}
           />
         )}
-        <Warning title="ether.fi knows this account is yours" role="note">
-          The withdrawal is visible onchain at this address, and ether.fi links it to your Cash
-          account.
-        </Warning>
       </div>
       <PrimaryGradientButton
         title="Continue"
