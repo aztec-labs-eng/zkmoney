@@ -8,7 +8,6 @@ import { MemoryRouter } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi, beforeAll } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
-import { shortAddr } from "../src/ui/format"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
@@ -232,9 +231,9 @@ describe("DepositScreen with the address sheet", () => {
     )
     const address = byTestId("deposit-address")!
     expect(address.title).toBe(ADDRESS)
-    // One line, shortened in the middle; the full address rides the title and the copy.
-    expect(address.textContent).toBe(shortAddr(ADDRESS))
+    expect(address.textContent).toBe(ADDRESS)
     expect([...address.querySelectorAll("b")].map((b) => b.textContent)).toEqual(["0x7b3E", "d9F0"])
+    expect(address.querySelector("em")!.textContent).toBe("61")
     expect(qr()?.innerHTML).toContain(
       `ethereum:${USDC}@${getConfig().l1ChainId}/transfer?address=${ADDRESS}`,
     )
@@ -572,6 +571,31 @@ describe("DepositScreen with the address sheet", () => {
     )
     expect(button("Close")).toBeDefined()
     expect(button("Open Activity")).toBeUndefined()
+  })
+
+  it("on a phone the card is the fact card: Network, the address on one row shortened in the middle, Status", async () => {
+    layout.phone = true
+    let land: (next: {
+      address: string
+      name: string
+      publish?: () => Promise<void>
+    }) => void = () => {}
+    depositAddress.mockReturnValueOnce(new Promise((resolve) => (land = resolve)))
+    await render()
+    await openCoin("USDC")
+    await act(async () =>
+      land({ address: ADDRESS, name: "alice.oxide.eth", publish: () => new Promise(() => {}) }),
+    )
+    const address = byTestId("deposit-address")!
+    expect(address.title).toBe(ADDRESS)
+    expect(address.textContent).toBe("0x7b3E…d9F0")
+    expect([...address.querySelectorAll("b")].map((b) => b.textContent)).toEqual(["0x7b3E", "d9F0"])
+    expect(address.querySelector("em")).toBeNull()
+    const rows = [...sheet()!.querySelectorAll(".ww-sheet__fact > span:first-child")].map(
+      (n) => n.textContent,
+    )
+    expect(rows).toEqual(["Network", "Address", "Status"])
+    expect(sheet()!.querySelector(".ww-deposit-sheet__pill")).toBeNull()
   })
 
   it("renders no QR code on a phone", async () => {
