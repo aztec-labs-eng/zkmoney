@@ -1167,7 +1167,8 @@ export async function deployLocalOxideSandbox(params: {
     withdrawalSubsidy: withdrawalSubsidy.toString(),
     proverSubsidy: proverSubsidy.toString(),
     plainWithdrawalExecutor: plainWithdrawalExecutor.toString(),
-    updateMetadataSIPAImplementation,
+    // Staging publishes no metadata-update SIPA, so by default the wallet migrates intra-rollup here too.
+    ...(env("OXIDE_SANDBOX_METADATA_MIGRATION") === "1" ? { updateMetadataSIPAImplementation } : {}),
     operationExecutor: operationExecutor.toString(),
     // Relayer manifest requires fpcFunder; sandbox portal uses a zero funder (see portal deploy above).
     fpcFunder: ZERO_L1,
