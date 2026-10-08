@@ -485,4 +485,44 @@ describe("settleSavingsMoves", () => {
     expect(store.get("w1")?.deposit).toBeUndefined()
     expect(store.get("w1")?.lastCheck?.message).toMatch(/no deposit .* searched to block 37/)
   })
+
+  it("goes on from where the last backfill search for a claimed move's run ended", async () => {
+    const { store, deps, publicClient } = harness(false)
+    await store.load()
+    await store.put(move({ deposit: { inboxIndex: "12", amount: "34", claimed: true } }))
+    await settleSavingsMoves(store, deps)
+    expect(store.get("w1")?.runScanFrom).toBe("37")
+    publicClient.getContractEvents.mockClear()
+    await settleSavingsMoves(store, deps)
+    expect(publicClient.getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ fromBlock: 37n }),
+    )
+  })
+
+  it("does not bring back a move removed while its pass was searching", async () => {
+    const { store, deps, publicClient } = harness(false)
+    await store.load()
+    await store.put(move())
+    publicClient.getContractEvents.mockImplementationOnce(async () => {
+      await store.remove("w1")
+      return []
+    })
+    await settleSavingsMoves(store, deps)
+    expect(store.get("w1")).toBeNull()
+  })
+
+  it("settles the other moves when one move's chain search fails, and says why on that one", async () => {
+    const { store, deps, publicClient, claims } = harness()
+    await store.load()
+    await store.put(move({ withdrawalLocalId: "broken", direction: "out" }))
+    await store.put(move({ withdrawalLocalId: "ok" }))
+    publicClient.getContractEvents.mockImplementation(async (args: { address?: string }) => {
+      if (args.address === MAIN) throw new Error("logs unavailable")
+      return [{ args: { index: 12n, amount: 34n }, transactionHash: RUN_TX, blockNumber: 36n }]
+    })
+    await settleSavingsMoves(store, deps)
+    expect(claims.savings).toHaveBeenCalledTimes(1)
+    expect(store.get("ok")?.deposit?.claimed).toBe(true)
+    expect(store.get("broken")?.lastCheck?.message).toBe("search failed: logs unavailable")
+  })
 })
