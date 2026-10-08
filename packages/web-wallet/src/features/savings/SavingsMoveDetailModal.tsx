@@ -20,7 +20,7 @@ import { DepositFact } from "../../ui/screens/DepositFact"
 import { DepositHashFact } from "../../ui/screens/DepositHashFact"
 import { DepositStatusValue } from "../../ui/screens/DepositStatusValue"
 import { TabLine } from "../operations/TabLine"
-import { savingsMoveFigure, savingsMoveStatus } from "./SavingsMoveRow"
+import { recoveredTo, savingsMoveFigure, savingsMoveStatus } from "./SavingsMoveRow"
 import { savingsEtaCopy } from "./savingsMoveTiming"
 
 /** The sheet's status: the row's one state, or the done state once the deposit is claimed. */
@@ -30,6 +30,7 @@ function moveStatus(
 ): { label: string; badge: StatusBadgeStyle } {
   const status = savingsMoveStatus(move, burn)
   if (status === "Failed") return { label: "Failed", badge: "failed" }
+  if (status === "Recovered") return { label: "Recovered", badge: "cancelled" }
   if (status === undefined) return { label: "Credited", badge: "awaitingClaim" }
   return { label: savingsMoveLabel(move.direction), badge: "pending" }
 }
@@ -184,7 +185,15 @@ export function SavingsMoveDetailModal({
           />
         )}
         <DepositHashFact label="Escrow" hash={move.escrow} url={escrowUrl} />
+        {move.recovered?.txHashes[0] && (
+          <DepositHashFact
+            label="Recovery tx"
+            hash={move.recovered.txHashes[0]}
+            url={l1TxUrl(move.recovered.txHashes[0])}
+          />
+        )}
       </div>
+      {move.recovered && <p className="ww-sheet__note">{recoveredTo(move)}.</p>}
 
       {crediting && move.lastCheck && (
         <p className="ww-sheet__note ww-sheet__note--check">

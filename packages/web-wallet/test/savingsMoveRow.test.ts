@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 import type { SavingsMoveRecord, WithdrawalRecord } from "@obsidion/front-core"
-import { savingsMoveFigure, savingsMoveStatus } from "../src/features/savings/SavingsMoveRow"
+import {
+  isSavingsMoveSettled,
+  recoveredTo,
+  savingsMoveFigure,
+  savingsMoveStatus,
+} from "../src/features/savings/SavingsMoveRow"
 import { savingsEtaCopy } from "../src/features/savings/savingsMoveTiming"
 
 const move = (extra: Partial<SavingsMoveRecord> = {}) =>
@@ -74,6 +79,16 @@ describe("savingsEtaCopy", () => {
 })
 
 describe("savingsMoveStatus", () => {
+  it("ends a move whose escrow's DAI was recovered, and says where it went", () => {
+    const recovered = move({
+      recovered: { to: "0x1234000000000000000000000000000000abcd", txHashes: ["0x01"] },
+    })
+    expect(savingsMoveStatus(recovered, burn("done"))).toBe("Recovered")
+    expect(isSavingsMoveSettled(recovered, burn("done"))).toBe(true)
+    expect(recoveredTo(recovered)).toBe("Recovered to 0x1234…abcd")
+    expect(isSavingsMoveSettled(move(), burn("done"))).toBe(false)
+  })
+
   it("keeps one state from submit until the deposit is claimed, then nothing", () => {
     for (const phase of [
       "submitting",

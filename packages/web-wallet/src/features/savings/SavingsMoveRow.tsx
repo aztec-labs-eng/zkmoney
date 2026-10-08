@@ -17,18 +17,27 @@ const LABEL: Record<SavingsAccount, Record<SavingsMoveRecord["direction"], strin
   savings: { in: "From Main Account", out: "To Main Account" },
 }
 
-const isSavingsMoveSettled = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
-  !!move.deposit?.claimed || burn?.phase === "failed"
+/** Whether the move has its outcome: claimed, recovered from its escrow, or a burn that failed. */
+export const isSavingsMoveSettled = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
+  !!move.deposit?.claimed || !!move.recovered || burn?.phase === "failed"
 
-/** One state from submit until the destination claims the deposit, like a deposit's row; nothing once claimed. */
+/**
+ * One state from submit until the destination claims the deposit, like a deposit's row; nothing
+ * once claimed. A move whose escrow's DAI was recovered ends there.
+ */
 export function savingsMoveStatus(
   move: SavingsMoveRecord,
   burn?: WithdrawalRecord,
 ): StatusLabel | undefined {
   if (burn?.phase === "failed") return "Failed"
+  if (move.recovered) return "Recovered"
   if (move.deposit?.claimed) return undefined
   return savingsMoveLabel(move.direction)
 }
+
+/** Where a recovered move's funds went, for its row and its sheet. */
+export const recoveredTo = (move: SavingsMoveRecord): string | undefined =>
+  move.recovered && `Recovered to ${move.recovered.to.slice(0, 6)}…${move.recovered.to.slice(-4)}`
 
 /**
  * The dollars a row shows for a move, as `perspective` sees it. A credit into Savings is what the
@@ -85,7 +94,9 @@ export function SavingsMoveRow({
   const figure = savingsMoveFigure(move, perspective, sharePrice, burn)
   const status = savingsMoveStatus(move, burn)
   // While the move is in flight the pill names the route, so the subline carries the time left.
-  const note = eta && status && status !== "Failed" ? savingsEtaCopy(eta) : undefined
+  const note =
+    recoveredTo(move) ??
+    (eta && status === savingsMoveLabel(move.direction) ? savingsEtaCopy(eta) : undefined)
   const route = move.direction === "in" ? "Main Account → Savings" : "Savings → Main Account"
   return (
     <ActivityListRow
