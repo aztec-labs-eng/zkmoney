@@ -441,13 +441,13 @@ describe("registration deposit entry — deposit admission", () => {
       saveRegistrationTerms(
         registrationTerms({
           deadline: Number(FAR_DEADLINE),
-          fee: "10000000000000000000",
-          minDeposit: "5000000000000000000",
+          fee: "5500000000000000000",
+          minDeposit: "3900000000000000000",
           feeWaived: false,
           depositAmount: "5000000000000000000",
         }),
       )
-      await getPendingStore().upsert(ACCOUNT, {}, record({ fee: "10000000000000000000" }))
+      await getPendingStore().upsert(ACCOUNT, {}, record({ fee: "5500000000000000000" }))
       const original = getPendingStore().current()!
       const saved = loadRegistrationTerms(ACCOUNT)
       recordDepositAdmission(
@@ -482,13 +482,13 @@ describe("registration deposit entry — deposit admission", () => {
     saveRegistrationTerms(
       registrationTerms({
         deadline: Number(FAR_DEADLINE),
-        fee: over.fee ?? "10000000000000000000",
-        minDeposit: over.minDeposit ?? "5000000000000000000",
+        fee: over.fee ?? "5500000000000000000",
+        minDeposit: over.minDeposit ?? "3900000000000000000",
         feeWaived: over.feeWaived ?? false,
         depositAmount: String(over.deposited),
       }),
     )
-    await getPendingStore().upsert(ACCOUNT, {}, record({ fee: over.fee ?? "10000000000000000000" }))
+    await getPendingStore().upsert(ACCOUNT, {}, record({ fee: over.fee ?? "5500000000000000000" }))
     await act(async () =>
       root.render(
         <MemoryRouter>
@@ -501,9 +501,9 @@ describe("registration deposit entry — deposit admission", () => {
   }
 
   it("projects the credit once the deposit clears the floor", async () => {
-    // The whole ask deposited, against a 10 DAI fee and the portal's cut: the sweep credits the rest.
+    // The whole ask deposited, against a 5.5 DAI fee and the portal's cut: the sweep credits the rest.
     const amount = await feedRow({ deposited: askedTotal("standard") })
-    const credit = askedTotal("standard") - 10n * 10n ** 18n - h.deductions!.fpcCut
+    const credit = askedTotal("standard") - 55n * 10n ** 17n - h.deductions!.fpcCut
     expect(amount).toContain(formatUnits(credit, 18))
   })
 
