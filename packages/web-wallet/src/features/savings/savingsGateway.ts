@@ -120,7 +120,7 @@ export async function savingsRescanToken(
     account,
     AztecAddress.fromStringUnsafe(tuple.l2Token),
   )
-  return { tokenService, tuple }
+  return { tokenService, tuple, label: SAVINGS_ASSET }
 }
 
 /** Whether a sUSDS deployment has been found for this profile: what shows the Savings surfaces. */
@@ -401,6 +401,11 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       {
         publicClient: client,
         vault: await vault(),
+        onVaultUnknown: (move, txHash, reason) =>
+          console.warn(
+            `[savingsGateway] move ${move.withdrawalLocalId} (${move.direction}) has no exact figures: ${reason}`,
+            txHash,
+          ),
         masterSecret,
         recipient: deps.account.getAddress(),
         main: destination(main, async () => deps.tokenService),

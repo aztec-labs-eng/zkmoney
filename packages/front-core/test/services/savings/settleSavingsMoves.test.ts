@@ -83,9 +83,11 @@ function harness(deposit = true) {
     ),
   }
   const store = new SavingsMoveStorage(new InMemoryStorageAdapter())
+  const unknown = vi.fn()
   const deps = {
     publicClient: publicClient as never,
     vault: VAULT,
+    onVaultUnknown: unknown,
     masterSecret: new Fr(7n),
     recipient: AztecAddress.fromStringUnsafe(`0x${"0".repeat(63)}5`),
     main: { portal: MAIN, claimer: claimer("main") } as {
@@ -95,8 +97,9 @@ function harness(deposit = true) {
     },
     savings: { portal: SAVINGS, claimer: claimer("savings") },
   }
-  return { store, deps, claims, publicClient }
+  return { store, deps, claims, publicClient, unknown }
 }
+const RELEASE_TX = `0x${"cd".repeat(32)}` as Hex
 
 describe("settleSavingsMoves", () => {
   it("claims a pending move's deposit and stamps when it landed", async () => {
@@ -241,26 +244,22 @@ describe("settleSavingsMoves", () => {
     expect(publicClient.getTransactionReceipt).toHaveBeenCalledWith({ hash: RUN_TX })
   })
 
-  it("backfills a move claimed without the vault's figures: finds its run again from the floor and reads the receipt", async () => {
+  it("backfills a move in claimed without the vault's figures: finds its run again from the floor and reads the receipt", async () => {
     const { store, deps, publicClient } = harness()
-    publicClient.getTransactionReceipt.mockResolvedValueOnce({
-      logs: [vaultLog("Withdraw", 107n, 100n)],
-    })
     await store.load()
     // Claimed by an earlier build: a deposit with no hash, a cursor past it, no figures.
     await store.put(
       move({
-        direction: "out",
-        amount: "100",
         depositScanFrom: "90",
-        deposit: { inboxIndex: "12", amount: "106", claimed: true },
+        deposit: { inboxIndex: "12", amount: "34", claimed: true },
         endTime: 5_000,
       }),
     )
     await settleSavingsMoves(store, deps)
     const filled = store.get("w1")!
     expect(filled.deposit?.txHash).toBe(RUN_TX)
-    expect(filled.vault).toEqual({ txHash: RUN_TX, assets: "107", shares: "100" })
+    expect(filled.deposit?.blockNumber).toBe("36")
+    expect(filled.vault).toEqual({ txHash: RUN_TX, assets: "33", shares: "34" })
     expect(filled.deposit?.claimed).toBe(true)
     // An unreadable receipt leaves the move without figures and says so, for the next pass.
     await store.put(
@@ -273,6 +272,31 @@ describe("settleSavingsMoves", () => {
     expect(store.get("w2")?.lastCheck?.message).toBe("vault figures unreadable: receipt pruned")
   })
 
+  it("reads a move out's figures from its burn's L1 release, the Withdraw for its shares, once the tracker names it", async () => {
+    const { store, deps, publicClient, unknown } = harness()
+    await store.load()
+    await store.put(
+      move({
+        direction: "out",
+        amount: "100",
+        deposit: { inboxIndex: "12", amount: "106", claimed: true },
+      }),
+    )
+    // The release is not resolved yet: nothing to read, the move stays in line.
+    await settleSavingsMoves(store, deps, [burn({ phase: "finalizing_l1" })])
+    expect(publicClient.getTransactionReceipt).not.toHaveBeenCalled()
+    expect(store.get("w1")?.vault).toBeUndefined()
+    expect(store.get("w1")?.vaultUnknown).toBeUndefined()
+    // Resolved: the release holds the executor's Withdraw for the burned shares beside another.
+    publicClient.getTransactionReceipt.mockResolvedValueOnce({
+      logs: [vaultLog("Withdraw", 9n, 8n), vaultLog("Withdraw", 107n, 100n)],
+    })
+    await settleSavingsMoves(store, deps, [burn({ phase: "done", finalizeTxHash: RELEASE_TX })])
+    expect(publicClient.getTransactionReceipt).toHaveBeenCalledWith({ hash: RELEASE_TX })
+    expect(store.get("w1")?.vault).toEqual({ txHash: RELEASE_TX, assets: "107", shares: "100" })
+    expect(unknown).not.toHaveBeenCalled()
+  })
+
   it("backfills missing figures before any claim, and settles a run with no vault event as unknown", async () => {
     const { store, deps, claims, publicClient } = harness()
     await store.load()
@@ -281,6 +305,7 @@ describe("settleSavingsMoves", () => {
       move({ withdrawalLocalId: "w2", deposit: { inboxIndex: "13", amount: "1", claimed: true } }),
     )
     publicClient.getTransactionReceipt.mockResolvedValueOnce({ logs: [] })
+    const { unknown } = { unknown: deps.onVaultUnknown }
     await settleSavingsMoves(store, deps)
     // The claimed move's receipt was read before the pending move's claim.
     expect(publicClient.getTransactionReceipt.mock.invocationCallOrder[0]).toBeLessThan(
@@ -290,11 +315,18 @@ describe("settleSavingsMoves", () => {
     expect(filled.deposit?.txHash).toBe(RUN_TX)
     expect(filled.deposit?.blockNumber).toBe("36")
     expect(filled.vault).toBeUndefined()
-    expect(filled.vaultUnknown).toBe("no vault event on the escrow run")
-    // Known for good: a later pass reads nothing for it.
+    expect(filled.vaultUnknown).toBe(`no vault Deposit for its shares in ${RUN_TX}`)
+    expect(unknown).toHaveBeenCalledTimes(1)
+    expect(unknown).toHaveBeenCalledWith(
+      expect.objectContaining({ withdrawalLocalId: "w2" }),
+      RUN_TX,
+      `no vault Deposit for its shares in ${RUN_TX}`,
+    )
+    // Known for good: a later pass reads nothing for it and says nothing again.
     publicClient.getTransactionReceipt.mockClear()
     await settleSavingsMoves(store, deps)
     expect(publicClient.getTransactionReceipt).not.toHaveBeenCalled()
+    expect(unknown).toHaveBeenCalledTimes(1)
   })
 
   it("keeps the cursor of a move adopted while its burn still proves", async () => {

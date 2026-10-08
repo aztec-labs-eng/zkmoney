@@ -172,6 +172,8 @@ export interface RescanToken {
   tokenService: Pick<TokenService, "fetchTokenInformation">
   /** The deployment the token belongs to, stamped on its rebuilt records; Main's live one when absent. */
   tuple?: OxideEnvTuple
+  /** What the console calls this scan; the token's own symbol when absent. */
+  label?: string
 }
 
 /**
@@ -189,7 +191,7 @@ export function rescanWithdrawals(
       const identity = loadWalletIdentity()
       if (!identity) return []
       const rebuilt: WithdrawalRecord[] = []
-      for (const { tokenService, tuple } of tokens) {
+      for (const { tokenService, tuple, label } of tokens) {
         const token = await tokenService.fetchTokenInformation()
         rebuilt.push(
           ...(await rebuildWithdrawals({
@@ -205,7 +207,11 @@ export function rescanWithdrawals(
               : await currentDeployment(),
             report: ({ tokenSymbol, events, unknown, created, savingsMoves }) =>
               console.info(
-                `[withdrawGateway] rescan ${tokenSymbol}: ${events} Withdraw events, ${unknown} unknown, ${created.length} rebuilt (${savingsMoves} Savings moves)`,
+                `[withdrawGateway] rescan ${
+                  label ?? tokenSymbol
+                }: ${events} Withdraw events, ${unknown} unknown, ${
+                  created.length
+                } rebuilt (${savingsMoves} Savings moves)`,
               ),
           })),
         )

@@ -155,13 +155,13 @@ describe("savingsLedger", () => {
     expect(savingsEarned(ledger, 752n * ONE)).toBeUndefined()
     // Once its escrow run turned out to hold no vault event, the figure is gone for good, with the reason.
     const unknown = savingsLedger(
-      [{ ...rebuilt, vaultUnknown: "no vault event on the escrow run" }],
+      [{ ...rebuilt, vaultUnknown: "no vault Deposit for its shares in 0xab" }],
       burns(),
     )
     expect(unknown.excluded).toEqual([
       {
         withdrawalLocalId: rebuilt.withdrawalLocalId,
-        reason: "no vault event on the escrow run",
+        reason: "no vault Deposit for its shares in 0xab",
         backfilling: false,
       },
     ])
