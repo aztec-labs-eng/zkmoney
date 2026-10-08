@@ -112,14 +112,17 @@ async function settlePass(
         deps,
         startedAtOf(record),
         burn,
-      )
-      const current = store.get(record.withdrawalLocalId) ?? record
+      ).catch((error: unknown) => ({ move: record, error }))
+      // Removed meanwhile (a cancelled move): not written back.
+      const current = store.get(record.withdrawalLocalId)
+      if (!current) continue
       const learned = {
         ...(move.deposit ? { deposit: move.deposit } : {}),
         ...(move.vault ? { vault: move.vault } : {}),
         ...(move.vaultUnknown ? { vaultUnknown: move.vaultUnknown } : {}),
         ...(move.vaultLookup !== undefined ? { vaultLookup: move.vaultLookup } : {}),
         ...(move.releaseScanFrom !== undefined ? { releaseScanFrom: move.releaseScanFrom } : {}),
+        ...(move.runScanFrom !== undefined ? { runScanFrom: move.runScanFrom } : {}),
       }
       const changed = (Object.keys(learned) as (keyof typeof learned)[]).some(
         (key) => JSON.stringify(learned[key]) !== JSON.stringify(current[key]),
@@ -143,11 +146,25 @@ async function settlePass(
     const burn = withdrawals.find((w) => w.localId === record.withdrawalLocalId)
     const startedAt = startedAtOf(record)
     if (burn?.phase === "failed") continue
-    const { move, claimError } = await settleSavingsMove(record, deps, startedAt)
+    let settled: Awaited<ReturnType<typeof settleSavingsMove>>
+    try {
+      settled = await settleSavingsMove(record, deps, startedAt)
+    } catch (error) {
+      // A chain read that failed for this move: the others still settle.
+      const current = store.get(record.withdrawalLocalId)
+      if (current)
+        await store.put({
+          ...current,
+          lastCheck: { at: now(), message: `search failed: ${claimRefusalMessage(error)}` },
+        })
+      continue
+    }
+    const { move, claimError } = settled
     if (claimError) onClaimError(record, claimError)
     // A claim another writer recorded meanwhile stands, and so does a better search range: neither
-    // is written back.
-    const current = store.get(record.withdrawalLocalId) ?? record
+    // is written back. A move removed meanwhile stays removed.
+    const current = store.get(record.withdrawalLocalId)
+    if (!current) continue
     const deposit = current.deposit?.claimed ? current.deposit : move.deposit
     const range = scanRange(current, move)
     const lastCheck = {
