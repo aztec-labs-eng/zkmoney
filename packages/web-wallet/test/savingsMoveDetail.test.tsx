@@ -167,13 +167,78 @@ describe("SavingsMoveDetailModal, failed", () => {
 
     const local = {
       ...burn("failed"),
-      l2TxHash: undefined,
       error: "Balance not enough",
     } as WithdrawalRecord
     act(() => root.render(<SavingsMoveDetailModal move={move()} burn={local} onClose={() => {}} />))
     const notes = [...host.querySelectorAll(".ww-sheet__note")].map((n) => n.textContent)
     expect(notes.some((n) => /^Failed .*: Balance not enough$/.test(n ?? ""))).toBe(true)
     expect(host.textContent).not.toContain("Dropped")
+  })
+
+  it("says nothing moved when the burn was never sent, naming the account the funds stayed in", () => {
+    const note = () =>
+      [...host.querySelectorAll(".ww-sheet__note")].map((n) => n.textContent).join("\n")
+    const neverSent = {
+      ...burn("failed"),
+      l2TxHash: undefined,
+      endTime: 1_700_000_260_000,
+      error:
+        "This withdrawal was interrupted before it finished. The amount is still in your balance.",
+    } as WithdrawalRecord
+    act(() =>
+      root.render(<SavingsMoveDetailModal move={move()} burn={neverSent} onClose={() => {}} />),
+    )
+    expect(note()).toMatch(
+      /^Failed .*: This move didn't start, so nothing moved\. Your funds are still in Main\.$/m,
+    )
+    expect(host.textContent).not.toContain("withdrawal")
+    act(() =>
+      root.render(
+        <SavingsMoveDetailModal
+          move={move({ direction: "out" })}
+          burn={neverSent}
+          onClose={() => {}}
+        />,
+      ),
+    )
+    expect(note()).toMatch(
+      /^Failed .*: This move didn't start, so nothing moved\. Your funds are still in Savings\.$/m,
+    )
+
+    const takenOver = {
+      ...neverSent,
+      error: "This tab is not the active zk.money tab: it is revoked",
+    } as WithdrawalRecord
+    act(() =>
+      root.render(<SavingsMoveDetailModal move={move()} burn={takenOver} onClose={() => {}} />),
+    )
+    expect(note()).toMatch(
+      /^Failed .*: Another zk\.money tab took over before this move was sent, so nothing moved\. Your funds are still in Main\.$/m,
+    )
+    act(() =>
+      root.render(
+        <SavingsMoveDetailModal
+          move={move({ direction: "out" })}
+          burn={takenOver}
+          onClose={() => {}}
+        />,
+      ),
+    )
+    expect(note()).toMatch(
+      /^Failed .*: Another zk\.money tab took over before this move was sent, so nothing moved\. Your funds are still in Savings\.$/m,
+    )
+    expect(host.textContent).not.toContain("revoked")
+    // A burn without a hash but with no error at all reads the same: it never started.
+    act(() =>
+      root.render(
+        <SavingsMoveDetailModal
+          move={move()}
+          burn={{ ...neverSent, error: undefined } as WithdrawalRecord}
+          onClose={() => {}}
+        />,
+      ),
+    )
+    expect(note()).toMatch(/^Failed .*: This move didn't start, so nothing moved\./m)
   })
 })
 

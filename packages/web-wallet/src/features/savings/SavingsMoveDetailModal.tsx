@@ -5,6 +5,7 @@ import {
   claimRefusalMessage,
   savingsMoveLabel,
   shortHex,
+  type SavingsDirection,
   type SavingsMoveEta,
   type SavingsMoveRecord,
   type WithdrawalRecord,
@@ -33,24 +34,40 @@ function moveStatus(
   return { label: savingsMoveLabel(move.direction), badge: "pending" }
 }
 
+/** The burn's error names the active-tab takeover: another tab became the wallet before the send. */
+const TAB_TAKEOVER = /not the active zk\.money tab/i
+
 /**
  * Why a failed burn failed, for the sheet: a drop by the network (the tracker or the reorg monitor
- * read the burn as dropped) or a local error before or at sending, with the error's first line and
- * when it was recorded.
+ * read the burn as dropped), a burn that never got sent (no L2 hash: the move didn't start, the
+ * funds never left `direction`'s source), or a local error, with the error's first line and when
+ * it was recorded.
  */
-export function burnFailureNote(burn: WithdrawalRecord): string | undefined {
+export function burnFailureNote(
+  burn: WithdrawalRecord,
+  direction: SavingsDirection,
+): string | undefined {
   if (burn.phase !== "failed") return undefined
   const dropped =
     burn.droppedBurn === true ||
     burn.burnDroppedAt !== undefined ||
     /dropped/i.test(burn.error ?? "")
   const at = burn.endTime ?? burn.burnDroppedAt ?? burn.phaseEnteredAt ?? burn.startTime
-  const reason = burn.error
-    ? shortHex(claimRefusalMessage(burn.error))
-    : dropped
-    ? "the network dropped the transaction"
-    : "no reason recorded"
-  return `${dropped ? "Dropped by the network" : "Failed"} ${rowTimestamp(at)}: ${reason}`
+  if (dropped) {
+    const reason = burn.error
+      ? shortHex(claimRefusalMessage(burn.error))
+      : "the network dropped the transaction"
+    return `Dropped by the network ${rowTimestamp(at)}: ${reason}`
+  }
+  if (!burn.l2TxHash) {
+    const source = direction === "in" ? "Main" : "Savings"
+    const why = TAB_TAKEOVER.test(burn.error ?? "")
+      ? "Another zk.money tab took over before this move was sent, so nothing moved."
+      : "This move didn't start, so nothing moved."
+    return `Failed ${rowTimestamp(at)}: ${why} Your funds are still in ${source}.`
+  }
+  const reason = burn.error ? shortHex(claimRefusalMessage(burn.error)) : "no reason recorded"
+  return `Failed ${rowTimestamp(at)}: ${reason}`
 }
 
 /** A move between Main and Savings: its legs, figures and status, with its burn and escrow as links. */
@@ -183,7 +200,9 @@ export function SavingsMoveDetailModal({
         </p>
       )}
       {burn && status.badge === "failed" && (
-        <p className="ww-sheet__note ww-sheet__note--check">{burnFailureNote(burn)}</p>
+        <p className="ww-sheet__note ww-sheet__note--check">
+          {burnFailureNote(burn, move.direction)}
+        </p>
       )}
       <TabLine operationId={burn?.operationId} />
       {crediting && onCheckAgain && (
