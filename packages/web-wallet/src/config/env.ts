@@ -4,6 +4,7 @@ import { campaignOriginFrom } from "./campaignOrigin"
 import {
   createArtifactPinResolver,
   resolveWalletProfile,
+  retiredRollupNodes,
   type ConfigProfileErrorCode,
   type ConfigVersion,
   type WalletProfileBoot,
@@ -70,6 +71,8 @@ export type WebWalletConfig = {
    * Resolved once here so no call site re-derives a manifest URL.
    */
   oxideProfile: OxideEnvProfile
+  /** Node of each lowercase portal that a cutover moved off this rollup; absent means none. */
+  sourceRollupNodes?: ReadonlyMap<string, string>
   /** L1 chain the accounts and the Registry live on. */
   l1ChainId: number
   /** Viem chain for `l1ChainId` (TEE signer source, injected-wallet clients). */
@@ -441,6 +444,7 @@ function mergeProfileConfig(
     accountServiceUrl: accountServiceFrom(boot),
     xmtpEnv: boot.profile.shared.xmtpEnv,
     oxideProfile,
+    sourceRollupNodes: retiredRollupNodes(boot.profile),
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
     assets: boot.version.assets ?? [],
   }

@@ -269,7 +269,11 @@ export class FrozenNotesMigrationRuntime implements FrozenMigrationRuntime {
 
 /** Select from actual portal state; never freezes a live source to reuse the refund path. */
 export async function createLocalMetadataMigrationSource(
-  options: LiveMetadataMigrationSourceOptions & { teeSigner: TeeSigner },
+  options: LiveMetadataMigrationSourceOptions & {
+    teeSigner: TeeSigner
+    /** The account on the source's rollup; on one rollup it is the destination's. */
+    sourceChain?: { wallet: ObsidionWallet; account: ObsidionAccount }
+  },
 ) {
   const client = options.client as unknown as ViemClient
   const tuple = options.source.tuple
@@ -279,19 +283,20 @@ export async function createLocalMetadataMigrationSource(
     return new LiveMetadataMigrationSource(options)
   }
   if (!tuple.plainWithdrawalExecutor) throw new Error("The frozen source has no withdrawal executor")
-  const info = await options.wallet.node.getNodeInfo()
+  const chain = options.sourceChain ?? { wallet: options.wallet, account: options.account }
+  const info = await chain.wallet.node.getNodeInfo()
   const destination = new OxidePortalContract(client, options.destination.portal)
   return new FrozenMetadataMigrationSource({
     ...options,
     destinationAsset: (await destination.getUnderlying()).toString() as Address,
     runtime: new FrozenNotesMigrationRuntime({
-      node: options.wallet.node,
+      node: chain.wallet.node,
       token: await options.source.tokenService.getTokenContract(),
       portal,
       rollup: info.l1ContractAddresses.rollupAddress.toString() as Address,
       rollupVersion: BigInt(info.rollupVersion),
-      owner: await passkeyRefundOwner(options.wallet, options.account),
-      resolveSpendMetadata: await options.account.makeSpendMetadataResolver(),
+      owner: await passkeyRefundOwner(chain.wallet, chain.account),
+      resolveSpendMetadata: await chain.account.makeSpendMetadataResolver(),
       teeSigner: options.teeSigner,
       executor: EthAddress.fromString(tuple.plainWithdrawalExecutor),
       withdrawalSubsidy: tuple.withdrawalSubsidy
