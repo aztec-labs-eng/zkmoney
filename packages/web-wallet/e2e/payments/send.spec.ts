@@ -113,7 +113,7 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
     if (msg.text().includes("installed passkey key:")) installedKeyWarnings.push(msg.text())
   }
   page.on("console", onConsole)
-  const home = page.getByText(/^(Balance|Main Account)$/)
+  const home = page.getByText(/^(Balance|Main account)$/i)
   try {
     await page.goto("/enter")
     await continueSignIn(page, 180_000)

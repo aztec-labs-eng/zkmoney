@@ -1081,6 +1081,37 @@ describe("revivePendingWithdrawal", () => {
     expect(await revivePendingWithdrawal(store, L2TX_2)).toMatchObject({ phase: "l2_mined" })
   })
 
+  it("lets the tracker move a revived burn that had been mined back to mined", async () => {
+    const store = await seedStore()
+    await store.create(submittingRecord("w1"))
+    await store.markMined("w1", L2TX_1, 100, "1000000")
+    await store.patch("w1", { phase: "failed", withdrawalId: WID_1, droppedBurn: true })
+    await revivePendingWithdrawal(store, L2TX_1)
+    const node = makeNode(TxStatus.PENDING)
+    vi.mocked(node.getTxReceipt).mockResolvedValue({
+      status: TxStatus.PENDING,
+      blockNumber: 120,
+    } as never)
+    mockFetch.mockResolvedValueOnce({
+      withdrawals: [
+        { withdrawalId: { toString: () => WID_1 }, amount: 1000000n, relayerTip: 100n },
+      ],
+    })
+    const tracker = WithdrawalTrackingService.get({
+      store,
+      node,
+      finalizationReader: makeReader(),
+      portalContext: PORTAL_CONTEXT,
+      scheduler: NOOP_SCHEDULER,
+    })
+    await tracker.syncOnce()
+    expect(store.get("w1")).toMatchObject({
+      phase: "awaiting_proven",
+      blockNumber: 120,
+      withdrawalId: WID_1,
+    })
+  })
+
   it("answers null for a transaction no withdrawal sent", async () => {
     expect(await revivePendingWithdrawal(await seedStore(), L2TX_1)).toBeNull()
   })
