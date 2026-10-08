@@ -11,6 +11,8 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { bytesToHex } from "../src/ceremony/bytes.js"
+import type { PasskeyHint } from "../src/ceremony/passkeyCeremony.js"
+import { UNKNOWN_PROVENANCE, decodeUserHandleProvenance } from "../src/ceremony/userHandle.js"
 import type { DevicePosture } from "../src/policy/devicePosture.js"
 import {
   type ObservedCeremony,
@@ -18,6 +20,7 @@ import {
   runPasskeyCreation,
 } from "../src/policy/drivers.js"
 import { candidatesFrom } from "../src/policy/evidence.js"
+import { type UserAgentInfo, parseUserAgent } from "../src/policy/userAgentInfo.js"
 import {
   PhoneRequiredError,
   RelatedOriginPasskeyError,
@@ -47,6 +50,8 @@ function create(
     misreportsCrossDevice?: boolean
     attachmentLabelTrusted?: boolean
     signal?: AbortSignal
+    userAgent?: UserAgentInfo
+    laptopHints?: readonly PasskeyHint[] | null
   } = {},
 ) {
   const ceremony = new FakePasskeyCeremony(fake)
@@ -62,6 +67,8 @@ function create(
 }
 
 const named = (name: string) => expect.objectContaining({ name })
+/** What a handle carries when the page claims nothing about its own OS. */
+const NO_CLAIMS = { osVersion: {}, chip: "unknown" } as const
 
 describe("runPasskeyCreation", () => {
   it("laptop: a phone's answer with both slots binds first", async () => {
@@ -346,6 +353,52 @@ describe("runPasskeyCreation", () => {
     })
     expect(quiet.creates[0]!.hints).toBeUndefined()
     expect(quiet.assertRequests[0]!.hints).toBeUndefined()
+  })
+
+  it("writes where the request was made into the handle: the page's OS, and the route it asked for", async () => {
+    const chromeMac = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+      userAgentData: {
+        platform: "macOS",
+        platformVersion: "26.4.1",
+        architecture: "arm",
+        brands: [],
+      },
+    })
+    const chromeAndroid = parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36",
+      userAgentData: {
+        platform: "Android",
+        platformVersion: "15.0.0",
+        architecture: "arm",
+        brands: [],
+      },
+    })
+    const cases = [
+      // A laptop asking for a phone claims the route only: the phone is not this device.
+      [
+        create("laptop", { route: "cross-device" }, { userAgent: chromeMac }),
+        { context: "mac_qr", ...NO_CLAIMS },
+      ],
+      [
+        create("laptop", { route: "cross-device" }, { userAgent: chromeMac, laptopHints: null }),
+        UNKNOWN_PROVENANCE,
+      ],
+      [
+        create("phone", { route: "local" }, { userAgent: chromeAndroid }),
+        { context: "android_browser", osVersion: { major: 15, minor: 0, patch: 0 }, chip: "arm" },
+      ],
+      [create("phone", { route: "local" }), { context: "phone_other", ...NO_CLAIMS }],
+    ] as const
+    for (const [{ ceremony, run }, provenance] of cases) {
+      const result = await run
+      expect(ceremony.creates[0]!.provenance).toEqual(provenance)
+      expect(
+        decodeUserHandleProvenance(ceremony.creds.get(result.created.credentialId)!.handle),
+      ).toEqual(provenance)
+    }
   })
 })
 

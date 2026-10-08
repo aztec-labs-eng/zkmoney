@@ -6,7 +6,7 @@
  */
 
 import { RelatedOriginPasskeyError, markPasskeyWritten } from "../policy/passkeyErrors.js"
-import { encodeUserHandle } from "./userHandle.js"
+import { type UserHandleProvenance, encodeUserHandle } from "./userHandle.js"
 import { isRpDomainSuffix } from "../policy/relyingParty.js"
 import { iosBelowFloor, parseUserAgent } from "../policy/userAgentInfo.js"
 import { authDataFromAttestation, p256FromAuthData, p256FromSpki } from "./attestation.js"
@@ -43,6 +43,8 @@ export type PasskeyCreateRequest = {
   prfFirstSalt: Uint8Array
   /** PRF `eval.second` salt, evaluated in the same ceremony. */
   prfSecondSalt?: Uint8Array
+  /** What the page writes into the handle about this creation (`userHandle.ts`); absent writes unknown. */
+  provenance?: UserHandleProvenance
   /** How long the browser may wait for an answer; absent takes the ceremony's default. */
   timeoutMs?: number
   /** Ends the ceremony: the browser's sheet closes, and no queued or retried request follows. */
@@ -618,10 +620,10 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
   async create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult> {
     const publicKey: CreationOptionsL3 = {
       rp: { id: request.rpId, name: request.rpName },
-      // The name rides in the handle so an assertion anywhere hands it back; no secret (the PRF
-      // only exists after create).
+      // The name and the creation's provenance ride in the handle so an assertion anywhere hands
+      // them back; no secret (the PRF only exists after create).
       user: {
-        id: encodeUserHandle(request.userName),
+        id: encodeUserHandle(request.userName, request.provenance),
         name: request.userName,
         displayName: request.userName,
       },
