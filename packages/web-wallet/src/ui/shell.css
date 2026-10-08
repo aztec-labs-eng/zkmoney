@@ -1141,7 +1141,7 @@
 .ww-activation__step--done .zkm-step-row__text {
   color: var(--text-secondary);
 }
-.ww-activation__step--done::after {
+.ww-activation__step--done:not(:last-child)::after {
   background: rgba(255, 255, 255, 0.45);
 }
 .ww-activation__step--next .zkm-step-row__bullet {
