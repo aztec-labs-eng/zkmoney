@@ -15,6 +15,7 @@ import {
 } from "../ceremony/passkeyCeremony.js"
 import type { DevicePosture } from "./devicePosture.js"
 import type { PhoneReach } from "./passkeyCapabilities.js"
+import type { LaptopRefusalKind } from "./passkeyErrors.js"
 import { providerSlugFor } from "./passkeyProviders.js"
 import {
   PASSKEY_BROWSER_FAMILIES,
@@ -164,6 +165,18 @@ const POLICY_REFUSALS: Readonly<Record<string, PasskeyRefusalReason>> = {
   RelatedOriginPasskeyError: "related_origin",
 }
 
+/** `LaptopPasskeyRefusedError` carries its reason in `kind`; an unknown kind counts as unnamed. */
+const LAPTOP_REFUSALS: Readonly<Record<LaptopRefusalKind, PasskeyRefusalReason>> = {
+  "apple": "apple_below_floor",
+  "unnamed": "provider_unnamed",
+  "not-local": "local_route_mismatch",
+}
+
+function laptopRefusalReason(error: unknown): PasskeyRefusalReason {
+  const kind = (error as { kind?: unknown } | null)?.kind
+  return (typeof kind === "string" && lookup(LAPTOP_REFUSALS, kind)) || "provider_unnamed"
+}
+
 const CEREMONY_FAILURES: readonly PasskeyErrorPredicate[] = [
   {
     test: (error) => isWedgedTabError(error) || isEvictedRequestError(error),
@@ -233,6 +246,9 @@ export function classifyPasskeyError(
   context: PasskeyErrorContext,
 ): PasskeyClassification | undefined {
   const name = nameOf(error)
+  if (name === "LaptopPasskeyRefusedError") {
+    return { outcome: "refused", reason: laptopRefusalReason(error) }
+  }
   const refusal = lookup(POLICY_REFUSALS, name)
   if (refusal) return { outcome: "refused", reason: refusal }
   const named = checkedPasskeyClassification(lookup(context.extraNames, name))

@@ -20,6 +20,8 @@ export type UserAgentInfo = {
   osVersionReported: string
   /** Present when Client Hints, not the user-agent string, supplied the OS version. */
   osVersionFromHints?: true
+  /** Client Hints `architecture` (`arm`, `x86`), a claim like the versions; absent without hints. */
+  architectureReported?: string
   browserFamily: BrowserFamily
   browserVersionReported: string
 }
@@ -30,6 +32,8 @@ export type UserAgentSnapshot = {
     platform?: string
     /** Client Hints high-entropy `platformVersion`, when the caller asked for it. */
     platformVersion?: string
+    /** Client Hints high-entropy `architecture`, when the caller asked for it. */
+    architecture?: string
     brands?: readonly { brand: string; version: string }[]
   }
 }
@@ -107,32 +111,46 @@ function browserFrom(
 }
 
 export function parseUserAgent(snapshot: UserAgentSnapshot): UserAgentInfo {
-  return { ...osFrom(snapshot), ...browserFrom(snapshot) }
+  const architecture = snapshot.userAgentData?.architecture || undefined
+  return {
+    ...osFrom(snapshot),
+    ...(architecture ? { architectureReported: architecture } : {}),
+    ...browserFrom(snapshot),
+  }
 }
 
 type NavigatorWithHints = Navigator & {
   userAgentData?: {
     platform?: string
     brands?: readonly { brand: string; version: string }[]
-    getHighEntropyValues?: (hints: string[]) => Promise<{ platformVersion?: string }>
+    getHighEntropyValues?: (
+      hints: string[],
+    ) => Promise<{ platformVersion?: string; architecture?: string }>
   }
 }
 
-/** The live browser's claims; asks Client Hints for the platform version where the API exists. */
+/**
+ * The live browser's claims; asks Client Hints for the platform version and the architecture
+ * where the API exists.
+ */
 export async function currentUserAgentInfo(): Promise<UserAgentInfo> {
   if (typeof navigator === "undefined") return parseUserAgent({ userAgent: "" })
   const nav = navigator as NavigatorWithHints
   const hints = nav.userAgentData
   let platformVersion: string | undefined
+  let architecture: string | undefined
   try {
-    platformVersion = (await hints?.getHighEntropyValues?.(["platformVersion"]))?.platformVersion
+    const values = await hints?.getHighEntropyValues?.(["platformVersion", "architecture"])
+    platformVersion = values?.platformVersion
+    architecture = values?.architecture
   } catch {
     platformVersion = undefined
+    architecture = undefined
   }
   return parseUserAgent({
     userAgent: nav.userAgent ?? "",
     userAgentData: hints
-      ? { platform: hints.platform, brands: hints.brands, platformVersion }
+      ? { platform: hints.platform, brands: hints.brands, platformVersion, architecture }
       : undefined,
   })
 }
@@ -156,6 +174,18 @@ export function versionBelow(reported: string, floor: string): boolean {
     if (x !== y) return x < y
   }
   return false
+}
+
+const STRICT_VERSION = /^\d+(\.\d+){0,2}$/
+
+/**
+ * Whether a version is at or above a floor, for a floor that must fail closed: only a plain
+ * dotted version of one to three numbers qualifies, so `unknown`, an empty string or a suffix
+ * such as `-beta` never passes. `versionBelow` is the lenient comparison for refusals.
+ */
+export function atLeast(version: string, floor: string): boolean {
+  if (!STRICT_VERSION.test(version)) return false
+  return !versionBelow(version, floor)
 }
 
 /** iOS before this release had a cross-device passkey bug the phone flow trips on. */

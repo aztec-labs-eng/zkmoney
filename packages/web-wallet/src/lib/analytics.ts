@@ -555,6 +555,7 @@ const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
   SecurityKeyNoPrfError: "passkey_no_key_material",
   SingleSaltProviderError: "passkey_no_key_material",
   UnsupportedProviderError: "passkey_unsupported_provider",
+  LaptopPasskeyRefusedError: "passkey_unsupported_provider",
   PhoneUnreachableError: "passkey_phone_unreachable",
   RotatedCredentialError: "passkey_no_wallet",
   NoWalletForPasskeyError: "passkey_no_wallet",
