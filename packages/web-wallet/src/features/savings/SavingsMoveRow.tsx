@@ -14,7 +14,7 @@ import { savingsEtaCopy } from "./savingsMoveTiming"
 
 const LABEL: Record<SavingsAccount, Record<SavingsMoveRecord["direction"], string>> = {
   main: { in: "To Savings", out: "From Savings" },
-  savings: { in: "From Main", out: "To Main" },
+  savings: { in: "From Main Account", out: "To Main Account" },
 }
 
 const isSavingsMoveSettled = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
@@ -84,7 +84,7 @@ export function SavingsMoveRow({
   const status = savingsMoveStatus(move, burn)
   // While the move is in flight the pill names the route, so the subline carries the time left.
   const note = eta && status && status !== "Failed" ? savingsEtaCopy(eta) : undefined
-  const route = move.direction === "in" ? "Main → Savings" : "Savings → Main"
+  const route = move.direction === "in" ? "Main Account → Savings" : "Savings → Main Account"
   return (
     <ActivityListRow
       counterparty={LABEL[perspective][move.direction]}
@@ -92,6 +92,7 @@ export function SavingsMoveRow({
       amount={figure === undefined ? "—" : `${credit ? "+" : "-"}${usdAtomicFloor(figure)}`}
       statusLabel={status}
       avatarIcon="earn"
+      className="ww-savings-move-row"
       onClick={onOpen}
       ariaLabel="Open move details"
     />

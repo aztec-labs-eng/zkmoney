@@ -579,6 +579,31 @@
   font-size: 6.31px;
   color: #fff;
 }
+/* The Savings empty state: the Earn coin over a flat chip, whole pixels only (no blur, no tilt). */
+.ww-savings-art {
+  gap: 16px;
+}
+.ww-home__cta .ww-savings-art__coin img {
+  width: 120px;
+  height: 120px;
+}
+.ww-savings-art__chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 8px 8px;
+  border-radius: var(--radius-12);
+  background: rgba(132, 132, 132, 0.2);
+  box-shadow: inset -1px 0 12px rgba(255, 255, 255, 0.25);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.ww-savings-art__chip .ww-savings__glyph {
+  width: 28px;
+  height: 28px;
+  font-size: 15px;
+}
 .ww-home-txns {
   width: 100%;
   display: flex;
@@ -1545,6 +1570,11 @@
   }
   .ww-home__phone-actions .zkm-quick-action {
     min-width: 0;
+  }
+  /* "Add to Savings" and "Move to Main Account" run to two lines in a four-up row. */
+  .ww-home__phone-actions .zkm-quick-action__caption {
+    text-align: center;
+    line-height: 1.2;
   }
   .ww-home__phone-actions .zkm-quick-action__tile {
     width: 100%;
@@ -7120,7 +7150,7 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 8px;
   padding: 6px 12px;
   border-radius: var(--radius-full);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid var(--border-hairline);
   background: rgba(111, 162, 255, 0.16);
   color: var(--text-primary);
   font-size: 16px;
@@ -7149,7 +7179,7 @@ details[open] .ww-withdraw__warning-chevron {
   display: block;
   padding-bottom: 10px;
   color: var(--text-secondary);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  border-bottom: 1px solid var(--border-hairline);
 }
 .ww-shell .ww-account-switcher__menu > button {
   width: 100%;
@@ -7164,7 +7194,7 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-shell .ww-account-switcher__menu > button[aria-selected="true"],
 .ww-shell .ww-account-switcher__menu > button:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-card);
 }
 .ww-account-switcher__menu button > span:nth-child(2) {
   display: grid;
@@ -7172,7 +7202,7 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-account-switcher__menu small {
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
 }
 .ww-account-switcher__menu strong {
   margin-left: auto;
@@ -7199,7 +7229,7 @@ details[open] .ww-withdraw__warning-chevron {
   justify-content: space-between;
   margin-top: 12px;
   padding: 10px 8px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  border-top: 1px solid var(--border-hairline);
   color: var(--text-secondary);
 }
 .ww-account-switcher__total b {
@@ -7246,8 +7276,8 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-savings__card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 21px;
+  gap: 14px;
+  padding: 24px;
   box-sizing: border-box;
   border-radius: var(--radius-16);
   background: var(--surface-faint);
@@ -7262,19 +7292,23 @@ details[open] .ww-withdraw__warning-chevron {
   font-weight: 600;
   color: var(--text-primary);
 }
-.ww-savings__card h4 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
+/* The calculator as a card of its own under the token card: a row, pressable as one. */
+.ww-shell .ww-savings__calc {
+  width: 100%;
+  padding: 20px 24px;
+  background: var(--surface-faint);
+  text-align: left;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.ww-savings__glyph--calc {
+  background: var(--surface-strong);
   color: var(--text-primary);
 }
-.ww-shell .ww-savings__link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-primary);
+/* "From Main Account" wraps rather than clipping to "From Main A…" beside a wide status pill. */
+.ww-shell .ww-savings-move-row .zkm-activity-row__name {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .ww-savings__glyph {
   display: grid;
@@ -7299,30 +7333,14 @@ details[open] .ww-withdraw__warning-chevron {
   display: grid;
   gap: 2px;
 }
-.ww-savings__token small,
-.ww-savings__token-rate small {
+.ww-savings__token b {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-savings__token small {
   color: var(--text-secondary);
-  font-size: 11px;
-}
-.ww-savings__token-rate {
-  display: grid;
-  gap: 2px;
-  text-align: right;
-}
-.ww-savings__token-rate b {
-  color: var(--accent-green);
-}
-.ww-savings__points {
-  margin: 0;
-  padding-left: 16px;
-  display: grid;
-  gap: 10px;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--text-secondary);
-}
-.ww-savings__points li::marker {
-  color: var(--accent-green);
+  font-size: 13px;
 }
 
 /* The calculator sheet. */
@@ -7341,7 +7359,7 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-calc__field {
   display: grid;
   gap: 4px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
 }
 .ww-calc__box {
@@ -7350,8 +7368,8 @@ details[open] .ww-withdraw__warning-chevron {
   justify-content: space-between;
   padding: 9px 13px;
   border-radius: var(--radius-12);
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
 }
 .ww-calc__box input {
   width: 100%;
@@ -7366,13 +7384,13 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-calc__box small {
   flex: none;
-  font-size: 11px;
+  font-size: 12px;
 }
 .ww-calc__horizon {
   display: flex;
   padding: 3px;
   border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-card);
 }
 .ww-shell .ww-calc__horizon button {
   flex: 1;
@@ -7410,8 +7428,8 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-calc__legend i,
 .ww-calc i[data-kind] {
   display: inline-block;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.25);
+  border-radius: var(--radius-4);
+  background: var(--surface-strong);
 }
 .ww-calc__legend i {
   width: 10px;
@@ -7431,7 +7449,7 @@ details[open] .ww-withdraw__warning-chevron {
   display: flex;
   flex-direction: column;
   min-height: 48px;
-  font-size: 11px;
+  font-size: 12px;
   text-align: center;
 }
 .ww-calc__bar > span,
@@ -7446,7 +7464,7 @@ details[open] .ww-withdraw__warning-chevron {
   border-radius: 0;
 }
 .ww-calc__bar > i[data-kind="earned"] {
-  border-radius: 4px 4px 0 0;
+  border-radius: var(--radius-4) var(--radius-4) 0 0;
 }
 .ww-calc__table {
   width: 100%;
@@ -7464,7 +7482,7 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-calc__table td {
   padding: 8px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  border-top: 1px solid var(--border-hairline);
   text-align: right;
   color: var(--text-primary);
 }
@@ -7503,7 +7521,7 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-savings-sheet__rate {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   color: var(--text-secondary);
 }
 .ww-savings-sheet__rate b {
@@ -7517,12 +7535,12 @@ details[open] .ww-withdraw__warning-chevron {
   flex-direction: column;
   gap: 10px;
   padding-top: 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  border-top: 1px solid var(--border-hairline);
   font-size: 13px;
 }
 .ww-savings-sheet__section h4 {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -7539,15 +7557,15 @@ details[open] .ww-withdraw__warning-chevron {
   align-items: center;
   height: 100%;
   justify-content: flex-end;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
 }
 .ww-savings-sheet__history i {
   display: block;
   width: 100%;
   margin: 4px 0;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.15);
+  border-radius: var(--radius-4);
+  background: var(--surface-strong);
 }
 .ww-savings-sheet__history > div[data-current] i {
   background: var(--accent-green);
@@ -7561,7 +7579,7 @@ details[open] .ww-withdraw__warning-chevron {
   height: 10px;
 }
 .ww-savings-sheet__sources i {
-  border-radius: 5px;
+  border-radius: var(--radius-full);
 }
 .ww-savings-sheet__sources i:nth-child(1) {
   background: #3b82f6;
@@ -7584,7 +7602,7 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-savings-sheet__question {
   padding: 10px 14px;
   border-radius: var(--radius-12);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-card);
 }
 .ww-savings-sheet__question summary {
   cursor: pointer;
@@ -7605,17 +7623,17 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 12px;
   padding: 12px 16px;
   border-radius: var(--radius-12);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-card);
 }
 .ww-move__route > span {
   flex: 1;
   display: grid;
   gap: 2px;
-  font-size: 14px;
+  font-size: 15px;
   color: var(--text-primary);
 }
 .ww-move__route small {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
 }
 .ww-shell .ww-move__swap {
@@ -7634,36 +7652,11 @@ details[open] .ww-withdraw__warning-chevron {
   }
 }
 
-/* Home's Savings card: "How it works" folds the bullets, facts and rate charts away. */
-.ww-savings__how {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.zkm-btn-reset.ww-savings__how-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-savings__how-body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  font-size: 13px;
-}
-.ww-savings__how-body h4 {
-  padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
-}
 /* The calculator's rate field hands the live APY back: a small underlined text button in the box. */
 .ww-shell .zkm-btn-reset.ww-calc__reset {
   flex: none;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-primary);
   text-decoration: underline;
   text-underline-offset: 2px;

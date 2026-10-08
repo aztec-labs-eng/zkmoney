@@ -89,7 +89,7 @@ describe("SavingsMoveDetailModal", () => {
       ),
     )
     const text = host.textContent!
-    expect(text).toContain("Main → Savings")
+    expect(text).toContain("Main Account → Savings")
     expect(text).toContain("Moving to Savings")
     expect(text).not.toContain("Claiming")
     expect(text).toContain("Amount moved$25.00")
@@ -185,7 +185,7 @@ describe("SavingsMoveDetailModal, failed", () => {
       root.render(<SavingsMoveDetailModal move={move()} burn={neverSent} onClose={() => {}} />),
     )
     expect(note()).toMatch(
-      /^Failed .*: This move didn't start, so nothing moved\. Your funds are still in Main\.$/m,
+      /^Failed .*: This move didn't start, so nothing moved\. Your funds are still in Main Account\.$/m,
     )
     expect(host.textContent).not.toContain("withdrawal")
     act(() =>
@@ -209,7 +209,7 @@ describe("SavingsMoveDetailModal, failed", () => {
       root.render(<SavingsMoveDetailModal move={move()} burn={takenOver} onClose={() => {}} />),
     )
     expect(note()).toMatch(
-      /^Failed .*: Another zk\.money tab took over before this move was sent, so nothing moved\. Your funds are still in Main\.$/m,
+      /^Failed .*: Another zk\.money tab took over before this move was sent, so nothing moved\. Your funds are still in Main Account\.$/m,
     )
     act(() =>
       root.render(
@@ -274,6 +274,6 @@ describe("SavingsMoveRow", () => {
         />,
       ),
     )
-    expect(host.querySelector("small")?.textContent).toMatch(/^Main → Savings · /)
+    expect(host.querySelector("small")?.textContent).toMatch(/^Main Account → Savings · /)
   })
 })

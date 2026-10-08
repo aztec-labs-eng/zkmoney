@@ -74,7 +74,7 @@ describe("EarningsCalculator", () => {
     expect(total()).toMatch(/^\$52[0-9]$/)
     act(() =>
       [...host.querySelectorAll("button")]
-        .find((b) => b.textContent === "Move $500 to Savings")!
+        .find((b) => b.textContent === "Add $500 to Savings")!
         .click(),
     )
     expect(onMove).toHaveBeenCalledWith(500)

@@ -326,7 +326,7 @@ export function EarningsCalculator({
         )}
       </p>
       <PrimaryGradientButton
-        title={`Move ${whole(start)} to Savings`}
+        title={`Add ${whole(start)} to Savings`}
         isDisabled={start <= 0}
         onClick={() => onMove(start)}
         style={{ width: "100%" }}

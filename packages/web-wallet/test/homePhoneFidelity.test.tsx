@@ -104,6 +104,11 @@ vi.mock("../src/features/onboarding/SecureNameNoticeCard", () => ({
 vi.mock("../src/features/contacts/ShareTagModal", () => ({ ShareTagModal: () => null }))
 // The Move sheet has its own suite; its import graph reads front-core constants this mock lacks.
 vi.mock("../src/features/savings/MoveFundsSheet", () => ({ MoveFundsSheet: () => null }))
+// The calculator has its own suite; here only that Home opens it.
+vi.mock("../src/features/savings/EarningsCalculator", async (original) => ({
+  ...(await original<typeof import("../src/features/savings/EarningsCalculator")>()),
+  EarningsCalculatorSheet: () => <div data-testid="calculator-sheet" />,
+}))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", nodeUrl: "http://node", endpoints: state.endpoints }),
 }))
@@ -361,21 +366,46 @@ describe("phone Home rail alternatives", () => {
 })
 
 describe("Savings Home", () => {
-  it("shows Main's empty state with Savings words when there are no moves", async () => {
-    state.savings = {
-      available: true,
-      position: { shares: 0n, value: 0n, sharePrice: 10n ** 18n, readAt: 1 },
-      hydrated: true,
-      moves: [],
-    }
+  const empty = {
+    available: true,
+    position: { shares: 0n, value: 0n, sharePrice: 10n ** 18n, readAt: 1 },
+    hydrated: true,
+    moves: [],
+  }
+  it("shows its own empty state, one coin and no deposit trio, when there are no moves", async () => {
+    state.savings = empty
     await renderHome(true, "/savings")
     const cta = host.querySelector(".ww-home__cta")!
     expect(cta).not.toBeNull()
-    expect(cta.querySelector(".ww-home__deposit-art")).not.toBeNull()
-    expect(cta.textContent).toContain("Add funds")
-    expect(cta.textContent).toContain("From Main")
+    expect(cta.querySelector(".ww-home__deposit-art.ww-savings-art")).not.toBeNull()
+    expect(cta.querySelector(".ww-savings-art__coin img")).not.toBeNull()
+    expect(cta.querySelector(".ww-home__deposit-coins")).toBeNull()
+    expect(cta.querySelector(".ww-home__deposit-token")).toBeNull()
+    expect(cta.querySelector(".ww-savings-art__chip")?.textContent).toBe("$Add to Savings")
+    expect(cta.textContent).not.toContain("From Main")
     expect(host.textContent).not.toContain("Deposit funds")
     expect(host.querySelector(".ww-home-txns")).toBeNull()
+  })
+
+  it.each([true, false])("has two tiles, in and out, with phone=%s", async (phone) => {
+    state.savings = empty
+    await renderHome(phone, "/savings")
+    const tiles = phone
+      ? [...host.querySelectorAll(".ww-home__phone-actions .zkm-quick-action__caption")]
+      : [...host.querySelectorAll(".ww-home__balance + div > button")]
+    expect(tiles.map((t) => t.textContent)).toEqual(["Add to Savings", "Move to Main Account"])
+    expect(host.textContent).not.toContain("Calculator")
+    expect(host.textContent).toContain("Earnings calculator")
+  })
+
+  it("opens the calculator from its own card", async () => {
+    state.savings = empty
+    await renderHome(true, "/savings")
+    const link = host.querySelector<HTMLButtonElement>(".ww-savings__calc")!
+    expect(link.textContent).toContain("Earnings calculator")
+    expect(host.querySelector('[data-testid="calculator-sheet"]')).toBeNull()
+    act(() => link.click())
+    expect(host.querySelector('[data-testid="calculator-sheet"]')).not.toBeNull()
   })
 })
 
@@ -466,29 +496,21 @@ describe("Savings earnings", () => {
     expect(figure.hasAttribute("data-positive")).toBe(true)
   })
 
-  it("folds How it works away until opened, then shows the bullets, facts and rate charts", async () => {
+  it("names the token only: no figure, no link, no rate", async () => {
     state.savings = { ...funded, position: { ...funded.position, apy: 0.055, readAt: Date.now() } }
     await renderHome(true, "/savings")
-    const card = host.querySelector(".ww-savings__card")!
-    expect(card.textContent).toContain("5.5% current APY")
-    expect(card.textContent).toContain("Rate is variable")
-    const toggle = card.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!
-    expect(toggle.textContent).toBe("How it works")
-    expect(card.querySelector(".ww-savings__points")).toBeNull()
-    expect(card.textContent).not.toContain("Funds are swapped to USDS")
-    expect(card.textContent).not.toContain("Rate history")
-    act(() => toggle.click())
-    expect(toggle.getAttribute("aria-expanded")).toBe("true")
-    expect(card.querySelectorAll(".ww-savings__points li")).toHaveLength(3)
-    expect(card.textContent).toContain("Funds are swapped to USDS")
-    expect(card.textContent).toContain("Variable, set by Sky governance")
-    expect(card.querySelector('[aria-label="Yearly savings rate"]')?.textContent).toContain(
-      "2026 so far",
+    const card = host.querySelector("section.ww-savings__card")!
+    expect(card.querySelector("h3")?.textContent).toBe("You're earning on")
+    expect(card.querySelector(".ww-savings__token b")?.textContent).toBe("USDS · Sky Savings Rate")
+    expect(card.querySelector(".ww-savings__token small")?.textContent).toBe(
+      "Dollar stablecoin issued by Sky",
     )
-    expect(card.textContent).toContain("Where the yield comes from")
-    expect(card.textContent).toContain("Rate history, backing and risks")
-    act(() => toggle.click())
-    expect(card.querySelector(".ww-savings__points")).toBeNull()
+    expect(card.querySelector(".ww-savings__earning")).toBeNull()
+    expect(card.querySelector("button")).toBeNull()
+    expect(card.textContent).not.toContain("How it works")
+    expect(card.textContent).not.toContain("About")
+    expect(card.textContent).not.toContain("Rate is variable")
+    expect(card.textContent).not.toContain("APY")
   })
 
   it("says in the console why nothing shows, with every input, once per change", async () => {

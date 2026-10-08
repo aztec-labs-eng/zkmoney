@@ -140,7 +140,7 @@ export function SavingsDetailsSheet({
         Funds you move to Savings are swapped to USDS, a dollar stablecoin issued by Sky, and placed
         in the Sky Savings Rate. The yield comes from Sky's protocol income: overcollateralized
         lending, US treasury holdings and market making. USDS stays in your own private account on
-        zk.money. Nobody can see your balance, and you can move it back to Main at any time.
+        zk.money. Nobody can see your balance, and you can move it back to Main Account at any time.
       </p>
       <section className="ww-savings-sheet__section">
         <h4>Key facts</h4>
@@ -164,7 +164,7 @@ export function SavingsDetailsSheet({
         ))}
       </section>
       <PrimaryGradientButton
-        title="Add funds to Savings"
+        title="Add to Savings"
         onClick={onAddFunds}
         style={{ width: "100%" }}
       />
