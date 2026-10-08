@@ -95,7 +95,7 @@ test("old wallet keys in localStorage are removed at boot and never read", async
   )
   await page.goto("/")
   await expect(page).toHaveURL(/\/claim$/)
-  await expect(page.getByTestId("unlock-access")).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId("create-wallet")).toBeVisible({ timeout: 15_000 })
 
   const stored = () => page.evaluate(() => Object.fromEntries(Object.entries(localStorage)))
   await expect
@@ -114,7 +114,7 @@ test("old wallet keys in localStorage are removed at boot and never read", async
 test("visiting the wallet without an identity redirects to the claim page", async ({ page }) => {
   await page.goto("/")
   await expect(page).toHaveURL(/\/claim$/)
-  await expect(page.getByTestId("unlock-access")).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId("create-wallet")).toBeVisible({ timeout: 15_000 })
 })
 
 test("a passkey without a completed claim also redirects to the claim page", async ({ page }) => {
