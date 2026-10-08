@@ -48,7 +48,7 @@ describe("AccountSwitcher", () => {
       expect.stringContaining("Savings"),
     ])
     expect(options()[0].textContent).toContain("$1,000.12")
-    expect(options()[1].textContent).toContain("5.5% APY")
+    expect(options()[1].textContent).toContain("5.5% APY · variable · private")
     expect(options()[1].textContent).toContain("$200.00")
     expect(host.textContent).toContain("Total wealth")
     expect(host.textContent).toContain("$1,200.12")

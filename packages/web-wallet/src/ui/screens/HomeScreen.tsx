@@ -313,7 +313,14 @@ export function HomeScreen() {
         )}
         {onSavings && (apyLabel || (!hideBal && (earnedFigure || calculating))) && (
           <div className="ww-home__balance-meta">
-            {apyLabel && <span className="ww-pill ww-pill--green">{apyLabel}</span>}
+            {apyLabel && (
+              <span
+                className="ww-pill ww-pill--green"
+                title="Current APY. The rate is variable and set by Sky."
+              >
+                {apyLabel}
+              </span>
+            )}
             {!hideBal && earnedFigure && earned !== undefined && (
               <span className="ww-earn-hero__rewards" title={EARNED_TITLE}>
                 <b data-positive={earned > 0n || undefined}>
