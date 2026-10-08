@@ -20,9 +20,8 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
 }))
 
 const { notificationRoute } = await import("../src/ui/NotificationsPanel")
-const { bridgeDetailTarget, detailNoticeFor, findBridgeItem } = await import(
-  "../src/ui/screens/useActivityEntries"
-)
+const { bridgeDetailTarget, canFinalizeSavingsMove, detailNoticeFor, findBridgeItem } =
+  await import("../src/ui/screens/useActivityEntries")
 
 const SIPA = "0xAbCdEf0000000000000000000000000000000001"
 
@@ -144,5 +143,26 @@ describe("notification target -> activity detail", () => {
     expect(findBridgeItem(items, { openTxHash: "0xclaim" })?.kind).toBe("bridge.sipaDeposit")
     expect(findBridgeItem(items, { openTxHash: "0xt" })).toBeUndefined()
     expect(findBridgeItem(items, {})).toBeUndefined()
+  })
+})
+
+describe("canFinalizeSavingsMove", () => {
+  it("lets a move in's burn be finalized by hand once its release is overdue, never a move out's", () => {
+    const stuck = {
+      phase: "finalizing_l1",
+      l2TxHash: "0xburn",
+      startTime: 0,
+      phaseEnteredAt: 0,
+    } as never
+    const later = Date.now() + 365 * 24 * 3_600_000
+    expect(canFinalizeSavingsMove({ direction: "in" }, stuck, later)).toBe(true)
+    expect(canFinalizeSavingsMove({ direction: "out" }, stuck, later)).toBe(false)
+    expect(
+      canFinalizeSavingsMove(
+        { direction: "in" },
+        { ...(stuck as object), finalizeTxHash: "0xf" } as never,
+        later,
+      ),
+    ).toBe(false)
   })
 })

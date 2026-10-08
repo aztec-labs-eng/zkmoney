@@ -44,6 +44,7 @@ import { usdAtomicFloor } from "../../ui/format"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { getAssetTuple, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
+import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import {
@@ -66,6 +67,7 @@ import { getSavingsMoveStore } from "./savingsMoveStore"
 import { SavingsQuoteChangedError } from "./quoteChanged"
 
 const SAVINGS_ASSET = "sUSDS"
+export const SAVINGS_DISCOVERY_TIMEOUT_MS = 20_000
 
 const savingsAvailable = createExternalState(false)
 
@@ -80,20 +82,24 @@ let savingsTuple: { key: string; tuple: Promise<OxideEnvTuple | undefined> } | u
 export function getSavingsTuple(config: WebWalletConfig): Promise<OxideEnvTuple | undefined> {
   const key = `${config.oxideProfile.manifestUrl}|${config.oxideProfile.portal}`
   if (savingsTuple?.key !== key) {
-    const tuple = (async () => {
-      const listed = getAssetTuple(config, SAVINGS_ASSET)
-      if (listed) return listed
-      const portal = await discoverSavingsPortal(
-        l1PublicClient(config),
-        await getOxideTuple(config),
-      )
-      if (!portal) return undefined
-      return loadOxideManifestTuple({
-        manifestUrl: config.oxideProfile.manifestUrl,
-        portal,
-        network: config.network,
-      })
-    })()
+    // A manifest or RPC that never answers fails the lookup, so a later read tries again.
+    const tuple = withTimeout(
+      (async () => {
+        const listed = getAssetTuple(config, SAVINGS_ASSET)
+        if (listed) return listed
+        const portal = await discoverSavingsPortal(
+          l1PublicClient(config),
+          await getOxideTuple(config),
+        )
+        if (!portal) return undefined
+        return loadOxideManifestTuple({
+          manifestUrl: config.oxideProfile.manifestUrl,
+          portal,
+          network: config.network,
+        })
+      })(),
+      SAVINGS_DISCOVERY_TIMEOUT_MS,
+    )
     savingsTuple = { key, tuple }
     tuple.then(
       (found) => savingsAvailable.set(!!found),

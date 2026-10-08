@@ -39,7 +39,7 @@ import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { savingsRescanToken } from "../../features/savings/savingsGateway"
-import { rescanWithdrawals, type RescanToken } from "../../features/withdraw/withdrawGateway"
+import { rescanWithdrawals } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../storage/WebStorageAdapter"
 import { createContactsByL2 } from "../xmtp/adapters"
 
@@ -63,27 +63,24 @@ export function TransferScannerMount(): null {
     let building = false
     let built: { acquire: () => void; release: () => void } | undefined
 
-    // Burns from every token the wallet holds: a fresh device's moves back from Savings are
-    // burns of the Savings token.
-    const rescanTokens = async (): Promise<RescanToken[]> => {
-      const tokens: RescanToken[] = [{ tokenService }]
-      const savings = obsidionAccount
-        ? await savingsRescanToken(obsidionWallet, obsidionAccount).catch((err) => {
-            console.warn("[TransferScannerMount] the Savings token is not rescanned", err)
-            return undefined
-          })
-        : undefined
-      if (savings) tokens.push(savings)
-      return tokens
-    }
-    void bootPriority
-      .whenBalanceSettled()
-      .then(async () =>
-        disposed ? undefined : rescanWithdrawals(obsidionWallet, await rescanTokens()),
+    // Burns from every token the wallet holds. Main's runs first and on its own; a fresh device's
+    // moves back from Savings are burns of the Savings token, scanned after it once Savings'
+    // deployment resolves.
+    const rescanned = (label: string) => (err: unknown) =>
+      console.warn(
+        `[TransferScannerMount] ${label} withdrawal rescan failed (retried on next mount)`,
+        err,
       )
-      .catch((err) => {
-        console.warn("[TransferScannerMount] withdrawal rescan failed (retried on next mount)", err)
-      })
+    const main = bootPriority
+      .whenBalanceSettled()
+      .then(() => (disposed ? undefined : rescanWithdrawals(obsidionWallet, [{ tokenService }])))
+    main.catch(rescanned("Main"))
+    if (obsidionAccount)
+      void Promise.all([savingsRescanToken(obsidionWallet, obsidionAccount), main.catch(() => {})])
+        .then(([savings]) =>
+          savings && !disposed ? rescanWithdrawals(obsidionWallet, [savings]) : undefined,
+        )
+        .catch(rescanned("Savings"))
 
     const build = async (): Promise<void> => {
       if (disposed || built || building) return

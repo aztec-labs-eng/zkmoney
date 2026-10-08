@@ -73,6 +73,23 @@ describe("getSavingsTuple", () => {
 
 describe("moveSummary", () => {
   const ONE = 10n ** 18n
+  it("gives up on a lookup that never answers, so the next read tries again", async () => {
+    vi.useFakeTimers()
+    try {
+      state.discover.mockReturnValueOnce(new Promise(() => {}))
+      const same = config()
+      const stalled = getSavingsTuple(same)
+      const settled = expect(stalled).rejects.toThrow("timed out")
+      await vi.advanceTimersByTimeAsync(20_000)
+      await settled
+      state.discover.mockResolvedValue(SKY_PORTAL)
+      state.load.mockResolvedValue({ portal: SKY_PORTAL, version: "v12-sky" })
+      await expect(getSavingsTuple(same)).resolves.toMatchObject({ portal: SKY_PORTAL })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("names a move by its dollar value and route, pricing a move out's shares at the vault", () => {
     expect(moveSummary("in", 25n * ONE)).toBe("$25.00 to Savings")
     expect(moveSummary("in", 25n * ONE + 5n * 10n ** 17n)).toBe("$25.50 to Savings")
