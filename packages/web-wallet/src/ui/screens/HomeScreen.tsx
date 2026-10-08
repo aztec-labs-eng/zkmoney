@@ -522,7 +522,7 @@ export function HomeScreen() {
           <HomeTransactions
             entries={savingsEntries}
             hydrated={savingsHydrated}
-            onViewAll={() => navigate("/activity")}
+            onViewAll={() => navigate("/activity?account=savings")}
           />
         )
       ) : (
