@@ -2,8 +2,8 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { PHONE_HELP_COPY, PHONE_STEPS_COPY } from "@obsidion/passkey-web"
-import type { GateState } from "../src/features/identity/ceremonyGate"
+import { PHONE_HELP_COPY, PHONE_STEPS_COPY, type LaptopCreation } from "@obsidion/passkey-web"
+import type { GateState, SheetVariant } from "../src/features/identity/ceremonyGate"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -17,15 +17,25 @@ vi.mock("@obsidion/web-ds", () => ({
     testId,
     className,
     isDisabled,
+    isLoading,
+    ariaDescribedBy,
     onClick,
   }: {
     title: string
     testId?: string
     className?: string
     isDisabled?: boolean
+    isLoading?: boolean
+    ariaDescribedBy?: string
     onClick?: () => void
   }) => (
-    <button data-testid={testId} className={className} disabled={isDisabled} onClick={onClick}>
+    <button
+      data-testid={testId}
+      className={className}
+      disabled={isDisabled || isLoading}
+      aria-describedby={ariaDescribedBy}
+      onClick={onClick}
+    >
       {title}
     </button>
   ),
@@ -51,17 +61,27 @@ afterEach(() => {
 const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const click = (testId: string) => act(() => byTestId(testId)!.click())
 
+const PHONE: LaptopCreation = { local: false, chromeTip: false }
+const MAC: LaptopCreation = { local: true, os: "macos", managers: ["apple", "gpm"], withdrawn: [] }
+
 /** A gate holding with `prompt`, its `proceed` a spy. */
-const holding = (prompt: "phone-steps" | "sign-in" | "approve-again") => {
+const holding = (
+  prompt: "phone-steps" | "sign-in" | "approve-again",
+  over: Partial<Extract<GateState, { kind: "awaiting-action" }>> = {},
+) => {
   const proceed = vi.fn()
   const state: Extract<GateState, { kind: "awaiting-action" }> = {
     kind: "awaiting-action",
     proceed,
     reach: "unknown",
+    creation: PHONE,
     prompt,
+    ...over,
   }
   return { state, proceed }
 }
+
+const variant = () => byTestId("phone-steps")!.dataset.variant as SheetVariant | "loading"
 
 describe("ApproveAgainStep", () => {
   it("offers one continue and one cancel, each calling its handler", async () => {
@@ -143,8 +163,13 @@ describe("GateStep", () => {
     )
     // Nothing in the sheet took focus on its own when it mounted.
     expect(byTestId("phone-steps")!.contains(document.activeElement)).toBe(false)
+    // No local variant: this laptop was not offered its own managers.
+    expect(variant()).toBe("phone")
+    expect(byTestId("phone-steps-local")).toBeNull()
+    expect(byTestId("phone-steps-switch-local")).toBeNull()
+    expect(byTestId("phone-steps-chrome-tip")).toBeNull()
     await click("phone-steps-continue")
-    expect(proceed).toHaveBeenLastCalledWith("phone")
+    expect(proceed).toHaveBeenLastCalledWith("phone", "phone")
 
     // The link opens no prompt: it swaps the sheet to the key variant, whose button does.
     await click("phone-steps-security-key")
@@ -165,7 +190,8 @@ describe("GateStep", () => {
     expect(document.activeElement).toBe(byTestId("phone-steps-continue"))
     await click("phone-steps-continue")
     expect(proceed).toHaveBeenCalledTimes(2)
-    expect(proceed).toHaveBeenLastCalledWith("security-key")
+    // A key pick names the variant its Back returned to, so a refusal can re-open it the same way.
+    expect(proceed).toHaveBeenLastCalledWith("security-key", "phone")
   })
 
   it("the key variant's way back restores the phone variant without a prompt", async () => {
@@ -180,7 +206,8 @@ describe("GateStep", () => {
     expect(text).toContain(PHONE_STEPS_COPY.loss.label)
     expect(text).not.toContain(PHONE_STEPS_COPY.noPhone.note)
     expect(byTestId("phone-steps-back")).toBeNull()
-    expect(document.activeElement).toBe(byTestId("phone-steps-continue"))
+    // Back returns focus to the link that opened the key variant.
+    expect(document.activeElement).toBe(byTestId("phone-steps-security-key"))
   })
 
   it("a swap focuses the variant's primary button, not the split's control or Cancel", async () => {
@@ -202,8 +229,8 @@ describe("GateStep", () => {
     expect(document.activeElement).toBe(byTestId("phone-steps-continue"))
     expect(document.activeElement!.textContent).toBe("Create account with my security key")
     await click("phone-steps-back")
-    expect(document.activeElement).toBe(byTestId("phone-steps-continue"))
-    expect(document.activeElement!.textContent).toBe("Show QR Code")
+    expect(document.activeElement).toBe(byTestId("phone-steps-security-key"))
+    expect(byTestId("phone-steps-continue")!.textContent).toBe("Show QR Code")
   })
 
   it("a key pick on a reach the probe left unknown still opens on the key", async () => {
@@ -211,7 +238,7 @@ describe("GateStep", () => {
     await act(async () => root.render(<GateStep state={{ ...state, reach: "unknown" }} />))
     await click("phone-steps-security-key")
     await click("phone-steps-continue")
-    expect(proceed).toHaveBeenCalledWith("security-key")
+    expect(proceed).toHaveBeenCalledWith("security-key", "phone")
   })
 
   it("a creation links the passkeys docs from outside its button", async () => {
@@ -247,7 +274,7 @@ describe("GateStep", () => {
       "Create account with my security key",
     )
     await click("phone-steps-continue")
-    expect(proceed).toHaveBeenCalledWith("security-key")
+    expect(proceed).toHaveBeenCalledWith("security-key", "key")
   })
 
   it("a creation shows the split it is given above both routes", async () => {
@@ -285,7 +312,7 @@ describe("GateStep", () => {
 })
 
 describe("the creation sheet's lines before the prompt", () => {
-  const MAC =
+  const MAC_UA =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
   const WINDOWS =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
@@ -299,13 +326,17 @@ describe("the creation sheet's lines before the prompt", () => {
   const native = () => Promise.resolve.bind(Promise, null)
 
   /** The sheet on `userAgent`: the browser's own passkey functions, or a manager's `create`. */
-  async function open(userAgent: string, extension: boolean) {
+  async function open(
+    userAgent: string,
+    extension: boolean,
+    over: Parameters<typeof holding>[1] = {},
+  ) {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
     Object.defineProperty(navigator, "credentials", {
       value: { get: native(), create: extension ? async () => null : native() },
       configurable: true,
     })
-    await act(async () => root.render(<GateStep state={holding("phone-steps").state} />))
+    await act(async () => root.render(<GateStep state={holding("phone-steps", over).state} />))
   }
 
   afterEach(() => {
@@ -314,13 +345,13 @@ describe("the creation sheet's lines before the prompt", () => {
   })
 
   it("shows none of them on a Mac whose browser answers passkeys itself", async () => {
-    await open(MAC, false)
+    await open(MAC_UA, false)
     expect(byTestId("phone-steps")).not.toBeNull()
     for (const id of LINES) expect(byTestId(id)).toBeNull()
   })
 
   it("warns a browser with a password manager's extension, in a row whose tooltip names it", async () => {
-    await open(MAC, true)
+    await open(MAC_UA, true)
     const row = byTestId(THIS_COMPUTER)!
     expect(row.closest(".ww-phone-steps__why")).not.toBeNull()
     expect(row.querySelector("button")!.textContent).toBe(PHONE_STEPS_COPY.thisComputer.label)
@@ -374,9 +405,217 @@ describe("the creation sheet's lines before the prompt", () => {
     await click("phone-steps-security-key")
     for (const id of LINES) expect(byTestId(id)).toBeNull()
   })
+
+  it("on this computer's variant, says what to do with an extension's pop-up", async () => {
+    await open(MAC_UA, true, { reach: "ok", creation: MAC })
+    expect(variant()).toBe("local")
+    expect(byTestId(EXTENSION)!.textContent).toContain("If a password manager extension pops up")
+    expect(byTestId(THIS_COMPUTER)).toBeNull()
+  })
+
+  it("keeps the phone variant's row where this computer could have saved the passkey", async () => {
+    await open(MAC_UA, true, { reach: "ok", creation: MAC, openOn: "phone" })
+    expect(variant()).toBe("phone")
+    expect(byTestId(THIS_COMPUTER)).not.toBeNull()
+    expect(byTestId(EXTENSION)).toBeNull()
+  })
+})
+
+const follows = (first: Element, second: Element) =>
+  !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+describe("GateStep — the local variant", () => {
+  it("offers this computer's managers first, with the line naming them read with the button", async () => {
+    const { state, proceed } = holding("phone-steps", { reach: "ok", creation: MAC })
+    await act(async () => root.render(<GateStep state={state} />))
+    expect(variant()).toBe("local")
+    const text = container.textContent!
+    expect(text).toContain(PHONE_STEPS_COPY.local.title)
+    expect(text).toContain(PHONE_STEPS_COPY.local.subtitle)
+    expect(text).toContain(PHONE_STEPS_COPY.local.why.title)
+    expect(text).not.toContain("Scan QR code")
+    expect(text).not.toContain(PHONE_STEPS_COPY.noPhone.note)
+    expect(byTestId("phone-steps-unfinished")).toBeNull()
+    const primary = byTestId("phone-steps-local")!
+    expect(primary.textContent).toBe("Create passkey in my password manager")
+    const managers = byTestId("phone-steps-managers")!
+    expect(managers.textContent).toContain("Pick Apple Passwords or Google Password Manager")
+    expect(primary.getAttribute("aria-describedby")).toBe(managers.id)
+    expect(follows(primary, managers)).toBe(true)
+    // The tips list only this row's managers and the key.
+    const tips = [...container.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent)
+    expect(tips[0]).toContain("iCloud Keychain")
+    expect(tips[0]).toContain("Google Password Manager")
+    expect(tips[0]).not.toContain("1Password")
+    expect(tips[0]).toContain("YubiKey")
+    expect(tips[1]).toContain(PHONE_STEPS_COPY.loss.title)
+    // Both alternates, under the reason, the phone first.
+    const phone = byTestId("phone-steps-phone")!
+    const key = byTestId("phone-steps-security-key")!
+    expect(phone.textContent).toBe("Use my phone instead")
+    expect(follows(managers, phone)).toBe(true)
+    expect(follows(phone, key)).toBe(true)
+    expect(text).toContain("agree to the Terms & Conditions")
+    expect(byTestId("phone-steps")!.contains(document.activeElement)).toBe(false)
+    await click("phone-steps-local")
+    expect(proceed).toHaveBeenCalledWith("this-device", "local")
+  })
+
+  it("names a withdrawn manager only as unavailable", async () => {
+    const withdrawn: LaptopCreation = {
+      local: true,
+      os: "macos",
+      managers: ["apple"],
+      withdrawn: ["gpm"],
+    }
+    const { state } = holding("phone-steps", { reach: "ok", creation: withdrawn })
+    await act(async () => root.render(<GateStep state={state} />))
+    const managers = byTestId("phone-steps-managers")!.textContent!
+    expect(managers).toContain("Google Password Manager isn't available for a wallet here yet")
+    expect(managers.indexOf("Google Password Manager")).toBe(
+      managers.lastIndexOf("Google Password Manager"),
+    )
+    const tips = [...container.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent)
+    expect(tips[0]).not.toContain("Google Password Manager")
+  })
+
+  it("the phone link shows the phone variant, whose Back returns to this computer and its link", async () => {
+    const { state, proceed } = holding("phone-steps", { reach: "ok", creation: MAC })
+    await act(async () => root.render(<GateStep state={state} />))
+    await click("phone-steps-phone")
+    expect(variant()).toBe("phone")
+    expect(byTestId("phone-steps-continue")!.textContent).toBe("Show QR Code")
+    expect(document.activeElement).toBe(byTestId("phone-steps-continue"))
+    // Reached from this computer: a plain Back, not the "save it here" switch.
+    expect(byTestId("phone-steps-back")!.textContent).toBe("Back")
+    expect(byTestId("phone-steps-switch-local")).toBeNull()
+    await click("phone-steps-back")
+    expect(variant()).toBe("local")
+    expect(document.activeElement).toBe(byTestId("phone-steps-phone"))
+    expect(proceed).not.toHaveBeenCalled()
+    await click("phone-steps-phone")
+    await click("phone-steps-continue")
+    expect(proceed).toHaveBeenCalledWith("phone", "phone")
+  })
+
+  it("the key link shows the key variant with Back; from the phone variant its back is the phone", async () => {
+    const { state } = holding("phone-steps", { reach: "ok", creation: MAC })
+    await act(async () => root.render(<GateStep state={state} />))
+    await click("phone-steps-security-key")
+    expect(variant()).toBe("key")
+    expect(byTestId("phone-steps-back")!.textContent).toBe("Back")
+    await click("phone-steps-back")
+    expect(variant()).toBe("local")
+    expect(document.activeElement).toBe(byTestId("phone-steps-security-key"))
+
+    await click("phone-steps-phone")
+    await click("phone-steps-security-key")
+    expect(variant()).toBe("key")
+    expect(byTestId("phone-steps-back")!.textContent).toBe(PHONE_STEPS_COPY.noPhone.back)
+    await click("phone-steps-back")
+    expect(variant()).toBe("phone")
+  })
+
+  it("opened on the phone variant, this computer is a switch away", async () => {
+    const { state } = holding("phone-steps", { reach: "ok", creation: MAC, openOn: "phone" })
+    await act(async () => root.render(<GateStep state={state} />))
+    expect(variant()).toBe("phone")
+    expect(byTestId("phone-steps-back")).toBeNull()
+    expect(byTestId("phone-steps-switch-local")!.textContent).toBe(
+      PHONE_STEPS_COPY.local.switchToLocal,
+    )
+    await click("phone-steps-switch-local")
+    expect(variant()).toBe("local")
+    expect(document.activeElement).toBe(byTestId("phone-steps-local"))
+  })
+
+  it("opened on the key variant, Back returns to the variant it came from", async () => {
+    // Each sheet is its own mount: a re-opened sheet starts from the gate's variant, not the last.
+    for (const from of ["local", "phone"] as const) {
+      const { state } = holding("phone-steps", { reach: "ok", creation: MAC, openOn: "key", from })
+      await act(async () => root.render(<GateStep key={from} state={state} />))
+      expect(variant()).toBe("key")
+      await click("phone-steps-back")
+      expect(variant()).toBe(from)
+    }
+    // No phone to go back to: this computer it is.
+    const { state } = holding("phone-steps", {
+      reach: "no-hybrid",
+      creation: MAC,
+      openOn: "key",
+      from: "local",
+    })
+    await act(async () => root.render(<GateStep key="no-hybrid" state={state} />))
+    await click("phone-steps-back")
+    expect(variant()).toBe("local")
+  })
+
+  it("a laptop that cannot reach a phone offers only the key beside this computer", async () => {
+    const { state } = holding("phone-steps", { reach: "no-hybrid", creation: MAC })
+    await act(async () => root.render(<GateStep state={state} />))
+    expect(variant()).toBe("local")
+    expect(byTestId("phone-steps-phone")).toBeNull()
+    expect(byTestId("phone-steps-security-key")).not.toBeNull()
+    // A phone variant asked for cannot be shown; this computer stays.
+    const { state: asked } = holding("phone-steps", {
+      reach: "no-hybrid",
+      creation: MAC,
+      openOn: "phone",
+    })
+    await act(async () => root.render(<GateStep key="asked" state={asked} />))
+    expect(variant()).toBe("local")
+  })
+
+  it("the Chrome tip shows on the phone variant only where the snapshot asks for it", async () => {
+    const { state } = holding("phone-steps", {
+      reach: "ok",
+      creation: { local: false, chromeTip: true },
+    })
+    await act(async () => root.render(<GateStep state={state} />))
+    expect(variant()).toBe("phone")
+    expect(byTestId("phone-steps-chrome-tip")!.textContent).toContain("26.4.1")
+    expect(byTestId("phone-steps-switch-local")).toBeNull()
+  })
+
+  it("says the setup didn't finish when the sheet re-opens after a closed prompt", async () => {
+    const { state } = holding("phone-steps", {
+      reach: "ok",
+      creation: MAC,
+      openOn: "local",
+      unfinished: true,
+    })
+    await act(async () => root.render(<GateStep state={state} />))
+    const line = byTestId("phone-steps-unfinished")!
+    expect(line.textContent).toBe(PHONE_STEPS_COPY.local.unfinished)
+    expect(line.getAttribute("role")).toBe("alert")
+    expect(follows(line, byTestId("phone-steps-local")!)).toBe(true)
+  })
+
+  it("keeps the split between the heading and this computer's button", async () => {
+    const { state } = holding("phone-steps", { reach: "ok", creation: MAC })
+    await act(async () =>
+      root.render(<GateStep state={state} details={<p data-testid="split">You keep $18</p>} />),
+    )
+    const split = byTestId("split")!
+    expect(follows(container.querySelector(".ww-phone-steps__heading")!, split)).toBe(true)
+    expect(follows(split, byTestId("phone-steps-local")!)).toBe(true)
+  })
 })
 
 describe("PhoneSteps", () => {
+  it("waits with a heading and a loading button until the browser has answered", async () => {
+    const onChoose = vi.fn()
+    await act(async () => root.render(<PhoneSteps reach="unknown" onChoose={onChoose} loading />))
+    expect(variant()).toBe("loading")
+    expect(container.textContent).toContain(PHONE_STEPS_COPY.local.title)
+    expect(byTestId("phone-steps-loading")).not.toBeNull()
+    expect(byTestId("phone-steps-continue")).toBeNull()
+    expect(byTestId("phone-steps-local")).toBeNull()
+    expect(byTestId("phone-steps-security-key")).toBeNull()
+    await act(async () => root.render(<PhoneSteps reach="ok" creation={MAC} onChoose={onChoose} />))
+    expect(variant()).toBe("local")
+  })
+
   it("holds both routes while the signup is held", async () => {
     const onChoose = vi.fn()
     await act(async () => root.render(<PhoneSteps reach="ok" onChoose={onChoose} disabled />))
@@ -411,6 +650,6 @@ describe("PhoneSteps", () => {
       "Create account with my security key",
     )
     await click("phone-steps-continue")
-    expect(onChoose).toHaveBeenCalledWith(["security-key"])
+    expect(onChoose).toHaveBeenCalledWith(["security-key"], "phone")
   })
 })

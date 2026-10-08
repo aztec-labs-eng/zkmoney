@@ -7,6 +7,13 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@obsidion/core/constants"
+import {
+  LaptopPasskeyRefusedError,
+  NoPrfError,
+  markPasskeyWritten,
+  type LaptopCreation,
+} from "@obsidion/passkey-web"
 import { OnboardingScreen } from "../src/features/onboarding/OnboardingScreen"
 import { scopeOfStatus } from "../src/platform/auth/passkeyAttemptScope"
 import { getPendingStore } from "../src/features/onboarding/webRegistration"
@@ -34,6 +41,8 @@ const h = vi.hoisted(() => ({
   resolveHandoff: vi.fn(),
   adoptHandoff: vi.fn(),
   probePhoneReach: vi.fn(),
+  probeLaptopCreation: vi.fn(),
+  useLaptopCreation: vi.fn(),
   setObsidionAccount: vi.fn(),
   reportHandoffAdopted: vi.fn(),
   hasRootBreadcrumb: true,
@@ -88,7 +97,8 @@ vi.mock("../src/ui/screening", () => ({
 vi.mock("../src/platform/auth/useAuthenticator", () => {
   const auth = () => ({
     probePhoneReach: h.probePhoneReach,
-    useLaptopRoute: () => {},
+    probeLaptopCreation: h.probeLaptopCreation,
+    useLaptopCreation: h.useLaptopCreation,
     recoverFromCache: async () => undefined,
     clear: () => {},
     lockOut: () => {},
@@ -193,6 +203,15 @@ const pressLabel = (label: string) => press(() => buttons().find((b) => b.textCo
 const deposit = () => press(() => buttons().find((b) => b.textContent?.startsWith("Deposit")))
 const continueAtSteps = () => press(() => byTestId("phone-steps-continue"))
 
+const PHONE_ONLY: LaptopCreation = { local: false, chromeTip: false }
+const MAC: LaptopCreation = { local: true, os: "macos", managers: ["apple", "gpm"], withdrawn: [] }
+const GPM_ANSWER = {
+  authenticatorAttachment: "platform",
+  backupEligible: true,
+  aaguid: GPM_AAGUID,
+} as const
+const APPLE_ANSWER = { ...GPM_ANSWER, aaguid: APPLE_ICLOUD_AAGUID } as const
+
 const HANDOFF = "/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12"
 const RESOLVED = { recovered: {}, msk: fakeKeys.secretKey, slot: "first" }
 /** Inside the window where this browser calls another device's answer the laptop's own. */
@@ -246,6 +265,7 @@ beforeEach(async () => {
   h.collectOnboardingKeys.mockResolvedValue(fakeKeys)
   h.claimTag.mockResolvedValue(CUSTODY)
   h.probePhoneReach.mockResolvedValue("unknown")
+  h.probeLaptopCreation.mockResolvedValue(PHONE_ONLY)
   h.hasRootBreadcrumb = true
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -517,6 +537,198 @@ describe("signup create step — passkey telemetry", () => {
       expect.objectContaining({ reason: "prompt_closed", phone_reach: "unknown" }),
     ])
   })
+})
+
+/**
+ * A laptop allowed to create on its own password manager: the sheet opens on this computer, the
+ * answer names the manager, and every way back from a refusal or a closed prompt is the sheet.
+ */
+describe("signup create on this computer — passkey telemetry", () => {
+  const variant = () => byTestId("phone-steps")?.dataset.variant
+  const createRoute = (call: number) =>
+    (h.createAccount.mock.calls[call]?.[5] as { route?: string } | undefined)?.route
+  /** The next create asks once, is answered as `evidence` says, then fails as `error` says. */
+  const refusedCreate = (evidence: object, error: () => unknown) =>
+    h.createAccount.mockImplementationOnce(async () => {
+      const request = harness.request("create")
+      request.answer(evidence as never)
+      await request.settled
+      throw error()
+    })
+  /** The next create's prompt closes with nothing made. */
+  const closedCreate = () =>
+    h.createAccount.mockImplementationOnce(async () => {
+      const request = harness.request("create")
+      request.reject(new DOMException("closed", "NotAllowedError"))
+      await request.settled
+    })
+  const toLocalSheet = async () => {
+    await pressLabel("landing-signin")
+    await deposit()
+    expect(variant()).toBe("local")
+  }
+
+  beforeEach(() => {
+    // A create a failed test never reached must not answer the next test's.
+    h.createAccount.mockReset()
+    h.probePhoneReach.mockResolvedValue("ok")
+    h.probeLaptopCreation.mockResolvedValue(MAC)
+  })
+
+  it("creates on this computer and reports the manager that answered", async () => {
+    const held = heldCreate()
+    await toLocalSheet()
+    await press(() => byTestId("phone-steps-local"))
+    expect(h.useLaptopCreation).toHaveBeenCalledWith(MAC)
+    expect(createRoute(0)).toBe("this-device")
+    await act(async () => held.request!.answer(GPM_ANSWER))
+    await flush()
+    expect(container.textContent).toContain("all-set")
+    expect(events()).toEqual([
+      expect.objectContaining({
+        ceremony: "create",
+        outcome: "succeeded",
+        route: "same_device",
+        provider: "google_password_manager",
+        phone_reach: "ok",
+        credential_created: "yes",
+      }),
+    ])
+  })
+
+  it("an Apple answer below the floor is refused on a card that leads back to the sheet", async () => {
+    refusedCreate(APPLE_ANSWER, () =>
+      markPasskeyWritten(new LaptopPasskeyRefusedError("apple", ["gpm"])),
+    )
+    await toLocalSheet()
+    await press(() => byTestId("phone-steps-local"))
+    expect(events()).toEqual([
+      expect.objectContaining({
+        ceremony: "create",
+        outcome: "refused",
+        reason: "apple_below_floor",
+        provider: "icloud_keychain",
+        credential_created: "yes",
+      }),
+    ])
+    const card = byTestId("create-refused")!
+    expect(card.dataset.reason).toBe("LaptopPasskeyRefusedError")
+    expect(byTestId("passkey-leftover")).not.toBeNull()
+    expect(byTestId("passkey-phone")).not.toBeNull()
+    // Try again: the sheet, on this computer, not the browser's prompt.
+    const next = heldCreate()
+    await press(() => byTestId("create-retry"))
+    expect(byTestId("create-refused")).toBeNull()
+    expect(variant()).toBe("local")
+    expect(byTestId("phone-steps-unfinished")).toBeNull()
+    expect(h.createAccount).toHaveBeenCalledTimes(1)
+    await press(() => byTestId("phone-steps-local"))
+    expect(createRoute(1)).toBe("this-device")
+    await act(async () => next.request!.answer(GPM_ANSWER))
+    await flush()
+    expect(container.textContent).toContain("all-set")
+  })
+
+  it("the refusal's phone exit re-opens the sheet on the phone, this computer a switch away", async () => {
+    refusedCreate(APPLE_ANSWER, () =>
+      markPasskeyWritten(new LaptopPasskeyRefusedError("apple", ["gpm"])),
+    )
+    await toLocalSheet()
+    await press(() => byTestId("phone-steps-local"))
+    const next = heldCreate()
+    await press(() => byTestId("passkey-phone"))
+    expect(variant()).toBe("phone")
+    expect(byTestId("phone-steps-switch-local")).not.toBeNull()
+    expect(byTestId("phone-steps-back")).toBeNull()
+    await continueAtSteps()
+    expect(createRoute(1)).toBe("phone")
+    await act(async () => next.request!.answer())
+    await flush()
+    expect(events()).toHaveLength(2)
+  })
+
+  it("no phone exit where the browser reaches none", async () => {
+    h.probePhoneReach.mockResolvedValue("no-hybrid")
+    refusedCreate(APPLE_ANSWER, () =>
+      markPasskeyWritten(new LaptopPasskeyRefusedError("apple", ["gpm"])),
+    )
+    await toLocalSheet()
+    expect(byTestId("phone-steps-phone")).toBeNull()
+    await press(() => byTestId("phone-steps-local"))
+    expect(byTestId("create-refused")).not.toBeNull()
+    expect(byTestId("passkey-phone")).toBeNull()
+  })
+
+  it("a prompt closed on this computer with nothing made re-opens the sheet, saying so", async () => {
+    closedCreate()
+    await toLocalSheet()
+    await press(() => byTestId("phone-steps-local"))
+    // No card, no error line: the sheet again, on this computer, with the unfinished line.
+    expect(byTestId("create-refused")).toBeNull()
+    expect(container.textContent).not.toContain("Nothing was created")
+    expect(variant()).toBe("local")
+    expect(byTestId("phone-steps-unfinished")).not.toBeNull()
+    expect(events()).toEqual([
+      expect.objectContaining({ ceremony: "create", reason: "prompt_closed", prompts: "1" }),
+    ])
+    // The next pick is a new attempt.
+    const next = heldCreate()
+    await press(() => byTestId("phone-steps-local"))
+    expect(h.createAccount).toHaveBeenCalledTimes(2)
+    await act(async () => next.request!.answer(GPM_ANSWER))
+    await flush()
+    expect(events()).toHaveLength(2)
+    expect(events()[1]).toMatchObject({ outcome: "succeeded", attempt: "2" })
+  })
+
+  it("a closed prompt on the phone route keeps today's error line, not the sheet", async () => {
+    closedCreate()
+    await toLocalSheet()
+    await press(() => byTestId("phone-steps-phone"))
+    await continueAtSteps()
+    expect(container.querySelector(".ww-invite-modal-error")).not.toBeNull()
+    expect(byTestId("phone-steps")).toBeNull()
+    expect(byTestId("create-refused")).toBeNull()
+  })
+
+  it("a follow-up prompt closed after the passkey was made lands on the card, with the phone exit", async () => {
+    refusedCreate(GPM_ANSWER, () =>
+      markPasskeyWritten(new DOMException("closed", "NotAllowedError")),
+    )
+    await toLocalSheet()
+    await press(() => byTestId("phone-steps-local"))
+    // A passkey exists, so the sheet's unfinished line would mislead: the card says where it is.
+    expect(byTestId("phone-steps")).toBeNull()
+    const card = byTestId("create-refused")!
+    expect(card.dataset.reason).toBe("NotAllowedError")
+    expect(byTestId("passkey-leftover")).not.toBeNull()
+    expect(byTestId("passkey-phone")).not.toBeNull()
+    await press(() => byTestId("create-retry"))
+    expect(variant()).toBe("local")
+    expect(byTestId("phone-steps-unfinished")).toBeNull()
+  })
+
+  it.each(["ok", "no-hybrid"] as const)(
+    "a refused key attempt's Try again re-opens the key variant, whose Back returns where it came from (reach %s)",
+    async (reach) => {
+      h.probePhoneReach.mockResolvedValue(reach)
+      refusedCreate({ authenticatorAttachment: "cross-platform", backupEligible: false }, () =>
+        markPasskeyWritten(new NoPrfError()),
+      )
+      await toLocalSheet()
+      await press(() => byTestId("phone-steps-security-key"))
+      expect(variant()).toBe("key")
+      await continueAtSteps()
+      expect(createRoute(0)).toBe("security-key")
+      expect(byTestId("create-refused")).not.toBeNull()
+      expect(byTestId("passkey-phone")).toBeNull()
+      await press(() => byTestId("create-retry"))
+      expect(variant()).toBe("key")
+      expect(byTestId("phone-steps-back")!.textContent).toBe("Back")
+      await press(() => byTestId("phone-steps-back"))
+      expect(variant()).toBe("local")
+    },
+  )
 })
 
 /**

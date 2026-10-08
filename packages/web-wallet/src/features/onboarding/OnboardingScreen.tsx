@@ -46,7 +46,13 @@ import {
   useDepositAdmission,
 } from "../identity/admission"
 import { oweCampaignClaimNotice } from "../identity/campaignClaimNotice"
-import { isGateCancelled, routeForHints, useCeremonyGate } from "../identity/ceremonyGate"
+import {
+  PHONE_CREATION,
+  isGateCancelled,
+  routeForHints,
+  useCeremonyGate,
+  type SheetVariant,
+} from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
   PasskeyRefusal,
@@ -62,8 +68,10 @@ import {
   currentDevicePosture,
   currentOpenInBrowserHref,
   inAppBrowserRefusal,
+  isPasskeyCancelled,
   isPasskeyPolicyError,
   passkeyWritten,
+  type LaptopCreation,
   type PasskeyAttemptContext,
   type PasskeyAttemptHandle,
   type PasskeyRequestScope,
@@ -260,6 +268,26 @@ const BUSY_LABELS = {
 const subscribePendingStore = (onChange: () => void) => getPendingStore().onListChanged(onChange)
 
 const CREATE_PASSKEY: PasskeyAttemptContext = { ceremony: "create", flow: "onboarding" }
+
+/** A creation as the gate opened it, and the ticket attempt it began. */
+type CreateAttempt = {
+  route?: SignInRoute
+  from?: SheetVariant
+  reach: PhoneReach
+  ticketAttemptId?: string
+}
+
+/** A creation's refusal, with what it attempted so the card's actions can go back to the sheet. */
+type CreateRefusal = RouteRefusal & { from?: SheetVariant; ticketAttemptId?: string }
+
+const variantFor = (route?: SignInRoute): SheetVariant | undefined =>
+  route === "this-device"
+    ? "local"
+    : route === "phone"
+    ? "phone"
+    : route === "security-key"
+    ? "key"
+    : undefined
 const REUSE_PASSKEY: PasskeyAttemptContext = { ceremony: "sign_in", flow: "onboarding" }
 const HANDOFF_PASSKEY: PasskeyAttemptContext = { ceremony: "sign_in", flow: "handoff" }
 
@@ -491,12 +519,20 @@ export function OnboardingScreen({
   const [modalError, setModalError] = useState<string>()
   // A refusal renders as its own state, with a retry where it has one; anything else is
   // `modalError` text.
-  const [modalRefusal, setModalRefusal] = useState<RouteRefusal>()
+  const [modalRefusal, setModalRefusal] = useState<CreateRefusal>()
   const retryRef = useRef<(() => void) | undefined>(undefined)
   const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
-  // The route the ticket signup's own passkey sheet picked, when that sheet took the tap: the gate
-  // then holds no sheet of its own.
-  const unheldGate = useRef<SignInRoute | undefined>(undefined)
+  // The route the ticket signup's own passkey sheet picked, and the variant it was picked from,
+  // when that sheet took the tap: the gate then holds no sheet of its own.
+  const unheldGate = useRef<{ route: SignInRoute; from: SheetVariant } | undefined>(undefined)
+  // How the next creation's sheet opens: a refusal's way back, or a closed prompt's.
+  const reopenRef = useRef<
+    { openOn: SheetVariant; from?: SheetVariant; unfinished?: boolean } | undefined
+  >(undefined)
+  // What the running creation attempted, for the refusal card and the way back from it.
+  const attemptedRef = useRef<CreateAttempt | undefined>(undefined)
+  // A ticket attempt the browser's closed prompt left behind: the next pick restarts it first.
+  const restartRef = useRef<string | undefined>(undefined)
   // The ticket signup's passkey CTA is held; its actions read this, so a retry holds too.
   const ticketHeldRef = useRef(false)
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
@@ -893,12 +929,21 @@ export function OnboardingScreen({
           !loadWalletIdentity()
         const unusable = portable ? inAppBrowserRefusal(err) : undefined
         const leftover = passkeyWritten(err)
+        const attempted = lastAttempt.current === CREATE_PASSKEY ? attemptedRef.current : undefined
+        attemptedRef.current = undefined
         if (unusable) {
           setModalRefusal({ ...unusable, cause: err, leftover })
           // Held while a hand-off's spinner waits, so the wait ends on the card rather than the terms.
           setStep("create")
+        } else if (attempted?.route === "this-device" && isPasskeyCancelled(err) && !leftover) {
+          // The browser's prompt closed on this computer's route with nothing made: the sheet
+          // re-opens on that variant and says so. A ticket attempt begun for the closed prompt is
+          // restarted by the next pick, before its replacement begins.
+          restartRef.current = attempted.ticketAttemptId
+          reopenRef.current = { openOn: "local", unfinished: true }
+          retryRef.current?.()
         } else if (isPasskeyPolicyError(err)) {
-          setModalRefusal({ name: err.name, message: err.message, leftover })
+          setModalRefusal({ name: err.name, message: err.message, leftover, ...attempted })
         } else if (leftover) {
           // A passkey was saved before this failed, so the card that links the cleanup shows it.
           const { name } = err as { name?: unknown }
@@ -907,6 +952,7 @@ export function OnboardingScreen({
             message: passkeyErrorMessage(err),
             cause: err,
             leftover,
+            ...attempted,
           })
         } else {
           setModalError(mode === "create" ? passkeyErrorMessage(err) : enterErrorMessage(err))
@@ -932,7 +978,15 @@ export function OnboardingScreen({
       setCreateBusyPhase("claim")
       return mockAdvance("allset")
     }
-    if (ticketHeldRef.current) return
+    // The attempt a closed prompt left `creating`: known interrupted, so it is not read as a prior
+    // account, and the pick that follows restarts it before another begins. A way back to the
+    // sheet serves this call only: a held payment opens no sheet, so it is dropped with it.
+    const restartId = restartRef.current
+    restartRef.current = undefined
+    if (ticketHeldRef.current) {
+      reopenRef.current = undefined
+      return
+    }
     const identity = loadWalletIdentity()
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     retryRef.current = createAccountStep
@@ -941,7 +995,7 @@ export function OnboardingScreen({
       if (fromPaylink && !ticket)
         throw new Error("Open your payment link again to continue signup.")
       const ticketId = ticket ? linkIdentity(ticket.fragment) : undefined
-      if (ticketId) {
+      if (ticketId && !restartId) {
         const prior = loadTicketSignupAccount(config.rpId, ticketId)
         if (prior) {
           if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
@@ -1030,13 +1084,32 @@ export function OnboardingScreen({
         throw new Error("wallet is still starting, try again in a moment")
       }
       const account = await passkeyAttempt(CREATE_PASSKEY, gen, async (own, attempt) => {
-        const { route, reach } = await gate({ purpose: "create", unheld: unheldGate.current })
+        // A sheet's pick and a way back to it each serve one gate call.
+        const unheld = unheldGate.current
+        unheldGate.current = undefined
+        const reopen = reopenRef.current
+        reopenRef.current = undefined
+        const { route, from, reach, creation } = await gate({
+          purpose: "create",
+          ...(unheld ? { unheld: unheld.route, from: unheld.from } : {}),
+          ...reopen,
+        })
         // A route means a laptop creation, the only gate that checks for a phone.
         if (route) attempt.notePhoneReach(reach)
+        const attempted: CreateAttempt = { route, from, reach }
+        attemptedRef.current = attempted
+        if (ticketId && restartId) {
+          restartTicketSignupAccount(config.rpId, ticketId, restartId)
+          setTicketAttempt(null)
+        }
         const ticket = ticketId
           ? await beginTicketSignupAccount(config.rpId, ticketId, handle)
           : null
-        if (ticket) setTicketAttempt(ticket)
+        if (ticket) {
+          setTicketAttempt(ticket)
+          attempted.ticketAttemptId = ticket.attemptId
+        }
+        getAuthService()?.useLaptopCreation?.(creation ?? PHONE_CREATION)
         return createAccount(false, AUTH_TYPE.WEB_AUTHN, statusForAttempt(own), handle, undefined, {
           route,
           signal,
@@ -2472,6 +2545,41 @@ export function OnboardingScreen({
       : formatDepositDue(termsQuote.total, tokenDecimalsForNetwork(config.network))
   const refusalRow = modalRefusal && refusalFor(modalRefusal)
   const inAppRefusal = !!refusalRow?.openInBrowser
+  /**
+   * Clears a ticket attempt the browser's prompt interrupted, so another passkey can begin. False
+   * means the restart was refused (another tab moved on) and its error is shown in place of the CTA.
+   */
+  const restartTicketAttempt = (attemptId: string): boolean => {
+    if (!ticketFragment) return true
+    try {
+      restartTicketSignupAccount(config.rpId, linkIdentity(ticketFragment), attemptId)
+      setTicketAttempt(null)
+      return true
+    } catch (err) {
+      try {
+        setTicketAttempt(readTicketAttempt())
+      } catch {
+        /* Show the restart error. */
+      }
+      setModalRefusal(undefined)
+      setModalError(enterErrorMessage(err))
+      setStep("create")
+      return false
+    }
+  }
+  /** A refusal card's way back to the creation sheet, opened on `openOn`, after another attempt. */
+  const backToSheet = (openOn?: SheetVariant) => {
+    if (ticketHeldRef.current) return
+    const refused = modalRefusal
+    if (refused?.ticketAttemptId && !restartTicketAttempt(refused.ticketAttemptId)) return
+    unheldGate.current = undefined
+    // Only the key variant keeps a way back to where it was reached from; the phone variant
+    // offers this computer as a switch of its own.
+    reopenRef.current = openOn
+      ? { openOn, ...(openOn === "key" ? { from: refused?.from } : {}) }
+      : undefined
+    retryRef.current?.()
+  }
   // The in-app card with no retry: nothing more can be created in this browser.
   const inAppDeadEnd = inAppRefusal && !refusalRow?.retry
   // Open in browser is the one bright action while this device has a browser to go to.
@@ -2529,7 +2637,8 @@ export function OnboardingScreen({
           error={modalRefusal}
           // The sheet's own button is the in-app card's retry: it also restarts an interrupted
           // payment-link signup.
-          onRetry={inAppRefusal ? undefined : () => retryRef.current?.()}
+          onRetry={inAppRefusal ? undefined : () => backToSheet(variantFor(modalRefusal.route))}
+          onPhone={() => backToSheet("phone")}
           busy={modalBusy}
           reportContext="onboarding"
           testId="create-refused"
@@ -2568,24 +2677,26 @@ export function OnboardingScreen({
     !resumingTicket &&
     !isTicketSignupCreating(ticketAttempt) &&
     currentDevicePosture() === "laptop"
-  // The sheet names the device the passkey can live on from the browser's own answer, the one
-  // the gate will probe again before the ceremony. Its routes wait for that answer, so a phone
-  // pick is never turned into a key after the tap.
+  // The sheet names the device the passkey can live on from the browser's own answers, the ones
+  // the gate will probe again before the ceremony. Its routes wait for both, so a phone pick is
+  // never turned into a key after the tap, and the sheet never swaps variants under the user.
   const [sheetReach, setSheetReach] = useState<PhoneReach>()
+  const [sheetCreation, setSheetCreation] = useState<LaptopCreation>()
   useEffect(() => {
     if (!ticketSheet) return
-    const probe = getAuthService()?.probePhoneReach?.()
-    if (!probe) {
-      setSheetReach("unknown")
-      return
-    }
+    const service = getAuthService()
     let live = true
-    probe
+    Promise.resolve(service?.probePhoneReach?.())
+      .then((reach) => reach ?? "unknown")
+      .catch((): PhoneReach => "unknown")
       .then((reach) => {
-        if (live) setSheetReach(reach ?? "unknown")
+        if (live) setSheetReach(reach)
       })
-      .catch(() => {
-        if (live) setSheetReach("unknown")
+    Promise.resolve(service?.probeLaptopCreation?.())
+      .then((creation) => creation ?? PHONE_CREATION)
+      .catch(() => PHONE_CREATION)
+      .then((creation) => {
+        if (live) setSheetCreation(creation)
       })
     return () => {
       live = false
@@ -2660,6 +2771,8 @@ export function OnboardingScreen({
               : "Preparing deposit address…"
             : passkeyEntry || resumingTicket
             ? "Confirming with your passkey…"
+            : gateState.kind === "probing"
+            ? "Checking this browser…"
             : "Creating your passkey…"
         }
         cancelLabel="Cancel"
@@ -2669,10 +2782,12 @@ export function OnboardingScreen({
       // A refusal or the in-app card leaves only what the card itself offers.
       <PhoneSteps
         reach={sheetReach ?? "unknown"}
+        creation={sheetCreation}
+        loading={!sheetReach || !sheetCreation}
         details={ticketSplit}
-        disabled={!passkeysSupported() || ticketHeld || !sheetReach}
-        onChoose={(hints) => {
-          unheldGate.current = routeForHints(hints)
+        disabled={!passkeysSupported() || ticketHeld}
+        onChoose={(hints, from) => {
+          unheldGate.current = { route: routeForHints(hints), from }
           leaveTerms(false)
         }}
       />
@@ -2700,25 +2815,12 @@ export function OnboardingScreen({
           isDisabled={!passkeysSupported() || ticketHeld}
           onClick={() => {
             if (ticketHeld) return
-            if (ticketFragment && isTicketSignupCreating(ticketAttempt)) {
-              try {
-                restartTicketSignupAccount(
-                  config.rpId,
-                  linkIdentity(ticketFragment),
-                  ticketAttempt.attemptId,
-                )
-                setTicketAttempt(null)
-              } catch (err) {
-                try {
-                  setTicketAttempt(readTicketAttempt())
-                } catch {
-                  /* Show the restart error. */
-                }
-                setModalError(enterErrorMessage(err))
-                setStep("create")
-                return
-              }
-            }
+            if (
+              ticketFragment &&
+              isTicketSignupCreating(ticketAttempt) &&
+              !restartTicketAttempt(ticketAttempt.attemptId)
+            )
+              return
             unheldGate.current = undefined
             leaveTerms(!fromPaylink)
           }}
