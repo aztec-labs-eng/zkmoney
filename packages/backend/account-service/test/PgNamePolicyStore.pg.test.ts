@@ -371,17 +371,17 @@ describe("PgNamePolicyStore drawn grants", () => {
   const past = new Date(Date.now() - 60_000)
 
   it("mints one live grant per name, and again once the last one is revoked", async () => {
-    expect(await store.mintDrawnGrant(hashOf("a"), NAME, soon)).toBe(true)
-    expect(await store.mintDrawnGrant(hashOf("b"), NAME, soon)).toBe(false)
+    expect(await store.mintDrawnGrant(hashOf("a"), NAME, soon, NOW)).toBe(true)
+    expect(await store.mintDrawnGrant(hashOf("b"), NAME, soon, NOW)).toBe(false)
     await mint("op", OTHER_NAME)
-    expect(await store.mintDrawnGrant(hashOf("c"), OTHER_NAME, soon)).toBe(false)
+    expect(await store.mintDrawnGrant(hashOf("c"), OTHER_NAME, soon, NOW)).toBe(false)
     await pool.query("UPDATE name_grants SET revoked_at = now() WHERE name_hash = $1", [buf(NAME)])
-    expect(await store.mintDrawnGrant(hashOf("b"), NAME, soon)).toBe(true)
+    expect(await store.mintDrawnGrant(hashOf("b"), NAME, soon, NOW)).toBe(true)
   })
 
   it("binds as drawn, while an unspent draw past its expiry no longer binds", async () => {
-    await store.mintDrawnGrant(hashOf("live"), NAME, soon)
-    await store.mintDrawnGrant(hashOf("stale"), OTHER_NAME, past)
+    await store.mintDrawnGrant(hashOf("live"), NAME, soon, NOW)
+    await store.mintDrawnGrant(hashOf("stale"), OTHER_NAME, past, NOW)
     expect(await store.claimNameGrant(hashOf("live"), NAME, "device-1")).toBe("drawn")
     expect(await store.claimNameGrant(hashOf("stale"), OTHER_NAME, "device-1")).toBeUndefined()
     expect(await store.checkAvailability(OTHER_NAME, NOW, hashOf("stale"))).toMatchObject({
@@ -390,18 +390,56 @@ describe("PgNamePolicyStore drawn grants", () => {
   })
 
   it("keeps a spent draw binding past its expiry, for its identity only", async () => {
-    await store.mintDrawnGrant(hashOf("tok"), NAME, soon)
+    await store.mintDrawnGrant(hashOf("tok"), NAME, soon, NOW)
     expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-1")).toBe("drawn")
     await pool.query("UPDATE name_grants SET expires_at = $1", [past])
     expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-1")).toBe("drawn")
     expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-2")).toBeUndefined()
   })
 
+  it("holds a live draw against every key but the one that spent it", async () => {
+    await store.mintDrawnGrant(hashOf("tok"), NAME, soon, NOW)
+    await store.mintDrawnGrant(hashOf("stale"), OTHER_NAME, past, NOW)
+    const reserve = (key: string) => store.checkAndReserve(NAME, key, FRESH_DEADLINE, NOW)
+    expect(await reserve("typed")).toEqual({ kind: "held-by-other" })
+    await store.claimNameGrant(hashOf("tok"), NAME, "drawer")
+    expect(await reserve("typed")).toEqual({ kind: "held-by-other" })
+    expect(await reserve("drawer")).toMatchObject({ kind: "ok" })
+    expect(await store.checkAndReserve(OTHER_NAME, "typed", FRESH_DEADLINE, NOW)).toMatchObject({
+      kind: "ok",
+    })
+  })
+
+  it("never mints a draw for a reserved name", async () => {
+    await store.checkAndReserve(NAME, "typed", FRESH_DEADLINE, NOW)
+    expect(await store.mintDrawnGrant(hashOf("tok"), NAME, soon, NOW)).toBe(false)
+  })
+
+  it("never lets a concurrent draw and reservation of one name both succeed", async () => {
+    for (let i = 0; i < 25; i++) {
+      await pool.query("TRUNCATE name_grants, name_reservations")
+      const [minted, reserved] = await Promise.all([
+        store.mintDrawnGrant(hashOf(`tok-${i}`), NAME, soon, NOW),
+        store.checkAndReserve(NAME, "typed", FRESH_DEADLINE, NOW),
+      ])
+      expect(minted && reserved.kind === "ok").toBe(false)
+    }
+  })
+
+  it("shows a live draw reserved, except to its own token", async () => {
+    await store.mintDrawnGrant(hashOf("tok"), NAME, soon, NOW)
+    expect(await store.checkAvailability(NAME, NOW)).toMatchObject({ status: "reserved" })
+    expect(await store.checkAvailability(NAME, NOW, hashOf("tok"))).toMatchObject({
+      status: "available",
+      grantValid: true,
+    })
+  })
+
   it("deletes expired unspent draws only, so the name mints again", async () => {
-    await store.mintDrawnGrant(hashOf("stale"), NAME, past)
-    await store.mintDrawnGrant(hashOf("live"), OTHER_NAME, soon)
+    await store.mintDrawnGrant(hashOf("stale"), NAME, past, NOW)
+    await store.mintDrawnGrant(hashOf("live"), OTHER_NAME, soon, NOW)
     const spent = ("0x" + "33".repeat(32)) as Hex
-    await store.mintDrawnGrant(hashOf("spent"), spent, soon)
+    await store.mintDrawnGrant(hashOf("spent"), spent, soon, NOW)
     await store.claimNameGrant(hashOf("spent"), spent, "device-1")
     await pool.query("UPDATE name_grants SET expires_at = $1 WHERE token_hash = $2", [
       past,
@@ -409,7 +447,7 @@ describe("PgNamePolicyStore drawn grants", () => {
     ])
     expect(await store.deleteExpiredDrawnGrants()).toBe(1)
     expect((await pool.query("SELECT 1 FROM name_grants")).rowCount).toBe(2)
-    expect(await store.mintDrawnGrant(hashOf("again"), NAME, soon)).toBe(true)
+    expect(await store.mintDrawnGrant(hashOf("again"), NAME, soon, NOW)).toBe(true)
   })
 })
 
