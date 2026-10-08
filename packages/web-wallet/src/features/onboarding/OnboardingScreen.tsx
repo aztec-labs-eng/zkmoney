@@ -64,9 +64,11 @@ import {
 import { GateStep, PasskeyWarn, PhoneSteps } from "../identity/PhoneSteps"
 import { signOut } from "../identity/signOut"
 import {
+  LaptopPasskeyRefusedError,
   PHONE_STEPS_COPY,
   currentDevicePosture,
   currentOpenInBrowserHref,
+  extensionAnswersPasskeys,
   inAppBrowserRefusal,
   isPasskeyCancelled,
   isPasskeyPolicyError,
@@ -279,6 +281,16 @@ type CreateAttempt = {
 
 /** A creation's refusal, with what it attempted so the card's actions can go back to the sheet. */
 type CreateRefusal = RouteRefusal & { from?: SheetVariant; ticketAttemptId?: string }
+
+/**
+ * A sign-up refused for want of key material, or for a manager that withheld its id, while an
+ * extension answers the page's creations gets the extension advice. The check cannot say the
+ * extension answered this request, so the line is advice beside the refusal.
+ */
+const extensionAdviceFor = (err: { name: string }): boolean =>
+  (err.name === "NoPrfError" ||
+    (err instanceof LaptopPasskeyRefusedError && err.kind === "unnamed")) &&
+  extensionAnswersPasskeys("create")
 
 const variantFor = (route?: SignInRoute): SheetVariant | undefined =>
   route === "this-device"
@@ -943,7 +955,13 @@ export function OnboardingScreen({
           reopenRef.current = { openOn: "local", unfinished: true }
           retryRef.current?.()
         } else if (isPasskeyPolicyError(err)) {
-          setModalRefusal({ name: err.name, message: err.message, leftover, ...attempted })
+          setModalRefusal({
+            name: err.name,
+            message: err.message,
+            leftover,
+            extensionAdvice: extensionAdviceFor(err),
+            ...attempted,
+          })
         } else if (leftover) {
           // A passkey was saved before this failed, so the card that links the cleanup shows it.
           const { name } = err as { name?: unknown }

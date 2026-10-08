@@ -9,6 +9,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@obsidion/core/constants"
 import {
+  EXTENSION_ADVICE_COPY,
   LaptopPasskeyRefusedError,
   NoPrfError,
   markPasskeyWritten,
@@ -627,6 +628,52 @@ describe("signup create on this computer — passkey telemetry", () => {
     await act(async () => next.request!.answer(GPM_ANSWER))
     await flush()
     expect(container.textContent).toContain("all-set")
+  })
+
+  describe("the extension advice", () => {
+    const credentials = Object.getOwnPropertyDescriptor(navigator, "credentials")
+    const install = (value: unknown) =>
+      Object.defineProperty(navigator, "credentials", { value, configurable: true })
+    const UNNAMED_ANSWER = { authenticatorAttachment: "platform", backupEligible: true } as const
+    const advice = () => byTestId("passkey-extension-advice")
+    afterEach(() => {
+      if (credentials) Object.defineProperty(navigator, "credentials", credentials)
+      else delete (navigator as { credentials?: unknown }).credentials
+    })
+
+    it.each([
+      ["an unnamed manager", () => new LaptopPasskeyRefusedError("unnamed", ["gpm"])],
+      ["no key material", () => new NoPrfError({ localManagers: ["gpm"] })],
+    ])("follows a refusal for %s when a script answers the page's creations", async (_n, error) => {
+      install({ create: async () => null })
+      refusedCreate(UNNAMED_ANSWER, () => markPasskeyWritten(error()))
+      await toLocalSheet()
+      await press(() => byTestId("phone-steps-local"))
+      expect(byTestId("create-refused")!.dataset.reason).toBe(error().name)
+      expect(advice()?.textContent).toBe(EXTENSION_ADVICE_COPY)
+      expect(byTestId("passkey-leftover")).not.toBeNull()
+      expect(byTestId("passkey-phone")).not.toBeNull()
+    })
+
+    it("stays off where the browser's own prompt answers, and for a refusal that names its manager", async () => {
+      install({ create: Promise.resolve.bind(Promise) })
+      refusedCreate(UNNAMED_ANSWER, () =>
+        markPasskeyWritten(new LaptopPasskeyRefusedError("unnamed", ["gpm"])),
+      )
+      await toLocalSheet()
+      await press(() => byTestId("phone-steps-local"))
+      expect(byTestId("create-refused")!.dataset.reason).toBe("LaptopPasskeyRefusedError")
+      expect(advice()).toBeNull()
+
+      install({ create: async () => null })
+      refusedCreate(APPLE_ANSWER, () =>
+        markPasskeyWritten(new LaptopPasskeyRefusedError("apple", ["gpm"])),
+      )
+      await press(() => byTestId("create-retry"))
+      await press(() => byTestId("phone-steps-local"))
+      expect(byTestId("create-refused")!.dataset.reason).toBe("LaptopPasskeyRefusedError")
+      expect(advice()).toBeNull()
+    })
   })
 
   it("the refusal's phone exit re-opens the sheet on the phone, this computer a switch away", async () => {
