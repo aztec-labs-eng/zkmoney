@@ -434,8 +434,8 @@ export class DomainService {
    * register. A persisted earned or standard schedule the sweep could never clear is never signed
    * either: the claim goes out without terms. A refusal (a ticket bound elsewhere, a name whose
    * terms already registered, a ticket quote that cannot register) fails the sign instead. The
-   * signature binds the persisted nonce and amounts, so a re-sign after a config change re-quotes
-   * the persisted schedule with a fresh deadline.
+   * signature binds the persisted nonce and fee, so a re-sign after a config change re-quotes them
+   * with a fresh deadline and a minimum no higher than the current schedule's.
    */
   private async maybeSignTerms(
     nameHash: Hex,
