@@ -1,0 +1,202 @@
+/**
+ * The ether.fi sheet: the address comes from ether.fi's share-address page, is kept as the ether.fi
+ * Cash contact on continue, and reaches the withdraw modal narrowed to USDC and USDT.
+ */
+import React, { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { MemoryRouter } from "react-router-dom"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const RECIPIENT = "0x1111111111111111111111111111111111111111"
+const SAVED = "0x2222222222222222222222222222222222222222"
+const contacts = vi.hoisted(() => ({ entries: [] as object[] }))
+const upsert = vi.hoisted(() => vi.fn(() => Promise.resolve()))
+const modal = vi.hoisted(() => vi.fn())
+const screening = vi.hoisted(() => ({ cleared: true }))
+
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  ContactStorage: {
+    get: () => ({
+      getEntries: () => Promise.resolve(contacts.entries),
+      onChange: () => () => {},
+    }),
+  },
+  upsertSavedL1WalletContact: upsert,
+}))
+vi.mock("../src/ui/screening", () => ({
+  ScreeningNotice: () => <output data-screening />,
+  useScreenedAddress: () => ({ verdict: null, cleared: screening.cleared, rescreen: vi.fn() }),
+}))
+vi.mock("../src/features/withdraw/WithdrawToWalletModal", () => ({
+  WithdrawToWalletModal: (props: object) => {
+    modal(props)
+    return <p data-modal />
+  },
+}))
+vi.mock("@obsidion/web-ds", () => ({
+  Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+  Icon: () => null,
+  NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <p>{children}</p>,
+  TopNavIconButton: () => null,
+  PrimaryGradientButton: ({
+    title,
+    isDisabled,
+    onClick,
+  }: {
+    title: string
+    isDisabled?: boolean
+    onClick?: () => void
+  }) => (
+    <button type="button" disabled={isDisabled} onClick={onClick}>
+      {title}
+    </button>
+  ),
+}))
+
+const { WithdrawEtherfiScreen } = await import("../src/features/withdraw/WithdrawEtherfiScreen")
+
+describe("WithdrawEtherfiScreen", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  const text = () => container.textContent ?? ""
+  const button = (label: string) =>
+    Array.from(container.querySelectorAll("button")).find((b) => b.textContent === label)!
+  const input = () => container.querySelector<HTMLInputElement>("input[aria-label]")!
+  const checkbox = () => container.querySelector<HTMLInputElement>("input[type=checkbox]")!
+  const click = (el: Element) => act(async () => (el as HTMLElement).click())
+  const type = (value: string) =>
+    act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
+      setter.call(input(), value)
+      input().dispatchEvent(new Event("input", { bubbles: true }))
+    })
+  const render = () =>
+    act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/withdraw/etherfi"]}>
+          <WithdrawEtherfiScreen />
+        </MemoryRouter>,
+      )
+    })
+
+  beforeEach(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    contacts.entries = []
+    screening.cleared = true
+    upsert.mockClear()
+    modal.mockClear()
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  it("links to ether.fi's share-address page and names the assets it credits", async () => {
+    await render()
+    const link = container.querySelector<HTMLAnchorElement>("a[target=_blank]")!
+    expect(link.href).toBe("https://www.ether.fi/app/cash/add/crypto/share-address")
+    expect(link.rel).toBe("noreferrer")
+    expect(text()).toContain("USDC or USDT on Ethereum only")
+    expect(button("Continue").disabled).toBe(true)
+  })
+
+  it("keeps a pasted address as the ether.fi contact and opens the modal narrowed to USDC and USDT", async () => {
+    await render()
+    await type("nope")
+    expect(text()).toContain("That isn't an Ethereum address.")
+    expect(button("Continue").disabled).toBe(true)
+    await type(RECIPIENT)
+    expect(button("Continue").disabled).toBe(false)
+    await click(button("Continue"))
+    expect(upsert).toHaveBeenCalledWith({
+      address: RECIPIENT,
+      name: "ether.fi Cash",
+      provider: "etherfi",
+    })
+    expect(container.querySelector("[data-modal]")).not.toBeNull()
+    expect(modal).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        recipient: RECIPIENT,
+        walletName: "ether.fi Cash",
+        receiveAsset: "USDC",
+        receiveAssets: ["USDC", "USDT"],
+      }),
+    )
+  })
+
+  it("holds Continue while the screener has the address", async () => {
+    screening.cleared = false
+    await render()
+    await type(RECIPIENT)
+    expect(container.querySelector("[data-screening]")).not.toBeNull()
+    expect(button("Continue").disabled).toBe(true)
+  })
+
+  it("does not keep the address when saving is switched off", async () => {
+    await render()
+    await type(RECIPIENT)
+    await click(checkbox())
+    await click(button("Continue"))
+    expect(upsert).not.toHaveBeenCalled()
+    expect(container.querySelector("[data-modal]")).not.toBeNull()
+  })
+
+  it("starts from the saved ether.fi address and lets it be changed", async () => {
+    contacts.entries = [
+      {
+        name: "ether.fi Cash",
+        address: SAVED,
+        addressKind: "ethereum-l1",
+        l1Wallet: { provider: "etherfi", provenance: "saved-recipient", lastUsedAt: 1 },
+      },
+    ]
+    await render()
+    expect(text()).toContain("ether.fi Cash")
+    expect(container.querySelector("input[aria-label]")).toBeNull()
+    await click(button("Continue"))
+    expect(upsert).not.toHaveBeenCalled()
+    expect(modal).toHaveBeenLastCalledWith(expect.objectContaining({ recipient: SAVED }))
+  })
+
+  it("ignores a removed ether.fi address", async () => {
+    contacts.entries = [
+      {
+        name: "ether.fi Cash",
+        address: SAVED,
+        addressKind: "ethereum-l1",
+        l1Wallet: {
+          provider: "etherfi",
+          provenance: "saved-recipient",
+          lastUsedAt: 1,
+          deletedAt: 2,
+        },
+      },
+    ]
+    await render()
+    expect(container.querySelector("input[aria-label]")).not.toBeNull()
+  })
+
+  it("offers a new address over the saved one", async () => {
+    contacts.entries = [
+      {
+        name: "ether.fi Cash",
+        address: SAVED,
+        addressKind: "ethereum-l1",
+        l1Wallet: { provider: "etherfi", provenance: "saved-recipient", lastUsedAt: 1 },
+      },
+    ]
+    await render()
+    await click(button("Change"))
+    await type(RECIPIENT)
+    await click(button("Continue"))
+    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ address: RECIPIENT }))
+    expect(modal).toHaveBeenLastCalledWith(expect.objectContaining({ recipient: RECIPIENT }))
+  })
+})

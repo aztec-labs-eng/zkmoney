@@ -66,6 +66,7 @@ import { ContactPayScreen, type ContactPayOutlet } from "./features/contacts/Con
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
+import { WithdrawEtherfiScreen } from "./features/withdraw/WithdrawEtherfiScreen"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
 import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
@@ -546,6 +547,10 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                                 <Route
                                                   path="existing"
                                                   element={<WithdrawScreen />}
+                                                />
+                                                <Route
+                                                  path="etherfi"
+                                                  element={<WithdrawEtherfiScreen />}
                                                 />
                                               </Route>
                                               <Route
