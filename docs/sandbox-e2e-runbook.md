@@ -207,13 +207,13 @@ The wallet refunds the user's notes from a frozen portal and settles them on the
 1. `pnpm sandbox:down --wipe && pnpm sandbox:up`
 2. `pnpm --filter @obsidion/oxide-build build:refund-circuits`. A plain build leaves stub refund circuits, and the wallet refuses to prove with them.
 3. Onboard (§4) and fund (§5).
-4. Send a small amount to a second account, for example in another browser profile. A deposit stays a deposit until its first spend, and a frozen-notes refund covers notes only; the send leaves the change as a note.
+4. Create a payment link for $20. A deposit stays a deposit until a spend consumes it, and a frozen-notes refund covers notes only. The registration remainder is smaller than $20, so the link must consume the funding deposit, which leaves about $90 of change as a note. A smaller spend can consume only the remainder and leave the funding deposit unrefundable here.
 5. `OXIDE_SANDBOX_METADATA_MIGRATION=1 pnpm --filter @obsidion/sandbox-env oxide:sandbox:roll-portal`. This retires portal A, deploys B and points the wallet at B. The flag publishes B's metadata-update SIPA, which routes the migration through the metadata flow; without it, as on staging, the wallet migrates intra-rollup.
 6. `pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal`. It waits until the funds are in a proven block, then freezes A as its owner. `--after-tx <L2 tx hash>` waits on one send instead of the L2 tip.
 7. Reload the wallet. The migration dialog offers to move the funds; approve with the passkey. B's relayer executes `refundFrozenNotes` on A, and the SIPA lands on B.
 8. Reload again. There is no migration prompt.
 
-B's balance is the refunded notes less one relayer tip per refund, the metadata fee, and an ordinary deposit fee for each remainder. Record how long the browser takes to prove each refund. Unspent deposits on A are not refunded by this flow. The automated equivalent is `METADATA_FROZEN_SOURCE=1 pnpm test:e2e:metadata-settlement` in `packages/front-core`.
+B's balance is the refunded notes less one relayer tip per refund, the metadata fee, and an ordinary deposit fee for each remainder. On a local run each refund proof took about five seconds in headless Chromium, the migration settled 48 seconds after **Move funds**, and the funds reached B about two minutes later. The open payment link stays on A; the dialog lists it. Unspent deposits on A are not refunded by this flow. The automated equivalent is `METADATA_FROZEN_SOURCE=1 pnpm test:e2e:metadata-settlement` in `packages/front-core`.
 
 ## 7. Tear down
 
