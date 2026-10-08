@@ -11,8 +11,11 @@ import {
   sandboxManifest,
   sandboxPortal,
   sandboxTuple,
+  skyDeployment,
   upsertDeployment,
+  withSkyDeployment,
   type OxideSandboxOutputs,
+  type SkySandboxOutputs,
 } from "../scripts/sandboxManifest.js"
 
 const L1 = (n: string) => "0x" + n.repeat(40)
@@ -251,5 +254,56 @@ describe("sandboxPortal", () => {
     expect(sandboxPortal({}, envPath)).toBe(L1("2"))
     expect(() => sandboxPortal({}, join(dir, "absent"))).toThrow(/OXIDE_PORTAL/)
     expect(() => sandboxPortal({ OXIDE_PORTAL: "v4" }, envPath)).toThrow(/OXIDE_PORTAL/)
+  })
+})
+
+describe("withSkyDeployment", () => {
+  const A = (n: string) => "0x" + n.repeat(20)
+  const SKY: SkySandboxOutputs = {
+    portal: A("5c"),
+    underlying: A("5d"),
+    deployedAtBlock: "42",
+    l2Token: L2("5"),
+    l2Broadcaster: L2("6"),
+    plainWithdrawalExecutor: A("5e"),
+    withdrawalSubsidy: A("5f"),
+    proverSubsidy: A("60"),
+    skyEscrowFactory: A("61"),
+  }
+  const withSky = (manifest = sandboxManifest([sandboxDeployment(outputs("1"), META)])) => {
+    const dai = manifest.deployments.find((d) => d.portal === L1("1"))!
+    const sky = skyDeployment(dai, SKY, "http://localhost:5072/rpc")
+    return withSkyDeployment(manifest, L1("1"), sky, SKY.skyEscrowFactory)
+  }
+
+  it("puts Sky ahead of DAI, which stays the newest, and names the factory on DAI's entry", () => {
+    const manifest = withSky()
+    expect(manifest.deployments.map((d) => d.label)).toEqual(["sky", "sandbox"])
+    expect(newestPortal(manifest)).toBe(L1("1"))
+    const dai = sandboxTuple(manifest, L1("1"))
+    expect(dai.skyEscrowFactory).toBe(SKY.skyEscrowFactory)
+    expect(sandboxTuple(manifest, SKY.portal)).toMatchObject({
+      version: "sky",
+      token: dai.token,
+      rollupVersion: dai.rollupVersion,
+      pcr0: dai.pcr0,
+      operationExecutor: dai.operationExecutor,
+      plainWithdrawalExecutor: SKY.plainWithdrawalExecutor,
+      withdrawalSubsidy: SKY.withdrawalSubsidy,
+      enclaveUrl: "http://localhost:5072/rpc",
+      deployedAtBlock: "42",
+    })
+  })
+
+  it("replaces an earlier Sky entry, and needs the DAI deployment", () => {
+    expect(withSky(withSky()).deployments.filter((d) => d.label === "sky")).toHaveLength(1)
+    const sky = skyDeployment(
+      sandboxDeployment(outputs("1"), META),
+      SKY,
+      "http://localhost:5072/rpc",
+    )
+    expect(() =>
+      withSkyDeployment(sandboxManifest([]), L1("1"), sky, SKY.skyEscrowFactory),
+    ).toThrow(/no deployment/)
   })
 })
