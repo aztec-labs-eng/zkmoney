@@ -328,6 +328,8 @@ say "oxide sandbox stack OK"
 say "deploying Sky savings"
 (cd "$SANDBOX_ENV_DIR" && pnpm run oxide:sandbox:deploy-sky) > "$LOG_DIR/sky-deploy.log" 2>&1 || {
   echo "Sky savings deploy failed (see $LOG_DIR/sky-deploy.log)"; exit 1; }
+SKY_REDEPLOYED=0
+grep -q "Wrote Sky savings" "$LOG_DIR/sky-deploy.log" && SKY_REDEPLOYED=1
 say "Sky savings OK"
 
 # ── 4. Obsidion sandbox contracts + sponsorFPC funding ──────────────────────
@@ -405,6 +407,25 @@ LAUNCHER_READY_SECS="${LAUNCHER_READY_SECS:-480}"
 LAUNCHER_PID=""
 if wait_http http://localhost:8083/health 1 && wait_http http://localhost:5060/health 2; then
   say "backend services already up"
+  # The launcher starts and registers Sky's enclave; on a warm start this does, when it is down or
+  # Sky was just rebuilt.
+  SKY_ENV="$SANDBOX_ENV_DIR/mock-oxide-tee/.env.sky.sandbox"
+  SKY_HTTP=$((5072 + ${PORT_OFFSET:-0}))
+  SKY_TCP=$((5002 + ${PORT_OFFSET:-0}))
+  if [ -f "$SKY_ENV" ] && { [ "$SKY_REDEPLOYED" = "1" ] || ! port_in_use "$SKY_HTTP"; }; then
+    say "starting and registering Sky savings' enclave"
+    kill_port "$SKY_HTTP" "Sky enclave"
+    kill_port "$SKY_TCP" "Sky enclave"
+    (cd "$SANDBOX_ENV_DIR/mock-oxide-tee" && MOCK_TEE_ENV_FILE="$SKY_ENV" nohup ./run.sh > "$LOG_DIR/sky-enclave.log" 2>&1 &)
+    for _ in $(seq 1 "${ENCLAVE_BOOT_SECS:-300}"); do
+      curl -sf "http://localhost:$SKY_HTTP/health" > /dev/null 2>&1 &&
+        (exec 3<>"/dev/tcp/127.0.0.1/$SKY_TCP") 2>/dev/null && break
+      sleep 1
+    done
+    (cd "$SANDBOX_ENV_DIR" && OXIDE_PORTAL="$(sed -n 's/^PORTAL_ADDRESS=//p' "$SKY_ENV")" \
+      pnpm exec tsx scripts/registerSandboxEnclave.ts) > "$LOG_DIR/sky-enclave-register.log" 2>&1 || {
+      echo "Sky enclave registration failed (see $LOG_DIR/sky-enclave-register.log)"; exit 1; }
+  fi
 else
   wait "$DATASTORES_PID" 2>/dev/null || true
   say "starting backend services launcher (${SERVER_ARGS[*]})"
@@ -474,11 +495,11 @@ fi
 CONFIG_DIR="$BACKEND_DIR/config-service"
 PROFILE_DIR="$CONFIG_DIR/generated"
 say "generating sandbox config profile"
-# The Sky deployment is the profile's sUSDS asset; its escrow factory sits on the DAI entry.
+# The Sky deployment is the profile's sUSDS asset; its escrow factory sits on the current DAI entry.
 SAVINGS_ARGS=$(node -e '
 const deployments = require(process.argv[1]).deployments
 const sky = deployments.find((d) => d.label === "sky")
-const factory = deployments.find((d) => d.skyEscrowFactory)?.skyEscrowFactory
+const factory = deployments.filter((d) => d.label !== "sky").at(-1)?.skyEscrowFactory
 if (sky && factory) console.log(`--savings-portal ${sky.portal} --sky-escrow-factory ${factory}`)
 ' "$MANIFEST")
 # shellcheck disable=SC2086 # two flag pairs, unquoted on purpose

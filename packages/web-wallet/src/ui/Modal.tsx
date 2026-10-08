@@ -61,31 +61,32 @@ const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /** React autofocus runs while the native dialog is hidden; explicit targets are focused after show. */
-function focusDialog(dialog: HTMLDialogElement) {
+function focusDialog(dialog: HTMLDialogElement, options?: FocusOptions) {
   const requested = dialog.querySelector<HTMLElement>("[data-autofocus], .ww-autofocus input")
   if (requested && requested.closest("dialog") === dialog && !requested.matches(":disabled")) {
-    requested.focus()
+    requested.focus(options)
     if (document.activeElement === requested) return
   }
   const card = dialog.querySelector<HTMLElement>(":scope > .ww-modal")
-  ;(card ?? dialog).focus()
+  ;(card ?? dialog).focus(options)
 }
 
 /**
- * Focus lands on the sheet at once and on its field once the open animation has ended: Safari
- * scrolls to a field where it was when focused, not where the sheet lands.
+ * The field is focused at once, so iOS still opens its keyboard, without scrolling; once the open
+ * animation has ended it is scrolled into view where the sheet landed.
  */
 function focusDialogAfterOpen(dialog: HTMLDialogElement) {
   const card = dialog.querySelector<HTMLElement>(":scope > .ww-modal")
   const animations = card?.getAnimations?.() ?? []
   if (animations.length === 0) return focusDialog(dialog)
-  ;(card ?? dialog).focus()
+  focusDialog(dialog, { preventScroll: true })
   let pending = true
   const settle = () => {
     if (!pending) return
     pending = false
     const active = document.activeElement
-    if (dialog.open && dialog.isConnected && (active === card || active === dialog)) focusDialog(dialog)
+    if (dialog.open && active instanceof HTMLElement && active !== card && dialog.contains(active))
+      active.scrollIntoView?.({ block: "nearest" })
   }
   void Promise.all(animations.map((animation) => animation.finished)).then(settle, settle)
   setTimeout(settle, 1000)

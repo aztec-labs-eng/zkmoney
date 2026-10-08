@@ -505,6 +505,18 @@ export function findBridgeItem(
   )
 }
 
+/**
+ * The detail a routed bridge row opens: a Savings move's burn opens the Savings detail its row
+ * opens, a leg of a fresh withdrawal its group, a deposit its address.
+ */
+export function bridgeDetailTarget(
+  hit: BridgeActivityItem,
+): { savings: string } | { withdrawal: string } | { deposit: string } {
+  if (hit.kind === "bridge.sipaDeposit") return { deposit: hit.record.sipaAddress }
+  if (hit.record.skyMove) return { savings: hit.record.localId }
+  return { withdrawal: hit.record.groupId ?? hit.record.localId }
+}
+
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
@@ -683,10 +695,10 @@ export function useActivityEntries(): ActivityEntriesState {
   useEffect(() => {
     const hit = findBridgeItem(items, { openWithdrawalId, openDepositAddress, openTxHash })
     if (!hit) return
-    // A leg of a fresh withdrawal opens as its group.
-    if (hit.kind === "bridge.withdrawal")
-      setWithdrawalDetailId(hit.record.groupId ?? hit.record.localId)
-    else if (hit.kind === "bridge.sipaDeposit") setDepositDetailId(hit.record.sipaAddress)
+    const target = bridgeDetailTarget(hit)
+    if ("savings" in target) setSavingsDetailId(target.savings)
+    else if ("withdrawal" in target) setWithdrawalDetailId(target.withdrawal)
+    else setDepositDetailId(target.deposit)
     setNotice(routerNotice ? { text: routerNotice, staleOn: routerNoticeStaleOn } : undefined)
     navigate(".", { replace: true, state: null })
   }, [

@@ -453,6 +453,20 @@ describe("Savings earnings", () => {
     }
   })
 
+  it("shows no earnings while the moves do not account for every share held", async () => {
+    state.savings = funded
+    // A restored device before its moves are rebuilt: the whole balance would read as earned.
+    state.savingsLedger = { ...ledger(0n, 0n, 0), shares: 0n }
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-home__earned")).toBeNull()
+    state.savingsLedger = { ...ledger(980n * WAD), shares: 60n * WAD }
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-home__earned")).toBeNull()
+    state.savingsLedger = ledger(980n * WAD)
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$20.00 earned")
+  })
+
   it("says what the position earned to date: its value plus what left, less what was put in", async () => {
     state.savings = funded
     state.savingsLedger = ledger(980n * WAD, 30n * WAD, 2)
@@ -467,7 +481,7 @@ describe("Savings earnings", () => {
     await renderHome(true, "/savings")
     expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$0.00 earned")
     state.savings = { ...funded, position: { ...funded.position, shares: 0n, value: 0n } }
-    state.savingsLedger = ledger(100n * WAD, 103n * WAD, 2)
+    state.savingsLedger = { ...ledger(100n * WAD, 103n * WAD, 2), shares: 0n }
     await renderHome(true, "/savings")
     expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$3.00 earned")
   })

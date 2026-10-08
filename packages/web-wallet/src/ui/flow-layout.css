@@ -50,6 +50,9 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
   .ww-modal.ww-modal:not(.ww-share-tag-modal):not(.ww-modal--page):not(.ww-config-profile__errors-modal) {
     max-height: min(92dvh, calc(var(--ww-visible-height, 100dvh) - var(--ww-safe-area-top)));
   }
+  .ww-modal.ww-modal.ww-modal--page {
+    max-height: min(80dvh, var(--ww-visible-height, 100dvh));
+  }
   .ww-modal.ww-modal:not(.ww-modal--page):not(.ww-config-profile__errors-modal) > * {
     flex-shrink: 0;
     min-width: 0;
