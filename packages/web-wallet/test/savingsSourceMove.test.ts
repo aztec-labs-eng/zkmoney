@@ -54,7 +54,10 @@ vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ getBlockNumber: async () => 100n }),
 }))
 vi.mock("../src/features/fees/fpcFundingCut", () => ({ fpcFundingCut: async () => 0n }))
-vi.mock("../src/features/limits/withdrawalLimit", () => ({ assertWithinWithdrawalLimit: () => {} }))
+vi.mock("../src/features/limits/withdrawalLimit", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/limits/withdrawalLimit")>()),
+  assertWithinWithdrawalLimit: () => {},
+}))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: async () => ({}),
 }))
@@ -136,5 +139,15 @@ describe("createSavingsSource move", () => {
     // The refused move's quote is now the one reviewed: confirming it again burns.
     await savings.move("in", 100n, () => {})
     expect(h.runBurn).toHaveBeenCalledTimes(1)
+  })
+
+  it("refuses a move out over the network's maximum per burn before anything is signed", async () => {
+    const { TX_AMOUNT_CAP } = await import("@obsidion/sdk")
+    h.signerLoad.mockResolvedValue({})
+    h.quote.mockResolvedValue(quoteOf(90n))
+    await expect(source().move("out", TX_AMOUNT_CAP + 1n, () => {})).rejects.toThrow(
+      "over the network's maximum per withdrawal",
+    )
+    expect(h.runBurn).not.toHaveBeenCalled()
   })
 })

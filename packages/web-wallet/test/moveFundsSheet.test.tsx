@@ -49,6 +49,30 @@ vi.mock("@obsidion/front-core", () => ({
   isSafeAmountNumber: () => true,
 }))
 vi.mock("@obsidion/passkey-web", () => ({ isPasskeyCancelled: () => false }))
+// A small per-burn maximum and Main's dollar limit, so both are reachable in a test.
+const limits = vi.hoisted(() => ({ cap: 10n ** 30n, dollars: 10n ** 30n }))
+vi.mock("../src/features/limits/withdrawalLimit", () => ({
+  withdrawalLimitProblem: (debit: bigint) => (debit > limits.dollars ? "public" : undefined),
+  sharesBurnLimitProblem: (shares: bigint) => (shares > limits.cap ? "protocol" : undefined),
+  sharesBurnMax: (shares: bigint) => (shares > limits.cap ? limits.cap : shares),
+}))
+vi.mock("../src/features/limits/publicLimit", () => ({
+  usdFigureGrouped: (display: string) => `$${Number(display).toFixed(2)}`,
+  LimitNotice: ({
+    problem,
+    maximum,
+    onUseMaximum,
+  }: {
+    problem: string
+    maximum?: string
+    onUseMaximum?: () => void
+  }) => (
+    <div data-testid="limit-notice">
+      {problem === "protocol" ? "Over the network's maximum per withdrawal" : "Over the limit"}
+      {onUseMaximum && <button onClick={onUseMaximum}>{`Use maximum (${maximum})`}</button>}
+    </div>
+  ),
+}))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
   Spinner: () => <span data-testid="spinner" />,
@@ -116,6 +140,8 @@ beforeEach(() => {
     readAt: 1,
   }
   state.balance = 50n * 10n ** 18n
+  limits.cap = 10n ** 30n
+  limits.dollars = 10n ** 30n
   state.timing = undefined
   state.savingsMoveEta.mockReset()
   handOff.mockReset()
@@ -236,6 +262,40 @@ describe("MoveFundsSheet", () => {
     )
     expect(host.textContent).toContain("L1 fee$3.00")
     expect(button("Confirm move").disabled).toBe(false)
+  })
+
+  it("stops a move out at the network's maximum per burn, and MAX takes no more shares than that", async () => {
+    limits.cap = 50n * ONE
+    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+    // $105 is 100 shares: over the 50-share maximum.
+    type("105")
+    await settle()
+    expect(host.querySelector('[data-testid="limit-notice"]')?.textContent).toContain(
+      "Over the network's maximum per withdrawal",
+    )
+    expect(button("Review").disabled).toBe(true)
+    // MAX: the 50 shares' worth, $52.50.
+    act(() => button("Use maximum ($52.50)").click())
+    await settle()
+    expect(input().value).toBe("52.5")
+    expect(state.quote).toHaveBeenLastCalledWith("out", 50n * ONE)
+    expect(host.querySelector('[data-testid="limit-notice"]')).toBeNull()
+    expect(button("Review").disabled).toBe(false)
+  })
+
+  it("applies Main's withdrawal limit to a move in, not to a move out", async () => {
+    limits.dollars = 20n * ONE
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("30")
+    await settle()
+    expect(host.querySelector('[data-testid="limit-notice"]')?.textContent).toContain(
+      "Over the limit",
+    )
+    expect(button("Review").disabled).toBe(true)
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Swap direction"]')!.click())
+    await settle()
+    expect(host.querySelector('[data-testid="limit-notice"]')).toBeNull()
+    expect(button("Review").disabled).toBe(false)
   })
 
   it("moves in the whole DAI balance for MAX, past the cent the field shows", async () => {
