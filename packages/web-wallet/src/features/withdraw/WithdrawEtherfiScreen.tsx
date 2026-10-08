@@ -1,7 +1,6 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
-import { upsertSavedL1WalletContact } from "@obsidion/front-core"
 import {
   Card,
   GradientText,
@@ -21,9 +20,9 @@ import {
   ETHERFI_ASSETS_COPY,
   ETHERFI_CONTACT_NAME,
   ETHERFI_DEFAULT_ASSET,
-  ETHERFI_PROVIDER,
   ETHERFI_RECEIVE_ASSETS,
   ETHERFI_SHARE_ADDRESS_URL,
+  saveEtherfiAddress,
   useSavedEtherfiAddress,
 } from "./etherfi"
 
@@ -35,14 +34,6 @@ const STEPS = [
   "Copy the Ethereum address it shows.",
   "Paste it below. Only USDC or USDT on Ethereum reach your Cash balance.",
 ] as const
-
-/** Keeps the address as the ether.fi Cash contact, so the next withdrawal starts from it. */
-const saveEtherfiAddress = (address: Address) =>
-  upsertSavedL1WalletContact({
-    address,
-    name: ETHERFI_CONTACT_NAME,
-    provider: ETHERFI_PROVIDER,
-  })
 
 /**
  * Withdrawal to an ether.fi Cash account, as a sheet over the method step: fetch the account's
@@ -77,7 +68,7 @@ export function WithdrawEtherfiScreen() {
       .catch(() => {})
   const go = () => {
     if (!target) return
-    if (!usingSaved && keep) void saveEtherfiAddress(target)
+    if (!usingSaved && keep) void saveEtherfiAddress(target, saved ?? undefined)
     setChosen(target)
   }
 

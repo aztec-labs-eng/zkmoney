@@ -11,6 +11,7 @@ const RECIPIENT = "0x1111111111111111111111111111111111111111"
 const SAVED = "0x2222222222222222222222222222222222222222"
 const contacts = vi.hoisted(() => ({ entries: [] as object[] }))
 const upsert = vi.hoisted(() => vi.fn(() => Promise.resolve()))
+const update = vi.hoisted(() => vi.fn(() => Promise.resolve({})))
 const modal = vi.hoisted(() => vi.fn())
 const screening = vi.hoisted(() => ({ cleared: true }))
 const factory = vi.hoisted(() => ({ kind: "confirmed" as string }))
@@ -24,6 +25,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     }),
   },
   upsertSavedL1WalletContact: upsert,
+  updateSavedL1WalletContact: update,
 }))
 vi.mock("../src/ui/screening", () => ({
   ScreeningNotice: () => <output data-screening />,
@@ -95,6 +97,8 @@ describe("WithdrawEtherfiScreen", () => {
     screening.cleared = true
     factory.kind = "confirmed"
     upsert.mockClear()
+    update.mockClear()
+    update.mockResolvedValue({})
     modal.mockClear()
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -220,20 +224,44 @@ describe("WithdrawEtherfiScreen", () => {
     expect(container.querySelector("input[aria-label]")).not.toBeNull()
   })
 
-  it("offers a new address over the saved one", async () => {
-    contacts.entries = [
-      {
-        name: "ether.fi Cash",
-        address: SAVED,
-        addressKind: "ethereum-l1",
-        l1Wallet: { provider: "etherfi", provenance: "saved-recipient", lastUsedAt: 1 },
-      },
-    ]
+  const etherfiRow = (address: string, lastUsedAt: number) => ({
+    name: "ether.fi Cash",
+    address,
+    addressKind: "ethereum-l1",
+    l1Wallet: { provider: "etherfi", provenance: "saved-recipient", lastUsedAt },
+  })
+
+  it("rewrites the saved row when a new address replaces it", async () => {
+    contacts.entries = [etherfiRow(SAVED, 1)]
     await render()
     await click(button("Change"))
     await type(RECIPIENT)
     await click(button("Continue"))
+    expect(update).toHaveBeenCalledWith({
+      originalAddress: SAVED,
+      provider: "etherfi",
+      address: RECIPIENT,
+      name: "ether.fi Cash",
+    })
+    expect(upsert).not.toHaveBeenCalled()
+    expect(modal).toHaveBeenLastCalledWith(expect.objectContaining({ recipient: RECIPIENT }))
+  })
+
+  it("saves afresh when the store refuses the rewrite", async () => {
+    contacts.entries = [etherfiRow(SAVED, 1)]
+    update.mockRejectedValue(new Error("collision"))
+    await render()
+    await click(button("Change"))
+    await type(RECIPIENT)
+    await click(button("Continue"))
+    await act(async () => {})
     expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ address: RECIPIENT }))
+  })
+
+  it("starts from the most recently used ether.fi row", async () => {
+    contacts.entries = [etherfiRow(SAVED, 1), etherfiRow(RECIPIENT, 2)]
+    await render()
+    await click(button("Continue"))
     expect(modal).toHaveBeenLastCalledWith(expect.objectContaining({ recipient: RECIPIENT }))
   })
 })
