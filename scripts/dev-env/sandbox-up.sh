@@ -495,13 +495,7 @@ fi
 CONFIG_DIR="$BACKEND_DIR/config-service"
 PROFILE_DIR="$CONFIG_DIR/generated"
 say "generating sandbox config profile"
-# The Sky deployment is the profile's sUSDS asset; its escrow factory sits on the current DAI entry.
-SAVINGS_ARGS=$(node -e '
-const deployments = require(process.argv[1]).deployments
-const sky = deployments.find((d) => d.label === "sky")
-const factory = deployments.filter((d) => d.label !== "sky").at(-1)?.skyEscrowFactory
-if (sky && factory) console.log(`--savings-portal ${sky.portal} --sky-escrow-factory ${factory}`)
-' "$MANIFEST")
+SAVINGS_ARGS=$(savings_profile_args "$MANIFEST")
 # shellcheck disable=SC2086 # two flag pairs, unquoted on purpose
 (cd "$CONFIG_DIR" && pnpm generate:sandbox --envelope "$ENVELOPE_JSON" $SAVINGS_ARGS) \
   > "$LOG_DIR/config-profile.log" 2>&1 || {

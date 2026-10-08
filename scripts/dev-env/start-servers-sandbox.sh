@@ -284,7 +284,9 @@ sleep 1
 CONFIG_DIR="$BACKEND_DIR/config-service"
 PROFILE_DIR="$CONFIG_DIR/generated"
 echo "Generating sandbox config profile..."
-(cd "$CONFIG_DIR" && "${PNPM[@]}" generate:sandbox --envelope "$ENVELOPE_PATH")
+SAVINGS_ARGS=$(savings_profile_args "$MANIFEST_PATH")
+# shellcheck disable=SC2086 # two flag pairs, unquoted on purpose
+(cd "$CONFIG_DIR" && "${PNPM[@]}" generate:sandbox --envelope "$ENVELOPE_PATH" $SAVINGS_ARGS)
 (cd "$CONFIG_DIR" && \
   PORT=$CONFIG_PORT \
   CONFIG_SERVICE_PROFILES_DIR="$PROFILE_DIR" \
