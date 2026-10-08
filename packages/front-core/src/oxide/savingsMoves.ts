@@ -220,11 +220,12 @@ export async function backfillSavingsMoveFigures(
   move: SavingsMove,
   deps: SavingsMoveSettleDeps,
   startedAtMs?: number,
-  burn?: Pick<WithdrawalRecord, "finalizeTxHash">,
+  burn?: Pick<WithdrawalRecord, "l1TxHash" | "finalizeTxHash">,
 ): Promise<{ move: SavingsMove; error?: unknown }> {
   if (!needsVaultFigures(move) || !deps.vault || !move.deposit) return { move }
   if (move.direction === "out") {
-    if (burn?.finalizeTxHash) return readFigures(move, burn.finalizeTxHash, deps)
+    const release = burn?.l1TxHash ?? burn?.finalizeTxHash
+    if (release) return readFigures(move, release, deps)
     const found = await findReleaseTx(move, deps, startedAtMs)
     if (found.txHash)
       return readFigures({ ...move, releaseScanFrom: found.scanFrom }, found.txHash, deps)
