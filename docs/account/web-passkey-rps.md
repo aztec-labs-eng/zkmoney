@@ -26,9 +26,9 @@ Release tags without a prerelease suffix use the GitHub `production` environment
 
 ## Disposable state
 
-Before mounting account consumers, the wallet removes incompatible RP identity records, active pointers, cached keys, wallet identity and handoff material. Compatible records remain usable. An account cannot restore from an old RP's cache or force an assertion against that credential. No credential migration or legacy RP recovery is supported.
+Before mounting account consumers, the wallet removes incompatible RP identity records, active pointers, cached keys and wallet identity. Compatible records remain usable. An account cannot restore from an old RP's cache or force an assertion against that credential. No credential migration or legacy RP recovery is supported.
 
-Campaign hints, reservations and session markers carry the RP. An absent or mismatched session marker returns to sign-in without restoring an old server session. New handoff URLs include `rp`; the wallet ignores credential hints and the passkey-entry shortcut when that RP is absent or mismatched. A new sign-in establishes a fresh session.
+Campaign hints, reservations and session markers carry the RP. An absent or mismatched session marker returns to sign-in without restoring an old server session. A new sign-in establishes a fresh session.
 
 ## Validation
 
@@ -37,7 +37,7 @@ Run the affected package builds with `pnpm build`. Focused suites cover shared R
 ```sh
 pnpm --filter @obsidion/passkey-web build
 pnpm --filter @obsidion/passkey-web test
-pnpm --filter @obsidion/web-wallet test -- env profileBootConfig webAlphaAuthService webPasskeyIdentityMap activeStorage handoffMaterial discardIncompatiblePasskeyState onboardingPendingStep
+pnpm --filter @obsidion/web-wallet test -- env profileBootConfig webAlphaAuthService webPasskeyIdentityMap activeStorage discardIncompatiblePasskeyState onboardingPendingStep
 pnpm --filter @obsidion/launch-campaign-web test -- campaignAccount campaignSession walletHandoff handoff
 pnpm --dir packages/web-wallet-desktop build
 pnpm --dir packages/web-wallet-desktop test
