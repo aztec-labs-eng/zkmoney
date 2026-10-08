@@ -80,6 +80,7 @@ const ACTIVATION_GATED = new Set(["/deposit", "/send", "/receive", "/withdraw"])
 function activePath(pathname: string): string {
   if (pathname.startsWith("/contacts") || pathname.startsWith("/connect")) return "/contacts"
   for (const p of [
+    "/savings",
     "/activity",
     "/settings",
     "/deposit",

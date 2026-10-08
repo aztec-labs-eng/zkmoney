@@ -248,6 +248,16 @@ describe("phone shell", () => {
       "Settings",
     ])
   })
+  it.each([true, false])("highlights Savings, not Home, on /savings with phone=%s", (phone) => {
+    state.phone = phone
+    state.savings = true
+    render("/savings")
+    if (phone) click("Open menu")
+    const active = [...host.querySelectorAll(".ww-sidebar__menu .ww-nav-item--active")]
+    expect(active.map((b) => b.textContent)).toEqual(["Savings"])
+    expect(active[0].getAttribute("aria-current")).toBe("page")
+    if (phone) expect(host.querySelector('.ww-tabbar [aria-current="page"]')).toBeNull()
+  })
   it("scopes the new Home composition to the exact phone Home route", () => {
     render("/send")
     expect(host.querySelector(".ww-shell--home")).toBeNull()
