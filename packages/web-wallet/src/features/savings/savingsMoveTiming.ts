@@ -11,7 +11,6 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { demoScenario } from "../../dev/demoFlag"
 import { loadArrivalGrid } from "../deposit/depositArrival"
 import { etaLabel } from "../withdraw/WithdrawalSpeedPicker"
 import { speedupEstimator } from "../withdraw/useFasterWithdrawal"
@@ -23,11 +22,7 @@ let loading: Promise<SavingsMoveTiming> | undefined
 
 type SavingsNode = NonNullable<ReturnType<typeof useAztecContext>["obsidionWallet"]>["node"]
 
-/** Demo mode renders over a fixed timing; the live one needs the node. */
-const demo = () => import.meta.env.DEV && demoScenario() !== null
-
 async function loadTiming(node: SavingsNode | undefined): Promise<SavingsMoveTiming> {
-  if (demo()) return (await import("../../dev/demoSavings")).demoSavingsTiming()
   if (!node) throw new Error("Savings timing needs the node")
   const config = getConfig()
   const estimator = speedupEstimator(config.network, node, l1PublicClient(config))
@@ -49,7 +44,7 @@ export function useSavingsMoveTiming(): SavingsMoveTiming | undefined {
   const node = useAztecContext().obsidionWallet?.node
   const [timing, setTiming] = useState<SavingsMoveTiming>()
   useEffect(() => {
-    if (!node && !demo()) return
+    if (!node) return
     let live = true
     loading ??= loadTiming(node).catch((err) => {
       loading = undefined

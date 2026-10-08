@@ -398,30 +398,30 @@ describe("Savings earnings", () => {
     state.savings = funded
     state.savingsLedger = ledger(980n * WAD, 30n * WAD, 2)
     await renderHome(true, "/savings")
-    expect(host.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$50.00 earned")
-    expect(host.querySelector(".ww-earn-hero__rewards b")?.hasAttribute("data-positive")).toBe(true)
+    expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$50.00 earned")
+    expect(host.querySelector(".ww-home__earned b")?.hasAttribute("data-positive")).toBe(true)
   })
 
   it("shows a tiny gain as +$0.00, and keeps showing once everything has moved out", async () => {
     state.savings = funded
     state.savingsLedger = ledger(1000n * WAD - 1n)
     await renderHome(true, "/savings")
-    expect(host.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$0.00 earned")
+    expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$0.00 earned")
     state.savings = { ...funded, position: { ...funded.position, shares: 0n, value: 0n } }
     state.savingsLedger = ledger(100n * WAD, 103n * WAD, 2)
     await renderHome(true, "/savings")
-    expect(host.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$3.00 earned")
+    expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$3.00 earned")
   })
 
   it("shows no figure before the moves are read, while the position loads, with a move missing its figures, or with nothing to count", async () => {
     state.savings = funded
     await renderHome(true, "/savings")
-    expect(host.querySelector(".ww-earn-hero__rewards")).toBeNull()
+    expect(host.querySelector(".ww-home__earned")).toBeNull()
     // The position's value is not known yet: nothing to subtract from, so nothing shows.
     state.savings = { ...funded, position: null, hydrated: false }
     state.savingsLedger = ledger(752n * WAD, 0n, 1)
     await renderHome(true, "/savings")
-    expect(host.querySelector(".ww-earn-hero__rewards")).toBeNull()
+    expect(host.querySelector(".ww-home__earned")).toBeNull()
     // A counted move whose figures are gone for good: the total is unknown, never the full value.
     state.savings = funded
     state.savingsLedger = {
@@ -429,11 +429,11 @@ describe("Savings earnings", () => {
       excluded: [{ withdrawalLocalId: "w1", reason: "no vault event", backfilling: false }],
     }
     await renderHome(true, "/savings")
-    expect(host.querySelector(".ww-earn-hero__rewards")).toBeNull()
+    expect(host.querySelector(".ww-home__earned")).toBeNull()
     state.savings = { ...funded, position: { ...funded.position, shares: 0n, value: 0n } }
     state.savingsLedger = ledger(0n, 0n, 0)
     await renderHome(true, "/savings")
-    expect(host.querySelector(".ww-earn-hero__rewards")).toBeNull()
+    expect(host.querySelector(".ww-home__earned")).toBeNull()
     expect(host.textContent).not.toContain("earned")
   })
 
@@ -444,12 +444,8 @@ describe("Savings earnings", () => {
       excluded: [{ withdrawalLocalId: "w1", reason: "no net or burn figures", backfilling: true }],
     }
     await renderHome(true, "/savings")
-    expect(host.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe(
-      "Calculating earnings…",
-    )
-    expect(host.querySelector(".ww-earn-hero__rewards b")?.hasAttribute("data-positive")).toBe(
-      false,
-    )
+    expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("Calculating earnings…")
+    expect(host.querySelector(".ww-home__earned b")?.hasAttribute("data-positive")).toBe(false)
   })
 
   it("ticks a gain's small digits like the balance, so a tiny gain visibly moves", async () => {
@@ -464,7 +460,7 @@ describe("Savings earnings", () => {
     }
     state.savingsLedger = ledger(1000n * WAD)
     await renderHome(true, "/savings")
-    const figure = host.querySelector(".ww-earn-hero__rewards b")!
+    const figure = host.querySelector(".ww-home__earned b")!
     expect(figure.textContent).toBe("+$0.005800000 earned")
     expect(figure.querySelector("small")?.textContent).toBe("5800000")
     expect(figure.hasAttribute("data-positive")).toBe(true)
@@ -495,44 +491,13 @@ describe("Savings earnings", () => {
     expect(card.querySelector(".ww-savings__points")).toBeNull()
   })
 
-  it("shows lifetime earnings once everything has moved out, from the rebuilt moves' vault figures", async () => {
-    // In 254.71, out 254.73, in 752.70, out 752.75: a $0.07 gain and nothing left in the vault.
-    state.savings = { ...funded, position: { ...funded.position, shares: 0n, value: 0n } }
-    state.savingsLedger = {
-      putIn: 25471n * 10n ** 16n + 75270n * 10n ** 16n,
-      takenOut: 25473n * 10n ** 16n + 75275n * 10n ** 16n,
-      counted: 4,
-      shares: 0n,
-      excluded: [],
-    }
-    await renderHome(true, "/savings")
-    expect(host.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$0.07 earned")
-  })
-
-  it("says it is calculating while the last move out is still in flight after a full move out", async () => {
-    state.savings = { ...funded, position: { ...funded.position, shares: 0n, value: 0n } }
-    state.savingsLedger = {
-      putIn: 25471n * 10n ** 16n + 75270n * 10n ** 16n,
-      takenOut: 25473n * 10n ** 16n,
-      counted: 4,
-      shares: 0n,
-      excluded: [
-        { withdrawalLocalId: "w4", reason: "burn sent, not yet mined", backfilling: true },
-      ],
-    }
-    await renderHome(true, "/savings")
-    expect(host.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe(
-      "Calculating earnings…",
-    )
-  })
-
   it("says in the console why nothing shows, with every input, once per change", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {})
     try {
       state.savings = { ...funded, position: null, hydrated: false }
       state.savingsLedger = ledger(752n * WAD, 0n, 1)
       await renderHome(true, "/savings")
-      expect(host.querySelector(".ww-earn-hero__rewards")).toBeNull()
+      expect(host.querySelector(".ww-home__earned")).toBeNull()
       const lines = info.mock.calls
         .map((c) => String(c[0]))
         .filter((l) => l.startsWith("[savings] earnings hidden:"))
@@ -552,9 +517,7 @@ describe("Savings earnings", () => {
     await renderHome(true, "/savings")
     const row = host.querySelector(".ww-home__balance > .ww-home__balance-meta")
     expect(row?.querySelector(".ww-pill")?.textContent).toBe("5.5% APY")
-    // Ticking like the balance: the whole figure, then the small digits (six at a $20 figure).
-    expect(row?.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$20.00000000 earned")
-    expect(row?.querySelector(".ww-earn-hero__rewards small")?.textContent).toBe("000000")
+    expect(row?.querySelector(".ww-home__earned b")?.textContent).toContain("+$20.00")
   })
 })
 

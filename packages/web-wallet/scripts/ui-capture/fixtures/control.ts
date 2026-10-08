@@ -3,7 +3,7 @@ import { provingProgress } from "@obsidion/proving-progress"
 import { runOperation, type OperationFlow } from "../../../src/features/operations/operations"
 import { TX_HASH } from "./data"
 
-const STATES = ["success", "post-signing-failure", "retry", "pending", "signing", "signing-failure", "signing-retry", "no-signing", "failure", "loading", "no-voucher", "claimed", "terminal", "warning", "publishing"] as const
+const STATES = ["success", "post-signing-failure", "retry", "pending", "signing", "signing-failure", "signing-retry", "no-signing", "failure", "loading", "no-voucher", "claimed", "terminal", "warning"] as const
 type FixtureState = (typeof STATES)[number]
 const KEY = "ui-capture.flow-state"
 

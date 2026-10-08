@@ -5,10 +5,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   SavingsMoveStorage,
-  type IStorageAdapter,
   type SavingsMoveRecord,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import { InMemoryStorageAdapter } from "./support/memoryStorage"
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -31,22 +31,6 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
 const { getWithdrawalStore, runBurn } = await import("../src/features/withdraw/withdrawGateway")
 const { dropMoveWithSeed } = await import("../src/features/savings/savingsGateway")
 const { savingsMoveStatus } = await import("../src/features/savings/SavingsMoveRow")
-
-class InMemoryStorageAdapter implements IStorageAdapter {
-  private data = new Map<string, string>()
-  async getItem(key: string) {
-    return this.data.get(key) ?? null
-  }
-  async setItem(key: string, value: string) {
-    this.data.set(key, value)
-  }
-  async removeItem(key: string) {
-    this.data.delete(key)
-  }
-  async clear() {
-    this.data.clear()
-  }
-}
 
 const ESCROW = "0x00000000000000000000000000000000000000ee" as const
 const seed = (): Omit<WithdrawalRecord, "localId" | "operationId"> => ({
@@ -76,7 +60,6 @@ const moveOf = (record: WithdrawalRecord): SavingsMoveRecord => ({
   nonce: record.skyMove!.nonce,
   recipientCommitment: record.skyMove!.recipientCommitment,
   amount: record.rawAmount!,
-  escrowTip: "1",
   startTime: record.startTime,
 })
 

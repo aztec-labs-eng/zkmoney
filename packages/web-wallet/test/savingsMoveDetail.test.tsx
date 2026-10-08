@@ -3,9 +3,6 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { SavingsMoveRecord, WithdrawalRecord } from "@obsidion/front-core"
 
-vi.mock("@obsidion/front-core", async (original) => ({
-  ...(await original<typeof import("@obsidion/front-core")>()),
-}))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
   ActivityListRow: ({
@@ -53,7 +50,6 @@ const move = (extra: Partial<SavingsMoveRecord> = {}): SavingsMoveRecord =>
     nonce: `0x${"03".repeat(32)}`,
     recipientCommitment: `0x${"01".repeat(32)}`,
     amount: (25n * ONE).toString(),
-    escrowTip: ONE.toString(),
     startTime: 1_700_000_000_000,
     value: (25n * ONE).toString(),
     net: ((2335n * ONE) / 100n).toString(),

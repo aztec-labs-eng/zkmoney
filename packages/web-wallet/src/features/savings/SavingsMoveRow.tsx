@@ -17,7 +17,7 @@ const LABEL: Record<SavingsAccount, Record<SavingsMoveRecord["direction"], strin
   savings: { in: "From Main", out: "To Main" },
 }
 
-export const isSavingsMoveSettled = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
+const isSavingsMoveSettled = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
   !!move.deposit?.claimed || burn?.phase === "failed"
 
 /** One state from submit until the destination claims the deposit, like a deposit's row; nothing once claimed. */

@@ -9,8 +9,6 @@ import type {
 } from "../core/services/savings/types"
 import { useCachedRecords, type CachedRecordSource } from "./useCachedRecords"
 
-export { SAVINGS_READ_INTERVAL_MS } from "../contexts/useSavingsContext"
-
 const NO_MOVES: CachedRecordSource<SavingsMoveRecord> = {
   load: async () => {},
   list: () => [],

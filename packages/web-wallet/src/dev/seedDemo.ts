@@ -25,7 +25,6 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../config/env"
 import { primeOxideTuple } from "../config/oxideTuple"
-import { getSavingsMoveStore } from "../features/savings/savingsMoveStore"
 import { getWithdrawalStore } from "../features/withdraw/withdrawGateway"
 import { loadWalletIdentity, saveWalletIdentity } from "../features/identity/walletIdentity"
 import { getAuthService } from "../platform/auth/useAuthenticator"
@@ -47,7 +46,6 @@ import {
   demoContacts,
   demoRequests,
   demoTransactions,
-  demoSavingsMoves,
   demoWithdrawals,
   recoveryDeposits,
   DEMO_BALANCE_RAW,
@@ -235,17 +233,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
     await seedDeposits(recoveryDeposits(now))
     await seedTransactions(demoTransactions(now).slice(0, 2))
   }
-  if (
-    [
-      "activity",
-      "contacts",
-      "contact-search",
-      "share-retry",
-      "share-long",
-      "savings",
-      "savings-empty",
-    ].includes(scenario)
-  ) {
+  if (["activity", "contacts", "contact-search", "share-retry", "share-long"].includes(scenario)) {
     await seedContactsAndRequests(
       now,
       config.network,
@@ -254,13 +242,6 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
     await seedTransactions(demoTransactions(now))
     await seedWithdrawals(demoWithdrawals(now))
     await seedDeposits(activityDeposits(now))
-    if (scenario === "savings") {
-      const savings = demoSavingsMoves(now)
-      await seedWithdrawals(savings.burns)
-      const moves = getSavingsMoveStore()
-      await moves.load()
-      for (const move of savings.moves) await moves.put(move)
-    }
     const claims = demoClaimFragments()
     console.info(
       `[demo] claimable paylinks:\n  direct: /link#${claims.direct}\n  email:  /link#${claims.email}`,

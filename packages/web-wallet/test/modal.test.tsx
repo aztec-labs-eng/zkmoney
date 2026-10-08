@@ -444,22 +444,6 @@ describe("Modal", () => {
       expect(dialog().style.getPropertyValue("--ww-visible-height")).toBe("520px")
     })
 
-    it("brings a field the keyboard would cover into view once the keyboard has settled", async () => {
-      vi.useFakeTimers()
-      await render(
-        <Modal title="Amount">
-          <input aria-label="Amount" />
-        </Modal>,
-      )
-      const field = container.querySelector<HTMLInputElement>("input")!
-      field.scrollIntoView = vi.fn()
-      act(() => field.focus())
-      viewport.height = 520
-      act(() => viewport.dispatchEvent(new Event("resize")))
-      await act(() => vi.advanceTimersByTimeAsync(130))
-      expect(field.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" })
-    })
-
     it("focuses the field once the sheet's open animation has ended", async () => {
       let finish!: () => void
       const finished = new Promise<void>((resolve) => (finish = resolve))

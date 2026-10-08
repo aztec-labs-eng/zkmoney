@@ -17,7 +17,7 @@ const ssrAbi = [
 ] as const
 
 /** What `shares` of the vault redeem for now. */
-export const readSharesValue = (client: Reader, vault: Address, shares: bigint): Promise<bigint> =>
+const readSharesValue = (client: Reader, vault: Address, shares: bigint): Promise<bigint> =>
   client.readContract({
     address: vault,
     abi: erc4626Abi,

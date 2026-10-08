@@ -18,7 +18,7 @@ export function parseApyPercent(text: string): number {
 }
 
 /** Under a dollar is dust: the calculator starts from a balance only above it. */
-export const CALCULATOR_DUST = 10n ** BigInt(DEFAULT_DECIMALS)
+const CALCULATOR_DUST = 10n ** BigInt(DEFAULT_DECIMALS)
 const DEFAULT_START = 500
 
 /** A bar's room for its label: a year's value label, or a month's three letters. The chart's gap between bars. */
@@ -73,7 +73,7 @@ export function calculatorSteps(
   }))
 }
 /** Years a bar may stand for, smallest first. */
-export const GROUP_SIZES = [1, 2, 4, 5, 10] as const
+const GROUP_SIZES = [1, 2, 4, 5, 10] as const
 /** How many bars `width` holds with room for their labels; always at least one. */
 export const barsThatFit = (width: number, barMin = BAR_MIN_YEAR): number =>
   Math.max(1, Math.floor((width + BAR_GAP) / (barMin + BAR_GAP)))

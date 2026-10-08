@@ -21,7 +21,6 @@ const move = (direction: "in" | "out", extra: Partial<SavingsMoveRecord>): Savin
     nonce: "0x01",
     recipientCommitment: "0x02",
     amount: "0",
-    escrowTip: "1",
     startTime: n,
     ...extra,
   } as SavingsMoveRecord)

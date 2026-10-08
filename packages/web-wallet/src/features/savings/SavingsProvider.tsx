@@ -4,7 +4,6 @@ import {
   SavingsProvider,
   isSavingsMovePending,
   needsVaultFigures,
-  type SavingsSource,
   useAccountContext,
   useAssetContext,
   useAztecContext,
@@ -12,16 +11,12 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { demoScenario } from "../../dev/demoFlag"
-import { createSavingsSource, getSavingsTuple, markSavingsAvailable } from "./savingsGateway"
+import { createSavingsSource, getSavingsTuple } from "./savingsGateway"
 import { getSavingsMoveStore } from "./savingsMoveStore"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 
-/** The demo scenarios that render Savings over a fixed source. */
-const DEMO_SAVINGS: ReadonlySet<string | null> = new Set(["savings", "savings-empty"])
-
 /** How often a pending move's deposit is looked for. */
-export const SAVINGS_SETTLE_INTERVAL_MS = 30_000
+const SAVINGS_SETTLE_INTERVAL_MS = 30_000
 
 /**
  * Composes the Savings source once the sUSDS deployment, the wallet, the account and Main's token
@@ -34,17 +29,7 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
   const { tokenService } = useAssetContext()
   const { contractService } = useContractServiceContext()
   const [savings, setSavings] = useState<OxideEnvTuple | null>(null)
-  // Demo mode has no wallet; its Savings scenario renders over a fixed source.
-  const [demo, setDemo] = useState<SavingsSource | null>(null)
   useEffect(() => {
-    if (!import.meta.env.DEV || !DEMO_SAVINGS.has(demoScenario())) return
-    void import("../../dev/demoSavings").then((m) => {
-      setDemo(m.demoSavingsSource())
-      markSavingsAvailable(true)
-    })
-  }, [])
-  useEffect(() => {
-    if (import.meta.env.DEV && demoScenario() !== null) return
     let cancelled = false
     getSavingsTuple(getConfig()).then(
       (tuple) => !cancelled && setSavings(tuple ?? null),
@@ -84,5 +69,5 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
     const timer = setInterval(pass, SAVINGS_SETTLE_INTERVAL_MS)
     return () => clearInterval(timer)
   }, [source, pending, unadopted])
-  return <SavingsProvider source={demo ?? source}>{children}</SavingsProvider>
+  return <SavingsProvider source={source}>{children}</SavingsProvider>
 }

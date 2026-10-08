@@ -14,7 +14,7 @@ import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../../ui/detailRows"
-import { rowTimestamp, shortAddr, tokenAmount, usdAtomic, usdAtomicFloor } from "../../ui/format"
+import { rowTimestamp, tokenAmount, usdAtomic, usdAtomicFloor } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { DepositHashFact } from "../../ui/screens/DepositHashFact"
@@ -43,10 +43,7 @@ const TAB_TAKEOVER = /not the active zk\.money tab/i
  * funds never left `direction`'s source), or a local error, with the error's first line and when
  * it was recorded.
  */
-export function burnFailureNote(
-  burn: WithdrawalRecord,
-  direction: SavingsDirection,
-): string | undefined {
+function burnFailureNote(burn: WithdrawalRecord, direction: SavingsDirection): string | undefined {
   if (burn.phase !== "failed") return undefined
   const dropped =
     burn.droppedBurn === true ||
@@ -183,15 +180,7 @@ export function SavingsMoveDetailModal({
             url={l1TxUrl(burn.finalizeTxHash)}
           />
         )}
-        <DepositFact label="Escrow">
-          {escrowUrl ? (
-            <a href={escrowUrl} target="_blank" rel="noreferrer">
-              {shortAddr(move.escrow)} <Icon name="share-box" size={16} />
-            </a>
-          ) : (
-            <b>{shortAddr(move.escrow)}</b>
-          )}
-        </DepositFact>
+        <DepositHashFact label="Escrow" hash={move.escrow} url={escrowUrl} />
       </div>
 
       {crediting && move.lastCheck && (

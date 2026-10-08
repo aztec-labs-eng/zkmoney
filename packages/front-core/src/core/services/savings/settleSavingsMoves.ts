@@ -11,7 +11,7 @@ import type { SavingsMoveStorage } from "./SavingsMoveStorage"
 import type { SavingsMoveRecord } from "./types"
 
 /** Burns with Sky meta the store does not know: a rescan rebuilt them, or a reload cut the move short. */
-export async function adoptSavingsMoves(
+async function adoptSavingsMoves(
   store: SavingsMoveStorage,
   withdrawals: WithdrawalRecord[],
 ): Promise<SavingsMoveRecord[]> {
