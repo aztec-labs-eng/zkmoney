@@ -517,6 +517,16 @@ export function bridgeDetailTarget(
   return { withdrawal: hit.record.groupId ?? hit.record.localId }
 }
 
+/**
+ * Whether a move's burn waits on a release the relayer has not sent, and the user can send it.
+ * Self-finalize runs on Main's deployment and co-signer, so it takes a move in's burn only.
+ */
+export const canFinalizeSavingsMove = (
+  move: Pick<SavingsMoveRecord, "direction">,
+  burn: WithdrawalRecord,
+  now?: number,
+): boolean => move.direction === "in" && canSelfFinalizeWithdrawal(burn, now)
+
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
@@ -798,6 +808,17 @@ export function useActivityEntries(): ActivityEntriesState {
     setWithdrawalDetailId(null)
     setExit({ kind: "swap", record, reason: offer.reason })
   }
+
+  const savingsMoveExit = (move: SavingsMoveRecord, burn: WithdrawalRecord | undefined) =>
+    burn && canFinalizeSavingsMove(move, burn)
+      ? {
+          title: "Finalize manually",
+          onStart: () => {
+            setSavingsDetailId(null)
+            setExit({ kind: "withdrawal", record: burn })
+          },
+        }
+      : undefined
 
   const withdrawalExit = (record: WithdrawalRecord) => {
     if (canSelfFinalizeWithdrawal(record)) {
@@ -1278,6 +1299,7 @@ export function useActivityEntries(): ActivityEntriesState {
             sharePrice={savingsSharePrice}
             eta={savingsEtaFor(savingsDetail, burns.get(savingsDetail.withdrawalLocalId))}
             onCheckAgain={savingsSource ? settleSavings : undefined}
+            exit={savingsMoveExit(savingsDetail, burns.get(savingsDetail.withdrawalLocalId))}
             onClose={() => setSavingsDetailId(null)}
           />
         )}

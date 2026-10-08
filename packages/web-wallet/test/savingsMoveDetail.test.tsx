@@ -71,6 +71,25 @@ afterEach(() => {
 })
 
 describe("SavingsMoveDetailModal", () => {
+  it("offers the exit it is given for a burn the relayer has not released", () => {
+    const onStart = vi.fn()
+    act(() =>
+      root.render(
+        <SavingsMoveDetailModal
+          move={move()}
+          burn={burn("finalizing_l1")}
+          exit={{ title: "Finalize manually", onStart }}
+          onClose={() => {}}
+        />,
+      ),
+    )
+    const finalize = [...host.querySelectorAll("button")].find(
+      (b) => b.textContent === "Finalize manually",
+    )!
+    act(() => finalize.click())
+    expect(onStart).toHaveBeenCalledOnce()
+  })
+
   it("describes a crediting move: its legs, the refusal, and a way to check again", () => {
     const onCheckAgain = vi.fn()
     const crediting = move({

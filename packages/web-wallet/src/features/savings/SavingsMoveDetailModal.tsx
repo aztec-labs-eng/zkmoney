@@ -74,6 +74,7 @@ export function SavingsMoveDetailModal({
   sharePrice,
   eta,
   onCheckAgain,
+  exit,
   onClose,
 }: {
   move: SavingsMoveRecord
@@ -84,6 +85,8 @@ export function SavingsMoveDetailModal({
   /** How long the move still takes, while it is in flight. */
   eta?: SavingsMoveEta
   onCheckAgain?: () => void
+  /** The withdrawal sheet's exit for a burn the relayer has not released: finalize it by hand. */
+  exit?: { title: string; onStart: () => void }
   onClose: () => void
 }) {
   const config = getConfig()
@@ -197,6 +200,7 @@ export function SavingsMoveDetailModal({
       {crediting && onCheckAgain && (
         <PrimaryGradientButton title="Check again" onClick={onCheckAgain} />
       )}
+      {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
     </Modal>
   )
 }
