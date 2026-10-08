@@ -1073,12 +1073,14 @@
 }
 .ww-activation__grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
-/* A banner state of the deposit notice is full width; only the deposit card shares the row. */
-.ww-activation__grid:has(> .ww-banner) {
-  grid-template-columns: minmax(0, 1fr);
+/* Only the deposit card shares the checklist's row; a banner state of the notice is full width. */
+@media (min-width: 641px) {
+  .ww-activation__grid:has(> .ww-activation__deposit) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .ww-activation__steps {
   display: flex;
@@ -1153,9 +1155,6 @@
 @media (max-width: 640px) {
   .ww-activation__welcome {
     font-size: 24px;
-  }
-  .ww-activation__grid {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (prefers-reduced-motion: reduce) {
