@@ -37,7 +37,6 @@ import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
 import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
-import { leavePage } from "./platform/storage/walletStorage"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import {
   buildWebDetectionDeps,
@@ -291,27 +290,13 @@ function SipaDepositsMount() {
 }
 
 /**
- * A visitor with no identity reached a wallet route directly — the campaign hand-off lands on
- * /claim and a returning sign-in on /enter, so neither passes through here. Send them to the
- * campaign to sign up, rather than the wallet's own "you're in" invite. With no campaign URL
- * configured (local dev) it falls back to the invite so onboarding still works.
- */
-function CampaignBounce() {
-  const url = getConfig().campaignUrl
-  useEffect(() => {
-    if (url) void leavePage(url)
-  }, [url])
-  return url ? <BootSplash /> : <Navigate to="/claim" replace />
-}
-
-/**
  * Wallet routes require an entered identity (a name is NOT required — nameless accounts are
  * prompted to register from Home) and waitlist admission (granted, or a confirmed registration —
  * the paid queue-skip). Both are storage reads, so this sits above BootHold: a visitor who fails
  * them is routed without waiting on the PXE.
  */
 function WalletEntryGate() {
-  if (!loadOnboardedIdentity()) return <CampaignBounce />
+  if (!loadOnboardedIdentity()) return <Navigate to="/claim" replace />
   // An onboarded identity refused entry is the queued-user bounce ULT-777 counts.
   if (!hasWalletEntry()) {
     reportGateBounce()

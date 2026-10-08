@@ -50,6 +50,8 @@ export interface AccountServiceConfig {
    * against it; unset, that route answers 503 and every other route is unaffected.
    */
   accountFactory?: Address
+  /** The wire domain the resolved manifest pins. Unset where the entry leaves it to the app. */
+  ensDomain?: string
 
   /**
    * domainOwner signer material. Exactly one of privateKey / kmsKeyArn when
@@ -292,6 +294,7 @@ export interface ProfileSuppliedConfig {
   registry: Address
   registrationController?: Address
   accountFactory?: Address
+  ensDomain?: string
   l2Token: string
   nodeUrl: string
   paylinkDirectClassId?: string
@@ -421,6 +424,7 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     registry: profile.registry,
     registrationController,
     accountFactory: profile.accountFactory,
+    ensDomain: profile.ensDomain,
     domainOwnerPrivateKey,
     domainOwnerKmsKeyArn,
     domainValidityWindowSeconds: parseInt(
