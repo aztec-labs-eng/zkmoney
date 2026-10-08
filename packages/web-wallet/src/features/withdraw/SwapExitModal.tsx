@@ -169,7 +169,6 @@ export function SwapExitModal({
       fireEvent(next === "execute" ? "withdrawal_swap_executed" : "withdrawal_swap_recovered", {
         duration_ms: elapsed(),
         reason,
-        escrow: move ? "sky" : undefined,
       })
     } catch (e) {
       setPhase("form")
