@@ -4,6 +4,8 @@
  *   GET  /domain/available  - open; global availability probe (available / reserved / blocked)
  *                             plus blocklist flag; issues nothing before the passkey ceremony
  *   POST /domain/available  - open; same probe plus read-only validation of a name grant
+ *   POST /domain/draw       - open; a random free name with the grant that prices it, for a
+ *                             wallet entering with no passkey yet
  *   GET  /domain/account    - open; the OxideAccount predicted for a bootstrap EOA — the subject a
  *                             reservation must bind so the wallet's later sign replays it
  *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline}, quoted
@@ -77,6 +79,13 @@ const AvailableGrantSchema = AvailableSchema.extend({
 
 const AccountSchema = z.object({
   bootstrap: z.string().regex(ADDRESS, "bootstrap must be a 0x 20-byte address"),
+})
+
+const DrawSchema = z.object({
+  ensDomain: z
+    .string()
+    .max(253)
+    .regex(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/, "ensDomain must be a lowercase dotted domain"),
 })
 
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
@@ -261,6 +270,16 @@ export function createDomainRouter(
       }
     },
   )
+
+  // A draw is a pre-passkey probe like the availability check and shares its budget; a flood
+  // costs one short-lived grant per request.
+  router.post("/draw", limiters.availability, validateRequest(DrawSchema), async (req, res) => {
+    try {
+      res.json(await service.drawName(req.body.ensDomain))
+    } catch (err) {
+      respondHttpError(res, err, "domain/draw")
+    }
+  })
 
   router.get("/account", validateRequest(AccountSchema, "query"), (req, res) => {
     try {
