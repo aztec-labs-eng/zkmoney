@@ -1,0 +1,80 @@
+name: Prepare public wallet export
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage_private_branch:
+        description: Push the export to a branch in the private wallet repository
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require next
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != refs/heads/next ]; then
+            echo "::error::Public wallet export must be dispatched from next, not $REF"
+            exit 1
+          fi
+
+  export:
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: release-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          submodules: recursive
+          token: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.14.4
+      - name: Generate export
+        run: node public-export/build.mjs "$RUNNER_TEMP/export"
+      - name: Compare with public main
+        run: |
+          git clone --depth 1 https://github.com/aztec-labs-eng/zkmoney-public.git "$RUNNER_TEMP/public"
+          node public-export/check-public-only.mjs "$RUNNER_TEMP/public" "$RUNNER_TEMP/export"
+          rsync -a --delete --exclude=.git "$RUNNER_TEMP/export/" "$RUNNER_TEMP/public/"
+          git -C "$RUNNER_TEMP/public" add -A
+          nitro=$(node -p "require('$RUNNER_TEMP/export/EXPORT-MANIFEST.json').nitroPin")
+          git -C "$RUNNER_TEMP/public" update-index --add --cacheinfo "160000,$nitro,vendor/oxide/l1-contracts/lib/nitro-validator"
+          git -C "$RUNNER_TEMP/public" diff --cached --stat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-wallet-export
+          path: ${{ runner.temp }}/export/
+      - name: Generate GitHub App token
+        if: inputs.stage_private_branch
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.DEPLOYER_APP_ID }}
+          private-key: ${{ secrets.DEPLOYER_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Stage private export branch
+        if: inputs.stage_private_branch
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          cd "$RUNNER_TEMP/public"
+          git fetch --unshallow origin main
+          branch="export/wallet-${GITHUB_SHA:0:12}"
+          git switch -c "$branch"
+          git -c user.name='zk.money export bot' -c user.email='export-bot@users.noreply.github.com' commit -m "Export wallet from ${GITHUB_SHA:0:12}"
+          gh auth setup-git
+          git remote add private "https://github.com/${GITHUB_REPOSITORY}.git"
+          git push private "HEAD:refs/heads/$branch"
+          printf 'Private export branch: https://github.com/%s/tree/%s\n' "$GITHUB_REPOSITORY" "$branch" >> "$GITHUB_STEP_SUMMARY"

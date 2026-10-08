@@ -1,6 +1,8 @@
 import { leavePage } from "../../platform/storage/walletStorage"
 import { useEffect, useState, type ReactNode } from "react"
+import { useNavigate } from "react-router-dom"
 import {
+  ComingSoonPill,
   GradientInitialAvatar,
   GradientText,
   GradientToggle,
@@ -21,6 +23,8 @@ import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllo
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
 import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
 import { StrandedRecoveryModal } from "../../features/deposit/StrandedRecoveryModal"
+import { NON_CONTACT_REQUESTS_PATH } from "../../features/requests/nonContactView"
+import { useNonContactRequests } from "../../features/requests/useNonContactRequests"
 import { RESET_PATH } from "../ResetScreen"
 import { useHideBalances } from "../prefs"
 import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
@@ -47,7 +51,7 @@ function ExternalLink({ icon, label, href }: { icon: IconName; label: string; hr
   )
 }
 
-function Section({ label, children }: { label: string; children: ReactNode }) {
+function Section({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <div className="ww-contacts__section">
       <span className="ww-contacts__label">{label}</span>
@@ -58,10 +62,12 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
 
 /** Settings card: identity, feedback banner, general/others/socials groups, version. */
 export function SettingsScreen() {
+  const navigate = useNavigate()
   const config = getConfig()
   const identity = loadWalletIdentity()
   const [hideBal, setHideBal] = useHideBalances()
   const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
+  const nonContact = useNonContactRequests()
   const [modal, setModal] = useState<
     "feedback" | "bug" | "contracts" | "allowance" | "limits" | "endpoints" | "recover" | "config"
   >()
@@ -156,6 +162,46 @@ export function SettingsScreen() {
             label="Limits"
             onClick={() => setModal("limits")}
             trailing={<RowChevron />}
+          />
+        </Section>
+
+        <Section
+          label={
+            <span className="ww-settings__label">
+              Payment requests
+              <ComingSoonPill label="New" />
+            </span>
+          }
+        >
+          <SettingsRow
+            icon="contacts-line"
+            label="Allow requests from people not in your contacts"
+            className="ww-settings__described"
+            description={
+              <>
+                <span>
+                  Anyone who knows your tag can ask you for funds. Their requests go to a separate
+                  inbox in Contacts, never to Activity or notifications. Turn this off to block
+                  them.
+                </span>
+                {nonContact.requests.length > 0 && (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset zkm-pressable ww-settings__pending"
+                    onClick={() => navigate(NON_CONTACT_REQUESTS_PATH)}
+                  >
+                    {nonContact.requests.length} pending
+                    <Icon name="arrow-right-s-line" size={11} />
+                  </button>
+                )}
+              </>
+            }
+            trailing={
+              <GradientToggle
+                isOn={nonContact.allowed}
+                onChange={(on) => void nonContact.setAllowed(on)}
+              />
+            }
           />
         </Section>
 

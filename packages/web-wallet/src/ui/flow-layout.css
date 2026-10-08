@@ -111,8 +111,24 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
   }
   .ww-panel .ww-chat__head,
   .ww-panel .ww-chat__body,
-  .ww-panel .ww-chat__foot {
+  .ww-panel .ww-chat__foot,
+  .ww-panel .ww-noncontacts__head {
     padding: 20px 16px;
+  }
+  .ww-shell .ww-panel .ww-noncontacts-entry.ww-contacts__requests-entry {
+    margin: 24px 16px 0;
+  }
+  .ww-panel .ww-noncontacts__head {
+    gap: 12px;
+  }
+  .ww-shell .ww-panel .ww-noncontacts__decline-all {
+    padding: 8px 16px;
+  }
+  /* The description also uses the toggle's column; otherwise the label column is a few words wide. */
+  .ww-settings__described.zkm-settings-row--described {
+    grid-template-areas:
+      "leading label trailing"
+      "leading description description";
   }
   .ww-chat__head .ww-chat__who {
     overflow-wrap: anywhere;

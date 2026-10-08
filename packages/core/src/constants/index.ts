@@ -554,12 +554,15 @@ export interface LocalConfig {
   analyticsConsent: boolean
   /** Whether the consent prompt has been answered — a decline is a persisted `false` consent. */
   analyticsAsked: boolean
+  /** Off: payment requests from people outside the contact book are dropped on receive and hidden. */
+  allowNonContactRequests: boolean
 }
 
 export const LOCAL_CONFIG_DEFAULTS: LocalConfig = {
   devMode: false,
   analyticsConsent: false,
   analyticsAsked: false,
+  allowNonContactRequests: true,
 }
 
 /** Every setting persists under its own storage key: `obsidion_config:<key>`. */

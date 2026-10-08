@@ -2846,6 +2846,225 @@
   color: var(--text-secondary);
 }
 
+/* Requests from non-contacts: the Contacts entry and the inbox page. */
+.ww-shell .ww-noncontacts-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: left;
+}
+/* Above the empty state, which has no scroll container to inset it. */
+.ww-shell .ww-noncontacts-entry.ww-contacts__requests-entry {
+  width: auto;
+  margin: 24px 40px 0;
+}
+.ww-noncontacts-entry__avatars {
+  display: flex;
+  flex: none;
+}
+.ww-noncontacts-entry__avatars > * {
+  flex: none;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.1);
+}
+.ww-noncontacts-entry__avatars > * + * {
+  margin-left: -12px;
+}
+.ww-noncontacts-entry__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.3;
+}
+.ww-noncontacts-entry__title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-noncontacts-entry__summary {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.ww-noncontacts-entry__count {
+  flex: none;
+  padding: 2px 10px;
+  border-radius: 9999px;
+  background: var(--gradient-brand);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.ww-noncontacts-entry > svg {
+  flex: none;
+}
+.ww-noncontacts__head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 24px 40px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.ww-noncontacts__head > :first-child {
+  flex: none;
+}
+.ww-noncontacts__title {
+  flex: 1;
+  min-width: 0;
+}
+/* Wraps before "non-contacts", never at its hyphen. */
+.ww-noncontacts__title > span {
+  white-space: nowrap;
+}
+.ww-shell .ww-noncontacts__decline-all {
+  flex: none;
+  padding: 8px 24px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.ww-noncontacts__decline-all:disabled {
+  opacity: 0.5;
+}
+.ww-noncontacts__explainer,
+.ww-shell .ww-noncontacts__settings {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.ww-noncontacts__explainer {
+  align-items: flex-start;
+}
+.ww-noncontacts__explainer > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.ww-shell .ww-noncontacts__settings {
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-weight: 500;
+  text-align: left;
+}
+.ww-noncontacts__settings > svg {
+  flex: none;
+}
+.ww-requests-unavailable {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px rgba(245, 213, 71, 0.35);
+  font-size: 13px;
+  line-height: 1.45;
+  color: #f5d547;
+}
+.ww-requests-unavailable > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.ww-noncontacts__empty {
+  margin: 0;
+  padding: 24px 0;
+  font-size: 14px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+/* The 560 panel has no room for the actions beside the amount, so they go on a second line. */
+.ww-noncontacts__row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "avatar who amount"
+    ". actions actions";
+  column-gap: 14px;
+  row-gap: 12px;
+  align-items: center;
+}
+.ww-noncontacts__row > :first-child {
+  grid-area: avatar;
+}
+.ww-noncontacts__who {
+  grid-area: who;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  line-height: 1.3;
+}
+.ww-noncontacts__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.ww-noncontacts__tag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-noncontacts__pill {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ww-noncontacts__meta {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.ww-noncontacts__amount {
+  grid-area: amount;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.ww-noncontacts__actions {
+  grid-area: actions;
+  justify-self: end;
+  display: flex;
+  gap: 12px;
+}
+.ww-shell .ww-noncontacts__action {
+  padding: 8px 24px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.ww-shell .ww-noncontacts__action--primary {
+  background: var(--gradient-brand);
+}
+
 /* Contact chat panel: header / scrolling bubbles / action footer. */
 .ww-chat__head {
   display: flex;
@@ -5532,6 +5751,15 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-txd__actions > :only-child {
   grid-column: 1 / -1;
 }
+.ww-txd__footnote {
+  max-width: 240px;
+  margin: 0 auto;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--text-secondary);
+}
 .ww-txd__all {
   align-self: center;
   padding: 8px 16px;
@@ -5619,6 +5847,28 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 400;
+}
+.ww-settings__label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ww-settings__described .zkm-settings-row__description {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.ww-shell .ww-settings__pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 500;
 }
 
 /* Notifications: bell unread dot + dropdown panel anchored under the bell. */
