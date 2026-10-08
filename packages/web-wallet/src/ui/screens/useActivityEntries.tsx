@@ -26,6 +26,7 @@ import {
   buildPaidLinkRows,
   buildRequestRows,
   canSelfFinalizeWithdrawal,
+  canSelfRunSkyEscrow,
   globalEventEmitter,
   isFromNonContact,
   isSettledSipaPhase,
@@ -38,6 +39,7 @@ import {
   refundInFlightVersion,
   requestLinkedSipaAddresses,
   useAssetContext,
+  useAztecContext,
   useCachedRecords,
   useContactsDirectory,
   withdrawalGroupAmount,
@@ -93,6 +95,7 @@ import { IncomingRequestDetailModal } from "../../features/requests/IncomingRequ
 import { SharePaylinkModal } from "../../features/requests/SharePaylinkModal"
 import { RemoveRequestLinkModal } from "../../features/requests/RemoveRequestLinkModal"
 import { SavingsMoveDetailModal } from "../../features/savings/SavingsMoveDetailModal"
+import { savingsFinalizeDeployment } from "../../features/savings/savingsGateway"
 import { SavingsMoveRow, savingsMoveEntries } from "../../features/savings/SavingsMoveRow"
 import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
 import { useNowMs, useSavingsMoveTiming } from "../../features/savings/savingsMoveTiming"
@@ -354,8 +357,10 @@ type BridgeExit =
       canSweep: boolean
       sweepable: boolean
     }
-  | { kind: "withdrawal"; record: WithdrawalRecord }
+  /** `savings`: a move out's burn, finalized on the Savings deployment and its co-signer. */
+  | { kind: "withdrawal"; record: WithdrawalRecord; savings?: boolean }
   | { kind: "swap"; record: WithdrawalRecord; reason: SwapExitReason }
+  | { kind: "skyEscrow"; move: SavingsMoveRecord; burn: WithdrawalRecord }
 
 /** Actionable pending-request row — Decline/Send incoming, Cancel/Remind to a contact, Remove/Share on
  *  a link. Remove only drops the local row: nothing can revoke a minted link. */
@@ -518,19 +523,23 @@ export function bridgeDetailTarget(
 }
 
 /**
- * Whether a move's burn waits on a release the relayer has not sent, and the user can send it.
- * Self-finalize runs on Main's deployment and co-signer, so it takes a move in's burn only.
+ * The exit a stalled move offers: `finalize` when no relayer has sent its release, `run` when the
+ * release paid its escrow and nobody has run it since; null while the move is on its way.
  */
-export const canFinalizeSavingsMove = (
-  move: Pick<SavingsMoveRecord, "direction">,
+export function savingsMoveExitOffer(
+  move: SavingsMoveRecord,
   burn: WithdrawalRecord,
   now?: number,
-): boolean => move.direction === "in" && canSelfFinalizeWithdrawal(burn, now)
+): "finalize" | "run" | null {
+  if (canSelfFinalizeWithdrawal(burn, now)) return "finalize"
+  return canSelfRunSkyEscrow(move, burn, now) ? "run" : null
+}
 
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
   const { tokenService } = useAssetContext()
+  const { obsidionWallet } = useAztecContext()
   const { records: withdrawalRecords, checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const { records: savingsMoves, hydrated: savingsHydrated } = useCachedRecords(
     useMemo(getSavingsMoveStore, []),
@@ -809,16 +818,21 @@ export function useActivityEntries(): ActivityEntriesState {
     setExit({ kind: "swap", record, reason: offer.reason })
   }
 
-  const savingsMoveExit = (move: SavingsMoveRecord, burn: WithdrawalRecord | undefined) =>
-    burn && canFinalizeSavingsMove(move, burn)
-      ? {
-          title: "Finalize manually",
-          onStart: () => {
-            setSavingsDetailId(null)
-            setExit({ kind: "withdrawal", record: burn })
-          },
-        }
-      : undefined
+  const savingsMoveExit = (move: SavingsMoveRecord, burn: WithdrawalRecord | undefined) => {
+    const offer = burn && savingsMoveExitOffer(move, burn)
+    if (!burn || !offer) return undefined
+    const next: BridgeExit =
+      offer === "finalize"
+        ? { kind: "withdrawal", record: burn, savings: move.direction === "out" }
+        : { kind: "skyEscrow", move, burn }
+    return {
+      title: offer === "finalize" ? "Finalize manually" : "Run move manually",
+      onStart: () => {
+        setSavingsDetailId(null)
+        setExit(next)
+      },
+    }
+  }
 
   const withdrawalExit = (record: WithdrawalRecord) => {
     if (canSelfFinalizeWithdrawal(record)) {
@@ -1269,7 +1283,26 @@ export function useActivityEntries(): ActivityEntriesState {
           />
         )}
         {exit?.kind === "withdrawal" && (
-          <WithdrawalExitModal record={exit.record} onClose={() => setExit(null)} />
+          <WithdrawalExitModal
+            record={exit.record}
+            deployment={
+              exit.savings && obsidionWallet
+                ? () => savingsFinalizeDeployment(obsidionWallet)
+                : undefined
+            }
+            onClose={() => setExit(null)}
+          />
+        )}
+        {exit?.kind === "skyEscrow" && (
+          <SwapExitModal
+            record={withdrawalRecords.find((r) => r.localId === exit.burn.localId) ?? exit.burn}
+            move={
+              savingsMoves.find((m) => m.withdrawalLocalId === exit.move.withdrawalLocalId) ??
+              exit.move
+            }
+            reason="stuck"
+            onClose={() => setExit(null)}
+          />
         )}
         {exit?.kind === "swap" && (
           <SwapExitModal
