@@ -1,7 +1,7 @@
 /**
  * Freezes a retired sandbox portal for frozen-source migration QA. `freeze()` snapshots the rollup's proven
  * checkpoint, so the script first waits until the user's funds are in a proven block: the L2 tip at start, or the
- * block of `--after-tx`.
+ * block of `--after-tx`. AZTEC_NODE_URL names the portal's rollup node.
  *
  * Usage:
  *   pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal [--portal <address>] [--after-tx <L2 tx hash>]
@@ -68,6 +68,11 @@ export async function freezeSandboxPortal(options: {
 
   const nodeUrl = env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL)
   const node = createAztecNodeClient(nodeUrl)
+  const rollupVersion = await portal.getRollupVersion()
+  if (BigInt((await node.getNodeInfo()).rollupVersion) !== rollupVersion)
+    throw new Error(
+      `${nodeUrl} is not on portal ${portalAddress}'s rollup: set AZTEC_NODE_URL to its node`,
+    )
   const target = options.afterTx
     ? Number((await node.getTxReceipt(TxHash.fromString(options.afterTx))).blockNumber)
     : await node.getBlockNumber()

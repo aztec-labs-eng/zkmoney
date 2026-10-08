@@ -215,6 +215,22 @@ The wallet refunds the user's notes from a frozen portal and settles them on the
 
 B's balance is the refunded notes less one relayer tip per refund, the metadata fee, and an ordinary deposit fee for each remainder. On a local run each refund proof took about five seconds in headless Chromium, the migration settled 48 seconds after **Move funds**, and the funds reached B about two minutes later. The open payment link stays on A; the dialog lists it. Unspent deposits on A are not refunded by this flow. The automated equivalent is `METADATA_FROZEN_SOURCE=1 pnpm test:e2e:metadata-settlement` in `packages/front-core`.
 
+## 6c. Cut over to a second rollup with the source frozen
+
+Brings up a second rollup on the sandbox's anvil and moves the sandbox onto it, with portal A frozen on the first. The user then signs in on rollup 2 with an account still bound to rollup 1, and the wallet refunds A's notes through rollup 1's node and the browser's rollup 1 store. The automated two-rollup migration is the `two-rollup-frozen` mode of `pnpm test:e2e:metadata-settlement` in `packages/front-core`.
+
+1. Steps 1–4 of §6b.
+2. `packages/tooling/sandbox-env/scripts/destinationRollup.sh &` starts rollup 2 with its own L1 deployment: node on :8081, admin API on :8881.
+3. `AZTEC_NODE_URL=http://localhost:8081 AZTEC_NODE_ADMIN_URL=http://localhost:8881 OXIDE_SANDBOX_METADATA_MIGRATION=1 pnpm --filter @obsidion/sandbox-env oxide:sandbox:roll-portal`. B and the Obsidion contracts go on rollup 2. B gets its own NamePortal, because A's relays only to rollup 1. The profile keeps A's version, so the wallet still reaches A's node (:8080). The current relayer runs against :8081 and the historic one against :8080. resolver-service moves to B, with its L2 account deployed and funded on rollup 2, and restarts beside account-service, so both serve rollup 2. The roll refuses to start while the deployer holds a pending bridge claim from rollup 1: a claim names only its recipient, and the recipients have one address on both rollups.
+4. `pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal`, against A's node (the default :8080).
+5. `AZTEC_NODE_URL=http://localhost:8081 pnpm --filter @obsidion/sandbox-env sandbox:drive-blocks &` drives rollup 2's blocks.
+6. `curl -s localhost:8083/profiles/sandbox.json | jq '.current, (.versions | map_values(.nodeUrl))'` shows the new current version on :8081 beside A's on :8080.
+7. Reload the wallet. It has no session on rollup 2, so it opens signed out at `/claim`. Choose **Log in** and approve with the passkey. Sign-in finds the account on rollup 1, and the migration dialog offers to move A's funds.
+8. Choose **Move funds**. B's relayer executes `refundFrozenNotes` on A, and the SIPA lands on B.
+9. Reload again. There is no migration prompt.
+
+On a local run, steps 2–4 took under three minutes, most of it the roll. Sign-in took one passkey prompt, the migration settled 70 seconds after **Move funds**, and the funds reached B about two minutes later. A later `sandbox:up` regenerates a one-version profile. `sandbox:down` stops both networks.
+
 ## 7. Tear down
 
 ```shell

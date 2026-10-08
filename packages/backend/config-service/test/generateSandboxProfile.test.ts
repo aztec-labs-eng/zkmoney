@@ -9,6 +9,7 @@ import {
   isL2ContractEntry,
   isSupportedVersion,
   parseConfigProfile,
+  retiredRollupNodes,
 } from "@obsidion/config-client"
 import {
   type SandboxEndpoints,
@@ -266,6 +267,30 @@ describe("sandbox profile document", () => {
     const profile = await build()
     expect(liveVersion(profile).oxide.manifestUrl).toBe(ENDPOINTS.oxideManifestUrl)
     expect(profile.shared.rollupVersion).toBe("1821665230")
+  })
+})
+
+describe("a cutover onto another rollup", () => {
+  const SOURCE_PORTAL = "0x5555555555555555555555555555555555555555"
+
+  async function retired(): Promise<ConfigProfile> {
+    const manifest = manifestDoc()
+    manifest.deployments[0].portal = SOURCE_PORTAL
+    const envelope = envelopeDoc()
+    envelope.oxide.portal = SOURCE_PORTAL
+    return build({ envelope, manifest })
+  }
+
+  it("keeps the retired versions and names the next version current", async () => {
+    const source = await retired()
+    const profile = await build({
+      retired: source,
+      endpoints: { ...ENDPOINTS, nodeUrl: "http://localhost:8081" },
+    })
+    expect(() => parseConfigProfile(JSON.parse(JSON.stringify(profile)))).not.toThrow()
+    expect(profile.current).toBe("0.0.2")
+    expect(profile.versions[SANDBOX_VERSION_ID]).toEqual(source.versions[SANDBOX_VERSION_ID])
+    expect(retiredRollupNodes(profile)).toEqual(new Map([[SOURCE_PORTAL, "http://localhost:8080"]]))
   })
 })
 
