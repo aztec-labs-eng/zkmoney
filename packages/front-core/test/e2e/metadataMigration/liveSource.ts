@@ -95,6 +95,7 @@ export async function prepareLiveMetadataSource(sandbox: OxideTokenSandbox, user
     tokenService,
     portal: d.portal,
     tuple,
+    signer: teeSigner,
     teeSigner: {
       secret: secret.toString(),
       portal: d.tokenPortal,
