@@ -43,6 +43,7 @@ import { OperationHandOff } from "../operations/OperationHandOff"
 import { useUserFlowActive } from "../provingGate"
 import { FEE_UNAVAILABLE_COPY } from "../withdraw/withdrawQuote"
 import { apyPercent } from "./EarningsCalculator"
+import { SavingsQuoteChangedError } from "./quoteChanged"
 import { savingsEtaCopy, useSavingsMoveTiming } from "./savingsMoveTiming"
 
 const QUOTE_DEBOUNCE_MS = 400
@@ -108,6 +109,8 @@ export function MoveFundsSheet({
     error?: string
   } | null>(null)
   const [quoting, setQuoting] = useState(false)
+  /** Why the review shows figures other than the ones confirmed. */
+  const [requoted, setRequoted] = useState<string>()
   const cancelled = useRef(false)
   const left = useRef(false)
   const outcome = useProvingOutcome("savings")
@@ -205,10 +208,13 @@ export function MoveFundsSheet({
     burnAtomic !== undefined && burnAtomic > 0n && !overspent && quoted !== undefined && !quoting
   const figure = (value: bigint | undefined) =>
     quoting ? "…" : value === undefined ? "$--" : usdAtomicFloor(value)
+  const exact = (value: bigint | undefined) =>
+    quoting ? "…" : value === undefined ? "$--" : usdAtomic(value)
 
   const run = async () => {
     if (!valid || burnAtomic === undefined) return
     outcome.start("building")
+    setRequoted(undefined)
     setPhase("working")
     setStage("building")
     const cancellation = new Error("Cancelled")
@@ -229,6 +235,13 @@ export function MoveFundsSheet({
         return
       }
       outcome.finish()
+      if (e instanceof SavingsQuoteChangedError) {
+        if (left.current) return
+        setPriced({ key, quote: e.quote, roundTrip: current?.roundTrip })
+        setRequoted(e.message)
+        setPhase("confirm")
+        return
+      }
       fireEvent("action_failed", { action: "savings:move", code: failureCode(e) })
       if (left.current) return
       showReportableError(e, "savings:move")
@@ -369,7 +382,7 @@ export function MoveFundsSheet({
         </>
       )}
 
-      {phase === "confirm" && quoted && (
+      {phase === "confirm" && (
         <>
           <div className="ww-fund__fields">
             <div className="ww-sheet__facts">
@@ -380,20 +393,22 @@ export function MoveFundsSheet({
                 <b>{to}</b>
               </DepositFact>
               <DepositFact label="Amount">
-                <b>{usdAtomic(quoted.value)}</b>
+                <b>{exact(quoted?.value)}</b>
               </DepositFact>
               <DepositFact label="L1 fee">
-                <b>{usdAtomic(quoted.fee)}</b>
+                <b>{exact(quoted?.fee)}</b>
               </DepositFact>
               <hr className="ww-divider" />
               <DepositFact label={`${to} receives`}>
-                <b>≈ {usdAtomic(quoted.net)}</b>
+                <b>≈ {exact(quoted?.net)}</b>
               </DepositFact>
               <DepositFact label="Estimated time">
                 <b>{moveEstimate(timing, Date.now())}</b>
               </DepositFact>
             </div>
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
+            {current?.error && <span className="ww-pay__error">{current.error}</span>}
+            {requoted && <Warning tone="warning" title={requoted} />}
             <p className="ww-sheet__note">Keep this tab open until the move is sent.</p>
           </div>
           <SponsoredActionNotice reason={unsponsored} />

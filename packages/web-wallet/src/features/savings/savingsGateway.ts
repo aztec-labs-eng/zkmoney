@@ -32,6 +32,7 @@ import {
   type SavingsMoveStorage,
   type SavingsMoveStage,
   type SavingsPosition,
+  type SavingsQuote,
   type SavingsSource,
   type SkyFactory,
   type WithdrawalRecord,
@@ -58,6 +59,7 @@ import {
   type RescanToken,
 } from "../withdraw/withdrawGateway"
 import { getSavingsMoveStore } from "./savingsMoveStore"
+import { SavingsQuoteChangedError } from "./quoteChanged"
 
 const SAVINGS_ASSET = "sUSDS"
 
@@ -191,27 +193,24 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
   const factory = once<SkyFactory>(async () => resolveSkyFactory(client, await deployments()))
   const savingsToken = once<TokenService>(async () => {
     const { savings } = await deployments()
-    const l2Token = AztecAddress.fromStringUnsafe(savings.l2Token)
-    const service = await TokenService.create(deps.wallet, deps.account, l2Token)
-    // Reads and claims need no co-signer; only a burn out of Savings does. A failed connect is
-    // reported, not fatal.
-    const signer = await createOxideTeeSignerSource({
+    return TokenService.create(
+      deps.wallet,
+      deps.account,
+      AztecAddress.fromStringUnsafe(savings.l2Token),
+    )
+  })
+  // Reads and claims need no co-signer; only a burn out of Savings does, so it connects then, and
+  // a failed connect is tried again on the next move out.
+  const savingsSigner = once(async () => {
+    const { savings } = await deployments()
+    return createOxideTeeSignerSource({
       l1RpcUrl: config.l1RpcUrl,
       l1Chain: config.l1Chain,
       transformEnclaveUrl: (url) => (config.enclaveUrl ? `${config.enclaveUrl}/rpc` : url),
       getNode: () => deps.wallet.node,
-      getTokenAddress: async () => l2Token,
+      getTokenAddress: async () => AztecAddress.fromStringUnsafe(savings.l2Token),
       getTuple: () => savings,
-    })
-      .load()
-      .catch((err: unknown) => {
-        console.warn("[savingsGateway] the Savings co-signer connect failed:", err)
-        return undefined
-      })
-    if (signer) service.setTeeSigner(signer)
-    else
-      console.warn("[savingsGateway] the Savings co-signer is not reachable; moves out will fail")
-    return service
+    }).load()
   })
   const vault = once<Address>(async () =>
     readSavingsVault(client, tupleField((await deployments()).savings, "portal")),
@@ -234,8 +233,10 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     return value
   }
 
-  const quote = async (direction: SavingsDirection, amount: bigint) =>
-    quoteSavingsMove(
+  // The last quote given for each move: what its review showed.
+  const reviewed = new Map<string, SavingsQuote>()
+  const quote = async (direction: SavingsDirection, amount: bigint) => {
+    const result = await quoteSavingsMove(
       {
         client,
         deployments: await deployments(),
@@ -245,6 +246,9 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       direction,
       amount,
     )
+    reviewed.set(`${direction}:${amount}`, result)
+    return result
+  }
 
   const moveFlow = async (
     op: OperationHandle,
@@ -256,9 +260,13 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     const { main, savings } = await deployments()
     const source = direction === "in" ? main : savings
     const sourceToken = direction === "in" ? deps.tokenService : await savingsToken()
+    if (direction === "out") sourceToken.setTeeSigner(await savingsSigner())
     if (direction === "in") assertWithinWithdrawalLimit(amount)
     if ((await sourceToken.getBalance()) < amount) throw new Error("Balance not enough")
+    const confirmed = reviewed.get(`${direction}:${amount}`)
     const priced = await quote(direction, amount)
+    // Fees that rose since the review stop the move; the sheet shows the new figures to confirm.
+    if (confirmed && priced.net < confirmed.net) throw new SavingsQuoteChangedError(priced)
     const recoverer = await ownSwapRecoverer(main)
     const broadcaster = await registerBroadcaster(
       deps.wallet,

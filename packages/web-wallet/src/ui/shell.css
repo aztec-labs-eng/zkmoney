@@ -579,30 +579,10 @@
   font-size: 6.31px;
   color: #fff;
 }
-/* The Savings empty state: the Earn coin over a flat chip, whole pixels only (no blur, no tilt). */
-.ww-savings-art {
-  gap: 16px;
-}
+/* The Savings empty state: the Earn coin, whole pixels only (no blur, no tilt). */
 .ww-home__cta .ww-savings-art__coin img {
   width: 120px;
   height: 120px;
-}
-.ww-savings-art__chip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px 8px 8px;
-  border-radius: var(--radius-12);
-  background: rgba(132, 132, 132, 0.2);
-  box-shadow: inset -1px 0 12px rgba(255, 255, 255, 0.25);
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 600;
-}
-.ww-savings-art__chip .ww-savings__glyph {
-  width: 28px;
-  height: 28px;
-  font-size: 15px;
 }
 .ww-home-txns {
   width: 100%;

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { projectSavings, projectSavingsMonthly } from "@obsidion/front-core"
 import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { floorToCents } from "../../ui/format"
+import { decimalInput, floorToCents } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 
 export const CALCULATOR_HORIZONS = [1, 5, 10] as const
@@ -129,17 +129,23 @@ function AmountField({
   value: number
   onChange: (n: number) => void
 }) {
+  // What the user is typing, to the cent, shown as typed until the field blurs.
+  const [draft, setDraft] = useState<string>()
   return (
     <label className="ww-calc__field">
       <span>{label}</span>
       <span className="ww-calc__box">
         <input
-          inputMode="numeric"
+          inputMode="decimal"
           aria-label={label}
-          value={`$${value}`}
-          onChange={(e) =>
-            onChange(Math.min(1_000_000_000, Number(e.target.value.replace(/[^\d]/g, "")) || 0))
-          }
+          value={`$${draft ?? value}`}
+          onChange={(e) => {
+            const text = decimalInput(e.target.value.replace(/[$,\s]/g, ""))
+            if (!/^\d*(\.\d{0,2})?$/.test(text)) return
+            setDraft(text)
+            onChange(Math.min(1_000_000_000, Number(text) || 0))
+          }}
+          onBlur={() => setDraft(undefined)}
         />
         <small>USD</small>
       </span>

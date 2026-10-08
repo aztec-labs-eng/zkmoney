@@ -31,7 +31,7 @@ const DESKTOP_UA =
 /** How many accounts the sign-in screen shows at once; the rest scroll. */
 const VISIBLE_ROWS = 5
 
-const home = (page: Page) => page.getByText(/^(Balance|Main account)$/)
+const home = (page: Page) => page.getByText(/^(Balance|Main Account)$/)
 
 async function logOut(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Log out" }).click()

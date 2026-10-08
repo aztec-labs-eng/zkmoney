@@ -58,8 +58,17 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
       burn.phase !== "failed" &&
       !records.some((move) => move.withdrawalLocalId === burn.localId),
   ).length
+  // A failed burn funded nothing; the pass leaves its move alone, so it does not keep the poll alive.
+  const failed = new Set(
+    burns.filter((burn) => burn.phase === "failed").map((burn) => burn.localId),
+  )
   const pending =
-    unadopted > 0 || records.some((move) => isSavingsMovePending(move) || needsVaultFigures(move))
+    unadopted > 0 ||
+    records.some(
+      (move) =>
+        !failed.has(move.withdrawalLocalId) &&
+        (isSavingsMovePending(move) || needsVaultFigures(move)),
+    )
   useEffect(() => {
     if (!source) return
     const pass = () =>

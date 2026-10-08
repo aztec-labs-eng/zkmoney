@@ -53,6 +53,8 @@ export function savingsMoveFigure(
     )
   }
   if (credit && move.deposit) return BigInt(move.deposit.amount)
+  // A move out's debit: the USDS the vault paid for its shares, once read.
+  if (!into && move.vault) return BigInt(move.vault.assets)
   const fallback = into ? BigInt(move.amount) : priced(move.amount)
   return quoted(credit ? move.net : move.value) ?? fallback
 }

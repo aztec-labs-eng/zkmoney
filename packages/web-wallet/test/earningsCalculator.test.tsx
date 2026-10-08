@@ -177,6 +177,28 @@ describe("EarningsCalculator", () => {
     expect(field("Starting amount").value).toBe("$900")
   })
 
+  it("edits cents as cents: a backspace keeps the decimal point, and a third decimal is refused", () => {
+    const onMove = vi.fn()
+    act(() =>
+      root.render(
+        <EarningsCalculator
+          apy={0}
+          balances={{ savings: 714287899390558444472n }}
+          onMove={onMove}
+        />,
+      ),
+    )
+    type(field("Starting amount"), "$714.2")
+    expect(field("Starting amount").value).toBe("$714.2")
+    expect(dollars(total())).toBe(714 + 50 * 12 * 5)
+    type(field("Starting amount"), "$714.255")
+    expect(field("Starting amount").value).toBe("$714.2")
+    type(field("Starting amount"), "$12.5")
+    expect(field("Starting amount").value).toBe("$12.5")
+    blur(field("Starting amount"))
+    expect(field("Starting amount").value).toBe("$12.5")
+  })
+
   it("groups steps to the bars the width holds, each group ending at its last step and the last at the horizon", () => {
     const rows = (years: number) =>
       Array.from({ length: years }, (_, i) => ({
