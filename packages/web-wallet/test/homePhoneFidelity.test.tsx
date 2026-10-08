@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   endpoints: {} as Record<"node" | "l1Rpc" | "enclave", { source: string; isDefault: boolean }>,
   savings: { available: false, position: null as unknown, hydrated: false, moves: [] as unknown[] },
   activityReads: 0,
+  savingsEntries: [] as { id: string; ts: number; node: ReactNode }[],
   growing: false,
   savingsLedger: undefined as
     | {
@@ -203,7 +204,7 @@ vi.mock("../src/ui/screens/useActivityEntries", () => ({
       entries: [
         { id: "request", incomingRequest: true, node: (<div>Incoming request</div>) as ReactNode },
       ],
-      savingsEntries: [],
+      savingsEntries: state.savingsEntries,
       savingsHydrated: true,
       savingsLedger: state.savingsLedger,
       hydrated: true,
@@ -225,6 +226,7 @@ beforeEach(() => {
   state.endpoints = { node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
   state.savings = { available: false, position: null, hydrated: false, moves: [] }
   state.savingsLedger = undefined
+  state.savingsEntries = []
   claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
   resetRunningClaimsForTests()
 })
@@ -451,6 +453,14 @@ describe("Savings earnings", () => {
       state.growing = false
       vi.useRealTimers()
     }
+  })
+
+  it("opens the Savings account's full history from its View all", async () => {
+    state.savings = funded
+    state.savingsEntries = [{ id: "m1", ts: 1, node: <div key="m1">Moved</div> }]
+    await renderHome(true, "/savings")
+    click("View all")
+    expect(state.navigate).toHaveBeenCalledWith("/activity?account=savings")
   })
 
   it("shows no earnings while the moves do not account for every share held", async () => {
