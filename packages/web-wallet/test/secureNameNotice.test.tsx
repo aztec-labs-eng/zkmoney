@@ -73,6 +73,19 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  GradientHeroCard: (
+    props: Record<"avatar" | "title" | "subtitle" | "footer", React.ReactNode>,
+  ) => (
+    <div>
+      {props.avatar}
+      {props.title}
+      {props.subtitle}
+      {props.footer}
+    </div>
+  ),
+  NumberedStepRow: ({ icon, children }: { icon?: string; children: React.ReactNode }) => (
+    <div data-step-done={icon === "check"}>{children}</div>
+  ),
   Icon: () => null,
   Spinner: () => null,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
@@ -123,6 +136,10 @@ const { REGISTRATIONS_PAUSED_NOTICE } = await import(
 const { stashClaimLink, stashTicketSignup } = await import("../src/features/paylink/claimStash")
 const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPrompt")
 const { startClaim, endClaim } = await import("../src/features/paylink/runningClaims")
+const { ActivationHome } = await import("../src/features/onboarding/ActivationHome")
+const { isActivationPromptOpen, resetActivationPrompt } = await import(
+  "../src/features/onboarding/activationPrompt"
+)
 
 /** The ask, figure-free: the sheet the banner opens names the amount. */
 const ASK = "Send a deposit to keep @taga."
@@ -635,6 +652,50 @@ describe("SecureNameNoticeCard — a quote past its deadline", () => {
     await settleReads()
     expect(notice("secure-name-notice")).toContain(REGISTRATIONS_PAUSED_NOTICE)
     expect(notice("secure-name-notice")).not.toContain("Send a deposit")
+  })
+})
+
+describe("ActivationHome", () => {
+  const renderHome = async (deadlineMs: number) => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms(registrationTerms({ deadline: Math.floor(deadlineMs / 1000) }))
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, record())
+    })
+    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    resetActivationPrompt()
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <ActivationHome />
+        </MemoryRouter>,
+      )
+    })
+    await settleReads()
+  }
+  const steps = () =>
+    [...container.querySelectorAll("[data-step-done]")].map(
+      (row) => `${row.textContent}:${row.getAttribute("data-step-done")}`,
+    )
+
+  it("welcomes the tag, shows the progress and the remaining steps, and asks for the deposit", async () => {
+    await renderHome(Date.now() + 3 * DAY)
+    expect(container.textContent).toContain("Welcome, taga")
+    expect(container.textContent).toContain("You're almost there")
+    expect(container.textContent).toContain("1/3")
+    expect(steps()).toEqual(["Tag chosen:true", "Deposit funds:false", "Choose your own tag:false"])
+    expect(notice("secure-name-notice")).toBeUndefined()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="activation-deposit"]')!.click(),
+    )
+    expect(isActivationPromptOpen()).toBe(true)
+  })
+
+  it("keeps the notice for a deposit the deposit card cannot take", async () => {
+    await renderHome(Date.now() - 60_000)
+    expect(container.querySelector('[data-testid="activation-deposit"]')).toBeNull()
+    expect(notice("secure-name-notice")).toContain("Refresh your deposit")
+    expect(steps()).toHaveLength(3)
   })
 })
 
