@@ -84,6 +84,7 @@ import {
 } from "../core/services/deposits/sipa/stealth"
 import {
   isSettledSipaPhase,
+  isUnfundedSipaDeposit,
   type SIPADepositRecord,
   type SIPADepositStore,
 } from "../core/services/deposits/SIPADepositStore"
@@ -202,6 +203,12 @@ export interface SipaDepositSyncDeps {
    * stamped with a credit the chain will never pay.
    */
   registrationScheduleFor?: (sipa: Address) => RegistrationScheduleAnswer
+  /**
+   * The first L1 block a deposit to this account can sit in. A SIPA scans from here once: when it
+   * has never been scanned, and when a replayed deposit is still unfunded after the default
+   * look-back. Without it those scans take the look-back, which misses an older deposit.
+   */
+  historyStartBlock?: () => Promise<bigint>
 }
 
 export interface SipaDepositSyncResult {
@@ -343,6 +350,12 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     return cutRead
   }
   const fundingTokens = deps.fundingTokens?.length ? deps.fundingTokens : [deps.token]
+  let startRead: Promise<bigint | undefined> | undefined
+  const historyStart = () =>
+    (startRead ??= (deps.historyStartBlock?.() ?? Promise.resolve(undefined)).catch((err) => {
+      logger.warn("[sipaClaims] history start read failed, using the default look-back:", err)
+      return undefined
+    }))
   const refreshes: Promise<void>[] = []
   const run: SyncRunContext = {
     head,
@@ -351,6 +364,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     registrationImplementation,
     fpcFundingCut,
     fundingTokens,
+    historyStart,
     claimed: () => {
       const refresh = deps.refreshBalance?.()
       if (refresh) {
@@ -601,6 +615,8 @@ interface SyncRunContext {
   fpcFundingCut: () => Promise<bigint>
   /** Non-empty; `[deps.token]` when the caller passed no wider list. */
   fundingTokens: SipaFundingToken[]
+  /** `deps.historyStartBlock`, read at most once per run; undefined when unavailable. */
+  historyStart: () => Promise<bigint | undefined>
   /** Called once per claim; starts a chain-view refresh the pass waits for at the end. */
   claimed: () => void
 }
@@ -719,13 +735,19 @@ async function syncOneEvent(
     return
   }
 
-  // Resume where the last scan stopped; the full look-back runs only for a SIPA never scanned.
-  // The reader chunks the range itself, so a cursor far behind the head still reaches it in one tick.
+  // Resume where the last scan stopped. A SIPA never scanned, or a replayed one still unfunded,
+  // reads from the account's history start once. The reader chunks the range itself, so a cursor
+  // far behind the head still reaches it in one tick.
   const scannedThrough = record?.lastScannedBlock ? BigInt(record.lastScannedBlock) : undefined
+  const fromStart =
+    scannedThrough === undefined ||
+    (!!record?.replayed && isUnfundedSipaDeposit(record) && !record.historyScanned)
+  const start = fromStart ? await run.historyStart() : undefined
   const fromBlock =
-    scannedThrough === undefined
+    start ??
+    (scannedThrough === undefined
       ? undefined
-      : bigMax(scannedThrough - SCAN_REORG_OVERLAP_BLOCKS, 0n)
+      : bigMax(scannedThrough - SCAN_REORG_OVERLAP_BLOCKS, 0n))
   return {
     deps,
     result,
@@ -739,6 +761,7 @@ async function syncOneEvent(
     implementation,
     discovered,
     fromBlock,
+    historyScanned: start !== undefined,
   }
 }
 
@@ -902,6 +925,7 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
       lastScannedBlock: run.head.toString(),
       unresolvedSweepBlocks: [] as string[],
       lastScanAt: run.now,
+      ...(due.historyScanned ? { historyScanned: true } : {}),
     }
     if (unsweepable && funding.balance > 0n) {
       // recoverERC20 is the only exit and it owes nothing to the fee reads, so this outranks an
@@ -1124,6 +1148,7 @@ async function scanOne(due: DueScan, reads: ScanReads): Promise<void> {
     lastScannedBlock: run.head.toString(),
     unresolvedSweepBlocks: unresolved,
     lastScanAt: run.now,
+    ...(due.historyScanned ? { historyScanned: true } : {}),
   })
 }
 
