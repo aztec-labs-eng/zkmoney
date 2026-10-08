@@ -9,6 +9,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { TokenService } from "@obsidion/sdk"
 import { OxidePortalAbi } from "@oxide/l1-contracts"
 import {
+  erc20Abi,
   erc4626Abi,
   parseEventLogs,
   parseUnits,
@@ -60,6 +61,10 @@ export interface SavingsMove {
   vault?: { txHash: Hex; assets: string; shares: string }
   /** The transaction that should hold the vault's event was read and holds none for this move: the exact figures cannot be known. */
   vaultUnknown?: string
+  /** The lookup that wrote `vault` or `vaultUnknown`; a marker from an older lookup is read again. */
+  vaultLookup?: number
+  /** Where the search for a move out's release (the DAI paid to its escrow) goes on from. */
+  releaseScanFrom?: string
   /** Where the escrow's funds were sent when it never ran. */
   recovered?: { to: Address; txHashes: Hex[] }
 }
@@ -67,6 +72,8 @@ export interface SavingsMove {
 /** Where a move's deposit lands, and the token service that claims it there. */
 export interface SavingsMoveDestination {
   portal: Address
+  /** The deployment's L1 token; a move out's release pays it to the move's escrow. */
+  token?: Address
   /** The portal's deployment block, where the search for the deposit starts. */
   fromBlock?: bigint
   claimer: () => Promise<Pick<TokenService, "claimSweptDeposit">>
@@ -90,9 +97,16 @@ export interface SavingsMoveSettleDeps {
 
 export const isSavingsMovePending = (move: SavingsMove) => !move.recovered && !move.deposit?.claimed
 
-/** A claimed move still without the vault's figures: the next pass reads them from its escrow run. */
+/** The lookup this code runs; an unknown written by an older one does not stick. */
+export const VAULT_LOOKUP = 2
+
+/** Known for good: this lookup read the move's transaction and found no event for it. */
+export const vaultKnownUnknown = (move: Pick<SavingsMove, "vaultUnknown" | "vaultLookup">) =>
+  !!move.vaultUnknown && move.vaultLookup === VAULT_LOOKUP
+
+/** A claimed move still without the vault's figures: the next pass reads them from its transaction. */
 export const needsVaultFigures = (move: SavingsMove) =>
-  !!move.deposit?.claimed && !move.recovered && !move.vault && !move.vaultUnknown
+  !!move.deposit?.claimed && !move.recovered && !move.vault && !vaultKnownUnknown(move)
 
 /** The move a rebuilt withdrawal record funds, for a front restored without its move records. */
 export function savingsMoveOfWithdrawal(record: WithdrawalRecord): SavingsMove | undefined {
@@ -156,7 +170,7 @@ export async function settleSavingsMove(
   const settled = (claimed: boolean): SavingsMove => ({
     ...move,
     deposit: { ...deposit, claimed },
-    ...(vault ? { vault } : {}),
+    ...(vault ? { vault, vaultLookup: VAULT_LOOKUP } : {}),
   })
   try {
     const claimer = await destination.claimer()
@@ -223,9 +237,17 @@ export async function backfillSavingsMoveFigures(
 ): Promise<{ move: SavingsMove; error?: unknown }> {
   if (!needsVaultFigures(move) || !deps.vault || !move.deposit) return { move }
   if (move.direction === "out") {
-    const release = burn?.finalizeTxHash
-    if (!release) return { move }
-    return readFigures(move, release, deps)
+    if (burn?.finalizeTxHash) return readFigures(move, burn.finalizeTxHash, deps)
+    const found = await findReleaseTx(move, deps, startedAtMs)
+    if (found.txHash)
+      return readFigures({ ...move, releaseScanFrom: found.scanFrom }, found.txHash, deps)
+    if (!found.exhausted) return { move: { ...move, releaseScanFrom: found.scanFrom } }
+    return unknown(
+      move,
+      `no release paying its escrow up to block ${found.scanFrom}`,
+      undefined,
+      deps,
+    )
   }
   let deposit = move.deposit
   if (!deposit.txHash) {
@@ -255,15 +277,67 @@ async function readFigures(
 ): Promise<{ move: SavingsMove; error?: unknown }> {
   try {
     const vault = await readVaultFigures(move, txHash, deps)
-    if (vault) return { move: { ...move, vault } }
-    const reason = `no vault ${
-      move.direction === "in" ? "Deposit" : "Withdraw"
-    } for its shares in ${txHash}`
-    deps.onVaultUnknown?.(move, txHash, reason)
-    return { move: { ...move, vaultUnknown: reason } }
+    if (vault) return { move: { ...move, vault, vaultLookup: VAULT_LOOKUP } }
+    return unknown(
+      move,
+      `no vault ${move.direction === "in" ? "Deposit" : "Withdraw"} for its shares in ${txHash}`,
+      txHash,
+      deps,
+    )
   } catch (error) {
     return { move, error }
   }
+}
+
+/** Settles the move's figures as unknown for this lookup, and says so once. */
+function unknown(
+  move: SavingsMove,
+  reason: string,
+  txHash: Hex | undefined,
+  deps: Pick<SavingsMoveSettleDeps, "onVaultUnknown">,
+): { move: SavingsMove } {
+  deps.onVaultUnknown?.(move, txHash ?? ("0x" as Hex), reason)
+  return { move: { ...move, vaultUnknown: reason, vaultLookup: VAULT_LOOKUP } }
+}
+
+/**
+ * A move out's release: the executor pays the DAI to the move's escrow in it, so the token's
+ * `Transfer` to the escrow names its transaction. Searched a window at a time from the move's
+ * floor up to the deposit that followed it (or the head), with the cursor kept between passes;
+ * `exhausted` once the whole range held no such transfer.
+ */
+export async function findReleaseTx(
+  move: SavingsMove,
+  deps: SavingsMoveSettleDeps,
+  startedAtMs?: number,
+): Promise<{ txHash?: Hex; scanFrom: string; exhausted: boolean }> {
+  const token = deps.main.token
+  const client = deps.publicClient
+  const head = await client.getBlockNumber()
+  const upper = move.deposit?.blockNumber ? BigInt(move.deposit.blockNumber) : head
+  const floor =
+    move.depositScanFloor !== undefined
+      ? BigInt(move.depositScanFloor)
+      : startedAtMs !== undefined
+      ? await blockAround(client, head, startedAtMs, deps.main.fromBlock ?? 0n)
+      : deps.main.fromBlock ?? 0n
+  let from = move.releaseScanFrom !== undefined ? BigInt(move.releaseScanFrom) : floor
+  if (!token) return { scanFrom: from.toString(), exhausted: false }
+  for (let window = 0; window < DEPOSIT_SCAN_WINDOWS_PER_SYNC && from <= upper; window++) {
+    const to = from + DEPOSIT_SCAN_WINDOW - 1n < upper ? from + DEPOSIT_SCAN_WINDOW - 1n : upper
+    const [log] = await client.getContractEvents({
+      address: token,
+      abi: erc20Abi,
+      eventName: "Transfer",
+      args: { to: move.escrow },
+      fromBlock: from,
+      toBlock: to,
+    })
+    if (log?.transactionHash)
+      return { txHash: log.transactionHash, scanFrom: from.toString(), exhausted: false }
+    from = to + 1n
+  }
+  return { scanFrom: from.toString(), exhausted: from > upper }
 }
 
 type SavingsDeposit = NonNullable<SavingsMove["deposit"]>

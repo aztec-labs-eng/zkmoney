@@ -103,7 +103,7 @@ async function settlePass(
       ? undefined
       : record.startTime
   // Claimed before the vault's figures were kept: read them from the move's transaction, before any
-  // claim. A move out waits for the tracker to name its burn's release.
+  // claim. A move out's release is the tracker's hash, else found by the DAI paid to its escrow.
   if (deps.vault)
     for (const record of store.list().filter(needsVaultFigures)) {
       const burn = withdrawals.find((w) => w.localId === record.withdrawalLocalId)
@@ -114,17 +114,20 @@ async function settlePass(
         burn,
       )
       const current = store.get(record.withdrawalLocalId) ?? record
-      if (
-        move.vault ||
-        move.vaultUnknown ||
-        move.deposit?.txHash !== current.deposit?.txHash ||
-        error
+      const learned = {
+        ...(move.deposit ? { deposit: move.deposit } : {}),
+        ...(move.vault ? { vault: move.vault } : {}),
+        ...(move.vaultUnknown ? { vaultUnknown: move.vaultUnknown } : {}),
+        ...(move.vaultLookup !== undefined ? { vaultLookup: move.vaultLookup } : {}),
+        ...(move.releaseScanFrom !== undefined ? { releaseScanFrom: move.releaseScanFrom } : {}),
+      }
+      const changed = (Object.keys(learned) as (keyof typeof learned)[]).some(
+        (key) => JSON.stringify(learned[key]) !== JSON.stringify(current[key]),
       )
+      if (changed || error)
         await store.put({
           ...current,
-          ...(move.deposit ? { deposit: move.deposit } : {}),
-          ...(move.vault ? { vault: move.vault } : {}),
-          ...(move.vaultUnknown ? { vaultUnknown: move.vaultUnknown } : {}),
+          ...learned,
           ...(error
             ? {
                 lastCheck: {

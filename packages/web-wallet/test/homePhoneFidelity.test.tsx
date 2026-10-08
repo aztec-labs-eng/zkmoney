@@ -495,6 +495,57 @@ describe("Savings earnings", () => {
     expect(card.querySelector(".ww-savings__points")).toBeNull()
   })
 
+  it("shows lifetime earnings once everything has moved out, from the rebuilt moves' vault figures", async () => {
+    // In 254.71, out 254.73, in 752.70, out 752.75: a $0.07 gain and nothing left in the vault.
+    state.savings = { ...funded, position: { ...funded.position, shares: 0n, value: 0n } }
+    state.savingsLedger = {
+      putIn: 25471n * 10n ** 16n + 75270n * 10n ** 16n,
+      takenOut: 25473n * 10n ** 16n + 75275n * 10n ** 16n,
+      counted: 4,
+      shares: 0n,
+      excluded: [],
+    }
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$0.07 earned")
+  })
+
+  it("says it is calculating while the last move out is still in flight after a full move out", async () => {
+    state.savings = { ...funded, position: { ...funded.position, shares: 0n, value: 0n } }
+    state.savingsLedger = {
+      putIn: 25471n * 10n ** 16n + 75270n * 10n ** 16n,
+      takenOut: 25473n * 10n ** 16n,
+      counted: 4,
+      shares: 0n,
+      excluded: [
+        { withdrawalLocalId: "w4", reason: "burn sent, not yet mined", backfilling: true },
+      ],
+    }
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe(
+      "Calculating earnings…",
+    )
+  })
+
+  it("says in the console why nothing shows, with every input, once per change", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {})
+    try {
+      state.savings = { ...funded, position: null, hydrated: false }
+      state.savingsLedger = ledger(752n * WAD, 0n, 1)
+      await renderHome(true, "/savings")
+      expect(host.querySelector(".ww-earn-hero__rewards")).toBeNull()
+      const lines = info.mock.calls
+        .map((c) => String(c[0]))
+        .filter((l) => l.startsWith("[savings] earnings hidden:"))
+      expect(lines).toHaveLength(1)
+      expect(lines[0]).toContain("hydrated=false")
+      expect(lines[0]).toContain("position=none")
+      expect(lines[0]).toContain("estimate=none")
+      expect(lines[0]).toContain("counted 1")
+    } finally {
+      info.mockRestore()
+    }
+  })
+
   it("puts the APY pill and the earned figure on one row under the balance", async () => {
     state.savings = { ...funded, position: { ...funded.position, apy: 0.055, readAt: Date.now() } }
     state.savingsLedger = ledger(980n * WAD)

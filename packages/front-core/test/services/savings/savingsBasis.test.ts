@@ -155,7 +155,7 @@ describe("savingsLedger", () => {
     expect(savingsEarned(ledger, 752n * ONE)).toBeUndefined()
     // Once its escrow run turned out to hold no vault event, the figure is gone for good, with the reason.
     const unknown = savingsLedger(
-      [{ ...rebuilt, vaultUnknown: "no vault Deposit for its shares in 0xab" }],
+      [{ ...rebuilt, vaultUnknown: "no vault Deposit for its shares in 0xab", vaultLookup: 2 }],
       burns(),
     )
     expect(unknown.excluded).toEqual([
@@ -217,5 +217,56 @@ describe("savingsLedger", () => {
       200n * ONE + 107n * ONE - (25471n * ONE) / 100n - (499n * ONE) / 10n,
     )
     expect(savingsMoveBasis(quoted, undefined)).toBe((499n * ONE) / 10n)
+  })
+
+  it("shows a figure at once from the quote while the vault's figures are still to come", () => {
+    // A phone-built move out: its quote's value is there, the vault's Withdraw is not yet read.
+    const first = landed(107n * ONE)
+    const { out, burn } = left(40n * ONE, "done", (428n * ONE) / 10n)
+    const ledger = savingsLedger([first, out], burns({ ...burn, finalizeTxHash: undefined }))
+    expect(ledger.excluded).toEqual([])
+    expect(savingsEarned(ledger, (642n * ONE) / 10n)).toBe(0n)
+  })
+
+  it("waits for a rebuilt move out's figures only while a lookup may still find them", () => {
+    const first = landed(107n * ONE)
+    const { out, burn } = left(40n * ONE, "done")
+    const pending = savingsLedger([first, out], burns(burn))
+    expect(pending.excluded[0]?.backfilling).toBe(true)
+    expect(savingsEarningsPending(pending)).toBe(true)
+    // An unknown from an older lookup does not stick: still pending.
+    const stale = savingsLedger(
+      [first, { ...out, vaultUnknown: "no vault event on the escrow run" }],
+      burns(burn),
+    )
+    expect(stale.excluded[0]?.backfilling).toBe(true)
+    // This lookup's unknown is for good.
+    const gone = savingsLedger(
+      [
+        first,
+        { ...out, vaultUnknown: "no release paying its escrow up to block 61", vaultLookup: 2 },
+      ],
+      burns(burn),
+    )
+    expect(gone.excluded[0]).toMatchObject({
+      backfilling: false,
+      reason: "no release paying its escrow up to block 61",
+    })
+    expect(savingsEarningsPending(gone)).toBe(false)
+  })
+
+  it("holds a move out sent but not yet seen mined as pending, so the total waits rather than reads a loss", () => {
+    const first = landed(107n * ONE)
+    const { out, burn } = left(100n * ONE, "submitting", 107n * ONE)
+    const ledger = savingsLedger([first, out], burns({ ...burn, l2TxHash: `0x${"5a".repeat(32)}` }))
+    expect(ledger.counted).toBe(2)
+    expect(ledger.excluded).toEqual([
+      {
+        withdrawalLocalId: out.withdrawalLocalId,
+        reason: "burn sent, not yet mined",
+        backfilling: true,
+      },
+    ])
+    expect(savingsEarningsPending(ledger)).toBe(true)
   })
 })
