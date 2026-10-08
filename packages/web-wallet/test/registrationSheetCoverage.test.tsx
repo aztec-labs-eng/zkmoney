@@ -74,7 +74,7 @@ const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 const usd = (amount: bigint) => formatDepositAmount(amount, 18)
 const due = (amount: bigint) => formatDepositDue(amount, 18)
 const seen = (amount: bigint) => formatDepositSeen(amount, 18)
-/** Staging's schedule under the asked deposit: a 14.5 floor, a 15 total. */
+/** A standard schedule under the asked deposit: a 14.5 floor, a 15 total. */
 const address = `0x${"ab".repeat(20)}` as const
 const payment = {
   chainLabel: "Sepolia",
@@ -214,15 +214,15 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
   })
 
   it("prices the tag above the sweep fee on a standard schedule, the network's share in one row", async () => {
-    await render({ fee: dai(4.9), sweepFee: dai(0.5), fpcCut: dai(0.1), total: dai(15) })
-    expect(termsValue("tag-price")).toBe(usd(dai(4.4)))
+    await render({ fee: dai(5.5), sweepFee: dai(0.5), fpcCut: dai(0.1), total: dai(10) })
+    expect(termsValue("tag-price")).toBe(usd(dai(5)))
     expect(termsValue("network-fee")).toBeUndefined()
     expect(termsValue("network-funding")).toBe(usd(dai(0.6)))
-    expect(termsValue("opening-balance")).toBe(usd(dai(10)))
+    expect(termsValue("opening-balance")).toBe(usd(dai(4.4)))
   })
 
   it("quotes the same network funding on a free and a paid schedule", async () => {
-    await render({ fee: dai(4.9), sweepFee: dai(0.5), fpcCut: dai(0.1), total: dai(15) })
+    await render({ fee: dai(5.5), sweepFee: dai(0.5), fpcCut: dai(0.1), total: dai(10) })
     const paid = termsValue("network-funding")
     await render({
       kind: "earned_tag",
