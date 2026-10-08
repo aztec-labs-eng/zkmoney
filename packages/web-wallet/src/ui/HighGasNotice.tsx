@@ -70,8 +70,8 @@ export function HighL2FeeNotice() {
       title="zk.money is unavailable while network fees are high"
       style={{ marginTop: -16, marginBottom: 24 }}
     >
-      Aztec network fees are too high for transactions to go through. Your funds are safe, and
-      sending works again once fees fall.
+      Aztec network fees are too high for transactions to go through. Your funds are safe, and full
+      functionality will be available when network fees stabilize.
     </Warning>
   )
 }
