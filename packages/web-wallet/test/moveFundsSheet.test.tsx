@@ -354,11 +354,13 @@ describe("MoveFundsSheet, confirm step", () => {
     expect(state.savingsMoveEta).not.toHaveBeenCalled()
   })
 
-  it("holds the sheet through the proof once confirmed", async () => {
+  it("hands the sheet off once confirmed; the proof carries on under the bell", async () => {
     state.move.mockReturnValue(new Promise(() => {}))
     await review()
     await act(async () => button("Confirm move").click())
     expect(host.textContent).toContain("Working")
-    expect(handOff).toHaveBeenLastCalledWith(expect.objectContaining({ until: "sent" }))
+    // The sheet hands off once the ceremony is done; the proof and the send carry on under the bell.
+    expect(handOff).toHaveBeenCalled()
+    expect(handOff.mock.lastCall?.[0]).not.toHaveProperty("until")
   })
 })

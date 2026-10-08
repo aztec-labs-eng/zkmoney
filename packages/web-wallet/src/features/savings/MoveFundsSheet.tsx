@@ -79,9 +79,9 @@ export function sharesFor(
 
 /**
  * Amount entry, review and the sponsored burn of a move between Main and Savings. The typed
- * figure is what leaves the source; the fee comes out of it and the rest lands. The sheet holds
- * through the passkey ceremony and the local proof: `OperationHandOff` closes it once the burn is
- * sent and the bell carries the move on. Cancel is honored only while the burn is still building.
+ * figure is what leaves the source; the fee comes out of it and the rest lands. The passkey
+ * ceremony is the last beat needing the user: `OperationHandOff` then closes the sheet while the
+ * proof and the send carry on under the bell. Cancel is honored only while the burn is still building.
  */
 export function MoveFundsSheet({
   direction: initialDirection,
@@ -407,7 +407,6 @@ export function MoveFundsSheet({
 
       {phase === "working" && (
         <OperationHandOff
-          until="sent"
           onLeave={leave}
           onCancel={
             stage === "building"
