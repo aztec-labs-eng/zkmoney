@@ -30,6 +30,13 @@ vi.mock("@obsidion/front-core", () => ({
     }
   },
   useSavings: () => ({ position: state.position, quote: state.quote, move: state.move }),
+  SHARE: 10n ** 18n,
+  savingsPaybackYears: (net: bigint, fee: bigint, apy: number) =>
+    fee <= 0n
+      ? 0
+      : net <= 0n || !(apy > 0)
+      ? Infinity
+      : Math.log1p(Number(fee) / Number(net)) / Math.log1p(apy),
   savingsMoveEta: state.savingsMoveEta,
   useBalance: () => ({ walletAsset: { balanceAtomic: state.balance }, assetsLoaded: true }),
   normalizeAmountInput: (v: string) => v,
@@ -141,10 +148,11 @@ const type = (value: string) =>
   })
 const button = (label: string) =>
   [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!
-// The debounce, then the quote's tick of microtasks.
+// The debounce, then the quote and the quote of the way back, each a tick of microtasks.
 const settle = () =>
   act(async () => {
     await vi.advanceTimersByTimeAsync(500)
+    await vi.advanceTimersByTimeAsync(0)
     await vi.advanceTimersByTimeAsync(0)
   })
 
@@ -199,7 +207,8 @@ describe("MoveFundsSheet", () => {
     act(() => button("MAX").click())
     await settle()
     expect(input().value).toBe("50.12")
-    expect(state.quote).toHaveBeenLastCalledWith("in", state.balance)
+    // The way back is quoted after it, so this is not the last call.
+    expect(state.quote).toHaveBeenCalledWith("in", state.balance)
     act(() => button("Review").click())
     await act(async () => button("Confirm move").click())
     expect(state.move).toHaveBeenCalledWith("in", state.balance, expect.any(Function))
@@ -238,13 +247,45 @@ describe("sharesFor", () => {
   })
 })
 
-describe("MoveFundsSheet, notes", () => {
-  it("says nothing about earning fees back, in either direction", async () => {
+describe("MoveFundsSheet, fees there and back", () => {
+  const PAYBACK =
+    /At 5\.5% APY it takes about (\d+ \w+) to earn back the \$4\.00 in fees to move to savings and back\./
+  it("warns when a move in takes over a year to earn back its fees there and back", async () => {
+    // Fees of $2 each way: $10 in lands $8, which earns $4 back in about eight years at 5.5%.
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    const back = (8n * ONE * ONE) / (105n * 10n ** 16n)
+    expect(state.quote).toHaveBeenCalledWith("out", back)
+    const warning = host.querySelector(".ww-withdraw__warning")
+    expect(warning?.textContent).toContain(
+      "At 5.5% APY it takes about 8 years to earn back the $4.00 in fees to move to savings and back.",
+    )
+    expect(host.textContent).not.toContain("Small move")
+    expect(host.textContent).toContain("Current APY 5.5%. The rate is variable.")
+    expect(button("Review").disabled).toBe(false)
+  })
+
+  it("notes the payback plainly for a move that earns its fees back within a year", async () => {
+    state.balance = 10_000n * ONE
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("5000")
+    await settle()
+    expect(host.textContent).toContain("Savings receives≈ $4,998.00")
+    expect(host.querySelector(".ww-withdraw__warning")).toBeNull()
+    const notes = [...host.querySelectorAll(".ww-sheet__note")].map((n) => n.textContent)
+    const line = notes.find((text) => PAYBACK.test(text ?? ""))
+    expect(line).toMatch(/about \d+ days/)
+  })
+
+  it("says nothing without a rate, and nothing on a move to Main", async () => {
+    state.position = { ...state.position!, apy: undefined }
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     type("10")
     await settle()
     expect(host.textContent).not.toContain("to earn back")
-    expect(state.quote).toHaveBeenCalledTimes(1)
+    expect(host.textContent).not.toContain("Earns")
+    state.position = { ...state.position!, apy: 0.055 }
     // The sheet owns its direction once mounted: a fresh mount for the move out.
     act(() => root.render(<div />))
     act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
@@ -252,7 +293,9 @@ describe("MoveFundsSheet, notes", () => {
     await settle()
     expect(host.textContent).not.toContain("to earn back")
   })
+})
 
+describe("MoveFundsSheet, notes", () => {
   it("shows the current rate as variable on a move in, and only there", async () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     expect(host.textContent).toContain("Current APY 5.5%. The rate is variable.")

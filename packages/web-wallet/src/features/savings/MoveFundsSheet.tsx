@@ -4,6 +4,8 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   SavingsFeeError,
   savingsMoveEta,
+  savingsPaybackYears,
+  SHARE,
   useBalance,
   useSavings,
   type SavingsDirection,
@@ -33,6 +35,7 @@ import {
 } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
+import { Warning } from "../../ui/Warning"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 import { useBusyLabel } from "../operations/operations"
@@ -42,6 +45,17 @@ import { apyPercent } from "./EarningsCalculator"
 import { savingsEtaCopy, useSavingsMoveTiming } from "./savingsMoveTiming"
 
 const QUOTE_DEBOUNCE_MS = 400
+
+/** A payback time in the unit that fits: days under two months, months under two years, else years. */
+export function paybackLabel(years: number): string {
+  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
+  if (years * 12 < 2) return unit(Math.max(1, Math.round(years * 365)), "day")
+  if (years < 2) return unit(Math.round(years * 12), "month")
+  return unit(Math.round(years), "year")
+}
+
+/** A move in pays fees there and back; the sheet says how long they take to earn back, and warns past a year. */
+const PAYBACK_WARNING_YEARS = 1
 
 /** What the confirm step says a move takes while the live timing has not loaded. */
 const FALLBACK_ESTIMATE = "Usually about 40 min"
@@ -88,6 +102,8 @@ export function MoveFundsSheet({
   const [priced, setPriced] = useState<{
     key: string
     quote?: SavingsQuote
+    /** This quote's fee plus the fee of moving its net back, for a move in with a priced position. */
+    roundTrip?: bigint
     error?: string
   } | null>(null)
   const [quoting, setQuoting] = useState(false)
@@ -138,7 +154,17 @@ export function MoveFundsSheet({
     const timer = setTimeout(() => {
       quote(direction, burnAtomic)
         .then(
-          (result) => !stale && setPriced({ key, quote: result }),
+          async (result) => {
+            // Moving in pays fees there and back: the way back is quoted for the net that lands.
+            const roundTrip =
+              direction === "in" && position && position.sharePrice > 0n
+                ? await quote("out", (result.net * SHARE) / position.sharePrice).then(
+                    (back) => result.fee + back.fee,
+                    () => undefined,
+                  )
+                : undefined
+            if (!stale) setPriced({ key, quote: result, roundTrip })
+          },
           (err: unknown) =>
             !stale &&
             setPriced({
@@ -159,6 +185,21 @@ export function MoveFundsSheet({
 
   const current = priced?.key === key ? priced : null
   const quoted = current?.quote
+  const payback =
+    direction === "in" && quoted && current?.roundTrip !== undefined && position?.apy !== undefined
+      ? savingsPaybackYears(quoted.net, current.roundTrip, position.apy)
+      : undefined
+  const paybackLine =
+    payback !== undefined &&
+    Number.isFinite(payback) &&
+    position?.apy !== undefined &&
+    current?.roundTrip !== undefined &&
+    current.roundTrip > 0n
+      ? `At ${apyPercent(position.apy)} APY it takes about ${paybackLabel(
+          payback,
+        )} to earn back the ${usdAtomic(current.roundTrip)} in fees to move to savings and back.`
+      : undefined
+  const slowPayback = payback !== undefined && payback > PAYBACK_WARNING_YEARS
   const valid =
     burnAtomic !== undefined && burnAtomic > 0n && !overspent && quoted !== undefined && !quoting
   const figure = (value: bigint | undefined) =>
@@ -311,6 +352,12 @@ export function MoveFundsSheet({
                   : "Rate unavailable"}
               </p>
             )}
+            {paybackLine &&
+              (slowPayback ? (
+                <Warning tone="warning" title={paybackLine} />
+              ) : (
+                <p className="ww-sheet__note">{paybackLine}</p>
+              ))}
           </div>
           <PrimaryGradientButton
             title="Review"
