@@ -496,3 +496,15 @@ export const MAC_BROWSER_FLOOR_COPY =
   `Signing up on a Mac needs Safari ${MAC_SAFARI_FLOOR} or later, or Firefox ${MAC_FIREFOX_FLOOR} ` +
   "or later. Update this browser, or sign up in Chrome or on your phone. Safari updates are in " +
   "System Settings > General > Software Update."
+
+/**
+ * Under a refusal for want of key material on a laptop whose page has a password manager's
+ * extension answering passkeys. The check only says a script answers the call, not which surface
+ * did, so this is advice beside the refusal, never a refusal of its own. 1Password is named
+ * because its system-provider surface returns what its extension withholds.
+ */
+export const EXTENSION_ADVICE_COPY =
+  "Your password manager's extension answered without the key material zk.money needs. If you " +
+  "use 1Password, turn it on in System Settings > General > AutoFill & Passwords (on Windows, in " +
+  "Settings > Passkeys), then dismiss the extension's pop-up so your browser's own prompt offers " +
+  "1Password."

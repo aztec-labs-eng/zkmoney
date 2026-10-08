@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import type { SignInRoute } from "@obsidion/core/types"
 import {
   type DevicePosture,
+  EXTENSION_ADVICE_COPY,
   IN_APP_BROWSER_ROWS,
   isNoCredentialError,
   isPasskeyCancelled,
@@ -29,6 +30,11 @@ export type RouteRefusal = RefusalState & {
   cause?: unknown
   /** The error said a passkey was written before it, so the card links the cleanup entry. */
   leftover?: boolean
+  /**
+   * A password manager's extension answers this page's passkey calls and the refusal is for want of
+   * key material, so the card adds the way to let the system's own prompt answer instead.
+   */
+  extensionAdvice?: boolean
   /** The creation route that was refused and the reach the gate probed, so the card can offer the phone. */
   route?: SignInRoute
   reach?: PhoneReach
@@ -278,6 +284,14 @@ export function PasskeyRefusal({
         {row.message ?? error.message}
       </p>
       {error.leftover && <LeftoverPasskeyLine />}
+      {error.extensionAdvice && (
+        <p
+          className="ww-paylink-summary__caption ww-passkey-refusal__message"
+          data-testid="passkey-extension-advice"
+        >
+          {EXTENSION_ADVICE_COPY}
+        </p>
+      )}
       {causes && (
         <section className="ww-passkey-causes" data-testid="passkey-causes">
           <h3 className="ww-passkey-causes__heading">What could have gone wrong?</h3>
