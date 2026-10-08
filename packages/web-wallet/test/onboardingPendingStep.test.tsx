@@ -2721,7 +2721,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
               path="/"
               element={
                 <div data-testid="wallet-home">
-                  <SecureNameNoticeCard />
+                  <SecureNameNoticeCard ask={() => null} />
                 </div>
               }
             />
