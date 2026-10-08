@@ -1,6 +1,6 @@
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { Contract } from "@aztec/aztec.js/contracts"
-import { EthAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import type { ViemClient } from "@aztec/ethereum/types"
 import { OxidePortalContract } from "@oxide/l1-contracts"
@@ -10,6 +10,7 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import { computeNoteNullifier } from "@oxide/oxide-lib/hash.js"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { MAX_FROZEN_NOTES_PER_REFUND } from "@oxide/oxide-lib/oxide_constants.gen.js"
+import { RefundCircuit } from "@oxide/refund-proof/frozen_notes_refund/artifact.js"
 import { buildPlainExecutorCall } from "@oxide/oxide-lib/plain_withdrawal.js"
 import {
   deriveRefundOwnerAddress,
@@ -17,6 +18,7 @@ import {
 } from "@oxide/oxide-lib/refund_authorization.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import { keccak256, toHex, type Address } from "viem"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import { WebAuthnAlphaAuthProvider } from "../obsidion/alpha/auth/WebAuthnAlphaAuthProvider.js"
@@ -25,6 +27,7 @@ import {
   type FrozenMigrationRuntime,
 } from "./FrozenMetadataMigrationSource.js"
 import type { LiveMetadataMigrationSourceOptions } from "./LiveMetadataMigrationSource.js"
+import { TokenService } from "./TokenService.js"
 
 interface Options {
   node: AztecNode
@@ -83,6 +86,64 @@ export async function passkeyRefundOwner(
   return owner
 }
 
+/** The owner's frozen notes that are still refundable, keyed by refund nullifier. */
+export async function readRefundableFrozenNotes(o: {
+  portal: OxidePortalContract
+  token: Contract
+  node: AztecNode
+  owner: AztecAddress
+  resolveSpendMetadata: SpendMetadataResolver
+}) {
+  const notes = await getRefundableFrozenNotes(
+    o.portal,
+    o.token,
+    o.node,
+    o.owner,
+    o.resolveSpendMetadata,
+  )
+  return Promise.all(
+    notes.map(async (note) => ({
+      note,
+      id: (
+        await computeNoteNullifier(
+          note.provenNoteHash,
+          o.token.address,
+          (
+            await o.resolveSpendMetadata(note)
+          ).masterNullifierHidingKey,
+        )
+      ).toString(),
+    })),
+  )
+}
+
+/**
+ * What the account can still refund from a frozen source portal, or `undefined` while it is live. A refund pays
+ * on L1 and leaves the L2 notes in place, so the token balance overstates a frozen source.
+ */
+export async function frozenNotesBalance(o: {
+  client: unknown
+  wallet: ObsidionWallet
+  account: ObsidionAccount
+  tuple: OxideEnvTuple
+}): Promise<bigint | undefined> {
+  const portal = new OxidePortalContract(o.client as ViemClient, o.tuple.portal as Address)
+  if (!(await portal.isFrozen())) return undefined
+  const tokenService = await TokenService.create(
+    o.wallet,
+    o.account,
+    AztecAddress.fromStringUnsafe(o.tuple.l2Token),
+  )
+  const notes = await readRefundableFrozenNotes({
+    portal,
+    token: await tokenService.getTokenContract(),
+    node: o.wallet.node,
+    owner: o.account.getAddress(),
+    resolveSpendMetadata: await o.account.makeSpendMetadataResolver(),
+  })
+  return notes.reduce((sum, { note }) => sum + note.amount.toBigInt(), 0n)
+}
+
 /** Current-generation refund adapter. Older source generations must run their own SDK realm. */
 export class FrozenNotesMigrationRuntime implements FrozenMigrationRuntime {
   readonly identity: string
@@ -105,6 +166,10 @@ export class FrozenNotesMigrationRuntime implements FrozenMigrationRuntime {
 
   async validate(destinationAsset: Address): Promise<void> {
     const o = this.o
+    if (typeof RefundCircuit.bytecode !== "string")
+      throw new Error(
+        "The frozen-notes refund circuit is a build stub: run `pnpm --filter @obsidion/oxide-build build:refund-circuits`",
+      )
     const [info, token, rollup, version, asset, frozen] = await Promise.all([
       o.node.getNodeInfo(),
       o.portal.getL2Portal(),
@@ -129,29 +194,8 @@ export class FrozenNotesMigrationRuntime implements FrozenMigrationRuntime {
     }
   }
 
-  private async notes() {
-    const o = this.o
-    const notes = await getRefundableFrozenNotes(
-      o.portal,
-      o.token,
-      o.node,
-      o.owner.address,
-      o.resolveSpendMetadata,
-    )
-    return Promise.all(
-      notes.map(async (note) => ({
-        note,
-        id: (
-          await computeNoteNullifier(
-            note.provenNoteHash,
-            o.token.address,
-            (
-              await o.resolveSpendMetadata(note)
-            ).masterNullifierHidingKey,
-          )
-        ).toString(),
-      })),
-    )
+  private notes() {
+    return readRefundableFrozenNotes({ ...this.o, owner: this.o.owner.address })
   }
 
   async candidates() {
