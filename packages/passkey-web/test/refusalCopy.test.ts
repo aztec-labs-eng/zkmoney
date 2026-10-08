@@ -15,8 +15,11 @@ import {
   REFUSAL_FALLBACK,
   REFUSAL_ROWS,
   SIGN_IN_SHEET_COPY,
+  extensionLineFor,
+  localManagersLine,
   refusalFor,
   stepsCopyFor,
+  supportedFor,
 } from "../src/policy/refusalCopy.js"
 import { IOS_PASSKEY_FLOOR } from "../src/policy/userAgentInfo.js"
 
@@ -52,6 +55,7 @@ describe("refusalFor", () => {
     const names = [
       ...POLICY_ERRORS.map((Ctor) => new Ctor().name),
       new errors.UnsupportedProviderError("manager").name,
+      new errors.LaptopPasskeyRefusedError("apple").name,
       new errors.SecurityKeyNoPrfError().name,
       new errors.SecurityKeyRequiredError().name,
       new errors.RelatedOriginPasskeyError().name,
@@ -329,6 +333,107 @@ describe("copy", () => {
     for (const reach of ["ok", "unknown", "below-floor"] as const) {
       expect(stepsCopyFor(reach)).toBe(PHONE_STEPS_COPY)
     }
+    // A laptop that may not create on its own manager reads today's steps whatever it says.
+    for (const creation of [
+      { local: false, chromeTip: true },
+      { local: false, chromeTip: false },
+    ] as const) {
+      expect(stepsCopyFor("ok", creation)).toBe(PHONE_STEPS_COPY)
+      expect(stepsCopyFor("no-hybrid", creation)).toBe(PHONE_STEPS_COPY.noPhone)
+    }
+  })
+
+  describe("the local variant", () => {
+    const macChrome = {
+      local: true,
+      os: "macos",
+      managers: ["apple", "gpm"],
+      withdrawn: [],
+    } as const
+    const belowFloor = { local: true, os: "macos", managers: ["gpm"], withdrawn: [] } as const
+    const edge = { local: true, os: "macos", managers: ["apple"], withdrawn: [] } as const
+    const windows = { local: true, os: "windows", managers: ["gpm"], withdrawn: [] } as const
+
+    it("offers its own manager first, then the phone, then the key, and drops the phone where none can be reached", () => {
+      const copy = stepsCopyFor("ok", macChrome)
+      expect(copy.routes.map((r) => r.hint)).toEqual(["client-device", "hybrid", "security-key"])
+      expect(copy.routes[0]!.label).toBe("Create passkey in my password manager")
+      expect(copy.routes[1]!.label).toBe("Use my phone instead")
+      expect(copy.title).toBe("Create your passkey")
+      expect(copy).toBe(PHONE_STEPS_COPY.local)
+      expect(stepsCopyFor("no-hybrid", macChrome).routes.map((r) => r.hint)).toEqual([
+        "client-device",
+        "security-key",
+      ])
+      expect(PHONE_STEPS_COPY.local.back).toBe("Back")
+      expect(PHONE_STEPS_COPY.local.switchToLocal).toMatch(/this computer/)
+      expect(PHONE_STEPS_COPY.local.unfinished).not.toMatch(/no passkey|wasn't saved/i)
+    })
+
+    it("names only the row's managers, with what Google Password Manager needs and which phone the choice reaches", () => {
+      const mac = localManagersLine(macChrome)
+      expect(mac).toContain("Apple Passwords or Google Password Manager (sign in to Chrome first)")
+      expect(mac).toContain("Android phone? Pick Google Password Manager")
+      expect(mac).toContain("has no backup")
+      const below = localManagersLine(belowFloor)
+      expect(below).toContain("not Apple Passwords")
+      expect(below).toContain("refused on this Mac")
+      expect(below).toContain("iPhone without Google Password Manager? Use your phone instead.")
+      expect(below).not.toMatch(/^Pick Apple/)
+      const edgeLine = localManagersLine(edge)
+      expect(edgeLine).toBe("Pick Apple Passwords. Android phone? Use your phone instead.")
+      const win = localManagersLine(windows)
+      expect(win).toContain("not Windows Hello")
+      expect(win).toContain("stays on this PC and is refused")
+      expect(win).toContain("sign in to Chrome first")
+      expect(win).toContain("iPhone without Google Password Manager? Use your phone instead.")
+      for (const line of [mac, below, edgeLine, win]) expect(line).not.toContain("1Password")
+    })
+
+    it("names a withdrawn manager only as unavailable", () => {
+      const line = localManagersLine({ ...macChrome, managers: ["apple"], withdrawn: ["gpm"] })
+      expect(line).toContain("Google Password Manager isn't available for a wallet here yet.")
+      expect(line).not.toContain("Pick Apple Passwords or Google")
+      expect(line).not.toContain("sign in to Chrome first")
+    })
+
+    it("tells a user whose extension pops up to dismiss it and pick a manager on the row", () => {
+      for (const creation of [macChrome, belowFloor, edge, windows]) {
+        const line = extensionLineFor(creation)
+        expect(line).toContain("dismiss it")
+        expect(line).toContain("pop-up is refused")
+        expect(line).not.toContain("1Password")
+      }
+      expect(extensionLineFor(windows)).toContain(
+        "then pick Google Password Manager (sign in to Chrome first)",
+      )
+      // The companion that admits 1Password gets the line that names it.
+      expect(extensionLineFor({ ...macChrome, managers: ["apple", "gpm", "1password"] })).toContain(
+        "then pick 1Password there",
+      )
+    })
+
+    it("lists only the row's managers and the key as supported, and leaves the phone variant alone", () => {
+      expect(supportedFor(windows).providers).toEqual([
+        "Google Password Manager",
+        "YubiKey 5 security key",
+      ])
+      expect(supportedFor(edge).providers).toEqual([
+        "iCloud Keychain (Apple Passwords)",
+        "YubiKey 5 security key",
+      ])
+      expect(
+        supportedFor({ ...macChrome, managers: ["apple"], withdrawn: ["gpm"] }).providers,
+      ).not.toContain("Google Password Manager")
+      expect(supportedFor({ local: false, chromeTip: true })).toBe(PHONE_STEPS_COPY.supported)
+      expect(supportedFor()).toBe(PHONE_STEPS_COPY.supported)
+    })
+
+    it("tips Safari and Firefox users with the floor's own numbers", () => {
+      expect(PHONE_STEPS_COPY.chromeTip).toContain("macOS 26.4.1 or later")
+      expect(PHONE_STEPS_COPY.chromeTip).toContain("Apple silicon")
+      expect(PHONE_STEPS_COPY.chromeTip).toContain("no QR code")
+    })
   })
 
   it("names both routes when the wrong device answered", () => {

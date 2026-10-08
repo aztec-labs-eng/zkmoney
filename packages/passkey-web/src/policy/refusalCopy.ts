@@ -1,5 +1,12 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
+import {
+  type LaptopCreation,
+  type LocalCreation,
+  type LocalManager,
+  MAC_LAPTOP_CREATION_FLOOR,
+} from "./laptopCreation.js"
 import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "./passkeyCapabilities.js"
+import { LOCAL_MANAGER_NAMES, localManagersClause } from "./passkeyProviders.js"
 import { IOS_PASSKEY_FLOOR } from "./userAgentInfo.js"
 
 export const UNSUPPORTED_BROWSER_MESSAGE =
@@ -31,6 +38,7 @@ export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
   SecurityKeyNoPrfError: { title: "This device can't use that security key", retry: true },
   SingleSaltProviderError: { title: "Try a different passkey manager", retry: true },
   UnsupportedProviderError: { title: "That passkey provider isn't supported", retry: true },
+  LaptopPasskeyRefusedError: { title: "Save the passkey somewhere else", retry: true },
   PhoneUnreachableError: { title: "Update this browser, or use Chrome", retry: false },
   NoWalletForPasskeyError: { title: "No wallet for this passkey", retry: true },
   RotatedCredentialError: { title: "This passkey's key changed", retry: false },
@@ -111,14 +119,14 @@ export type StepsHero = { glyph: "phone" | "security-key"; title: string }
 
 /**
  * One control on the sign-up sheet: which authenticator the user says will answer, and the hint
- * that steers the browser towards it. The first route is the sheet's button and opens the browser's
- * prompt; a creation asks for a cross-device authenticator outright, so the prompt opens on the
- * route the hint names. A second route is the link under it: it opens the sheet's key variant,
- * whose own button opens the prompt.
+ * that steers the browser towards it. The first route is the variant's button and opens the
+ * browser's prompt on the device its hint names; the routes after it are the links under the
+ * button, each opening another variant whose own button opens the prompt.
  */
 export type StepsRoute = { hint: PasskeyHint; label: string }
 
 const SECURITY_KEY_INSTEAD = "Have a security key? Use it instead"
+const USE_PHONE_INSTEAD = "Use my phone instead"
 
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
@@ -233,7 +241,7 @@ export const PHONE_STEPS_COPY = {
       "YubiKey 5 series keys are supported today (tested with a YubiKey 5 NFC). Another key may " +
       "fail only after it has saved a passkey, which you'd then need to remove yourself.",
     /** Back to the phone variant; offered only where a phone route exists. */
-    back: "Use my phone instead",
+    back: USE_PHONE_INSTEAD,
     routes: [
       { hint: "security-key", label: "Create account with my security key" },
     ] as readonly StepsRoute[],
@@ -242,7 +250,123 @@ export const PHONE_STEPS_COPY = {
       "key keeps the only copy of what it holds. If a phone holds your passkey, open zk.money on a " +
       "computer that can reach it.",
   },
+  /**
+   * The local variant: shown where `laptopCreationFor` lets this laptop create on its own password
+   * manager. The managers line under its button comes from `localManagersLine`, the one place
+   * that knows which managers the row admits.
+   */
+  local: {
+    title: "Create your passkey",
+    subtitle: "One-time setup, about 10 seconds.",
+    why: {
+      title: "Why a password manager?",
+      body:
+        "It syncs the passkey to your phone and your other devices, and that sync is your " +
+        "backup.",
+      link: "How passkeys work on zk.money",
+    },
+    routes: [
+      { hint: "client-device", label: "Create passkey in my password manager" },
+      { hint: "hybrid", label: USE_PHONE_INSTEAD },
+      { hint: "security-key", label: SECURITY_KEY_INSTEAD },
+    ] as readonly StepsRoute[],
+    /** Back from the phone or key variant to this one. */
+    back: "Back",
+    /** On the phone variant, where this laptop could have created on its own manager. */
+    switchToLocal: "Save it on this computer instead",
+    /** Shown when the sheet re-opens after the browser's prompt closed with nothing created. */
+    unfinished: "Setup didn't finish. Pick one of the managers below, or use your phone.",
+  },
+  /** For Safari and Firefox on a Mac, which cannot say which macOS they run on. */
+  chromeTip:
+    `On an Apple silicon Mac with macOS ${MAC_LAPTOP_CREATION_FLOOR} or later, Chrome can save ` +
+    "the passkey in Apple Passwords with no QR code.",
 } as const
+
+const IPHONE_STEER = " iPhone without Google Password Manager? Use your phone instead."
+
+/**
+ * The one instruction under the local variant's button: which managers to pick in the browser's
+ * prompt, which to avoid, and which phone the choice reaches. Built from the row's managers so
+ * a withdrawn manager is never recommended.
+ */
+export function localManagersLine(creation: LocalCreation): string {
+  const clause = localManagersClause(creation.managers)
+  const apple = creation.managers.includes("apple")
+  const gpm = creation.managers.includes("gpm")
+  const steer = gpm ? IPHONE_STEER : ""
+  let line: string
+  if (creation.os === "windows") {
+    line =
+      `Pick ${clause}, not Windows Hello: a passkey saved with Windows Hello stays on this PC ` +
+      `and is refused.${steer}`
+  } else if (apple && gpm) {
+    line =
+      `Pick ${clause}. Android phone? Pick Google Password Manager: Apple Passwords doesn't ` +
+      "reach it, and a passkey only on this Mac has no backup."
+  } else if (apple) {
+    line = `Pick ${clause}. Android phone? Use your phone instead.`
+  } else {
+    line = `Pick ${clause}, not Apple Passwords: a passkey saved there is refused on this Mac.${steer}`
+  }
+  if (creation.withdrawn.length > 0) {
+    const names = creation.withdrawn.map((m) => plainName(m))
+    line += ` ${names.join(" and ")} ${
+      names.length > 1 ? "aren't" : "isn't"
+    } available for a wallet here yet.`
+  }
+  return line
+}
+
+/** The manager's name without the Chrome sign-in note. */
+const plainName = (manager: LocalManager): string =>
+  manager === "gpm" ? "Google Password Manager" : LOCAL_MANAGER_NAMES[manager]
+
+/**
+ * What to do when a password manager's browser extension pops up over the local variant: its
+ * in-page answer carries no id, so the wallet refuses it. Names 1Password only where the row
+ * admits it.
+ */
+export function extensionLineFor(creation: LocalCreation): string {
+  if (creation.managers.includes("1password")) {
+    return (
+      "If the 1Password extension pops up, choose its option to use another passkey so your " +
+      "browser's own prompt appears, then pick 1Password there. A passkey saved by the extension's " +
+      "pop-up is refused."
+    )
+  }
+  return (
+    "If a password manager extension pops up, dismiss it so your browser's own prompt appears, " +
+    `then pick ${localManagersClause(creation.managers)}. A passkey saved by the extension's ` +
+    "pop-up is refused."
+  )
+}
+
+const SUPPORTED_NAMES: Readonly<Record<LocalManager, string>> = {
+  "apple": "iCloud Keychain (Apple Passwords)",
+  "gpm": "Google Password Manager",
+  "1password": "1Password",
+}
+
+/** The "Supported passkeys" tip: its label, heading, the names listed, and what is refused. */
+export type SupportedCopy = {
+  label: string
+  title: string
+  providers: readonly string[]
+  refused: string
+}
+
+/**
+ * The tip for a variant: the phone variant lists every manager a phone creation admits; the local
+ * variant lists only the managers this row admits, and the key.
+ */
+export function supportedFor(creation?: LaptopCreation): SupportedCopy {
+  if (!creation?.local) return PHONE_STEPS_COPY.supported
+  return {
+    ...PHONE_STEPS_COPY.supported,
+    providers: [...creation.managers.map((m) => SUPPORTED_NAMES[m]), "YubiKey 5 security key"],
+  }
+}
 
 /**
  * The card a laptop sign-up gets when the browser's sheet closed before a passkey came back, and the
@@ -348,11 +472,19 @@ export const APPROVE_AGAIN_COPY = {
 } as const
 
 /**
- * The steps to show for what the browser said about reaching a phone. Both fronts call this rather
- * than matching on the reach themselves, so the two never drift.
+ * The steps to show for what the browser said about reaching a phone, and for whether this laptop
+ * may create on its own manager. Both fronts call this rather than matching on the reach
+ * themselves, so the two never drift. The local variant drops its phone route where no phone can
+ * be reached, keeping the key.
  */
-export const stepsCopyFor = (reach: PhoneReach) =>
-  reach === "no-hybrid" ? PHONE_STEPS_COPY.noPhone : PHONE_STEPS_COPY
+export function stepsCopyFor(reach: PhoneReach, creation?: LaptopCreation) {
+  if (creation?.local) {
+    const local = PHONE_STEPS_COPY.local
+    if (reach !== "no-hybrid") return local
+    return { ...local, routes: local.routes.filter((r) => r.hint !== "hybrid") }
+  }
+  return reach === "no-hybrid" ? PHONE_STEPS_COPY.noPhone : PHONE_STEPS_COPY
+}
 
 /** Shown before a ceremony, and as its refusal, where the browser claims an iOS below the floor. */
 export const IOS_FLOOR_COPY =
