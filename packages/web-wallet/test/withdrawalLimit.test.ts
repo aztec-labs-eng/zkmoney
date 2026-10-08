@@ -8,6 +8,7 @@ import {
   sharesBurnMax,
   withdrawalLimitProblem,
   withdrawalLimitRefusal,
+  withdrawalMaxAtomic,
 } from "../src/features/limits/withdrawalLimit"
 
 const LIMIT = parseUnits("2500", 18)
@@ -49,5 +50,12 @@ describe("sharesBurnLimitProblem", () => {
     expect(sharesBurnLimitProblem(TX_AMOUNT_CAP + 1n)).toBe("protocol")
     expect(sharesBurnMax(TX_AMOUNT_CAP + 5n)).toBe(TX_AMOUNT_CAP)
     expect(sharesBurnMax(7n)).toBe(7n)
+  })
+})
+
+describe("withdrawalMaxAtomic", () => {
+  it("takes the whole balance within the limit, and the limit to the cent above it", () => {
+    expect(withdrawalMaxAtomic(LIMIT - 7n)).toBe(LIMIT - 7n)
+    expect(withdrawalMaxAtomic(LIMIT * 3n)).toBe(LIMIT)
   })
 })

@@ -55,6 +55,7 @@ vi.mock("../src/features/limits/withdrawalLimit", () => ({
   withdrawalLimitProblem: (debit: bigint) => (debit > limits.dollars ? "public" : undefined),
   sharesBurnLimitProblem: (shares: bigint) => (shares > limits.cap ? "protocol" : undefined),
   sharesBurnMax: (shares: bigint) => (shares > limits.cap ? limits.cap : shares),
+  withdrawalMaxAtomic: (balance: bigint) => (balance > limits.dollars ? limits.dollars : balance),
 }))
 vi.mock("../src/features/limits/publicLimit", () => ({
   usdFigureGrouped: (display: string) => `$${Number(display).toFixed(2)}`,
@@ -279,6 +280,17 @@ describe("MoveFundsSheet", () => {
     await settle()
     expect(input().value).toBe("52.5")
     expect(state.quote).toHaveBeenLastCalledWith("out", 50n * ONE)
+    expect(host.querySelector('[data-testid="limit-notice"]')).toBeNull()
+    expect(button("Review").disabled).toBe(false)
+  })
+
+  it("stops a move in's MAX at Main's withdrawal limit, so the move can go ahead", async () => {
+    limits.dollars = 20n * ONE
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    act(() => button("MAX").click())
+    await settle()
+    expect(input().value).toBe("20")
+    expect(state.quote).toHaveBeenCalledWith("in", 20n * ONE)
     expect(host.querySelector('[data-testid="limit-notice"]')).toBeNull()
     expect(button("Review").disabled).toBe(false)
   })
