@@ -155,6 +155,8 @@ export interface WithdrawalRecord {
     nonce: Hex
     /** The L1 block the escrow's deposit is searched from: the head when the burn was built. */
     depositScanFrom?: string
+    /** The quote's DAI value of what the move burns; a move out's shares are named by it. Absent on a rebuilt burn. */
+    value?: string
   }
 
   /** L1 tx of the escrow execution that paid the recipient (set at `done` on a swap). */
