@@ -19,9 +19,9 @@ export function SavingsCards({
   apy: number | undefined
   /** The Savings value as shown, hidden or not. */
   value: string
-  onMove: (direction: SavingsDirection, amount?: string) => void
+  onMove: (direction: SavingsDirection) => void
 }) {
-  const [sheet, setSheet] = useState<"details" | null>(null)
+  const [sheet, setSheet] = useState(false)
   const [howOpen, setHowOpen] = useState(false)
   return (
     <>
@@ -68,7 +68,7 @@ export function SavingsCards({
               <button
                 type="button"
                 className="zkm-btn-reset ww-savings__link"
-                onClick={() => setSheet("details")}
+                onClick={() => setSheet(true)}
               >
                 Rate history, backing and risks <Icon name="chevron-right" size={10} />
               </button>
@@ -76,11 +76,11 @@ export function SavingsCards({
           )}
         </section>
       </section>
-      {sheet === "details" && (
+      {sheet && (
         <SavingsDetailsSheet
           apy={apy}
           onAddFunds={() => onMove("in")}
-          onClose={() => setSheet(null)}
+          onClose={() => setSheet(false)}
         />
       )}
     </>

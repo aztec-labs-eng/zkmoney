@@ -41,13 +41,14 @@ import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/Spo
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { useUserFlowActive } from "../provingGate"
+import { FEE_UNAVAILABLE_COPY } from "../withdraw/withdrawQuote"
 import { apyPercent } from "./EarningsCalculator"
 import { savingsEtaCopy, useSavingsMoveTiming } from "./savingsMoveTiming"
 
 const QUOTE_DEBOUNCE_MS = 400
 
 /** A payback time in the unit that fits: days under two months, months under two years, else years. */
-export function paybackLabel(years: number): string {
+function paybackLabel(years: number): string {
   const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
   if (years * 12 < 2) return unit(Math.max(1, Math.round(years * 365)), "day")
   if (years < 2) return unit(Math.round(years * 12), "month")
@@ -61,7 +62,7 @@ const PAYBACK_WARNING_YEARS = 1
 const FALLBACK_ESTIMATE = "Usually about 40 min"
 
 /** The whole journey for a move confirmed now: the estimator's submitting phase, from this moment. */
-export function moveEstimate(timing: SavingsMoveTiming | undefined, nowMs: number): string {
+function moveEstimate(timing: SavingsMoveTiming | undefined, nowMs: number): string {
   if (!timing) return FALLBACK_ESTIMATE
   const burn = { phase: "submitting" as const, startTime: nowMs }
   const eta = savingsMoveEta({ startTime: nowMs }, burn, timing, nowMs)
@@ -172,7 +173,7 @@ export function MoveFundsSheet({
               error:
                 err instanceof SavingsFeeError
                   ? `The amount does not cover the L1 fee (${usdAtomic(err.fee)}).`
-                  : "Fee unavailable. Try again in a moment.",
+                  : FEE_UNAVAILABLE_COPY,
             }),
         )
         .finally(() => !stale && setQuoting(false))

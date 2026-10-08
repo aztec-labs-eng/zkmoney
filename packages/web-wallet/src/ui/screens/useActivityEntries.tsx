@@ -443,7 +443,6 @@ export interface ActivityEntriesState {
   savingsEntries: ActivityEntry[]
   /** True once the move store has loaded, so an empty Savings feed is known to be empty. */
   savingsHydrated: boolean
-  /** The position's cost basis from its moves; unknown where shares arrived the records cannot see. */
   /** What the Savings moves put in and took out; undefined until the moves are read. */
   savingsLedger: SavingsLedger | undefined
   /** True once every source has served its last-known state from storage. */

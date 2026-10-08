@@ -437,7 +437,7 @@
 }
 /* The small digits that tick under the Savings figure between reads; count scales with the balance. */
 .ww-home__balance-value small,
-.ww-home__balance .ww-earn-hero__rewards small,
+.ww-home__balance .ww-home__earned small,
 .ww-account-switcher__menu strong small,
 .ww-account-switcher__total b small {
   margin-left: 2px;
@@ -446,22 +446,22 @@
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
-/* Earnings above deposits under the Savings balance (Harry's growth figure, #2198). */
-.ww-home__balance .ww-earn-hero__rewards {
+/* Earnings to date under the Savings balance (Harry's growth figure, #2198). */
+.ww-home__balance .ww-home__earned {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-size: 13px;
 }
-.ww-home__balance .ww-earn-hero__rewards b {
+.ww-home__balance .ww-home__earned b {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
-.ww-home__balance .ww-earn-hero__rewards b[data-positive] {
-  color: #56e79d;
+.ww-home__balance .ww-home__earned b[data-positive] {
+  color: var(--accent-green);
 }
-.ww-home__balance .ww-earn-hero__rewards small {
+.ww-home__balance .ww-home__earned small {
   font-size: 0.85em;
 }
 /* The loading shimmer clipped to the glyphs, in step with the "Syncing deposits" pill: the figure
@@ -729,6 +729,17 @@
   left: 229px;
   width: 169px;
   transform: rotate(-21.3deg);
+}
+.ww-quick__slide--savings {
+  background: linear-gradient(90deg, #7c3aed 0%, #2563eb 100%);
+}
+.ww-quick__slide--savings img {
+  top: 12px;
+  left: 226px;
+  width: 130px;
+}
+.ww-shell .ww-quick__slide--savings .ww-banner__body {
+  color: rgba(255, 255, 255, 0.8);
 }
 .ww-quick__stepper {
   display: flex;
@@ -1547,7 +1558,7 @@
     font-size: 50px;
     overflow-wrap: anywhere;
   }
-.ww-home__balance-value--long {
+  .ww-home__balance-value--long {
     font-size: clamp(24px, 8.5vw, 40px);
   }
   .ww-home__cta {
@@ -7079,19 +7090,7 @@ details[open] .ww-withdraw__warning-chevron {
 }
 
 /* The Savings slide in the Home rail. */
-.ww-shell .ww-quick__slide--savings {
-  background: linear-gradient(90deg, #7c3aed 0%, #2563eb 100%);
-}
-.ww-quick__slide--savings img {
-  top: 12px;
-  left: 226px;
-  width: 130px;
-}
-.ww-shell .ww-quick__slide--savings .ww-banner__body {
-  color: rgba(255, 255, 255, 0.8);
-}
-
-/* The account pill on Home and its menu. */
+.ww-shell /* The account pill on Home and its menu. */
 .ww-account-switcher {
   position: relative;
 }
@@ -7162,7 +7161,7 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-account-switcher__check {
   width: 14px;
-  color: #56e79d;
+  color: var(--accent-green);
 }
 .ww-account-switcher__avatar {
   display: grid;
@@ -7200,7 +7199,7 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-pill--green {
   background: rgba(86, 231, 157, 0.12);
-  color: #56e79d;
+  color: var(--accent-green);
 }
 .ww-pill--green::before {
   content: "";
@@ -7208,13 +7207,6 @@ details[open] .ww-withdraw__warning-chevron {
   height: 6px;
   border-radius: 50%;
   background: currentColor;
-}
-.ww-pill--gold {
-  background: rgba(238, 208, 78, 0.12);
-  color: #eed04e;
-}
-.ww-home__balance .ww-pill {
-  align-self: flex-start;
 }
 
 /* Home on the Savings account: the card over its own cards, in the card's place beside the rail. */
@@ -7230,16 +7222,6 @@ details[open] .ww-withdraw__warning-chevron {
     flex: 1;
     width: 100%;
   }
-}
-.ww-savings__stats {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-savings__stats b {
-  color: var(--text-primary);
-}
-.ww-shell .ww-savings__stats button {
-  color: #56e79d;
 }
 .ww-savings__card {
   display: flex;
@@ -7282,7 +7264,7 @@ details[open] .ww-withdraw__warning-chevron {
   height: 40px;
   border-radius: 50%;
   background: rgba(238, 208, 78, 0.14);
-  color: #eed04e;
+  color: var(--accent-gold);
   font-size: 18px;
   font-weight: 600;
 }
@@ -7308,7 +7290,7 @@ details[open] .ww-withdraw__warning-chevron {
   text-align: right;
 }
 .ww-savings__token-rate b {
-  color: #56e79d;
+  color: var(--accent-green);
 }
 .ww-savings__points {
   margin: 0;
@@ -7320,7 +7302,7 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-secondary);
 }
 .ww-savings__points li::marker {
-  color: #56e79d;
+  color: var(--accent-green);
 }
 
 /* The calculator sheet. */
@@ -7416,7 +7398,7 @@ details[open] .ww-withdraw__warning-chevron {
   height: 10px;
 }
 .ww-calc i[data-kind="earned"] {
-  background: #56e79d;
+  background: var(--accent-green);
 }
 .ww-calc__bars {
   display: flex;
@@ -7468,7 +7450,7 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-calc__table em {
   font-style: normal;
-  color: #56e79d;
+  color: var(--accent-green);
 }
 
 /* The Savings sheets: the details and the calculator. Phones keep the wallet's sheet
@@ -7508,7 +7490,7 @@ details[open] .ww-withdraw__warning-chevron {
   margin-right: 8px;
   font-size: 32px;
   font-weight: 600;
-  color: #56e79d;
+  color: var(--accent-green);
 }
 .ww-savings-sheet__section {
   display: flex;
@@ -7548,10 +7530,10 @@ details[open] .ww-withdraw__warning-chevron {
   background: rgba(255, 255, 255, 0.15);
 }
 .ww-savings-sheet__history > div[data-current] i {
-  background: #56e79d;
+  background: var(--accent-green);
 }
 .ww-savings-sheet__history > div[data-current] > span {
-  color: #56e79d;
+  color: var(--accent-green);
 }
 .ww-savings-sheet__sources {
   display: flex;
@@ -7568,7 +7550,7 @@ details[open] .ww-withdraw__warning-chevron {
   background: #a855f7;
 }
 .ww-savings-sheet__sources i:nth-child(3) {
-  background: #56e79d;
+  background: var(--accent-green);
 }
 .ww-savings-sheet__legend {
   display: flex;

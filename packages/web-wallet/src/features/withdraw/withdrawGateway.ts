@@ -621,13 +621,22 @@ export async function runSponsoredBurn(
   })
   if (!result) return { record, mined: false }
   onStage("submitting")
+  noteSponsoredMine(deps, sponsor, "withdrawal")
+  return { record, mined: true }
+}
+
+/** A sponsored burn mined: the subscription and the FPC's fuel are noted; nothing after the mine fails the burn. */
+export function noteSponsoredMine(
+  deps: Pick<WithdrawDeps, "account" | "wallet" | "contractService">,
+  sponsor: Awaited<ReturnType<typeof claimSponsorContext>>,
+  what: string,
+): void {
   try {
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
   } catch (err) {
-    console.warn("[withdrawGateway] withdrawal mined; sponsor bookkeeping failed:", err)
+    console.warn(`[withdrawGateway] ${what} mined; sponsor bookkeeping failed:`, err)
   }
-  return { record, mined: true }
 }
 
 /** This wallet's Oxide account and its secret; needs the unlocked passkey secret. */

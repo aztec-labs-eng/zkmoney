@@ -30,12 +30,6 @@ export interface SavingsMove {
   recipientCommitment: Hex
   /** What was burned, in the source token's base units: DAI moving in, sUSDS shares moving out. */
   amount: string
-  /** The DAI the release pays the relayer, beyond the withdrawal subsidy; unknown on a move rebuilt from chain. */
-  releaseTip?: string
-  /** The DAI the escrow pays whoever runs it. */
-  escrowTip: string
-  /** The DAI a move into Savings paid for an early proof. */
-  proverTip?: string
   /** The L1 block the next search for the deposit starts at: where the move began, then where the last search ended. */
   depositScanFrom?: string
   /**
@@ -98,7 +92,7 @@ export interface SavingsMoveSettleDeps {
 export const isSavingsMovePending = (move: SavingsMove) => !move.recovered && !move.deposit?.claimed
 
 /** The lookup this code runs; an unknown written by an older one does not stick. */
-export const VAULT_LOOKUP = 2
+const VAULT_LOOKUP = 2
 
 /** Known for good: this lookup read the move's transaction and found no event for it. */
 export const vaultKnownUnknown = (move: Pick<SavingsMove, "vaultUnknown" | "vaultLookup">) =>
@@ -119,9 +113,6 @@ export function savingsMoveOfWithdrawal(record: WithdrawalRecord): SavingsMove |
     nonce: sky.nonce,
     recipientCommitment: sky.recipientCommitment,
     amount: record.rawAmount ?? parseUnits(record.amount, DEFAULT_DECIMALS).toString(),
-    ...(record.relayerTip ? { releaseTip: record.relayerTip } : {}),
-    escrowTip: sky.relayerTip,
-    ...(record.proverTip && BigInt(record.proverTip) > 0n ? { proverTip: record.proverTip } : {}),
     ...(sky.depositScanFrom !== undefined
       ? { depositScanFrom: sky.depositScanFrom, depositScanFloor: sky.depositScanFrom }
       : {}),
@@ -194,7 +185,7 @@ export async function settleSavingsMove(
  * the one for its landed shares, else the first. Undefined without the vault's address or the
  * hash, or when the receipt carries no such event; throws when the receipt cannot be read.
  */
-export async function readVaultFigures(
+async function readVaultFigures(
   move: Pick<SavingsMove, "direction" | "amount" | "deposit">,
   txHash: Hex | undefined,
   deps: Pick<SavingsMoveSettleDeps, "publicClient" | "vault">,
@@ -215,12 +206,6 @@ export async function readVaultFigures(
   if (!log) return undefined
   return { txHash, assets: log.args.assets.toString(), shares: log.args.shares.toString() }
 }
-
-/** Where a move's vault event is: a move in's deposit transaction, a move out's L1 release. */
-export const vaultTxHashOf = (
-  move: Pick<SavingsMove, "direction" | "deposit">,
-  burn: Pick<WithdrawalRecord, "finalizeTxHash"> | undefined,
-): Hex | undefined => (move.direction === "in" ? move.deposit?.txHash : burn?.finalizeTxHash)
 
 /**
  * Gives a claimed move the vault's figures it was claimed without. A move in's escrow run is found
@@ -306,7 +291,7 @@ function unknown(
  * floor up to the deposit that followed it (or the head), with the cursor kept between passes;
  * `exhausted` once the whole range held no such transfer.
  */
-export async function findReleaseTx(
+async function findReleaseTx(
   move: SavingsMove,
   deps: SavingsMoveSettleDeps,
   startedAtMs?: number,
@@ -315,29 +300,56 @@ export async function findReleaseTx(
   const client = deps.publicClient
   const head = await client.getBlockNumber()
   const upper = move.deposit?.blockNumber ? BigInt(move.deposit.blockNumber) : head
-  const floor =
-    move.depositScanFloor !== undefined
-      ? BigInt(move.depositScanFloor)
-      : startedAtMs !== undefined
-      ? await blockAround(client, head, startedAtMs, deps.main.fromBlock ?? 0n)
-      : deps.main.fromBlock ?? 0n
-  let from = move.releaseScanFrom !== undefined ? BigInt(move.releaseScanFrom) : floor
-  if (!token) return { scanFrom: from.toString(), exhausted: false }
-  for (let window = 0; window < DEPOSIT_SCAN_WINDOWS_PER_SYNC && from <= upper; window++) {
-    const to = from + DEPOSIT_SCAN_WINDOW - 1n < upper ? from + DEPOSIT_SCAN_WINDOW - 1n : upper
-    const [log] = await client.getContractEvents({
+  const floor = await scanFloor(move, client, head, startedAtMs, deps.main.fromBlock)
+  const start = move.releaseScanFrom !== undefined ? BigInt(move.releaseScanFrom) : floor
+  if (!token) return { scanFrom: start.toString(), exhausted: false }
+  const { log, from } = await scanFirst(start, upper, (fromBlock, toBlock) =>
+    client.getContractEvents({
       address: token,
       abi: erc20Abi,
       eventName: "Transfer",
       args: { to: move.escrow },
-      fromBlock: from,
-      toBlock: to,
-    })
-    if (log?.transactionHash)
-      return { txHash: log.transactionHash, scanFrom: from.toString(), exhausted: false }
+      fromBlock,
+      toBlock,
+    }),
+  )
+  if (log?.transactionHash)
+    return { txHash: log.transactionHash, scanFrom: from.toString(), exhausted: false }
+  return { scanFrom: from.toString(), exhausted: from > upper }
+}
+
+/** The block a move's searches begin at: the floor it keeps, else a block before the burn's time, else the destination's first. */
+const scanFloor = (
+  move: Pick<SavingsMove, "depositScanFloor">,
+  client: SavingsMoveSettleDeps["publicClient"],
+  head: bigint,
+  startedAtMs: number | undefined,
+  fromBlock: bigint | undefined,
+): Promise<bigint> =>
+  move.depositScanFloor !== undefined
+    ? Promise.resolve(BigInt(move.depositScanFloor))
+    : startedAtMs !== undefined
+    ? blockAround(client, head, startedAtMs, fromBlock ?? 0n)
+    : Promise.resolve(fromBlock ?? 0n)
+
+/**
+ * The first log `read` returns between `start` and `upper`, a window at a time, at most
+ * {@link DEPOSIT_SCAN_WINDOWS_PER_SYNC} windows: the log with the window it was found in, or no
+ * log with the block the next search goes on from.
+ */
+async function scanFirst<L>(
+  start: bigint,
+  upper: bigint,
+  read: (fromBlock: bigint, toBlock: bigint) => Promise<readonly L[]>,
+): Promise<{ log?: L; from: bigint }> {
+  let from = start
+  for (let window = 0; window < DEPOSIT_SCAN_WINDOWS_PER_SYNC && from <= upper; window++) {
+    const to = from + DEPOSIT_SCAN_WINDOW - 1n < upper ? from + DEPOSIT_SCAN_WINDOW - 1n : upper
+    const [log] = await read(from, to)
+    if (log) return { log, from }
     from = to + 1n
   }
-  return { scanFrom: from.toString(), exhausted: from > upper }
+  return { from }
 }
 
 type SavingsDeposit = NonNullable<SavingsMove["deposit"]>
@@ -359,41 +371,32 @@ async function findDeposit(
     client.getBlockNumber(),
     client.getBlock({ blockTag: "finalized" }).then((block) => block.number),
   ])
-  const floor =
-    move.depositScanFloor !== undefined
-      ? BigInt(move.depositScanFloor)
-      : startedAtMs !== undefined
-      ? await blockAround(client, head, startedAtMs, destination.fromBlock ?? 0n)
-      : destination.fromBlock ?? 0n
+  const floor = await scanFloor(move, client, head, startedAtMs, destination.fromBlock)
   const cursor = move.depositScanFrom !== undefined ? BigInt(move.depositScanFrom) : undefined
   const start =
     move.depositScanFloor !== undefined && cursor !== undefined && cursor >= floor ? cursor : floor
-  const scanFloor = floor.toString()
-  let from = start
-  for (let window = 0; window < DEPOSIT_SCAN_WINDOWS_PER_SYNC && from <= head; window++) {
-    const to = from + DEPOSIT_SCAN_WINDOW - 1n < head ? from + DEPOSIT_SCAN_WINDOW - 1n : head
-    const [log] = await client.getContractEvents({
+  const { log, from } = await scanFirst(start, head, (fromBlock, toBlock) =>
+    client.getContractEvents({
       address: destination.portal,
       abi: OxidePortalAbi,
       eventName: "Deposit",
       args: { recipientCommitment: move.recipientCommitment },
-      fromBlock: from,
-      toBlock: to,
-    })
-    if (log) {
-      const deposit: SavingsDeposit = {
-        inboxIndex: log.args.index!.toString(),
-        amount: log.args.amount!.toString(),
-        claimed: false,
-        ...(log.transactionHash ? { txHash: log.transactionHash } : {}),
-        ...(log.blockNumber ? { blockNumber: log.blockNumber.toString() } : {}),
-      }
-      return { deposit, scanFrom: from.toString(), scanFloor }
+      fromBlock,
+      toBlock,
+    }),
+  )
+  if (log) {
+    const deposit: SavingsDeposit = {
+      inboxIndex: log.args.index!.toString(),
+      amount: log.args.amount!.toString(),
+      claimed: false,
+      ...(log.transactionHash ? { txHash: log.transactionHash } : {}),
+      ...(log.blockNumber ? { blockNumber: log.blockNumber.toString() } : {}),
     }
-    from = to + 1n
+    return { deposit, scanFrom: from.toString(), scanFloor: floor.toString() }
   }
   const next = from < finalized + 1n ? from : finalized + 1n
-  return { scanFrom: (next > start ? next : start).toString(), scanFloor }
+  return { scanFrom: (next > start ? next : start).toString(), scanFloor: floor.toString() }
 }
 
 /**

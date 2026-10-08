@@ -9,7 +9,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   TokenService,
   nextOperationId,
-  readPortalWithdrawalState,
   registerBroadcaster,
   type ContractService,
   type ObsidionAccount,
@@ -41,34 +40,29 @@ import {
 import { useSyncExternalStore } from "react"
 import { formatUnits, type Address, type Hex } from "viem"
 import { usdAtomicFloor } from "../../ui/format"
-import { getConfig, type ProfileAsset, type WebWalletConfig } from "../../config/env"
+import { getConfig, type WebWalletConfig } from "../../config/env"
 import { getAssetTuple, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
-import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
-import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
+import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { runOperation, type OperationHandle } from "../operations/operations"
 import {
   getWithdrawalStore,
+  noteSponsoredMine,
   ownSwapRecoverer,
   runBurn,
+  withdrawalOptions,
   type RescanToken,
 } from "../withdraw/withdrawGateway"
 import { getSavingsMoveStore } from "./savingsMoveStore"
 
-export const SAVINGS_ASSET = "sUSDS"
-
-/** The profile's savings asset; undefined where the profile lists none. */
-export const savingsAsset = (config: WebWalletConfig): ProfileAsset | undefined =>
-  config.assets.find((asset) => asset.symbol === SAVINGS_ASSET)
+const SAVINGS_ASSET = "sUSDS"
 
 const savingsAvailable = createExternalState(false)
 
-/** Demo mode has no deployment to find; it says so itself, so the nav shows Savings there too. */
-export const markSavingsAvailable = (found: boolean) => savingsAvailable.set(found)
 let savingsTuple: { key: string; tuple: Promise<OxideEnvTuple | undefined> } | undefined
 
 /**
@@ -283,7 +277,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       priced,
     )
     const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-    const portal = await readPortalWithdrawalState(client, tupleField(source, "portal"))
+    const options = await withdrawalOptions(source)
     const token = await sourceToken.fetchTokenInformation()
     // The escrow's deposit lands after the burn, so its search starts here; the burn's meta carries
     // it too, so a move rebuilt from the burn keeps it.
@@ -295,8 +289,6 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       nonce: build.nonce,
       recipientCommitment: build.recipientCommitment,
       amount: amount.toString(),
-      releaseTip: priced.releaseTip.toString(),
-      escrowTip: priced.escrowTip.toString(),
       depositScanFrom,
       depositScanFloor: depositScanFrom,
       startTime: record.startTime,
@@ -336,7 +328,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
             operationId: op.operationId,
             userAccount: deps.account,
             useRawAmount: true,
-            withdrawal: { tuple: source, portal, escrow: build.escrowOptions },
+            withdrawal: { ...options, escrow: build.escrowOptions },
           },
         )
       },
@@ -347,15 +339,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     const move = moves.get(record.localId) ?? (await moves.put(moveOf(record)))
     if (!result) return move
     onStage("submitting")
-    try {
-      if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
-      maybeRefuelFpc({
-        ...deps,
-        fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
-      })
-    } catch (err) {
-      console.warn("[savingsGateway] move mined; sponsor bookkeeping failed:", err)
-    }
+    noteSponsoredMine(deps, sponsor, "move")
     return move
   }
 
