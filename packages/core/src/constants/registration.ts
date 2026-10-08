@@ -14,8 +14,12 @@
  * - `packages/backend/account-service/.env.example`
  * - `packages/tooling/sandbox-env/scripts/sandboxRegistration.ts` sandbox constants
  * - `packages/launch-campaign-web/src/registration/registrationFee.ts` tag price default
+ * - `packages/launch-campaign-web/.env.example` ask
  * - `packages/desktop-download-web/content/{get-started.md,limits.md,faq.json}`
+ * - `packages/web-wallet/src/dev/mockOnboarding.ts` mock schedule
  * - `packages/web-wallet/scripts/ui-capture/plans/{registration-terms,insets}.json` step names
+ * - `packages/web-wallet/scripts/ui-capture/fixtures/{registration,processing}-seed.ts` seeded terms
+ * - `docs/paylink/golden-ticket.md` and `docs/limits-validation.md`
  */
 
 import type { RegistrationKind, RegistrationSchedule } from "../types/registration.js"

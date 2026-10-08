@@ -75,7 +75,7 @@ export function depositAmount(kind: RegistrationKind = "standard"): string | nul
 }
 
 /**
- * "$15 total · $5 tag + $10 opening balance", under the Buy CTA; null when this build asks for no
+ * "$10 total · $5 tag + $5 opening balance", under the Buy CTA; null when this build asks for no
  * deposit. An earned tag names its total alone: its tag price is waived.
  */
 export function buyTagHelper(kind: RegistrationKind = "standard"): string | null {
