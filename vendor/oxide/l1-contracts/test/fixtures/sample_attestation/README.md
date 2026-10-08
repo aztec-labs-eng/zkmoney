@@ -1,7 +1,7 @@
 # Sample Nitro attestation — oxide-tee enclave
 
-This bundle is a single live attestation pulled from a running staging enclave
-on 2026-05-28. It contains the raw COSE_Sign1
+This bundle is a single live attestation pulled from the running enclave at
+`http://34.235.159.150:8080/rpc` on 2026-05-28. It contains the raw COSE_Sign1
 document plus the cabundle and signing certificate broken out as PEM/DER for
 convenience.
 

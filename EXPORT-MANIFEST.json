@@ -1,0 +1,48 @@
+{
+  "source": "abcc902d8027319d546c012200911f72ca62dd1f",
+  "oxidePin": "37b9dac978608beebaf83f1ae3a53ab93d24cbb2",
+  "nitroPin": "55860bc2f7b934fa0337ca057ac18f0a53760c21",
+  "walletPackages": [
+    "@obsidion/auth-web",
+    "@obsidion/config-client",
+    "@obsidion/contracts",
+    "@obsidion/core",
+    "@obsidion/front-core",
+    "@obsidion/metrics-policy",
+    "@obsidion/oxide-build",
+    "@obsidion/passkey-web",
+    "@obsidion/proving-progress",
+    "@obsidion/sdk",
+    "@obsidion/web-ds",
+    "@obsidion/web-wallet"
+  ],
+  "oxidePackages": [
+    "@oxide/experiments",
+    "@oxide/l1-contracts",
+    "@oxide/noir-contracts.js",
+    "@oxide/oxide-client",
+    "@oxide/oxide-lib",
+    "@oxide/oxide-relayer",
+    "@oxide/refund-proof",
+    "@oxide/resolver-lib",
+    "@oxide/tee-enclave",
+    "@oxide/tee-proxy",
+    "@oxide/telemetry",
+    "@oxide/watcher-lib"
+  ],
+  "oxideSourceRoots": [
+    "enclave/systemd",
+    "l1-contracts",
+    "noir-projects/broadcaster_contract",
+    "noir-projects/frozen_deposit_refund",
+    "noir-projects/frozen_notes_refund",
+    "noir-projects/name_notification_test_contract",
+    "noir-projects/oxide_lib",
+    "noir-projects/oxide_token_contract",
+    "noir-projects/oxide_token_lib",
+    "noir-projects/passkey_test_account_contract",
+    "noir-projects/refund_lib",
+    "noir-projects/resolver_circuit",
+    "noir-projects/unprocessed_deposit_refund"
+  ]
+}

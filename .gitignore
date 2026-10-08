@@ -7,6 +7,8 @@ note.md
 temp.md
 dist
 dest
+vendor/oxide/yarn-project/*/tsconfig.build.json
+vendor/oxide/yarn-project/*/tsconfig.export.json
 .env
 # Local-only env files for compose stack (e.g. .env.dev, .env.local, .env.testnet).
 # Keep .env.example tracked (negation below).
@@ -21,6 +23,8 @@ dest
 .tsbuildinfo
 .eslintcache
 *.pem
+!vendor/oxide/l1-contracts/test/fixtures/sample_attestation/*.pem
+!vendor/oxide/l1-contracts/test/fixtures/sample_attestation/cabundle/*.pem
 *.local.md
 
 # Compound-engineering session artifacts (brainstorms, plans, solutions)

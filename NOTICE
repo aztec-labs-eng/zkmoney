@@ -6,8 +6,7 @@ third-party material below, which keeps its own license.
 
 Sen font
   Files: packages/design-system/fonts/Sen-VariableFont.ttf,
-         packages/web-wallet/public/fonts/Sen-VariableFont.ttf,
-         packages/web-wallet-desktop/assets/Sen-VariableFont.ttf
+         packages/web-wallet/public/fonts/Sen-VariableFont.ttf
   Copyright 2023 The Sen Project Authors (https://github.com/philatype/Sen/)
   License: SIL Open Font License 1.1 (see OFL.txt next to each copy)
 

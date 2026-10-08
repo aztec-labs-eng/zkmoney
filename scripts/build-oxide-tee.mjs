@@ -17,22 +17,16 @@
 //      (emits src/abis/*.ts from the Foundry JSON).
 //   5. Stub the three refund-circuit artifacts under
 //      `vendor/oxide/noir-projects/{frozen_notes_refund,frozen_deposit_refund,unprocessed_deposit_refund}/target/`
-//      if `pnpm build:oxide-circuits` did not compile them — needed only because
-//      oxide-client's index re-exports modules that JSON-import these. The wallet
-//      does not use the frozen-archive refund path, so it does not read them.
+//      — needed only because oxide-client's index re-exports modules that
+//      JSON-import these. The frozen-archive refund path isn't exercised here;
+//      runtime values are unused.
 //   6. tsc-build each yarn-project/ package in topological order.
-//
-// With `--relayer`, it then builds the Oxide relayer on top of that subset:
-//   7. Generate the @oxide/noir-contracts.js bindings from the Broadcaster and
-//      OxideToken artifacts that `pnpm build-contracts` compiles.
-//   8. tsc-build noir-contracts.js, telemetry, watcher-lib and oxide-relayer.
 //
 // Steps 1-5 are gated by sentinel files so subsequent runs short-circuit;
 // the script is idempotent and a full from-cold run is ~60-120s.
 
 import { execFileSync } from "node:child_process"
 import {
-  copyFileSync,
   existsSync,
   statSync,
   readdirSync,
@@ -43,7 +37,6 @@ import {
 } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { isDeepStrictEqual } from "node:util"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(HERE, "..")
@@ -97,6 +90,7 @@ const SENTINELS = {
 // resolver-lib mirrors resolver_circuit/content_hash.nr (SIPA-resolution parity) and depends on oxide-lib.
 // tee-enclave hosts LocalTeeSigner (the sandbox in-process signer) and depends on oxide-lib.
 // refund-proof bundles the frozen/unprocessed refund circuits oxide-client re-exports.
+// experiments holds the experiments' clients and depends on l1-contracts and oxide-client.
 const PACKAGES = [
   "oxide-lib",
   "resolver-lib",
@@ -104,11 +98,8 @@ const PACKAGES = [
   "l1-contracts",
   "refund-proof",
   "oxide-client",
+  "experiments",
 ]
-
-const BUILD_RELAYER = process.argv.includes("--relayer")
-// Topological order, on top of PACKAGES: the relayer imports all three.
-const RELAYER_PACKAGES = ["noir-contracts.js", "telemetry", "watcher-lib", "oxide-relayer"]
 
 function newestMtime(dir) {
   let newest = 0
@@ -136,8 +127,10 @@ function run(cmd, args, cwd) {
 // "nothing to invalidate", not a build failure. `OXIDE_VENDOR_SHA` supplies it
 // where git is unavailable but the stamp is still wanted.
 const VENDOR_SHA_STAMP = resolve(L1_CONTRACTS, "out/.vendor-sha")
+const exportManifest = resolve(REPO_ROOT, "EXPORT-MANIFEST.json")
 const vendorSha =
   process.env.OXIDE_VENDOR_SHA?.trim() ||
+  (existsSync(exportManifest) ? JSON.parse(readFileSync(exportManifest, "utf8")).oxidePin : "") ||
   (() => {
     try {
       return execFileSync("git", ["-C", VENDOR_ROOT, "rev-parse", "HEAD"], {
@@ -161,7 +154,7 @@ if (
   // survives as an orphan importing symbols the regenerated modules no longer export — and the
   // mtime check below sees a dest/ newer than src/ and skips the package entirely. Neither the
   // failure nor the skip is visible here: it surfaces later as a SyntaxError from a consumer.
-  for (const pkg of [...PACKAGES, ...RELAYER_PACKAGES]) {
+  for (const pkg of PACKAGES) {
     rmSync(resolve(YARN_PROJECT, pkg, "dest"), { recursive: true, force: true })
   }
 }
@@ -194,8 +187,8 @@ if (vendorSha) writeFileSync(VENDOR_SHA_STAMP, `${vendorSha}\n`)
 
 // Stub the three refund-circuit artifacts that @oxide/refund-proof
 // JSON-imports (frozen_notes_refund, frozen_deposit_refund,
-// unprocessed_deposit_refund), unless `pnpm build:oxide-circuits` compiled
-// them. The wallet does not use the frozen-archive refund path.
+// unprocessed_deposit_refund). Runtime values are unused here — the
+// frozen-archive refund path isn't exercised by the wallet.
 for (const stub of [
   SENTINELS.frozenNotesRefundArtifact,
   SENTINELS.frozenDepositRefundArtifact,
@@ -235,7 +228,7 @@ if (!tsc) {
 // generated @oxide/noir-contracts.js bindings, and the barrel index.ts
 // re-exports them, so all three drop out. Consumers import oxide-client's
 // bindings-free subpaths (broadcaster_calls.js, sipa_event_calls.js,
-// swap_on_withdraw.js, …), never the barrel.
+// withdraw_escrows/swap.js, …), never the barrel.
 //
 // tee-enclave's src/testing/ holds worker entrypoints that only its own *.test.ts
 // spawn, by URL, for Node to run under native type stripping — so they import with
@@ -247,28 +240,28 @@ const EXTRA_EXCLUDES = {
   "tee-enclave": ["src/testing/**"],
 }
 
-// A vendored tsconfig.build.json with the same settings is left as Oxide wrote it.
 function writeBuildConfig(pkgDir, pkg) {
   const overridePath = resolve(pkgDir, "tsconfig.build.json")
-  const config = {
-    extends: "./tsconfig.json",
-    exclude: ["**/*.test.ts", ...(EXTRA_EXCLUDES[pkg] ?? [])],
-  }
-  if (
-    !existsSync(overridePath) ||
-    !isDeepStrictEqual(JSON.parse(readFileSync(overridePath, "utf8")), config)
-  ) {
-    writeFileSync(overridePath, JSON.stringify(config, null, 2) + "\n")
-  }
+  writeFileSync(
+    overridePath,
+    JSON.stringify(
+      {
+        extends: "./tsconfig.json",
+        exclude: ["**/*.test.ts", ...(EXTRA_EXCLUDES[pkg] ?? [])],
+      },
+      null,
+      2,
+    ) + "\n",
+  )
   return overridePath
 }
 
-function buildPackage(pkg) {
+for (const pkg of PACKAGES) {
   const dir = resolve(YARN_PROJECT, pkg)
   const dest = resolve(dir, "dest")
   const src = resolve(dir, "src")
   if (existsSync(dest) && newestMtime(src) <= newestMtime(dest)) {
-    return
+    continue
   }
   console.error(`Building @oxide/${pkg} dest/ ...`)
   const buildConfig = writeBuildConfig(dir, pkg)
@@ -281,75 +274,4 @@ function buildPackage(pkg) {
     rmSync(dest, { recursive: true, force: true })
     throw err
   }
-}
-
-for (const pkg of PACKAGES) buildPackage(pkg)
-
-// --- Relayer (--relayer) ------------------------------------------------------
-
-// The contracts @oxide/noir-contracts.js binds: [noir package, contract name]. The compiled
-// artifact is `<package>-<contract>.json` in the `pnpm build-contracts` output. Oxide's
-// generate-types.sh also binds a passkey test account, which is not vendored and which the
-// relayer does not import.
-const BOUND_CONTRACTS = [
-  ["broadcaster_contract", "Broadcaster"],
-  ["oxide_token_contract", "OxideToken"],
-]
-const COMPILED_CONTRACTS = resolve(REPO_ROOT, "packages/contracts/src/artifacts/target")
-const NOIR_CONTRACTS_JS = resolve(YARN_PROJECT, "noir-contracts.js")
-
-// Types each artifact JSON as a NoirCompiledContract, as generate-types.sh does, so tsc does not
-// infer the multi-MB literal.
-const ARTIFACT_DECLARATION = `import { type NoirCompiledContract } from '@aztec/aztec.js/abi';
-const circuit: NoirCompiledContract;
-export = circuit;
-`
-
-// Does what Oxide's generate-types.sh does for BOUND_CONTRACTS, with the `aztec codegen` of the
-// Aztec toolchain: generate-types.sh expects @aztec/builder in a yarn node_modules tree.
-function generateNoirBindings() {
-  const contracts = BOUND_CONTRACTS.map(([pkg, name]) => {
-    const file = `${pkg}-${name}.json`
-    return { name, file, compiled: resolve(COMPILED_CONTRACTS, pkg, file) }
-  })
-  const missing = contracts.filter((c) => !existsSync(c.compiled))
-  if (missing.length > 0) {
-    console.error(`ERROR: ${missing.map((c) => c.compiled).join(", ")} not found.`)
-    console.error("Run `pnpm build-contracts` first.")
-    process.exit(1)
-  }
-
-  const srcDir = resolve(NOIR_CONTRACTS_JS, "src")
-  const artifactsDir = resolve(NOIR_CONTRACTS_JS, "artifacts")
-  const current = contracts.every((c) => {
-    const binding = resolve(srcDir, `${c.name}.ts`)
-    return existsSync(binding) && statSync(c.compiled).mtimeMs <= statSync(binding).mtimeMs
-  })
-  if (current) return
-
-  console.error("Generating @oxide/noir-contracts.js bindings ...")
-  for (const dir of [srcDir, artifactsDir]) {
-    rmSync(dir, { recursive: true, force: true })
-    mkdirSync(dir, { recursive: true })
-  }
-  for (const c of contracts) {
-    copyFileSync(c.compiled, resolve(artifactsDir, c.file))
-    writeFileSync(
-      resolve(artifactsDir, c.file.replace(/\.json$/, ".d.json.ts")),
-      ARTIFACT_DECLARATION,
-    )
-  }
-  run("aztec", ["codegen", "--force", "-o", "src", "artifacts"], NOIR_CONTRACTS_JS)
-  const names = contracts.map((c) => `  '${c.name}',`).join("\n")
-  writeFileSync(
-    resolve(srcDir, "index.ts"),
-    `/* Autogenerated file, do not edit! */\n\n` +
-      `/** Names of the contracts whose bindings this package exports. */\n` +
-      `export const ContractNames = [\n${names}\n];\n`,
-  )
-}
-
-if (BUILD_RELAYER) {
-  generateNoirBindings()
-  for (const pkg of RELAYER_PACKAGES) buildPackage(pkg)
 }

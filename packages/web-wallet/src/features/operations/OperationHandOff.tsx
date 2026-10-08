@@ -8,6 +8,7 @@ import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } 
 import { provingProgress } from "@obsidion/proving-progress"
 import type { OperationRecord } from "@obsidion/front-core"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
+import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { flowCopy } from "./operationCopy"
 import { currentOperation, getOperationStore } from "./operations"
 
@@ -18,9 +19,15 @@ export interface OperationHandOffProps {
   onCancel?: () => void
   /**
    * The working beat, for a flow that draws its own; `PayWorking` otherwise. `label` names a child
-   * operation the root runs, in place of the preparing text.
+   * operation the root runs, in place of the preparing text. `hint` is the passkey advice to place
+   * under the stage; absent once the prompt is over.
    */
-  renderWorking?: (beat: PayWorkingBeat, label?: string) => ReactNode
+  renderWorking?: (beat: PayWorkingBeat, label?: string, hint?: ReactNode) => ReactNode
+  /**
+   * `sent` holds the beat through the proof, for a flow whose next screen would compete with it:
+   * it leaves once the operation is sent.
+   */
+  until?: "handoff" | "sent"
 }
 
 /** Settled, or `sent` and released: the chain has it, and nothing is left for this page to show. */
@@ -28,7 +35,12 @@ function leftPage(root: OperationRecord, live: boolean): boolean {
   return !live && (root.state === "settled" || root.state === "sent")
 }
 
-export function OperationHandOff({ onLeave, onCancel, renderWorking }: OperationHandOffProps) {
+export function OperationHandOff({
+  onLeave,
+  onCancel,
+  renderWorking,
+  until = "handoff",
+}: OperationHandOffProps) {
   const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
   const [, refresh] = useReducer((n: number) => n + 1, 0)
   const rootId = useRef<string | undefined>(undefined)
@@ -47,6 +59,11 @@ export function OperationHandOff({ onLeave, onCancel, renderWorking }: Operation
     const check = () => {
       rootId.current ??= currentOperation(store.list())?.operationId
       const root = rootId.current ? store.get(rootId.current) : null
+      if (until === "sent") {
+        if (root?.state === "sent" || root?.state === "settled") return leave()
+        if (root?.provingStartedAt !== undefined) setBeat("proving")
+        return refresh()
+      }
       if (root?.provingStartedAt !== undefined) leave()
       else if (root && leftPage(root, store.isLive(root.operationId))) leave()
       else refresh()
@@ -58,18 +75,22 @@ export function OperationHandOff({ onLeave, onCancel, renderWorking }: Operation
       offLive()
       offList()
     }
-  }, [leave])
+  }, [leave, until])
 
   useEffect(() => {
     const onStart = () => setBeat("signing")
-    const onEnd = (e: { failed?: boolean }) => !e.failed && leave()
+    const onEnd = (e: { failed?: boolean }) => {
+      if (e.failed) return
+      if (until === "sent") setBeat("proving")
+      else leave()
+    }
     provingProgress.on("signing-start", onStart)
     provingProgress.on("signing-end", onEnd)
     return () => {
       provingProgress.off("signing-start", onStart)
       provingProgress.off("signing-end", onEnd)
     }
-  }, [leave])
+  }, [leave, until])
 
   const store = getOperationStore()
   const root = rootId.current
@@ -77,9 +98,11 @@ export function OperationHandOff({ onLeave, onCancel, renderWorking }: Operation
     ? store.list().find((r) => r.parent === root && store.isLive(r.operationId))
     : undefined
   const label = child ? flowCopy(child.flow).live : undefined
+  // Up from the first beat: the browser's sheet is modal, so the line should be up before it.
+  const hint = beat === "proving" ? undefined : <LocalPasskeyHint />
   return renderWorking ? (
-    renderWorking(beat, label)
+    renderWorking(beat, label, hint)
   ) : (
-    <PayWorking beat={beat} label={label} onCancel={onCancel} />
+    <PayWorking beat={beat} label={label} onCancel={onCancel} hint={hint} />
   )
 }

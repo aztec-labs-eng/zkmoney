@@ -1,11 +1,11 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { SwapOnWithdrawOutput } from "@obsidion/sdk"
+import type { SwapEscrowOutput } from "@obsidion/sdk"
 import daiIcon from "../../assets/deposit/dai.svg"
 import usdcIcon from "../../assets/deposit/USDCToken.svg"
 import usdtIcon from "../../assets/deposit/USDTToken.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 
-export type WithdrawalReceiveAsset = "DAI" | SwapOnWithdrawOutput
+export type WithdrawalReceiveAsset = SwapEscrowOutput
 
 export interface WithdrawalReceiveAssetOption {
   id: WithdrawalReceiveAsset
@@ -23,15 +23,20 @@ export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] 
   { id: "ETH", symbol: "ETH", name: "Ether", icon: ethIcon, direct: false },
 ]
 
+/** Native ETH is not an ERC20, so its network row drops the token standard. */
+export function withdrawalNetworkLabel(asset: WithdrawalReceiveAsset | undefined): string {
+  return asset === "ETH" ? "Ethereum" : "Ethereum (ERC20)"
+}
+
 /**
  * The choices to actually offer. A swap route needs the factory whose counterfactual escrow the
  * burn pays; without it there is nowhere to burn to, so offering the route would strand the DAI.
  * Fail closed instead — DAI always works.
  */
 export function withdrawalReceiveAssets(
-  tuple: Pick<OxideEnvTuple, "swapEscrowFactory">,
+  tuple: Pick<OxideEnvTuple, "swapEscrowFactoryV2">,
 ): readonly WithdrawalReceiveAssetOption[] {
-  const swapReady = tuple.swapEscrowFactory != null
+  const swapReady = tuple.swapEscrowFactoryV2 != null
   return swapReady ? WITHDRAWAL_RECEIVE_ASSETS : WITHDRAWAL_RECEIVE_ASSETS.filter((o) => o.direct)
 }
 

@@ -22,6 +22,7 @@ import {
   DEFAULT_CONTRACTS,
   OxideTokenContract,
   OxideTupleUnresolvedError,
+  ensureContractRegisteredInPXE,
   type Transfer as TransferEvent,
 } from "@obsidion/contracts"
 import {
@@ -39,6 +40,15 @@ import type {
 } from "../oxide/index.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import { buildTokenOperationCall } from "./tokenOperationCall.js"
+
+/** What fixes a sponsored exit's intent: who burns, how much, and where the withdrawal goes. */
+export interface SponsoredExitPlanOptions {
+  userAccount?: ObsidionAccount
+  useRawAmount?: boolean
+  withdrawal: WithdrawalOptions
+  /** Paid to the first prover of the burn's checkpoint, out of `amount`. */
+  proverTip?: bigint
+}
 
 export type Token = {
   address: string
@@ -127,6 +137,13 @@ export class TokenService extends ServiceContractBase {
     await service.ensureContractsRegistered()
 
     if (contractAddress) {
+      // Another asset's token, or a retired deployment's, can be new to this PXE.
+      await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, contractAddress, () =>
+        service.contractService.getArtifactForContract(
+          DEFAULT_CONTRACTS.oxideToken,
+          contractAddress,
+        ),
+      )
       service.contractAddress = contractAddress
     } else {
       // Try to resolve existing address
@@ -562,8 +579,9 @@ export class TokenService extends ServiceContractBase {
    * The consolidated bridge holds the balance state directly, so there is no
    * cross-contract burn and no `authwit_nonce`. The burn settles into the
    * deployment's plain withdrawal executor, which pays `WITHDRAW_RELAYER_TIP` to
-   * the relayer and the rest to `l1Recipient` (see `planWithdrawal`); the prover
-   * tip is `0n`.
+   * the relayer and the rest to `l1Recipient` (see `planWithdrawal`). The portal
+   * keeps `proverTip` (default `0n`) off the top for the first prover of the burn's
+   * checkpoint.
    *
    * Routed through `buildTeeOperation + sendAndWait`, so the final
    * `BatchCall.send` flows back through `wallet.sendTx` and the
@@ -574,6 +592,8 @@ export class TokenService extends ServiceContractBase {
     amount: string,
     options: MethodOptions<{
       withdrawal: WithdrawalOptions
+      /** Paid to the first prover of the burn's checkpoint, out of `amount`. */
+      proverTip?: bigint
       userAccount?: Account
       useRawAmount?: boolean
       /**
@@ -636,7 +656,12 @@ export class TokenService extends ServiceContractBase {
           this.wallet,
           this.contractService,
           tokenContract.address,
-          { from: userAccount.getAddress(), recipient: l1Recipient, amount: rawAmount },
+          {
+            from: userAccount.getAddress(),
+            recipient: l1Recipient,
+            amount: rawAmount,
+            proverTip: options.proverTip,
+          },
           options.withdrawal,
         )
         const { batchCall, sendOpts } = await buildTeeOperation(
@@ -858,6 +883,8 @@ export class TokenService extends ServiceContractBase {
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
       withdrawal: WithdrawalOptions
+      /** See {@link exitToL1Private}. */
+      proverTip?: bigint
     }>,
   ): Promise<{
     txHash: string
@@ -866,15 +893,16 @@ export class TokenService extends ServiceContractBase {
     humanReadableAmount: string
     l1Recipient: string
   }> {
-    await this.ensureContractsRegistered()
-
-    const userAccount = options?.userAccount ?? this.account
-    if (!(userAccount instanceof ObsidionAccount)) {
-      throw new Error("exitToL1PrivateSponsored requires an ObsidionAccount user")
-    }
-    const user = userAccount.getAddress()
-    const useRawAmount = options?.useRawAmount ?? false
-    const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
+    const {
+      userAccount,
+      user,
+      rawAmount,
+      tokenContract,
+      fpcArtifact,
+      chainInfo,
+      planned,
+      intentHash,
+    } = await this.planSponsoredExit(l1Recipient, amount, sponsor, options, Fr.random())
 
     this.emitInit()
     const humanReadableAmount = await this.formatAmount(rawAmount)
@@ -886,26 +914,7 @@ export class TokenService extends ServiceContractBase {
       options,
     )
 
-    const tokenContract = await this.getTokenContract()
-    const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
-    const { chainId, version } = await chainInfoFields(this.wallet)
-
-    // The FPC dispatches `withdraw(from=user, ...)` directly, so the user authorizes
-    // {caller: FPC, action: withdraw} as an intent; the fresh nonce salts the authwit hash so
-    // repeat withdrawals with identical parameters never collide on the authwit nullifier.
-    const planned = await planWithdrawal(
-      this.wallet,
-      this.contractService,
-      tokenContract.address,
-      { from: user, recipient: l1Recipient, amount: rawAmount, authwitNonce: Fr.random() },
-      options.withdrawal,
-    )
     const withdrawOp: Operation = planned.operation
-    const withdrawInteraction = buildTokenOperationCall(tokenContract, withdrawOp, [])
-    const intentHash = await computeAuthWitMessageHash(
-      { caller: sponsor.fpcAddress, action: withdrawInteraction },
-      { chainId, version },
-    )
     const authorized = await authorizeSponsoredBatch(
       this.wallet,
       this.contractService,
@@ -913,7 +922,7 @@ export class TokenService extends ServiceContractBase {
       user,
       userAccount.getAuthProvider(),
       [intentHash],
-      { chainId, version },
+      chainInfo,
     )
 
     const op = await buildSponsoredTeeOperation(
@@ -965,6 +974,61 @@ export class TokenService extends ServiceContractBase {
       amount: rawAmount,
       humanReadableAmount,
       l1Recipient: l1Recipient.toString(),
+    }
+  }
+
+  /**
+   * A sponsored exit as its batch carries it. The FPC dispatches `withdraw(from=user, ...)`, so the
+   * user authorizes {caller: FPC, action: withdraw} as an intent; the nonce salts the authwit hash
+   * so exits with identical parameters never collide on the authwit nullifier.
+   */
+  private async planSponsoredExit(
+    l1Recipient: EthAddress,
+    amount: string,
+    sponsor: ClaimSponsorContext,
+    options: SponsoredExitPlanOptions,
+    authwitNonce: Fr,
+  ) {
+    await this.ensureContractsRegistered()
+
+    const userAccount = options.userAccount ?? this.account
+    if (!(userAccount instanceof ObsidionAccount)) {
+      throw new Error("exitToL1PrivateSponsored requires an ObsidionAccount user")
+    }
+    const user = userAccount.getAddress()
+    const rawAmount = options.useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
+    const tokenContract = await this.getTokenContract()
+    const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
+    const chainInfo = await chainInfoFields(this.wallet)
+    const planned = await planWithdrawal(
+      this.wallet,
+      this.contractService,
+      tokenContract.address,
+      {
+        from: user,
+        recipient: l1Recipient,
+        amount: rawAmount,
+        proverTip: options.proverTip,
+        authwitNonce,
+      },
+      options.withdrawal,
+    )
+    const intentHash = await computeAuthWitMessageHash(
+      {
+        caller: sponsor.fpcAddress,
+        action: buildTokenOperationCall(tokenContract, planned.operation, []),
+      },
+      chainInfo,
+    )
+    return {
+      userAccount,
+      user,
+      rawAmount,
+      tokenContract,
+      fpcArtifact,
+      chainInfo,
+      planned,
+      intentHash,
     }
   }
 

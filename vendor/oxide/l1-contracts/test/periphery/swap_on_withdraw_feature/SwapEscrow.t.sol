@@ -1,17 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {UniswapV2Library} from "@uniswap/universal-router/contracts/modules/uniswap/v2/UniswapV2Library.sol";
+import {EscrowBase} from "@periphery/EscrowBase.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
-import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {SwapEscrow} from "@periphery/swap_on_withdraw_feature/SwapEscrow.sol";
-import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
+import {SwapEscrowFactory} from "@periphery/swap_on_withdraw_feature/SwapEscrowFactory.sol";
+import {NonPayableRecipient} from "@test/periphery/EscrowRecoveryTestBase.sol";
+import {MockUniswapV2Pair} from "./MockUniswapV2Pair.sol";
 import {SwapEscrowTestBase} from "./SwapEscrowTestBase.sol";
 
-contract NonPayableRecipient {}
+contract ReenteringRecipient {
+  SwapEscrowFactory internal immutable FACTORY;
+  SwapEscrow.Args internal $args;
+  uint256 public reentries;
+
+  constructor(SwapEscrowFactory _factory) {
+    FACTORY = _factory;
+  }
+
+  function setArgs(SwapEscrow.Args calldata _args) external {
+    $args = _args;
+  }
+
+  receive() external payable {
+    reentries++;
+    FACTORY.deployAndExecute($args);
+  }
+}
 
 contract SwapEscrowTest is SwapEscrowTestBase {
   uint256 internal constant SWAPPED = AMOUNT - TIP;
+  uint256 internal constant GAS_DAI = 20e18;
   uint256 internal constant STABLE_MIN_OUT = 2_450_250_000;
   uint256 internal constant ETH_MIN_OUT = 970_200_000_000_000_000;
   uint256 internal constant STABLE_MIN_OUT_RATE = 99e4;
@@ -29,6 +49,7 @@ contract SwapEscrowTest is SwapEscrowTestBase {
     address escrow = _fundAndDeploy(_args(0), AMOUNT);
 
     assertEq(router.callCount(), 0);
+    assertEq(pair.callCount(), 0);
     assertEq(threePool.callCount(), 1);
     assertEq(threePool.lastI(), 0);
     assertEq(threePool.lastJ(), 1);
@@ -226,276 +247,14 @@ contract SwapEscrowTest is SwapEscrowTestBase {
 
     bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
     vm.expectEmit(true, true, true, true, escrow);
-    emit SwapEscrow.SwapEscrowRecovered(address(dai), target, AMOUNT);
+    emit EscrowBase.EscrowRecovered(address(dai), target, AMOUNT);
     vm.prank(makeAddr("anyone"));
-    SwapEscrow(escrow)
+    SwapEscrow(payable(escrow))
       .recoverERC20(RECOVERY_SALT, address(account), signature, target, address(dai), RECOVERY_NONCE, deadline);
 
     assertEq(dai.balanceOf(target), AMOUNT);
     assertEq(dai.balanceOf(escrow), 0);
-    assertTrue(SwapEscrow(escrow).usedNonces(RECOVERY_NONCE));
-  }
-
-  function test_RecoverERC20RejectsReplayedNonce() external {
-    address escrow = _deployedEscrowWithDai(AMOUNT);
-    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
-    SwapEscrow(escrow)
-      .recoverERC20(RECOVERY_SALT, address(account), signature, target, address(dai), RECOVERY_NONCE, deadline);
-
-    dai.mint(escrow, AMOUNT);
-    vm.expectRevert(SwapEscrow.SwapEscrow__NonceAlreadyUsed.selector);
-    SwapEscrow(escrow)
-      .recoverERC20(RECOVERY_SALT, address(account), signature, target, address(dai), RECOVERY_NONCE, deadline);
-  }
-
-  function test_RecoverERC20RejectsWrongSigner() external {
-    address escrow = _deployedEscrowWithDai(AMOUNT);
-    bytes memory signature = _sign(
-      _p256Key("mallory"), keccak256(abi.encode(escrow, block.chainid, target, address(dai), RECOVERY_NONCE, deadline))
-    );
-
-    vm.expectRevert(SwapEscrow.SwapEscrow__InvalidSignature.selector);
-    SwapEscrow(escrow)
-      .recoverERC20(RECOVERY_SALT, address(account), signature, target, address(dai), RECOVERY_NONCE, deadline);
-  }
-
-  function test_RecoverERC20RejectsWrongSalt() external {
-    address escrow = _deployedEscrowWithDai(AMOUNT);
-    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
-
-    vm.expectRevert(SwapEscrow.SwapEscrow__RecoveryCommitmentMismatch.selector);
-    SwapEscrow(escrow)
-      .recoverERC20(
-        keccak256("wrong-salt"), address(account), signature, target, address(dai), RECOVERY_NONCE, deadline
-      );
-  }
-
-  function test_RecoverERC20RejectsAccountOutsideTheCommitment() external {
-    address escrow = _deployedEscrowWithDai(AMOUNT);
-    (address otherBootstrap, uint256 otherBootstrapKey) = makeAddrAndKey("other-bootstrap");
-    OxideAccount other = OxideAccount(payable(accountFactory.deploy(otherBootstrap)));
-    bytes32 digest = keccak256(abi.encode(escrow, block.chainid, target, address(dai), RECOVERY_NONCE, deadline));
-    bytes memory signature =
-      AccountSignatures.k1(otherBootstrapKey, AccountSignatures.personalSignDigest(address(other), digest));
-
-    vm.expectRevert(SwapEscrow.SwapEscrow__RecoveryCommitmentMismatch.selector);
-    SwapEscrow(escrow)
-      .recoverERC20(RECOVERY_SALT, address(other), signature, target, address(dai), RECOVERY_NONCE, deadline);
-  }
-
-  function test_RecoverERC20RejectsPasskeySignatureOverRawDigest() external {
-    address escrow = _deployedEscrowWithDai(AMOUNT);
-    bytes memory signature = AccountSignatures.r1(
-      PASSKEY_INDEX,
-      passkey,
-      keccak256(abi.encode(escrow, block.chainid, target, address(dai), RECOVERY_NONCE, deadline))
-    );
-
-    vm.expectRevert(SwapEscrow.SwapEscrow__InvalidSignature.selector);
-    SwapEscrow(escrow)
-      .recoverERC20(RECOVERY_SALT, address(account), signature, target, address(dai), RECOVERY_NONCE, deadline);
-  }
-
-  function test_RecoverERC20RejectsSignatureForAnotherTarget() external {
-    address escrow = _deployedEscrowWithDai(AMOUNT);
-    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
-
-    vm.expectRevert(SwapEscrow.SwapEscrow__InvalidSignature.selector);
-    SwapEscrow(escrow)
-      .recoverERC20(
-        RECOVERY_SALT, address(account), signature, makeAddr("thief"), address(dai), RECOVERY_NONCE, deadline
-      );
-  }
-
-  function test_RecoverERC20AcceptsSignatureExactlyAtDeadline() external {
-    address escrow = _deployedEscrowWithDai(AMOUNT);
-    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
-
-    vm.warp(deadline);
-    SwapEscrow(escrow)
-      .recoverERC20(RECOVERY_SALT, address(account), signature, target, address(dai), RECOVERY_NONCE, deadline);
-    assertEq(dai.balanceOf(target), AMOUNT);
-  }
-
-  function test_RecoverERC20RejectsExpiredSignature() external {
-    address escrow = _deployedEscrowWithDai(AMOUNT);
-    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
-
-    vm.warp(deadline + 1);
-    vm.expectRevert(abi.encodeWithSelector(SwapEscrow.SwapEscrow__RecoveryExpired.selector, deadline));
-    SwapEscrow(escrow)
-      .recoverERC20(RECOVERY_SALT, address(account), signature, target, address(dai), RECOVERY_NONCE, deadline);
-  }
-
-  function test_RecoverERC20RejectsSignatureForAnotherDeadline() external {
-    address escrow = _deployedEscrowWithDai(AMOUNT);
-    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
-
-    vm.expectRevert(SwapEscrow.SwapEscrow__InvalidSignature.selector);
-    SwapEscrow(escrow)
-      .recoverERC20(RECOVERY_SALT, address(account), signature, target, address(dai), RECOVERY_NONCE, deadline + 1);
-  }
-
-  function test_RecoverERC20RevertsOnEmptyBalance() external {
-    address escrow = _deployedEscrowWithDai(0);
-    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
-
-    vm.expectRevert(SwapEscrow.SwapEscrow__EmptyBalance.selector);
-    SwapEscrow(escrow)
-      .recoverERC20(RECOVERY_SALT, address(account), signature, target, address(dai), RECOVERY_NONCE, deadline);
-  }
-
-  function test_RecoverETHSendsBalanceToTarget() external {
-    address escrow = _deployedEscrowWithDai(0);
-    vm.deal(escrow, 1 ether);
-
-    bytes memory signature = _signRecoverETH(escrow, target, RECOVERY_NONCE, deadline);
-    vm.expectEmit(true, true, true, true, escrow);
-    emit SwapEscrow.SwapEscrowRecovered(address(0), target, 1 ether);
-    SwapEscrow(escrow).recoverETH(RECOVERY_SALT, address(account), signature, target, RECOVERY_NONCE, deadline);
-
-    assertEq(target.balance, 1 ether);
-    assertEq(escrow.balance, 0);
-    assertTrue(SwapEscrow(escrow).usedNonces(RECOVERY_NONCE));
-  }
-
-  function test_RecoverETHRejectsExpiredSignature() external {
-    address escrow = _deployedEscrowWithDai(0);
-    vm.deal(escrow, 1 ether);
-    bytes memory signature = _signRecoverETH(escrow, target, RECOVERY_NONCE, deadline);
-
-    vm.warp(deadline + 1);
-    vm.expectRevert(abi.encodeWithSelector(SwapEscrow.SwapEscrow__RecoveryExpired.selector, deadline));
-    SwapEscrow(escrow).recoverETH(RECOVERY_SALT, address(account), signature, target, RECOVERY_NONCE, deadline);
-  }
-
-  function test_RecoverETHRejectsErc20Digest() external {
-    address escrow = _deployedEscrowWithDai(0);
-    vm.deal(escrow, 1 ether);
-    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
-
-    vm.expectRevert(SwapEscrow.SwapEscrow__InvalidSignature.selector);
-    SwapEscrow(escrow).recoverETH(RECOVERY_SALT, address(account), signature, target, RECOVERY_NONCE, deadline);
-  }
-
-  function test_RecoverETHRevertsWhenTargetRejectsEth() external {
-    address escrow = _deployedEscrowWithDai(0);
-    vm.deal(escrow, 1 ether);
-    address rejecting = address(new NonPayableRecipient());
-    bytes memory signature = _signRecoverETH(escrow, rejecting, RECOVERY_NONCE, deadline);
-
-    vm.expectRevert(SwapEscrow.SwapEscrow__EthTransferFailed.selector);
-    SwapEscrow(escrow).recoverETH(RECOVERY_SALT, address(account), signature, rejecting, RECOVERY_NONCE, deadline);
-  }
-
-  function test_RecoveryNonceIsSharedAcrossTokenAndEth() external {
-    address escrow = _deployedEscrowWithDai(AMOUNT);
-    vm.deal(escrow, 1 ether);
-    SwapEscrow(escrow)
-      .recoverETH(
-        RECOVERY_SALT,
-        address(account),
-        _signRecoverETH(escrow, target, RECOVERY_NONCE, deadline),
-        target,
-        RECOVERY_NONCE,
-        deadline
-      );
-
-    bytes memory signature = _signRecoverERC20(escrow, target, address(dai), RECOVERY_NONCE, deadline);
-    vm.expectRevert(SwapEscrow.SwapEscrow__NonceAlreadyUsed.selector);
-    SwapEscrow(escrow)
-      .recoverERC20(RECOVERY_SALT, address(account), signature, target, address(dai), RECOVERY_NONCE, deadline);
-  }
-
-  function test_RecoverERC20AcceptsEoaPersonalSignSignature() external {
-    (address eoa, uint256 eoaKey) = makeAddrAndKey("eoa-recovery");
-    address escrow = _deployedEoaEscrowWithDai(eoa, AMOUNT);
-    bytes32 digest = keccak256(abi.encode(escrow, block.chainid, target, address(dai), RECOVERY_NONCE, deadline));
-
-    vm.prank(makeAddr("anyone"));
-    SwapEscrow(escrow)
-      .recoverERC20(
-        RECOVERY_SALT,
-        eoa,
-        _signEoa(eoaKey, MessageHashUtils.toEthSignedMessageHash(digest)),
-        target,
-        address(dai),
-        RECOVERY_NONCE,
-        deadline
-      );
-
-    assertEq(dai.balanceOf(target), AMOUNT);
-    assertTrue(SwapEscrow(escrow).usedNonces(RECOVERY_NONCE));
-  }
-
-  function test_RecoverETHAcceptsEoaPersonalSignSignature() external {
-    (address eoa, uint256 eoaKey) = makeAddrAndKey("eoa-recovery");
-    address escrow = _deployedEoaEscrowWithDai(eoa, 0);
-    vm.deal(escrow, 1 ether);
-    bytes32 digest = keccak256(abi.encode(escrow, block.chainid, target, RECOVERY_NONCE, deadline));
-
-    SwapEscrow(escrow)
-      .recoverETH(
-        RECOVERY_SALT,
-        eoa,
-        _signEoa(eoaKey, MessageHashUtils.toEthSignedMessageHash(digest)),
-        target,
-        RECOVERY_NONCE,
-        deadline
-      );
-
-    assertEq(target.balance, 1 ether);
-  }
-
-  function test_RecoverERC20RejectsEoaSignatureOverRawDigest() external {
-    (address eoa, uint256 eoaKey) = makeAddrAndKey("eoa-recovery");
-    address escrow = _deployedEoaEscrowWithDai(eoa, AMOUNT);
-    bytes32 digest = keccak256(abi.encode(escrow, block.chainid, target, address(dai), RECOVERY_NONCE, deadline));
-
-    vm.expectRevert(SwapEscrow.SwapEscrow__InvalidSignature.selector);
-    SwapEscrow(escrow)
-      .recoverERC20(RECOVERY_SALT, eoa, _signEoa(eoaKey, digest), target, address(dai), RECOVERY_NONCE, deadline);
-  }
-
-  function test_RecoverERC20RejectsEoaSignatureFromAnotherKey() external {
-    (address eoa,) = makeAddrAndKey("eoa-recovery");
-    (, uint256 malloryKey) = makeAddrAndKey("mallory");
-    address escrow = _deployedEoaEscrowWithDai(eoa, AMOUNT);
-    bytes32 digest = keccak256(abi.encode(escrow, block.chainid, target, address(dai), RECOVERY_NONCE, deadline));
-
-    vm.expectRevert(SwapEscrow.SwapEscrow__InvalidSignature.selector);
-    SwapEscrow(escrow)
-      .recoverERC20(
-        RECOVERY_SALT,
-        eoa,
-        _signEoa(malloryKey, MessageHashUtils.toEthSignedMessageHash(digest)),
-        target,
-        address(dai),
-        RECOVERY_NONCE,
-        deadline
-      );
-  }
-
-  function test_RecoverERC20RejectsMalformedEoaSignature() external {
-    (address eoa,) = makeAddrAndKey("eoa-recovery");
-    address escrow = _deployedEoaEscrowWithDai(eoa, AMOUNT);
-
-    vm.expectRevert(SwapEscrow.SwapEscrow__InvalidSignature.selector);
-    SwapEscrow(escrow).recoverERC20(RECOVERY_SALT, eoa, hex"1234", target, address(dai), RECOVERY_NONCE, deadline);
-  }
-
-  function _deployedEoaEscrowWithDai(address _eoa, uint256 _daiBalance) internal returns (address escrow) {
-    SwapEscrow.Args memory args = _args(0);
-    args.recoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(RECOVERY_SALT, _eoa);
-    escrow = factory.deploy(args);
-    if (_daiBalance > 0) {
-      dai.mint(escrow, _daiBalance);
-    }
-  }
-
-  function _signEoa(uint256 _key, bytes32 _hash) internal pure returns (bytes memory) {
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(_key, _hash);
-    return abi.encodePacked(r, s, v);
+    assertTrue(SwapEscrow(payable(escrow)).usedNonces(RECOVERY_NONCE));
   }
 
   function _deployedEscrowWithDai(uint256 _daiBalance) internal returns (address escrow) {
@@ -506,9 +265,9 @@ contract SwapEscrowTest is SwapEscrowTestBase {
   }
 
   function test_UnknownRouteReverts() external {
-    SwapEscrow.Args memory args = _args(3);
+    SwapEscrow.Args memory args = _args(4);
     dai.mint(factory.predictEscrowAddress(args), AMOUNT);
-    vm.expectRevert(abi.encodeWithSelector(SwapEscrow.SwapEscrow__UnknownRoute.selector, 3));
+    vm.expectRevert(abi.encodeWithSelector(SwapEscrow.SwapEscrow__UnknownRoute.selector, 4));
     factory.deployAndExecute(args);
   }
 
@@ -543,5 +302,208 @@ contract SwapEscrowTest is SwapEscrowTestBase {
 
     vm.expectRevert("MockUniversalRouter: ETH send failed");
     factory.deployAndExecute(args);
+  }
+
+  function test_DaiForGasSwapsOnThePairAndPaysEthWithTheRoute() external {
+    address escrow = _fundAndDeploy(_gasArgs(0, GAS_DAI), AMOUNT);
+
+    assertEq(pair.callCount(), 1);
+    assertEq(dai.balanceOf(address(pair)), PAIR_DAI_RESERVE + GAS_DAI);
+    assertEq(alice.balance, _pairEthOut(GAS_DAI));
+    assertEq(threePool.lastDx(), SWAPPED - GAS_DAI);
+    assertEq(usdc.balanceOf(alice), ((SWAPPED - GAS_DAI) * USDC_RATE) / 1e18);
+    assertEq(dai.balanceOf(relayer), TIP);
+    _assertNothingSticks(escrow);
+  }
+
+  function test_DaiForGasOnTheEthRouteReverts() external {
+    _assertExecuteRevertsAndKeepsFunds(
+      _gasArgs(2, GAS_DAI), AMOUNT, abi.encodeWithSelector(SwapEscrow.SwapEscrow__DaiForGasOnEthRoute.selector)
+    );
+  }
+
+  function test_DaiRoutePaysTheRestInDai() external {
+    address escrow = _fundAndDeploy(_args(3), AMOUNT);
+
+    assertEq(dai.balanceOf(alice), SWAPPED);
+    assertEq(threePool.callCount(), 0);
+    assertEq(router.callCount(), 0);
+    assertEq(pair.callCount(), 0);
+    assertEq(alice.balance, 0);
+    assertEq(dai.balanceOf(relayer), TIP);
+    _assertNothingSticks(escrow);
+  }
+
+  function test_DaiRouteWithDaiForGasPaysEthAndTheRestInDai() external {
+    address escrow = _fundAndDeploy(_gasArgs(3, GAS_DAI), AMOUNT);
+
+    assertEq(alice.balance, _pairEthOut(GAS_DAI));
+    assertEq(dai.balanceOf(alice), SWAPPED - GAS_DAI);
+    assertEq(dai.balanceOf(relayer), TIP);
+    _assertNothingSticks(escrow);
+  }
+
+  function test_DaiForGasAtTheCapSwapsTheCap() external {
+    uint256 cap = implementation.MAX_DAI_FOR_GAS();
+    assertEq(cap, 50e18);
+
+    address escrow = _fundAndDeploy(_gasArgs(3, cap), AMOUNT);
+
+    assertEq(dai.balanceOf(address(pair)), PAIR_DAI_RESERVE + cap);
+    assertEq(alice.balance, _pairEthOut(cap));
+    assertEq(dai.balanceOf(alice), SWAPPED - cap);
+    _assertNothingSticks(escrow);
+  }
+
+  function test_DaiForGasAboveTheCapReverts() external {
+    uint256 daiForGas = implementation.MAX_DAI_FOR_GAS() + 1;
+
+    _assertExecuteRevertsAndKeepsFunds(
+      _gasArgs(3, daiForGas),
+      AMOUNT,
+      abi.encodeWithSelector(SwapEscrow.SwapEscrow__DaiForGasExceedsMax.selector, daiForGas)
+    );
+  }
+
+  function test_DaiForGasEqualToTheBalanceAfterTipSkipsTheRoute() external {
+    address escrow = _fundAndDeploy(_gasArgs(0, GAS_DAI), TIP + GAS_DAI);
+
+    assertEq(alice.balance, _pairEthOut(GAS_DAI));
+    assertEq(threePool.callCount(), 0);
+    assertEq(usdc.balanceOf(alice), 0);
+    assertEq(dai.balanceOf(relayer), TIP);
+    _assertNothingSticks(escrow);
+  }
+
+  function test_DaiForGasAboveTheBalanceAfterTipReverts() external {
+    _assertExecuteRevertsAndKeepsFunds(
+      _gasArgs(0, GAS_DAI),
+      TIP + GAS_DAI - 1,
+      abi.encodeWithSelector(SwapEscrow.SwapEscrow__DaiForGasExceedsBalanceAfterTip.selector, GAS_DAI, GAS_DAI - 1)
+    );
+  }
+
+  function test_DaiForGasThatPaysExactlyMinEthForGasSwaps() external {
+    SwapEscrow.Args memory args = _gasArgs(3, GAS_DAI);
+    args.minEthForGas = _pairEthOut(GAS_DAI);
+
+    address escrow = _fundAndDeploy(args, AMOUNT);
+
+    assertEq(alice.balance, _pairEthOut(GAS_DAI));
+    assertEq(dai.balanceOf(alice), SWAPPED - GAS_DAI);
+    _assertNothingSticks(escrow);
+  }
+
+  function test_DaiForGasThatPaysLessThanMinEthForGasReverts() external {
+    SwapEscrow.Args memory args = _gasArgs(3, GAS_DAI);
+    args.minEthForGas = _pairEthOut(GAS_DAI) + 1;
+
+    _assertExecuteRevertsAndKeepsFunds(
+      args,
+      AMOUNT,
+      abi.encodeWithSelector(
+        SwapEscrow.SwapEscrow__EthForGasBelowMin.selector, _pairEthOut(GAS_DAI), _pairEthOut(GAS_DAI) + 1
+      )
+    );
+  }
+
+  function test_DustDaiForGasIsLeftToTheRoute() external {
+    assertEq(_pairEthOut(1), 0);
+
+    address escrow = _fundAndDeploy(_gasArgs(3, 1), AMOUNT);
+
+    assertEq(pair.callCount(), 0);
+    assertEq(alice.balance, 0);
+    assertEq(dai.balanceOf(alice), SWAPPED);
+    _assertNothingSticks(escrow);
+  }
+
+  function test_DaiForGasRevertsWhenThePairHasNoLiquidity() external {
+    MockUniswapV2Pair emptyPair = new MockUniswapV2Pair(address(dai), weth);
+    factory = _deployFactory(weth, emptyPair);
+
+    _assertExecuteRevertsAndKeepsFunds(
+      _gasArgs(3, GAS_DAI), AMOUNT, abi.encodeWithSelector(UniswapV2Library.InvalidReserves.selector)
+    );
+  }
+
+  function test_DaiForGasWorksWhenWethIsToken0() external {
+    address lowWeth = _deployWethAt(address(0x1000));
+    assertLt(uint160(lowWeth), uint160(address(dai)));
+    MockUniswapV2Pair lowPair = _deployFundedPair(lowWeth);
+    factory = _deployFactory(lowWeth, lowPair);
+
+    address escrow = _fundAndDeploy(_gasArgs(3, GAS_DAI), AMOUNT);
+
+    assertEq(lowPair.token0(), lowWeth);
+    assertEq(lowPair.callCount(), 1);
+    assertEq(alice.balance, _pairEthOut(GAS_DAI));
+    assertEq(dai.balanceOf(alice), SWAPPED - GAS_DAI);
+    assertEq(IERC20(lowWeth).balanceOf(escrow), 0);
+    _assertNothingSticks(escrow);
+  }
+
+  function test_DaiForGasToNonPayableRecipientReverts() external {
+    SwapEscrow.Args memory args = _gasArgs(3, GAS_DAI);
+    args.recipient = address(new NonPayableRecipient());
+    address escrow = factory.predictEscrowAddress(args);
+    dai.mint(escrow, AMOUNT);
+
+    vm.prank(relayer);
+    vm.expectRevert(EscrowBase.EscrowBase__EthTransferFailed.selector);
+    factory.deployAndExecute(args);
+
+    assertEq(escrow.code.length, 0);
+    assertEq(dai.balanceOf(escrow), AMOUNT);
+  }
+
+  function test_RecipientThatReentersOnEthCannotExecuteTwice() external {
+    ReenteringRecipient reentrant = new ReenteringRecipient(factory);
+    SwapEscrow.Args memory args = _gasArgs(3, GAS_DAI);
+    args.recipient = address(reentrant);
+    reentrant.setArgs(args);
+
+    address escrow = _fundAndDeploy(args, AMOUNT);
+
+    assertEq(reentrant.reentries(), 1);
+    assertEq(pair.callCount(), 1);
+    assertEq(dai.balanceOf(relayer), TIP);
+    assertEq(dai.balanceOf(address(reentrant)), SWAPPED - GAS_DAI);
+    assertEq(address(reentrant).balance, _pairEthOut(GAS_DAI));
+    _assertNothingSticks(escrow);
+  }
+
+  function test_EscrowAcceptsEthOnlyFromWeth() external {
+    address payable escrow = payable(factory.deploy(_args(0)));
+
+    (bool success, bytes memory reason) = escrow.call{value: 1 ether}("");
+
+    assertFalse(success);
+    assertEq(reason, abi.encodeWithSelector(SwapEscrow.SwapEscrow__EthNotFromWeth.selector));
+    assertEq(escrow.balance, 0);
+  }
+
+  function _assertExecuteRevertsAndKeepsFunds(
+    SwapEscrow.Args memory _escrowArgs,
+    uint256 _funding,
+    bytes memory _revertData
+  ) internal {
+    address escrow = factory.predictEscrowAddress(_escrowArgs);
+    dai.mint(escrow, _funding);
+
+    vm.prank(relayer);
+    vm.expectRevert(_revertData);
+    factory.deployAndExecute(_escrowArgs);
+
+    assertEq(escrow.code.length, 0);
+    assertEq(dai.balanceOf(escrow), _funding);
+  }
+
+  function _assertNothingSticks(address _escrow) internal view {
+    assertEq(dai.balanceOf(_escrow), 0);
+    assertEq(usdc.balanceOf(_escrow), 0);
+    assertEq(usdt.balanceOf(_escrow), 0);
+    assertEq(IERC20(weth).balanceOf(_escrow), 0);
+    assertEq(_escrow.balance, 0);
   }
 }

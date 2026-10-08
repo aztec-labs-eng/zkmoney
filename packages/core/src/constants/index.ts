@@ -112,6 +112,7 @@ export const PASSKEY_RP_NAME = "zk.money"
 
 export const WEB_PASSKEY_RP_IDS = {
   "production": "auth.zk.money",
+  "dev": "dev.zk.money",
   "staging": "staging.zk.money",
   "preview": "staging.zk.money",
   "prod-preview": "preview.zk.money",
@@ -120,7 +121,6 @@ export const WEB_PASSKEY_RP_IDS = {
 
 export const WEB_PASSKEY_PRODUCTION_ORIGINS = [
   "https://auth.zk.money",
-  "https://recovery.zk.money",
   "https://wallet.zk.money",
   "https://launch.zk.money",
 ] as const
@@ -270,6 +270,21 @@ export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
  */
 export const CAMPAIGN_ADMISSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:ADMISSION:"
 
+/**
+ * Prefix of the timestamped preimage the wallet personal-signs to tell the campaign a reserved tag
+ * was claimed (the reminder-email stop signal).
+ */
+export const CAMPAIGN_TAG_CLAIMED_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:TAG_CLAIMED:"
+
+/** The bytes the wallet signs and the campaign's `POST /api/registration/claimed` verifies. */
+export function campaignTagClaimedPreimage(
+  address: string,
+  handle: string,
+  timestamp: number,
+): string {
+  return `${CAMPAIGN_TAG_CLAIMED_PREIMAGE_PREFIX}${address.toLowerCase()}:${handle.toLowerCase()}:${timestamp}`
+}
+
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
 export enum TokenActionEnum {
@@ -410,13 +425,14 @@ export const MAX_TX_LIFETIME_MS = 86_400 * 1000
 export const CLOCK_SKEW_MARGIN_MS = 30_000
 
 /** ClaimFPC fee-juice balance (wei, 1 FJ = 1e18) below which the wallet tries a `refuel` tx after
- * its own L2 ops. Matches the backend deploy's minimum funding threshold. */
+ * its own L2 ops. Matches the contract deploy's minimum funding threshold. */
 export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
 
 /** Mainnet ClaimFPC float: the deploy seeds this much, and wallets refuel whenever the balance is below it. */
 export const MAINNET_CLAIM_FPC_FLOAT = 1000n * 10n ** 18n
 
-/** Fixed sandbox configure-password (sandbox chains are disposable). Other tiers keep theirs secret. */
+/** Fixed sandbox configure-password (sandbox chains are disposable). Other tiers hold theirs in
+ * SSM (`deploy/CLAIM_FPC_PASSWORD`). */
 export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password-4"
 
 /** Fixed sandbox PasswordFPC password, so the self-funded bootstrap can be exercised on a sandbox
@@ -439,6 +455,9 @@ export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
  */
 export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
 export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_250_000
+/** The fee-per-gas the deployed ClaimFPC sponsors at, in both dimensions. Above it every sponsored tx
+ * fails the FPC's fee cap. */
+export const CLAIM_FPC_MAX_FEE_PER_GAS = 10n ** 13n
 
 // Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, DAI on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
@@ -462,6 +481,16 @@ export function tokenDecimalsForNetwork(network: Network): number {
 /** Display symbol for the wallet's single asset. Never a `ContractName` — that is `oxideToken`. */
 export const WALLET_TOKEN_SYMBOL = "DAI"
 
+/** What the UI calls the wallet balance; the asset itself stays `WALLET_TOKEN_SYMBOL`. */
+export const WALLET_DISPLAY_CURRENCY = "USD"
+
+/**
+ * The published per-operation limit, in whole US dollars. A deposit counts the value sent and a
+ * withdrawal the amount taken from the balance, fees included in both. It is product policy, kept
+ * apart from the protocol's `TX_AMOUNT_CAP`, which caps settlement-token units and sits above it.
+ */
+export const PUBLIC_TX_LIMIT_USD = 2_500
+
 /**
  * What every withdrawal offers the relayer that settles it on L1, in the 18-dec token above.
  *
@@ -473,10 +502,10 @@ export const WALLET_TOKEN_SYMBOL = "DAI"
 export const WITHDRAW_RELAYER_TIP = 100_000_000_000_000_000n
 
 /**
- * What a golden-ticket registration withdrawal offers the prover for faster proving. Hardcoded ~$1
- * until live pricing exists. The portal deducts it before the relayer tip; SIPA receives the rest.
+ * The gas price a withdrawal's prover tip is quoted at, as a share of the price read now, in basis
+ * points: 1.5x. The prover decides minutes after the burn, and gas can rise in between.
  */
-export const GOLDEN_TICKET_PROVER_TIP = 10n ** 18n
+export const PROVER_TIP_GAS_PRICE_BUFFER_BPS = 15_000n
 
 /** "GOLD": separator for the golden ticket nullifier, so it never matches a note's own nullifier. */
 export const DOM_SEP__GOLDEN_TICKET = 0x474f4c44
@@ -512,13 +541,11 @@ export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
 export const SWAP_ON_WITHDRAW_OUTPUTS = ["USDC", "USDT", "ETH"] as const
 
 /**
- * The swap-on-withdraw relayer tip as a share of the relayer's break-even, in basis points: 1.5x
- * what its own quote says the deploy-and-swap costs in L1 gas. The break-even is simulated per
- * withdrawal (sdk `SwapOnWithdrawSimulator`); the margin covers gas moving between the simulation
- * and the relayer's send. A tip below the relayer's floor delays the swap (it re-quotes every poll),
- * it never fails it.
+ * A relayer tip committed before its L1 operation is broadcast, as a share of the relayer's `minPayout` for
+ * the operation now, in basis points. The relayer prices the operation later,
+ * when gas may be higher; a tip that does not clear its floor then is deferred, not lost.
  */
-export const SWAP_ON_WITHDRAW_TIP_MARGIN_BPS = 15_000n
+export const L1_OPERATION_TIP_MARGIN_BPS = 11_000n
 
 // ── Local config ─────────────────────────────────────────────────────
 
@@ -530,12 +557,15 @@ export interface LocalConfig {
   analyticsConsent: boolean
   /** Whether the consent prompt has been answered — a decline is a persisted `false` consent. */
   analyticsAsked: boolean
+  /** Off: payment requests from people outside the contact book are dropped on receive and hidden. */
+  allowNonContactRequests: boolean
 }
 
 export const LOCAL_CONFIG_DEFAULTS: LocalConfig = {
   devMode: false,
   analyticsConsent: false,
   analyticsAsked: false,
+  allowNonContactRequests: true,
 }
 
 /** Every setting persists under its own storage key: `obsidion_config:<key>`. */
@@ -591,7 +621,7 @@ export const L1_RPC_URL = {
 const _env = (name: string): string | undefined =>
   typeof process !== "undefined" ? process.env[name] : undefined
 
-// TODO: unify these per-network node URLs.
+// TODO: This is annoying we have all of these, they need to be cleaned and unified
 export const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
 
 export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
@@ -633,11 +663,11 @@ export const SERVICE_PORTS = {
 } as const
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
-// AUTO-GENERATED by packages/backend/src/paylinkCodegen.ts (refreshZkJwtVkeyHash). The zkJWT
+// AUTO-GENERATED by packages/contracts/scripts/paylinkCodegen.ts (refreshZkJwtVkeyHash). The zkJWT
 // circuit's verifying-key hash: plain Poseidon2 of the `bb write_vk` fields. PaylinkEmail
 // .deposit binds it per paylink; the SDK reads it to supply the deposit
 // `vkey_hash` arg. Kept in lockstep with circuits/zkJWT/target/vk/vk by Check D in
-// packages/backend/scripts/check-paylink-freshness.ts. Do NOT edit by hand.
+// packages/contracts/scripts/check-paylink-freshness.ts. Do NOT edit by hand.
 export const ZKJWT_VKEY_HASH = "0x26e5b9a1fb1eda2dfcc52fb4cc48da0c6f2996a08aa51c0fc3105ff32ecc7150"
 // The vk itself (base64 of the committed circuits/zkJWT/target/vk/vk bytes): the [Field; 115]
 // PaylinkEmail.claim takes; hashing it must reproduce ZKJWT_VKEY_HASH (sdk getZkJwtVkey asserts).
@@ -682,16 +712,16 @@ export const GENERATIONS = [
     stack: "v4", // wallet/PXE built from the frozen v4 sdk snapshot, 4.3.0 node_* RPC
     contractServiceVersion: "0.0.2", // v4 deployed contracts live in the registry's 0.0.2 slot
     nodeUrl: "https://v4.testnet.rpc.aztec-labs.com",
-    // Staging v4 band, from the oxide staging v4 deployment and verified on chain.
+    // Staging v4 band, from oxide SSM /oxide/staging/versions/v4/* and verified on chain.
     // Sepolia carries a SECOND v4 portal (0x390C2e7B…dc120) with the same ROLLUP_VERSION and
     // the same underlying but a different POOL (0x15Ac385f…B859 vs 0x7c464Ec6…36d6). Pinning
     // that one yields a well-formed payload aimed at the wrong pool rather than a loud failure,
-    // so check UNDERLYING() and POOL() against the deployment before changing these. The harness still
+    // so check UNDERLYING() and POOL() against SSM before changing these. The harness still
     // overrides both at runtime from the migration handoff.
     portalAddress: "0x464A098BB52e5D5E2019c78D43BBAF255B2F7fD3",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     // Exit-flow SubsidyManager for the frozen v4 portal — a required Pool.processWithdrawals
-    // argument, which the Pool rejects at zero. Not in this deployment's manifest; read from
+    // argument, which the Pool rejects at zero. SSM-only in this deployment; read from
     // versions.v4.current once oxide publishes it. NOT the deposit-flow subsidyManager the
     // manifest exposes. Require PORTAL() to equal portalAddress above before pinning a
     // replacement — the address first supplied for this slot was the v5 band's.

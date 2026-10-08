@@ -35,16 +35,16 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     box-sizing: border-box;
   }
 
-  /* Inferred sheets are full width. Share @tag has an explicit inset mobile design. */
-  .ww-modal.ww-modal:not(.ww-share-tag-modal) {
+  /* Share @tag and JSON errors use inset mobile cards. */
+  .ww-modal.ww-modal:not(.ww-share-tag-modal):not(.ww-modal--page):not(.ww-config-profile__errors-modal) {
     width: 100%;
     padding-left: calc(var(--flow-pad-x, 24px) + var(--ww-safe-area-left));
     padding-right: calc(var(--flow-pad-x, 24px) + var(--ww-safe-area-right));
   }
-  .ww-modal.ww-modal:not(.ww-share-tag-modal) {
+  .ww-modal.ww-modal:not(.ww-share-tag-modal):not(.ww-modal--page):not(.ww-config-profile__errors-modal) {
     max-height: min(92dvh, calc(100dvh - var(--ww-safe-area-top)));
   }
-  .ww-modal.ww-modal > * {
+  .ww-modal.ww-modal:not(.ww-modal--page):not(.ww-config-profile__errors-modal) > * {
     flex-shrink: 0;
     min-width: 0;
   }
@@ -111,8 +111,24 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
   }
   .ww-panel .ww-chat__head,
   .ww-panel .ww-chat__body,
-  .ww-panel .ww-chat__foot {
+  .ww-panel .ww-chat__foot,
+  .ww-panel .ww-noncontacts__head {
     padding: 20px 16px;
+  }
+  .ww-shell .ww-panel .ww-noncontacts-entry.ww-contacts__requests-entry {
+    margin: 24px 16px 0;
+  }
+  .ww-panel .ww-noncontacts__head {
+    gap: 12px;
+  }
+  .ww-shell .ww-panel .ww-noncontacts__decline-all {
+    padding: 8px 16px;
+  }
+  /* The description also uses the toggle's column; otherwise the label column is a few words wide. */
+  .ww-settings__described.zkm-settings-row--described {
+    grid-template-areas:
+      "leading label trailing"
+      "leading description description";
   }
   .ww-chat__head .ww-chat__who {
     overflow-wrap: anywhere;
@@ -146,6 +162,10 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     gap: 12px;
     flex-wrap: wrap;
   }
+  /* Two pills and the paylink bell outgrow a 320px screen. */
+  .ww-invite .ww-invite__topbar-end {
+    flex-wrap: wrap;
+  }
   .ww-invite .ww-invite__center {
     padding: 24px calc(16px + var(--ww-safe-area-right)) calc(24px + var(--ww-safe-area-bottom)) calc(16px + var(--ww-safe-area-left));
   }
@@ -162,7 +182,7 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
 }
 
 @media (max-width: 640px) {
-  .ww-shell dialog.ww-modal-overlay > .ww-modal.ww-notifications {
+  :is(.ww-shell, .ww-invite) dialog.ww-modal-overlay > .ww-modal.ww-notifications {
     --flow-pad-x: 0px;
     --sheet-pad-bottom: 8px;
     position: static;
@@ -171,28 +191,28 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     border-radius: var(--radius-32) var(--radius-32) 0 0;
     padding-top: 0;
   }
-  .ww-shell .ww-modal.ww-notifications .ww-notifications__head {
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__head {
     padding: 16px 20px;
     gap: 12px;
   }
-  .ww-shell .ww-modal.ww-notifications > .ww-notifications__list {
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications > .ww-notifications__list {
     min-height: 0;
     flex-shrink: 1;
     overscroll-behavior: contain;
   }
-  .ww-shell .ww-modal.ww-notifications .ww-notifications__row {
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__row {
     flex-wrap: wrap;
   }
-  .ww-shell .ww-modal.ww-notifications .ww-notifications__body {
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__body {
     flex-basis: 150px;
   }
-  .ww-shell .ww-modal.ww-notifications .ww-notifications__title,
-  .ww-shell .ww-modal.ww-notifications .ww-notifications__desc {
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__title,
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__desc {
     white-space: normal;
     overflow: visible;
     overflow-wrap: anywhere;
   }
-  .ww-shell .ww-modal.ww-notifications .ww-notifications__dismiss {
+  :is(.ww-shell, .ww-invite) .ww-modal.ww-notifications .ww-notifications__dismiss {
     width: 32px;
     height: 44px;
     opacity: 1;

@@ -6,6 +6,5 @@
   "type": "module",
   "scripts": {
     "build": "node ../../scripts/build-oxide-tee.mjs"
-  },
-  "license": "MIT"
+  }
 }
