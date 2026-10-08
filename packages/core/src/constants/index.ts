@@ -689,15 +689,9 @@ export const PROOF_FIELD_COUNT = 458
 /** Public input count emitted by the zkJWT circuit. */
 export const ZKJWT_PUBLIC_INPUT_COUNT = 7
 
-/**
- * Exit-broadcast calls per v5 transaction: the account entrypoint's 5-slot AppPayload
- * (ACCOUNT_MAX_CALLS in payloads.nr) minus the sponsor-FPC fee call in slot 0.
- */
-export const MAX_EXIT_CALLS_PER_TX = 4
-
 // ── Generation manifest ──────────────────────────────────────────────
 // The rollup generations THIS app build supports, keyed by on-chain rollup
-// version (types/exitBundle.ts GenerationManifestEntry). Frozen entries name
+// version (types/generations.ts GenerationManifestEntry). Frozen entries name
 // the demoted chain surface + exit-bundle asset; the canonical entry is the
 // live generation. Deprecating a generation = deleting its entry + asset.
 // The L1 registry (getCanonicalRollup()) stays the runtime source of truth;
