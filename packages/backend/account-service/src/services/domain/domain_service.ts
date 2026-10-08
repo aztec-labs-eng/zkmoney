@@ -216,7 +216,8 @@ export class DomainService {
     if (input.grantToken) {
       const tokenHash = createHash("sha256").update(input.grantToken, "utf8").digest()
       try {
-        allowBlocked = await this.policy.claimNameGrant(tokenHash, input.nameHash, input.keyId)
+        allowBlocked =
+          (await this.policy.claimNameGrant(tokenHash, input.nameHash, input.keyId)) !== undefined
       } catch {
         throw new HttpError(503, "name policy store unavailable")
       }
