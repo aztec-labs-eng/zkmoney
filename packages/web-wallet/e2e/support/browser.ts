@@ -21,11 +21,35 @@ export const bodyText = async (page: Page) =>
   (await page.locator("body").innerText()).replace(/\s+/g, " ")
 
 /**
- * A laptop holds every passkey ceremony at the phone steps until the user presses on; the suite's
- * default posture is a laptop, so every ceremony trigger is followed by this.
+ * A laptop holds every passkey ceremony at the creation sheet until the user presses on; the
+ * suite's default posture is a laptop, so every ceremony trigger is followed by this. The sheet
+ * opens on this computer's own managers where the browser's claims allow it (a Mac at the floor
+ * running the suite locally), so the phone route is picked first: every flow here creates over the
+ * roaming authenticator with a cross-device request, whatever machine runs it.
  */
 export async function continuePastPhoneSteps(page: Page, timeout = 60_000): Promise<void> {
+  const phone = page.getByTestId("phone-steps-phone")
+  const shown = phone.or(page.getByTestId("phone-steps-continue")).first()
+  await expect(shown).toBeVisible({ timeout })
+  if (await phone.isVisible()) await phone.click()
   await page.getByTestId("phone-steps-continue").click({ timeout })
+}
+
+/**
+ * The last create request the e2e build's wallet issued (`useAuthenticator.ts` records it): the
+ * device asked for, the hints, and the timeout, each absent when the request carried none.
+ */
+export async function lastCreateRequest(
+  page: Page,
+): Promise<{ authenticatorAttachment?: string; hints?: string[]; timeoutMs?: number } | null> {
+  const raw = await readWalletKey(page, "webwallet.e2e.lastCreateRequest")
+  return raw
+    ? (JSON.parse(raw) as {
+        authenticatorAttachment?: string
+        hints?: string[]
+        timeoutMs?: number
+      })
+    : null
 }
 
 /**
@@ -139,8 +163,11 @@ export async function unlockIfLocked(
   if (await prompt.first().isVisible()) await continueSignIn(page)
 }
 
-/** Which side of the passkey policy a virtual authenticator plays. */
-export type AuthenticatorPosture = "laptop" | "phone"
+/**
+ * Which side of the passkey policy a virtual authenticator plays: a phone's stand-in for a laptop,
+ * a phone's own, or a laptop's own password manager (`laptop-local`).
+ */
+export type AuthenticatorPosture = "laptop" | "phone" | "laptop-local"
 
 /** The CDP handle on a virtual authenticator, for reading what it has signed. */
 export type VirtualAuthenticator = { cdp: CDPSession; authenticatorId: string }
@@ -149,13 +176,15 @@ export type VirtualAuthenticator = { cdp: CDPSession; authenticatorId: string }
  * PRF-capable virtual authenticator over CDP (Chromium's `hasPrf` works headless) — passkeys with
  * real key derivation, no prompts. A laptop asks another device for its passkey, so the suite's
  * default is a roaming (`usb`) authenticator, which Chromium reports as `cross-platform` and the
- * policy therefore takes for a security key; a phone keeps its own, so `internal`. The backup flags
- * follow from that: a roaming key holds the only copy, a phone's passkey syncs.
+ * policy therefore takes for a security key; a phone, and a laptop creating on its own manager,
+ * keep their own, so `internal`. The backup flags follow from that: a roaming key holds the only
+ * copy, a synced passkey syncs — `backupEligible` overrides them for the device-bound refusal.
  */
 export async function addVirtualAuthenticator(
   context: BrowserContext,
   page: Page,
   posture: AuthenticatorPosture = "laptop",
+  { backupEligible = posture !== "laptop" }: { backupEligible?: boolean } = {},
 ): Promise<VirtualAuthenticator> {
   const cdp = await context.newCDPSession(page)
   await cdp.send("WebAuthn.enable")
@@ -168,12 +197,37 @@ export async function addVirtualAuthenticator(
       hasUserVerification: true,
       isUserVerified: true,
       hasPrf: true,
-      defaultBackupEligibility: posture === "phone",
-      defaultBackupState: posture === "phone",
+      defaultBackupEligibility: backupEligible,
+      defaultBackupState: backupEligible,
       automaticPresenceSimulation: true,
     },
   })
   return { cdp, authenticatorId }
+}
+
+/**
+ * Turn the page into a Windows laptop whose Chrome answers Client Hints: the row the policy lets
+ * create on this computer's own password manager. The wallet reads the claims on each load, so the
+ * next navigation is what makes it take.
+ */
+export async function becomeWindowsLaptop({ cdp }: VirtualAuthenticator): Promise<void> {
+  await cdp.send("Emulation.setUserAgentOverride", {
+    userAgent:
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+      "Chrome/126.0.0.0 Safari/537.36",
+    userAgentMetadata: {
+      brands: [
+        { brand: "Google Chrome", version: "126" },
+        { brand: "Chromium", version: "126" },
+      ],
+      fullVersion: "126.0.0.0",
+      platform: "Windows",
+      platformVersion: "15.0.0",
+      architecture: "x86",
+      model: "",
+      mobile: false,
+    },
+  })
 }
 
 /** How many assertions the authenticator has signed so far: its credentials' sign counts, summed. */

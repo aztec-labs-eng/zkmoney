@@ -106,6 +106,8 @@ export async function onboard(
     /** Funds the revealed address; the default sends the deployment's standard total. */
     fund?: (depositAddress: string) => Promise<void>
     posture?: "laptop" | "phone"
+    /** A laptop's pick on its sheet; the default takes the phone route. */
+    route?: "local"
   },
 ): Promise<string> {
   await page.goto(`/claim/${handle}`)
@@ -118,7 +120,11 @@ export async function onboard(
   // the pending step reveals the registration deposit address. A laptop holds at the phone steps
   // first; a phone's own passkey opens at once.
   await page.getByRole("button", { name: /^Deposit/ }).click()
-  if (opts?.posture !== "phone") await continuePastPhoneSteps(page)
+  if (opts?.posture !== "phone") {
+    if (opts?.route === "local")
+      await page.getByTestId("phone-steps-local").click({ timeout: 60_000 })
+    else await continuePastPhoneSteps(page)
+  }
   const depositAddress = await revealedDepositAddress(page)
   // The deferred SIPA broadcast is what the relayer sweeps from — wait for it to land before
   // funding, so a broadcast failure surfaces here instead of as a sweep that never comes.
