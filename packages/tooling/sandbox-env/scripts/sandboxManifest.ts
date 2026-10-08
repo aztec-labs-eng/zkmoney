@@ -247,7 +247,10 @@ const samePortal = (a: string, b: string): boolean => a.toLowerCase() === b.toLo
  * The Sky entry a sandbox can keep: its escrow factory and subsidy are wired to one DAI portal, so only while the
  * current DAI entry still names that factory. A rolled DAI portal needs Sky rebuilt.
  */
-export function reusableSky(manifest: SandboxManifest, daiPortal: string): SandboxDeployment | undefined {
+export function reusableSky(
+  manifest: SandboxManifest,
+  daiPortal: string,
+): SandboxDeployment | undefined {
   const dai = manifest.deployments.find((d) => samePortal(d.portal, daiPortal))
   return dai?.skyEscrowFactory ? manifest.deployments.find((d) => d.label === SKY_LABEL) : undefined
 }
