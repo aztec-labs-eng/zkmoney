@@ -128,9 +128,8 @@ SKY_ENCLAVE_HTTP_PORT=$((5072 + ${PORT_OFFSET:-0}))
 SKY_ENCLAVE_TCP_PORT=$((5002 + ${PORT_OFFSET:-0}))
 PID_SKY_ENCLAVE=""
 start_sky_enclave() {
-  for port in $SKY_ENCLAVE_HTTP_PORT $SKY_ENCLAVE_TCP_PORT; do
-    lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
-  done
+  kill_port "$SKY_ENCLAVE_HTTP_PORT" "Sky enclave"
+  kill_port "$SKY_ENCLAVE_TCP_PORT" "Sky enclave"
   (cd "$SANDBOX_ENV_DIR/mock-oxide-tee" && MOCK_TEE_ENV_FILE="$SKY_ENCLAVE_ENV" ./run.sh) &
   PID_SKY_ENCLAVE=$!
 }
