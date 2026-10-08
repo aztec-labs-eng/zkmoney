@@ -4141,6 +4141,17 @@
     overflow-wrap: normal;
   }
 }
+/* Phone: the card is the sheets' fact card; the address is one row, shortened in the middle. */
+.ww-sheet__fact .ww-deposit-sheet__addr--row {
+  width: auto;
+  font-size: 13px;
+  text-align: right;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.ww-deposit-sheet__rows .ww-send-to__note {
+  margin-top: 0;
+}
 /* ── Accountless payment request (/request with no account) ───────────────── */
 
 /* Pay-method rows, on the deposit connect row. Both selectors carry .ww-deposit__connect so the
