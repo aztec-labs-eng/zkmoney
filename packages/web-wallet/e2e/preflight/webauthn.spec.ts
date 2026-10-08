@@ -93,6 +93,7 @@ async function createAndGet(page: Page, hints: string[] | undefined) {
 for (const [posture, attachment] of [
   ["laptop", "cross-platform"],
   ["phone", "platform"],
+  ["laptop-local", "platform"],
 ] as [AuthenticatorPosture, string][]) {
   test(`a ${posture} virtual authenticator reports ${attachment}, backup flags and PRF`, async ({
     context,
@@ -101,8 +102,8 @@ for (const [posture, attachment] of [
     await addVirtualAuthenticator(context, page, posture)
     await page.goto("/claim")
     const observed = await createAndGet(page, undefined)
-    // A roaming key holds the only copy of its credential; a phone's passkey syncs.
-    const backedUp = posture === "phone"
+    // A roaming key holds the only copy of its credential; a synced passkey syncs.
+    const backedUp = posture !== "laptop"
     for (const ceremony of [observed.create, observed.get]) {
       expect(ceremony.attachment).toBe(attachment)
       expect(ceremony.backupEligible).toBe(backedUp)
@@ -111,7 +112,8 @@ for (const [posture, attachment] of [
     // The whole laptop suite turns on this: the policy classes a roaming authenticator as a
     // security key only while the browser reports physical transports and nothing else. If
     // Chromium ever returns an empty list here, every laptop creation fails the backup gate
-    // instead, and this line is the one that says why.
+    // instead, and this line is the one that says why. A laptop's own manager reports `internal`,
+    // which is what this computer's route expects.
     expect(observed.create.transports).toEqual(posture === "laptop" ? ["usb"] : ["internal"])
     // Both salts come back from an assertion; creation may or may not evaluate PRF, and when it
     // does each result is exactly 32 bytes. The wallet's chained assertion covers a create that
