@@ -200,6 +200,21 @@ cast call "$USDT" 'balanceOf(address)(uint256)' <RECIPIENT> --rpc-url $RPC
 cast balance <RECIPIENT> --rpc-url $RPC   # ETH route
 ```
 
+## 6b. Worked example: migrate from a frozen portal
+
+The wallet refunds the user's notes from a frozen portal and settles them on the current one. Start from a wiped sandbox, so that the portal you freeze is the one the mock enclave co-signs refunds for.
+
+1. `pnpm sandbox:down --wipe && pnpm sandbox:up`
+2. `pnpm --filter @obsidion/oxide-build build:refund-circuits`. A plain build leaves stub refund circuits, and the wallet refuses to prove with them.
+3. Onboard (§4) and fund (§5).
+4. Send a small amount to a second account, for example in another browser profile. A deposit stays a deposit until its first spend, and a frozen-notes refund covers notes only; the send leaves the change as a note.
+5. `OXIDE_SANDBOX_METADATA_MIGRATION=1 pnpm --filter @obsidion/sandbox-env oxide:sandbox:roll-portal`. This retires portal A, deploys B and points the wallet at B. The flag publishes B's metadata-update SIPA, which routes the migration through the metadata flow; without it, as on staging, the wallet migrates intra-rollup.
+6. `pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal`. It waits until the funds are in a proven block, then freezes A as its owner. `--after-tx <L2 tx hash>` waits on one send instead of the L2 tip.
+7. Reload the wallet. The migration dialog offers to move the funds; approve with the passkey. B's relayer executes `refundFrozenNotes` on A, and the SIPA lands on B.
+8. Reload again. There is no migration prompt.
+
+B's balance is the refunded notes less one relayer tip per refund, the metadata fee, and an ordinary deposit fee for each remainder. Record how long the browser takes to prove each refund. Unspent deposits on A are not refunded by this flow. The automated equivalent is `METADATA_FROZEN_SOURCE=1 pnpm test:e2e:metadata-settlement` in `packages/front-core`.
+
 ## 7. Tear down
 
 ```shell
