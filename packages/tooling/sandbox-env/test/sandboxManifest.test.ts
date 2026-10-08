@@ -311,7 +311,10 @@ describe("withSkyDeployment", () => {
   it("keeps Sky only while the current DAI portal names its factory, so a rolled portal rebuilds it", () => {
     const manifest = withSky()
     expect(reusableSky(manifest, L1("1"))?.portal).toBe(SKY.portal)
-    const rolled = upsertDeployment(manifest, sandboxDeployment(outputs("2"), { ...META, label: "sandbox-2" }))
+    const rolled = upsertDeployment(
+      manifest,
+      sandboxDeployment(outputs("2"), { ...META, label: "sandbox-2" }),
+    )
     expect(reusableSky(rolled, L1("2"))).toBeUndefined()
     expect(reusableSky(rolled, L1("1"))?.portal).toBe(SKY.portal)
   })
