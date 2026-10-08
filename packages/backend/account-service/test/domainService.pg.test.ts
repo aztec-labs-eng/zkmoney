@@ -79,6 +79,8 @@ function makeService(
     tickets?: RedeemedTicket[] | (() => Promise<RedeemedTicket[]>)
     config?: DomainConfig
     termsConsumed?: (nonce: bigint) => Promise<boolean>
+    nameRegistered?: (nameHash: Hex) => Promise<boolean>
+    mintDrawnGrant?: () => Promise<boolean>
   },
 ) {
   // reserve() returns 'reserved' so signName reaches the sign+finalize path; the deadline it
@@ -114,7 +116,7 @@ function makeService(
     return availability ?? { status: "available", blocked: false }
   })
   const markIssued = vi.fn(async () => {})
-  const mintDrawnGrant = vi.fn(async () => true)
+  const mintDrawnGrant = vi.fn(async () => (await opts?.mintDrawnGrant?.()) ?? true)
   const policy = {
     checkAndReserve,
     checkAvailability,
@@ -141,6 +143,7 @@ function makeService(
     nowSeconds,
     tickets,
     opts?.termsConsumed,
+    opts && "nameRegistered" in opts ? opts.nameRegistered : async () => false,
   )
   return {
     service,
@@ -572,6 +575,64 @@ describe("DomainService — drawn names", () => {
     expect(Math.abs(drawn.expiresAt - Date.now() / 1000 - 86_400)).toBeLessThan(60)
   })
 
+  it("skips a drawn name that is already registered on-chain", async () => {
+    let reads = 0
+    const { service, mintDrawnGrant } = makeService(undefined, undefined, {
+      nameRegistered: async () => reads++ === 0,
+    })
+    const drawn = await service.drawName("zk.money")
+    expect(reads).toBe(2)
+    expect(mintDrawnGrant).toHaveBeenCalledTimes(1)
+    expect(mintDrawnGrant.mock.calls[0]?.[1]).toBe(drawn.nameHash)
+  })
+
+  it("draws again when another draw minted the name first", async () => {
+    let mints = 0
+    const { service, mintDrawnGrant } = makeService(undefined, undefined, {
+      mintDrawnGrant: async () => mints++ > 0,
+    })
+    const drawn = await service.drawName("zk.money")
+    expect(mintDrawnGrant).toHaveBeenCalledTimes(2)
+    expect(mintDrawnGrant.mock.calls[1]?.[1]).toBe(drawn.nameHash)
+    const tokenHash = createHash("sha256").update(drawn.grantToken, "utf8").digest()
+    expect(mintDrawnGrant.mock.calls[1]?.[0]).toEqual(tokenHash)
+  })
+
+  it("gives up with a retryable 503 when every mint loses", async () => {
+    const { service, mintDrawnGrant } = makeService(undefined, undefined, {
+      mintDrawnGrant: async () => false,
+    })
+    await expect(service.drawName("zk.money")).rejects.toMatchObject({
+      status: 503,
+      options: { retryAfterSec: 15 },
+    })
+    expect(mintDrawnGrant).toHaveBeenCalledTimes(8)
+  })
+
+  it("refuses to draw without a registry reader", async () => {
+    const { service, mintDrawnGrant } = makeService(undefined, undefined, {
+      nameRegistered: undefined,
+    })
+    await expect(service.drawName("zk.money")).rejects.toMatchObject({
+      status: 503,
+      options: { retryAfterSec: 15 },
+    })
+    expect(mintDrawnGrant).not.toHaveBeenCalled()
+  })
+
+  it("mints nothing when the registry cannot be read", async () => {
+    const { service, mintDrawnGrant } = makeService(undefined, undefined, {
+      nameRegistered: async () => {
+        throw new Error("rpc down")
+      },
+    })
+    await expect(service.drawName("zk.money")).rejects.toMatchObject({
+      status: 503,
+      options: { retryAfterSec: 15 },
+    })
+    expect(mintDrawnGrant).not.toHaveBeenCalled()
+  })
+
   it("refuses a draw under a domain other than the pinned one", async () => {
     const { service, mintDrawnGrant } = makeService(undefined, undefined, {
       config: { ...CONFIG, ensDomain: "zk.money" },
@@ -672,6 +733,9 @@ describe("createApp — domain-only clock wiring", () => {
       expect(
         (domainService as unknown as { chainNow?: () => Promise<number> }).chainNow,
       ).toBeDefined()
+      expect(
+        (domainService as unknown as { nameRegistered?: unknown }).nameRegistered,
+      ).toBeDefined()
     } finally {
       await shutdown()
     }
@@ -682,6 +746,9 @@ describe("createApp — domain-only clock wiring", () => {
     try {
       expect(
         (domainService as unknown as { chainNow?: () => Promise<number> }).chainNow,
+      ).toBeUndefined()
+      expect(
+        (domainService as unknown as { nameRegistered?: unknown }).nameRegistered,
       ).toBeUndefined()
     } finally {
       await shutdown()
