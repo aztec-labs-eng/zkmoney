@@ -3,7 +3,12 @@
  * fees included, at the nominal $1 valuation of the settlement token.
  */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { NOMINAL_USD_VALUATION, checkProtocolCeiling, withdrawalLimits } from "@obsidion/front-core"
+import {
+  NOMINAL_USD_VALUATION,
+  checkProtocolCeiling,
+  withdrawalLimits,
+  withdrawalMax,
+} from "@obsidion/front-core"
 import { TX_AMOUNT_CAP } from "@obsidion/sdk"
 import { formatPublicLimit, type LimitProblem } from "./publicLimit"
 
@@ -61,3 +66,16 @@ export function sharesBurnLimitProblem(sharesAtomic: bigint): LimitProblem | und
 /** The most shares one move out burns. */
 export const sharesBurnMax = (shares: bigint): bigint =>
   shares > TX_AMOUNT_CAP ? TX_AMOUNT_CAP : shares
+
+/**
+ * The most a withdrawal of `spendableAtomic` takes within Main's limits: the whole balance when it
+ * fits, else the limit, to the cent. Undefined when the token cannot be valued.
+ */
+export function withdrawalMaxAtomic(
+  spendableAtomic: bigint,
+  decimals = DEFAULT_DECIMALS,
+): bigint | undefined {
+  const max = withdrawalMax({ spendableAtomic, decimals, valuation: NOMINAL_USD_VALUATION })
+  if (max.status !== "available") return undefined
+  return max.bound === "balance" ? spendableAtomic : max.atomic
+}

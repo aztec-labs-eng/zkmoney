@@ -47,6 +47,7 @@ import {
   sharesBurnLimitProblem,
   sharesBurnMax,
   withdrawalLimitProblem,
+  withdrawalMaxAtomic,
 } from "../limits/withdrawalLimit"
 import { apyPercent } from "./EarningsCalculator"
 import { SavingsQuoteChangedError } from "./quoteChanged"
@@ -132,10 +133,12 @@ export function MoveFundsSheet({
   const parsed = parseAmount(amount)
   const valueAtomic =
     !amountError(amount) && parsed > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : undefined
-  // A move out burns at most the network's maximum per burn; MAX stops there.
   const maxShares = position ? sharesBurnMax(position.shares) : undefined
+  // MAX moving in stops at Main's withdrawal limit; moving out, at the per-burn share maximum.
   const maxValue =
-    direction === "out" && position && maxShares !== undefined && position.shares > 0n
+    direction === "in"
+      ? withdrawalMaxAtomic(available) ?? 0n
+      : position && maxShares !== undefined && position.shares > 0n
       ? (position.value * maxShares) / position.shares
       : available
   // MAX shows the balance to the cent, rounded down; while it stands, the move takes the whole
@@ -147,7 +150,7 @@ export function MoveFundsSheet({
   const burnAtomic =
     maxed && maxAmount !== undefined
       ? direction === "in"
-        ? available
+        ? maxValue
         : maxShares
       : valueAtomic === undefined
       ? undefined
