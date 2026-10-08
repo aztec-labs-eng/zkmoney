@@ -96,7 +96,11 @@ import { SharePaylinkModal } from "../../features/requests/SharePaylinkModal"
 import { RemoveRequestLinkModal } from "../../features/requests/RemoveRequestLinkModal"
 import { SavingsMoveDetailModal } from "../../features/savings/SavingsMoveDetailModal"
 import { savingsFinalizeDeployment } from "../../features/savings/savingsGateway"
-import { SavingsMoveRow, savingsMoveEntries } from "../../features/savings/SavingsMoveRow"
+import {
+  SavingsMoveRow,
+  isSavingsMoveSettled,
+  savingsMoveEntries,
+} from "../../features/savings/SavingsMoveRow"
 import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
 import { useNowMs, useSavingsMoveTiming } from "../../features/savings/savingsMoveTiming"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
@@ -1046,7 +1050,7 @@ export function useActivityEntries(): ActivityEntriesState {
               id: item.record.localId,
               ts: bridgeItemTime(item),
               direction: move.direction === "in" ? "out" : "in",
-              pending: !move.deposit?.claimed && item.record.phase !== "failed",
+              pending: !isSavingsMoveSettled(move, item.record),
               node: (
                 <SavingsMoveRow
                   key={item.record.localId}

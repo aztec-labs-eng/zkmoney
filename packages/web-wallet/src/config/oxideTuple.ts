@@ -1,4 +1,5 @@
 import { createPublicClient, parseAbi, type Address, type Hex, type PublicClient } from "viem"
+import { withTimeout } from "../lib/withTimeout"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import {
@@ -40,9 +41,12 @@ export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
 
 const assetTuples = new Map<string, Promise<OxideEnvTuple>>()
 
+/** How long one asset tuple fetch may take before a later read fetches again. */
+export const ASSET_TUPLE_TIMEOUT_MS = 20_000
+
 /**
  * The manifest tuple of the profile asset `symbol`, fetched once per portal; undefined where the
- * profile lists no such asset. A failed fetch is not sticky.
+ * profile lists no such asset. A failed or stalled fetch is not sticky.
  */
 export function getAssetTuple(
   config: WebWalletConfig,
@@ -53,12 +57,15 @@ export function getAssetTuple(
   const key = `${config.oxideProfile.manifestUrl}|${asset.portal}`
   let tuple = assetTuples.get(key)
   if (!tuple) {
-    tuple = loadOxideManifestTuple({
-      manifestUrl: config.oxideProfile.manifestUrl,
-      portal: asset.portal,
-      expectedGitSha: asset.expectedGitSha,
-      network: config.network,
-    })
+    tuple = withTimeout(
+      loadOxideManifestTuple({
+        manifestUrl: config.oxideProfile.manifestUrl,
+        portal: asset.portal,
+        expectedGitSha: asset.expectedGitSha,
+        network: config.network,
+      }),
+      ASSET_TUPLE_TIMEOUT_MS,
+    )
     assetTuples.set(key, tuple)
     tuple.catch(() => {
       if (assetTuples.get(key) === tuple) assetTuples.delete(key)

@@ -71,6 +71,31 @@ afterEach(() => {
 })
 
 describe("SavingsMoveDetailModal", () => {
+  it("shows a recovered move as finished: where it went and the recovery tx, no wait and no check", () => {
+    const onCheckAgain = vi.fn()
+    act(() =>
+      root.render(
+        <SavingsMoveDetailModal
+          move={move({
+            recovered: {
+              to: "0x1234000000000000000000000000000000abcd",
+              txHashes: [`0x${"7e".repeat(32)}`],
+            },
+          })}
+          burn={burn("done")}
+          onCheckAgain={onCheckAgain}
+          onClose={() => {}}
+        />,
+      ),
+    )
+    expect(host.textContent).toContain("Recovered to 0x1234…abcd")
+    expect(host.textContent).toContain("Recovery tx")
+    expect(host.textContent).not.toContain("Moving to")
+    expect([...host.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(
+      "Check again",
+    )
+  })
+
   it("offers the exit it is given for a burn the relayer has not released", () => {
     const onStart = vi.fn()
     act(() =>
