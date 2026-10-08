@@ -16,6 +16,54 @@ base then routes the fee to the FPC pool and bridges the rest. The claim lands o
 `NameClaimed` event, so sponsored fee payment and witness recovery work as today. The X OAuth gate
 and Pimlico are removed.
 
+## Registration price
+
+**Decision, signed off by Joe Andrews on 2026-10-08:** a custom tag costs 5.00 DAI more than an earned (free) tag, and every tag pays the same 0.50 DAI network fee. The standard signed fee becomes 5.50 DAI, the standard minimum 3.90 DAI, and the ask (the deposit that the wallet asks for) 10 DAI. Every registration then leaves the same 4.40 DAI opening balance, and the deposit screen shows "Tag price 5.00" as mockup frame 8 does. Tags already priced at 4.90 keep their fee and their deposit address, and their minimum falls so that 10 DAI registers them. [ULT-1397](https://linear.app/aztec-labs/issue/ULT-1397) implements this section.
+
+No contract changes. `RegistrationController._checkPayment` accepts any signed fee at or above the sweep fee and any signed minimum (oxide pin `37b9dac`: `RegistrationController.sol:236-253`). The new schedule is account-service configuration, the wallet's ask constant, and one rule in the terms store. The deployed staging controller stays. The only oxide edit is one deploy input for the prod controller, which has not been deployed yet (see the fallback section below).
+
+### Schedule
+
+Amounts are DAI. The chain accepts a deposit of at least `fee + max(min, cut + 1 wei)` (`packages/core/src/constants/registration.ts:41-44`). The portal cut is 0.10 on dev, staging and prod, and a USDC or USDT deposit can lose up to 1% when it is swapped to DAI (oxide pin `37b9dac`: `deployments/*.json`, `ThreePoolLib.sol:26`).
+
+| Registration | Signed fee | Signed min | Ask | Floor | Ask after a 1% swap loss | Opening balance at the ask |
+| --- | --- | --- | --- | --- | --- | --- |
+| Standard (custom tag) | 5.50, was 4.90 | 3.90, was 9.50 | 10, was 15 | 9.40 | 9.90 | 4.40 |
+| Earned tag (unchanged) | 0.50 | 4.40 | 5 | 4.90 | 4.95 | 4.40 |
+| Golden ticket (unchanged) | 0.50 | 0 | none; the link pays the burn ([golden-ticket.md §3](../paylink/golden-ticket.md)) | — | — | — |
+| Standard grant signed before the change | 4.90 | 3.90, was 9.50 | 10 | 8.80 | 9.90 | 5.00 |
+| No signed terms (on-chain fallback) | 5.00 staging, 5.50 prod | 9.50 | the floor | 14.50 staging, 15.00 prod | — | — |
+
+The wallet shows the fee less the 0.50 sweep fee as "Tag price", and the sweep fee plus the portal cut as "Network funding" (`packages/web-wallet/src/features/onboarding/steps/DepositTermsRows.tsx:88-106`). A new standard registration shows 5.00 and 0.60. Mockup frame 8 shows a 0.50 network fee because it leaves out the 0.10 portal cut; ULT-1415 owns that copy.
+
+The standard minimum is 3.90 so that the floor sits 0.60 below the ask, the same raw margin that the 15 DAI ask had over its 14.40 floor. The earned tag keeps its 0.10 margin. The minimum only decides which deposits the chain accepts; a deposit of the ask still leaves 4.40. `registrationAskDrift.test.ts` fails if oxide raises the cut or the slippage bound past the margin.
+
+### Why the fee is 5.50 and not 4.90
+
+At fee 5.50, the 5.00 that a custom tag costs is exactly the difference between the paid ask and the earned ask. Both paths leave 4.40, and the wallet's existing split shows the mockup's tag price. At fee 4.90, the wallet shows "Tag price 4.40", and the other 0.60 of the 5.00 difference goes to the user's opening balance (5.00 paid, 4.40 earned). The wallet can show 5.00 at fee 4.90 only by reporting a split that the chain does not make. "Every tag pays 0.5 DAI" is true at either fee.
+
+The issue expected 5.50 to move every registration deposit address. It does not. The address commits to the fee in the name's signed terms (`packages/front-core/src/oxide/oxideRegistration.ts:603`), and the server keeps a grant's amounts from its first issuance (`packages/backend/account-service/src/stores/PgNamePolicyStore.ts:306-311`). Only names priced after the change get 5.50, and no user has seen an address for those names yet. The real cost is one oxide deploy input (see the fallback section below).
+
+### Grants already signed at 9.50 / 4.90: lower the minimum, keep the fee
+
+When the server signs a live standard grant again, it lowers the minimum to the current standard minimum of 3.90. A 4.90 grant then has a floor of 8.80, below a 10 DAI deposit by more than the 0.60 swap margin. The fee and the nonce do not change. The store already lowers the minimum of earned grants (`PgNamePolicyStore.ts:134-139,436`), and ULT-1397 adds the same step for standard grants. The minimum travels in the proofs, outside the address commitment, so the address does not move. The rule only lowers the minimum, so every deposit that cleared 14.40 still clears. A stuck deposit between 8.80 and 14.40 can register after the next signature.
+
+- Rejected: change the fee to 5.50 on old grants. The address moves, and a wallet that resumes the old address waits indefinitely on "The quote no longer matches the address" (`oxideRegistration.ts:1009-1015`). A deposit already at that address stays there until its owner recovers it.
+- Rejected: keep old grants as they are. The wallet asks those users for 14.40 instead of 10 and logs a configuration error (`packages/web-wallet/src/features/onboarding/registrationAsk.ts:194-200`).
+
+A resumed registration asks the server to sign again (`oxideRegistration.ts:1007-1009`), so a grant reaches the new minimum when its holder next opens the wallet. A grant that the server never signs again keeps 9.50 and asks for 14.40. A deposit of that amount still registers.
+
+### The on-chain fallback minimum may stay above the ask
+
+A client can leave the signed terms out of a registration and pay the controller's immutable schedule (`registration-terms-and-admission.md` §1). The fallback is therefore the price of skipping the server's terms. Its floor can stay above the 10 DAI ask, because a higher floor only makes the skip worse for the user. The 9.50 minimum stays. Its fee must be at least the standard signed fee. Otherwise a client that omits the terms pays a smaller fee.
+
+| Tier | Fallback today | Action |
+| --- | --- | --- |
+| Staging | 9.50 min, 5.00 fee, deployed (Sepolia `0xa9c54903709f32f10c1c869b0562171e04348a43`, read 2026-10-08) | Accept. A custom client saves 0.50 of test funds by omitting the terms, and must deposit 14.50 to do it. |
+| Prod | No controller is deployed on the vendor pin or on oxide `main`. The deploy inputs are 9.50 min and 5.00 fee (`deployments/prod.json:52-53`). | Change `registrationFee` to 5.50 in oxide before the prod controller deploys. ULT-1397 opens the oxide PR. |
+
+For a claim without terms, the wallet quotes the fallback floor, which is correct. It also logs a configuration error that names the wrong fix (`registrationAsk.ts:194-200`).
+
 ## Motivation
 
 1. X sign-in does not work on mobile web. Most users are signed into X in the app, not the mobile
