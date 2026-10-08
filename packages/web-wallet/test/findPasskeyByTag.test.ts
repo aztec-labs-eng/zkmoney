@@ -28,7 +28,6 @@ const h = vi.hoisted(() => ({
   readAuthKeys: vi.fn(),
   readAuthKeysCounted: vi.fn(),
   getCode: vi.fn(),
-  takeHandoffMaterial: vi.fn(),
   resolveTagForCommit: vi.fn(),
   storageIdFromSecret: vi.fn(),
 }))
@@ -70,10 +69,6 @@ vi.mock("../src/config/oxideTuple", () => ({
 }))
 vi.mock("../src/features/contacts/registryResolution", () => ({
   resolveTagForCommit: h.resolveTagForCommit,
-}))
-vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/platform/storage/handoffMaterial")>()),
-  takeHandoffMaterial: h.takeHandoffMaterial,
 }))
 vi.mock("../src/platform/storage/activeStorage", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/platform/storage/activeStorage")>()
@@ -238,7 +233,6 @@ beforeEach(() => {
     setItem: (k: string, v: string) => void store.set(k, v),
     removeItem: (k: string) => void store.delete(k),
   })
-  h.takeHandoffMaterial.mockReturnValue(null)
   h.readNameOf.mockResolvedValue(nameOf("alice"))
   // No L1 account for an unhinted sign-in's installed-key read.
   h.getCode.mockResolvedValue(undefined)
@@ -260,7 +254,6 @@ describe("enterWithPasskey under a credential hint", () => {
     expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
     expect(ceremony.asserts).toEqual([[a.credentialId]])
     expect(ceremony.assertRequests[0]!.prfSecondSalt).toBeDefined()
-    expect(h.takeHandoffMaterial).not.toHaveBeenCalled()
     expect((await service.getSecretKey())?.toString()).toBe(a.secretKey.toString())
     expect(getActiveCredentialId()).toBe(a.credentialId)
     expect(h.addWebauthnAccount).toHaveBeenCalledWith(

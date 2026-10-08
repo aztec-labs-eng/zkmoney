@@ -1,6 +1,5 @@
 import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { Network, createClassArtifactResolver } from "@obsidion/sdk"
-import { campaignOriginFrom } from "./campaignOrigin"
 import {
   createArtifactPinResolver,
   resolveWalletProfile,
@@ -82,10 +81,7 @@ export type WebWalletConfig = {
    */
   claimFpcAddress?: string
   accountServiceUrl: string
-  /**
-   * Launch-campaign API base: the hand-off anchor tier, and (as an origin) the one referrer the
-   * sealed hand-off accepts material from. Empty means no campaign, for sandbox and self-hosted setups.
-   */
+  /** Always empty: the wallet names no campaign. */
   campaignUrl: string
   /**
    * Skip the account-service attestation gate. Only valid against an
@@ -272,13 +268,6 @@ export type BaseWebWalletConfig = Omit<
   "oxideProfile" | "endpoints" | "nodeEndpointDigest" | "profileRollupVersion" | "xmtpEnv"
 >
 
-/** The campaign URL as baked, once its origin has passed the hand-off's rule (see campaignOrigin.ts). */
-function resolveCampaignUrl(env: { VITE_CAMPAIGN_URL?: string }): string {
-  const url = env.VITE_CAMPAIGN_URL ?? ""
-  campaignOriginFrom(url)
-  return url
-}
-
 export function loadConfig(
   env: Record<string, string | undefined> = import.meta.env,
 ): BaseWebWalletConfig {
@@ -302,7 +291,7 @@ export function loadConfig(
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: "/svc/account",
-    campaignUrl: resolveCampaignUrl(env),
+    campaignUrl: "",
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: defaultEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",

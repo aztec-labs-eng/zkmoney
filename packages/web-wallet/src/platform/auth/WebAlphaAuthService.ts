@@ -12,7 +12,6 @@ import {
 import {
   BrowserPasskeyCeremony,
   type DevicePosture,
-  NoPrfError,
   type PasskeyAssertResult,
   type PasskeyAttachment,
   type PasskeyCeremony,
@@ -54,7 +53,6 @@ import {
   type CachedMsk,
 } from "../storage/activeStorage"
 import { walletStorage } from "../storage/walletStorage"
-import type { HandoffMaterial } from "../storage/handoffMaterial"
 import { holdsAccountRecords } from "../storage/WebStorageAdapter"
 import {
   type AlphaAuthProvider,
@@ -959,9 +957,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * A passkey another origin of this RP created (the campaign funnel), identified by the hand-off:
-   * one assertion reads both PRF slots, and the hinted public key is checked against its signature
-   * before anything is committed. A hint the signature does not match throws, never selects a key.
+   * A passkey identified by its credential and public key (a sign-in by tag): one assertion reads
+   * both PRF slots, and the hinted public key is checked against its signature before anything is
+   * committed. A hint the signature does not match throws, never selects a key.
    * A record this browser already holds for the credential counts the same as in `beginRecovery`.
    */
   async adoptKnownPasskey(hint: {
@@ -996,42 +994,6 @@ export class WebAlphaAuthService implements AlphaAuthService {
     if (record && !sameHex(record.pubkey, wanted)) throw new HintedKeyMismatchError()
     const pubkey = new Uint8Array(Buffer.from(wanted, "hex"))
     return this.recovered(assertion, candidates, pubkey, record)
-  }
-
-  /**
-   * A recovery result from material the campaign handed off, with no ceremony: the candidates
-   * the campaign evaluated, a provider for its passkey, the creation transports the material
-   * carried, and this browser's own record as the first anchor when it has one. A record for the
-   * credential that names another key is the rotated-credential refusal, the same as after a
-   * ceremony. The anchors decide, as always.
-   */
-  async recoverFromHandoffMaterial(material: HandoffMaterial): Promise<RecoverPasskeyResult> {
-    const record = await this.rootRecord(material.credentialId)
-    if (record && !sameHex(record.pubkey, material.pubkeyHex)) throw new RotatedCredentialError()
-    const candidates: RecoverPasskeyResult["candidates"] = {}
-    for (const slot of ["first", "second"] as const) {
-      const hex = material.candidates[slot]
-      if (!hex) continue
-      try {
-        candidates[slot] = Fr.fromHexString(hex)
-      } catch {
-        // A candidate that is not a field element is no candidate.
-      }
-    }
-    if (!candidates.first && !candidates.second) throw new NoPrfError()
-    const pubkey = material.pubkeyHex.replace(/^0x/i, "").toLowerCase()
-    return {
-      authProvider: this.providerFor({ credentialId: material.credentialId, pubkeyHex: pubkey }),
-      credentialId: material.credentialId,
-      pubkey,
-      candidates,
-      preferredSlot: record?.prfSlot ?? "first",
-      hasPersistedSlot: false,
-      candidateSource: "webauthn",
-      expectedAddress: record?.l2Address,
-      authenticatorType: record?.authenticatorType ?? "platform",
-      ...(material.transports ? { transports: material.transports } : {}),
-    }
   }
 
   /**
