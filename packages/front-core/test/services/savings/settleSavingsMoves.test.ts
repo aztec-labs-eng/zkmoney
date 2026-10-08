@@ -297,8 +297,11 @@ describe("settleSavingsMoves", () => {
     publicClient.getTransactionReceipt.mockResolvedValueOnce({
       logs: [vaultLog("Withdraw", 9n, 8n), vaultLog("Withdraw", 107n, 100n)],
     })
-    await settleSavingsMoves(store, deps, [burn({ phase: "done", finalizeTxHash: RELEASE_TX })])
+    publicClient.getContractEvents.mockClear()
+    await settleSavingsMoves(store, deps, [burn({ phase: "done", l1TxHash: RELEASE_TX })])
     expect(publicClient.getTransactionReceipt).toHaveBeenCalledWith({ hash: RELEASE_TX })
+    // The tracker's hash is read directly, with no search for the DAI paid to the escrow.
+    expect(publicClient.getContractEvents).not.toHaveBeenCalled()
     expect(store.get("w1")?.vault).toEqual({ txHash: RELEASE_TX, assets: "107", shares: "100" })
     expect(unknown).not.toHaveBeenCalled()
   })
