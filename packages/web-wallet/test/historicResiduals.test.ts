@@ -74,6 +74,33 @@ describe("probeHistoricResiduals", () => {
     expect(createMock.mock.calls[0]![2].toString()).toBe(HISTORIC_L2_TOKEN)
   })
 
+  it("reports a frozen portal's refundable notes instead of its token balance", async () => {
+    createMock.mockClear()
+    const [summary] = await probeHistoricResiduals(deps({ frozenNotes: async () => 7n }))
+    expect(summary).toMatchObject({
+      balance: 7n,
+      frozen: true,
+      incomplete: false,
+      hasResiduals: true,
+    })
+    expect(createMock).not.toHaveBeenCalled()
+  })
+
+  it("reads the token balance while the portal is live", async () => {
+    createMock.mockResolvedValueOnce({ getBalance: async () => 5n })
+    const [summary] = await probeHistoricResiduals(deps({ frozenNotes: async () => undefined }))
+    expect(summary).toMatchObject({ balance: 5n, frozen: false })
+  })
+
+  it("marks a failed frozen-note read incomplete instead of empty", async () => {
+    createMock.mockClear()
+    const [summary] = await probeHistoricResiduals(
+      deps({ frozenNotes: async () => Promise.reject(new Error("node down")) }),
+    )
+    expect(summary).toMatchObject({ balance: 0n, incomplete: true, hasResiduals: false })
+    expect(createMock).not.toHaveBeenCalled()
+  })
+
   it("attributes paylink rows by tokenAddress, with timestamp fallback for legacy rows", async () => {
     createMock.mockResolvedValue({ getBalance: async () => 0n })
     const rows = [

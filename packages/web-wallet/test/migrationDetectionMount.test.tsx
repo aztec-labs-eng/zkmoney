@@ -112,6 +112,7 @@ const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS } = await import(
 const incomplete: HistoricResidualSummary = {
   tuple: { portal: "0x" + "01".repeat(20), l2Token: "0x" + "01".repeat(32) } as never,
   balance: 0n,
+  frozen: false,
   sweptDeposits: 0,
   inTransitDeposits: 0,
   paylinkEscrows: 0,
