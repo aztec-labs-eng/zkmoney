@@ -656,11 +656,11 @@ describe("SecureNameNoticeCard — a quote past its deadline", () => {
 })
 
 describe("ActivationHome", () => {
-  const renderHome = async (deadlineMs: number) => {
+  const renderHome = async (deadlineMs: number, over: Partial<PendingRegistrationRecord> = {}) => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms(registrationTerms({ deadline: Math.floor(deadlineMs / 1000) }))
     await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, {}, record())
+      await getPendingStore().upsert(ACCOUNT, over, record(over))
     })
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     resetActivationPrompt()
@@ -685,6 +685,7 @@ describe("ActivationHome", () => {
     expect(container.textContent).toContain("1/3")
     expect(steps()).toEqual(["Tag chosen:true", "Deposit funds:false", "Choose your own tag:false"])
     expect(notice("secure-name-notice")).toBeUndefined()
+    expect(container.textContent).toContain("Reserved until")
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[data-testid="activation-deposit"]')!.click(),
     )
@@ -696,6 +697,15 @@ describe("ActivationHome", () => {
     expect(container.querySelector('[data-testid="activation-deposit"]')).toBeNull()
     expect(notice("secure-name-notice")).toContain("Refresh your deposit")
     expect(steps()).toHaveLength(3)
+  })
+
+  it("counts a deposit on its way as done and steps aside for a lost name", async () => {
+    await act(() => seedRegistrationRail(record(), { phase: "sweeping" }))
+    await renderHome(Date.now() + 3 * DAY)
+    expect(steps().map((step) => step.endsWith(":true"))).toEqual([true, true, false])
+
+    await renderHome(Date.now() + 3 * DAY, { phase: "failed_terminal" })
+    expect(container.querySelector('[data-testid="activation-home"]')).toBeNull()
   })
 })
 
@@ -920,7 +930,7 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
   const pendingName = async (over: Partial<PendingRegistrationRecord> = {}) => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, {}, record(over))
+      await getPendingStore().upsert(ACCOUNT, over, record(over))
     })
   }
   const ticketTerms = (over: Parameters<typeof ticketBoundTerms>[0] = {}) =>

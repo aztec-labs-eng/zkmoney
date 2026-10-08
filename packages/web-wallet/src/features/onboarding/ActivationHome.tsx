@@ -1,4 +1,4 @@
-import { fundsIn } from "@obsidion/front-core"
+import { depositOwed } from "@obsidion/front-core"
 import { Card, GradientHeroCard, Icon, NumberedStepRow } from "@obsidion/web-ds"
 import { activationSteps, type ActivationStep } from "./activationSteps"
 import { openActivationPrompt } from "./activationPrompt"
@@ -8,7 +8,14 @@ import { SecureNameNoticeCard } from "./SecureNameNoticeCard"
 function StepsProgress({ steps }: { steps: ActivationStep[] }) {
   const done = steps.filter((step) => step.done).length
   return (
-    <span className="ww-activation__progress" aria-label={`${done} of ${steps.length} steps done`}>
+    <span
+      className="ww-activation__progress"
+      role="progressbar"
+      aria-label="Activation steps done"
+      aria-valuemin={0}
+      aria-valuemax={steps.length}
+      aria-valuenow={done}
+    >
       {steps.map((step) => (
         <span key={step.id} className="ww-activation__segment" data-done={step.done || undefined} />
       ))}
@@ -27,8 +34,8 @@ function stepClass(step: ActivationStep, next: ActivationStep | undefined): stri
 /** Home's lead while the tag is pending: what is done, the deposit it needs, and what remains. */
 export function ActivationHome() {
   const open = useOpenRegistration()
-  if (!open) return null
-  const steps = activationSteps({ deposited: fundsIn(open.stage), ownTag: false })
+  if (!open || open.stage === "failed") return null
+  const steps = activationSteps({ deposited: !depositOwed(open.stage), ownTag: false })
   const remaining = steps.filter((step) => !step.done)
 
   return (
@@ -46,26 +53,31 @@ export function ActivationHome() {
       <div className="ww-activation__grid">
         <SecureNameNoticeCard
           onActivate={openActivationPrompt}
-          ask={
-            <button
-              type="button"
-              className="zkm-btn-reset ww-activation__deposit"
-              data-testid="activation-deposit"
-              onClick={openActivationPrompt}
-            >
+          ask={(note) => (
+            <div className="ww-activation__deposit">
               <GradientHeroCard
                 avatar={<span className="ww-activation__eyebrow">Activate your account</span>}
                 title="Deposit funds"
-                subtitle="Make your first deposit to start making payments."
+                subtitle={
+                  <>
+                    Make your first deposit to start making payments.
+                    {note && <span className="ww-activation__note">{note}</span>}
+                  </>
+                }
                 footer={
-                  <span className="ww-activation__cta">
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-activation__cta"
+                    data-testid="activation-deposit"
+                    onClick={openActivationPrompt}
+                  >
                     Deposit now
                     <Icon name="arrow-right" size={14} />
-                  </span>
+                  </button>
                 }
               />
-            </button>
-          }
+            </div>
+          )}
         />
         <Card className="ww-activation__steps" padding={20} radius={20}>
           <div className="ww-activation__steps-head">
