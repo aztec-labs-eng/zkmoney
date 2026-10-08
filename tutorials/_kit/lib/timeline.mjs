@@ -63,8 +63,9 @@ export function buildTimeline({ frames, beats, events, spec }) {
   }
 
   if (spec.title) {
-    segments.push({ kind: "card", card: "title", dur: spec.title.dur ?? 2.6, fade: true })
-    outT += spec.title.dur ?? 2.6
+    const dur = spec.title.dur ?? 2.6
+    segments.push({ kind: "card", card: "title", dur, fade: true, outStart: outT, outEnd: outT + dur })
+    outT += dur
   }
 
   for (const [i, beat] of beats.entries()) {
@@ -142,8 +143,9 @@ export function buildTimeline({ frames, beats, events, spec }) {
   }
 
   if (spec.outro) {
-    segments.push({ kind: "card", card: "outro", dur: spec.outro.dur ?? 3.0, fade: true })
-    outT += spec.outro.dur ?? 3.0
+    const dur = spec.outro.dur ?? 3.0
+    segments.push({ kind: "card", card: "outro", dur, fade: true, outStart: outT, outEnd: outT + dur })
+    outT += dur
   }
 
   const captionPops = segments.filter((s) => s.caption).map((s) => s.outStart)

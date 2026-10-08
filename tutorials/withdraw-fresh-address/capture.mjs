@@ -5,12 +5,12 @@ import { captureTutorial } from "../_kit/lib/capture.mjs"
 /**
  * Withdraw to a fresh address: home → Withdraw → the recommended fresh-address
  * card → paste → "Looks fresh" verdict → name it → amount + gas share →
- * review → one passkey covers both burns → the group row lands in the feed.
+ * review → one passkey covers the burn → the withdrawal row lands in the feed.
  *
  * Tier 1 capture — `?demo=` fixtures on the ui-capture server only.
- * flowFixture=success simulates the two sponsored burns (gas ETH leg, then the
- * funds leg) and their passkey beat; the L1 reads behind the verdict come off
- * the demo chain stub. No real account, passkey, chain or service.
+ * flowFixture=success simulates the sponsored burn (one swap escrow lands the
+ * funds asset plus the ETH gas share) and its passkey beat; the L1 reads behind
+ * the verdict come off the demo chain stub. No real account, passkey, chain or service.
  *
  *   node capture.mjs            # capture beats + frames into .frames/, shots/
  *
@@ -82,22 +82,21 @@ await captureTutorial(dir, {
     { action: "wait", ms: 400 },
     { action: "click", role: "button", name: "Review", exact: true },
     { action: "waitFor", role: "button", name: "Withdraw privately", exact: true },
-    { beat: "review", note: "the two-withdrawal review" },
+    { beat: "review", note: "the fresh-address review" },
     { action: "wait", ms: 1800 },
     { action: "click", role: "button", name: "Withdraw privately", exact: true },
     { action: "waitFor", text: "Confirm with passkey" },
-    { beat: "signing", note: "one passkey covers both burns" },
-    // The hand-off navigates home; the group row lands in the feed once the gas
-    // record exists, and fills in at -$130 / "Releasing" when both burns are mined.
+    { beat: "signing", note: "one passkey covers the burn" },
+    // The hand-off navigates home; the withdrawal row lands in the feed once the
+    // record exists, and fills in at -$130 / "Releasing" when the burn is mined.
     { action: "waitFor", selector: '.zkm-activity-row:has-text("0x9999"):has-text("$130")' },
     { action: "waitFor", selector: '.zkm-activity-row:has-text("0x9999"):has-text("Releasing")' },
     { action: "wait", ms: 600 },
-    { beat: "feed", note: "the withdrawal group in the feed" },
+    { beat: "feed", note: "the withdrawal in the feed" },
     { action: "wait", ms: 2400 },
     { action: "click", selector: '.zkm-activity-row:has-text("0x9999")' },
     { action: "waitFor", role: "dialog", name: "Withdrawal details" },
-    { action: "waitFor", selector: '[data-leg="funds"]' },
     { action: "wait", ms: 400 },
-    { beat: "detail", note: "gas and funds legs in one sheet" },
+    { beat: "detail", note: "the burn's funds + gas share in one sheet" },
   ],
 })

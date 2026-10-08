@@ -31,7 +31,7 @@ From the repository root, with built web deps, Playwright Chromium and ffmpeg:
 
 ```sh
 node tutorials/say-no-more/capture.mjs          # both captures → .frames-mom/, shots-mom/, .frames-kid/, shots-kid/
-for v in mom kid; do mkdir -p tutorials/say-no-more/.frames-$v/small; ffmpeg -framerate 1 -i tutorials/say-no-more/.frames-$v/f%05d.png -vf scale=780:-2 -q:v 2 -start_number 0 tutorials/say-no-more/.frames-$v/small/f%05d.jpg; done
+for v in mom kid; do mkdir -p tutorials/say-no-more/.frames-$v/small; ffmpeg -framerate 1 -i tutorials/say-no-more/.frames-$v/f%05d.jpg -vf scale=780:-2 -q:v 2 -start_number 0 tutorials/say-no-more/.frames-$v/small/f%05d.jpg; done
 node tutorials/say-no-more/film.mjs --stills 6.5,24,40.5   # layout review into review/
 node tutorials/say-no-more/film.mjs --fast      # 1080p30 review render (preview-fast.mp4)
 node tutorials/say-no-more/film.mjs             # 4K60 master, preview-1080p.mp4, poster.png, review/ frames, shots/build.json
