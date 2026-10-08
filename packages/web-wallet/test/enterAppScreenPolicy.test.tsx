@@ -379,6 +379,61 @@ describe("EnterAppScreen refusals", () => {
     expect(leftForSignInStart()).toBe(false)
   })
 
+  describe("a laptop refused for want of key material", () => {
+    const credentials = Object.getOwnPropertyDescriptor(navigator, "credentials")
+    const install = (value: unknown) =>
+      Object.defineProperty(navigator, "credentials", { value, configurable: true })
+    const advice = () => byTestId("passkey-extension-advice")
+    afterEach(() => {
+      if (credentials) Object.defineProperty(navigator, "credentials", credentials)
+      else delete (navigator as { credentials?: unknown }).credentials
+    })
+
+    it("gets the extension advice when a script answers the page's sign-ins", async () => {
+      const { NoPrfError, EXTENSION_ADVICE_COPY } = await policyErrors()
+      install({ get: async () => null })
+      h.enterWithPasskey.mockRejectedValueOnce(new NoPrfError())
+      await render()
+      expect(refused()?.dataset.reason).toBe("NoPrfError")
+      expect(advice()?.textContent).toBe(EXTENSION_ADVICE_COPY)
+      expect(retry()).not.toBeNull()
+    })
+
+    it("gets no advice where the browser's own prompt answers, or for another refusal", async () => {
+      const { NoPrfError, DeviceBoundPasskeyError } = await policyErrors()
+      install({ get: Promise.resolve.bind(Promise) })
+      h.enterWithPasskey.mockRejectedValueOnce(new NoPrfError())
+      await render()
+      expect(refused()?.dataset.reason).toBe("NoPrfError")
+      expect(advice()).toBeNull()
+
+      install({ get: async () => null })
+      h.enterWithPasskey.mockRejectedValueOnce(new DeviceBoundPasskeyError())
+      await act(async () => retry().click())
+      await flush()
+      expect(refused()?.dataset.reason).toBe("DeviceBoundPasskeyError")
+      expect(advice()).toBeNull()
+    })
+
+    it("gets no advice on a phone, whose browser runs no extension", async () => {
+      const { NoPrfError } = await policyErrors()
+      install({ get: async () => null })
+      const ua = vi
+        .spyOn(navigator, "userAgent", "get")
+        .mockReturnValue(
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+        )
+      try {
+        h.enterWithPasskey.mockRejectedValueOnce(new NoPrfError())
+        await render()
+        expect(refused()?.dataset.reason).toBe("NoPrfError")
+        expect(advice()).toBeNull()
+      } finally {
+        ua.mockRestore()
+      }
+    })
+  })
+
   it("a cancel while the identity is saved leaves the hint unwritten and navigates nowhere", async () => {
     h.enterWithPasskey.mockResolvedValueOnce({
       entered: true,
