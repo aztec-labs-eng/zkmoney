@@ -15,6 +15,7 @@ import type { OperatorSigner } from "../src/signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../src/stores/PgClaimStore.js"
 import type {
   AvailabilityResult,
+  GrantKind,
   PgNamePolicyStore,
   ReservationOutcome,
   TermsGrant,
@@ -75,6 +76,8 @@ function makeService(
     checkAndReserve?: ReservationOutcome
     checkAvailability?: AvailabilityResult | (() => Promise<AvailabilityResult>)
     getOrCreateTerms?: TermsGrant | (() => Promise<TermsGrant>)
+    /** What presenting a grant token binds as; undefined refuses it. */
+    grantKind?: GrantKind
     entitlement?: string
     tickets?: RedeemedTicket[] | (() => Promise<RedeemedTicket[]>)
     config?: DomainConfig
@@ -116,6 +119,7 @@ function makeService(
     return availability ?? { status: "available", blocked: false }
   })
   const markIssued = vi.fn(async () => {})
+  const claimNameGrant = vi.fn(async () => opts?.grantKind)
   const mintDrawnGrant = vi.fn(async () => (await opts?.mintDrawnGrant?.()) ?? true)
   const policy = {
     checkAndReserve,
@@ -123,6 +127,7 @@ function makeService(
     getOrCreateTerms,
     entitlementFor,
     markIssued,
+    claimNameGrant,
     mintDrawnGrant,
   } as unknown as PgNamePolicyStore
   const signer = {
@@ -153,6 +158,7 @@ function makeService(
     getOrCreateTerms,
     ticketsFor,
     markIssued,
+    claimNameGrant,
     mintDrawnGrant,
     signer,
   }
@@ -494,6 +500,7 @@ describe("DomainService — signed registration terms", () => {
         ticket: undefined,
         termsConsumed: undefined,
       },
+      false,
     )
   })
 
@@ -551,6 +558,95 @@ describe("DomainService — signed registration terms", () => {
 })
 
 describe("DomainService — drawn names", () => {
+  const DRAWN_TERMS: TermsGrant = {
+    nonce: 1n,
+    fee: 500n,
+    minDeposit: 10_000n,
+    reduced: true,
+    drawn: true,
+  }
+  const signDrawn = (service: DomainService) =>
+    service.signName({
+      keyId: "d",
+      nameHash: NAME_HASH,
+      userAddress: USER,
+      credentialSubject: BOOTSTRAP,
+      grantToken: "tok",
+    })
+
+  it("prices a drawn name reduced for any owner, binding no ticket", async () => {
+    const { service, getOrCreateTerms, ticketsFor } = makeService(undefined, undefined, {
+      config: REDUCED_CONFIG,
+      grantKind: "drawn",
+      getOrCreateTerms: DRAWN_TERMS,
+    })
+    expect((await signDrawn(service)).terms?.reduced).toBe(true)
+    expect(ticketsFor).not.toHaveBeenCalled()
+    expect(getOrCreateTerms).toHaveBeenCalledWith(
+      NAME_HASH,
+      expect.any(BigInt),
+      expect.anything(),
+      { fee: 500n, minDeposit: 10_000n },
+      500,
+      false,
+      expect.anything(),
+      true,
+    )
+  })
+
+  it("spends no entitlement on a drawn name", async () => {
+    const { service, getOrCreateTerms } = makeService(undefined, undefined, {
+      config: REDUCED_CONFIG,
+      grantKind: "drawn",
+      entitlement: "zkmoney",
+      getOrCreateTerms: DRAWN_TERMS,
+    })
+    await signDrawn(service)
+    expect(getOrCreateTerms).toHaveBeenCalledWith(
+      ...Array<unknown>(5).fill(expect.anything()),
+      false,
+      expect.anything(),
+      true,
+    )
+  })
+
+  it("prices an operator grant standard and waives the blocklist", async () => {
+    const { service, getOrCreateTerms, checkAndReserve } = makeService(undefined, undefined, {
+      config: REDUCED_CONFIG,
+      grantKind: "operator",
+    })
+    expect((await signDrawn(service)).terms?.reduced).toBe(false)
+    expect(checkAndReserve.mock.calls[0]?.[4]).toBe(true)
+    expect(getOrCreateTerms).toHaveBeenCalledWith(
+      ...Array<unknown>(5).fill(expect.anything()),
+      false,
+      expect.anything(),
+      false,
+    )
+  })
+
+  it("refuses a drawn sign when no registration controller can take its terms", async () => {
+    const { service } = makeService(undefined, undefined, {
+      config: { ...REDUCED_CONFIG, registrationController: undefined },
+      grantKind: "drawn",
+    })
+    await expect(signDrawn(service)).rejects.toMatchObject({ status: 503 })
+  })
+
+  it("refuses a drawn sign whose terms cannot be issued", async () => {
+    const { service } = makeService(undefined, undefined, {
+      config: REDUCED_CONFIG,
+      grantKind: "drawn",
+      getOrCreateTerms: async () => {
+        throw new Error("terms store down")
+      },
+    })
+    await expect(signDrawn(service)).rejects.toMatchObject({
+      status: 503,
+      options: { retryAfterSec: 15 },
+    })
+  })
+
   it("draws a free name under the caller's domain, skipping one someone holds", async () => {
     let probes = 0
     const { service, mintDrawnGrant } = makeService(undefined, undefined, {

@@ -479,11 +479,18 @@ export class PgNamePolicyStore {
         await this.retire(client, buf)
         existing = { ...existing, retired_at: new Date() }
       } else if (existing.reduced || !(earned || drawn)) {
-        // Sticky quote. An offered ticket takes over a reduced row it did not pay for yet, and a
-        // reduced row follows its minimum down; `LEAST` keeps a concurrent lowering from raising
-        // the row back. A drawn grant moves an earned row out of the cap.
-        const bind = existing.reduced && ticketBuf !== null && existing.ticket_nullifier === null
-        const lowered = existing.reduced ? loweredMinimum(existing, req.reduced) : null
+        // Sticky quote. An offered ticket takes over a reduced, undrawn row it did not pay for yet,
+        // and a reduced row follows its minimum down; `LEAST` keeps a concurrent lowering from
+        // raising the row back. A drawn row ignores an offered ticket and its schedule. A drawn
+        // grant moves an earned row out of the cap.
+        const ticketIgnored = existing.drawn && ticketBuf !== null
+        const bind =
+          existing.reduced &&
+          !ticketIgnored &&
+          ticketBuf !== null &&
+          existing.ticket_nullifier === null
+        const lowered =
+          existing.reduced && !ticketIgnored ? loweredMinimum(existing, req.reduced) : null
         const updated = await client.query<TermsRow>(
           `UPDATE terms_grants
               SET last_deadline = COALESCE($2, last_deadline),

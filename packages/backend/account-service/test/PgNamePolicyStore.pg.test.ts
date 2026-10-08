@@ -747,6 +747,15 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
     expect(await liveReduced()).toBe(0)
   })
 
+  it("binds no ticket to a drawn row, and keeps its minimum", async () => {
+    const earned = { fee: 500n, minDeposit: 4_400n }
+    const drawn = await store.getOrCreateTerms(NAME, 1n, STANDARD, earned, 5, false, ctx(), true)
+    expect(
+      await store.getOrCreateTerms(NAME, 2n, STANDARD, REDUCED, 5, true, withTicket(TICKET)),
+    ).toEqual(drawn)
+    expect((await row(NAME)).ticket_nullifier).toBeNull()
+  })
+
   it("takes over an unbound reduced row the subject earned without a ticket", async () => {
     const earned = await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 5, true, ctx())
     expect(earned.reduced).toBe(true)
