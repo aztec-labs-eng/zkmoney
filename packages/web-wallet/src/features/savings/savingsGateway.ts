@@ -391,6 +391,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     const { main, savings } = await deployments()
     const destination = (tuple: OxideEnvTuple, claimer: () => Promise<TokenService>) => ({
       portal: tupleField(tuple, "portal"),
+      token: tupleField(tuple, "token"),
       fromBlock: BigInt(tuple.deployedAtBlock ?? 0),
       claimer,
     })

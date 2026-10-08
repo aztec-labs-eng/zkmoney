@@ -90,8 +90,9 @@ function harness(deposit = true) {
     onVaultUnknown: unknown,
     masterSecret: new Fr(7n),
     recipient: AztecAddress.fromStringUnsafe(`0x${"0".repeat(63)}5`),
-    main: { portal: MAIN, claimer: claimer("main") } as {
+    main: { portal: MAIN, token: DAI, claimer: claimer("main") } as {
       portal: Address
+      token: Address
       claimer: () => Promise<unknown>
       fromBlock?: bigint
     },
@@ -100,6 +101,7 @@ function harness(deposit = true) {
   return { store, deps, claims, publicClient, unknown }
 }
 const RELEASE_TX = `0x${"cd".repeat(32)}` as Hex
+const DAI = "0x00000000000000000000000000000000000000da" as Address
 
 describe("settleSavingsMoves", () => {
   it("claims a pending move's deposit and stamps when it landed", async () => {
@@ -275,18 +277,23 @@ describe("settleSavingsMoves", () => {
   it("reads a move out's figures from its burn's L1 release, the Withdraw for its shares, once the tracker names it", async () => {
     const { store, deps, publicClient, unknown } = harness()
     await store.load()
+    // Its deposit sits far up the chain: the search for the release does not finish in one pass.
     await store.put(
       move({
         direction: "out",
         amount: "100",
-        deposit: { inboxIndex: "12", amount: "106", claimed: true },
+        depositScanFloor: "10",
+        deposit: { inboxIndex: "12", amount: "106", claimed: true, blockNumber: "500000" },
       }),
     )
-    // The release is not resolved yet: nothing to read, the move stays in line.
+    // The tracker has no hash yet and no DAI reached the escrow in the first windows: nothing to
+    // read, the move stays in line with its search cursor kept.
+    publicClient.getContractEvents.mockImplementation(async () => [])
     await settleSavingsMoves(store, deps, [burn({ phase: "finalizing_l1" })])
     expect(publicClient.getTransactionReceipt).not.toHaveBeenCalled()
     expect(store.get("w1")?.vault).toBeUndefined()
     expect(store.get("w1")?.vaultUnknown).toBeUndefined()
+    expect(store.get("w1")?.releaseScanFrom).toBe("200010")
     // Resolved: the release holds the executor's Withdraw for the burned shares beside another.
     publicClient.getTransactionReceipt.mockResolvedValueOnce({
       logs: [vaultLog("Withdraw", 9n, 8n), vaultLog("Withdraw", 107n, 100n)],
@@ -327,6 +334,83 @@ describe("settleSavingsMoves", () => {
     await settleSavingsMoves(store, deps)
     expect(publicClient.getTransactionReceipt).not.toHaveBeenCalled()
     expect(unknown).toHaveBeenCalledTimes(1)
+  })
+
+  it("finds a rebuilt move out's release by the DAI paid to its escrow when the tracker has no hash", async () => {
+    const { store, deps, publicClient, unknown } = harness()
+    // Deposit logs as before; the DAI transfer to the escrow names the release.
+    publicClient.getContractEvents.mockImplementation(
+      async ({ eventName, address }: { eventName: string; address: Address }) =>
+        eventName === "Transfer" && address === DAI
+          ? [{ args: { to: ESCROW, value: 99n }, transactionHash: RELEASE_TX, blockNumber: 40n }]
+          : [{ args: { index: 12n, amount: 34n }, transactionHash: RUN_TX, blockNumber: 36n }],
+    )
+    publicClient.getTransactionReceipt.mockResolvedValueOnce({
+      logs: [vaultLog("Withdraw", 107n, 100n)],
+    })
+    await store.load()
+    await store.put(
+      move({
+        direction: "out",
+        amount: "100",
+        deposit: { inboxIndex: "12", amount: "106", claimed: true, blockNumber: "60" },
+      }),
+    )
+    await settleSavingsMoves(store, deps, [burn({ phase: "done" })])
+    expect(publicClient.getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ address: DAI, eventName: "Transfer", args: { to: ESCROW } }),
+    )
+    expect(publicClient.getTransactionReceipt).toHaveBeenCalledWith({ hash: RELEASE_TX })
+    expect(store.get("w1")?.vault).toEqual({ txHash: RELEASE_TX, assets: "107", shares: "100" })
+    expect(store.get("w1")?.vaultLookup).toBe(2)
+    expect(unknown).not.toHaveBeenCalled()
+  })
+
+  it("settles a move out whose release is nowhere before its deposit as unknown, told once", async () => {
+    const { store, deps, publicClient, unknown } = harness()
+    publicClient.getContractEvents.mockImplementation(
+      async ({ eventName }: { eventName: string }) =>
+        eventName === "Transfer"
+          ? []
+          : [{ args: { index: 12n, amount: 34n }, transactionHash: RUN_TX, blockNumber: 36n }],
+    )
+    await store.load()
+    await store.put(
+      move({
+        direction: "out",
+        amount: "100",
+        depositScanFloor: "10",
+        deposit: { inboxIndex: "12", amount: "106", claimed: true, blockNumber: "60" },
+      }),
+    )
+    await settleSavingsMoves(store, deps, [burn({ phase: "done" })])
+    expect(store.get("w1")?.vaultUnknown).toBe("no release paying its escrow up to block 61")
+    expect(store.get("w1")?.vaultLookup).toBe(2)
+    expect(unknown).toHaveBeenCalledTimes(1)
+    publicClient.getContractEvents.mockClear()
+    await settleSavingsMoves(store, deps, [burn({ phase: "done" })])
+    expect(publicClient.getContractEvents).not.toHaveBeenCalled()
+    expect(unknown).toHaveBeenCalledTimes(1)
+  })
+
+  it("reads a move out again whose unknown came from the older lookup, from the release", async () => {
+    const { store, deps, publicClient } = harness()
+    publicClient.getTransactionReceipt.mockResolvedValueOnce({
+      logs: [vaultLog("Withdraw", 107n, 100n)],
+    })
+    await store.load()
+    await store.put(
+      move({
+        direction: "out",
+        amount: "100",
+        deposit: { inboxIndex: "12", amount: "106", claimed: true, txHash: RUN_TX },
+        vaultUnknown: "no vault event on the escrow run",
+      }),
+    )
+    await settleSavingsMoves(store, deps, [burn({ phase: "done", finalizeTxHash: RELEASE_TX })])
+    expect(store.get("w1")?.vault).toEqual({ txHash: RELEASE_TX, assets: "107", shares: "100" })
+    expect(store.get("w1")?.vaultUnknown).toBe("no vault event on the escrow run")
+    expect(store.get("w1")?.vaultLookup).toBe(2)
   })
 
   it("keeps the cursor of a move adopted while its burn still proves", async () => {

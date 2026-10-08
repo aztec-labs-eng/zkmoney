@@ -6,7 +6,11 @@
  * read; a counted move with neither is named and leaves the total unknown, since a missing figure
  * must never count as zero.
  */
-import { isSavingsMovePending, needsVaultFigures } from "../../../oxide/savingsMoves"
+import {
+  isSavingsMovePending,
+  needsVaultFigures,
+  vaultKnownUnknown,
+} from "../../../oxide/savingsMoves"
 import type { WithdrawalRecord } from "../bridge/types"
 import type { SavingsMoveRecord } from "./types"
 
@@ -57,9 +61,9 @@ export interface SavingsLedger {
   excluded: { withdrawalLocalId: string; reason: string; backfilling: boolean }[]
 }
 
-/** A pass may still read the figure: the escrow run's receipt is owed, or the deposit not yet found. */
+/** A pass may still read the figure: its transaction's receipt is owed, or the deposit not yet found. */
 const stillReading = (move: SavingsMoveRecord) =>
-  !move.vaultUnknown && (needsVaultFigures(move) || isSavingsMovePending(move))
+  !vaultKnownUnknown(move) && (needsVaultFigures(move) || isSavingsMovePending(move))
 
 export function savingsLedger(
   moves: SavingsMoveRecord[],
@@ -76,13 +80,23 @@ export function savingsLedger(
       if (basis === undefined) {
         ledger.excluded.push({
           withdrawalLocalId: move.withdrawalLocalId,
-          reason: move.vaultUnknown ?? "no net or burn figures",
+          reason: vaultKnownUnknown(move) ? move.vaultUnknown! : "no net or burn figures",
           backfilling: stillReading(move),
         })
         continue
       }
       ledger.putIn += basis
     } else {
+      // Sent but not yet seen mined: its shares may already have left, so the total waits for it.
+      if (burn?.phase === "submitting" && burn.l2TxHash) {
+        ledger.counted += 1
+        ledger.excluded.push({
+          withdrawalLocalId: move.withdrawalLocalId,
+          reason: "burn sent, not yet mined",
+          backfilling: true,
+        })
+        continue
+      }
       if (burn && UNMINED.has(burn.phase)) continue
       ledger.counted += 1
       ledger.shares -= BigInt(move.amount)
@@ -94,7 +108,7 @@ export function savingsLedger(
       if (taken === undefined) {
         ledger.excluded.push({
           withdrawalLocalId: move.withdrawalLocalId,
-          reason: move.vaultUnknown ?? "no value when it left",
+          reason: vaultKnownUnknown(move) ? move.vaultUnknown! : "no value when it left",
           backfilling: stillReading(move),
         })
         continue

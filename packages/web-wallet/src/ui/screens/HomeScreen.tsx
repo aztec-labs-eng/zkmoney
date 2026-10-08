@@ -159,6 +159,44 @@ export function HomeScreen() {
   // Figures still being read from the escrow runs: the slot says so instead of going blank.
   const calculating =
     earnable && !!savingsLedger && earned === undefined && savingsEarningsPending(savingsLedger)
+  // Nothing in the slot: the console says why, with every input, once per change.
+  const hiddenKey =
+    onSavings && !hideBal && !earnedFigure && !calculating
+      ? [
+          savings.hydrated,
+          savings.position?.shares,
+          savings.position?.value,
+          estimate.value,
+          savingsLedger?.counted,
+          savingsLedger?.shares,
+          savingsLedger?.putIn,
+          savingsLedger?.takenOut,
+          savingsLedger?.excluded.map((e) => `${e.withdrawalLocalId}:${e.reason}:${e.backfilling}`),
+        ].join("|")
+      : undefined
+  useEffect(() => {
+    if (hiddenKey === undefined) return
+    console.info(
+      `[savings] earnings hidden: hydrated=${savings.hydrated} position=${
+        savings.position
+          ? `${savings.position.shares} shares, value ${savings.position.value}`
+          : "none"
+      } estimate=${estimate.value ?? "none"} ledger=${
+        savingsLedger
+          ? `counted ${savingsLedger.counted}, shares ${savingsLedger.shares}, putIn ${
+              savingsLedger.putIn
+            }, takenOut ${savingsLedger.takenOut}, excluded [${savingsLedger.excluded
+              .map(
+                (e) =>
+                  `${e.withdrawalLocalId} (${e.reason}${e.backfilling ? ", backfilling" : ""})`,
+              )
+              .join(", ")}]`
+          : "not read yet"
+      }`,
+    )
+    // Keyed on what the line would say, so it prints once per change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hiddenKey])
   const totalText = hideBal ? HIDDEN : totalFigure?.whole ?? "—"
   const balanceText = onSavings ? savingsText : mainText
   const balanceShown = onSavings ? savings.hydrated : balanceKnown
