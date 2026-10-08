@@ -5,28 +5,8 @@
 import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  SavingsMoveStorage,
-  WithdrawalStorage,
-  type IStorageAdapter,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
-
-class InMemoryStorageAdapter implements IStorageAdapter {
-  private data = new Map<string, string>()
-  async getItem(key: string) {
-    return this.data.get(key) ?? null
-  }
-  async setItem(key: string, value: string) {
-    this.data.set(key, value)
-  }
-  async removeItem(key: string) {
-    this.data.delete(key)
-  }
-  async clear() {
-    this.data.clear()
-  }
-}
+import { SavingsMoveStorage, WithdrawalStorage, type WithdrawalRecord } from "@obsidion/front-core"
+import { InMemoryStorageAdapter } from "./support/memoryStorage"
 
 const h = vi.hoisted(() => ({ settle: vi.fn(async () => {}) }))
 const moves = new SavingsMoveStorage(new InMemoryStorageAdapter())
@@ -48,11 +28,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   SavingsProvider: ({ children }: { children: ReactNode }) => children,
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({}) }))
-vi.mock("../src/dev/demoFlag", () => ({ demoScenario: () => null }))
 vi.mock("../src/features/savings/savingsGateway", () => ({
   getSavingsTuple: async () => ({ portal: `0x${"71".repeat(20)}`, l2Token: "0x2b" }),
   createSavingsSource: () => ({ moves, settle: h.settle }),
-  markSavingsAvailable: () => {},
 }))
 vi.mock("../src/features/savings/savingsMoveStore", () => ({ getSavingsMoveStore: () => moves }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({
