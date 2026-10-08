@@ -5013,8 +5013,11 @@ details[open] .ww-withdraw__warning-chevron {
   margin-right: 7px;
 }
 
-/* The second route: a link under the card, so the common answer stays the obvious one. */
+/* The other routes: links under the card, so the common answer stays the obvious one. Padded to a
+   44px target, since a sheet with three routes stacks two of them. */
 .zkm-btn-reset.ww-phone-steps__alt {
+  min-height: 44px;
+  padding: 0 8px;
   font-size: 14px;
   font-weight: 500;
   line-height: normal;
@@ -5022,6 +5025,9 @@ details[open] .ww-withdraw__warning-chevron {
   text-decoration: underline;
   color: var(--text-primary);
   cursor: pointer;
+}
+.ww-phone-steps__alt + .ww-phone-steps__alt {
+  margin-top: -16px;
 }
 .zkm-btn-reset.ww-phone-steps__alt:disabled {
   opacity: 0.4;
@@ -5076,6 +5082,32 @@ details[open] .ww-withdraw__warning-chevron {
   text-align: center;
   text-wrap: balance;
   color: var(--text-secondary);
+}
+/* The local variant: the managers to pick, read with the button above it, and the reason box
+   below; the line wraps at phone width without pushing the button down. */
+.ww-phone-steps__managers {
+  margin: -8px 0 0;
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.ww-phone-steps__unfinished {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid rgba(238, 208, 78, 0.35);
+  border-radius: 12px;
+  background: rgba(238, 208, 78, 0.07);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+.ww-phone-steps[data-variant="local"] .ww-phone-steps__why {
+  width: 100%;
+  box-sizing: border-box;
 }
 .ww-phone-steps__preview {
   box-sizing: border-box;
