@@ -282,6 +282,7 @@ jobs:
       # Here rather than in the sdk-tests matrix: same sandbox and sdk build. Keep the benchmark
       # alone, then run the SIPA SDK file beside the deployer helpers on separate PXE stores.
       - name: Run FPC tests
+        timeout-minutes: 9
         env:
           CI: true
           BENCHMARK: ${{ matrix.group.benchmark }}
@@ -307,6 +308,14 @@ jobs:
           fi
           [ "$benchmark" = 0 ] || exit "$benchmark"
           exit "$sdk"
+
+      - name: Print sandbox log on failure
+        if: failure()
+        run: |
+          echo "::group::sandbox rejections and errors"
+          grep -iE "reject|dropped|evict|insufficient|revert|error" /tmp/aztec-sandbox.log | tail -n 300 || true
+          echo "::endgroup::"
+          tail -n 400 /tmp/aztec-sandbox.log || true
 
       # claimFpcBench.sandbox.test.ts (in helpers + bench) writes gates + metered gas +
       # mined fee per batch shape; render its table in the job summary and keep the raw
