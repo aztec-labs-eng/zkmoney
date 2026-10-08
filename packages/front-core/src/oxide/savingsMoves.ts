@@ -58,7 +58,7 @@ export interface SavingsMove {
    * paid out for a move out, and the shares. Exact where the quote only estimated.
    */
   vault?: { txHash: Hex; assets: string; shares: string }
-  /** The escrow run's receipt was read and holds no vault event: the exact figures cannot be known. */
+  /** The transaction that should hold the vault's event was read and holds none for this move: the exact figures cannot be known. */
   vaultUnknown?: string
   /** Where the escrow's funds were sent when it never ran. */
   recovered?: { to: Address; txHashes: Hex[] }
@@ -79,6 +79,8 @@ export interface SavingsMoveSettleDeps {
   >
   /** The sUSDS vault; its events on the escrow run's receipt give a move its exact figures. */
   vault?: Address
+  /** A move whose transaction is known and holds no matching vault event: told once. */
+  onVaultUnknown?: (move: SavingsMove, txHash: Hex, reason: string) => void
   masterSecret: Fr
   recipient: AztecAddress
   /** A move out lands on Main's deployment, a move in on Savings'. */
@@ -144,9 +146,13 @@ export async function settleSavingsMove(
     deposit = found.deposit
     move = { ...move, ...range }
   }
-  // The vault's figures ride the deposit's receipt; a failed read is retried by a later pass.
+  // A move in's vault figures ride the deposit's receipt; a failed read is retried by a later pass.
+  // A move out's are in its burn's release, which the backfill reads once the tracker names it.
   const vault =
-    move.vault ?? (await readVaultFigures(move, deposit.txHash, deps).catch(() => undefined))
+    move.vault ??
+    (move.direction === "in"
+      ? await readVaultFigures(move, deposit.txHash, deps).catch(() => undefined)
+      : undefined)
   const settled = (claimed: boolean): SavingsMove => ({
     ...move,
     deposit: { ...deposit, claimed },
@@ -168,39 +174,59 @@ export async function settleSavingsMove(
 }
 
 /**
- * The vault's `Deposit` (a move in) or `Withdraw` (a move out) on the escrow run's receipt. Undefined
- * without the vault's address or the run's hash, or when the receipt carries no such event; throws
- * when the receipt cannot be read.
+ * The vault's event for the move on a transaction's receipt: `Deposit` on a move in's Sky portal
+ * deposit (the escrow run), `Withdraw` on a move out's L1 release, where the executor redeems the
+ * shares before the swap to DAI. A move out's event is the one for its burned shares; a move in's
+ * the one for its landed shares, else the first. Undefined without the vault's address or the
+ * hash, or when the receipt carries no such event; throws when the receipt cannot be read.
  */
 export async function readVaultFigures(
-  move: Pick<SavingsMove, "direction">,
+  move: Pick<SavingsMove, "direction" | "amount" | "deposit">,
   txHash: Hex | undefined,
   deps: Pick<SavingsMoveSettleDeps, "publicClient" | "vault">,
 ): Promise<SavingsMove["vault"] | undefined> {
   if (!deps.vault || !txHash) return undefined
   const receipt = await deps.publicClient.getTransactionReceipt({ hash: txHash })
   const vault = deps.vault.toLowerCase()
-  const [log] = parseEventLogs({
+  const logs = parseEventLogs({
     abi: erc4626Abi,
     eventName: move.direction === "in" ? "Deposit" : "Withdraw",
     logs: receipt.logs.filter((entry) => entry.address.toLowerCase() === vault),
   })
+  const shares = move.direction === "in" ? move.deposit?.amount : move.amount
+  const log =
+    move.direction === "in"
+      ? logs.find((entry) => entry.args.shares.toString() === shares) ?? logs[0]
+      : logs.find((entry) => entry.args.shares.toString() === shares)
   if (!log) return undefined
   return { txHash, assets: log.args.assets.toString(), shares: log.args.shares.toString() }
 }
 
+/** Where a move's vault event is: a move in's deposit transaction, a move out's L1 release. */
+export const vaultTxHashOf = (
+  move: Pick<SavingsMove, "direction" | "deposit">,
+  burn: Pick<WithdrawalRecord, "finalizeTxHash"> | undefined,
+): Hex | undefined => (move.direction === "in" ? move.deposit?.txHash : burn?.finalizeTxHash)
+
 /**
- * Gives a claimed move the vault's figures it was claimed without: its escrow run is found again
- * by the deposit's hash, or by the deposit log from the move's floor, and its receipt read. An
- * unreadable receipt comes back as `error`, for the next pass to try again; a receipt with no
- * vault event settles the move as unknown, so no pass reads it again.
+ * Gives a claimed move the vault's figures it was claimed without. A move in's escrow run is found
+ * again by the deposit's hash, or by the deposit log from the move's floor; a move out's release is
+ * the hash the tracker resolved on its burn, and until it is resolved the move is left for a later
+ * pass. The receipt is read: unreadable comes back as `error`, for the next pass to try again; read
+ * with no matching event settles the move as unknown, so no pass reads it again.
  */
 export async function backfillSavingsMoveFigures(
   move: SavingsMove,
   deps: SavingsMoveSettleDeps,
   startedAtMs?: number,
+  burn?: Pick<WithdrawalRecord, "finalizeTxHash">,
 ): Promise<{ move: SavingsMove; error?: unknown }> {
   if (!needsVaultFigures(move) || !deps.vault || !move.deposit) return { move }
+  if (move.direction === "out") {
+    const release = burn?.finalizeTxHash
+    if (!release) return { move }
+    return readFigures(move, release, deps)
+  }
   let deposit = move.deposit
   if (!deposit.txHash) {
     const destination = move.direction === "in" ? deps.savings : deps.main
@@ -217,15 +243,26 @@ export async function backfillSavingsMoveFigures(
       ...(found.deposit.blockNumber ? { blockNumber: found.deposit.blockNumber } : {}),
     }
   }
+  const run = deposit.txHash
+  if (!run) return { move }
+  return readFigures({ ...move, deposit }, run, deps)
+}
+
+async function readFigures(
+  move: SavingsMove,
+  txHash: Hex,
+  deps: SavingsMoveSettleDeps,
+): Promise<{ move: SavingsMove; error?: unknown }> {
   try {
-    const vault = await readVaultFigures(move, deposit.txHash, deps)
-    return {
-      move: vault
-        ? { ...move, deposit, vault }
-        : { ...move, deposit, vaultUnknown: "no vault event on the escrow run" },
-    }
+    const vault = await readVaultFigures(move, txHash, deps)
+    if (vault) return { move: { ...move, vault } }
+    const reason = `no vault ${
+      move.direction === "in" ? "Deposit" : "Withdraw"
+    } for its shares in ${txHash}`
+    deps.onVaultUnknown?.(move, txHash, reason)
+    return { move: { ...move, vaultUnknown: reason } }
   } catch (error) {
-    return { move: { ...move, deposit }, error }
+    return { move, error }
   }
 }
 

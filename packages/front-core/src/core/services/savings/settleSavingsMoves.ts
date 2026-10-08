@@ -102,10 +102,17 @@ async function settlePass(
     withdrawals.find((w) => w.localId === record.withdrawalLocalId)?.startTimeEstimated
       ? undefined
       : record.startTime
-  // Claimed before the vault's figures were kept: read them from the escrow run, before any claim.
+  // Claimed before the vault's figures were kept: read them from the move's transaction, before any
+  // claim. A move out waits for the tracker to name its burn's release.
   if (deps.vault)
     for (const record of store.list().filter(needsVaultFigures)) {
-      const { move, error } = await backfillSavingsMoveFigures(record, deps, startedAtOf(record))
+      const burn = withdrawals.find((w) => w.localId === record.withdrawalLocalId)
+      const { move, error } = await backfillSavingsMoveFigures(
+        record,
+        deps,
+        startedAtOf(record),
+        burn,
+      )
       const current = store.get(record.withdrawalLocalId) ?? record
       if (
         move.vault ||
