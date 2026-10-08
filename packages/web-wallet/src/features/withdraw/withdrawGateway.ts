@@ -65,6 +65,7 @@ import { RAIL_REGISTERED } from "../onboarding/rails"
 import { slowWhenHidden } from "../../platform/visibilityScheduler"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
+import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 
 /** Progress stages the modal's proving view renders. */
 export type WithdrawStage = "building" | "proving" | "submitting"
@@ -291,7 +292,9 @@ export async function runBurn<R extends BurnResult>(
     if (isFlowCancelled(err)) {
       await store.remove(localId).catch(() => {})
     } else {
-      const message = err instanceof Error ? err.message : "Withdrawal failed"
+      const message =
+        sponsorshipErrorCopy(err, "withdraw:submit")?.message ??
+        (err instanceof Error ? err.message : "Withdrawal failed")
       await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
     }
     throw err

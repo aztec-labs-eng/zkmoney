@@ -13,8 +13,9 @@ const REGISTERED_RAIL_CONTEXTS = new Set([
 
 /**
  * Copy for a batch the ClaimFPC could not sponsor: the account's registered allowance had no use left
- * (registered rails only), or the FPC itself was out of fee juice (any flow). Both are refused before
- * the transaction lands, so nothing was sent. Undefined for any other failure.
+ * (registered rails only), the FPC itself was out of fee juice, or network fees were above the price
+ * it sponsors at (any flow). All are refused before the transaction lands, so nothing was sent.
+ * Undefined for any other failure.
  */
 export function sponsorshipErrorCopy(
   error: unknown,
@@ -27,6 +28,15 @@ export function sponsorshipErrorCopy(
         title: "Sponsored transactions paused",
         message:
           "This transaction was not sent. Please try again later.",
+      }
+    }
+    // `_assert_fee_within_max` in claim_fpc/src/main.nr.
+    if (/gas settings exceed whitelist max_fee/i.test(text)) {
+      return {
+        title: "Network fees are too high",
+        message:
+          "This transaction was not sent. Aztec network fees are too high for transactions to go " +
+          "through right now. Your funds are safe. Try again once fees come down.",
       }
     }
     if (REGISTERED_RAIL_CONTEXTS.has(context) && /allowance exhausted/i.test(text)) {
