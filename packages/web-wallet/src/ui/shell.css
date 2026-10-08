@@ -1084,6 +1084,7 @@
   }
 }
 .ww-activation__deposit {
+  position: relative;
   display: flex;
   border-radius: 20px;
   color: #fff;
@@ -1091,10 +1092,6 @@
   transition:
     transform 200ms ease,
     box-shadow 200ms ease;
-}
-.ww-activation__deposit:focus-visible {
-  outline: 2px solid var(--blue-400);
-  outline-offset: 3px;
 }
 .ww-activation__deposit .zkm-hero-card {
   display: flex;
@@ -1135,7 +1132,7 @@
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.7);
 }
-.ww-activation__cta {
+.ww-activation__deposit .ww-activation__cta {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1146,8 +1143,24 @@
   font-size: 13px;
   font-weight: 700;
 }
+.ww-activation__cta::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+}
+.ww-activation__cta:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 3px;
+}
 .ww-activation__cta svg {
   transition: transform 200ms ease;
+}
+.ww-activation__note {
+  display: block;
+  margin-top: 8px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
 }
 @media (hover: hover) {
   .ww-activation__deposit:hover {
