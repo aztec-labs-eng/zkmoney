@@ -1,3 +1,5 @@
+import { LIMITS_DOCS_URL } from "../../lib/links"
+
 /**
  * The flows whose batches spend the account's registered allowance, by the context their failures
  * are reported under. The voucher and registration-broadcast rails refuse with the same
@@ -20,7 +22,7 @@ const REGISTERED_RAIL_CONTEXTS = new Set([
 export function sponsorshipErrorCopy(
   error: unknown,
   context: string,
-): { title: string; message: string } | undefined {
+): { title: string; message: string; link?: { label: string; href: string } } | undefined {
   for (let cause = error, depth = 0; cause != null && depth < 5; depth++) {
     const text = cause instanceof Error ? cause.message : String(cause)
     if (/insufficient fee payer balance/i.test(text)) {
@@ -38,6 +40,7 @@ export function sponsorshipErrorCopy(
           "This transaction was not sent. Aztec network fees are too high for transactions to go " +
           "through. Your funds are safe, and full functionality will be available when network fees " +
           "stabilize.",
+        link: { label: "How sponsored fees work", href: LIMITS_DOCS_URL },
       }
     }
     if (REGISTERED_RAIL_CONTEXTS.has(context) && /allowance exhausted/i.test(text)) {
