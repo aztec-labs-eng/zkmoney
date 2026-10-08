@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import type { SignInRoute } from "@obsidion/core/types"
 import {
   type DevicePosture,
   EXTENSION_ADVICE_COPY,
@@ -7,6 +8,8 @@ import {
   isPasskeyCancelled,
   LEFTOVER_PASSKEY_COPY,
   MISMATCH_COPY,
+  PHONE_STEPS_COPY,
+  type PhoneReach,
   type RefusalRow,
   type RefusalState,
   refusalFor as sharedRefusalFor,
@@ -32,6 +35,9 @@ export type RouteRefusal = RefusalState & {
    * key material, so the card adds the way to let the system's own prompt answer instead.
    */
   extensionAdvice?: boolean
+  /** The creation route that was refused and the reach the gate probed, so the card can offer the phone. */
+  route?: SignInRoute
+  reach?: PhoneReach
 }
 
 /** The line under a refusal that left a passkey behind: where it is and how to delete it. */
@@ -199,10 +205,13 @@ function reportableCause(error: RouteRefusal): Error {
  * `causes` are the likely reasons, under one heading, where the wallet cannot tell them apart.
  * `primary` takes the gradient button, and the retry becomes a pill beside the exits. A row whose
  * way out is the phone's browser adds it, and a report link; `escapePath` names the page to open.
+ * `onPhone` is the way out of a refused creation on this computer: offered where the gate said a
+ * phone can be reached.
  */
 export function PasskeyRefusal({
   error,
   onRetry,
+  onPhone,
   busy = false,
   causes,
   primary,
@@ -215,6 +224,7 @@ export function PasskeyRefusal({
 }: {
   error: RouteRefusal
   onRetry?: () => void
+  onPhone?: () => void
   busy?: boolean
   causes?: readonly PromptCause[]
   primary?: { title: string; onClick: () => void; testId?: string }
@@ -228,6 +238,17 @@ export function PasskeyRefusal({
 }) {
   const row = refusalFor(error, verdict)
   const canRetry = !!(row.retry && onRetry)
+  const phoneExit = onPhone && error.route === "this-device" && error.reach !== "no-hybrid" && (
+    <button
+      type="button"
+      className="zkm-btn-reset zkm-pressable ww-invite-pill"
+      data-testid="passkey-phone"
+      disabled={busy}
+      onClick={onPhone}
+    >
+      {PHONE_STEPS_COPY.noPhone.back}
+    </button>
+  )
   if (row.openInBrowser) {
     return (
       <div className="ww-invite-spinner" data-testid={testId} data-reason={error.name}>
@@ -312,6 +333,7 @@ export function PasskeyRefusal({
           Try again
         </button>
       )}
+      {phoneExit}
       {exits}
     </div>
   )

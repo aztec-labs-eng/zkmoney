@@ -12,6 +12,8 @@ import {
 import {
   BrowserPasskeyCeremony,
   type DevicePosture,
+  LAPTOP_LOCAL_HINTS,
+  type LaptopCreation,
   NoPrfError,
   type PasskeyAssertResult,
   type PasskeyAttachment,
@@ -24,6 +26,7 @@ import {
   candidatePubkeys,
   candidatesFrom,
   currentDevicePosture,
+  currentLaptopCreation,
   currentMisreportsCrossDevice,
   currentTrustsAttachmentLabel,
   currentPhoneReach,
@@ -169,6 +172,9 @@ export type WebAlphaAuthServiceOptions = {
   laptopHints?: null
   /** Provider ids admitted beyond the measured set; only the e2e build passes any. */
   extraProviders?: readonly string[]
+  /** Whether this laptop may create on its own password manager; tests fix it, production reads
+   * the browser's claims. */
+  laptopCreation?: () => Promise<LaptopCreation>
 }
 
 /**
@@ -201,6 +207,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly laptopHints: null | undefined
   private readonly extraProviders: readonly string[] | undefined
   private readonly probeEnabled: boolean
+  private readonly laptopCreation: () => Promise<LaptopCreation>
+  /** The gate's answer for the next creation only; `createPasskey` consumes it. */
+  private heldCreation?: LaptopCreation
 
   private msk?: Fr
   private authProvider?: AlphaAuthProvider
@@ -234,17 +243,20 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.laptopHints = options.laptopHints
     this.extraProviders = options.extraProviders
     this.probeEnabled = options.laptopHints !== null
+    this.laptopCreation = options.laptopCreation ?? (() => currentLaptopCreation(this.posture()))
   }
 
   /**
    * The UI hints for a creation route: a phone opens the sheet on the QR flow, a security key names
-   * itself so a manager's extension stands aside. `creationHintsFor` adds the security-key hint where
-   * it must. A configuration that sends no hints (the browser tests) keeps sending none.
+   * itself so a manager's extension stands aside, this device asks for its own managers without
+   * naming a key. `creationHintsFor` adds the security-key hint where it must. A configuration that
+   * sends no hints (the browser tests) keeps sending none.
    */
   private laptopHintsForRoute(route?: SignInRoute): readonly PasskeyHint[] | null | undefined {
     if (this.laptopHints === null) return null
     if (route === "phone") return ["hybrid"]
     if (route === "security-key") return ["security-key"]
+    if (route === "this-device") return LAPTOP_LOCAL_HINTS
     return undefined
   }
 
@@ -468,6 +480,19 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return currentPhoneReach(this.posture())
   }
 
+  /**
+   * Whether this laptop may create the passkey on its own password manager, and with which. Asked
+   * by the gate before the creation sheet; never stored here, so a cancelled attempt leaves nothing.
+   */
+  probeLaptopCreation(): Promise<LaptopCreation> {
+    return this.laptopCreation()
+  }
+
+  /** The snapshot the gate decided from, for the creation that follows at once. */
+  useLaptopCreation(creation: LaptopCreation): void {
+    this.heldCreation = creation
+  }
+
   private recovered(
     assertion: PasskeyAssertResult,
     candidates: RecoverPasskeyResult["candidates"],
@@ -660,6 +685,16 @@ export class WebAlphaAuthService implements AlphaAuthService {
     transports?: readonly string[]
   }> {
     const posture = this.posture()
+    const creation = this.heldCreation
+    this.heldCreation = undefined
+    // The gate makes this unreachable: it hands out "this-device" only with a snapshot that allows it.
+    if (opts?.route === "this-device" && !creation?.local) {
+      throw new Error("laptop creation was not offered")
+    }
+    const localCreation =
+      opts?.route === "this-device" && creation?.local
+        ? { managers: creation.managers, appleWithdrawn: creation.withdrawn.includes("apple") }
+        : undefined
     // The screen's attempt rides on the status callback front-core hands over; see
     // `passkeyAttemptScope`.
     const asking = this.asking(scopeOfStatus(updateStatus))
@@ -673,6 +708,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       rpName: this.rpName,
       userName: accountName,
       laptopHints: this.laptopHintsForRoute(opts?.route),
+      ...(localCreation ? { localCreation } : {}),
       extraProviders: this.extraProviders,
       misreportsCrossDevice: this.misreportsCrossDevice(),
       attachmentLabelTrusted: this.trustsAttachmentLabel(),
