@@ -18,7 +18,9 @@ and Pimlico are removed.
 
 ## Registration price
 
-**Decision for Joe Andrews:** a custom tag costs 5.00 DAI more than an earned (free) tag, and every tag pays the same 0.50 DAI network fee. The standard signed fee becomes 5.50 DAI, the standard minimum 4.40 DAI, and the ask (the deposit that the wallet asks for) 10 DAI. Every registration then leaves the same 4.40 DAI opening balance, and the deposit screen shows "Tag price 5.00" as mockup frame 8 does. Tags already priced at 4.90 keep their fee and their deposit address, and their minimum falls so that 10 DAI registers them. [ULT-1397](https://linear.app/aztec-labs/issue/ULT-1397) implements this section.
+**Decision, signed off by Joe Andrews on 2026-10-08:** a custom tag costs 5.00 DAI more than an earned (free) tag, and every tag pays the same 0.50 DAI network fee. The standard signed fee becomes 5.50 DAI, the standard minimum 4.40 DAI, and the ask (the deposit that the wallet asks for) 10 DAI. Every registration then leaves the same 4.40 DAI opening balance, and the deposit screen shows "Tag price 5.00" as mockup frame 8 does. Tags already priced at 4.90 keep their fee and their deposit address, and their minimum falls so that 10 DAI registers them. [ULT-1397](https://linear.app/aztec-labs/issue/ULT-1397) implements this section.
+
+No contract changes. `RegistrationController._checkPayment` accepts any signed fee at or above the sweep fee and any signed minimum (oxide pin `37b9dac`: `RegistrationController.sol:236-253`). The new schedule is account-service configuration, the wallet's ask constant, and one rule in the terms store. The deployed staging controller stays. The only oxide edit is one deploy input for the prod controller, which has not been deployed yet (see the fallback section below).
 
 ### Schedule
 
