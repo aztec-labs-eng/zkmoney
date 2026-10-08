@@ -169,7 +169,7 @@ The 1Password browser extension answers the passkey request inside the page, wit
 name zk.money checks at sign-up and, on a Mac, without your secret key. zk.money then shows "Save
 the passkey somewhere else" or "Try a different passkey manager". Where 1Password is supported on
 this computer and zk.money can tell that an extension answers passkeys on the page, the card adds
-what the extension left out and the way past it: turn 1Password on in **System Settings > General >
+what the extension may have left out and the way past it: turn 1Password on in **System Settings > General >
 AutoFill & Passwords** (on Windows, in **Settings > Passkeys**), then dismiss the extension's pop-up
 so your browser's own prompt offers 1Password. That prompt passes 1Password's answer with everything
 the wallet needs. Or choose the QR code option and use the 1Password app on your phone.

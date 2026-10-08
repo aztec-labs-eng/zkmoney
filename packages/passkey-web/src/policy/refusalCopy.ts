@@ -515,9 +515,10 @@ const ONEPASSWORD_SYSTEM_PROVIDER =
  */
 export const EXTENSION_ADVICE_COPY: Readonly<Record<ExtensionAdviceKind, string>> = {
   "no-key-material":
-    "Your password manager's extension answered without the key material zk.money needs. " +
+    "If your password manager's extension answered, it did so without the key material zk.money " +
+    "needs. " +
     ONEPASSWORD_SYSTEM_PROVIDER,
   "unnamed":
-    "Your password manager's extension answered without naming itself. " +
+    "If your password manager's extension answered, it did so without naming itself. " +
     ONEPASSWORD_SYSTEM_PROVIDER,
 }
