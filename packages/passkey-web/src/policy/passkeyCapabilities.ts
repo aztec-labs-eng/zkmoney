@@ -96,7 +96,11 @@ export function currentMisreportsCrossDevice(): boolean {
 const SAFARI_LABEL_FLOOR = "26.4"
 
 /** The Chromium browsers whose label is trusted; any other family is unmeasured. */
-const TRUSTED_CHROMIUM: readonly UserAgentInfo["browserFamily"][] = ["chrome", "edge", "brave"]
+export const TRUSTED_CHROMIUM: readonly UserAgentInfo["browserFamily"][] = [
+  "chrome",
+  "edge",
+  "brave",
+]
 
 /**
  * Whether the browser is known to report truthfully which device answered, so a refusal may name

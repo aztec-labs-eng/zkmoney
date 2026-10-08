@@ -1,0 +1,238 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  type LaptopCreation,
+  type LocalManager,
+  MAC_LAPTOP_CREATION_FLOOR,
+  WITHDRAWN,
+  currentLaptopCreation,
+  laptopCreationFor,
+} from "../src/policy/laptopCreation.js"
+import { parseUserAgent } from "../src/policy/userAgentInfo.js"
+
+const MAC_CHROME_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+const WINDOWS_CHROME_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+const LINUX_CHROME_UA =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+const CROS_UA =
+  "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+const MAC_SAFARI_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+const MAC_FIREFOX_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:139.0) Gecko/20100101 Firefox/139.0"
+const WINDOWS_FIREFOX_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:139.0) Gecko/20100101 Firefox/139.0"
+const IPAD_CHROME_DESKTOP_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/154.0.8037.55 Safari/604.1"
+
+const chrome = { brand: "Google Chrome", version: "155" }
+const edge = { brand: "Microsoft Edge", version: "155" }
+const brave = { brand: "Brave", version: "155" }
+
+/** A Chromium on a Mac answering Client Hints with the given version and chip. */
+const mac = (
+  version: string,
+  architecture: string | null = "arm",
+  brand: { brand: string; version: string } = chrome,
+) =>
+  parseUserAgent({
+    userAgent: MAC_CHROME_UA,
+    userAgentData: {
+      platform: "macOS",
+      platformVersion: version,
+      ...(architecture === null ? {} : { architecture }),
+      brands: [brand, { brand: "Chromium", version: "155" }],
+    },
+  })
+
+const windows = (brand = chrome) =>
+  parseUserAgent({
+    userAgent: WINDOWS_CHROME_UA,
+    userAgentData: {
+      platform: "Windows",
+      platformVersion: "15.0.0",
+      architecture: "x86",
+      brands: [brand, { brand: "Chromium", version: "155" }],
+    },
+  })
+
+const phone: LaptopCreation = { local: false, chromeTip: false }
+
+describe("laptopCreationFor", () => {
+  it("admits Apple on Mac Chrome at the floor on Apple Silicon", () => {
+    const expected = { local: true, os: "macos", managers: ["apple", "gpm"], withdrawn: [] }
+    expect(laptopCreationFor(mac(MAC_LAPTOP_CREATION_FLOOR))).toEqual(expected)
+    expect(laptopCreationFor(mac("26.6.2"))).toEqual(expected)
+    expect(laptopCreationFor(mac("27.0.1"))).toEqual(expected)
+  })
+
+  it("offers Mac Chrome without Apple below the floor, on Intel, or with no chip", () => {
+    const expected = { local: true, os: "macos", managers: ["gpm"], withdrawn: [] }
+    for (const ua of [
+      mac("26.4.0"),
+      mac("26.3.9"),
+      mac("15.8.1"),
+      mac("26.4.1", "x86"),
+      mac("26.4.1", null),
+    ]) {
+      expect(laptopCreationFor(ua)).toEqual(expected)
+    }
+  })
+
+  it("offers Mac Edge and Brave Apple only, and nothing below the floor", () => {
+    for (const brand of [edge, brave]) {
+      expect(laptopCreationFor(mac("26.4.1", "arm", brand))).toEqual({
+        local: true,
+        os: "macos",
+        managers: ["apple"],
+        withdrawn: [],
+      })
+      expect(laptopCreationFor(mac("26.3.0", "arm", brand))).toEqual(phone)
+    }
+  })
+
+  it("offers Windows Chrome Google Password Manager", () => {
+    expect(laptopCreationFor(windows())).toEqual({
+      local: true,
+      os: "windows",
+      managers: ["gpm"],
+      withdrawn: [],
+    })
+  })
+
+  it("keeps Windows Edge, Brave and Firefox on phone creation", () => {
+    expect(laptopCreationFor(windows(edge))).toEqual(phone)
+    expect(laptopCreationFor(windows(brave))).toEqual(phone)
+    expect(
+      laptopCreationFor(
+        parseUserAgent({
+          userAgent: WINDOWS_FIREFOX_UA,
+          userAgentData: { platform: "Windows", platformVersion: "15.0.0" },
+        }),
+      ),
+    ).toEqual(phone)
+  })
+
+  it("needs Client Hints: no hints is phone creation, WebKit in a Mac's clothing included", () => {
+    expect(laptopCreationFor(parseUserAgent({ userAgent: MAC_CHROME_UA }))).toEqual(phone)
+    expect(laptopCreationFor(parseUserAgent({ userAgent: WINDOWS_CHROME_UA }))).toEqual(phone)
+    expect(laptopCreationFor(parseUserAgent({ userAgent: IPAD_CHROME_DESKTOP_UA }))).toEqual(phone)
+    expect(
+      laptopCreationFor(parseUserAgent({ userAgent: MAC_CHROME_UA, userAgentData: {} })),
+    ).toEqual(phone)
+  })
+
+  it("keeps other systems on phone creation", () => {
+    for (const userAgent of [LINUX_CHROME_UA, CROS_UA]) {
+      expect(
+        laptopCreationFor(
+          parseUserAgent({ userAgent, userAgentData: { platformVersion: "6.1.0" } }),
+        ),
+      ).toEqual(phone)
+    }
+    expect(
+      laptopCreationFor(
+        parseUserAgent({
+          userAgent: LINUX_CHROME_UA,
+          userAgentData: { platform: "Android", platformVersion: "15.0.0" },
+        }),
+      ),
+    ).toEqual(phone)
+  })
+
+  it("tips Safari and Firefox on a Mac towards Chrome, and nobody else", () => {
+    expect(laptopCreationFor(parseUserAgent({ userAgent: MAC_SAFARI_UA }))).toEqual({
+      local: false,
+      chromeTip: true,
+    })
+    expect(laptopCreationFor(parseUserAgent({ userAgent: MAC_FIREFOX_UA }))).toEqual({
+      local: false,
+      chromeTip: true,
+    })
+    expect(laptopCreationFor(parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }))).toEqual(phone)
+  })
+
+  describe("withdrawal", () => {
+    const withdrawn = (overrides: Partial<Record<keyof typeof WITHDRAWN, LocalManager[]>>) => ({
+      macChrome: [],
+      macEdgeBrave: [],
+      windowsChrome: [],
+      ...overrides,
+    })
+
+    it("removes the manager from its row and names it", () => {
+      expect(laptopCreationFor(mac("26.4.1"), withdrawn({ macChrome: ["gpm"] }))).toEqual({
+        local: true,
+        os: "macos",
+        managers: ["apple"],
+        withdrawn: ["gpm"],
+      })
+    })
+
+    it("falls back to the phone when a row has no manager left", () => {
+      expect(laptopCreationFor(mac("15.8.1"), withdrawn({ macChrome: ["gpm"] }))).toEqual(phone)
+      expect(laptopCreationFor(mac("26.4.1"), withdrawn({ macChrome: ["apple", "gpm"] }))).toEqual(
+        phone,
+      )
+      expect(
+        laptopCreationFor(mac("26.4.1", "arm", edge), withdrawn({ macEdgeBrave: ["apple"] })),
+      ).toEqual(phone)
+    })
+
+    it("needs Google Password Manager on Windows", () => {
+      expect(laptopCreationFor(windows(), withdrawn({ windowsChrome: ["gpm"] }))).toEqual(phone)
+    })
+
+    it("drops the Chrome tip while Apple is withdrawn", () => {
+      expect(
+        laptopCreationFor(
+          parseUserAgent({ userAgent: MAC_SAFARI_UA }),
+          withdrawn({ macChrome: ["apple"] }),
+        ),
+      ).toEqual(phone)
+    })
+
+    it("ships with nothing withdrawn", () => {
+      expect(WITHDRAWN).toEqual({ macChrome: [], macEdgeBrave: [], windowsChrome: [] })
+    })
+  })
+})
+
+describe("currentLaptopCreation", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it("reads no hints on a phone", async () => {
+    const getHighEntropyValues = vi.fn()
+    vi.stubGlobal("navigator", {
+      userAgent: WINDOWS_CHROME_UA,
+      userAgentData: { platform: "Windows", getHighEntropyValues },
+    })
+    expect(await currentLaptopCreation("phone")).toEqual(phone)
+    expect(getHighEntropyValues).not.toHaveBeenCalled()
+  })
+
+  it("asks the live browser for the version and the chip", async () => {
+    const getHighEntropyValues = vi
+      .fn()
+      .mockResolvedValue({ platformVersion: "26.4.1", architecture: "arm" })
+    vi.stubGlobal("navigator", {
+      userAgent: MAC_CHROME_UA,
+      userAgentData: {
+        platform: "macOS",
+        brands: [chrome, { brand: "Chromium", version: "155" }],
+        getHighEntropyValues,
+      },
+    })
+    expect(await currentLaptopCreation("laptop")).toEqual({
+      local: true,
+      os: "macos",
+      managers: ["apple", "gpm"],
+      withdrawn: [],
+    })
+    expect(getHighEntropyValues).toHaveBeenCalledWith(["platformVersion", "architecture"])
+  })
+})

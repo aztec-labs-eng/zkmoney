@@ -44,6 +44,9 @@ export const PASSKEY_REFUSAL_REASONS = [
   "ambiguous_passkey",
   "related_origin",
   "passkey_mismatch",
+  "apple_below_floor",
+  "provider_unnamed",
+  "local_route_mismatch",
 ] as const
 export type PasskeyRefusalReason = (typeof PASSKEY_REFUSAL_REASONS)[number]
 
