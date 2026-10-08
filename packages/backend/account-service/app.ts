@@ -44,7 +44,11 @@ import { domainConfigFrom } from "./src/services/domain/config.js"
 import { createDomainRouter } from "./src/services/domain/router.js"
 import { createLimiters } from "./src/gating/rateLimiting.js"
 
-import { createL1PublicClient, createTermsConsumedReader } from "./src/clients.js"
+import {
+  createL1PublicClient,
+  createNameRegisteredReader,
+  createTermsConsumedReader,
+} from "./src/clients.js"
 import { freezeGate } from "./src/gating/freeze.js"
 
 dotenv.config()
@@ -205,6 +209,9 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       publicClient && config.registrationController
         ? createTermsConsumedReader(publicClient, config.registrationController)
         : undefined
+    const nameRegistered = publicClient
+      ? createNameRegisteredReader(publicClient, config.registry)
+      : undefined
     domainService = new DomainService(
       domainConfigFrom(config),
       signer,
@@ -213,6 +220,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       chainNow,
       goldenTicketStore,
       termsConsumed,
+      nameRegistered,
     )
     app.use(
       "/domain",

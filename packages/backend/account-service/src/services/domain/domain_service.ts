@@ -80,6 +80,8 @@ export class DomainService {
     /** Whether the RegistrationController burned a terms nonce. Absent, a lapsed reduced grant is
      *  never released: the ledger treats a registration it cannot rule out as one that happened. */
     private readonly termsConsumed?: (nonce: bigint) => Promise<boolean>,
+    /** Whether the L1 NameRegistry holds a name. Absent, the service refuses every draw. */
+    private readonly nameRegistered?: (nameHash: Hex) => Promise<boolean>,
   ) {}
 
   private lastChainRead: { chainSeconds: number; atMs: number } | null = null
@@ -221,6 +223,11 @@ export class DomainService {
         details: { reason: "domain_mismatch" },
       })
     }
+    const registryUnavailable = new HttpError(503, "name registry unavailable", {
+      retryAfterSec: RETRY_AFTER_CLOCK_SEC,
+    })
+    const nameRegistered = this.nameRegistered
+    if (!nameRegistered) throw registryUnavailable
     const nowSeconds = await this.nowSeconds(PROBE_CLOCK_FRESH_MS)
     const expiresAt = new Date(Date.now() + DRAWN_GRANT_TTL_SECONDS * 1000)
     for (let attempt = 0; attempt < DRAW_ATTEMPTS; attempt++) {
@@ -235,6 +242,11 @@ export class DomainService {
         throw new HttpError(503, "name policy store unavailable")
       }
       if (open.status !== "available") continue
+      try {
+        if (await nameRegistered(nameHash)) continue
+      } catch {
+        throw registryUnavailable
+      }
       let minted: boolean
       try {
         minted = await this.policy.mintDrawnGrant(tokenHash, nameHash, expiresAt)
