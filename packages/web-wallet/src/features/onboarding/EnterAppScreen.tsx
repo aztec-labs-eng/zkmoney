@@ -19,6 +19,7 @@ import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import {
   NoWalletForPasskeyError,
   currentDevicePosture,
+  extensionAnswersPasskeys,
   inAppBrowserRefusal,
   isPasskeyPolicyError,
   type PasskeyAttemptHandle,
@@ -160,6 +161,14 @@ const NO_RETRY = new Set<string>([
   INCONCLUSIVE,
   NO_PASSKEY_RECORDED,
 ])
+
+/**
+ * A laptop sign-in refused for want of key material while an extension answers the page's
+ * sign-ins gets the extension advice. The check cannot say the extension answered this request,
+ * so the line is advice beside the refusal.
+ */
+const extensionAdviceFor = (e: { name: string }): boolean =>
+  e.name === "NoPrfError" && currentDevicePosture() === "laptop" && extensionAnswersPasskeys("get")
 
 /** The card each tag-diagnosis verdict shows. The chain marks no root, so it never asserts divergence. */
 function missDiagnosisCard(diagnosis: MissDiagnosis, tag: string): Refusal | undefined {
@@ -372,7 +381,7 @@ export function EnterAppScreen() {
   // A refusal is not an error to report, but it is a failed entry for the funnel.
   const refuse = (e: Error, action: Entry["action"] = "enter") => {
     fireEvent("action_failed", { action, code: failureCode(e) })
-    setRefusal({ name: e.name, message: e.message })
+    setRefusal({ name: e.name, message: e.message, extensionAdvice: extensionAdviceFor(e) })
   }
   const failByTag = (outcome: keyof typeof BY_TAG_FAILURE_CODES) =>
     fireEvent("action_failed", { action: "enter:by-tag", code: BY_TAG_FAILURE_CODES[outcome] })
