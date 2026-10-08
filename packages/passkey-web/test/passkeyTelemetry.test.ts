@@ -310,6 +310,8 @@ describe("classifyPasskeyError", () => {
       RotatedCredentialError: "rotated_credential",
       AmbiguousPasskeyError: "ambiguous_passkey",
       RelatedOriginPasskeyError: "related_origin",
+      // Built with an unknown kind here; its own kinds are checked below.
+      LaptopPasskeyRefusedError: "provider_unnamed",
     }
     // Every refusal class the policy exports, so a new one without a reason fails here.
     const refusals = (Object.values(policyErrors) as unknown[]).filter(
@@ -328,6 +330,27 @@ describe("classifyPasskeyError", () => {
         })
       }
     }
+  })
+
+  it("reads a laptop refusal's reason from its kind", () => {
+    const reasons = {
+      "apple": "apple_below_floor",
+      "unnamed": "provider_unnamed",
+      "not-local": "local_route_mismatch",
+    } as const
+    for (const [kind, reason] of Object.entries(reasons)) {
+      const error = new policyErrors.LaptopPasskeyRefusedError(kind as keyof typeof reasons, [
+        "gpm",
+      ])
+      expect(classifyPasskeyError(error, answered)).toEqual({ outcome: "refused", reason })
+    }
+    // A kind the vocabulary does not know still counts as a refusal.
+    const odd = new policyErrors.LaptopPasskeyRefusedError("apple", ["gpm"])
+    Object.assign(odd, { kind: "something-new" })
+    expect(classifyPasskeyError(odd, answered)).toEqual({
+      outcome: "refused",
+      reason: "provider_unnamed",
+    })
   })
 
   it("takes the front's own names and tests", () => {
