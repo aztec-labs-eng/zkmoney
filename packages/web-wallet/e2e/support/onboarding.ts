@@ -138,7 +138,7 @@ export async function onboard(
     })
     .click()
   // Home's balance label: the word, or the account pill where the profile lists a savings asset.
-  await expect(page.getByText(/^(Balance|Main account)$/)).toBeVisible({ timeout: flowTimeout })
+  await expect(page.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: flowTimeout })
   const address = (
     JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as { address: string }
   ).address
