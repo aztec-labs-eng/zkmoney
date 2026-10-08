@@ -57,7 +57,7 @@ function burnFailureNote(burn: WithdrawalRecord, direction: SavingsDirection): s
     return `Dropped by the network ${rowTimestamp(at)}: ${reason}`
   }
   if (!burn.l2TxHash) {
-    const source = direction === "in" ? "Main" : "Savings"
+    const source = direction === "in" ? "Main Account" : "Savings"
     const why = TAB_TAKEOVER.test(burn.error ?? "")
       ? "Another zk.money tab took over before this move was sent, so nothing moved."
       : "This move didn't start, so nothing moved."
@@ -88,8 +88,8 @@ export function SavingsMoveDetailModal({
 }) {
   const config = getConfig()
   const into = move.direction === "in"
-  const from = into ? "Main" : "Savings"
-  const to = into ? "Savings" : "Main"
+  const from = into ? "Main Account" : "Savings"
+  const to = into ? "Savings" : "Main Account"
   const status = moveStatus(move, burn)
   const value = move.value ? usdAtomicFloor(BigInt(move.value)) : undefined
   const net = move.net ? usdAtomicFloor(BigInt(move.net)) : undefined

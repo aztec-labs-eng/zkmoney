@@ -3,7 +3,7 @@ import { Icon } from "@obsidion/web-ds"
 
 export type SavingsAccount = "main" | "savings"
 
-const LABEL: Record<SavingsAccount, string> = { main: "Main account", savings: "Savings" }
+const LABEL: Record<SavingsAccount, string> = { main: "Main Account", savings: "Savings" }
 
 /** Home's account pill: Main or Savings, with both balances and their total in the menu. */
 export function AccountSwitcher({
@@ -16,10 +16,10 @@ export function AccountSwitcher({
 }: {
   selected: SavingsAccount
   onSelect: (account: SavingsAccount) => void
-  /** Display figures, hidden or unknown as the caller decides; Savings and the total may carry ticking digits. */
+  /** Display figures, hidden or unknown as the caller decides; whole dollars and cents, no ticking digits. */
   mainBalance: string
-  savingsBalance: ReactNode
-  total: ReactNode
+  savingsBalance: string
+  total: string
   apyLabel?: string
 }) {
   const [open, setOpen] = useState(false)

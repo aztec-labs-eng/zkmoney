@@ -12,6 +12,7 @@ export function DepositArt({
   ),
 }: {
   label?: string
+  /** The chip's second line; null drops it. */
   note?: ReactNode
 }) {
   return (
@@ -25,7 +26,7 @@ export function DepositArt({
         </span>
         <span className="ww-home__deposit-token-label">
           <strong>{label}</strong>
-          <span>{note}</span>
+          {note !== null && <span>{note}</span>}
         </span>
       </div>
     </div>

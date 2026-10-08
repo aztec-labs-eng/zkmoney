@@ -116,8 +116,8 @@ export function MoveFundsSheet({
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   const timing = useSavingsMoveTiming()
 
-  const from = direction === "in" ? "Main" : "Savings"
-  const to = direction === "in" ? "Savings" : "Main"
+  const from = direction === "in" ? "Main Account" : "Savings"
+  const to = direction === "in" ? "Savings" : "Main Account"
   const available = direction === "in" ? walletAsset?.balanceAtomic ?? 0n : position?.value ?? 0n
   const availableKnown = direction === "in" ? assetsLoaded : position !== null
   const parsed = parseAmount(amount)
@@ -260,7 +260,7 @@ export function MoveFundsSheet({
             </span>
           )}
           <GradientText size={24} weight={700}>
-            {direction === "in" ? "Add funds to Savings" : "Move to Main"}
+            {direction === "in" ? "Add to Savings" : "Move to Main Account"}
           </GradientText>
         </>
       )}
@@ -349,7 +349,7 @@ export function MoveFundsSheet({
             {direction === "in" && (
               <p className="ww-sheet__note">
                 {position?.apy !== undefined
-                  ? `Current APY ${apyPercent(position.apy)}. The rate is variable.`
+                  ? `Current APY ${apyPercent(position.apy)}.`
                   : "Rate unavailable"}
               </p>
             )}

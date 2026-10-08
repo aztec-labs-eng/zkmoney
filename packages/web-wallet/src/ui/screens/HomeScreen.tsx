@@ -35,6 +35,7 @@ import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
 import { AccountSwitcher, type SavingsAccount } from "../../features/savings/AccountSwitcher"
 import { EarningsCalculatorSheet, apyPercent } from "../../features/savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../features/savings/MoveFundsSheet"
+import { SavingsArt } from "../../features/savings/SavingsArt"
 import { SavingsCards } from "../../features/savings/SavingsCards"
 import {
   ESTIMATE_TITLE,
@@ -100,7 +101,7 @@ function QuickActions() {
             title:
               apy === undefined
                 ? "Earn on your savings"
-                : `Earn a variable ${apyPercent(apy)} APY on your savings`,
+                : `Earn ${apyPercent(apy)} APY on your savings`,
             body: "Move funds from your balance and watch the cents tick up in real time.",
             art: earnCoin,
             path: "/savings",
@@ -368,16 +369,12 @@ export function HomeScreen() {
   }
   const actions: HomeAction[] = onSavings
     ? [
-        { title: "Add funds", icon: "receive", phoneIcon: "arrow-down", run: () => setSheet("in") },
-        { title: "Move to Main", icon: "payments-arrows-horizontal", run: () => setSheet("out") },
-        { title: "Calculator", icon: "calculator", run: () => setSheet("calculator") },
-      ]
-    : savings.available
-    ? [
-        { ...receive, icon: "receive" },
-        send,
-        { title: "Save", icon: "earn", run: () => setSheet("in") },
-        withdraw,
+        { title: "Add to Savings", icon: "earn", phoneIcon: "earn", run: () => setSheet("in") },
+        {
+          title: "Move to Main Account",
+          icon: "payments-arrows-horizontal",
+          run: () => setSheet("out"),
+        },
       ]
     : phone
     ? [
@@ -402,18 +399,8 @@ export function HomeScreen() {
               selected={account}
               onSelect={setAccount}
               mainBalance={balanceKnown ? mainText : "—"}
-              savingsBalance={
-                <>
-                  {savingsText}
-                  {!hideBal && digits(savingsFigure)}
-                </>
-              }
-              total={
-                <>
-                  {totalText}
-                  {!hideBal && digits(totalFigure)}
-                </>
-              }
+              savingsBalance={savingsText}
+              total={totalText}
               apyLabel={apyLabel}
             />
           ) : (
@@ -508,8 +495,8 @@ export function HomeScreen() {
       {onSavings ? (
         savingsHydrated && savingsEntries.length === 0 ? (
           <div className="ww-home__cta">
-            <DepositArt label="Add funds" note="From Main" />
-            <PrimaryGradientButton title="Add funds" onClick={() => setSheet("in")} />
+            <SavingsArt />
+            <PrimaryGradientButton title="Add to Savings" onClick={() => setSheet("in")} />
           </div>
         ) : (
           <HomeTransactions
@@ -554,7 +541,7 @@ export function HomeScreen() {
         {onSavings ? (
           <div className="ww-savings__main">
             {card}
-            <SavingsCards apy={apy} value={savingsText} onMove={openMove} />
+            <SavingsCards onCalculator={() => setSheet("calculator")} />
           </div>
         ) : (
           card

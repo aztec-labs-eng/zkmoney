@@ -40,11 +40,11 @@ const options = () => [...host.querySelectorAll<HTMLButtonElement>('[role="optio
 describe("AccountSwitcher", () => {
   it("names the selected account and opens both accounts with their balances and the total", () => {
     render("main")
-    expect(trigger().textContent).toContain("Main account")
+    expect(trigger().textContent).toContain("Main Account")
     expect(options()).toHaveLength(0)
     act(() => trigger().click())
     expect(options().map((o) => o.textContent)).toEqual([
-      expect.stringContaining("Main account"),
+      expect.stringContaining("Main Account"),
       expect.stringContaining("Savings"),
     ])
     expect(options()[0].textContent).toContain("$1,000.12")

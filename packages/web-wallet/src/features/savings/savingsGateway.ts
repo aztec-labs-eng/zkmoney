@@ -170,7 +170,7 @@ export function moveSummary(
   amount: bigint,
   sharePrice?: bigint,
 ): string {
-  const to = direction === "in" ? "Savings" : "Main"
+  const to = direction === "in" ? "Savings" : "Main Account"
   const value =
     direction === "in"
       ? amount
@@ -302,7 +302,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       record: {
         recipient: build.escrow,
         recipientProvenance: "saved-recipient",
-        recipientAlias: direction === "in" ? "Savings" : "Main",
+        recipientAlias: direction === "in" ? "Savings" : "Main Account",
         amount: formatUnits(amount, DEFAULT_DECIMALS),
         rawAmount: amount.toString(),
         relayerTip: priced.releaseTip.toString(),

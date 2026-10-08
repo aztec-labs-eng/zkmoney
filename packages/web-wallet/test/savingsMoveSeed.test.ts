@@ -36,7 +36,7 @@ const ESCROW = "0x00000000000000000000000000000000000000ee" as const
 const seed = (): Omit<WithdrawalRecord, "localId" | "operationId"> => ({
   recipient: ESCROW,
   recipientProvenance: "saved-recipient",
-  recipientAlias: "Main",
+  recipientAlias: "Main Account",
   amount: "25",
   rawAmount: (25n * 10n ** 18n).toString(),
   relayerTip: "1",
@@ -102,7 +102,7 @@ describe("a Savings move's row during its burn", () => {
     const move = moves.get(seeded()!.localId)
     expect(move?.direction).toBe("out")
     expect(savingsMoveStatus(move!, getWithdrawalStore().get(seeded()!.localId)!)).toBe(
-      "Moving to Main",
+      "Moving to Main Account",
     )
     release(new Error("Cancelled"))
     await expect(run).rejects.toThrow("Cancelled")

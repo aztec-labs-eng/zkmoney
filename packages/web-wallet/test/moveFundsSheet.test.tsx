@@ -159,7 +159,7 @@ const settle = () =>
 describe("MoveFundsSheet", () => {
   it("quotes a move in off the typed DAI and confirms the burn of that amount", async () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
-    expect(host.textContent).toContain("Add funds to Savings")
+    expect(host.textContent).toContain("Add to Savings")
     expect(host.textContent).toContain("Available: $50.00")
     expect(button("Review").disabled).toBe(true)
     type("10")
@@ -183,7 +183,7 @@ describe("MoveFundsSheet", () => {
       readAt: 1,
     }
     act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
-    expect(host.textContent).toContain("Move to Main")
+    expect(host.textContent).toContain("Move to Main Account")
     expect(host.textContent).toContain("Available: $714.28")
     act(() => button("MAX").click())
     await settle()
@@ -261,7 +261,8 @@ describe("MoveFundsSheet, fees there and back", () => {
     expect(warning?.textContent).toContain(
       "At 5.5% APY it takes about 8 years to earn back the $4.00 in fees to move to savings and back.",
     )
-    expect(host.textContent).toContain("Current APY 5.5%. The rate is variable.")
+    expect(host.textContent).toContain("Current APY 5.5%.")
+    expect(host.textContent).not.toContain("variable")
     expect(button("Review").disabled).toBe(false)
   })
 
@@ -294,9 +295,10 @@ describe("MoveFundsSheet, fees there and back", () => {
 })
 
 describe("MoveFundsSheet, notes", () => {
-  it("shows the current rate as variable on a move in, and only there", async () => {
+  it("shows the current rate on a move in, and only there", async () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
-    expect(host.textContent).toContain("Current APY 5.5%. The rate is variable.")
+    expect(host.textContent).toContain("Current APY 5.5%.")
+    expect(host.textContent).not.toContain("variable")
     act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Swap direction"]')!.click())
     expect(host.textContent).not.toContain("Current APY")
     state.position = { ...state.position!, apy: undefined }

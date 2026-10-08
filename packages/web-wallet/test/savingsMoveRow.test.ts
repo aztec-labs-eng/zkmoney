@@ -66,7 +66,9 @@ describe("savingsMoveStatus", () => {
       "done",
     ] as const) {
       expect(savingsMoveStatus(move(), burn(phase))).toBe("Moving to Savings")
-      expect(savingsMoveStatus(move({ direction: "out" }), burn(phase))).toBe("Moving to Main")
+      expect(savingsMoveStatus(move({ direction: "out" }), burn(phase))).toBe(
+        "Moving to Main Account",
+      )
     }
     expect(
       savingsMoveStatus(
