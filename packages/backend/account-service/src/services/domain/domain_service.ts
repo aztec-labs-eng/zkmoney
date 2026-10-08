@@ -510,8 +510,8 @@ export class DomainService {
    * either: the claim goes out without terms. A refusal (a ticket bound elsewhere, a name whose
    * terms already registered, a ticket quote that cannot register) fails the sign instead, as does
    * a drawn name left without terms, since its terms are what make it free. The signature binds
-   * the persisted nonce and amounts, so a re-sign after a config change re-quotes the persisted
-   * schedule with a fresh deadline.
+   * the persisted nonce and fee, so a re-sign after a config change re-quotes them with a fresh
+   * deadline and a minimum no higher than the current schedule's.
    */
   private async maybeSignTerms(
     nameHash: Hex,

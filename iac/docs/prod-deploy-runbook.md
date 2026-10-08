@@ -47,7 +47,7 @@ The prod root's first slice — account-service's KMS signing keys plus the SSM 
 - **todo** — Seed the registration schedules (`ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN`,
   `ACCOUNT_REGISTRATION_EARNED_MIN`, fee-token base units) via `iac/scripts/seed-secrets.sh prod` —
   mandatory at boot once the mainnet oxide manifest carries the `RegistrationController`. Standard:
-  $4.90 fee, $9.50 minimum; reduced (earned tags): $4.40 minimum plus
+  $5.50 fee, $3.90 minimum; reduced (earned tags): $4.40 minimum plus
   `ACCOUNT_REGISTRATION_EARNED_FEE`, which is optional and defaults to the registration sweep fee.
 - **todo** — After seeding, confirm every signed fee is at or above the deployed registration
   SIPA's `depositFee()` (read via `implementationFor(pool, 2)` on the manifest's `sipaFactory`,

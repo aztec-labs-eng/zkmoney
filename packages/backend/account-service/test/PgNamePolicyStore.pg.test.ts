@@ -2,6 +2,12 @@ import { createHash } from "node:crypto"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
 
+import {
+  REGISTRATION_ASK_DEPOSIT_TOTAL,
+  SIPA_SWAP_MAX_SLIPPAGE_BPS,
+  registrationFloor,
+} from "@obsidion/core/constants"
+
 import { createPool } from "../src/db/pool.js"
 import { PgNamePolicyStore, TicketBoundError } from "../src/stores/PgNamePolicyStore.js"
 import { PgGoldenTicketStore } from "../src/stores/PgGoldenTicketStore.js"
@@ -256,6 +262,33 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
       minDeposit: 0n,
       reduced: true,
     })
+  })
+
+  it("lowers a standard row's minimum to the current standard minimum, keeping nonce and fee", async () => {
+    const dai = (cents: bigint) => cents * 10n ** 16n
+    const older = { fee: dai(490n), minDeposit: dai(950n) }
+    const current = { fee: dai(550n), minDeposit: dai(390n) }
+    const lowered = {
+      nonce: nonceA,
+      fee: older.fee,
+      minDeposit: current.minDeposit,
+      reduced: false,
+    }
+    await store.getOrCreateTerms(NAME, nonceA, older, REDUCED, 1, false)
+    expect(await store.getOrCreateTerms(NAME, nonceB, current, REDUCED, 1, false)).toEqual(lowered)
+    expect(await store.getOrCreateTerms(NAME, nonceB, older, REDUCED, 1, false)).toEqual(lowered)
+
+    await store.getOrCreateTerms(OTHER_NAME, nonceB, older, REDUCED, 0, true)
+    expect(await store.getOrCreateTerms(OTHER_NAME, nonceA, current, REDUCED, 0, true)).toEqual({
+      ...lowered,
+      nonce: nonceB,
+    })
+
+    const ask = REGISTRATION_ASK_DEPOSIT_TOTAL.standard
+    const swapped = ask - (ask * SIPA_SWAP_MAX_SLIPPAGE_BPS) / 10_000n
+    const floor = registrationFloor({ min: lowered.minDeposit, fee: lowered.fee }, dai(10n))
+    expect(floor).toBe(dai(880n))
+    expect(swapped).toBeGreaterThanOrEqual(floor)
   })
 
   it("quotes every name the standard schedule when the cap is 0", async () => {
