@@ -3,17 +3,23 @@ import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   SavingsFeeError,
-  savingsPaybackYears,
-  SHARE,
+  savingsMoveEta,
   useBalance,
   useSavings,
   type SavingsDirection,
   type SavingsMoveStage,
+  type SavingsMoveTiming,
   type SavingsPosition,
   type SavingsQuote,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import {
+  GradientText,
+  Icon,
+  PrimaryGradientButton,
+  Spinner,
+  TopNavIconButton,
+} from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import {
@@ -27,26 +33,26 @@ import {
 } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
-import { Warning } from "../../ui/Warning"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { useUserFlowActive } from "../provingGate"
 import { apyPercent } from "./EarningsCalculator"
+import { savingsEtaCopy, useSavingsMoveTiming } from "./savingsMoveTiming"
 
 const QUOTE_DEBOUNCE_MS = 400
 
-/** A payback time in the unit that fits: days under two months, months under two years, else years. */
-export function paybackLabel(years: number): string {
-  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
-  if (years * 12 < 2) return unit(Math.max(1, Math.round(years * 365)), "day")
-  if (years < 2) return unit(Math.round(years * 12), "month")
-  return unit(Math.round(years), "year")
-}
+/** What the confirm step says a move takes while the live timing has not loaded. */
+const FALLBACK_ESTIMATE = "Usually about 40 min"
 
-/** A move in pays fees there and back; the sheet says how long they take to earn back, and warns past a year. */
-const PAYBACK_WARNING_YEARS = 1
+/** The whole journey for a move confirmed now: the estimator's submitting phase, from this moment. */
+export function moveEstimate(timing: SavingsMoveTiming | undefined, nowMs: number): string {
+  if (!timing) return FALLBACK_ESTIMATE
+  const burn = { phase: "submitting" as const, startTime: nowMs }
+  const eta = savingsMoveEta({ startTime: nowMs }, burn, timing, nowMs)
+  return eta ? savingsEtaCopy(eta) : FALLBACK_ESTIMATE
+}
 
 /** The shares worth `value` DAI at the position's price; every share for the whole value. */
 export function sharesFor(
@@ -59,9 +65,9 @@ export function sharesFor(
 
 /**
  * Amount entry, review and the sponsored burn of a move between Main and Savings. The typed
- * figure is what leaves the source; the fee comes out of it and the rest lands. The passkey
- * ceremony is the last beat needing the user: `OperationHandOff` then closes the sheet while the
- * move carries on under the bell. Cancel is honored only while the burn is still building.
+ * figure is what leaves the source; the fee comes out of it and the rest lands. The sheet holds
+ * through the passkey ceremony and the local proof: `OperationHandOff` closes it once the burn is
+ * sent and the bell carries the move on. Cancel is honored only while the burn is still building.
  */
 export function MoveFundsSheet({
   direction: initialDirection,
@@ -82,8 +88,6 @@ export function MoveFundsSheet({
   const [priced, setPriced] = useState<{
     key: string
     quote?: SavingsQuote
-    /** This quote's fee plus the fee of moving its net back, for a move in with a priced position. */
-    roundTrip?: bigint
     error?: string
   } | null>(null)
   const [quoting, setQuoting] = useState(false)
@@ -93,6 +97,7 @@ export function MoveFundsSheet({
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
+  const timing = useSavingsMoveTiming()
 
   const from = direction === "in" ? "Main" : "Savings"
   const to = direction === "in" ? "Savings" : "Main"
@@ -133,17 +138,7 @@ export function MoveFundsSheet({
     const timer = setTimeout(() => {
       quote(direction, burnAtomic)
         .then(
-          async (result) => {
-            // Moving in pays fees there and back: the way back is quoted for the net that lands.
-            const roundTrip =
-              direction === "in" && position && position.sharePrice > 0n
-                ? await quote("out", (result.net * SHARE) / position.sharePrice).then(
-                    (back) => result.fee + back.fee,
-                    () => undefined,
-                  )
-                : undefined
-            if (!stale) setPriced({ key, quote: result, roundTrip })
-          },
+          (result) => !stale && setPriced({ key, quote: result }),
           (err: unknown) =>
             !stale &&
             setPriced({
@@ -164,22 +159,8 @@ export function MoveFundsSheet({
 
   const current = priced?.key === key ? priced : null
   const quoted = current?.quote
-  const payback =
-    direction === "in" && quoted && current?.roundTrip !== undefined && position?.apy !== undefined
-      ? savingsPaybackYears(quoted.net, current.roundTrip, position.apy)
-      : undefined
-  const paybackLine =
-    payback !== undefined &&
-    Number.isFinite(payback) &&
-    position?.apy !== undefined &&
-    current?.roundTrip !== undefined &&
-    current.roundTrip > 0n
-      ? `At ${apyPercent(position.apy)} APY it takes about ${paybackLabel(
-          payback,
-        )} to earn back the ${usdAtomic(current.roundTrip)} in fees to move to savings and back.`
-      : undefined
-  const slowPayback = payback !== undefined && payback > PAYBACK_WARNING_YEARS
-  const valid = burnAtomic !== undefined && burnAtomic > 0n && !overspent && quoted !== undefined
+  const valid =
+    burnAtomic !== undefined && burnAtomic > 0n && !overspent && quoted !== undefined && !quoting
   const figure = (value: bigint | undefined) =>
     quoting ? "…" : value === undefined ? "$--" : usdAtomicFloor(value)
 
@@ -314,17 +295,22 @@ export function MoveFundsSheet({
               <span>{to} receives</span>
               <b style={{ fontSize: 14 }}>≈ {figure(quoted?.net)}</b>
             </div>
-            {direction === "in" && position?.apy !== undefined && (
-              <p className="ww-sheet__note">
-                Earns {apyPercent(position.apy)} APY. Move between vaults at any time.
+            {quoting && (
+              <p
+                className="ww-sheet__note"
+                role="status"
+                style={{ display: "flex", alignItems: "center", gap: 6 }}
+              >
+                <Spinner size={12} color="currentColor" /> Getting fee…
               </p>
             )}
-            {paybackLine &&
-              (slowPayback ? (
-                <Warning tone="warning" title={paybackLine} />
-              ) : (
-                <p className="ww-sheet__note">{paybackLine}</p>
-              ))}
+            {direction === "in" && (
+              <p className="ww-sheet__note">
+                {position?.apy !== undefined
+                  ? `Current APY ${apyPercent(position.apy)}. The rate is variable.`
+                  : "Rate unavailable"}
+              </p>
+            )}
           </div>
           <PrimaryGradientButton
             title="Review"
@@ -355,12 +341,12 @@ export function MoveFundsSheet({
               <DepositFact label={`${to} receives`}>
                 <b>≈ {usdAtomic(quoted.net)}</b>
               </DepositFact>
+              <DepositFact label="Estimated time">
+                <b>{moveEstimate(timing, Date.now())}</b>
+              </DepositFact>
             </div>
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
-            <p className="ww-sheet__note">
-              The move settles via Ethereum and can take up to 40 minutes. Once signed, it sends in
-              the background, click notifications to check on progress.
-            </p>
+            <p className="ww-sheet__note">Keep this tab open until the move is sent.</p>
           </div>
           <SponsoredActionNotice reason={unsponsored} />
           <PrimaryGradientButton
@@ -374,6 +360,7 @@ export function MoveFundsSheet({
 
       {phase === "working" && (
         <OperationHandOff
+          until="sent"
           onLeave={leave}
           onCancel={
             stage === "building"

@@ -5,7 +5,6 @@ import {
   projectSavings,
   projectSavingsMonthly,
   projectValueAtomic,
-  savingsPaybackYears,
   savingsValue,
 } from "../../../src/core/services/savings/savingsMath"
 
@@ -63,21 +62,6 @@ describe("projectSavingsMonthly", () => {
       { month: 2, added: 100, earned: 0, balance: 100 },
       { month: 3, added: 100, earned: 0, balance: 100 },
     ])
-  })
-})
-
-describe("savingsPaybackYears", () => {
-  it("solves the years until the net earns the fee back at the rate", () => {
-    // $100 earning back $5.10 at 4.5%: a shade over a year.
-    const years = savingsPaybackYears(100n * SHARE, (510n * SHARE) / 100n, 0.045)
-    expect(100 * ((1 + 0.045) ** years - 1)).toBeCloseTo(5.1, 9)
-    expect(years).toBeGreaterThan(1)
-    expect(years * 12).toBeCloseTo(13.6, 0)
-    expect(savingsPaybackYears(1000n * SHARE, 3n * SHARE, 0.055)).toBeLessThan(0.1)
-    expect(savingsPaybackYears(100n * SHARE, 0n, 0.045)).toBe(0)
-    expect(savingsPaybackYears(100n * SHARE, SHARE, 0)).toBe(Infinity)
-    expect(savingsPaybackYears(100n * SHARE, SHARE, Number.NaN)).toBe(Infinity)
-    expect(savingsPaybackYears(0n, SHARE, 0.045)).toBe(Infinity)
   })
 })
 
