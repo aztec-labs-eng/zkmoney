@@ -36,7 +36,8 @@ export function sponsorshipErrorCopy(
         title: "Network fees are too high",
         message:
           "This transaction was not sent. Aztec network fees are too high for transactions to go " +
-          "through right now. Your funds are safe. Try again once fees come down.",
+          "through. Your funds are safe, and full functionality will be available when network fees " +
+          "stabilize.",
       }
     }
     if (REGISTERED_RAIL_CONTEXTS.has(context) && /allowance exhausted/i.test(text)) {
