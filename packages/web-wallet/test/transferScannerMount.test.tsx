@@ -105,4 +105,25 @@ describe("TransferScannerMount", () => {
     await vi.waitFor(() => expect(h.rescan).toHaveBeenCalledTimes(2))
     expect(h.rescan.mock.calls[1][1]).toEqual([savings])
   })
+
+  it("tries the Savings scan again after its lookup fails, without touching Main's", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      h.savingsToken.mockRejectedValueOnce(new Error("timed out after 20000ms"))
+      const savings = { label: "sUSDS" }
+      h.savingsToken.mockResolvedValueOnce(savings)
+      await act(async () => {
+        root.render(<TransferScannerMount />)
+      })
+      await vi.waitFor(() => expect(h.rescan).toHaveBeenCalledTimes(1))
+      await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)))
+      await vi.waitFor(() => expect(h.rescan).toHaveBeenCalledTimes(2))
+      expect(h.rescan.mock.calls[1][1]).toEqual([savings])
+      expect(h.savingsToken).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.mocked(console.warn).mockRestore()
+      vi.useRealTimers()
+    }
+  })
 })

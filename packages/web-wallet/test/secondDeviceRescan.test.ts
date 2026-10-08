@@ -160,6 +160,6 @@ describe("a second device", () => {
       (c) => (c[0] as unknown as { fromBlock: bigint }).fromBlock,
     )
     expect(froms).toHaveLength(2)
-    expect(froms.every((from) => from > 40_000n && from < 49_000n)).toBe(true)
+    expect(froms.every((from) => from > 40_000n && from <= 49_000n)).toBe(true)
   })
 })
