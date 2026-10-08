@@ -53,7 +53,7 @@ function deps(opts: { deposit?: boolean; claimFails?: boolean; head?: bigint } =
     main: { portal: MAIN, fromBlock: 3n, claimer: claimer("main") },
     savings: { portal: SAVINGS, fromBlock: 5n, claimer: claimer("savings") },
   }
-  return { settleDeps, claims, getContractEvents }
+  return { settleDeps, claims, getContractEvents, getBlock }
 }
 
 describe("settleSavingsMove", () => {
@@ -153,15 +153,38 @@ describe("settleSavingsMove", () => {
   })
 
   it("searches a move with no cursor from the block of its burn's start, never the chain's start", async () => {
-    const { settleDeps, getContractEvents } = deps({ deposit: false, head: 100_000n })
-    // The burn began 6,000 s before the head: 500 blocks back, plus a tenth and a hundred of margin.
+    const { settleDeps, getContractEvents, getBlock } = deps({ deposit: false, head: 100_000n })
+    // The burn began 6,000 s before the head: the last block at or before then, 500 blocks back.
     await settleSavingsMove(
       move("in"),
       { ...settleDeps, savings: { ...settleDeps.savings, fromBlock: undefined } },
       (1_000_000 - 6_000) * 1000,
     )
     expect(getContractEvents).toHaveBeenCalledWith(
-      expect.objectContaining({ fromBlock: 100_000n - 650n }),
+      expect.objectContaining({ fromBlock: 100_000n - 500n }),
+    )
+    // Recent blocks came fast (1 s apart over the last 1,000): an average of them would land after
+    // the burn, the block found by its timestamp does not.
+    getBlock.mockImplementation(async (arg: { blockTag?: string; blockNumber?: bigint }) =>
+      arg.blockNumber === undefined
+        ? { number: 100_000n - 64n }
+        : {
+            number: arg.blockNumber,
+            timestamp:
+              arg.blockNumber >= 99_000n
+                ? 1_000_000n - (100_000n - arg.blockNumber)
+                : 1_000_000n - 1_000n - (99_000n - arg.blockNumber) * 12n,
+          },
+    )
+    getContractEvents.mockClear()
+    const burnAt = 1_000_000 - 1_000 - 600
+    await settleSavingsMove(
+      move("in"),
+      { ...settleDeps, savings: { ...settleDeps.savings, fromBlock: undefined } },
+      burnAt * 1000,
+    )
+    expect(getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ fromBlock: 99_000n - 50n }),
     )
     // Never before the deployment's block, and the chain's start only without a start time.
     getContractEvents.mockClear()
