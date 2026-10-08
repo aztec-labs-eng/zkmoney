@@ -261,7 +261,6 @@ describe("MoveFundsSheet, fees there and back", () => {
     expect(warning?.textContent).toContain(
       "At 5.5% APY it takes about 8 years to earn back the $4.00 in fees to move to savings and back.",
     )
-    expect(host.textContent).not.toContain("Small move")
     expect(host.textContent).toContain("Current APY 5.5%. The rate is variable.")
     expect(button("Review").disabled).toBe(false)
   })
@@ -284,7 +283,6 @@ describe("MoveFundsSheet, fees there and back", () => {
     type("10")
     await settle()
     expect(host.textContent).not.toContain("to earn back")
-    expect(host.textContent).not.toContain("Earns")
     state.position = { ...state.position!, apy: 0.055 }
     // The sheet owns its direction once mounted: a fresh mount for the move out.
     act(() => root.render(<div />))
@@ -299,7 +297,6 @@ describe("MoveFundsSheet, notes", () => {
   it("shows the current rate as variable on a move in, and only there", async () => {
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     expect(host.textContent).toContain("Current APY 5.5%. The rate is variable.")
-    expect(host.textContent).not.toContain("Earns")
     act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Swap direction"]')!.click())
     expect(host.textContent).not.toContain("Current APY")
     state.position = { ...state.position!, apy: undefined }
@@ -344,7 +341,6 @@ describe("MoveFundsSheet, confirm step", () => {
       state.timing,
       expect.any(Number),
     )
-    expect(host.textContent).not.toContain("settles via Ethereum")
     expect(host.textContent).toContain("Keep this tab open until the move is sent.")
   })
 

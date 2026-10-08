@@ -8,8 +8,9 @@ import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { getAddress, type Address, type Hex } from "viem"
 import type { ScannedWithdrawEvent } from "@obsidion/sdk"
-import { SavingsMoveStorage, settleSavingsMoves, type IStorageAdapter } from "@obsidion/front-core"
+import { SavingsMoveStorage, settleSavingsMoves } from "@obsidion/front-core"
 import { walletStorage } from "../src/platform/storage/walletStorage"
+import { InMemoryStorageAdapter } from "./support/memoryStorage"
 
 const MAIN_TOKEN = `0x${"1a".repeat(32)}`
 const SAVINGS_TOKEN = `0x${"2b".repeat(32)}`
@@ -81,22 +82,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { getWithdrawalStore, rescanWithdrawals } = await import(
   "../src/features/withdraw/withdrawGateway"
 )
-
-class InMemoryStorageAdapter implements IStorageAdapter {
-  private data = new Map<string, string>()
-  async getItem(key: string) {
-    return this.data.get(key) ?? null
-  }
-  async setItem(key: string, value: string) {
-    this.data.set(key, value)
-  }
-  async removeItem(key: string) {
-    this.data.delete(key)
-  }
-  async clear() {
-    this.data.clear()
-  }
-}
 
 const token = (address: string, symbol: string) => ({
   fetchTokenInformation: async () => ({ address, symbol, name: symbol, decimals: 18 }),

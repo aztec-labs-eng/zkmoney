@@ -257,9 +257,7 @@ describe("rebuildWithdrawals", () => {
       nonce: NONCE,
       recipientCommitment: sky.recipientCommitment,
       amount: (6n * 10n ** 18n).toString(),
-      escrowTip: TIP.toString(),
     })
-    expect(savingsMoveOfWithdrawal(store.getByL2TxHash(SKY_TX)!)?.releaseTip).toBeUndefined()
   })
 
   it("rebuilds no move from a plain burn", async () => {

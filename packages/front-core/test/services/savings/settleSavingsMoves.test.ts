@@ -21,7 +21,6 @@ const move = (extra: Partial<SavingsMoveRecord> = {}): SavingsMoveRecord => ({
   nonce: NONCE,
   recipientCommitment: COMMITMENT,
   amount: "10",
-  escrowTip: "1",
   startTime: 1_000,
   ...extra,
 })

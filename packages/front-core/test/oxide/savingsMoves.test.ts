@@ -21,8 +21,6 @@ const move = (direction: "in" | "out", extra: Partial<SavingsMove> = {}): Saving
   nonce: `0x${"01".repeat(32)}` as Hex,
   recipientCommitment: `0x${"02".repeat(32)}` as Hex,
   amount: "10",
-  releaseTip: "1",
-  escrowTip: "1",
   ...extra,
 })
 
