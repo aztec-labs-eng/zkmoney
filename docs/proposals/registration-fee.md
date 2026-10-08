@@ -31,7 +31,7 @@ Amounts are DAI. The chain accepts a deposit of at least `fee + max(min, cut + 1
 | Standard (custom tag) | 5.50, was 4.90 | 4.40, was 9.50 | 10, was 15 | 9.90 | 9.90 | 4.40 |
 | Earned tag (unchanged) | 0.50 | 4.40 | 5 | 4.90 | 4.95 | 4.40 |
 | Golden ticket (unchanged) | 0.50 | 0 | none; the link pays the burn ([golden-ticket.md §3](../paylink/golden-ticket.md)) | — | — | — |
-| Standard grant signed before the change | 4.90 | 5.00, was 9.50 | 10 | 9.90 | 9.90 | 5.00 |
+| Standard grant signed before the change | 4.90 | 4.40, was 9.50 | 10 | 9.30 | 9.90 | 5.00 |
 | No signed terms (on-chain fallback) | 5.00 staging, 5.50 prod | 9.50 | the floor | 14.50 staging, 15.00 prod | — | — |
 
 The wallet shows the fee less the 0.50 sweep fee as "Tag price", and the sweep fee plus the portal cut as "Network funding" (`packages/web-wallet/src/features/onboarding/steps/DepositTermsRows.tsx:88-106`). A new standard registration shows 5.00 and 0.60. Mockup frame 8 shows a 0.50 network fee because it leaves out the 0.10 portal cut; ULT-1415 owns that copy.
@@ -46,7 +46,7 @@ The issue expected 5.50 to move every registration deposit address. It does not.
 
 ### Grants already signed at 9.50 / 4.90: lower the minimum, keep the fee
 
-When the server signs a live standard grant again, it lowers the minimum so that the grant's fee plus minimum equals the current standard total of 9.90. A 4.90 grant gets a minimum of 5.00. The fee and the nonce do not change. The store already applies this rule to earned grants (`PgNamePolicyStore.ts:134-139,436`), and ULT-1397 extends it to standard grants. The minimum travels in the proofs, outside the address commitment, so the address does not move. The rule only lowers the minimum, so every deposit that cleared 14.40 still clears. A stuck deposit between 9.90 and 14.40 can register after the next signature.
+When the server signs a live standard grant again, it lowers the minimum to the current standard minimum of 4.40. A 4.90 grant then has a floor of 9.30, which leaves 0.60 of room below a 10 DAI deposit for the swap. The fee and the nonce do not change. The store already lowers the minimum of earned grants (`PgNamePolicyStore.ts:134-139,436`), and ULT-1397 adds the same step for standard grants. The minimum travels in the proofs, outside the address commitment, so the address does not move. The rule only lowers the minimum, so every deposit that cleared 14.40 still clears. A stuck deposit between 9.30 and 14.40 can register after the next signature.
 
 - Rejected: change the fee to 5.50 on old grants. The address moves, and a wallet that resumes the old address waits indefinitely on "The quote no longer matches the address" (`oxideRegistration.ts:1009-1015`). A deposit already at that address stays there until its owner recovers it.
 - Rejected: keep old grants as they are. The wallet asks those users for 14.40 instead of 10 and logs a configuration error (`packages/web-wallet/src/features/onboarding/registrationAsk.ts:194-200`).
