@@ -9,6 +9,8 @@ import express, { type RequestHandler } from "express"
 import { createPool, type Pool } from "../src/db/pool.js"
 import { PgRateLimitStore } from "../src/gating/PgRateLimitStore.js"
 import {
+  AVAILABILITY_MAX,
+  DRAW_MAX,
   ONBOARDING_GATED_MAX,
   ONBOARDING_REQUEST_MAX,
   createLimiters,
@@ -162,6 +164,25 @@ describe("request ceiling alone", () => {
       expect((await post(base, "/sign", { nameHash: name(0) })).status).toBe(200)
       expect((await post(base, "/reservation", { keyId: "k" })).status).toBe(429)
       expect((await post(base, "/sign", { nameHash: name(0) })).status).toBe(429)
+    })
+  })
+})
+
+describe("draw budget", () => {
+  it("refuses draws past its own budget without spending the availability budget", async () => {
+    const limiters = liveLimiters(pool)
+    const app = express()
+    app.get("/draw", limiters.draw, ok)
+    app.get("/available", limiters.availability, ok)
+    await withServer(app, async (base) => {
+      expect(await hammer(`${base}/draw`, DRAW_MAX + 1)).toEqual([
+        ...Array<number>(DRAW_MAX).fill(200),
+        429,
+      ])
+      expect(await hammer(`${base}/available`, AVAILABILITY_MAX + 1)).toEqual([
+        ...Array<number>(AVAILABILITY_MAX).fill(200),
+        429,
+      ])
     })
   })
 })

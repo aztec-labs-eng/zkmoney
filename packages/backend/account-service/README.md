@@ -81,13 +81,17 @@ binds to the signing key, and the name is quoted the earned schedule outside
 grant creates drawn terms. The terms then stay with the name, so a later holder of a lapsed drawn
 name is quoted them too: anyone can draw such a name free, so nothing is lost.
 
+Until it expires, a draw holds its name: a sign by any other key answers `409 name_reserved`, and
+the availability probe reports the name reserved except to the grant's own token.
+
 An unspent draw past its expiry no longer binds: presented, it confers no drawn price and stays
 unspent, and the retention sweep deletes it so the name frees for another draw. A spent one keeps
 binding for its key, like any grant.
 
 `ensDomain` is the caller's because a deployment may leave the wire domain to the app; where the
 profile pins one, another is a `403 domain_mismatch`. The first label is always the drawn tag, so
-the domain cannot steer a draw onto a chosen name. The route shares the availability budget.
+the domain cannot steer a draw onto a chosen name. The route has its own budget: 10 draws per viewer
+per 10 minutes.
 
 **`POST /domain/entitlements` needs a bearer token, and is unmounted without one.** The campaign
 writes the row server-to-server when a user reaches a qualifying state; no user request reaches this

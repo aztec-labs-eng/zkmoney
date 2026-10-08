@@ -250,7 +250,7 @@ export class DomainService {
       }
       let minted: boolean
       try {
-        minted = await this.policy.mintDrawnGrant(tokenHash, nameHash, expiresAt)
+        minted = await this.policy.mintDrawnGrant(tokenHash, nameHash, expiresAt, nowSeconds)
       } catch {
         throw new HttpError(503, "name policy store unavailable")
       }

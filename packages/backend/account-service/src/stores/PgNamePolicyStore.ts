@@ -6,9 +6,10 @@
  * only ever answer "did THIS device already claim this name", never "does ANY device hold it".
  * `name_reservations` is the missing global lock: one row per name_hash, atomically claimed or
  * refreshed by `checkAndReserve` in a single upsert; its `issued_at` records that the holder's claim
- * was signed, evidence that outlives the claim row. `name_blocklist` is a pure operator-seeded deny
- * list. `terms_grants` is a durable, idempotent record of the fee/min-deposit schedule quoted to
- * each name, gating the ACCOUNT_FREE_WAIVER_MAX reduced-schedule cap.
+ * was signed, evidence that outlives the claim row. A live drawn grant in `name_grants` holds its
+ * name the same way until it expires. `name_blocklist` is a pure operator-seeded deny list.
+ * `terms_grants` is a durable, idempotent record of the fee/min-deposit schedule quoted to each
+ * name, gating the ACCOUNT_FREE_WAIVER_MAX reduced-schedule cap.
  */
 
 import { randomBytes } from "crypto"
@@ -111,6 +112,8 @@ type BoundRow = {
 
 const TERMS_COLUMNS =
   "nonce, fee, min_deposit, reduced, drawn, ticket_nullifier, retired_at, consumed_at, last_deadline"
+/** A drawn grant that still holds its name: other keys cannot reserve it until it expires. */
+const LIVE_DRAW = "kind = 'drawn' AND revoked_at IS NULL AND expires_at > now()"
 /** Serializes every reduced-schedule decision, so the cap is counted under one lock. */
 const REDUCED_CAP_LOCK = "SELECT pg_advisory_xact_lock(hashtext('terms_grants.reduced'))"
 
@@ -148,10 +151,10 @@ export class PgNamePolicyStore {
   constructor(private readonly pool: Pool) {}
 
   /**
-   * Blocklist check, then an atomic claim-or-refresh of the global reservation. The upsert's WHERE
-   * guard is what makes this one round trip rather than a lock-then-branch transaction: it updates
-   * (and so "wins") only when the same key_id already holds the row, or the existing deadline has
-   * lapsed — anything else leaves the row untouched and reports `held-by-other`.
+   * Blocklist check, then, under the per-name lock a draw also takes, the live-draw check and an
+   * atomic claim-or-refresh of the global reservation. The upsert's WHERE guard updates (and so
+   * "wins") only when the same key_id already holds the row, or the existing deadline has lapsed —
+   * anything else leaves the row untouched and reports `held-by-other`.
    *
    * The hold is a HARD cap anchored at the holder's first reserve: `deadline` is set when the row
    * is claimed (fresh, or taken over after a lapse) and a same-key re-sign inside a live hold
@@ -172,8 +175,25 @@ export class PgNamePolicyStore {
       ])
       if (blocked.rows.length > 0) return { kind: "blocked" }
     }
+    return this.underNameLock(nameHash, async (client) => {
+      const drawn = await client.query(
+        `SELECT 1 FROM name_grants
+         WHERE name_hash = $1 AND ${LIVE_DRAW} AND used_by IS DISTINCT FROM $2`,
+        [hexToBuf(nameHash), keyId],
+      )
+      if (drawn.rows.length > 0) return { kind: "held-by-other" }
+      return this.reserve(client, nameHash, keyId, deadline, nowSeconds)
+    })
+  }
 
-    const result = await this.pool.query<{ deadline: string }>(
+  private async reserve(
+    client: PoolClient,
+    nameHash: Hex,
+    keyId: string,
+    deadline: bigint,
+    nowSeconds: number,
+  ): Promise<ReservationOutcome> {
+    const result = await client.query<{ deadline: string }>(
       `INSERT INTO name_reservations (name_hash, key_id, deadline)
        VALUES ($1, $2, $3)
        ON CONFLICT (name_hash) DO UPDATE
@@ -226,8 +246,8 @@ export class PgNamePolicyStore {
 
   /**
    * Read-only sibling of checkAndReserve for /domain/available. A reservation counts only while
-   * its deadline (chain time) is still ahead of nowSeconds. A grant probe reads the binding without
-   * changing it.
+   * its deadline (chain time) is still ahead of nowSeconds; a live draw counts until it expires,
+   * except to its own token. A grant probe reads the binding without changing it.
    */
   async checkAvailability(
     nameHash: Hex,
@@ -238,8 +258,11 @@ export class PgNamePolicyStore {
     // Reservation remains the primary status for grant links. Report the blocklist separately so
     // an ungranted resume cannot mistake a blocked, reserved name for one it may reclaim.
     const reserved = await this.pool.query(
-      `SELECT 1 FROM name_reservations WHERE name_hash = $1 AND deadline >= $2`,
-      [hexToBuf(nameHash), nowSeconds],
+      `SELECT 1 FROM name_reservations WHERE name_hash = $1 AND deadline >= $2
+       UNION ALL
+       SELECT 1 FROM name_grants
+        WHERE name_hash = $1 AND ${LIVE_DRAW} AND token_hash IS DISTINCT FROM $3`,
+      [hexToBuf(nameHash), nowSeconds, grantTokenHash ?? null],
     )
     const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
       hexToBuf(nameHash),
@@ -300,14 +323,45 @@ export class PgNamePolicyStore {
    * Mints the grant behind a drawn name. False when the name already carries a live grant, so a
    * draw that lost the race picks another name.
    */
-  async mintDrawnGrant(tokenHash: Buffer, nameHash: Hex, expiresAt: Date): Promise<boolean> {
-    const result = await this.pool.query(
-      `INSERT INTO name_grants (token_hash, name_hash, kind, expires_at)
-       VALUES ($1, $2, 'drawn', $3)
-       ON CONFLICT DO NOTHING`,
-      [tokenHash, hexToBuf(nameHash), expiresAt],
-    )
-    return (result.rowCount ?? 0) > 0
+  async mintDrawnGrant(
+    tokenHash: Buffer,
+    nameHash: Hex,
+    expiresAt: Date,
+    nowSeconds: number,
+  ): Promise<boolean> {
+    return this.underNameLock(nameHash, async (client) => {
+      const result = await client.query(
+        `INSERT INTO name_grants (token_hash, name_hash, kind, expires_at)
+         SELECT $1, $2, 'drawn', $3
+          WHERE NOT EXISTS (
+            SELECT 1 FROM name_reservations WHERE name_hash = $2 AND deadline >= $4)
+         ON CONFLICT DO NOTHING`,
+        [tokenHash, hexToBuf(nameHash), expiresAt, nowSeconds],
+      )
+      return (result.rowCount ?? 0) > 0
+    })
+  }
+
+  /** Serializes the draw and the reservation of one name, so both cannot win it. */
+  private async underNameLock<T>(
+    nameHash: Hex,
+    run: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    const client = await this.pool.connect()
+    try {
+      await client.query("BEGIN")
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        nameHash.toLowerCase(),
+      ])
+      const result = await run(client)
+      await client.query("COMMIT")
+      return result
+    } catch (err) {
+      await rollbackQuietly(client)
+      throw err
+    } finally {
+      client.release()
+    }
   }
 
   /** Deletes a batch of drawn grants that expired unspent, freeing their names for another draw. */
