@@ -2623,7 +2623,7 @@ export function OnboardingScreen({
       <>
         {ticketAmountLabel && (
           <div className="ww-claim-review__payment">
-            <span className="ww-paylink-summary__label">Someone sent you</span>
+            <span className="ww-paylink-summary__label">@sender sent you</span>
             <span className="ww-paylink-summary__amount" data-testid="paylink-signup-paylink">
               {ticketAmountLabel}
             </span>
