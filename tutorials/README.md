@@ -36,15 +36,20 @@ tutorials/<name>/
   spec.js            — the edit: captions, holds, skips, speed, zoom, stills,
                        music (default on; false, {bpm, seed} or "sting" to
                        change), outro.coins (coin rain on the outro card)
-  shots/             — committed: beats.json, NN-<id>.jpg proofs, report.json,
-                       build.json
+  shots/             — beats.json, report.json and build.json committed (the
+                       timing contract); NN-<id>.jpg proofs stay local
   shots-mobile/      — same, from the mobile capture
-  <name>.mp4         — 3840x2160 60fps H.264 + AAC 48kHz
-  <name>-mobile.mp4  — 1170x2532 portrait phone-layout cut
-  preview-1080p.mp4 / preview-mobile.mp4 — review copies
-  poster.png / poster-mobile.png         — stills
+  <name>.mp4         — 3840x2160 60fps H.264 + AAC 48kHz (gitignored)
+  <name>-mobile.mp4  — 1170x2532 portrait phone-layout cut (gitignored)
+  preview-1080p.mp4 / preview-mobile.mp4 — review copies (gitignored)
+  poster.png / poster-mobile.png         — stills (gitignored)
   .frames*/          — gitignored raw frames + generated overlays/segments
   review*/           — gitignored review dumps from tools/frames.sh
+  soundtrack*.wav    — gitignored generated audio
+
+Media is output, not source — nothing in the tree is required to review or
+re-derive a cut. Rebuild everything with `tools/build.sh <name>` from a clean
+clone; the renders, posters, proofs and soundtracks all regenerate locally.
 ```
 
 ### The workflow
