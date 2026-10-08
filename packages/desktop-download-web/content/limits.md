@@ -29,8 +29,8 @@ The caps exist for two reasons. They hold down the loss in the failure described
 
 ## What it costs
 
-**The tag.** Claiming a tag costs $4.90, and an additional $0.10 goes to a fee-paying contract. The
-total of $5 comes out of your first deposit. You can waive the $4.90 tag fee in the sign-up flow if
+**The tag.** Claiming a tag costs $5, and you'll pay $0.60 in fees to cover registration. The
+total of $5.60 comes out of your first deposit. You can waive the $5 tag fee in the sign-up flow if
 you're eligible; see [Get started](/docs/get-started). If your tag claim fee is waived, you'll pay
 $0.60 in fees in your first deposit.
 
