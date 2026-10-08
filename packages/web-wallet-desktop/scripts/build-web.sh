@@ -98,7 +98,8 @@ if [[ -z "${SKIP_MONOREPO_BUILD:-}" ]]; then
     echo "Contract artifacts complete and current — skipping pnpm build-contracts"
   fi
 
-  (cd "$REPO_ROOT" && pnpm build:web-deps)
+  # A frozen-source migration proves with the refund circuits; the wallet refuses a stub.
+  (cd "$REPO_ROOT" && OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps)
 fi
 
 # Bake the network target. Written (and removed again below) rather than passed as

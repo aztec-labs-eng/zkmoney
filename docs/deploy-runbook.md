@@ -204,6 +204,10 @@ Publish paths (all end in `.github/scripts/web-wallet-publish.sh`):
 - The `CD — Web Wallet` workflow — wallet-only, from CI (builds in-workflow).
 - `Deploy zkMoney` with `web_wallet: true` → `deployctl all deploy --web` — the unified flow.
 
+Every published build compiles Oxide's refund circuits with the pinned Aztec toolchain
+(`OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps`): a frozen-source migration proves with them,
+and the wallet refuses a stub. A workstation build sets the variable itself.
+
 The web build bakes the tier's config profile into the bundle (fetched from
 `WEB_WALLET_CONFIG_PROFILE_URL` at build time, so the wallet can boot when the config CDN is
 unreachable). In `Deploy new version` that build runs before `finalize` publishes the document. Two
