@@ -743,6 +743,13 @@
   left: 226px;
   width: 130px;
 }
+/* The coin starts at 226px; the text stops short of it, and the body's two lines stay even. */
+.ww-quick__slide--savings .ww-banner__text {
+  max-width: 196px;
+}
+.ww-quick__slide--savings .ww-banner__body {
+  text-wrap: balance;
+}
 .ww-shell .ww-quick__slide--savings .ww-banner__body {
   color: rgba(255, 255, 255, 0.8);
 }
