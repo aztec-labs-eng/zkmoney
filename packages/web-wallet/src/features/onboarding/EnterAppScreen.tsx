@@ -22,6 +22,8 @@ import {
   extensionAnswersPasskeys,
   inAppBrowserRefusal,
   isPasskeyPolicyError,
+  type OsFamily,
+  parseUserAgent,
   type PasskeyAttemptHandle,
   type PasskeyClassification,
 } from "@obsidion/passkey-web"
@@ -162,13 +164,18 @@ const NO_RETRY = new Set<string>([
   NO_PASSKEY_RECORDED,
 ])
 
+/** The systems whose passkey-provider setting the advice names; 1Password registers on both. */
+const SYSTEM_PROVIDER_OS: ReadonlySet<OsFamily> = new Set(["macos", "windows"])
+
 /**
- * A laptop sign-in refused for want of key material while an extension answers the page's
- * sign-ins gets the extension advice. The check cannot say the extension answered this request,
- * so the line is advice beside the refusal.
+ * A sign-in refused for want of key material, on a system where 1Password can be the passkey
+ * provider, while an extension answers the page's sign-ins gets the extension advice. The check
+ * cannot say the extension answered this request, so the line is advice beside the refusal.
  */
 const extensionAdviceFor = (e: { name: string }): boolean =>
-  e.name === "NoPrfError" && currentDevicePosture() === "laptop" && extensionAnswersPasskeys("get")
+  e.name === "NoPrfError" &&
+  SYSTEM_PROVIDER_OS.has(parseUserAgent({ userAgent: navigator.userAgent }).osFamily) &&
+  extensionAnswersPasskeys("get")
 
 /** The card each tag-diagnosis verdict shows. The chain marks no root, so it never asserts divergence. */
 function missDiagnosisCard(diagnosis: MissDiagnosis, tag: string): Refusal | undefined {
