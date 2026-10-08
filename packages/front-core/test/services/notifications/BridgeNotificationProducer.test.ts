@@ -282,6 +282,29 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
     await producer.flush()
     expect(notifications.list().map((n) => n.title)).toContain("Move failed")
+
+    // A move out burns shares: it is named by their dollar value, never by the share count.
+    feed.emit([
+      withdrawal({
+        localId: "move-out-live",
+        amount: "100",
+        phase: "awaiting_proven",
+        endTime: undefined,
+        skyMove: { ...skyMove!, direction: "out", value: (105n * 10n ** 18n).toString() },
+      }),
+      withdrawal({
+        localId: "move-out-rebuilt",
+        amount: "100",
+        phase: "awaiting_proven",
+        endTime: undefined,
+        skyMove: { ...skyMove!, direction: "out" },
+      }),
+    ])
+    await producer.flush()
+    const descriptions = notifications.list().map((n) => n.description)
+    expect(descriptions).toContain("$105")
+    expect(descriptions).toContain("From Savings")
+    expect(descriptions).not.toContain("$100")
     expect(
       notifications
         .list()
