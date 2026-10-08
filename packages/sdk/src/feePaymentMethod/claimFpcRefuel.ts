@@ -51,7 +51,7 @@ export async function getClaimFpcInstance(
 /**
  * The `fee` for a `refuel` send: the contract's own `REFUEL_OVERHEAD_GAS` declared exactly as the
  * limits, mirroring `claimFpcSponsoredFee` — the circuit bounds declared gas x fee-per-gas, so the
- * declaration must be the budget, and the wallet's priced fee-per-gas is the only variable.
+ * declaration must be the budget, at the config's fee-per-gas.
  *
  * refuel is a fixed shape, so the artifact global is asserted equal to the measured gas table to
  * the gas (the same cross-check discipline as `deriveClaimFpcGasBudgets`): a re-measurement or a
@@ -71,7 +71,7 @@ export function claimFpcRefuelFee(): ReturnType<typeof claimFpcSponsoredFee> {
     gasSettings: {
       gasLimits: new Gas(gas.daGas, gas.l2Gas),
       teardownGasLimits: Gas.empty(),
+      maxFeesPerGas: CLAIM_FPC_MAX_FEES_PER_GAS,
     },
-    maxFeesPerGasCap: CLAIM_FPC_MAX_FEES_PER_GAS,
   }
 }

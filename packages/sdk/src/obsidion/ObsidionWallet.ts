@@ -3,7 +3,6 @@ import {
   buildMergedSimulationResult,
   extractOptimizablePublicStaticCalls,
   simulateViaNode,
-  type CompleteFeeOptionsConfig,
   type FeeOptions,
 } from "@aztec/wallet-sdk/base-wallet"
 import {
@@ -66,7 +65,7 @@ import {
   AccountFeePaymentMethodOptions,
   type DefaultAccountEntrypointOptions,
 } from "@aztec/entrypoints/account"
-import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { assertProvenGasWithinLimits, type PayloadFinalizer } from "./stagedExecution.js"
 import { ObsidionFeeJuicePaymentMethod } from "../feePaymentMethod/index.js"
 import { FeeUnavailableError } from "./FeeUnavailableError.js"
@@ -118,8 +117,6 @@ export type GetObsidionAccountWalletOptions = {
 export interface FeePaymentOptions {
   gasSettings?: GasSettings
 }
-
-type CappedFee = { fee?: { maxFeesPerGasCap?: GasFees } }
 
 /** The chain identity every signing and derivation site binds to. */
 export type WalletChainInfo = Pick<NodeInfo, "l1ChainId" | "rollupVersion">
@@ -372,20 +369,6 @@ export class ObsidionWallet extends BaseWallet {
     return settings
   }
 
-  protected override async completeFeeOptions(
-    config: CompleteFeeOptionsConfig & { maxFeesPerGasCap?: GasFees },
-  ): Promise<FeeOptions> {
-    const options = await super.completeFeeOptions(config)
-    const cap = config.maxFeesPerGasCap
-    if (!cap) return options
-    const { feePerDaGas, feePerL2Gas } = options.gasSettings.maxFeesPerGas
-    const maxFeesPerGas = new GasFees(
-      feePerDaGas < cap.feePerDaGas ? feePerDaGas : cap.feePerDaGas,
-      feePerL2Gas < cap.feePerL2Gas ? feePerL2Gas : cap.feePerL2Gas,
-    )
-    return { ...options, gasSettings: GasSettings.from({ ...options.gasSettings, maxFeesPerGas }) }
-  }
-
   public async getAccountFromAddress(address: AztecAddress): Promise<Account> {
     const account = this.accounts.get(address?.toString() ?? "")
     if (!account) {
@@ -409,7 +392,7 @@ export class ObsidionWallet extends BaseWallet {
    */
   override async simulateTx(
     executionPayload: ExecutionPayload,
-    opts: SimulateInteractionOptions & CappedFee,
+    opts: SimulateInteractionOptions,
   ): Promise<TxSimulationResultWithAppOffset> {
     // `sendTx` calls `simulateTxAssumingSynced` directly under its own single sync.
     await this.syncPXEUnlessPinned()
@@ -419,14 +402,13 @@ export class ObsidionWallet extends BaseWallet {
   /** `simulateTx` without the entry sync. The caller owns freshness. */
   private async simulateTxAssumingSynced(
     executionPayload: ExecutionPayload,
-    opts: SimulateInteractionOptions & CappedFee,
+    opts: SimulateInteractionOptions,
     forEstimation = false,
   ): Promise<TxSimulationResultWithAppOffset> {
     const feeOptions = await this.completeFeeOptions({
       from: opts.from,
       feePayer: executionPayload.feePayer,
       gasSettings: opts.fee?.gasSettings,
-      maxFeesPerGasCap: opts.fee?.maxFeesPerGasCap,
       forEstimation,
     })
 
@@ -676,7 +658,7 @@ export class ObsidionWallet extends BaseWallet {
       confirmGate?: Promise<unknown>
       /** Awaited with the proven tx's hash before the node takes it; a rejection sends nothing. */
       onTxHash?: (txHash: string) => Promise<void>
-    } & CappedFee,
+    },
   ): Promise<SendReturn<W>> {
     // Read before the entry sync: the sync is the first timed phase.
     const timingBench = readTimingBenchFlag()
@@ -755,7 +737,6 @@ export class ObsidionWallet extends BaseWallet {
         from: opts.from,
         feePayer: executionPayload.feePayer,
         gasSettings: opts.fee?.gasSettings,
-        maxFeesPerGasCap: opts.fee?.maxFeesPerGasCap,
       })
 
       // ─── (0) Kernelless pre-simulation ──────────────────────────────────

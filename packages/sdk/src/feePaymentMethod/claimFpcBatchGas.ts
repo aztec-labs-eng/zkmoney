@@ -20,9 +20,9 @@
  *     inventory: the entrypoint overhead plus every call's marginal, mirroring
  *     `_entrypoint_preamble`'s `batch_max_fee` in gas terms.
  *
- * Either way the wallet caps the declared fee-per-gas at the config's (`maxFeesPerGasCap`), so the
- * assert holds and sponsorship pauses only while the network fee itself is above the config's —
- * the drain brake the immutable config is meant to have, not a bug.
+ * Either way the batch declares the config's own fee-per-gas, so the assert holds and sponsorship
+ * pauses only while the network fee itself is above the config's — the drain brake the immutable
+ * config is meant to have, not a bug.
  *
  * Declared limits also bound execution: a batch that meters above what it declared runs out of gas
  * instead of being sponsored. Under the caps that headroom is deliberate slack; under an inventory
@@ -174,8 +174,8 @@ export function claimFpcDeclaredGas(
  *
  * The budget is declared EXACTLY — no padding on top. A private tx is charged its METERED gas, not
  * its declared limits, so declaring the whole budget costs nothing, while padding it would eat the
- * ceiling's fee room: the only variable is the fee-per-gas the wallet declares
- * (`completeFeeOptions`: worst-case predicted min fee plus padding, capped at the config's).
+ * ceiling's fee room. The fee-per-gas is the config's for the same reason: a tx pays the base fee,
+ * not its declared maximum.
  *
  * Teardown is zero: no sponsorable call registers a public teardown function, and the assert sums
  * both dimensions, so the whole allowance rides `gasLimits`.
@@ -187,15 +187,14 @@ export function claimFpcSponsoredFee(
   policy: ClaimFpcPolicy,
   calls: SponsorableCall[],
 ): {
-  gasSettings: { gasLimits: Gas; teardownGasLimits: Gas }
-  maxFeesPerGasCap: GasFees
+  gasSettings: { gasLimits: Gas; teardownGasLimits: Gas; maxFeesPerGas: GasFees }
 } {
   const gas = claimFpcDeclaredGas(policy, calls)
   return {
     gasSettings: {
       gasLimits: new Gas(gas.daGas, gas.l2Gas),
       teardownGasLimits: Gas.empty(),
+      maxFeesPerGas: CLAIM_FPC_MAX_FEES_PER_GAS,
     },
-    maxFeesPerGasCap: CLAIM_FPC_MAX_FEES_PER_GAS,
   }
 }

@@ -12,11 +12,8 @@ import { KIND_BY_ANY, buildClaimFpcPolicy } from "../../src/feePaymentMethod/cla
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 import { stubSimulateTx } from "../utils/stubSimulateTx.js"
 
-const g = (da: bigint, l2: bigint) => new GasFees(da, l2)
-const [DA, L2, E12] = [CAP.feePerDaGas, CAP.feePerL2Gas, 10n ** 12n]
 const byAny = { kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 1n }
 const sponsored = claimFpcSponsoredFee(await buildClaimFpcPolicy([byAny]), [])
-const refuel = claimFpcRefuelFee()
 
 async function estimatedAndSentMaxFees(minFees: GasFees, fee: object): Promise<GasFees[]> {
   const info = { l1ChainId: 1, rollupVersion: 1, txsLimits: { gas: { daGas: 1e6, l2Gas: 1e7 } } }
@@ -38,11 +35,9 @@ async function estimatedAndSentMaxFees(minFees: GasFees, fee: object): Promise<G
 }
 
 it.each([
-  ["caps DA", g(DA, 2n * E12), sponsored, g(DA, 3n * E12)],
-  ["caps L2", g(2n * E12, L2), refuel, g(3n * E12, L2)],
-  ["caps per dimension", g(9n, 9n), { ...refuel, maxFeesPerGasCap: g(5n, 7n) }, g(5n, 7n)],
-  ["keeps 1.5 x min fee without a cap", CAP, { gasSettings: {} }, CAP.mul(1.5)],
-  ["keeps an exact fee", CAP, { gasSettings: { maxFeesPerGas: g(1n, 2n) } }, g(1n, 2n)],
-])("%s at estimation and at send", async (_, minFees, fee, expected) => {
-  expect(await estimatedAndSentMaxFees(minFees, fee)).toEqual([expected, expected])
+  ["a sponsored batch at a high min fee", sponsored, CAP],
+  ["a sponsored batch at a low min fee", sponsored, new GasFees(1n, 1n)],
+  ["a refuel at a high min fee", claimFpcRefuelFee(), CAP],
+])("%s declares the config fee-per-gas", async (_, fee, minFees) => {
+  expect(await estimatedAndSentMaxFees(minFees, fee)).toEqual([CAP, CAP])
 })
