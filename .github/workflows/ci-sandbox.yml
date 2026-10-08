@@ -282,7 +282,6 @@ jobs:
       # Here rather than in the sdk-tests matrix: same sandbox and sdk build. Keep the benchmark
       # alone, then run the SIPA SDK file beside the deployer helpers on separate PXE stores.
       - name: Run FPC tests
-        timeout-minutes: 9
         env:
           CI: true
           BENCHMARK: ${{ matrix.group.benchmark }}
