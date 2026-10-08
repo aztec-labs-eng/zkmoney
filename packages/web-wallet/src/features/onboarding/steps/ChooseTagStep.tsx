@@ -1,19 +1,22 @@
-import { useState, type ComponentProps } from "react"
+import { useState, type ComponentProps, type ReactNode } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import { OnboardingCard } from "../OnboardingCard"
 import { nameIsUnavailable, useNameAvailability, type RouteNameGrant } from "../nameAvailability"
-import { GoldenTicketHead } from "./GoldenTicketHead"
+import { GoldenTicketHead, ticketClaimLabel } from "./GoldenTicketHead"
 import { SignupStepper } from "./SignupStepper"
 import { TagAvailabilityNotes, type InviteNotice } from "./TagAvailabilityNotes"
 
 /**
  * Step one of a paylink-funded signup (mockup frame 6): the golden ticket, what the link pays, and
- * the tag field inside the stepper modal, over the invitation the visitor came from. "Claim tag"
- * checks the name with the claim server and moves to the passkey step.
+ * the tag field and the payment's split inside the stepper modal, over the invitation the visitor
+ * came from. The claim button checks the name with the claim server and moves to the passkey step.
  */
 export function ChooseTagStep({
   ticket,
+  split,
+  warning,
+  held = false,
   initialHandle,
   busy,
   notice,
@@ -27,6 +30,12 @@ export function ChooseTagStep({
   onClose,
 }: {
   ticket: ComponentProps<typeof GoldenTicketHead>
+  /** The payment's split rows and notices. */
+  split?: ReactNode
+  /** Read before the tap that starts the passkey. */
+  warning?: ReactNode
+  /** The split cannot pay for the account yet. */
+  held?: boolean
   initialHandle?: string
   busy: boolean
   notice?: InviteNotice
@@ -55,7 +64,7 @@ export function ChooseTagStep({
   const taken = nameIsUnavailable(availability, { resuming, allowBlocked })
   const submittable = valid && (!taken || recoverBoundGrant) && !checking && !grantUnverified
   const submit = () => {
-    if (!submittable || busy) return
+    if (!submittable || busy || held) return
     if (recoverBoundGrant) onBoundGrant?.(typed)
     else onClaim(typed)
   }
@@ -100,9 +109,22 @@ export function ChooseTagStep({
           notice={notice}
           onLogIn={onLogIn}
         />
+        {split && <div className="ww-ticket-rows">{split}</div>}
+        {warning}
         <PrimaryGradientButton
-          title={recoverBoundGrant ? "Continue with passkey" : "Claim tag"}
-          isDisabled={!submittable}
+          title={
+            recoverBoundGrant
+              ? "Continue with passkey"
+              : (valid &&
+                  ticketClaimLabel(
+                    typed,
+                    ticket.amount,
+                    ticket.tokenDecimals,
+                    ticket.tokenSymbol,
+                  )) ||
+                "Claim tag"
+          }
+          isDisabled={!submittable || held}
           isLoading={busy}
           onClick={submit}
         />
