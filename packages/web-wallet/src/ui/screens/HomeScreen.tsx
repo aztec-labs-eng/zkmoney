@@ -107,7 +107,7 @@ export function HomeScreen() {
   const apy = savings.position?.apy
   const apyLabel = apy === undefined ? undefined : `${apyPercent(apy)} APY`
   const mainText = hideBal ? HIDDEN : usdBalance(walletBalance)
-  // Between reads the Savings value is carried to now at its rate; its last four digits tick.
+  // Between reads the Savings value is carried to now at its rate; its small digits tick, more of them on a small balance.
   const estimate = useSavingsEstimate(savings.position, !hideBal)
   const figure = (value: bigint | undefined) =>
     value === undefined

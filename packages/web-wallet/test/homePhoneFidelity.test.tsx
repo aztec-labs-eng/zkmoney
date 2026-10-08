@@ -465,8 +465,8 @@ describe("Savings earnings", () => {
     state.savingsLedger = ledger(1000n * WAD)
     await renderHome(true, "/savings")
     const figure = host.querySelector(".ww-earn-hero__rewards b")!
-    expect(figure.textContent).toBe("+$0.005800 earned")
-    expect(figure.querySelector("small")?.textContent).toBe("5800")
+    expect(figure.textContent).toBe("+$0.005800000 earned")
+    expect(figure.querySelector("small")?.textContent).toBe("5800000")
     expect(figure.hasAttribute("data-positive")).toBe(true)
   })
 
@@ -501,9 +501,9 @@ describe("Savings earnings", () => {
     await renderHome(true, "/savings")
     const row = host.querySelector(".ww-home__balance > .ww-home__balance-meta")
     expect(row?.querySelector(".ww-pill")?.textContent).toBe("5.5% APY")
-    // Ticking like the balance: the whole figure, then the four small digits.
-    expect(row?.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$20.000000 earned")
-    expect(row?.querySelector(".ww-earn-hero__rewards small")?.textContent).toBe("0000")
+    // Ticking like the balance: the whole figure, then the small digits (six at a $20 figure).
+    expect(row?.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$20.00000000 earned")
+    expect(row?.querySelector(".ww-earn-hero__rewards small")?.textContent).toBe("000000")
   })
 })
 
