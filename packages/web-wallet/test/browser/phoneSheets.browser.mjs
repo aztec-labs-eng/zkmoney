@@ -80,6 +80,30 @@ for (const { width, height } of [{ width: 375, height: 667 }, { width: 390, heig
   })
 }
 
+test("a page sheet stays within what the keyboard leaves visible", { timeout: 120_000 }, async () => {
+  const report = {}
+  const { context, dialog } = await depositSheet(390, 844, report)
+  try {
+    const visible = 844 - 422
+    // The page variant's classes on a real sheet: its own size rules, under the same dialog rules.
+    await dialog.evaluate((el, { inset, visible }) => {
+      el.classList.add("ww-modal-overlay--page")
+      el.querySelector(":scope > .ww-modal").classList.add("ww-modal--page")
+      el.style.setProperty("--ww-keyboard-inset", `${inset}px`)
+      el.style.setProperty("--ww-visible-height", `${visible}px`)
+    }, { inset: 422, visible })
+    await animationsDone(dialog)
+    const g = await dialog.evaluate((el) => {
+      const r = el.querySelector(":scope > .ww-modal").getBoundingClientRect()
+      return { top: r.top, bottom: r.bottom }
+    })
+    assert.ok(g.top >= 0, `page sheet top ${g.top} on screen`)
+    assert.ok(g.bottom <= visible + 0.5, `page sheet bottom ${g.bottom} above the keyboard at ${visible}`)
+  } finally {
+    await context.close()
+  }
+})
+
 test("the phone card keeps the address on one line inside the card at 375px", { timeout: 120_000 }, async () => {
   const report = {}
   const { context, dialog } = await depositSheet(375, 667, report)
