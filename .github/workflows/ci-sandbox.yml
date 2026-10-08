@@ -214,12 +214,19 @@ jobs:
           - mode: bootstrap
             script: test:e2e:metadata-bootstrap
             live: "0"
+            frozen: "0"
           - mode: settlement
             script: test:e2e:metadata-settlement
             live: "0"
+            frozen: "0"
           - mode: live-source
             script: test:e2e:metadata-settlement
             live: "1"
+            frozen: "0"
+          - mode: frozen-source
+            script: test:e2e:metadata-settlement
+            live: "0"
+            frozen: "1"
 
     steps:
       - uses: actions/checkout@v4
@@ -258,6 +265,11 @@ jobs:
           oxide-sha: ${{ env.OXIDE_SHA }}
           aztec-version: ${{ env.AZTEC_VERSION }}
 
+      # The cached dist chain carries refund-circuit stubs; frozen refunds prove with the real circuits.
+      - name: Compile the refund circuits
+        if: matrix.frozen == '1'
+        run: pnpm --filter @obsidion/oxide-build build:refund-circuits
+
       # run.sh rebuilds the runtime whenever its .vendor-sha stamp disagrees with the pin, so a restored copy is
       # validated the way a warm local run is.
       - name: Cache the relayer runtime
@@ -284,6 +296,7 @@ jobs:
       - name: Run ${{ matrix.mode }}
         env:
           METADATA_LIVE_SOURCE: ${{ matrix.live }}
+          METADATA_FROZEN_SOURCE: ${{ matrix.frozen }}
         run: |
           set -o pipefail
           pnpm ${{ matrix.script }} --reporter=verbose 2>&1 | tee /tmp/metadata-tests.log
