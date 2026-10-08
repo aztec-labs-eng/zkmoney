@@ -32,6 +32,14 @@ describe("GoldenTicketHead", () => {
     await unmount()
   })
 
+  it("floors the amount to cents rather than rounding it up", async () => {
+    const { container, unmount } = await render(20n * ONE - ONE / 1000n)
+    expect(container.querySelector('[data-testid="paylink-signup-paylink"]')?.textContent).toBe(
+      "19.99 DAI",
+    )
+    await unmount()
+  })
+
   it("leaves the payment card out until the amount is read", async () => {
     const { container, unmount } = await render(undefined)
     expect(container.querySelector("h2")?.textContent).toBe("Pick any name, free")

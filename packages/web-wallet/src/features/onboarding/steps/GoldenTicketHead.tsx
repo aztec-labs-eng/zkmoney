@@ -1,8 +1,8 @@
-import { formatUnits } from "viem"
+import { floorToCents } from "../../../ui/format"
 
-/** `25.00`: a ticket amount at two decimals, as the golden ticket screens show it. */
+/** `25.00`: a ticket amount floored to cents, so it never shows more than the link pays. */
 export function ticketAmountFigure(amount: bigint, decimals: number): string {
-  return Number(formatUnits(amount, decimals)).toLocaleString("en-US", {
+  return Number(floorToCents(amount, decimals)).toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })
