@@ -47,7 +47,7 @@ import {
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { envFile } from "./sandboxEnvFiles.js"
 import {
-  SKY_LABEL,
+  reusableSky,
   readSandboxManifest,
   sandboxPortal,
   sandboxTuple,
@@ -206,7 +206,7 @@ async function main(): Promise<void> {
   const dai = manifest.deployments.find((d) => d.portal.toLowerCase() === daiPortal.toLowerCase())
   if (!dai) throw new Error(`sandbox manifest has no deployment ${daiPortal}`)
 
-  const live = manifest.deployments.find((d) => d.label === SKY_LABEL)
+  const live = reusableSky(manifest, daiPortal)
   const code =
     live &&
     (await createPublicClient({ chain: foundry, transport: http(l1RpcUrl) }).getCode({
