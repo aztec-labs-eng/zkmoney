@@ -465,9 +465,34 @@ describe("Savings earnings", () => {
     state.savingsLedger = ledger(1000n * WAD)
     await renderHome(true, "/savings")
     const figure = host.querySelector(".ww-earn-hero__rewards b")!
-    expect(figure.textContent).toBe("+$0.005800 earned")
-    expect(figure.querySelector("small")?.textContent).toBe("5800")
+    expect(figure.textContent).toBe("+$0.005800000 earned")
+    expect(figure.querySelector("small")?.textContent).toBe("5800000")
     expect(figure.hasAttribute("data-positive")).toBe(true)
+  })
+
+  it("folds How it works away until opened, then shows the bullets, facts and rate charts", async () => {
+    state.savings = { ...funded, position: { ...funded.position, apy: 0.055, readAt: Date.now() } }
+    await renderHome(true, "/savings")
+    const card = host.querySelector(".ww-savings__card")!
+    expect(card.textContent).toContain("5.5% current APY")
+    expect(card.textContent).toContain("Rate is variable")
+    const toggle = card.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!
+    expect(toggle.textContent).toBe("How it works")
+    expect(card.querySelector(".ww-savings__points")).toBeNull()
+    expect(card.textContent).not.toContain("Funds are swapped to USDS")
+    expect(card.textContent).not.toContain("Rate history")
+    act(() => toggle.click())
+    expect(toggle.getAttribute("aria-expanded")).toBe("true")
+    expect(card.querySelectorAll(".ww-savings__points li")).toHaveLength(3)
+    expect(card.textContent).toContain("Funds are swapped to USDS")
+    expect(card.textContent).toContain("Variable, set by Sky governance")
+    expect(card.querySelector('[aria-label="Yearly savings rate"]')?.textContent).toContain(
+      "2026 so far",
+    )
+    expect(card.textContent).toContain("Where the yield comes from")
+    expect(card.textContent).toContain("Rate history, backing and risks")
+    act(() => toggle.click())
+    expect(card.querySelector(".ww-savings__points")).toBeNull()
   })
 
   it("puts the APY pill and the earned figure on one row under the balance", async () => {
@@ -476,9 +501,9 @@ describe("Savings earnings", () => {
     await renderHome(true, "/savings")
     const row = host.querySelector(".ww-home__balance > .ww-home__balance-meta")
     expect(row?.querySelector(".ww-pill")?.textContent).toBe("5.5% APY")
-    // Ticking like the balance: the whole figure, then the four small digits.
-    expect(row?.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$20.000000 earned")
-    expect(row?.querySelector(".ww-earn-hero__rewards small")?.textContent).toBe("0000")
+    // Ticking like the balance: the whole figure, then the small digits (six at a $20 figure).
+    expect(row?.querySelector(".ww-earn-hero__rewards b")?.textContent).toBe("+$20.00000000 earned")
+    expect(row?.querySelector(".ww-earn-hero__rewards small")?.textContent).toBe("000000")
   })
 })
 

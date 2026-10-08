@@ -11,6 +11,12 @@ export type CalculatorHorizon = (typeof CALCULATOR_HORIZONS)[number]
 /** `5.5%` from a yearly fraction. */
 export const apyPercent = (apy: number) => `${(apy * 100).toFixed(1)}%`
 
+/** A yearly fraction from what a user typed as a percent: `3.8`, `3.8%`, `3,8`; clamped 0–100. */
+export function parseApyPercent(text: string): number {
+  const percent = Number.parseFloat(text.replace(",", ".").replace(/[^\d.-]/g, ""))
+  return Math.min(100, Math.max(0, percent || 0)) / 100
+}
+
 /** Under a dollar is dust: the calculator starts from a balance only above it. */
 export const CALCULATOR_DUST = 10n ** BigInt(DEFAULT_DECIMALS)
 const DEFAULT_START = 500
@@ -158,8 +164,16 @@ export function EarningsCalculator({
     if (!touched.current) setStart(calculatorStart(balances))
   }, [balances?.savings, balances?.main]) // eslint-disable-line react-hooks/exhaustive-deps
   const [monthly, setMonthly] = useState(50)
+  // The assumed rate follows the live APY until the user types one; Reset hands it back.
+  const [rate, setRate] = useState(apy)
+  const [rateTouched, setRateTouched] = useState(false)
+  useEffect(() => {
+    if (!rateTouched) setRate(apy)
+  }, [apy, rateTouched])
+  // What the user is typing, shown as typed until the field blurs.
+  const [rateDraft, setRateDraft] = useState<string>()
   const [horizon, setHorizon] = useState<CalculatorHorizon>(5)
-  const rows = calculatorSteps(start, monthly, horizon, apy ?? 0)
+  const rows = calculatorSteps(start, monthly, horizon, rate ?? 0)
   const barMin = horizon === 1 ? BAR_MIN_MONTH : BAR_MIN_YEAR
   // The chart's width decides how many bars it holds; until measured, a phone's five.
   const chart = useRef<HTMLDivElement>(null)
@@ -183,7 +197,10 @@ export function EarningsCalculator({
   )
   const last = rows[rows.length - 1]
   const peak = Math.max(last.balance, 1)
-  const rateLabel = apy === undefined ? "the current rate" : `${apyPercent(apy)} APY`
+  // Same at the shown precision counts as the current rate, so the note never names it twice.
+  const current = apy === undefined ? undefined : apyPercent(apy)
+  const assumedIsCurrent =
+    rate === undefined || (current !== undefined && apyPercent(rate) === current)
   return (
     <div className="ww-calc">
       <div className="ww-calc__fields">
@@ -196,13 +213,39 @@ export function EarningsCalculator({
           }}
         />
         <AmountField label="Monthly top-up" value={monthly} onChange={setMonthly} />
-        <label className="ww-calc__field">
-          <span>Rate</span>
+        {/* Not one wrapping label: the Reset button must not sit inside the input's. */}
+        <div className="ww-calc__field">
+          <label htmlFor="ww-calc-rate">Assumed APY</label>
           <span className="ww-calc__box">
-            <input readOnly aria-label="Rate" value={apy === undefined ? "—" : apyPercent(apy)} />
-            <small>current APY</small>
+            <input
+              id="ww-calc-rate"
+              inputMode="decimal"
+              aria-label="Assumed APY"
+              value={rateDraft ?? (rate === undefined ? "—" : apyPercent(rate))}
+              onChange={(e) => {
+                setRateTouched(true)
+                setRateDraft(e.target.value)
+                setRate(parseApyPercent(e.target.value))
+              }}
+              onBlur={() => setRateDraft(undefined)}
+            />
+            {rateTouched ? (
+              <button
+                type="button"
+                className="zkm-btn-reset ww-calc__reset"
+                onClick={() => {
+                  setRateTouched(false)
+                  setRateDraft(undefined)
+                  setRate(apy)
+                }}
+              >
+                Reset
+              </button>
+            ) : (
+              apy !== undefined && <small>current</small>
+            )}
           </span>
-        </label>
+        </div>
       </div>
       <div className="ww-calc__horizon" role="group" aria-label="Horizon">
         {CALCULATOR_HORIZONS.map((h) => (
@@ -269,8 +312,18 @@ export function EarningsCalculator({
         </tbody>
       </table>
       <p className="ww-sheet__note">
-        Projection assumes {rateLabel} holds and rewards compound every block. The rate is variable,
-        so real earnings will differ.
+        {assumedIsCurrent ? (
+          <>
+            Projection assumes the current {current ? `${current} APY` : "rate"} holds and rewards
+            compound every block. The rate is variable, so real earnings will differ.
+          </>
+        ) : (
+          <>
+            Projection assumes {apyPercent(rate ?? 0)} APY holds and rewards compound every block.{" "}
+            {current === undefined ? "The rate" : `The current rate is ${current}; it`} is variable,
+            so real earnings will differ.
+          </>
+        )}
       </p>
       <PrimaryGradientButton
         title={`Move ${whole(start)} to Savings`}

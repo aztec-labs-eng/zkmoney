@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   quote: vi.fn(),
   move: vi.fn(),
   balance: 50n * 10n ** 18n,
+  timing: undefined as { releaseSeconds: (at: number) => number } | undefined,
+  savingsMoveEta: vi.fn(),
 }))
 vi.mock("@obsidion/front-core", () => ({
   SavingsFeeError: class SavingsFeeError extends Error {
@@ -35,6 +37,7 @@ vi.mock("@obsidion/front-core", () => ({
       : net <= 0n || !(apy > 0)
       ? Infinity
       : Math.log1p(Number(fee) / Number(net)) / Math.log1p(apy),
+  savingsMoveEta: state.savingsMoveEta,
   useBalance: () => ({ walletAsset: { balanceAtomic: state.balance }, assetsLoaded: true }),
   normalizeAmountInput: (v: string) => v,
   tokenAmount: (v: string) => v,
@@ -48,6 +51,7 @@ vi.mock("@obsidion/front-core", () => ({
 vi.mock("@obsidion/passkey-web", () => ({ isPasskeyCancelled: () => false }))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
+  Spinner: () => <span data-testid="spinner" />,
   GradientText: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
   TopNavIconButton: ({ onClick }: { onClick: () => void }) => (
     <button aria-label="Close" onClick={onClick} />
@@ -78,10 +82,21 @@ vi.mock("../src/ui/hooks", () => ({
   }),
 }))
 vi.mock("../src/features/operations/operations", () => ({ useBusyLabel: () => "Busy" }))
+const handOff = vi.hoisted(() => vi.fn())
 vi.mock("../src/features/operations/OperationHandOff", () => ({
-  OperationHandOff: () => <div>Working</div>,
+  OperationHandOff: (props: { until?: string }) => {
+    handOff(props)
+    return <div>Working</div>
+  },
 }))
 vi.mock("../src/features/provingGate", () => ({ useUserFlowActive: () => false }))
+vi.mock("../src/features/savings/savingsMoveTiming", () => ({
+  useSavingsMoveTiming: () => state.timing,
+  savingsEtaCopy: (eta: { seconds: number; remaining: boolean }) =>
+    `${eta.remaining ? "About" : "Usually about"} ${Math.round(eta.seconds / 60)} min${
+      eta.remaining ? " left" : ""
+    }`,
+}))
 vi.mock("../src/features/allowance/SponsoredActionNotice", () => ({
   SponsoredActionNotice: () => null,
   useSponsoredActionBlock: () => undefined,
@@ -101,6 +116,9 @@ beforeEach(() => {
     readAt: 1,
   }
   state.balance = 50n * 10n ** 18n
+  state.timing = undefined
+  state.savingsMoveEta.mockReset()
+  handOff.mockReset()
   host = document.createElement("div")
   document.body.append(host)
   root = createRoot(host)
@@ -244,7 +262,7 @@ describe("MoveFundsSheet, fees there and back", () => {
       "At 5.5% APY it takes about 8 years to earn back the $4.00 in fees to move to savings and back.",
     )
     expect(host.textContent).not.toContain("Small move")
-    expect(host.textContent).toContain("Earns 5.5% APY. Move between vaults at any time.")
+    expect(host.textContent).toContain("Current APY 5.5%. The rate is variable.")
     expect(button("Review").disabled).toBe(false)
   })
 
@@ -274,5 +292,73 @@ describe("MoveFundsSheet, fees there and back", () => {
     type("10")
     await settle()
     expect(host.textContent).not.toContain("to earn back")
+  })
+})
+
+describe("MoveFundsSheet, notes", () => {
+  it("shows the current rate as variable on a move in, and only there", async () => {
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    expect(host.textContent).toContain("Current APY 5.5%. The rate is variable.")
+    expect(host.textContent).not.toContain("Earns")
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Swap direction"]')!.click())
+    expect(host.textContent).not.toContain("Current APY")
+    state.position = { ...state.position!, apy: undefined }
+    act(() => root.render(<div />))
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    expect(host.textContent).toContain("Rate unavailable")
+  })
+
+  it("shows the fee loading while a quote is in flight, and holds Review until it lands", async () => {
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    expect(host.textContent).toContain("L1 fee$--")
+    expect(host.querySelector('[data-testid="spinner"]')).toBeNull()
+    type("10")
+    expect(host.textContent).toContain("Getting fee…")
+    expect(host.querySelector('[data-testid="spinner"]')).not.toBeNull()
+    expect(host.textContent).not.toContain("$--")
+    expect(button("Review").disabled).toBe(true)
+    await settle()
+    expect(host.textContent).not.toContain("Getting fee…")
+    expect(host.querySelector('[data-testid="spinner"]')).toBeNull()
+    expect(host.textContent).toContain("L1 fee$2.00")
+    expect(button("Review").disabled).toBe(false)
+  })
+})
+
+describe("MoveFundsSheet, confirm step", () => {
+  const review = async () => {
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    act(() => button("Review").click())
+  }
+
+  it("estimates the time from the live timing as a move submitted now", async () => {
+    state.timing = { releaseSeconds: () => 600 }
+    state.savingsMoveEta.mockReturnValue({ seconds: 25 * 60, remaining: false })
+    await review()
+    expect(host.textContent).toContain("Estimated timeUsually about 25 min")
+    expect(state.savingsMoveEta).toHaveBeenCalledWith(
+      { startTime: expect.any(Number) },
+      { phase: "submitting", startTime: expect.any(Number) },
+      state.timing,
+      expect.any(Number),
+    )
+    expect(host.textContent).not.toContain("settles via Ethereum")
+    expect(host.textContent).toContain("Keep this tab open until the move is sent.")
+  })
+
+  it("falls back to the usual estimate while the timing has not loaded", async () => {
+    await review()
+    expect(host.textContent).toContain("Estimated timeUsually about 40 min")
+    expect(state.savingsMoveEta).not.toHaveBeenCalled()
+  })
+
+  it("holds the sheet through the proof once confirmed", async () => {
+    state.move.mockReturnValue(new Promise(() => {}))
+    await review()
+    await act(async () => button("Confirm move").click())
+    expect(host.textContent).toContain("Working")
+    expect(handOff).toHaveBeenLastCalledWith(expect.objectContaining({ until: "sent" }))
   })
 })

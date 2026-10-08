@@ -36,6 +36,72 @@ const QUESTIONS: [string, string][] = [
   ],
 ]
 
+/** The key facts rows; Home's card inlines them under "How it works" too. */
+export function KeyFacts() {
+  return (
+    <>
+      <DepositFact label="Token">
+        <b>USDS (1 USDS ≈ $1)</b>
+      </DepositFact>
+      <DepositFact label="Yield source">
+        <b>Sky Savings Rate</b>
+      </DepositFact>
+      <DepositFact label="Rate">
+        <b>Variable, set by Sky governance</b>
+      </DepositFact>
+      <DepositFact label="Rewards">
+        <b>Accrue every block</b>
+      </DepositFact>
+      <DepositFact label="Liquidity">
+        <b>Move back or withdraw any time, no lock-up</b>
+      </DepositFact>
+      <DepositFact label="Privacy">
+        <b>Held in your private zk.money account</b>
+      </DepositFact>
+      <DepositFact label="Risks">
+        <b>Smart contract, USDS peg, rate changes</b>
+      </DepositFact>
+    </>
+  )
+}
+
+/** Yearly rate bars, the live rate last. */
+export function RateHistory({ apy }: { apy: number | undefined }) {
+  const history: [string, number | undefined][] = [...RATE_HISTORY, ["2026 so far", apy]]
+  const peak = Math.max(...history.map(([, rate]) => rate ?? 0), 0.01)
+  return (
+    <div className="ww-savings-sheet__history" role="img" aria-label="Yearly savings rate">
+      {history.map(([year, rate], i) => (
+        <div key={year} data-current={i === history.length - 1 || undefined}>
+          <span>{rate === undefined ? "—" : apyPercent(rate)}</span>
+          <i style={{ height: `${(100 * (rate ?? 0)) / peak}%` }} />
+          <small>{year}</small>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Sky's income split as a bar plus legend. */
+export function YieldSources() {
+  return (
+    <>
+      <div className="ww-savings-sheet__sources" aria-hidden>
+        {YIELD_SOURCES.map(([name, share]) => (
+          <i key={name} style={{ flexGrow: share }} />
+        ))}
+      </div>
+      <ul className="ww-savings-sheet__legend">
+        {YIELD_SOURCES.map(([name, share]) => (
+          <li key={name}>
+            {name} {share}%
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
 /** What Savings runs on: the token, the rate's history and backing, the risks. */
 export function SavingsDetailsSheet({
   apy,
@@ -46,8 +112,6 @@ export function SavingsDetailsSheet({
   onAddFunds: () => void
   onClose: () => void
 }) {
-  const history: [string, number | undefined][] = [...RATE_HISTORY, ["2026 so far", apy]]
-  const peak = Math.max(...history.map(([, rate]) => rate ?? 0), 0.01)
   return (
     <Modal
       variant="bare"
@@ -80,54 +144,15 @@ export function SavingsDetailsSheet({
       </p>
       <section className="ww-savings-sheet__section">
         <h4>Key facts</h4>
-        <DepositFact label="Token">
-          <b>USDS (1 USDS ≈ $1)</b>
-        </DepositFact>
-        <DepositFact label="Yield source">
-          <b>Sky Savings Rate</b>
-        </DepositFact>
-        <DepositFact label="Rate">
-          <b>Variable, set by Sky governance</b>
-        </DepositFact>
-        <DepositFact label="Rewards">
-          <b>Accrue every block</b>
-        </DepositFact>
-        <DepositFact label="Liquidity">
-          <b>Move back or withdraw any time, no lock-up</b>
-        </DepositFact>
-        <DepositFact label="Privacy">
-          <b>Held in your private zk.money account</b>
-        </DepositFact>
-        <DepositFact label="Risks">
-          <b>Smart contract, USDS peg, rate changes</b>
-        </DepositFact>
+        <KeyFacts />
       </section>
       <section className="ww-savings-sheet__section">
         <h4>Rate history</h4>
-        <div className="ww-savings-sheet__history" role="img" aria-label="Yearly savings rate">
-          {history.map(([year, rate], i) => (
-            <div key={year} data-current={i === history.length - 1 || undefined}>
-              <span>{rate === undefined ? "—" : apyPercent(rate)}</span>
-              <i style={{ height: `${(100 * (rate ?? 0)) / peak}%` }} />
-              <small>{year}</small>
-            </div>
-          ))}
-        </div>
+        <RateHistory apy={apy} />
       </section>
       <section className="ww-savings-sheet__section">
         <h4>Where the yield comes from (Sky, 2025)</h4>
-        <div className="ww-savings-sheet__sources" aria-hidden>
-          {YIELD_SOURCES.map(([name, share]) => (
-            <i key={name} style={{ flexGrow: share }} />
-          ))}
-        </div>
-        <ul className="ww-savings-sheet__legend">
-          {YIELD_SOURCES.map(([name, share]) => (
-            <li key={name}>
-              {name} {share}%
-            </li>
-          ))}
-        </ul>
+        <YieldSources />
       </section>
       <section className="ww-savings-sheet__section">
         <h4>Questions</h4>

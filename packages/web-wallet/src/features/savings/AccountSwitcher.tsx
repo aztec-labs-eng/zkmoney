@@ -89,7 +89,7 @@ export function AccountSwitcher({
           {option(
             "savings",
             <Icon name="earn" size={16} color="#fff" />,
-            apyLabel ? `${apyLabel} · private` : "Private",
+            apyLabel ? `${apyLabel} · variable · private` : "Private",
             savingsBalance,
           )}
           <div className="ww-account-switcher__total">

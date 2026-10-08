@@ -24,6 +24,7 @@ import {
   calculatorStart,
   calculatorSteps,
   groupSteps,
+  parseApyPercent,
 } from "../src/features/savings/EarningsCalculator"
 
 let host: HTMLDivElement
@@ -51,13 +52,21 @@ const chip = (label: string) =>
   [...host.querySelectorAll<HTMLButtonElement>('[role="group"] button')].find(
     (b) => b.textContent === label,
   )
+const note = () => host.querySelector(".ww-sheet__note")!.textContent
+const dollars = (text: string | null) => Number(text!.replace(/[^\d]/g, ""))
+const reset = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Reset")
+const blur = (input: HTMLInputElement) =>
+  act(() => input.dispatchEvent(new FocusEvent("focusout", { bubbles: true })))
 
 describe("EarningsCalculator", () => {
   it("projects the start amount and top-ups at the rate, over the chosen horizon", () => {
     const onMove = vi.fn()
     act(() => root.render(<EarningsCalculator apy={0.055} onMove={onMove} />))
     expect(host.textContent).toContain("In 5 years you'd have")
-    expect(field("Rate").value).toBe("5.5%")
+    expect(field("Assumed APY").value).toBe("5.5%")
+    expect(note()).toBe(
+      "Projection assumes the current 5.5% APY holds and rewards compound every block. The rate is variable, so real earnings will differ.",
+    )
     expect(total()).toMatch(/^\$4,0\d\d$/)
     act(() => chip("1 year")!.click())
     expect(total()).toMatch(/^\$1,1[34]\d$/)
@@ -69,6 +78,64 @@ describe("EarningsCalculator", () => {
         .click(),
     )
     expect(onMove).toHaveBeenCalledWith(500)
+  })
+
+  it("projects at the rate the user types, shown as typed until the field blurs", () => {
+    act(() => root.render(<EarningsCalculator apy={0.055} onMove={() => {}} />))
+    const atCurrent = dollars(total())
+    expect(reset()).toBeUndefined()
+    type(field("Assumed APY"), "10")
+    expect(field("Assumed APY").value).toBe("10")
+    expect(dollars(total())).toBeGreaterThan(atCurrent)
+    expect(note()).toBe(
+      "Projection assumes 10.0% APY holds and rewards compound every block. The current rate is 5.5%; it is variable, so real earnings will differ.",
+    )
+    blur(field("Assumed APY"))
+    expect(field("Assumed APY").value).toBe("10.0%")
+    // Lenient: a percent sign, a comma, junk; and clamped to 0–100.
+    expect(parseApyPercent("3.8%")).toBe(0.038)
+    expect(parseApyPercent("3,8")).toBe(0.038)
+    expect(parseApyPercent("abc")).toBe(0)
+    expect(parseApyPercent("")).toBe(0)
+    expect(parseApyPercent("-4")).toBe(0)
+    expect(parseApyPercent("250%")).toBe(1)
+    type(field("Assumed APY"), "0")
+    expect(host.textContent).toContain("You earn $0")
+    // Typing the current rate back is still the current rate: the note names it once.
+    type(field("Assumed APY"), "5.5")
+    expect(dollars(total())).toBe(atCurrent)
+    expect(note()).toContain("Projection assumes the current 5.5% APY holds")
+  })
+
+  it("resets to the current APY, and re-seeds from a new one only while untouched", () => {
+    act(() => root.render(<EarningsCalculator apy={0.055} onMove={() => {}} />))
+    const atCurrent = dollars(total())
+    // A rate read after the sheet opened fills the field.
+    act(() => root.render(<EarningsCalculator apy={0.06} onMove={() => {}} />))
+    expect(field("Assumed APY").value).toBe("6.0%")
+    type(field("Assumed APY"), "3.8")
+    const atAssumed = dollars(total())
+    expect(atAssumed).toBeLessThan(atCurrent)
+    // Once typed, a new live rate leaves the assumed one alone, but the note tracks it.
+    act(() => root.render(<EarningsCalculator apy={0.07} onMove={() => {}} />))
+    expect(field("Assumed APY").value).toBe("3.8")
+    expect(dollars(total())).toBe(atAssumed)
+    expect(note()).toContain("The current rate is 7.0%;")
+    // Reset hands the field back to the live rate and re-enables following it.
+    act(() => reset()!.click())
+    expect(reset()).toBeUndefined()
+    expect(field("Assumed APY").value).toBe("7.0%")
+    expect(note()).toContain("Projection assumes the current 7.0% APY holds")
+    act(() => root.render(<EarningsCalculator apy={0.055} onMove={() => {}} />))
+    expect(field("Assumed APY").value).toBe("5.5%")
+    expect(dollars(total())).toBe(atCurrent)
+    // Without a live rate yet, the field is empty until typed in, and the note names no figure.
+    act(() => root.render(<EarningsCalculator apy={undefined} onMove={() => {}} />))
+    type(field("Assumed APY"), "4")
+    expect(field("Assumed APY").value).toBe("4")
+    expect(note()).toBe(
+      "Projection assumes 4.0% APY holds and rewards compound every block. The rate is variable, so real earnings will differ.",
+    )
   })
 
   it("shows contributions alone without a rate, with the year-by-year table", () => {

@@ -107,7 +107,7 @@ export function HomeScreen() {
   const apy = savings.position?.apy
   const apyLabel = apy === undefined ? undefined : `${apyPercent(apy)} APY`
   const mainText = hideBal ? HIDDEN : usdBalance(walletBalance)
-  // Between reads the Savings value is carried to now at its rate; its last four digits tick.
+  // Between reads the Savings value is carried to now at its rate; its small digits tick, more of them on a small balance.
   const estimate = useSavingsEstimate(savings.position, !hideBal)
   const figure = (value: bigint | undefined) =>
     value === undefined
@@ -313,7 +313,14 @@ export function HomeScreen() {
         )}
         {onSavings && (apyLabel || (!hideBal && (earnedFigure || calculating))) && (
           <div className="ww-home__balance-meta">
-            {apyLabel && <span className="ww-pill ww-pill--green">{apyLabel}</span>}
+            {apyLabel && (
+              <span
+                className="ww-pill ww-pill--green"
+                title="Current APY. The rate is variable and set by Sky."
+              >
+                {apyLabel}
+              </span>
+            )}
             {!hideBal && earnedFigure && earned !== undefined && (
               <span className="ww-earn-hero__rewards" title={EARNED_TITLE}>
                 <b data-positive={earned > 0n || undefined}>

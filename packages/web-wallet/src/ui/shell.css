@@ -435,7 +435,7 @@
   font-weight: 600;
   line-height: normal;
 }
-/* The four digits that tick under the Savings figure between reads (Harry's, #2198). */
+/* The small digits that tick under the Savings figure between reads; count scales with the balance. */
 .ww-home__balance-value small,
 .ww-home__balance .ww-earn-hero__rewards small,
 .ww-account-switcher__menu strong small,
@@ -7328,4 +7328,44 @@ details[open] .ww-withdraw__warning-chevron {
   .ww-calc__fields {
     grid-template-columns: 1fr;
   }
+}
+
+/* Home's Savings card: "How it works" folds the bullets, facts and rate charts away. */
+.ww-savings__how {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.zkm-btn-reset.ww-savings__how-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-savings__how-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+}
+.ww-savings__how-body h4 {
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+/* The calculator's rate field hands the live APY back: a small underlined text button in the box. */
+.ww-shell .zkm-btn-reset.ww-calc__reset {
+  flex: none;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ww-shell .zkm-btn-reset.ww-calc__reset:hover,
+.ww-shell .zkm-btn-reset.ww-calc__reset:focus-visible {
+  color: var(--accent-green);
+  outline: none;
 }
