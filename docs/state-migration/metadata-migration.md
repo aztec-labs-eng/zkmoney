@@ -10,6 +10,10 @@ Metadata migration runs in `packages/web-wallet`. Shared migration orchestration
 
 Preparing quotes the funded SIPA's deployed `depositFee` plus the destination portal's `FPC_FUNDING_CUT` (`quotedDepositFee`) rather than assuming a default. Settlement requires funding above that fee. The funded SIPA and public metadata update execute in one L1 transaction and are publicly linkable. Preparing the adapter does not consume FPC sponsorship or submit a transaction.
 
+## Source proof systems
+
+The destination pin does not select a source refund proof system. Each frozen source must retain its own pinned toolchain and artifacts, with recorded provenance. Source artifacts and dependencies must never resolve through destination `vendor/oxide`, and generated files or dependency directories must not be shared between worktrees with symlinks. A browser source adapter must consume an isolated source runtime through an explicit interface.
+
 ## Validation
 
 The focused adapter tests exercise absent and existing destination state, signature digest binding, changes during signing, pre-broadcast state changes, missing factory support, installed passkey selection, and cancellation.
@@ -29,7 +33,7 @@ These local sandbox measurements fit the ClaimFPC caps of 16,000 DA and 2,250,00
 
 `MetadataMigrationService` owns contract reads and transaction construction in the SDK. `MetadataMigrationController` and `runMetadataMigration` in front-core persist the signed plan and each transaction hash before RPC submission, reconcile actual chain state on resume, and pause after the current step. The browser supplies account-scoped storage, a cross-tab lock, active-passkey signing, and the migration dialog. An unknown transaction is retained without a fresh broadcast; an unpublished stale plan can be prepared again. A changed destination registry or controller stops funding and sponsorship activation.
 
-Live sources use sponsored withdrawals that settle into the source's plain withdrawal executor; the exit pays `WITHDRAW_RELAYER_TIP` and the source portal's funding cut. Remaining funds leave through an ordinary DepositSIPA under recurring sponsorship. A frozen source portal is rejected: it needs a refund adapter, which this flow does not include.
+Live sources use sponsored withdrawals that settle into the source's plain withdrawal executor; the exit pays `WITHDRAW_RELAYER_TIP` and the source portal's funding cut. Frozen sources supply a generation-bound `FrozenMigrationRuntime`; the source adapter selects a sufficient batch within that runtime's note limit and retains the exact selection for a retry. Remaining batches publish a refund operation and an ordinary DepositSIPA through recurring sponsorship. Completion requires source refund evidence and destination message/receipt evidence. The included `FrozenNotesMigrationRuntime` supports the pinned Aztec 5.2.0 proof generation: Oxide's `buildRefundFrozenNotesPortalCalldata` pays the SIPA through the source's plain withdrawal executor, and the account's passkey authorizes the refund. An older runtime must execute independently and implement the same public-data interface. The browser's historic-deployment discovery still covers same-rollup deployments; inter-version browser runtime loading and complete inter-rollup tests remain outstanding.
 
 The browser's historic-deployment discovery covers same-rollup deployments. Inter-rollup browser runtime integration and historical-release compatibility are follow-up work.
 
@@ -47,5 +51,5 @@ Run the settlement test with `METADATA_LIVE_SOURCE=1`. It deploys a second live 
 
 ## Compatibility follow-up
 
-Real cross-Aztec and historical-release compatibility testing is tracked separately in [ULT-966](https://linear.app/aztec-labs/issue/ULT-966/track-wallet-version-compatibility-testing). Real settlement tests use Aztec 5.2.0. Frozen-note and frozen-deposit refund settlement, paylink escrows, production relayer economics, and hardware WebAuthn are outside the settlement coverage described here.
+Real cross-Aztec and historical-release compatibility testing is tracked separately in [ULT-966](https://linear.app/aztec-labs/issue/ULT-966/track-wallet-version-compatibility-testing). Real settlement tests use Aztec 5.2.0. Future-rollup mocks can establish wallet routing, authorization, sequencing, and recovery behavior, but cannot establish compatibility with a future protocol or proof system. Frozen-note and frozen-deposit refund settlement, paylink escrows, production relayer economics, and hardware WebAuthn are outside the settlement coverage described here.
 
