@@ -38,9 +38,11 @@ to the phone, only after the browser asks for it. A key that is already plugged 
 **On a computer, at sign-up**, the passkey is made on your phone (scan the QR code), on a security
 key, or in a password manager on the computer itself where zk.money knows that manager reads the
 passkey right: Google Password Manager in Chrome (on Windows or a Mac, signed in to your Google
-account), or Apple Passwords in Chrome, Edge or Brave on a Mac with macOS 26.4.1 or
-later. The sign-up sheet offers this computer only where that holds; other browsers and older Macs
-use the phone or a key.
+account), 1Password in Chrome (on Windows or a Mac, turned on as the system's passkey provider, not
+through its browser extension; see [The 1Password extension gives no secret key](#1password-extension)),
+or Apple Passwords in Chrome, Edge or Brave on a Mac with macOS 26.4.1 or later. The
+sign-up sheet offers this computer only where that holds; other browsers and older Macs use the
+phone or a key.
 
 **On a computer, at sign-in**, the browser offers whatever it can reach:
 
@@ -70,9 +72,11 @@ passkey was saved there anyway. Sign up again and choose the QR code option, or 
 
 You chose to save the passkey on this computer, but the manager that took it can't hold a wallet's
 passkey here: Apple Passwords on a Mac below macOS 26.4.1 (those Macs can read
-the wrong secret key from a synced passkey), or a manager the browser didn't name. Sign up again and
-pick one of the managers the sheet names, or choose **Use my phone instead**. The passkey that was
-saved stays in that manager; see [A passkey is left over](#leftover-passkey).
+the wrong secret key from a synced passkey), or a manager the browser didn't name, which is what a
+password manager's browser extension looks like. Sign up again and pick one of the managers the
+sheet names, or choose **Use my phone instead**. If the card says your password manager's extension
+answered, see [The 1Password extension gives no secret key](#1password-extension). The passkey that
+was saved stays in that manager; see [A passkey is left over](#leftover-passkey).
 
 ### <span id="no-backup"></span>"This passkey can't be backed up"
 
@@ -161,9 +165,14 @@ iCloud Keychain passkeys do not depend on Google.
 
 ### <span id="1password-extension"></span>The 1Password extension gives no secret key
 
-Some versions of the 1Password browser extension answer without your secret key, and zk.money
-shows "Try a different passkey manager". Update the extension, or choose the QR code option
-and use the 1Password app on your phone.
+The 1Password browser extension answers the passkey request inside the page, without the provider
+name zk.money checks at sign-up and, on a Mac, without your secret key. zk.money then shows "Save
+the passkey somewhere else" or "Try a different passkey manager", and when it can tell that an
+extension answers passkeys on the page, adds: "Your password manager's extension answered without
+the key material zk.money needs. If you use 1Password, turn it on in System Settings > General >
+AutoFill & Passwords (on Windows, in Settings > Passkeys), then dismiss the extension's pop-up so
+your browser's own prompt offers 1Password." The system's own prompt passes 1Password's answer with
+everything the wallet needs. Or choose the QR code option and use the 1Password app on your phone.
 
 ### <span id="mac-wrong-key"></span>Your Mac's passkey does not open your wallet
 

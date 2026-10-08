@@ -283,8 +283,6 @@ export const PHONE_STEPS_COPY = {
     "Passwords with no QR code.",
 } as const
 
-const IPHONE_STEER = " iPhone without Google Password Manager? Use your phone instead."
-
 /**
  * The one instruction under the local variant's button: which managers to pick in the browser's
  * prompt, which to avoid, and which phone the choice reaches. Built from the row's managers so
@@ -293,17 +291,21 @@ const IPHONE_STEER = " iPhone without Google Password Manager? Use your phone in
 export function localManagersLine(creation: LocalCreation): string {
   const clause = localManagersClause(creation.managers)
   const apple = creation.managers.includes("apple")
-  const gpm = creation.managers.includes("gpm")
-  const steer = gpm ? IPHONE_STEER : ""
+  // The row's managers that reach an Android phone, and an iPhone without Apple Passwords.
+  const crossPlatform = creation.managers
+    .filter((m) => m !== "apple")
+    .map((m) => plainName(m))
+    .join(" or ")
+  const steer = apple ? "" : ` iPhone without ${crossPlatform}? Use your phone instead.`
   let line: string
   if (creation.os === "windows") {
     line =
       `Pick ${clause}, not Windows Hello: a passkey saved with Windows Hello stays on this PC ` +
       `and is refused.${steer}`
-  } else if (apple && gpm) {
+  } else if (apple && crossPlatform) {
     line =
-      `Pick ${clause}. Android phone? Pick Google Password Manager: Apple Passwords doesn't ` +
-      "reach it, and a passkey only on this Mac has no backup."
+      `Pick ${clause}. Android phone? Pick ${crossPlatform}: Apple Passwords doesn't reach it, ` +
+      "and a passkey only on this Mac has no backup."
   } else if (apple) {
     line = `Pick ${clause}. Android phone? Use your phone instead.`
   } else {

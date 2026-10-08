@@ -55,15 +55,20 @@ const windows = (brand = chrome) =>
 const phone: LaptopCreation = { local: false, chromeTip: false }
 
 describe("laptopCreationFor", () => {
-  it("admits Apple on Mac Chrome at the floor", () => {
-    const expected = { local: true, os: "macos", managers: ["apple", "gpm"], withdrawn: [] }
+  it("admits Apple on Mac Chrome at the floor, beside Google Password Manager and 1Password", () => {
+    const expected = {
+      local: true,
+      os: "macos",
+      managers: ["apple", "gpm", "1password"],
+      withdrawn: [],
+    }
     expect(laptopCreationFor(mac(MAC_LAPTOP_CREATION_FLOOR))).toEqual(expected)
     expect(laptopCreationFor(mac("26.6.2"))).toEqual(expected)
     expect(laptopCreationFor(mac("27.0.1"))).toEqual(expected)
   })
 
   it("offers Mac Chrome without Apple below the floor", () => {
-    const expected = { local: true, os: "macos", managers: ["gpm"], withdrawn: [] }
+    const expected = { local: true, os: "macos", managers: ["gpm", "1password"], withdrawn: [] }
     for (const ua of [mac("26.4.0"), mac("26.3.9"), mac("15.8.1")]) {
       expect(laptopCreationFor(ua)).toEqual(expected)
     }
@@ -81,11 +86,11 @@ describe("laptopCreationFor", () => {
     }
   })
 
-  it("offers Windows Chrome Google Password Manager", () => {
+  it("offers Windows Chrome Google Password Manager and 1Password", () => {
     expect(laptopCreationFor(windows())).toEqual({
       local: true,
       os: "windows",
-      managers: ["gpm"],
+      managers: ["gpm", "1password"],
       withdrawn: [],
     })
   })
@@ -154,22 +159,30 @@ describe("laptopCreationFor", () => {
       expect(laptopCreationFor(mac("26.4.1"), withdrawn({ macChrome: ["gpm"] }))).toEqual({
         local: true,
         os: "macos",
-        managers: ["apple"],
+        managers: ["apple", "1password"],
         withdrawn: ["gpm"],
+      })
+      expect(laptopCreationFor(windows(), withdrawn({ windowsChrome: ["1password"] }))).toEqual({
+        local: true,
+        os: "windows",
+        managers: ["gpm"],
+        withdrawn: ["1password"],
       })
     })
 
     it("falls back to the phone when a row has no manager left", () => {
-      expect(laptopCreationFor(mac("15.8.1"), withdrawn({ macChrome: ["gpm"] }))).toEqual(phone)
-      expect(laptopCreationFor(mac("26.4.1"), withdrawn({ macChrome: ["apple", "gpm"] }))).toEqual(
-        phone,
-      )
+      expect(
+        laptopCreationFor(mac("15.8.1"), withdrawn({ macChrome: ["gpm", "1password"] })),
+      ).toEqual(phone)
+      expect(
+        laptopCreationFor(mac("26.4.1"), withdrawn({ macChrome: ["apple", "gpm", "1password"] })),
+      ).toEqual(phone)
       expect(
         laptopCreationFor(mac("26.4.1", edge), withdrawn({ macEdgeBrave: ["apple"] })),
       ).toEqual(phone)
     })
 
-    it("needs Google Password Manager on Windows", () => {
+    it("needs Google Password Manager on Windows: a 1Password-only sheet is not offered", () => {
       expect(laptopCreationFor(windows(), withdrawn({ windowsChrome: ["gpm"] }))).toEqual(phone)
     })
 
@@ -216,7 +229,7 @@ describe("currentLaptopCreation", () => {
     expect(await currentLaptopCreation("laptop")).toEqual({
       local: true,
       os: "macos",
-      managers: ["apple", "gpm"],
+      managers: ["apple", "gpm", "1password"],
       withdrawn: [],
     })
     expect(getHighEntropyValues).toHaveBeenCalledWith(["platformVersion"])

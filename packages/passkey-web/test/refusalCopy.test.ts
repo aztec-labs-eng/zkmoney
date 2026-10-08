@@ -345,15 +345,26 @@ describe("copy", () => {
   })
 
   describe("the local variant", () => {
+    // The rows as `laptopCreationFor` builds them.
     const macChrome = {
       local: true,
       os: "macos",
-      managers: ["apple", "gpm"],
+      managers: ["apple", "gpm", "1password"],
       withdrawn: [],
     } as const
-    const belowFloor = { local: true, os: "macos", managers: ["gpm"], withdrawn: [] } as const
+    const belowFloor = {
+      local: true,
+      os: "macos",
+      managers: ["gpm", "1password"],
+      withdrawn: [],
+    } as const
     const edge = { local: true, os: "macos", managers: ["apple"], withdrawn: [] } as const
-    const windows = { local: true, os: "windows", managers: ["gpm"], withdrawn: [] } as const
+    const windows = {
+      local: true,
+      os: "windows",
+      managers: ["gpm", "1password"],
+      withdrawn: [],
+    } as const
 
     it("offers its own manager first, then the phone, then the key, and drops the phone where none can be reached", () => {
       const copy = stepsCopyFor("ok", macChrome)
@@ -373,50 +384,73 @@ describe("copy", () => {
 
     it("names only the row's managers, with what Google Password Manager needs and which phone the choice reaches", () => {
       const mac = localManagersLine(macChrome)
-      expect(mac).toContain("Apple Passwords or Google Password Manager (sign in to Chrome first)")
-      expect(mac).toContain("Android phone? Pick Google Password Manager")
+      expect(mac).toContain(
+        "Pick Apple Passwords, Google Password Manager (sign in to Chrome first) or 1Password.",
+      )
+      expect(mac).toContain("Android phone? Pick Google Password Manager or 1Password")
       expect(mac).toContain("has no backup")
+      expect(mac).not.toContain("iPhone")
       const below = localManagersLine(belowFloor)
+      expect(below).toContain("Google Password Manager (sign in to Chrome first) or 1Password")
       expect(below).toContain("not Apple Passwords")
       expect(below).toContain("refused on this Mac")
-      expect(below).toContain("iPhone without Google Password Manager? Use your phone instead.")
+      expect(below).toContain(
+        "iPhone without Google Password Manager or 1Password? Use your phone instead.",
+      )
       expect(below).not.toMatch(/^Pick Apple/)
       const edgeLine = localManagersLine(edge)
       expect(edgeLine).toBe("Pick Apple Passwords. Android phone? Use your phone instead.")
       const win = localManagersLine(windows)
-      expect(win).toContain("not Windows Hello")
+      expect(win).toContain("or 1Password, not Windows Hello")
       expect(win).toContain("stays on this PC and is refused")
       expect(win).toContain("sign in to Chrome first")
-      expect(win).toContain("iPhone without Google Password Manager? Use your phone instead.")
-      for (const line of [mac, below, edgeLine, win]) expect(line).not.toContain("1Password")
+      expect(win).toContain(
+        "iPhone without Google Password Manager or 1Password? Use your phone instead.",
+      )
+      // A row without 1Password names only what it has.
+      const gpmOnly = localManagersLine({ ...windows, managers: ["gpm"] })
+      expect(gpmOnly).toContain("iPhone without Google Password Manager? Use your phone instead.")
+      expect(gpmOnly).not.toContain("1Password")
+      expect(localManagersLine({ ...macChrome, managers: ["apple", "gpm"] })).toContain(
+        "Android phone? Pick Google Password Manager:",
+      )
     })
 
     it("names a withdrawn manager only as unavailable", () => {
-      const line = localManagersLine({ ...macChrome, managers: ["apple"], withdrawn: ["gpm"] })
+      const line = localManagersLine({
+        ...macChrome,
+        managers: ["apple", "1password"],
+        withdrawn: ["gpm"],
+      })
       expect(line).toContain("Google Password Manager isn't available for a wallet here yet.")
-      expect(line).not.toContain("Pick Apple Passwords or Google")
+      expect(line).toContain("Pick Apple Passwords or 1Password. Android phone? Pick 1Password:")
       expect(line).not.toContain("sign in to Chrome first")
     })
 
-    it("tells a user whose extension pops up to dismiss it and pick a manager on the row", () => {
-      for (const creation of [macChrome, belowFloor, edge, windows]) {
+    it("tells a user whose extension pops up how to reach the row's managers", () => {
+      // A row that admits 1Password sends the extension's user to the system's 1Password.
+      for (const creation of [macChrome, belowFloor, windows]) {
+        const line = extensionLineFor(creation)
+        expect(line).toContain("If the 1Password extension pops up")
+        expect(line).toContain("then pick 1Password there")
+        expect(line).toContain("pop-up is refused")
+      }
+      // A row without it says to dismiss the pop-up and pick what the row has.
+      for (const creation of [edge, { ...windows, managers: ["gpm"] } as const]) {
         const line = extensionLineFor(creation)
         expect(line).toContain("dismiss it")
         expect(line).toContain("pop-up is refused")
         expect(line).not.toContain("1Password")
       }
-      expect(extensionLineFor(windows)).toContain(
+      expect(extensionLineFor({ ...windows, managers: ["gpm"] })).toContain(
         "then pick Google Password Manager (sign in to Chrome first)",
-      )
-      // The companion that admits 1Password gets the line that names it.
-      expect(extensionLineFor({ ...macChrome, managers: ["apple", "gpm", "1password"] })).toContain(
-        "then pick 1Password there",
       )
     })
 
     it("lists only the row's managers and the key as supported, and leaves the phone variant alone", () => {
       expect(supportedFor(windows).providers).toEqual([
         "Google Password Manager",
+        "1Password",
         "YubiKey 5 security key",
       ])
       expect(supportedFor(edge).providers).toEqual([

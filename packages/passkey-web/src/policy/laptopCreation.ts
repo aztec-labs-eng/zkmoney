@@ -12,10 +12,12 @@ import { type UserAgentInfo, atLeast, currentUserAgentInfo } from "./userAgentIn
  * version (Safari and Firefox freeze theirs) and it keeps WebKit browsers that imitate a Mac
  * (an iPad in desktop mode) on phone creation. Apple Passwords is admitted only where a Mac is
  * known to read its own synced passkey correctly: macOS 26.4.1 or later. Below that an Apple
- * answer is refused after creation.
+ * answer is refused after creation. 1Password is admitted on the Chrome rows through the
+ * operating system's passkey-provider surface, whose answer carries its id; its browser
+ * extension's in-page answer carries none and is refused by the named-id rule.
  */
 
-/** The managers a row may admit. `1password` is kept for the row edit that admits it later. */
+/** The managers a row may admit. */
 export type LocalManager = "apple" | "gpm" | "1password"
 
 export type LaptopCreation =
@@ -85,14 +87,16 @@ export function laptopCreationFor(
     return { local: false, chromeTip: macWebKitOrGecko && !appleWithdrawn }
   }
   if (ua.osFamily === "macos" && ua.browserFamily === "chrome") {
-    return row("macos", "macChrome", apple ? ["apple", "gpm"] : ["gpm"], withdrawn)
+    const managers: LocalManager[] = apple ? ["apple", "gpm", "1password"] : ["gpm", "1password"]
+    return row("macos", "macChrome", managers, withdrawn)
   }
   if (ua.osFamily === "macos" && TRUSTED_CHROMIUM.includes(ua.browserFamily)) {
-    // Edge and Brave have no Google Password Manager, so without Apple there is nothing to offer.
+    // Edge and Brave have no Google Password Manager and are not measured with 1Password, so
+    // without Apple there is nothing to offer.
     return apple ? row("macos", "macEdgeBrave", ["apple"], withdrawn) : PHONE
   }
   if (ua.osFamily === "windows" && ua.browserFamily === "chrome") {
-    return row("windows", "windowsChrome", ["gpm"], withdrawn)
+    return row("windows", "windowsChrome", ["gpm", "1password"], withdrawn)
   }
   return PHONE
 }
