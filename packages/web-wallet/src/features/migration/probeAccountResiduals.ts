@@ -1,7 +1,7 @@
 import { getWebBroadcasterArtifact } from "../../config/classArtifacts"
 /**
- * Session wiring for historic residual detection: read the manifest's other same-rollup entries,
- * bind the unlocked wallet's stealth key / PXE / L1 client, and run `probeHistoricResiduals`.
+ * Session wiring for historic residual detection: read the manifest's retired entries the profile
+ * reaches, bind the unlocked wallet's stealth key / PXE / L1 client, and run `probeHistoricResiduals`.
  * Returns null when there is no history or the wallet is locked. Every still-escrowed historic
  * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
@@ -36,6 +36,7 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { latestChainSeconds } from "../paylink/chainTime"
+import { historicChain } from "./historicTokenContext"
 import {
   countPendingWithdrawals,
   probeHistoricResiduals,
@@ -81,6 +82,7 @@ export async function probeAccountResiduals(
     ...config.oxideProfile,
     network: config.network,
     publicClient,
+    reachable: new Set(config.sourceRollupNodes?.keys()),
   })
   if (historic.length === 0) {
     console.info("[migration] no historic deployments in manifest")
@@ -100,6 +102,9 @@ export async function probeAccountResiduals(
     await account.makeDepositSpendMetadataResolver()
   )(recipient as never)
   const scanHead = await publicClient.getBlockNumber({ cacheTime: 0 })
+  // A retired deployment on another rollup is read through that rollup's node and PXE.
+  const chainFor = async (tuple: OxideEnvTuple) =>
+    (await historicChain(account, current, tuple)) ?? { wallet, account }
   const found = await probeHistoricResiduals({
     wallet,
     account,
@@ -108,15 +113,17 @@ export async function probeAccountResiduals(
     historic,
     rows: await transactions.getTransactions(),
     nowSec: chainSec,
-    frozenNotes: (tuple) => frozenNotesBalance({ client: publicClient, wallet, account, tuple }),
+    frozenNotes: async (tuple) =>
+      frozenNotesBalance({ client: publicClient, ...(await chainFor(tuple)), tuple }),
     sipaDiscovery: {
       scanRange: (tuple) => deploymentScanRange(publicClient, tuple, scanHead),
       sources: async (tuple) => {
+        const chain = await chainFor(tuple)
         // Registers the senders the historic token's `SIPA` events are tagged with.
         await setupSipaDiscovery({
-          artifactFor: (address) => getWebBroadcasterArtifact(wallet, address),
-          pxe: wallet.pxe as never,
-          node: wallet.node as never,
+          artifactFor: (address) => getWebBroadcasterArtifact(chain.wallet, address),
+          pxe: chain.wallet.pxe as never,
+          node: chain.wallet.node as never,
           publicClient,
           tuple,
           network: config.network,
@@ -124,7 +131,7 @@ export async function probeAccountResiduals(
           scanHead,
         })
         const events = await fetchSipaEvents(
-          wallet,
+          chain.wallet,
           AztecAddress.fromStringUnsafe(tuple.l2Token),
           recipient as never,
         )
@@ -154,8 +161,8 @@ export async function probeAccountResiduals(
           functionName: "balanceOf",
           args: [sipaAddress as Address],
         }),
-      claimed: (tuple, deposit) =>
-        isSipaDepositClaimed(wallet.node as never, {
+      claimed: async (tuple, deposit) =>
+        isSipaDepositClaimed((await chainFor(tuple)).wallet.node as never, {
           l1Portal: tuple.portal as Address,
           l1ChainId: BigInt(config.l1ChainId),
           l2Token: AztecAddress.fromStringUnsafe(tuple.l2Token),

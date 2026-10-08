@@ -16,7 +16,7 @@ import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { collectOnboardingKeys } from "../onboarding/oxideOnboarding"
 import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
-import { historicTokenContext } from "./historicTokenContext"
+import { historicChain, historicTokenContext } from "./historicTokenContext"
 
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
@@ -44,8 +44,15 @@ export async function createWebMetadataMigration(params: {
   }
   const key = webMetadataMigrationKey(params.current, params.historic, params.account)
   const hasSource = params.historic.portal.toLowerCase() !== params.current.portal.toLowerCase()
+  const sourceChain = hasSource
+    ? await historicChain(params.account, params.current, params.historic)
+    : undefined
   const sourceContext = hasSource
-    ? await historicTokenContext(params.wallet, params.account, params.historic)
+    ? await historicTokenContext(
+        sourceChain?.wallet ?? params.wallet,
+        sourceChain?.account ?? params.account,
+        params.historic,
+      )
     : undefined
   const sourceToken = sourceContext?.tokenService
   return createMetadataMigrationSession({
@@ -103,6 +110,7 @@ export async function createWebMetadataMigration(params: {
         account: params.account,
         batches,
         source: { tuple: params.historic, tokenService: sourceToken },
+        sourceChain,
         sourceSponsor: () =>
           claimSponsorContext(
             {
