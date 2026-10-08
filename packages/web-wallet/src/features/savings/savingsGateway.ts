@@ -46,7 +46,11 @@ import { getAssetTuple, getOxideTuple, l1PublicClient } from "../../config/oxide
 import { createExternalState } from "../../lib/externalState"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
-import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
+import {
+  assertWithinWithdrawalLimit,
+  sharesBurnLimitProblem,
+  withdrawalLimitRefusal,
+} from "../limits/withdrawalLimit"
 import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { runOperation, type OperationHandle } from "../operations/operations"
@@ -262,6 +266,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     const sourceToken = direction === "in" ? deps.tokenService : await savingsToken()
     if (direction === "out") sourceToken.setTeeSigner(await savingsSigner())
     if (direction === "in") assertWithinWithdrawalLimit(amount)
+    else if (sharesBurnLimitProblem(amount)) throw new Error(withdrawalLimitRefusal("protocol"))
     if ((await sourceToken.getBalance()) < amount) throw new Error("Balance not enough")
     const confirmed = reviewed.get(`${direction}:${amount}`)
     const priced = await quote(direction, amount)

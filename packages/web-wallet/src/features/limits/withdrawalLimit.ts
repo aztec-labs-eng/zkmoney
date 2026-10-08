@@ -3,7 +3,8 @@
  * fees included, at the nominal $1 valuation of the settlement token.
  */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { NOMINAL_USD_VALUATION, withdrawalLimits } from "@obsidion/front-core"
+import { NOMINAL_USD_VALUATION, checkProtocolCeiling, withdrawalLimits } from "@obsidion/front-core"
+import { TX_AMOUNT_CAP } from "@obsidion/sdk"
 import { formatPublicLimit, type LimitProblem } from "./publicLimit"
 
 /** The first limit a burn of `debitAtomic` breaks; undefined when it fits. */
@@ -48,3 +49,15 @@ export function assertWithinWithdrawalLimit(
   const problem = withdrawalLimitProblem(debitAtomic, decimals)
   if (problem) throw new Error(withdrawalLimitRefusal(problem, subject))
 }
+
+/**
+ * A Savings move out's limit: the network's maximum per burn, on the shares it burns. The dollar
+ * limit is Main's withdrawals' and does not apply.
+ */
+export function sharesBurnLimitProblem(sharesAtomic: bigint): LimitProblem | undefined {
+  return checkProtocolCeiling(sharesAtomic) === "over" ? "protocol" : undefined
+}
+
+/** The most shares one move out burns. */
+export const sharesBurnMax = (shares: bigint): bigint =>
+  shares > TX_AMOUNT_CAP ? TX_AMOUNT_CAP : shares

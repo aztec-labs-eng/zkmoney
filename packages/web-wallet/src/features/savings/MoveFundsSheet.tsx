@@ -42,6 +42,12 @@ import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { useUserFlowActive } from "../provingGate"
 import { FEE_UNAVAILABLE_COPY } from "../withdraw/withdrawQuote"
+import { LimitNotice, usdFigureGrouped } from "../limits/publicLimit"
+import {
+  sharesBurnLimitProblem,
+  sharesBurnMax,
+  withdrawalLimitProblem,
+} from "../limits/withdrawalLimit"
 import { apyPercent } from "./EarningsCalculator"
 import { SavingsQuoteChangedError } from "./quoteChanged"
 import { savingsEtaCopy, useSavingsMoveTiming } from "./savingsMoveTiming"
@@ -126,17 +132,23 @@ export function MoveFundsSheet({
   const parsed = parseAmount(amount)
   const valueAtomic =
     !amountError(amount) && parsed > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : undefined
+  // A move out burns at most the network's maximum per burn; MAX stops there.
+  const maxShares = position ? sharesBurnMax(position.shares) : undefined
+  const maxValue =
+    direction === "out" && position && maxShares !== undefined && position.shares > 0n
+      ? (position.value * maxShares) / position.shares
+      : available
   // MAX shows the balance to the cent, rounded down; while it stands, the move takes the whole
   // balance, so a move out leaves no share behind and a move in none of the DAI past the cent.
   const maxAmount =
-    availableKnown && available > 0n ? floorToCents(available, DEFAULT_DECIMALS) : undefined
+    availableKnown && maxValue > 0n ? floorToCents(maxValue, DEFAULT_DECIMALS) : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
   // What the burn removes: DAI moving in, shares moving out.
   const burnAtomic =
     maxed && maxAmount !== undefined
       ? direction === "in"
         ? available
-        : position?.shares
+        : maxShares
       : valueAtomic === undefined
       ? undefined
       : direction === "in"
@@ -145,6 +157,14 @@ export function MoveFundsSheet({
       ? sharesFor(position, valueAtomic)
       : undefined
   const overspent = availableKnown && valueAtomic !== undefined && valueAtomic > available
+  // The limit a withdrawal of this burn meets: Main's on the DAI moving in, the per-burn maximum on
+  // the shares moving out.
+  const limitProblem =
+    burnAtomic === undefined
+      ? undefined
+      : direction === "in"
+      ? withdrawalLimitProblem(burnAtomic)
+      : sharesBurnLimitProblem(burnAtomic)
   const key = burnAtomic === undefined ? "" : `${direction}:${burnAtomic}`
 
   useEffect(() => {
@@ -205,7 +225,12 @@ export function MoveFundsSheet({
       : undefined
   const slowPayback = payback !== undefined && payback > PAYBACK_WARNING_YEARS
   const valid =
-    burnAtomic !== undefined && burnAtomic > 0n && !overspent && quoted !== undefined && !quoting
+    burnAtomic !== undefined &&
+    burnAtomic > 0n &&
+    !overspent &&
+    !limitProblem &&
+    quoted !== undefined &&
+    !quoting
   const figure = (value: bigint | undefined) =>
     quoting ? "…" : value === undefined ? "$--" : usdAtomicFloor(value)
   const exact = (value: bigint | undefined) =>
@@ -337,6 +362,13 @@ export function MoveFundsSheet({
             </label>
             {overspent ? (
               <span className="ww-pay__error">Balance not enough</span>
+            ) : limitProblem ? (
+              <LimitNotice
+                operation="withdrawal"
+                problem={limitProblem}
+                maximum={maxAmount && usdFigureGrouped(maxAmount)}
+                onUseMaximum={maxAmount ? () => setMaxed(true) : undefined}
+              />
             ) : amountError(amount) ? (
               <span className="ww-pay__error">{amountError(amount)}</span>
             ) : (
