@@ -11,6 +11,8 @@ import {
   type WithdrawalGroup,
   type WithdrawalRecord,
 } from "../bridge"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { formatUnits } from "viem"
 import { depositAmounts } from "../deposits/depositAmounts"
 import { WITHDRAWAL_PHASE_COPY } from "../bridge/withdrawalCopy"
 import { savingsMoveLabel } from "../savings/savingsMoveCopy"
@@ -227,6 +229,12 @@ function notificationTimestamp(item: BridgeActivityItem): number | undefined {
  * named in ETH.
  */
 function amountLabel(item: BridgeActivityItem): string {
+  const savings = savingsMoveOf(item)
+  // A move out burns sUSDS shares, never named as a count: their dollar value, else the route.
+  if (savings?.direction === "out")
+    return savings.value === undefined
+      ? "From Savings"
+      : dollars(Number(formatUnits(BigInt(savings.value), DEFAULT_DECIMALS)))
   if (item.kind === "bridge.withdrawal") return dollars(Number(item.record.amount))
   const figure = depositFigure(item.record)
   return isNativeEth(item.record.tokenAddress)
