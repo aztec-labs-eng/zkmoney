@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   SIPADepositStore,
@@ -95,9 +95,13 @@ function subscribeRailStage(onChange: () => void): () => void {
  * The standing reminder for a name entered before its deposit (registration-fee.md Campaign:
  * Free names enter at once, and a waived reload may enter early): that a deposit is owed and how
  * long the reservation holds. The amount and address are in the deposit prompt (`onActivate`),
- * else the pending step. Once funds are in it reads as claiming until the name registers.
+ * else the pending step. Once funds are in it reads as claiming until the name registers. `ask`
+ * replaces the plain deposit ask; every other state keeps its banner.
  */
-export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void } = {}) {
+export function SecureNameNoticeCard({
+  onActivate,
+  ask,
+}: { onActivate?: () => void; ask?: ReactNode } = {}) {
   const navigate = useNavigate()
   const config = getConfig()
   const escalated = useRegistrationEscalated()
@@ -314,6 +318,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
       ? undefined
       : `Reserved until ${formatDateLabel(held)}, ${formatTimeLabel(held)}.`
   const body = `Send a deposit to keep @${record.tag}.${feeWaived ? " The tag is free." : ""}`
+  if (ask && !quoteStale && !paused && !stalled) return ask
 
   return (
     <button
