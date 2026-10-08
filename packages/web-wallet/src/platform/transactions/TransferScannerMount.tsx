@@ -45,6 +45,9 @@ import { createContactsByL2 } from "../xmtp/adapters"
 
 const TRANSFER_SCAN_LOCK = "transfer-scan"
 
+/** How long a failed Savings rescan waits before it tries again. */
+export const SAVINGS_RESCAN_RETRY_MS = 30_000
+
 export function TransferScannerMount(): null {
   const { tokenService } = useAssetContext()
   const { obsidionWallet, currentNetwork } = useAztecContext()
@@ -75,12 +78,19 @@ export function TransferScannerMount(): null {
       .whenBalanceSettled()
       .then(() => (disposed ? undefined : rescanWithdrawals(obsidionWallet, [{ tokenService }])))
     main.catch(rescanned("Main"))
-    if (obsidionAccount)
-      void Promise.all([savingsRescanToken(obsidionWallet, obsidionAccount), main.catch(() => {})])
+    // A Savings lookup or scan that failed is tried again until it answers.
+    let savingsRetry: ReturnType<typeof setTimeout> | undefined
+    const scanSavings = (account: NonNullable<typeof obsidionAccount>) =>
+      void Promise.all([savingsRescanToken(obsidionWallet, account), main.catch(() => {})])
         .then(([savings]) =>
           savings && !disposed ? rescanWithdrawals(obsidionWallet, [savings]) : undefined,
         )
-        .catch(rescanned("Savings"))
+        .catch((err: unknown) => {
+          rescanned("Savings")(err)
+          if (!disposed)
+            savingsRetry = setTimeout(() => scanSavings(account), SAVINGS_RESCAN_RETRY_MS)
+        })
+    if (obsidionAccount) scanSavings(obsidionAccount)
 
     const build = async (): Promise<void> => {
       if (disposed || built || building) return
@@ -178,6 +188,7 @@ export function TransferScannerMount(): null {
 
     return () => {
       disposed = true
+      clearTimeout(savingsRetry)
       document.removeEventListener("visibilitychange", onVisibility)
       built?.release()
       stopReconciler()
