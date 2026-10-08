@@ -444,24 +444,33 @@ describe("Modal", () => {
       expect(dialog().style.getPropertyValue("--ww-visible-height")).toBe("520px")
     })
 
-    it("focuses the field once the sheet's open animation has ended", async () => {
+    it("focuses the field at once, so iOS opens the keyboard, and scrolls it into view once the sheet has landed", async () => {
       let finish!: () => void
       const finished = new Promise<void>((resolve) => (finish = resolve))
       const proto = HTMLElement.prototype as unknown as { getAnimations?: () => unknown[] }
       proto.getAnimations = () => [{ finished }]
+      const scrolled = vi.fn()
+      const focus = vi.spyOn(HTMLElement.prototype, "focus")
+      Object.assign(HTMLElement.prototype, { scrollIntoView: scrolled })
       try {
         await render(
           <Modal title="Amount">
             <input aria-label="Amount" data-autofocus />
           </Modal>,
         )
-        expect(document.activeElement).toBe(container.querySelector(".ww-modal"))
+        const input = container.querySelector("input")!
+        expect(document.activeElement).toBe(input)
+        expect(focus.mock.contexts.indexOf(input)).toBeGreaterThanOrEqual(0)
+        expect(focus.mock.calls[focus.mock.contexts.indexOf(input)][0]).toEqual({ preventScroll: true })
+        expect(scrolled).not.toHaveBeenCalled()
         finish()
         await act(async () => {
           await finished
         })
-        expect(document.activeElement).toBe(container.querySelector("input"))
+        expect(scrolled).toHaveBeenCalledWith({ block: "nearest" })
       } finally {
+        focus.mockRestore()
+        delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
         delete proto.getAnimations
       }
     })
