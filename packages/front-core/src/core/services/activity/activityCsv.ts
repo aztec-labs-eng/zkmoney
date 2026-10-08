@@ -24,7 +24,9 @@ export const ACTIVITY_CSV_COLUMNS = [
   "Received currency",
   "Fee amount",
   "Fee currency",
-  "Counterparty",
+  "Counterparty name",
+  "Counterparty address",
+  "Counterparty network",
   "Note",
   "Aztec transaction hash",
   "Ethereum transaction hash",
@@ -47,6 +49,13 @@ export type ActivityCsvType =
   | "Savings withdrawal"
   | "Test funds"
 
+/** `name` is a zk.money name without its "@", an email, or the user's own label for an address. */
+interface Counterparty {
+  name?: string
+  address?: string
+  network?: "Aztec" | "Ethereum"
+}
+
 interface Money {
   amount: string
   currency: string
@@ -58,7 +67,7 @@ export interface ActivityCsvRow {
   sent?: Money
   received?: Money
   fee?: Money
-  counterparty?: string
+  counterparty?: Counterparty
   note?: string
   aztecTxHash?: string
   ethereumTxHash?: string
@@ -112,16 +121,18 @@ const TRANSACTION_ACTION: Record<Transaction["action"], TxRow | null> = {
     ...txBase(tx),
     type: "Payment sent",
     sent: txMoney(tx),
-    counterparty: counterpartyOf(
-      "toTag" in tx && tx.toTag ? tx.toTag : "to" in tx ? tx.to : undefined,
+    counterparty: aztecCounterparty(
+      "toTag" in tx ? tx.toTag : undefined,
+      "to" in tx ? tx.to : undefined,
     ),
   }),
   receive: (tx) => ({
     ...txBase(tx),
     type: "Payment received",
     received: txMoney(tx),
-    counterparty: counterpartyOf(
-      "from" in tx && tx.from ? tx.from : "senderL2Address" in tx ? tx.senderL2Address : undefined,
+    counterparty: aztecCounterparty(
+      "from" in tx ? tx.from : undefined,
+      "senderL2Address" in tx ? tx.senderL2Address : undefined,
     ),
   }),
   faucet: (tx) => ({
@@ -133,7 +144,7 @@ const TRANSACTION_ACTION: Record<Transaction["action"], TxRow | null> = {
     ...txBase(tx),
     type: "Payment link created",
     sent: txMoney(tx),
-    counterparty: "to" in tx && tx.to?.includes("@") ? tx.to : undefined,
+    counterparty: "to" in tx && tx.to?.includes("@") ? { name: tx.to } : undefined,
   }),
   [PaylinkActionEnum.CLAIM]: (tx) => ({
     ...txBase(tx),
@@ -247,7 +258,9 @@ export function activityCsv(sources: ActivityCsvSources): string {
         row.received?.currency,
         row.fee?.amount,
         row.fee?.currency,
-        row.counterparty,
+        row.counterparty?.name,
+        row.counterparty?.address,
+        row.counterparty?.network,
         row.note,
         row.aztecTxHash,
         row.ethereumTxHash,
@@ -287,10 +300,14 @@ function txMoney(tx: Transaction): Money | undefined {
   }
 }
 
-function counterpartyOf(who: string | undefined): string | undefined {
-  if (!who) return undefined
-  if (/^0x0+$/i.test(who)) return "Faucet"
-  return who.startsWith("0x") ? `Aztec address ${who}` : `zk.money user @${who.replace(/^@/, "")}`
+/** `nameOrAddress` is a stored party: a zk.money name, or an address where none was known. */
+function aztecCounterparty(nameOrAddress?: string, address?: string): Counterparty | undefined {
+  const isAddress = !!nameOrAddress?.startsWith("0x")
+  const name = isAddress ? undefined : nameOrAddress?.replace(/^@/, "")
+  const resolved = address ?? (isAddress ? nameOrAddress : undefined)
+  if (!name && !resolved) return undefined
+  if (resolved && /^0x0+$/i.test(resolved)) return { name: "Faucet", network: "Aztec" }
+  return { name, address: resolved, network: "Aztec" }
 }
 
 /** Undefined for a non-positive amount: a fee the chain shows as none is left blank, not 0. */
@@ -310,7 +327,7 @@ function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
     type: WITHDRAWAL_TYPE[withdrawalKind(record)],
     sent: money(gross, DEFAULT_DECIMALS, currency),
     fee: received === undefined ? undefined : money(gross - received, DEFAULT_DECIMALS, currency),
-    counterparty: `Ethereum address ${paidTo}`,
+    counterparty: { name: record.recipientAlias, address: paidTo, network: "Ethereum" },
     aztecTxHash: record.l2TxHash,
     ethereumTxHash: record.swapExecuteTxHash ?? record.recoveryTxHash ?? record.l1TxHash,
   }
@@ -344,7 +361,7 @@ function depositRow(record: SIPADepositRecord, ctx: ItemContext): ActivityCsvRow
     received: net === undefined ? undefined : money(net, DEFAULT_DECIMALS, currency),
     fee: fee === undefined ? undefined : money(fee, DEFAULT_DECIMALS, currency),
     counterparty: record.fundingFromAddress
-      ? `Ethereum address ${record.fundingFromAddress}`
+      ? { address: record.fundingFromAddress, network: "Ethereum" }
       : undefined,
     aztecTxHash: record.claimTxHash,
     ethereumTxHash: record.fundingTxHash ?? record.sweepTxHash,

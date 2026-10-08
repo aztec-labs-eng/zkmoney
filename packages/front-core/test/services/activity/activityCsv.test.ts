@@ -229,7 +229,7 @@ describe("transactions", () => {
     })
     expect(row).toMatchObject({
       received: { amount: "3.25", currency: "DAI" },
-      counterparty: "zk.money user @alice",
+      counterparty: { name: "alice", network: "Aztec" },
       note: "rent",
     })
   })
@@ -335,6 +335,32 @@ describe("fees come from chain amounts only", () => {
 
   it("a swap withdrawal arrives in another token, so it has no fee", () => {
     expect(only({ items: [withdrawal({ swapOutput: "USDC" as never })] })?.fee).toBeUndefined()
+  })
+})
+
+describe("counterparty", () => {
+  it("a send to a name keeps the name and the Aztec address apart", () => {
+    const row = only({ transactions: [tx("send", { toTag: "bob", to: "0xabc" })] })
+    expect(row?.counterparty).toEqual({ name: "bob", address: "0xabc", network: "Aztec" })
+  })
+
+  it("a receive from an unnamed sender has only its address", () => {
+    const row = only({ transactions: [tx("receive", { from: "0xdef" })] })
+    expect(row?.counterparty).toEqual({ name: undefined, address: "0xdef", network: "Aztec" })
+  })
+
+  it("a withdrawal names the Ethereum address with the user's label for it", () => {
+    const row = only({ items: [withdrawal({ recipientAlias: "Ledger" })] })
+    expect(row?.counterparty).toEqual({
+      name: "Ledger",
+      address: "0x00000000000000000000000000000000000000aa",
+      network: "Ethereum",
+    })
+  })
+
+  it("splits into three columns", () => {
+    const csv = activityCsv({ ...EMPTY, transactions: [tx("send", { toTag: "bob", to: "0xabc" })] })
+    expect(csv).toContain(",bob,0xabc,Aztec,")
   })
 })
 
