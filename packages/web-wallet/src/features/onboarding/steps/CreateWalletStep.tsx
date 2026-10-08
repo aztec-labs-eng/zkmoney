@@ -19,7 +19,9 @@ export function CreateWalletStep({
 }) {
   return (
     <div className="ww-invite__content">
-      <h1 className="ww-invite__title">Your money, private by default</h1>
+      <h1 className="ww-invite__title" style={{ marginBottom: 28 }}>
+        Your money, private by default
+      </h1>
       <PrimaryGradientButton
         title="Create wallet"
         isLoading={busy}
