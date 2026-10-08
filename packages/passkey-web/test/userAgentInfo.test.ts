@@ -1,6 +1,12 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest"
-import { iosBelowFloor, parseUserAgent, versionBelow } from "../src/policy/userAgentInfo.js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  currentUserAgentInfo,
+  currentUserAgentInfoSoon,
+  iosBelowFloor,
+  parseUserAgent,
+  versionBelow,
+} from "../src/policy/userAgentInfo.js"
 
 const cases: [string, string, ReturnType<typeof parseUserAgent>][] = [
   [
@@ -222,6 +228,152 @@ describe("versionBelow", () => {
   it("never calls an unknown or malformed version below the floor", () => {
     expect(versionBelow("unknown", "18.4")).toBe(false)
     expect(versionBelow("abc", "18.4")).toBe(false)
+  })
+})
+
+describe("parseUserAgent architecture", () => {
+  const chromeMac =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+
+  it("carries the Client Hints architecture as a claim, and nothing without it", () => {
+    expect(
+      parseUserAgent({
+        userAgent: chromeMac,
+        userAgentData: { platform: "macOS", platformVersion: "26.4.1", architecture: "arm" },
+      }).architectureReported,
+    ).toBe("arm")
+    expect(
+      parseUserAgent({ userAgent: chromeMac, userAgentData: { architecture: "" } })
+        .architectureReported,
+    ).toBeUndefined()
+    expect(parseUserAgent({ userAgent: chromeMac }).architectureReported).toBeUndefined()
+  })
+})
+
+describe("currentUserAgentInfo", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it("asks Client Hints for the platform version and the architecture", async () => {
+    const getHighEntropyValues = vi
+      .fn()
+      .mockResolvedValue({ platformVersion: "26.4.1", architecture: "arm" })
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+      userAgentData: { platform: "macOS", brands: [], getHighEntropyValues },
+    })
+    const info = await currentUserAgentInfo()
+    expect(getHighEntropyValues).toHaveBeenCalledWith(["platformVersion", "architecture"])
+    expect(info).toMatchObject({
+      osVersionReported: "26.4.1",
+      osVersionFromHints: true,
+      architectureReported: "arm",
+    })
+  })
+
+  it("keeps the user agent's claims when the hints call rejects", async () => {
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+      userAgentData: {
+        platform: "macOS",
+        brands: [],
+        getHighEntropyValues: vi.fn().mockRejectedValue(new Error("refused")),
+      },
+    })
+    const info = await currentUserAgentInfo()
+    expect(info.osVersionReported).toBe("10.15.7")
+    expect(info.osVersionFromHints).toBeUndefined()
+    expect(info.architectureReported).toBeUndefined()
+  })
+})
+
+describe("currentUserAgentInfoSoon", () => {
+  const CHROME_MAC =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it("takes the hints when they settle, and leaves no timer behind", async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal("navigator", {
+      userAgent: CHROME_MAC,
+      userAgentData: {
+        platform: "macOS",
+        brands: [],
+        getHighEntropyValues: vi.fn().mockResolvedValue({ platformVersion: "26.4.1" }),
+      },
+    })
+    const info = await currentUserAgentInfoSoon()
+    expect(info).toMatchObject({ osVersionReported: "26.4.1", osVersionFromHints: true })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("falls back to the user-agent string when the hints never settle", async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal("navigator", {
+      userAgent: CHROME_MAC,
+      userAgentData: {
+        platform: "macOS",
+        brands: [],
+        getHighEntropyValues: () => new Promise(() => {}),
+      },
+    })
+    const reading = currentUserAgentInfoSoon()
+    await vi.advanceTimersByTimeAsync(1000)
+    const info = await reading
+    expect(info).toMatchObject({ osFamily: "macos", osVersionReported: "10.15.7" })
+    expect(info.osVersionFromHints).toBeUndefined()
+  })
+
+  it("keeps the fallback when the hints settle late, however they settle", async () => {
+    for (const late of ["resolve", "reject"] as const) {
+      vi.useFakeTimers()
+      let settle!: () => void
+      vi.stubGlobal("navigator", {
+        userAgent: CHROME_MAC,
+        userAgentData: {
+          platform: "macOS",
+          brands: [],
+          getHighEntropyValues: () =>
+            new Promise((resolve, reject) => {
+              settle =
+                late === "resolve"
+                  ? () => resolve({ platformVersion: "26.4.1" })
+                  : () => reject(new Error("late"))
+            }),
+        },
+      })
+      const reading = currentUserAgentInfoSoon()
+      await vi.advanceTimersByTimeAsync(1000)
+      settle()
+      await vi.advanceTimersByTimeAsync(0)
+      const info = await reading
+      expect(info.osVersionReported).toBe("10.15.7")
+      expect(info.osVersionFromHints).toBeUndefined()
+      expect(vi.getTimerCount()).toBe(0)
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("falls back to the user-agent string when the hints read throws, and leaves no timer behind", async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal("navigator", {
+      userAgent: CHROME_MAC,
+      get userAgentData() {
+        throw new Error("no hints")
+      },
+    })
+    const info = await currentUserAgentInfoSoon()
+    expect(info).toMatchObject({ osFamily: "macos", osVersionReported: "10.15.7" })
+    expect(info.osVersionFromHints).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
 
