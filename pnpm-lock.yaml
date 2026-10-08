@@ -688,6 +688,9 @@ importers:
       '@eslint/js':
         specifier: ^9.21.0
         version: 9.39.4
+      '@obsidion/e2e-harness':
+        specifier: workspace:*
+        version: link:../e2e-harness
       '@oxide/oxide-client':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-client
