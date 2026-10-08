@@ -28,6 +28,7 @@ import {
   NameRegisteredError,
   TicketBoundError,
   type AvailabilityResult,
+  type GrantKind,
   type IssuedHold,
   type PgNamePolicyStore,
   type ReservationOutcome,
@@ -281,14 +282,17 @@ export class DomainService {
     // reservation. That identity may retry it after a later failure, while another identity cannot
     // take it over. A token presented against any other name is refused without being bound.
     let allowBlocked = false
+    let drawn = false
     if (input.grantToken) {
       const tokenHash = createHash("sha256").update(input.grantToken, "utf8").digest()
+      let kind: GrantKind | undefined
       try {
-        allowBlocked =
-          (await this.policy.claimNameGrant(tokenHash, input.nameHash, input.keyId)) !== undefined
+        kind = await this.policy.claimNameGrant(tokenHash, input.nameHash, input.keyId)
       } catch {
         throw new HttpError(503, "name policy store unavailable")
       }
+      allowBlocked = kind !== undefined
+      drawn = kind === "drawn"
     }
 
     let availability: ReservationOutcome
@@ -314,8 +318,9 @@ export class DomainService {
       })
     }
 
-    // The reduced path is decided before the claim ledger so its refusals spend no attempt.
-    const earned = await this.earnedReducedTerms(input.credentialSubject)
+    // The reduced path is decided before the claim ledger so its refusals spend no attempt. A drawn
+    // name is free on its own: it spends no entitlement and binds no ticket.
+    const earned = !drawn && (await this.earnedReducedTerms(input.credentialSubject))
     let ticket: TicketBinding | undefined
     if (earned) {
       this.assertOwnerIsSubject(input.userAddress, input.credentialSubject!)
@@ -406,6 +411,7 @@ export class DomainService {
 
     const terms = await this.maybeSignTerms(input.nameHash, input.userAddress, claim.deadline, {
       earned,
+      drawn,
       nowSeconds,
       keyId: input.keyId,
       ticket,
@@ -502,18 +508,32 @@ export class DomainService {
    * essential grant, and absent terms the contract's immutable schedule still lets the caller
    * register. A persisted earned or standard schedule the sweep could never clear is never signed
    * either: the claim goes out without terms. A refusal (a ticket bound elsewhere, a name whose
-   * terms already registered, a ticket quote that cannot register) fails the sign instead. The
-   * signature binds the persisted nonce and amounts, so a re-sign after a config change re-quotes
-   * the persisted schedule with a fresh deadline.
+   * terms already registered, a ticket quote that cannot register) fails the sign instead, as does
+   * a drawn name left without terms, since its terms are what make it free. The signature binds
+   * the persisted nonce and amounts, so a re-sign after a config change re-quotes the persisted
+   * schedule with a fresh deadline.
    */
   private async maybeSignTerms(
     nameHash: Hex,
     owner: Address,
     deadline: bigint,
-    sign: { earned: boolean; nowSeconds: number; keyId: string; ticket?: TicketBinding },
+    sign: {
+      earned: boolean
+      drawn: boolean
+      nowSeconds: number
+      keyId: string
+      ticket?: TicketBinding
+    },
   ): Promise<NameClaimResponse["terms"]> {
+    const termsUnavailable = () =>
+      new HttpError(503, "registration terms unavailable", {
+        retryAfterSec: RETRY_AFTER_CLOCK_SEC,
+      })
     const registrationController = this.config.registrationController
-    if (!registrationController) return undefined
+    if (!registrationController) {
+      if (sign.drawn) throw termsUnavailable()
+      return undefined
+    }
     try {
       const freshNonce = BigInt(`0x${randomBytes(32).toString("hex")}`)
       let grant: TermsGrant
@@ -532,6 +552,7 @@ export class DomainService {
             ticket: sign.ticket,
             termsConsumed: this.termsConsumed,
           },
+          sign.drawn,
         )
       } catch (err) {
         if (err instanceof TicketBoundError) {
@@ -576,6 +597,10 @@ export class DomainService {
       }
     } catch (err) {
       if (err instanceof HttpError) throw err
+      if (sign.drawn) {
+        console.error("[domain] terms issuance failed for a drawn name:", err)
+        throw termsUnavailable()
+      }
       console.error("[domain] terms issuance failed, continuing without terms:", err)
       return undefined
     }
