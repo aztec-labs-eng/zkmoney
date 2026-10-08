@@ -160,12 +160,12 @@ describe("WithdrawEtherfiScreen", () => {
     },
   )
 
-  it.each(["unknown", "unchecked"])("lets a %s verdict continue", async (kind) => {
-    factory.kind = kind
+  it("lets an unanswered check continue, with a warning", async () => {
+    factory.kind = "unknown"
     await render()
     await type(RECIPIENT)
     expect(button("Continue").disabled).toBe(false)
-    expect(text().includes("Couldn't confirm this is an ether.fi address")).toBe(kind === "unknown")
+    expect(text()).toContain("Couldn't confirm this is an ether.fi address")
   })
 
   it("holds Continue while the screener has the address", async () => {

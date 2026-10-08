@@ -1,6 +1,7 @@
 /**
- * The ether.fi verdict: one read of the top-up factory's registry on mainnet, nothing on a network
- * without one, and a hook that keeps the verdict pinned to the address still in the field.
+ * The ether.fi verdict: one read of the top-up factory's registry on Ethereum mainnet, from the
+ * wallet's own L1 client on mainnet and a public mainnet RPC elsewhere, and a hook that keeps the
+ * verdict pinned to the address still in the field.
  */
 import { act, createElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -10,6 +11,7 @@ import { Network } from "@obsidion/core/constants"
 
 const h = vi.hoisted(() => ({
   readContract: vi.fn(),
+  publicRead: vi.fn(),
   network: "mainnet" as string,
 }))
 
@@ -17,20 +19,27 @@ vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: h.network }) 
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ readContract: h.readContract }),
 }))
+vi.mock("viem", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("viem")>()),
+  createPublicClient: () => ({ readContract: h.publicRead }),
+}))
 
-const { checkEtherfiAddress, ETHERFI_TOPUP_FACTORY, useEtherfiAddressVerdict } = await import(
-  "../src/features/withdraw/etherfiCheck"
-)
+const {
+  checkEtherfiAddress,
+  ETHERFI_TOPUP_FACTORY,
+  etherfiFactoryClient,
+  useEtherfiAddressVerdict,
+} = await import("../src/features/withdraw/etherfiCheck")
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
-const FACTORY = ETHERFI_TOPUP_FACTORY[Network.MAINNET]!
+const FACTORY = ETHERFI_TOPUP_FACTORY
 
 describe("checkEtherfiAddress", () => {
   it("confirms an address the factory deployed, and asks the factory about that address", async () => {
     const readContract = vi.fn().mockResolvedValue(true)
-    await expect(
-      checkEtherfiAddress(TARGET, { client: { readContract }, factory: FACTORY }),
-    ).resolves.toEqual({ kind: "confirmed" })
+    await expect(checkEtherfiAddress(TARGET, { client: { readContract } })).resolves.toEqual({
+      kind: "confirmed",
+    })
     expect(readContract).toHaveBeenCalledWith(
       expect.objectContaining({
         address: FACTORY,
@@ -42,23 +51,21 @@ describe("checkEtherfiAddress", () => {
 
   it("rejects an address the factory did not deploy", async () => {
     const readContract = vi.fn().mockResolvedValue(false)
-    await expect(
-      checkEtherfiAddress(TARGET, { client: { readContract }, factory: FACTORY }),
-    ).resolves.toEqual({ kind: "rejected" })
+    await expect(checkEtherfiAddress(TARGET, { client: { readContract } })).resolves.toEqual({
+      kind: "rejected",
+    })
+  })
+})
+
+describe("etherfiFactoryClient", () => {
+  it("is the wallet's own L1 client on mainnet", () => {
+    h.network = Network.MAINNET
+    expect(etherfiFactoryClient().readContract).toBe(h.readContract)
   })
 
-  it("leaves the address unchecked where there is no factory, without a read", async () => {
-    const readContract = vi.fn()
-    await expect(
-      checkEtherfiAddress(TARGET, { client: { readContract }, factory: undefined }),
-    ).resolves.toEqual({ kind: "unchecked" })
-    expect(readContract).not.toHaveBeenCalled()
-  })
-
-  it("names the factory on mainnet only", () => {
-    expect(ETHERFI_TOPUP_FACTORY[Network.MAINNET]).toMatch(/^0x[0-9a-fA-F]{40}$/)
-    expect(ETHERFI_TOPUP_FACTORY[Network.TESTNET]).toBeUndefined()
-    expect(ETHERFI_TOPUP_FACTORY[Network.SANDBOX]).toBeUndefined()
+  it.each([Network.TESTNET, Network.SANDBOX])("is a public mainnet client on %s", (network) => {
+    h.network = network
+    expect(etherfiFactoryClient().readContract).toBe(h.publicRead)
   })
 })
 
@@ -76,6 +83,7 @@ describe("useEtherfiAddressVerdict", () => {
     vi.useFakeTimers()
     h.network = Network.MAINNET
     h.readContract.mockReset()
+    h.publicRead.mockReset()
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -117,11 +125,12 @@ describe("useEtherfiAddressVerdict", () => {
     expect(kind()).toBe("rejected")
   })
 
-  it("stays unchecked on a network without a factory", async () => {
+  it("asks mainnet from a testnet build", async () => {
     h.network = Network.TESTNET
+    h.publicRead.mockResolvedValue(false)
     await render(TARGET)
     await pass(300)
-    expect(kind()).toBe("unchecked")
+    expect(kind()).toBe("rejected")
     expect(h.readContract).not.toHaveBeenCalled()
   })
 })

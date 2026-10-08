@@ -27,8 +27,8 @@ import {
   useSavedEtherfiAddress,
 } from "./etherfi"
 
-/** How long the factory read waits before the address reads as unconfirmed. */
-const VERDICT_WAIT_MS = 5_000
+/** How long the factory read waits before the address reads as unconfirmed. A public RPC can be slow. */
+const VERDICT_WAIT_MS = 10_000
 
 const STEPS = [
   "Open ether.fi Cash and go to Add funds, then Crypto, then Share address.",

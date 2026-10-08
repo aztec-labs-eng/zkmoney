@@ -1,19 +1,20 @@
 /**
  * Whether a pasted address is an ether.fi Cash deposit address. ether.fi deploys each account's
- * deposit contract on Ethereum through its top-up factory when the account is created, and the
- * factory keeps the set of what it deployed, so the answer is one read, before the account has ever
- * received funds. A refusal blocks the sheet: funds sent elsewhere never reach the Cash balance.
+ * deposit contract on Ethereum mainnet through its top-up factory when the account is created, and
+ * the factory keeps the set of what it deployed, so the answer is one read, before the account has
+ * ever received funds. The address is the same on every chain, so the mainnet factory answers for
+ * every network this wallet runs on. A refusal blocks the sheet: funds sent elsewhere never reach
+ * the Cash balance.
  */
 import { useEffect, useState } from "react"
-import { parseAbi, type Address, type PublicClient } from "viem"
+import { createPublicClient, http, parseAbi, type Address, type PublicClient } from "viem"
+import { mainnet } from "viem/chains"
 import { Network } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 
-/** ether.fi's TopUpSourceFactory, from cash-v3's `deployments/mainnet/1/deployments.json`. */
-export const ETHERFI_TOPUP_FACTORY: Partial<Record<Network, Address>> = {
-  [Network.MAINNET]: "0xF4e147Db314947fC1275a8CbB6Cde48c510cd8CF",
-}
+/** ether.fi's TopUpSourceFactory on Ethereum mainnet, from cash-v3's `deployments/mainnet/1/deployments.json`. */
+export const ETHERFI_TOPUP_FACTORY: Address = "0xF4e147Db314947fC1275a8CbB6Cde48c510cd8CF"
 
 export const ETHERFI_TOPUP_FACTORY_ABI = parseAbi([
   "function isTopUpContract(address topUpContract) view returns (bool)",
@@ -25,17 +26,15 @@ export type EtherfiAddressVerdict =
   | { kind: "confirmed" } // the factory deployed it
   | { kind: "rejected" } // the factory did not
   | { kind: "unknown" } // the read did not answer
-  | { kind: "unchecked" } // the network has no factory to ask
 
 export interface EtherfiCheckDeps {
   client: Pick<PublicClient, "readContract">
-  factory: Address | undefined
 }
 
 const DEBOUNCE_MS = 300
 
 export const ETHERFI_VERDICT_COPY: Record<
-  Exclude<EtherfiAddressVerdict["kind"], "idle" | "checking" | "unchecked">,
+  Exclude<EtherfiAddressVerdict["kind"], "idle" | "checking">,
   { title: string; body: string; tone: "success" | "warning" | "error" }
 > = {
   confirmed: {
@@ -61,9 +60,8 @@ export async function checkEtherfiAddress(
   address: Address,
   deps: EtherfiCheckDeps,
 ): Promise<EtherfiAddressVerdict> {
-  if (!deps.factory) return { kind: "unchecked" }
   const deployed = await deps.client.readContract({
-    address: deps.factory,
+    address: ETHERFI_TOPUP_FACTORY,
     abi: ETHERFI_TOPUP_FACTORY_ABI,
     functionName: "isTopUpContract",
     args: [address],
@@ -71,10 +69,22 @@ export async function checkEtherfiAddress(
   return { kind: deployed ? "confirmed" : "rejected" }
 }
 
-function liveDeps(): EtherfiCheckDeps {
+/** Where a build whose L1 is not mainnet asks; serves browsers from any origin. */
+export const PUBLIC_MAINNET_RPC_URL = "https://ethereum-rpc.publicnode.com"
+
+/**
+ * The mainnet client to ask: the wallet's own L1 client on mainnet, else a mainnet RPC of its own,
+ * since a testnet or sandbox build's L1 client points at another chain.
+ * `VITE_ETHEREUM_MAINNET_RPC_URL` names that RPC; the public one stands in otherwise.
+ */
+export function etherfiFactoryClient(): Pick<PublicClient, "readContract"> {
   const config = getConfig()
-  return { client: l1PublicClient(config), factory: ETHERFI_TOPUP_FACTORY[config.network] }
+  if (config.network === Network.MAINNET) return l1PublicClient(config)
+  const url = import.meta.env.VITE_ETHEREUM_MAINNET_RPC_URL || PUBLIC_MAINNET_RPC_URL
+  return createPublicClient({ chain: mainnet, transport: http(url, { timeout: 15_000 }) })
 }
+
+const liveDeps = (): EtherfiCheckDeps => ({ client: etherfiFactoryClient() })
 
 /**
  * The verdict for the address in the field: `idle` while there is none, `checking` through the
