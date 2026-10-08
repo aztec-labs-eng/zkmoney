@@ -5,8 +5,7 @@ import { startCaptureServer, walletDir } from "../../scripts/ui-capture/server.m
 import { loadChromium, localBaseUrl, installCaptureGuard, verificationErrors } from "../../scripts/ui-capture/capture-support.mjs"
 import { FIXTURE_TIME } from "../../scripts/ui-capture/plan.mjs"
 
-// Phone sheets through the real cascade, which jsdom cannot check: what Modal writes on the dialog
-// for the keyboard must win over flow-layout.css's dialog rules.
+// Phone sheet geometry through the real cascade, which jsdom cannot check.
 let server, browser, base
 const repo = path.resolve(walletDir, "../..")
 before(async () => {
@@ -100,6 +99,31 @@ test("a page sheet stays within what the keyboard leaves visible", { timeout: 12
     })
     assert.ok(g.top >= 0, `page sheet top ${g.top} on screen`)
     assert.ok(g.bottom <= visible + 0.5, `page sheet bottom ${g.bottom} above the keyboard at ${visible}`)
+  } finally {
+    await context.close()
+  }
+})
+
+test("the phone card keeps the address on one line inside the card at 375px", { timeout: 120_000 }, async () => {
+  const report = {}
+  const { context, dialog } = await depositSheet(375, 667, report)
+  try {
+    const g = await dialog.evaluate((el) => {
+      const address = el.querySelector('[data-testid="deposit-address"]')
+      const row = address.closest(".ww-sheet__fact")
+      const card = address.closest(".ww-sheet__facts")
+      const r = (e) => e.getBoundingClientRect()
+      return {
+        address: r(address).toJSON(), row: r(row).toJSON(), card: r(card).toJSON(),
+        lineHeight: parseFloat(getComputedStyle(address).lineHeight) || parseFloat(getComputedStyle(address).fontSize) * 1.5,
+        scrollWidth: document.documentElement.scrollWidth,
+      }
+    })
+    assert.ok(g.address.height <= g.lineHeight + 1, `address is one line: ${g.address.height}px for a ${g.lineHeight}px line`)
+    assert.ok(g.address.right <= g.card.right + 0.5 && g.address.left >= g.card.left - 0.5, "address stays inside the card")
+    assert.ok(g.address.left >= g.row.left, "address stays in its row")
+    assert.ok(g.scrollWidth <= 375, `no horizontal page scroll: ${g.scrollWidth}`)
+    assert.deepEqual(verificationErrors(report), [])
   } finally {
     await context.close()
   }
