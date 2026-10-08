@@ -54,12 +54,6 @@ function LeftoverPasskeyLine() {
 export const STORED_ADDRESS_MISMATCH = "StoredAddressMismatchError"
 
 /**
- * The name the sign-in screen keys a signup that is still waiting in line. Not an error the
- * ceremony can raise: the passkey worked, and what is missing is a turn.
- */
-export const QUEUED_REGISTRATION = "QueuedRegistrationError"
-
-/**
  * The name the sign-in screen keys a signup whose turn has come but which was never finished.
  * Nothing is wrong and nothing is waiting — the tag is simply not claimed yet, and a wallet
  * without one has no route that can spend.
@@ -71,12 +65,6 @@ export const GRANTED_REGISTRATION = "GrantedRegistrationError"
  * this passkey's key, never registered, so there is no wallet to open until it is finished.
  */
 export const RESERVED_REGISTRATION = "ReservedRegistrationError"
-
-/**
- * The name the sign-in screen keys a waitlist check that could not answer. Distinct from being in
- * the queue: nothing about this account is settled, so the only honest offer is another attempt.
- */
-export const ADMISSION_UNAVAILABLE = "AdmissionUnavailableError"
 
 /**
  * The sign-in prompt closed without a passkey. A deliberate cancel and a sheet that offered
@@ -124,8 +112,6 @@ const WALLET_ROWS: Record<string, RefusalRow> = {
   // Retry reopens the browser's prompt, where the right passkey or another device is picked.
   [DIFFERENT_PASSKEY]: { title: "This passkey opens a different account", retry: true },
   [INCONCLUSIVE]: { title: "Couldn't confirm this passkey", retry: true },
-  // No message: the screen writes it, because the waitlist answer may carry a position.
-  [QUEUED_REGISTRATION]: { title: "You're still in line", retry: false },
   [GRANTED_REGISTRATION]: {
     title: "You're through the queue",
     retry: false,
@@ -135,13 +121,6 @@ const WALLET_ROWS: Record<string, RefusalRow> = {
   },
   // No message: the screen writes it, naming the reserved tag.
   [RESERVED_REGISTRATION]: { title: "Your signup didn't finish", retry: false },
-  [ADMISSION_UNAVAILABLE]: {
-    title: "Couldn't check your place in line",
-    retry: true,
-    message:
-      "Your passkey worked and your account is fine — we just couldn't reach the waitlist to see " +
-      "whether it is your turn.",
-  },
 }
 
 export function refusalFor(error: { name: string }, verdict?: MismatchVerdict): RefusalRow {

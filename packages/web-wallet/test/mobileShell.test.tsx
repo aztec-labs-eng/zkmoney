@@ -9,7 +9,6 @@ const state = vi.hoisted(() => ({
   pending: false,
   blocked: false,
   onboarded: true,
-  admitted: true,
   launcher: false,
   phone: true,
   listeners: new Set<() => void>(),
@@ -59,7 +58,6 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () =>
     state.onboarded ? { handle: state.handle, address: "0x123", pending: state.pending } : null,
 }))
-vi.mock("../src/features/identity/admission", () => ({ hasWalletEntry: () => state.admitted }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => new Uint8Array([1]) }),
 }))
@@ -185,7 +183,6 @@ beforeEach(() => {
   state.pending = false
   state.blocked = false
   state.onboarded = true
-  state.admitted = true
   state.launcher = false
   state.listeners.clear()
   state.markAllRead.mockClear()
@@ -485,7 +482,7 @@ describe("phone scanner entry guards", () => {
     click("Scan instead")
     expect(host.querySelector('[role="dialog"][aria-label="Scan QR code"]')).not.toBeNull()
   })
-  it.each(["phone", "unlocked", "onboarded", "admitted", "handle", "pending", "launcher"] as const)(
+  it.each(["phone", "unlocked", "onboarded", "handle", "pending", "launcher"] as const)(
     "does not expose Scan when %s fails its gate",
     (gate) => {
       if (gate === "handle") state.handle = undefined

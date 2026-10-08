@@ -8,7 +8,6 @@ import { openActivationPrompt } from "../features/onboarding/activationPrompt"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadOnboardedIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
 import { logout } from "../features/identity/logout"
-import { hasWalletEntry } from "../features/identity/admission"
 import { isLogoutBlockedByRegistration } from "../features/onboarding/webRegistration"
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
@@ -140,7 +139,7 @@ export function SidebarLayout({
   const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable = enablePhoneScan && phone && unlocked && !!identity?.handle && !identity.pending &&
-    !!loadOnboardedIdentity() && hasWalletEntry() && getDesktopL1Bridge() === null
+    !!loadOnboardedIdentity() && getDesktopL1Bridge() === null
   const scanShare = useScanShare({
     routeKey: location.key,
     identityKey: identity?.address,
@@ -153,7 +152,7 @@ export function SidebarLayout({
     resolve: async (payload) => {
       const currentIdentity = loadOnboardedIdentity()
       if (!currentIdentity?.handle || currentIdentity.pending || currentIdentity.address !== identity?.address ||
-        currentIdentity.handle !== identity.handle || !hasWalletEntry() || !(await getAuthService().getSecretKey())) {
+        currentIdentity.handle !== identity.handle || !(await getAuthService().getSecretKey())) {
         return { kind: "error", message: "Unlock your registered wallet to scan a code." }
       }
       return scanPayload(payload, {

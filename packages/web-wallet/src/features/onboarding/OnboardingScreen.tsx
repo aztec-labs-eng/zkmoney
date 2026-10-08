@@ -11,7 +11,6 @@ import {
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address, Hex } from "viem"
 import {
-  deriveBootstrapKey,
   depositOwed,
   fundsIn,
   isRegistrationEscalated,
@@ -37,14 +36,10 @@ import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { useHoldEndpoints } from "../../ui/endpointsHold"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import {
-  checkAdmission,
-  hasCachedAdmission,
-  registrationAdmits,
   recordDepositAdmission,
   hasDepositAdmission,
   useDepositAdmission,
 } from "../identity/admission"
-import { oweCampaignClaimNotice } from "../identity/campaignClaimNotice"
 import { isGateCancelled, routeForHints, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
@@ -519,7 +514,6 @@ export function OnboardingScreen({
   const [inlineNotice, setInlineNotice] = useState<string>()
   // A policy refusal on the pending step's retry, rendered with its own retry.
   const [pendingRefusal, setPendingRefusal] = useState<RefusalState>()
-  const [queuedNote, setQueuedNote] = useState<string>()
   // An identity save that failed, kept as the entry to try again once storage answers. The effects
   // that enter on their own stand down from then on: only the retry enters, once.
   const [identityRetry, setIdentityRetry] = useState<() => Promise<void>>()
@@ -1174,11 +1168,6 @@ export function OnboardingScreen({
           tag: handle,
           l2Address: keys.account.getAddress().toString(),
         })
-        // Nor does it owe the campaign's claim notice.
-        void oweCampaignClaimNotice({
-          l2Address: keys.account.getAddress().toString(),
-          tag: handle,
-        })
       } else if (outcome.kind === "custody") {
         fireEvent("onboarding_tag_custody", { duration_ms: elapsed() })
       }
@@ -1231,44 +1220,6 @@ export function OnboardingScreen({
       return
     }
     setStep("allset")
-  }
-
-  const waitlistNote = (position?: number | null) =>
-    position != null
-      ? `You're #${position.toLocaleString("en-US")} in line. Deposit the minimum to enter now.`
-      : "You're still in line. Deposit the minimum to enter now."
-
-  /**
-   * Entry decision at completion: no wallet entry while waitlisted. A funded or confirmed
-   * registration admits by itself (the paid queue-skip); otherwise the campaign is asked with a
-   * bootstrap-key signature. Queued, unknown, or unreachable fails closed: the deposit panel
-   * stays up with the line note (WalletGate would bounce the identity anyway), and a nameless
-   * attempt steers back to the name step, since skipping the line needs a name to deposit for.
-   */
-  const finishSignup = async (effectiveHandle: string) => {
-    const rec = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
-    if (registrationAdmits(rec?.phase ?? "", addressRef.current ?? ""))
-      return completeSignup(effectiveHandle)
-    let position: number | null | undefined
-    if (keysRef.current) {
-      const check = await checkAdmission(
-        deriveBootstrapKey(keysRef.current.secretKey),
-        addressRef.current ?? "",
-        "onboarding",
-      )
-      if (check.status === "granted") return completeSignup(effectiveHandle)
-      if (check.status === "queued") position = check.queuePosition
-    }
-    if (rec) {
-      setQueuedNote(waitlistNote(position))
-      setStep("pending")
-    } else {
-      markAttempts("superseded")
-      steerToInvite({
-        kind: "error",
-        message: "You're still in line. Register a name with a deposit to enter now.",
-      })
-    }
   }
 
   // Whether the user asked for the deposit address on the terms step. A waived claim skips the
@@ -1410,7 +1361,7 @@ export function OnboardingScreen({
     claimHandedOff.current = true
     setClaimLeft(true)
     setModalBusy(false)
-    return finishSignup(tag)
+    return completeSignup(tag)
   }
 
   /**
@@ -1455,7 +1406,7 @@ export function OnboardingScreen({
       passkeyEntry ||
       (outcome.claim.terms?.reduced === true && !depositIntentRef.current)
     ) {
-      await finishSignup(handle)
+      await completeSignup(handle)
       return
     }
     setStep("pending")
@@ -2438,11 +2389,9 @@ export function OnboardingScreen({
         }
   const enterDepositLater = () => {
     if (!record) return
-    if (keysRef.current) return void finishSignup(handle)
-    // Record-only session (reloaded tab): no key to sign an admission check with, so entry
-    // rides the cached grant or the paid skip; otherwise the line note explains the wait.
-    if (registrationAdmits(record.phase, record.l2Address)) return enterWithRecordIdentity(record)
-    setQueuedNote(waitlistNote())
+    if (keysRef.current) return void completeSignup(handle)
+    // Record-only session (reloaded tab): enter from the pending registration.
+    return enterWithRecordIdentity(record)
   }
   /**
    * The way out of the deposit screen that abandons nothing: keys and identity leave this session
@@ -2480,9 +2429,9 @@ export function OnboardingScreen({
     />
   ) : null
 
-  // Once reserved, the deposit gate is dismissible only with admission or a waiver.
+  // Once reserved, the deposit gate is dismissible only with a waiver.
   // Before the ceremony starts, anyone can return to the invitation and choose another tag.
-  const gateDismissible = hasCachedAdmission() || expectedEarned || feeWaived || Boolean(mock?.free)
+  const gateDismissible = expectedEarned || feeWaived || Boolean(mock?.free)
   // The terms frame quotes the hand-off's hints; the claim after the passkey is what decides.
   const termsFree = expectedEarned || Boolean(mock?.free)
   const termsBusy = step === "create" && modalBusy
@@ -3007,7 +2956,6 @@ export function OnboardingScreen({
               {ticketBlocked && inlineNotice !== PAYLINK_TICKET_REFUSED_MESSAGE && (
                 <span className="ww-deposit-feedback">{PAYLINK_TICKET_REFUSED_MESSAGE}</span>
               )}
-              {queuedNote && <span className="ww-deposit-feedback">{queuedNote}</span>}
             </>
           }
           actions={
