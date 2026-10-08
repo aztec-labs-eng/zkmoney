@@ -8,7 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { SavingsMoveStorage, WithdrawalStorage, type WithdrawalRecord } from "@obsidion/front-core"
 import { InMemoryStorageAdapter } from "./support/memoryStorage"
 
-const h = vi.hoisted(() => ({ settle: vi.fn(async () => {}) }))
+const h = vi.hoisted(() => ({
+  settle: vi.fn(async () => {}),
+  tuple: vi.fn(async () => ({ portal: `0x${"71".repeat(20)}`, l2Token: "0x2b" })),
+}))
 const moves = new SavingsMoveStorage(new InMemoryStorageAdapter())
 const withdrawals = WithdrawalStorage.get(new InMemoryStorageAdapter())
 
@@ -29,7 +32,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../src/features/savings/savingsGateway", () => ({
-  getSavingsTuple: async () => ({ portal: `0x${"71".repeat(20)}`, l2Token: "0x2b" }),
+  getSavingsTuple: () => h.tuple(),
   createSavingsSource: () => ({ moves, settle: h.settle }),
 }))
 vi.mock("../src/features/savings/savingsMoveStore", () => ({ getSavingsMoveStore: () => moves }))
@@ -68,6 +71,7 @@ let host: HTMLDivElement
 let root: Root
 beforeEach(async () => {
   h.settle.mockClear()
+  h.tuple.mockClear()
   await moves.load()
   await withdrawals.load()
   await withdrawals.clearAll()
@@ -90,6 +94,22 @@ describe("WebSavingsProvider", () => {
     // A rebuilt Sky burn the store does not know: a pass runs now, not on the next tick.
     await act(async () => void (await withdrawals.create(burn("w-sky", true))))
     await vi.waitFor(() => expect(h.settle).toHaveBeenCalledTimes(2))
+  })
+
+  it("reads the sUSDS deployment again after a failed read, and settles once it answers", async () => {
+    vi.useFakeTimers()
+    try {
+      h.tuple.mockRejectedValueOnce(new Error("manifest unreachable"))
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      await act(async () => root.render(<WebSavingsProvider>{null}</WebSavingsProvider>))
+      expect(h.settle).not.toHaveBeenCalled()
+      await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)))
+      expect(h.tuple).toHaveBeenCalledTimes(2)
+      expect(h.settle).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.mocked(console.warn).mockRestore()
+      vi.useRealTimers()
+    }
   })
 
   it.each([

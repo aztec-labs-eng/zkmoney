@@ -280,8 +280,11 @@ export function HomeScreen() {
     savingsLedger !== undefined &&
     estimate.value !== undefined &&
     ((savings.position?.shares ?? 0n) > 0n || savingsLedger.counted > 0)
+  // Only once the moves account for every share held: before a restored device has rebuilt them,
+  // or with shares that came another way, the balance would read as earnings.
+  const covered = savingsLedger?.shares === (savings.position?.shares ?? 0n)
   const earned =
-    earnable && savingsLedger && estimate.value !== undefined
+    earnable && covered && savingsLedger && estimate.value !== undefined
       ? savingsEarned(savingsLedger, estimate.value)
       : undefined
   // Figures still being read from the escrow runs: the slot says so instead of going blank.

@@ -20,7 +20,9 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
 }))
 
 const { notificationRoute } = await import("../src/ui/NotificationsPanel")
-const { detailNoticeFor, findBridgeItem } = await import("../src/ui/screens/useActivityEntries")
+const { bridgeDetailTarget, detailNoticeFor, findBridgeItem } = await import(
+  "../src/ui/screens/useActivityEntries"
+)
 
 const SIPA = "0xAbCdEf0000000000000000000000000000000001"
 
@@ -121,6 +123,20 @@ describe("notification target -> activity detail", () => {
       "bridge.sipaDeposit",
     )
     expect(findBridgeItem(items, { openWithdrawalId: "nope" })).toBeUndefined()
+  })
+
+  it("opens a Savings move's burn in the Savings detail its row opens, and a fresh leg as its group", () => {
+    const withdrawal = (record: object) => ({ kind: "bridge.withdrawal", record } as never)
+    expect(
+      bridgeDetailTarget(withdrawal({ localId: "m1", skyMove: { direction: "out" } })),
+    ).toEqual({
+      savings: "m1",
+    })
+    expect(bridgeDetailTarget(withdrawal({ localId: "w2", groupId: "g1" }))).toEqual({
+      withdrawal: "g1",
+    })
+    expect(bridgeDetailTarget(withdrawal({ localId: "w3" }))).toEqual({ withdrawal: "w3" })
+    expect(bridgeDetailTarget(items[1] as never)).toEqual({ deposit: SIPA })
   })
 
   it("resolves a reorg notice's tx hash to the bridge row it was taken from", () => {

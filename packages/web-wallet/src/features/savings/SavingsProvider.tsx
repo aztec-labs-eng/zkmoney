@@ -31,12 +31,20 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
   const [savings, setSavings] = useState<OxideEnvTuple | null>(null)
   useEffect(() => {
     let cancelled = false
-    getSavingsTuple(getConfig()).then(
-      (tuple) => !cancelled && setSavings(tuple ?? null),
-      (err) => console.warn("[savings] the sUSDS deployment could not be read:", err),
-    )
+    let retry: ReturnType<typeof setTimeout> | undefined
+    // A failed read (a manifest or RPC hiccup) is tried again, so Savings appears once it answers.
+    const load = () =>
+      getSavingsTuple(getConfig()).then(
+        (tuple) => !cancelled && setSavings(tuple ?? null),
+        (err) => {
+          console.warn("[savings] the sUSDS deployment could not be read, retrying:", err)
+          if (!cancelled) retry = setTimeout(load, SAVINGS_SETTLE_INTERVAL_MS)
+        },
+      )
+    void load()
     return () => {
       cancelled = true
+      clearTimeout(retry)
     }
   }, [])
   const source = useMemo(
