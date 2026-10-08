@@ -13,6 +13,7 @@ import type {
   PasskeyRequestHook,
   PasskeyRequestSignal,
 } from "../ceremony/passkeyCeremony.js"
+import { decodeUserHandleProvenance } from "../ceremony/userHandle.js"
 import { currentDevicePosture } from "./devicePosture.js"
 import {
   type PhoneReach,
@@ -21,6 +22,7 @@ import {
   safariMislabelsCrossDevice,
 } from "./passkeyCapabilities.js"
 import { providerSlugFor } from "./passkeyProviders.js"
+import { madeOnFor } from "./provenance.js"
 import {
   type PasskeyClassification,
   type PasskeyEnvironmentProps,
@@ -46,6 +48,7 @@ import {
   type PasskeyCredentialCreated,
   type PasskeyElapsed,
   type PasskeyFlow,
+  type PasskeyMadeOn,
   type PasskeyOutcome,
   type PasskeyPhoneReach,
   type PasskeyPrompts,
@@ -69,6 +72,8 @@ export type PasskeyCeremonyProps = {
   attempt?: PasskeyAttempt
   elapsed?: PasskeyElapsed
   phone_reach?: PasskeyPhoneReach
+  /** What the answering passkey's handle says about its creation; only on an assertion's row. */
+  made_on?: PasskeyMadeOn
 } & PasskeyEnvironmentProps
 
 export type PasskeyTelemetryEnvironment = Pick<PasskeyTelemetrySnapshot, "posture" | "userAgent">
@@ -164,6 +169,8 @@ type Call = {
   evidence?: PasskeyAnswerEvidence
   /** Creation only: the class the request asked for, which the mislabel gate reads. */
   requested?: PasskeyAttachment
+  /** Assertion only: what the answering passkey's handle claims, read once the result is in. */
+  madeOn?: PasskeyMadeOn
   /** The run whose scope made this request. */
   listener?: PasskeyRequestListener
 }
@@ -372,6 +379,10 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       ...(attempt.number === undefined ? {} : { attempt: attemptBucketFor(attempt.number) }),
       ...(last ? { elapsed: elapsedBucketFor((last.settledAt ?? now()) - last.issuedAt) } : {}),
       ...(attempt.phoneReach ? { phone_reach: attempt.phoneReach } : {}),
+      // A creation's row says what answered it; only an assertion's row says what its passkey claims.
+      ...(attempt.ceremony !== "create" && answered?.kind === "assert" && answered.madeOn
+        ? { made_on: answered.madeOn }
+        : {}),
       ...passkeyEnvironmentPropsFor(env),
     }
     quiet(() => Promise.resolve(options.send(props)).catch(() => {}))
@@ -422,6 +433,11 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
     if ("result" in settled && call.kind === "create" && call.evidence) {
       const id = (settled.result as { credentialId?: unknown } | undefined)?.credentialId
       if (typeof id === "string") credentialAaguids.set(id, call.evidence.aaguid)
+    }
+    // The handle names the account, so only the enum it decodes to is kept.
+    if ("result" in settled && call.kind === "assert") {
+      const handle = (settled.result as { userHandle?: unknown } | undefined)?.userHandle
+      if (handle instanceof Uint8Array) call.madeOn = madeOnFor(decodeUserHandleProvenance(handle))
     }
     if (call.attempt.tracked) return
     finish(call.attempt, "result" in settled ? SUCCEEDED : failure(call.attempt, settled.error))
