@@ -13,6 +13,7 @@ const contacts = vi.hoisted(() => ({ entries: [] as object[] }))
 const upsert = vi.hoisted(() => vi.fn(() => Promise.resolve()))
 const modal = vi.hoisted(() => vi.fn())
 const screening = vi.hoisted(() => ({ cleared: true }))
+const factory = vi.hoisted(() => ({ kind: "confirmed" as string }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -27,6 +28,12 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/ui/screening", () => ({
   ScreeningNotice: () => <output data-screening />,
   useScreenedAddress: () => ({ verdict: null, cleared: screening.cleared, rescreen: vi.fn() }),
+}))
+vi.mock("../src/features/withdraw/etherfiCheck", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/withdraw/etherfiCheck")>()),
+  useEtherfiAddressVerdict: (address: string | null) => ({
+    kind: address ? factory.kind : "idle",
+  }),
 }))
 vi.mock("../src/features/withdraw/WithdrawToWalletModal", () => ({
   WithdrawToWalletModal: (props: object) => {
@@ -86,6 +93,7 @@ describe("WithdrawEtherfiScreen", () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     contacts.entries = []
     screening.cleared = true
+    factory.kind = "confirmed"
     upsert.mockClear()
     modal.mockClear()
     container = document.createElement("div")
@@ -129,6 +137,35 @@ describe("WithdrawEtherfiScreen", () => {
         receiveAssets: ["USDC", "USDT"],
       }),
     )
+  })
+
+  it("shows the factory's confirmation", async () => {
+    await render()
+    await type(RECIPIENT)
+    expect(text()).toContain("ether.fi Cash address confirmed")
+    expect(button("Continue").disabled).toBe(false)
+  })
+
+  it.each(["checking", "rejected"])(
+    "holds Continue while the factory's verdict is %s",
+    async (kind) => {
+      factory.kind = kind
+      await render()
+      await type(RECIPIENT)
+      expect(button("Continue").disabled).toBe(true)
+      if (kind === "rejected") {
+        expect(text()).toContain("This isn't an ether.fi Cash address")
+        expect(container.querySelector("[role=alert]")).not.toBeNull()
+      }
+    },
+  )
+
+  it.each(["unknown", "unchecked"])("lets a %s verdict continue", async (kind) => {
+    factory.kind = kind
+    await render()
+    await type(RECIPIENT)
+    expect(button("Continue").disabled).toBe(false)
+    expect(text().includes("Couldn't confirm this is an ether.fi address")).toBe(kind === "unknown")
   })
 
   it("holds Continue while the screener has the address", async () => {

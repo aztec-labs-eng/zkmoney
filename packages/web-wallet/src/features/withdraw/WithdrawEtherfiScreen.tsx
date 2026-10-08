@@ -16,6 +16,7 @@ import { Modal } from "../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { Warning } from "../../ui/Warning"
 import { WithdrawToWalletModal } from "./WithdrawToWalletModal"
+import { ETHERFI_VERDICT_COPY, useEtherfiAddressVerdict } from "./etherfiCheck"
 import {
   ETHERFI_ASSETS_COPY,
   ETHERFI_CONTACT_NAME,
@@ -25,6 +26,9 @@ import {
   ETHERFI_SHARE_ADDRESS_URL,
   useSavedEtherfiAddress,
 } from "./etherfi"
+
+/** How long the factory read waits before the address reads as unconfirmed. */
+const VERDICT_WAIT_MS = 5_000
 
 const STEPS = [
   "Open ether.fi Cash and go to Add funds, then Crypto, then Share address.",
@@ -42,8 +46,8 @@ const saveEtherfiAddress = (address: Address) =>
 
 /**
  * Withdrawal to an ether.fi Cash account, as a sheet over the method step: fetch the account's
- * deposit address from ether.fi, paste it, keep it for next time, then hand it to
- * `WithdrawToWalletModal` narrowed to the outputs ether.fi credits.
+ * deposit address from ether.fi, paste it, have ether.fi's factory confirm it, keep it for next
+ * time, then hand it to `WithdrawToWalletModal` narrowed to the outputs ether.fi credits.
  */
 export function WithdrawEtherfiScreen() {
   const navigate = useNavigate()
@@ -59,6 +63,11 @@ export function WithdrawEtherfiScreen() {
   const raw = usingSaved ? saved : query.trim()
   const target = raw && isAddress(raw) ? getAddress(raw) : null
   const screened = useScreenedAddress(target, "withdraw", { debounceMs: 300 })
+  const verdict = useEtherfiAddressVerdict(target, VERDICT_WAIT_MS)
+  const copy =
+    verdict.kind === "confirmed" || verdict.kind === "rejected" || verdict.kind === "unknown"
+      ? ETHERFI_VERDICT_COPY[verdict.kind]
+      : undefined
 
   const type = (value: string) => setQuery(value)
   const paste = () =>
@@ -194,6 +203,18 @@ export function WithdrawEtherfiScreen() {
             </label>
           </>
         )}
+        {target && verdict.kind === "checking" && (
+          <span className="ww-fund__label">Checking with ether.fi…</span>
+        )}
+        {copy && (
+          <Warning
+            title={copy.title}
+            tone={copy.tone}
+            role={copy.tone === "error" ? "alert" : "status"}
+          >
+            <p>{copy.body}</p>
+          </Warning>
+        )}
         {target && !screened.cleared && (
           <ScreeningNotice
             verdict={screened.verdict}
@@ -210,7 +231,9 @@ export function WithdrawEtherfiScreen() {
       </div>
       <PrimaryGradientButton
         title="Continue"
-        isDisabled={!target || !screened.cleared}
+        isDisabled={
+          !target || !screened.cleared || verdict.kind === "checking" || verdict.kind === "rejected"
+        }
         onClick={go}
         style={{ width: "100%", height: 48 }}
       />
