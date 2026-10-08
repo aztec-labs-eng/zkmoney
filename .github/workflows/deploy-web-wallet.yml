@@ -172,15 +172,20 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts
 
-      # The sdk build shells out to build-oxide-tee.mjs, which forge-builds the vendored
-      # oxide L1 contracts; ubuntu-latest bakes no Foundry the way the gantry AMI does.
-      - name: Install Foundry
-        run: .github/scripts/install-foundry.sh
+      # The sdk build shells out to build-oxide-tee.mjs, which forge-builds the vendored oxide L1
+      # contracts and compiles the refund circuits; ubuntu-latest bakes neither Foundry nor Aztec.
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          foundry: required
 
       # web-wallet resolves @obsidion/{config-client,core,sdk,front-core} from built dist (only
       # @obsidion/web-ds is aliased to source), so build the front-core chain first. The leaf
       # goes first: its build rebuilds @obsidion/core's dist, which the chain then consumes.
       - name: Build @obsidion deps
+        env:
+          # A frozen-source migration proves with these; the wallet refuses a stub.
+          OXIDE_REFUND_CIRCUITS: required
         run: pnpm build:web-deps
 
       # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
