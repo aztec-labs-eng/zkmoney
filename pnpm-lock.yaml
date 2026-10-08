@@ -1283,6 +1283,9 @@ importers:
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
+      '@obsidion/e2e-harness':
+        specifier: workspace:*
+        version: link:../../e2e-harness
       '@obsidion/l2-contracts-deployer':
         specifier: workspace:*
         version: link:../l2-contracts-deployer
