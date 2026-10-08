@@ -53,28 +53,13 @@ import {
 } from "@obsidion/sdk"
 import { PORTAL_CONSTANT_SECRET } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { CLAIM_FPC_MAX_BATCH_DA_GAS, CLAIM_FPC_MAX_BATCH_L2_GAS } from "@obsidion/core/constants"
+import {
+  CLAIM_FPC_MAX_BATCH_DA_GAS,
+  CLAIM_FPC_MAX_BATCH_L2_GAS,
+  CLAIM_FPC_MAX_FEE_PER_DA_GAS as MAX_FEE_PER_DA_GAS,
+  CLAIM_FPC_MAX_FEE_PER_L2_GAS as MAX_FEE_PER_L2_GAS,
+} from "@obsidion/core/constants"
 
-/**
- * The deployer knob: the fee-per-gas the FPC is willing to sponsor, per dimension. The circuit
- * prices its own overhead gas with it, and every policy entry's budget is gas priced at the same
- * rate — the shared batch caps for the `ByAny` entry, the sdk's inventory gas for a per-call one —
- * so the worst case per batch is that gas x this knob.
- *
- * A sponsored batch declares the same gas as its limits (`claimFpcSponsoredFee`) and lets the
- * wallet price the fee-per-gas — the worst-case predicted min fee plus the base wallet's 1.5x
- * padding. The policy assert therefore reduces to a comparison of the two fee-per-gas figures:
- * sponsorship keeps working while `padded min fee <= 1e13` and pauses above it until the fee falls
- * or a redeploy raises the knob. That pause IS the drain brake under a sustained spike, and the
- * config is immutable by design.
- *
- * Reference (api.clustec.xyz/networks/{testnet,mainnet}/fees/stats + node getPredictedMinFees,
- * 2026-08-06): testnet L2 base fee ~1.95e12 fj per mana, worst predicted slot ~2.23e12, so a
- * sponsored tx declares ~3.35e12 — 1e13 leaves ~3x. DA base fee is 0 on both networks; DA gets the
- * same figure so a future nonzero DA price is pre-covered.
- */
-const MAX_FEE_PER_DA_GAS = 10n ** 13n
-const MAX_FEE_PER_L2_GAS = 10n ** 13n
 /** Per-user sponsored-tx allowance per refill window on the open rail (its SubscriptionNote refills
  * to this cap). */
 const MAX_DAILY_TX = 100

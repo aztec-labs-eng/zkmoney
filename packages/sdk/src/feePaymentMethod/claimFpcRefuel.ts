@@ -16,6 +16,7 @@ import {
 } from "@aztec/stdlib/contract"
 import { claimFpcRefuelGas } from "@obsidion/contracts"
 import { CLAIM_FPC_GAS_TABLE } from "./claimFpcGasTable.js"
+import { CLAIM_FPC_MAX_FEES_PER_GAS, type claimFpcSponsoredFee } from "./claimFpcBatchGas.js"
 
 /** TS mirror of the circuit's `password_hash_of`: the `str<31>` packed as one big-endian field
  * (FieldCompressedString), poseidon2-hashed. ASCII-only. */
@@ -56,7 +57,7 @@ export async function getClaimFpcInstance(
  * the gas (the same cross-check discipline as `deriveClaimFpcGasBudgets`): a re-measurement or a
  * contract change that moves the number fails loudly here instead of shipping a drifted cap.
  */
-export function claimFpcRefuelFee(): { gasSettings: { gasLimits: Gas; teardownGasLimits: Gas } } {
+export function claimFpcRefuelFee(): ReturnType<typeof claimFpcSponsoredFee> {
   const gas = claimFpcRefuelGas()
   const measured = CLAIM_FPC_GAS_TABLE["refuel"]
   if (!measured || measured.daGas !== gas.daGas || measured.l2Gas !== gas.l2Gas) {
@@ -71,5 +72,6 @@ export function claimFpcRefuelFee(): { gasSettings: { gasLimits: Gas; teardownGa
       gasLimits: new Gas(gas.daGas, gas.l2Gas),
       teardownGasLimits: Gas.empty(),
     },
+    maxFeesPerGasCap: CLAIM_FPC_MAX_FEES_PER_GAS,
   }
 }

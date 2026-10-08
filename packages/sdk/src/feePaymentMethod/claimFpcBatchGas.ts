@@ -20,8 +20,8 @@
  *     inventory: the entrypoint overhead plus every call's marginal, mirroring
  *     `_entrypoint_preamble`'s `batch_max_fee` in gas terms.
  *
- * Either way the headroom against a rising base fee is exactly
- * `config.max_fee_per_l2_gas / declared fee-per-gas`, and sponsorship pauses when that reaches 1 —
+ * Either way the wallet caps the declared fee-per-gas at the config's (`maxFeesPerGasCap`), so the
+ * assert holds and sponsorship pauses only while the network fee itself is above the config's —
  * the drain brake the immutable config is meant to have, not a bug.
  *
  * Declared limits also bound execution: a batch that meters above what it declared runs out of gas
@@ -29,11 +29,13 @@
  * declaration it is the whitelist ceiling's own refusal (the fee assert would reject the batch),
  * moved earlier and made explicit.
  */
-import { Gas } from "@aztec/stdlib/gas"
+import { Gas, GasFees } from "@aztec/stdlib/gas"
 import type { FunctionCall } from "@aztec/stdlib/abi"
 import {
   CLAIM_FPC_MAX_BATCH_DA_GAS,
   CLAIM_FPC_MAX_BATCH_L2_GAS,
+  CLAIM_FPC_MAX_FEE_PER_DA_GAS,
+  CLAIM_FPC_MAX_FEE_PER_L2_GAS,
   PROOF_FIELD_COUNT,
   VKEY_FIELD_COUNT,
 } from "@obsidion/core/constants"
@@ -56,6 +58,11 @@ export const CLAIM_FPC_BATCH_CAPS: ClaimFpcMeasuredTx = {
   daGas: CLAIM_FPC_MAX_BATCH_DA_GAS,
   l2Gas: CLAIM_FPC_MAX_BATCH_L2_GAS,
 }
+
+export const CLAIM_FPC_MAX_FEES_PER_GAS = new GasFees(
+  CLAIM_FPC_MAX_FEE_PER_DA_GAS,
+  CLAIM_FPC_MAX_FEE_PER_L2_GAS,
+)
 
 /** The sponsorable calls a per-call policy can commit, keyed by the function name it matches on. */
 const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFpcGasBudgets>> = {
@@ -168,8 +175,7 @@ export function claimFpcDeclaredGas(
  * The budget is declared EXACTLY — no padding on top. A private tx is charged its METERED gas, not
  * its declared limits, so declaring the whole budget costs nothing, while padding it would eat the
  * ceiling's fee room: the only variable is the fee-per-gas the wallet declares
- * (`completeFeeOptions`: worst-case predicted min fee plus padding), and sponsorship pauses when
- * that climbs past the config's.
+ * (`completeFeeOptions`: worst-case predicted min fee plus padding, capped at the config's).
  *
  * Teardown is zero: no sponsorable call registers a public teardown function, and the assert sums
  * both dimensions, so the whole allowance rides `gasLimits`.
@@ -182,6 +188,7 @@ export function claimFpcSponsoredFee(
   calls: SponsorableCall[],
 ): {
   gasSettings: { gasLimits: Gas; teardownGasLimits: Gas }
+  maxFeesPerGasCap: GasFees
 } {
   const gas = claimFpcDeclaredGas(policy, calls)
   return {
@@ -189,5 +196,6 @@ export function claimFpcSponsoredFee(
       gasLimits: new Gas(gas.daGas, gas.l2Gas),
       teardownGasLimits: Gas.empty(),
     },
+    maxFeesPerGasCap: CLAIM_FPC_MAX_FEES_PER_GAS,
   }
 }
