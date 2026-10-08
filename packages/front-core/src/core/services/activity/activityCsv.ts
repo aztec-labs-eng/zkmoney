@@ -1,5 +1,8 @@
 /**
- * Accounting export of the activity feed: one CSV row per settled movement of funds, oldest first.
+ * Accounting export of the activity feed in Koinly's universal CSV format: one row per settled
+ * movement of funds, oldest first. Received only is a deposit, sent only a withdrawal; no row is
+ * both, so nothing reads as a trade. An outgoing fee is on top of the amount sent, an incoming one
+ * comes out of the amount received.
  *
  * Every kind of stored record is mapped through an exhaustive table, so a new transaction action,
  * phase, intent or feed item kind fails the build until someone decides how it is reported.
@@ -16,20 +19,18 @@ import { withdrawalAmounts } from "../bridge/withdrawalAmounts"
 import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
 
 export const ACTIVITY_CSV_COLUMNS = [
-  "Date (UTC)",
-  "Type",
-  "Sent amount",
-  "Sent currency",
-  "Received amount",
-  "Received currency",
-  "Fee amount",
-  "Fee currency",
-  "Counterparty name",
-  "Counterparty address",
-  "Counterparty network",
-  "Note",
-  "Aztec transaction hash",
-  "Ethereum transaction hash",
+  "Date",
+  "Sent Amount",
+  "Sent Currency",
+  "Received Amount",
+  "Received Currency",
+  "Fee Amount",
+  "Fee Currency",
+  "Net Worth Amount",
+  "Net Worth Currency",
+  "Label",
+  "Description",
+  "TxHash",
 ] as const
 
 export type ActivityCsvType =
@@ -47,7 +48,6 @@ export type ActivityCsvType =
   | "Migration in"
   | "Savings deposit"
   | "Savings withdrawal"
-  | "Test funds"
 
 /** `name` is a zk.money name without its "@", an email, or the user's own label for an address. */
 interface Counterparty {
@@ -135,11 +135,8 @@ const TRANSACTION_ACTION: Record<Transaction["action"], TxRow | null> = {
       "senderL2Address" in tx ? tx.senderL2Address : undefined,
     ),
   }),
-  faucet: (tx) => ({
-    ...txBase(tx),
-    type: "Test funds",
-    received: txMoney(tx),
-  }),
+  // Test-network funds with no value.
+  faucet: null,
   [PaylinkActionEnum.PAY]: (tx) => ({
     ...txBase(tx),
     type: "Payment link created",
@@ -250,20 +247,21 @@ export function activityCsv(sources: ActivityCsvSources): string {
     ACTIVITY_CSV_COLUMNS.map(cell),
     ...buildActivityCsvRows(sources).map((row) =>
       [
-        new Date(row.timestampMs).toISOString().replace("T", " ").slice(0, 19),
-        row.type,
+        `${new Date(row.timestampMs).toISOString().replace("T", " ").slice(0, 19)} UTC`,
         row.sent?.amount,
         row.sent?.currency,
         row.received?.amount,
         row.received?.currency,
         row.fee?.amount,
         row.fee?.currency,
-        row.counterparty?.name,
-        row.counterparty?.address,
-        row.counterparty?.network,
-        row.note,
-        row.aztecTxHash,
-        row.ethereumTxHash,
+        undefined,
+        undefined,
+        undefined,
+        [row.type, row.counterparty?.name, row.counterparty?.address, row.note]
+          .filter(Boolean)
+          .join(" · "),
+        // The Ethereum side is what an imported Ethereum wallet shares, so it matches the transfer.
+        row.ethereumTxHash ?? row.aztecTxHash,
       ].map(cell),
     ),
   ]
@@ -325,7 +323,7 @@ function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   return {
     timestampMs: record.endTime ?? record.startTime,
     type: WITHDRAWAL_TYPE[withdrawalKind(record)],
-    sent: money(gross, DEFAULT_DECIMALS, currency),
+    sent: money(received ?? gross, DEFAULT_DECIMALS, currency),
     fee: received === undefined ? undefined : money(gross - received, DEFAULT_DECIMALS, currency),
     counterparty: { name: record.recipientAlias, address: paidTo, network: "Ethereum" },
     aztecTxHash: record.l2TxHash,
@@ -349,17 +347,16 @@ function depositRow(record: SIPADepositRecord, ctx: ItemContext): ActivityCsvRow
   const sentDecimals = record.fundingTokenDecimals ?? DEFAULT_DECIMALS
   const sent = record.fundingAmount != null ? BigInt(record.fundingAmount) : undefined
   const net = record.netAmount != null ? BigInt(record.netAmount) : undefined
-  // A deposit swapped into another token has no fee in one currency.
-  const fee =
+  // A deposit swapped into another token has no fee in one currency: it reports the net alone.
+  const gross =
     sent !== undefined && net !== undefined && sentCurrency === currency
-      ? sent * 10n ** BigInt(DEFAULT_DECIMALS - sentDecimals) - net
+      ? sent * 10n ** BigInt(DEFAULT_DECIMALS - sentDecimals)
       : undefined
   return {
     timestampMs: record.startTime,
     type,
-    sent: sent === undefined ? undefined : money(sent, sentDecimals, sentCurrency),
-    received: net === undefined ? undefined : money(net, DEFAULT_DECIMALS, currency),
-    fee: fee === undefined ? undefined : money(fee, DEFAULT_DECIMALS, currency),
+    received: money(gross ?? net ?? 0n, DEFAULT_DECIMALS, currency),
+    fee: gross === undefined ? undefined : money(gross - net!, DEFAULT_DECIMALS, currency),
     counterparty: record.fundingFromAddress
       ? { address: record.fundingFromAddress, network: "Ethereum" }
       : undefined,

@@ -100,7 +100,7 @@ type Expected = Pick<ActivityCsvRow, "type"> & { side: "sent" | "received" }
 const TRANSACTION_ACTIONS: Record<string, Expected | null> = {
   "send": { type: "Payment sent", side: "sent" },
   "receive": { type: "Payment received", side: "received" },
-  "faucet": { type: "Test funds", side: "received" },
+  "faucet": null,
   "Pay To Email": { type: "Payment link created", side: "sent" },
   "Claim With Email": { type: "Payment link claimed", side: "received" },
   "Claim Back": { type: "Payment link refunded", side: "received" },
@@ -246,9 +246,9 @@ describe("withdrawals", () => {
     expect(only({ items: [withdrawal(extra)] })?.type).toBe(type)
   })
 
-  it("reports the gross sent and the fee as gross less what arrived", () => {
+  it("sends what arrived, with the rest of the gross burned as the fee", () => {
     expect(only({ items: [withdrawal()] })).toMatchObject({
-      sent: { amount: "10", currency: "DAI" },
+      sent: { amount: "9.25", currency: "DAI" },
       fee: { amount: "0.75", currency: "DAI" },
       aztecTxHash: "0xl2",
       ethereumTxHash: "0xl1",
@@ -271,10 +271,11 @@ describe("deposits", () => {
     expect(rows.map((r) => r.type)).toEqual([type])
   })
 
-  it("reports the gross sent, the fee taken and the net received", () => {
-    expect(only({ items: [deposit()] })).toMatchObject({
-      sent: { amount: "20", currency: "DAI" },
-      received: { amount: "19", currency: "DAI" },
+  it("receives the gross funded, with the fee taken out of it", () => {
+    const row = only({ items: [deposit()] })
+    expect(row?.sent).toBeUndefined()
+    expect(row).toMatchObject({
+      received: { amount: "20", currency: "DAI" },
       fee: { amount: "1", currency: "DAI" },
       ethereumTxHash: "0xfund",
     })
@@ -282,7 +283,7 @@ describe("deposits", () => {
 })
 
 describe("registrations", () => {
-  it("a registration deposit reports what was sent and what was credited; the rest is the fee", () => {
+  it("a registration deposit receives what was funded; what it did not credit is the fee", () => {
     const row = only({
       items: [
         deposit({
@@ -294,8 +295,7 @@ describe("registrations", () => {
     })
     expect(row).toMatchObject({
       type: "Name registration",
-      sent: { amount: "7", currency: "DAI" },
-      received: { amount: "2", currency: "DAI" },
+      received: { amount: "7", currency: "DAI" },
       fee: { amount: "5", currency: "DAI" },
     })
   })
@@ -303,34 +303,34 @@ describe("registrations", () => {
   it("a registration paid from the balance reports the gross burned and what arrived", () => {
     expect(only({ items: [withdrawal({ intent: "registration" })] })).toMatchObject({
       type: "Name registration",
-      sent: { amount: "10", currency: "DAI" },
+      sent: { amount: "9.25", currency: "DAI" },
       fee: { amount: "0.75", currency: "DAI" },
     })
   })
 })
 
 describe("fees come from chain amounts only", () => {
-  it("a deposit sent in another token reports both amounts and no fee", () => {
+  it("a deposit sent in another token receives only the net, with no fee", () => {
     const row = only({
       items: [
         deposit({ fundingTokenSymbol: "USDC", fundingAmount: "20000000", fundingTokenDecimals: 6 }),
       ],
     })
-    expect(row).toMatchObject({
-      sent: { amount: "20", currency: "USDC" },
-      received: { amount: "19" },
-    })
-    expect(row?.fee).toBeUndefined()
-  })
-
-  it("a deposit whose funding amount was never read leaves sent and fee blank", () => {
-    const row = only({ items: [deposit({ fundingAmount: undefined })] })
+    expect(row?.received).toEqual({ amount: "19", currency: "DAI" })
     expect(row?.sent).toBeUndefined()
     expect(row?.fee).toBeUndefined()
   })
 
-  it("a withdrawal with no read payout leaves the fee blank", () => {
-    expect(only({ items: [withdrawal({ receivedAmount: undefined })] })?.fee).toBeUndefined()
+  it("a deposit whose funding amount was never read receives the net, with no fee", () => {
+    const row = only({ items: [deposit({ fundingAmount: undefined })] })
+    expect(row?.received).toEqual({ amount: "19", currency: "DAI" })
+    expect(row?.fee).toBeUndefined()
+  })
+
+  it("a withdrawal with no read payout sends the gross, with no fee", () => {
+    const row = only({ items: [withdrawal({ receivedAmount: undefined })] })
+    expect(row?.sent).toEqual({ amount: "10", currency: "DAI" })
+    expect(row?.fee).toBeUndefined()
   })
 
   it("a swap withdrawal arrives in another token, so it has no fee", () => {
@@ -358,27 +358,49 @@ describe("counterparty", () => {
     })
   })
 
-  it("splits into three columns", () => {
-    const csv = activityCsv({ ...EMPTY, transactions: [tx("send", { toTag: "bob", to: "0xabc" })] })
-    expect(csv).toContain(",bob,0xabc,Aztec,")
+  it("is described by the type, the name, the address and the note", () => {
+    const csv = activityCsv({
+      ...EMPTY,
+      transactions: [tx("send", { toTag: "bob", to: "0xabc", memo: "rent" })],
+    })
+    expect(csv).toContain(",Payment sent · bob · 0xabc · rent,")
   })
 })
 
 describe("the file", () => {
-  it("has a header, UTC dates, oldest first", () => {
+  it("uses Koinly's universal headers, UTC dates, oldest first", () => {
     const csv = activityCsv({
       ...EMPTY,
       transactions: [tx("send", { timestamp: T0 + 60_000 }), tx("receive")],
     })
     const lines = csv.trimEnd().split("\r\n")
-    expect(lines[0]).toBe(ACTIVITY_CSV_COLUMNS.join(","))
-    expect(lines[1]).toMatch(/^2026-01-02 03:04:05,Payment received,/)
-    expect(lines[2]).toMatch(/^2026-01-02 03:05:05,Payment sent,/)
+    expect(lines[0]).toBe(
+      "Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency," +
+        "Net Worth Amount,Net Worth Currency,Label,Description,TxHash",
+    )
+    expect(lines[1]).toMatch(/^2026-01-02 03:04:05 UTC,,,12.5,DAI,/)
+    expect(lines[2]).toMatch(/^2026-01-02 03:05:05 UTC,12.5,DAI,,,/)
   })
 
-  it("quotes commas and quotes, and keeps notes from running as formulas", () => {
-    const csv = activityCsv({ ...EMPTY, transactions: [tx("send", { memo: '=SUM(A1), "x"' })] })
-    expect(csv).toContain(`"'=SUM(A1), ""x"""`)
+  it("never fills both sides of a row, so Koinly reads no trade", () => {
+    const rows = buildActivityCsvRows({
+      ...EMPTY,
+      transactions: Object.keys(TRANSACTION_ACTIONS).map((action) => tx(action)),
+      items: [
+        ...Object.values(WITHDRAWAL_KINDS).map(([extra]) => withdrawal(extra)),
+        ...Object.values(DEPOSIT_KINDS).map(([, extra]) => deposit(extra)),
+      ],
+    })
+    expect(rows.filter((r) => r.sent && r.received)).toEqual([])
+  })
+
+  it("prefers the Ethereum hash, which an imported Ethereum wallet shares", () => {
+    expect(activityCsv({ ...EMPTY, items: [withdrawal()] }).trimEnd()).toMatch(/,0xl1$/)
+  })
+
+  it("quotes commas and quotes", () => {
+    const csv = activityCsv({ ...EMPTY, transactions: [tx("send", { memo: 'a, "x"' })] })
+    expect(csv).toContain(`"Payment sent · a, ""x"""`)
   })
 
   it("is named by date", () => {
