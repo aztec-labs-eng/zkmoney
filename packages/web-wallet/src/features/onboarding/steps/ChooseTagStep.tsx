@@ -9,8 +9,8 @@ import { TagAvailabilityNotes, type InviteNotice } from "./TagAvailabilityNotes"
 
 /**
  * Step one of a paylink-funded signup (mockup frame 6): the golden ticket, what the link pays, and
- * the tag field inside the stepper modal, over the invitation the visitor came from. "Claim tag" checks the name with the claim server and
- * moves to the passkey step.
+ * the tag field inside the stepper modal, over the invitation the visitor came from. "Claim tag"
+ * checks the name with the claim server and moves to the passkey step.
  */
 export function ChooseTagStep({
   ticket,
