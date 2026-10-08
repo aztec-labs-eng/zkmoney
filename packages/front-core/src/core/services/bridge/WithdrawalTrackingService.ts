@@ -123,6 +123,9 @@ export async function revivePendingWithdrawal(
     endTime: undefined,
     droppedBurn: undefined,
     burnDroppedAt: undefined,
+    // The tracker derives these again from the burn's receipt, which moves it on to mined.
+    withdrawalId: undefined,
+    blockNumber: undefined,
     reorgEpoch: record.reorgEpoch,
   })
 }
