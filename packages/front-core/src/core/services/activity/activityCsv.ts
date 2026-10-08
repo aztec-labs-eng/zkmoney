@@ -180,7 +180,7 @@ type DepositKind = NonNullable<SIPADepositRecord["intent"]> | "migration" | "req
 const DEPOSIT_TYPE: Record<DepositKind, ActivityCsvType> = {
   deposit: "Deposit",
   request: "Payment request paid",
-  registration: "Deposit",
+  registration: "Name registration",
   migration: "Migration in",
 }
 
@@ -329,6 +329,7 @@ function depositRow(record: SIPADepositRecord, ctx: ItemContext): ActivityCsvRow
   return {
     timestampMs: record.startTime,
     type,
+    sent: { amount: amounts.grossDisplay, currency: record.fundingTokenSymbol ?? currency },
     received: { amount: amounts.netDisplay, currency },
     fee: amounts.feeKnown ? positive(amounts.feeAtomic, amounts.feeDisplay, currency) : undefined,
     counterparty: record.fundingFromAddress

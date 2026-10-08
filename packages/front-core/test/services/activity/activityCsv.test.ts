@@ -159,7 +159,7 @@ const DEPOSIT_KINDS: Record<
   [Partial<ActivityCsvSources>, Partial<SIPADepositRecord>, ActivityCsvRow["type"]]
 > = {
   deposit: [{}, {}, "Deposit"],
-  registration: [{}, { intent: "registration" }, "Deposit"],
+  registration: [{}, { intent: "registration" }, "Name registration"],
   request: [{ requests: [{ sipaAddress: SIPA } as never] }, {}, "Payment request paid"],
   migration: [
     {
@@ -267,11 +267,43 @@ describe("deposits", () => {
     expect(rows.map((r) => r.type)).toEqual([type])
   })
 
-  it("reports the net received and the fee taken", () => {
+  it("reports the gross sent, the fee taken and the net received", () => {
     expect(only({ items: [deposit()] })).toMatchObject({
+      sent: { amount: "20", currency: "DAI" },
       received: { amount: "19", currency: "DAI" },
       fee: { amount: "1", currency: "DAI" },
       ethereumTxHash: "0xfund",
+    })
+  })
+})
+
+describe("registrations", () => {
+  it("a registration deposit reports what was sent, the fee including the name, and the return", () => {
+    const row = only({
+      items: [
+        deposit({
+          intent: "registration",
+          amount: "7",
+          netAmount: parseUnits("2", 18).toString(),
+          fee: parseUnits("5", 18).toString(),
+          registrationFee: parseUnits("4.5", 18).toString(),
+          fundingTokenSymbol: "USDC",
+        }),
+      ],
+    })
+    expect(row).toMatchObject({
+      type: "Name registration",
+      sent: { amount: "7", currency: "USDC" },
+      fee: { amount: "5", currency: "DAI" },
+      received: { amount: "2", currency: "DAI" },
+    })
+  })
+
+  it("a registration paid from the balance reports the gross burned and its fee", () => {
+    expect(only({ items: [withdrawal({ intent: "registration" })] })).toMatchObject({
+      type: "Name registration",
+      sent: { amount: "10", currency: "DAI" },
+      fee: { amount: "0.75", currency: "DAI" },
     })
   })
 })
