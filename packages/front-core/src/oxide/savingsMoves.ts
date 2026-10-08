@@ -59,6 +59,8 @@ export interface SavingsMove {
   vaultLookup?: number
   /** Where the search for a move out's release (the DAI paid to its escrow) goes on from. */
   releaseScanFrom?: string
+  /** Where the search for a claimed move's escrow run goes on from, when its deposit was kept without the hash. */
+  runScanFrom?: string
   /** Where the escrow's funds were sent when it never ran. */
   recovered?: { to: Address; txHashes: Hex[] }
 }
@@ -238,12 +240,12 @@ export async function backfillSavingsMoveFigures(
   if (!deposit.txHash) {
     const destination = move.direction === "in" ? deps.savings : deps.main
     const found = await findDeposit(
-      { ...move, depositScanFrom: undefined, depositScanFloor: undefined },
+      { ...move, depositScanFrom: move.runScanFrom, depositScanFloor: move.runScanFrom },
       destination,
       deps.publicClient,
       startedAtMs,
     )
-    if (!found.deposit?.txHash) return { move }
+    if (!found.deposit?.txHash) return { move: { ...move, runScanFrom: found.scanFrom } }
     deposit = {
       ...deposit,
       txHash: found.deposit.txHash,
