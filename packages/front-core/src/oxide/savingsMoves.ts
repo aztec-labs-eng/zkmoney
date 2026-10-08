@@ -125,8 +125,6 @@ export function savingsMoveOfWithdrawal(record: WithdrawalRecord): SavingsMove |
 const DEPOSIT_SCAN_WINDOW = 10_000n
 /** Windows one sync searches, so a long-idle move catches up over several syncs. */
 const DEPOSIT_SCAN_WINDOWS_PER_SYNC = 20
-/** Blocks the block time is measured over, for a move whose cursor was lost. */
-const BLOCK_TIME_SPAN = 1_000n
 
 /**
  * Finds the move's deposit and claims it. A claim that fails, usually because the deposit's message has not reached L2
@@ -158,7 +156,7 @@ export async function settleSavingsMove(
   const vault =
     move.vault ??
     (move.direction === "in"
-      ? await readVaultFigures(move, deposit.txHash, deps).catch(() => undefined)
+      ? await readVaultFigures({ ...move, deposit }, deposit.txHash, deps).catch(() => undefined)
       : undefined)
   const settled = (claimed: boolean): SavingsMove => ({
     ...move,
@@ -183,12 +181,13 @@ export async function settleSavingsMove(
 /**
  * The vault's event for the move on a transaction's receipt: `Deposit` on a move in's Sky portal
  * deposit (the escrow run), `Withdraw` on a move out's L1 release, where the executor redeems the
- * shares before the swap to DAI. A move out's event is the one for its burned shares; a move in's
- * the one for its landed shares, else the first. Undefined without the vault's address or the
- * hash, or when the receipt carries no such event; throws when the receipt cannot be read.
+ * shares before the swap to DAI. Several escrows can run in one transaction, so the events naming
+ * the move's escrow come first; among them the one for its shares, else the only one. Undefined
+ * without the vault's address or the hash, or when no event is the move's; throws when the receipt
+ * cannot be read.
  */
 async function readVaultFigures(
-  move: Pick<SavingsMove, "direction" | "amount" | "deposit">,
+  move: Pick<SavingsMove, "direction" | "amount" | "deposit" | "escrow">,
   txHash: Hex | undefined,
   deps: Pick<SavingsMoveSettleDeps, "publicClient" | "vault">,
 ): Promise<SavingsMove["vault"] | undefined> {
@@ -200,11 +199,17 @@ async function readVaultFigures(
     eventName: move.direction === "in" ? "Deposit" : "Withdraw",
     logs: receipt.logs.filter((entry) => entry.address.toLowerCase() === vault),
   })
+  const escrow = move.escrow.toLowerCase()
+  const ours = logs.filter((entry) =>
+    Object.values(entry.args).some(
+      (arg) => typeof arg === "string" && arg.toLowerCase() === escrow,
+    ),
+  )
+  const pool = ours.length > 0 ? ours : logs
   const shares = move.direction === "in" ? move.deposit?.amount : move.amount
   const log =
-    move.direction === "in"
-      ? logs.find((entry) => entry.args.shares.toString() === shares) ?? logs[0]
-      : logs.find((entry) => entry.args.shares.toString() === shares)
+    pool.find((entry) => entry.args.shares.toString() === shares) ??
+    (move.direction === "in" && pool.length === 1 ? pool[0] : undefined)
   if (!log) return undefined
   return { txHash, assets: log.args.assets.toString(), shares: log.args.shares.toString() }
 }
@@ -403,9 +408,8 @@ async function findDeposit(
 }
 
 /**
- * A block at or before `atMs`, from the head's time and the block time measured over the last
- * {@link BLOCK_TIME_SPAN} blocks, with a tenth of the span and a hundred blocks of margin; never
- * before `floor`.
+ * The last block at or before `atMs`, found by its timestamp a halving at a time; never before
+ * `floor`. A floor guaranteed before the burn, whatever the block times did.
  */
 async function blockAround(
   client: SavingsMoveSettleDeps["publicClient"],
@@ -413,17 +417,14 @@ async function blockAround(
   atMs: number,
   floor: bigint,
 ): Promise<bigint> {
-  const earlier = head > BLOCK_TIME_SPAN ? head - BLOCK_TIME_SPAN : 0n
-  const [latest, past] = await Promise.all([
-    client.getBlock({ blockNumber: head }),
-    client.getBlock({ blockNumber: earlier }),
-  ])
-  const blockSeconds = Number(latest.timestamp - past.timestamp) / Number(head - earlier || 1n)
-  const back = Math.max(
-    0,
-    Math.ceil((Number(latest.timestamp) - atMs / 1000) / Math.max(blockSeconds, 1)),
-  )
-  const margin = Math.ceil(back / 10) + 100
-  const block = head - BigInt(back + margin)
-  return block > floor ? block : floor
+  const at = BigInt(Math.floor(atMs / 1000))
+  let low = floor
+  let high = head
+  while (low < high) {
+    const mid = (low + high + 1n) / 2n
+    const { timestamp } = await client.getBlock({ blockNumber: mid })
+    if (timestamp <= at) low = mid
+    else high = mid - 1n
+  }
+  return low
 }
