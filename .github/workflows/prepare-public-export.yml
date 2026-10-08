@@ -32,9 +32,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          submodules: recursive
-          token: ${{ secrets.OXIDE_SUBMODULE_PAT }}
           persist-credentials: false
+      - name: Init Oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 22
