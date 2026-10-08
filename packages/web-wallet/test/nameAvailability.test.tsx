@@ -414,6 +414,7 @@ describe("InvitationStep availability", () => {
     await act(async () => {
       root.render(
         <ChooseTagStep
+          ticket={{ tokenDecimals: 18, tokenSymbol: "DAI" }}
           initialHandle="alice"
           busy={false}
           onClaim={onClaim}
@@ -438,6 +439,7 @@ describe("InvitationStep availability", () => {
     await act(async () => {
       root.render(
         <ChooseTagStep
+          ticket={{ tokenDecimals: 18, tokenSymbol: "DAI" }}
           initialHandle="alice"
           busy={false}
           resuming

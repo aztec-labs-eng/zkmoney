@@ -187,6 +187,7 @@ import { canManualRegistrationSweep } from "./registrationSweep"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
 import { ChooseTagStep } from "./steps/ChooseTagStep"
+import { TicketPaymentCard, ticketAmountFigure } from "./steps/GoldenTicketHead"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
 import { WelcomeStep } from "./steps/WelcomeStep"
 import { useDepositWatch } from "./useDepositWatch"
@@ -2607,24 +2608,23 @@ export function OnboardingScreen({
     ticketUncovered ||
     (ticketThreshold !== undefined && ticketThreshold !== "eligible")
   ticketHeldRef.current = ticketHeld
+  const ticketAmount = ticketStash?.amount === undefined ? undefined : BigInt(ticketStash.amount)
   const ticketAmountLabel =
-    ticketStash?.amount === undefined
+    ticketAmount === undefined
       ? undefined
-      : formatTokenAmount(
-          BigInt(ticketStash.amount),
+      : `${ticketAmountFigure(
+          ticketAmount,
           tokenDecimalsForNetwork(config.network),
-          WALLET_TOKEN_SYMBOL,
-        )
+        )} ${WALLET_TOKEN_SYMBOL}`
   const ticketSplit =
     fromPaylink && ticketStash ? (
       <>
-        {ticketAmountLabel && (
-          <div className="ww-claim-review__payment">
-            <span className="ww-paylink-summary__label">@sender sent you</span>
-            <span className="ww-paylink-summary__amount" data-testid="paylink-signup-paylink">
-              {ticketAmountLabel}
-            </span>
-          </div>
+        {ticketAmount !== undefined && (
+          <TicketPaymentCard
+            amount={ticketAmount}
+            tokenDecimals={tokenDecimalsForNetwork(config.network)}
+            tokenSymbol={WALLET_TOKEN_SYMBOL}
+          />
         )}
         <PaylinkSignupRows
           quote={paylinkQuote}
@@ -2823,6 +2823,11 @@ export function OnboardingScreen({
         ))}
       {step === "tag" && (
         <ChooseTagStep
+          ticket={{
+            amount: ticketAmount,
+            tokenDecimals: tokenDecimalsForNetwork(config.network),
+            tokenSymbol: WALLET_TOKEN_SYMBOL,
+          }}
           initialHandle={handle || undefined}
           busy={inviteBusy}
           notice={inviteNotice}

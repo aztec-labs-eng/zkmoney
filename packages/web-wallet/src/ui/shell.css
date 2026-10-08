@@ -6958,6 +6958,58 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-signup-step .ww-invite-facts {
   margin-top: 0;
 }
+.ww-ticket-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.ww-ticket-head__badge {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(238, 208, 78, 0.15);
+  color: var(--accent-gold);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+.ww-ticket-head__title {
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.ww-ticket-payment {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: left;
+}
+.ww-ticket-payment__label {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+.ww-ticket-payment__amount {
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 36px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.ww-ticket-payment__symbol {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
 .ww-claim-review {
   display: flex;
   flex-direction: column;
