@@ -86,3 +86,15 @@ wait_ports_clear() {
   done
   return 1
 }
+
+# The profile's sUSDS asset flags: the Sky deployment, and the escrow factory on the current DAI entry.
+# Empty without Sky. manifest_path.
+savings_profile_args() {
+  [ -f "$1" ] || return 0
+  node -e '
+const deployments = require(process.argv[1]).deployments
+const sky = deployments.find((d) => d.label === "sky")
+const factory = deployments.filter((d) => d.label !== "sky").at(-1)?.skyEscrowFactory
+if (sky && factory) console.log(`--savings-portal ${sky.portal} --sky-escrow-factory ${factory}`)
+' "$1"
+}
