@@ -78,8 +78,8 @@ export class ContractService {
   private oxideClient: OxideEnvRegistryClient | null = null
   // Singleton instance
   private static instance: ContractService | null = null
-  /** One registration per account at a time: a second caller for the same address awaits the first. */
-  private readonly accountRegistrations = new Map<string, Promise<void>>()
+  /** One registration per account and PXE at a time: a second caller awaits the first. */
+  private readonly accountRegistrations = new WeakMap<PXE, Map<string, Promise<void>>>()
 
   /**
    * Get or create the singleton instance.
@@ -749,35 +749,38 @@ export class ContractService {
     }
   }
 
-  /**
-   * Register a user account contract
-   */
+  /** Register a user account contract in `pxe`, the PXE of the wallet that runs the account. */
   public registerUserAccount(
     instance: ContractInstanceWithAddress,
     secretKey: Fr,
-    contractName?: ContractName,
+    contractName: ContractName | undefined,
+    pxe: PXE,
   ): Promise<void> {
+    let registrations = this.accountRegistrations.get(pxe)
+    if (!registrations) this.accountRegistrations.set(pxe, (registrations = new Map()))
+    const pending = registrations
     const key = instance.address.toString()
-    const inFlight = this.accountRegistrations.get(key)
+    const inFlight = pending.get(key)
     if (inFlight) return inFlight
-    const run = this.doRegisterUserAccount(instance, secretKey, contractName).finally(() => {
-      if (this.accountRegistrations.get(key) === run) this.accountRegistrations.delete(key)
+    const run = this.doRegisterUserAccount(instance, secretKey, contractName, pxe).finally(() => {
+      if (pending.get(key) === run) pending.delete(key)
     })
-    this.accountRegistrations.set(key, run)
+    pending.set(key, run)
     return run
   }
 
   private async doRegisterUserAccount(
     instance: ContractInstanceWithAddress,
     secretKey: Fr,
-    contractName?: ContractName,
+    contractName: ContractName | undefined,
+    pxe: PXE,
   ): Promise<void> {
     console.log("registerUserAccount...")
     try {
       const address = instance.address
 
       // Check if contract instance is already registered in PXE
-      const existingInstance = await this.getContractInstanceFromPXE(address)
+      const existingInstance = await pxe.getContractInstance(address)
 
       if (!existingInstance) {
         // The instance in hand is the anchor. A user account is deployed privately, so the node
@@ -787,7 +790,7 @@ export class ContractService {
           contractName ?? DEFAULT_CONTRACTS.obsidionAccountAlpha,
         )
 
-        await registerContractInPXE(this.pxe, instance, artifact)
+        await registerContractInPXE(pxe, instance, artifact)
 
         console.log(
           `Successfully registered obsidion account contract at ${address
@@ -796,7 +799,7 @@ export class ContractService {
         )
       }
 
-      const registeredAccounts = await this.pxe.getRegisteredAccounts()
+      const registeredAccounts = await pxe.getRegisteredAccounts()
       if (!registeredAccounts.some((acc: CompleteAddress) => acc.address.equals(address))) {
         // Register the account with the private key
         const partialAddress = await computePartialAddress(instance)
@@ -812,7 +815,7 @@ export class ContractService {
         }
 
         const keys = await deriveKeys(secretKey)
-        await this.pxe.registerAccount(
+        await pxe.registerAccount(
           {
             masterNullifierHidingSecretKey: keys.masterNullifierHidingSecretKey,
             masterIncomingViewingSecretKey: keys.masterIncomingViewingSecretKey,

@@ -305,8 +305,8 @@ describe("ContractService", () => {
       const instance = await alphaInstance(service, secretKey)
 
       await Promise.all([
-        service.registerUserAccount(instance, secretKey),
-        service.registerUserAccount(instance, secretKey),
+        service.registerUserAccount(instance, secretKey, undefined, pxe as never),
+        service.registerUserAccount(instance, secretKey, undefined, pxe as never),
       ])
 
       expect(calls.registerContract).toBe(1)
@@ -319,10 +319,10 @@ describe("ContractService", () => {
       const secretKey = Fr.random()
       const instance = await alphaInstance(service, secretKey)
 
-      await expect(service.registerUserAccount(instance, secretKey)).rejects.toThrow(
-        /keystore unavailable/,
-      )
-      await service.registerUserAccount(instance, secretKey)
+      await expect(
+        service.registerUserAccount(instance, secretKey, undefined, pxe as never),
+      ).rejects.toThrow(/keystore unavailable/)
+      await service.registerUserAccount(instance, secretKey, undefined, pxe as never)
 
       expect(calls.registerAccount).toBe(2)
     })
@@ -342,7 +342,7 @@ describe("ContractService", () => {
       })
       const { service } = buildService({ pxe, node, resolveClassArtifact: resolver })
 
-      await service.registerUserAccount(instance, secretKey)
+      await service.registerUserAccount(instance, secretKey, undefined, pxe as never)
 
       expect(calls.classes).toEqual([bundled.name])
       expect(calls.registerAccount).toBe(1)
@@ -370,30 +370,28 @@ describe("ContractService", () => {
         publicKeys: (await deriveKeys(secretKey)).publicKeys,
       })
 
-      await service.registerUserAccount(instance, secretKey)
+      await service.registerUserAccount(instance, secretKey, undefined, pxe as never)
 
       expect(resolver).toHaveBeenCalledWith(historicalClass)
       expect(calls.classes).toEqual([historical.name])
       expect(node.getContract).not.toHaveBeenCalled()
     })
 
-    it("a reset singleton over another PXE keeps its own in-flight set", async () => {
-      // The first instance's registration never settles; the reset one must not wait on it.
-      const stuck = emptyPxe()
-      stuck.pxe.getContractInstance = () => new Promise(() => {})
-      const first = buildService({ pxe: stuck.pxe })
+    it("registers into the PXE it is given, each PXE with its own in-flight set", async () => {
+      // The service's own PXE never settles; a registration into another PXE must not wait on it.
+      const own = emptyPxe()
+      own.pxe.getContractInstance = () => new Promise(() => {})
+      const { service } = buildService({ pxe: own.pxe })
       const secretKey = Fr.random()
-      const instance = await alphaInstance(first.service, secretKey)
-      void first.service.registerUserAccount(instance, secretKey)
+      const instance = await alphaInstance(service, secretKey)
+      void service.registerUserAccount(instance, secretKey, undefined, own.pxe as never)
 
-      ContractService.resetInstance()
-      const fresh = emptyPxe()
-      const second = buildService({ pxe: fresh.pxe })
-      await second.service.registerUserAccount(instance, secretKey)
+      const other = emptyPxe()
+      await service.registerUserAccount(instance, secretKey, undefined, other.pxe as never)
 
-      expect(fresh.calls.registerContract).toBe(1)
-      expect(fresh.calls.registerAccount).toBe(1)
-      expect(stuck.calls.registerContract).toBe(0)
+      expect(other.calls.registerContract).toBe(1)
+      expect(other.calls.registerAccount).toBe(1)
+      expect(own.calls.registerContract).toBe(0)
     })
   })
 })
