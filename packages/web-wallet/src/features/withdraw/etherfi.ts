@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { ContactStorage, type Contact } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { getConfig } from "../../config/env"
-import { networkHasSwapStack } from "./freshAddressAvailability"
+import { networkHasSwapStack, SWAP_ROUTE_SHOWCASE } from "./freshAddressAvailability"
 import { useOxideTuple } from "./useOxideTuple"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
@@ -28,7 +28,8 @@ export const isEtherfiContact = (entry: Contact) =>
  */
 export function useEtherfiAvailable(): boolean | undefined {
   const swapStack = networkHasSwapStack(getConfig().network)
-  const tuple = useOxideTuple(swapStack)
+  const tuple = useOxideTuple(!SWAP_ROUTE_SHOWCASE && swapStack)
+  if (SWAP_ROUTE_SHOWCASE) return true
   if (!swapStack) return false
   if (tuple === undefined) return undefined
   return !!tuple?.swapEscrowFactoryV2?.trim() && !!tuple?.operationExecutor?.trim()
