@@ -3,6 +3,7 @@
  * written for it, so the list follows the store and the active scope with nothing to reconcile.
  */
 import type { AppNotificationEntry, OperationRecord } from "@obsidion/front-core"
+import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 import { flowCopy } from "./operationCopy"
 
 const PREFIX = "operation:"
@@ -17,7 +18,11 @@ export function operationIdOf(entryId: string): string | undefined {
 }
 
 function failureText(record: OperationRecord, copy: ReturnType<typeof flowCopy>): string {
-  const named = record.error !== undefined ? copy.describeError?.(record.error) : undefined
+  const named =
+    record.error !== undefined
+      ? copy.describeError?.(record.error) ??
+        sponsorshipErrorCopy(record.error, record.flow)?.message
+      : undefined
   if (named) return named
   return `${record.summary}. ${(record.cause && copy.causes[record.cause]) || copy.thrown}`
 }

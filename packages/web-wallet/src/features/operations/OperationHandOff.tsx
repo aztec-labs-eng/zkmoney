@@ -50,6 +50,8 @@ export function OperationHandOff({
   const leave = useCallback(() => {
     if (left.current) return
     left.current = true
+    const store = getOperationStore()
+    if (rootId.current) void store.markHandedOff(rootId.current).catch(() => {})
     leaveRef.current()
   }, [])
 
