@@ -976,10 +976,12 @@ export function OnboardingScreen({
           reopenRef.current = { openOn: "local", unfinished: true }
           retryRef.current?.()
         } else if (isPasskeyPolicyError(err)) {
+          const belowMacFloor = (err as { belowMacFloor?: boolean }).belowMacFloor === true
           setModalRefusal({
             name: err.name,
             message: err.message,
             leftover,
+            ...(belowMacFloor ? { belowMacFloor } : {}),
             extensionAdvice: extensionAdviceFor(err, attempted),
             ...attempted,
           })

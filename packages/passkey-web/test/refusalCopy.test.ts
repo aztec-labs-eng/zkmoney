@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import * as errors from "../src/policy/passkeyErrors.js"
 import { MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "../src/policy/passkeyCapabilities.js"
 import {
+  APPLE_FLOOR_COPY,
   EXTENSION_ADVICE_COPY,
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
@@ -528,6 +529,13 @@ describe("copy", () => {
       anchor: "leftover-passkey",
     })
     expect(LEFTOVER_PASSKEY_COPY.anchor).not.toMatch(/[#/]/)
+  })
+
+  it("the Apple floor link names the refusal and a bare anchor", () => {
+    expect(APPLE_FLOOR_COPY).toEqual({
+      link: "Why Apple Passwords is refused on this Mac",
+      anchor: "save-somewhere-else",
+    })
   })
 
   it("the extension advice says what the answer lacked, and how to let the system offer 1Password instead", () => {

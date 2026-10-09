@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import type { SignInRoute } from "@obsidion/core/types"
 import {
+  APPLE_FLOOR_COPY,
   type DevicePosture,
   EXTENSION_ADVICE_COPY,
   type ExtensionAdviceKind,
@@ -31,6 +32,8 @@ export type RouteRefusal = RefusalState & {
   cause?: unknown
   /** The error said a passkey was written before it, so the card links the cleanup entry. */
   leftover?: boolean
+  /** Apple Passwords was refused below the macOS floor, so the card links the docs entry that says why. */
+  belowMacFloor?: boolean
   /**
    * A password manager's extension answers this page's passkey calls and the refusal is for what
    * such an answer lacks, so the card adds the way to let the system's own prompt answer instead.
@@ -59,6 +62,25 @@ function LeftoverPasskeyLine() {
         {LEFTOVER_PASSKEY_COPY.link}
       </a>
       .
+    </p>
+  )
+}
+
+/** The link under an Apple Passwords refusal below the macOS floor: why this Mac is refused. */
+function AppleFloorLine() {
+  return (
+    <p
+      className="ww-paylink-summary__caption ww-passkey-refusal__message"
+      data-testid="passkey-apple-floor"
+    >
+      <a
+        className="ww-invite__link"
+        href={`${PASSKEYS_DOCS_URL}#${APPLE_FLOOR_COPY.anchor}`}
+        target="_blank"
+        rel="noreferrer"
+      >
+        {APPLE_FLOOR_COPY.link}
+      </a>
     </p>
   )
 }
@@ -284,6 +306,7 @@ export function PasskeyRefusal({
       <p role="alert" className="ww-paylink-summary__caption ww-passkey-refusal__message">
         {row.message ?? error.message}
       </p>
+      {error.belowMacFloor && <AppleFloorLine />}
       {error.leftover && <LeftoverPasskeyLine />}
       {error.extensionAdvice && (
         <p

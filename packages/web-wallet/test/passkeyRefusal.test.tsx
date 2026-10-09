@@ -196,11 +196,14 @@ describe("PasskeyRefusal after a creation on this computer", () => {
       name: e.name,
       message: e.message,
       leftover: true,
+      belowMacFloor: e.belowMacFloor,
       route: "this-device",
       reach: "ok",
       ...over,
     }
   }
+  const whyLink = () =>
+    container.querySelector<HTMLAnchorElement>('[data-testid="passkey-apple-floor"] a')
 
   it("names the floor, links the cleanup, and offers the phone beside Try again", async () => {
     const onRetry = vi.fn()
@@ -210,6 +213,11 @@ describe("PasskeyRefusal after a creation on this computer", () => {
     )
     expect(container.querySelector("h2")?.textContent).toBe("Save the passkey somewhere else")
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("26.4.1")
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("an Apple bug")
+    expect(whyLink()!.textContent).toBe("Why Apple Passwords is refused on this Mac")
+    expect(whyLink()!.getAttribute("href")).toBe(
+      "https://docs.zk.money/docs/passkeys#save-somewhere-else",
+    )
     expect(container.querySelector('[data-testid="passkey-leftover"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="passkey-retry"]')).not.toBeNull()
     expect(phoneExit()!.textContent).toBe("Use my phone instead")
@@ -231,6 +239,21 @@ describe("PasskeyRefusal after a creation on this computer", () => {
     expect(phoneExit()).toBeNull()
     await act(async () => root.render(<PasskeyRefusal error={refused()} onRetry={() => {}} />))
     expect(phoneExit()).toBeNull()
+  })
+
+  it("links the reason only where the macOS floor is what refused Apple Passwords", async () => {
+    const withdrawn = new errors.LaptopPasskeyRefusedError("apple", ["gpm"], {
+      appleWithdrawn: true,
+    })
+    await act(async () =>
+      root.render(
+        <PasskeyRefusal
+          error={refused({ message: withdrawn.message, belowMacFloor: withdrawn.belowMacFloor })}
+          onRetry={() => {}}
+        />,
+      ),
+    )
+    expect(whyLink()).toBeNull()
   })
 
   it("offers the phone for any refusal of this computer's route, and not for the phone's own", async () => {

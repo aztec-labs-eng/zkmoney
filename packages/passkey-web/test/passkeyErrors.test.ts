@@ -31,13 +31,18 @@ describe("the laptop's own route refusals", () => {
     const floor = new LaptopPasskeyRefusedError("apple", ["gpm"])
     expect(floor.name).toBe("LaptopPasskeyRefusedError")
     expect(floor.kind).toBe("apple")
-    expect(floor.message).toContain("it needs macOS 26.4.1 or later.")
+    expect(floor.message).toContain(
+      "before macOS 26.4.1, an Apple bug can give a Mac the wrong secret key from a synced passkey.",
+    )
+    expect(floor.belowMacFloor).toBe(true)
     expect(floor.message).toContain("Google Password Manager (sign in to Chrome first)")
     expect(floor.message).toContain("or use your phone instead")
     expect(floor.message).not.toMatch(/choose Apple Passwords/)
     const withdrawn = new LaptopPasskeyRefusedError("apple", ["gpm"], { appleWithdrawn: true })
     expect(withdrawn.message).toContain("isn't available for a wallet on this browser yet")
     expect(withdrawn.message).not.toContain("26.4.1")
+    expect(withdrawn.belowMacFloor).toBe(false)
+    expect(new LaptopPasskeyRefusedError("unnamed", ["gpm"]).belowMacFloor).toBe(false)
   })
 
   it("explains an unnamed or off-route answer in plain words, naming the managers", () => {

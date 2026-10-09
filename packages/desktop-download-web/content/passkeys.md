@@ -72,7 +72,8 @@ passkey was saved there anyway. Sign up again and choose the QR code option, or 
 
 You chose to save the passkey on this computer, but the manager that took it can't hold a wallet's
 passkey here: Apple Passwords on a Mac below macOS 26.4.1 (those Macs can read
-the wrong secret key from a synced passkey), or a manager the browser didn't name, which is what a
+the wrong secret key from a synced passkey, an Apple bug described under
+[Your Mac's passkey does not open your wallet](#mac-wrong-key)), or a manager the browser didn't name, which is what a
 password manager's browser extension looks like. Sign up again and pick one of the managers the
 card names, or choose **Use my phone instead**. If the card says your password manager's extension
 answered, see [The 1Password extension gives no secret key](#1password-extension). The passkey that

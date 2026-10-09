@@ -78,6 +78,15 @@ export const LEFTOVER_PASSKEY_COPY = {
 } as const
 
 /**
+ * The link under an Apple Passwords refusal below the macOS floor (`belowMacFloor`), to the docs
+ * entry that says why. Each front builds the href from its passkeys docs URL and `anchor`.
+ */
+export const APPLE_FLOOR_COPY = {
+  link: "Why Apple Passwords is refused on this Mac",
+  anchor: "save-somewhere-else",
+} as const
+
+/**
  * The words around an Open in browser link. `hintAlone` stands where no link is shown. In X's app,
  * which drops the link, `xMenu` follows Copy link and `xMenuAlone` stands where no link is shown.
  */
