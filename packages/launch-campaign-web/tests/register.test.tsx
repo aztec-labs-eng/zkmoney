@@ -1730,6 +1730,7 @@ describe("the laptop help card after a closed sheet", () => {
       "alice",
       ["hybrid"],
       expect.any(Function),
+      expect.any(AbortSignal),
     )
     const card = { sheet_open: "10s_plus", sheet_route: "phone_qr", os }
     expect(helpPings().slice(1)).toEqual([
