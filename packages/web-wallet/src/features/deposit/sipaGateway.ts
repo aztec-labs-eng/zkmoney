@@ -227,11 +227,18 @@ export function saveCachedSipa(key: string, entry: CachedSipa): Promise<void> {
 }
 
 /**
- * How many broadcast addresses the pool keeps ready. A landed broadcast never expires — its L1
- * operation is on-chain and the relayer watches it with no listen timeout — so pooled entries are
- * good until popped. Each fill burns one sponsored-broadcast slot of the daily quota.
+ * How many broadcast addresses the pool keeps ready. Each fill burns one sponsored-broadcast slot
+ * of the daily quota.
  */
 export const SIPA_POOL_TARGET = 1
+
+const DAY_MS = 24 * 60 * 60_000
+
+/**
+ * Oldest a pooled address may be. The relayer drops a broadcast operation still waiting for funds
+ * after its max pending age, so an older address would take funds nobody sweeps.
+ */
+export const SIPA_POOL_MAX_AGE_MS = 14 * DAY_MS
 
 const poolStorageKey = (cacheKey: string) => `${cacheKey}.pool`
 
@@ -239,15 +246,18 @@ const poolStorageKey = (cacheKey: string) => `${cacheKey}.pool`
  * The pool of never-handed-out addresses, scoped by the same cache key as the single slot — a
  * deployment roll or account change orphans the whole batch at once. POOL MEMBERSHIP MEANS
  * BROADCAST: an entry is appended only after its broadcast tx mined, and the read drops anything
- * else, so every pooled address is sweepable the moment it is shown. Malformed entries are dropped
- * rather than failing the read: losing a pooled entry costs a proof, not funds.
+ * else, so every pooled address is sweepable the moment it is shown. Malformed and expired entries
+ * are dropped rather than failing the read, and leave storage on the next write: losing a pooled
+ * entry costs a proof, not funds.
  */
-export function readSipaPool(cacheKey: string): CachedSipa[] {
+export function readSipaPool(cacheKey: string, now: number = Date.now()): CachedSipa[] {
   try {
     const raw = walletStorage.getItem(poolStorageKey(cacheKey))
     if (!raw) return []
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.filter((e) => isCachedSipa(e) && e.published) : []
+    if (!Array.isArray(parsed)) return []
+    const oldestDay = (now - SIPA_POOL_MAX_AGE_MS) / DAY_MS
+    return parsed.filter((e) => isCachedSipa(e) && e.published && e.day > oldestDay)
   } catch {
     return []
   }
