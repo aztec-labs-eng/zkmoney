@@ -123,6 +123,10 @@ describe("laptopCreationFor", () => {
     // A Chromium with Chrome's user-agent token has no Google Password Manager.
     expect(laptopCreationFor(windows(chromium))).toEqual(tipsChrome)
     expect(laptopCreationFor(linux(chromium))).toEqual(tipsChrome)
+    // Nor has one whose brand only contains Chrome's name.
+    expect(laptopCreationFor(windows({ brand: "Not Google Chrome", version: "155" }))).toEqual(
+      tipsChrome,
+    )
     // On a Mac it can still save in Apple Passwords, as Edge and Brave can.
     expect(laptopCreationFor(mac("26.4.1", chromium))).toEqual({
       local: true,
