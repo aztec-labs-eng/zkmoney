@@ -254,6 +254,7 @@ describe("rebuildWithdrawals", () => {
       direction: "out",
       withdrawalLocalId: record.localId,
       escrow,
+      factory: FACTORY,
       nonce: NONCE,
       recipientCommitment: sky.recipientCommitment,
       amount: (6n * 10n ** 18n).toString(),

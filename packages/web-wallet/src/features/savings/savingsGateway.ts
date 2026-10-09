@@ -20,6 +20,7 @@ import {
   createOxideTeeSignerSource,
   loadOxideManifestTuple,
   quoteSavingsMove,
+  readSkyFactoryPortals,
   readSavingsPosition,
   readSavingsVault,
   resolveSkyFactory,
@@ -28,6 +29,7 @@ import {
   tupleField,
   type SavingsDeployments,
   type SavingsDirection,
+  type SavingsMoveDestination,
   type SavingsMoveRecord,
   type SavingsMoveStorage,
   type SavingsMoveStage,
@@ -309,6 +311,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       nonce: build.nonce,
       recipientCommitment: build.recipientCommitment,
       amount: amount.toString(),
+      factory: build.skyMove.factory,
       depositScanFrom,
       depositScanFloor: depositScanFrom,
       startTime: record.startTime,
@@ -382,6 +385,21 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     )
   }
 
+  // An older move's escrow deposits into the portals its factory was built with, kept per factory
+  // and per portal for the page.
+  const factoryPortals = new Map<string, ReturnType<typeof readSkyFactoryPortals>>()
+  const olderDestinations = new Map<string, Promise<SavingsMoveDestination>>()
+  const cachedOnce = <T>(cache: Map<string, Promise<T>>, key: string, make: () => Promise<T>) => {
+    let value = cache.get(key)
+    if (!value) {
+      const made = make()
+      cache.set(key, made)
+      made.catch(() => cache.delete(key))
+      value = made
+    }
+    return value
+  }
+
   let waitingForKey = false
   const settle = async () => {
     const masterSecret = await getAuthService().getSecretKey()
@@ -415,6 +433,32 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         recipient: deps.account.getAddress(),
         main: destination(main, async () => deps.tokenService),
         savings: destination(savings, savingsToken),
+        destinationFor: async (move) => {
+          const current =
+            move.direction === "in"
+              ? destination(savings, savingsToken)
+              : destination(main, async () => deps.tokenService)
+          const portals = await cachedOnce(factoryPortals, move.factory.toLowerCase(), () =>
+            readSkyFactoryPortals(client, move.factory),
+          )
+          const portal = move.direction === "in" ? portals.sUsdsPortal : portals.daiPortal
+          if (portal.toLowerCase() === current.portal.toLowerCase()) return current
+          return cachedOnce(olderDestinations, portal.toLowerCase(), async () => {
+            const tuple = await loadOxideManifestTuple({
+              manifestUrl: config.oxideProfile.manifestUrl,
+              portal,
+              network: config.network,
+            })
+            const token = once(() =>
+              TokenService.create(
+                deps.wallet,
+                deps.account,
+                AztecAddress.fromStringUnsafe(tuple.l2Token),
+              ),
+            )
+            return destination(tuple, token)
+          })
+        },
       },
       withdrawals.list(),
       (move, err) => console.warn(`[savingsGateway] claim for move ${move.escrow} refused:`, err),

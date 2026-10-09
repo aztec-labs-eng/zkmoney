@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   signerLoad: vi.fn(),
   signerOpts: vi.fn(),
   loadTuple: vi.fn(),
+  settle: vi.fn(),
+  portals: vi.fn(),
   quote: vi.fn(),
   setTeeSigner: vi.fn(),
   runBurn: vi.fn(),
@@ -41,6 +43,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   },
   quoteSavingsMove: h.quote,
   loadOxideManifestTuple: h.loadTuple,
+  settleSavingsMoves: h.settle,
+  readSkyFactoryPortals: h.portals,
+  readSavingsVault: async () => `0x${"cc".repeat(20)}`,
   resolveSkyFactory: async () => ({}),
   buildSavingsMove: async () => ({
     escrow: `0x${"ee".repeat(20)}`,
@@ -78,11 +83,14 @@ vi.mock("../src/features/operations/operations", async (importOriginal) => ({
   runOperation: (_meta: unknown, run: (op: unknown) => unknown) => run({ operationId: "op-1" }),
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({
-  getWithdrawalStore: () => ({ get: () => undefined }),
+  getWithdrawalStore: () => ({ get: () => undefined, load: async () => {}, list: () => [] }),
   noteSponsoredMine: () => {},
   ownSwapRecoverer: async () => ({ secret: {}, account: {} }),
   runBurn: h.runBurn,
   withdrawalOptions: async () => ({}),
+}))
+vi.mock("../src/platform/auth/useAuthenticator", () => ({
+  getAuthService: () => ({ getSecretKey: async () => ({}) }),
 }))
 vi.mock("../src/features/savings/savingsMoveStore", () => ({ getSavingsMoveStore: () => moves }))
 
@@ -195,5 +203,30 @@ describe("createSavingsSource move", () => {
     const current = await savingsFinalizeDeployment({ node: {} } as never, {})
     expect(current.tuple).toBe(TUPLE)
     expect(h.loadTuple).not.toHaveBeenCalled()
+  })
+
+  it("settles an older move on the deployment its factory deposits into, and a current one on the current", async () => {
+    const OLD = `0x${"0b".repeat(20)}`
+    const older = { ...TUPLE, portal: OLD, l2Token: `0x${"0c".repeat(32)}` }
+    h.loadTuple.mockResolvedValue(older)
+    h.portals.mockImplementation(async (_client: unknown, factory: string) =>
+      factory === "0xold"
+        ? { daiPortal: TUPLE.portal, sUsdsPortal: OLD }
+        : { daiPortal: TUPLE.portal, sUsdsPortal: TUPLE.portal },
+    )
+    await source().settle()
+    const { destinationFor } = h.settle.mock.calls[0][1] as {
+      destinationFor: (move: object) => Promise<{ portal: string }>
+    }
+    const old = await destinationFor({ direction: "in", factory: "0xold" })
+    expect(old.portal).toBe(OLD)
+    expect(h.loadTuple).toHaveBeenCalledWith(expect.objectContaining({ portal: OLD }))
+    // Cached per factory and per portal for the page.
+    await destinationFor({ direction: "in", factory: "0xold" })
+    expect(h.portals).toHaveBeenCalledTimes(1)
+    expect(h.loadTuple).toHaveBeenCalledTimes(1)
+    const current = await destinationFor({ direction: "in", factory: "0xnew" })
+    expect(current.portal).toBe(TUPLE.portal)
+    expect(h.loadTuple).toHaveBeenCalledTimes(1)
   })
 })
