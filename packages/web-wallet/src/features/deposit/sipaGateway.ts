@@ -232,13 +232,13 @@ export function saveCachedSipa(key: string, entry: CachedSipa): Promise<void> {
  */
 export const SIPA_POOL_TARGET = 1
 
+const DAY_MS = 24 * 60 * 60_000
+
 /**
  * Oldest a pooled address may be. The relayer drops a broadcast operation still waiting for funds
  * after its max pending age, so an older address would take funds nobody sweeps.
  */
 export const SIPA_POOL_MAX_AGE_MS = 14 * DAY_MS
-
-const DAY_MS = 24 * 60 * 60_000
 
 const poolStorageKey = (cacheKey: string) => `${cacheKey}.pool`
 
@@ -255,11 +255,9 @@ export function readSipaPool(cacheKey: string, now: number = Date.now()): Cached
     const raw = walletStorage.getItem(poolStorageKey(cacheKey))
     if (!raw) return []
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed)
-      ? parsed.filter(
-          (e) => isCachedSipa(e) && e.published && now - e.day * DAY_MS < SIPA_POOL_MAX_AGE_MS,
-        )
-      : []
+    if (!Array.isArray(parsed)) return []
+    const oldestDay = (now - SIPA_POOL_MAX_AGE_MS) / DAY_MS
+    return parsed.filter((e) => isCachedSipa(e) && e.published && e.day > oldestDay)
   } catch {
     return []
   }
