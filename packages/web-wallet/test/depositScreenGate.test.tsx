@@ -129,9 +129,6 @@ const { getBroadcastLedger, resetBroadcastsForTests } = await import(
   "../src/features/broadcasts/broadcasts"
 )
 const { getConfig } = await import("../src/config/env")
-const { isActivationPromptOpen, resetActivationPrompt } = await import(
-  "../src/features/onboarding/activationPrompt"
-)
 import { seedBootConfig } from "./seedBootConfig"
 
 /**
@@ -145,7 +142,9 @@ describe("DepositScreen — claiming gate", () => {
   let container: HTMLDivElement
   let root: Root
 
-  async function seedPendingClaim(over: { fundedAt?: number } = { fundedAt: Date.now() }) {
+  async function seedPendingClaim(
+    over: { fundedAt?: number; l1ChainId?: number } = { fundedAt: Date.now() },
+  ) {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     const store = getPendingStore()
@@ -198,7 +197,6 @@ describe("DepositScreen — claiming gate", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetBroadcastsForTests()
-    resetActivationPrompt()
     l1.account = null
     l1.pickerOpen = false
     container = document.createElement("div")
@@ -361,24 +359,39 @@ describe("DepositScreen — claiming gate", () => {
     expect(depositAddress).not.toHaveBeenCalled()
   })
 
-  it("opens the registration's deposit from the coins and the connect link while the name is owed its deposit", async () => {
-    await seedPendingClaim({})
+  it("shows the registration's own address from the coins while the name is owed its deposit", async () => {
+    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
     await render()
+    await dismissDisclaimer()
 
     expect(container.textContent).not.toContain("still being claimed")
     expect(tagRow()?.textContent).toBe("Your name@aliceChoose your own")
     await act(async () => tagRow()!.querySelector("button")!.click())
     expect(document.querySelector("dialog[aria-label='Choose your name']")).not.toBeNull()
     await act(async () => coinRow()!.click())
-    expect(isActivationPromptOpen()).toBe(true)
+    expect(container.innerHTML).toContain(`0x${"5a".repeat(20)}`)
+    expect(container.querySelector("[data-testid='activation-sheet']")).toBeNull()
 
-    resetActivationPrompt()
     const connect = container.querySelector<HTMLButtonElement>(
       "[data-testid='deposit-connect-link']",
     )
+    expect(connect!.disabled).toBe(false)
     await act(async () => connect!.click())
-    expect(isActivationPromptOpen()).toBe(true)
-    expect(l1.connect).not.toHaveBeenCalled()
+    expect(l1.connect).toHaveBeenCalled()
+    expect(depositAddress).not.toHaveBeenCalled()
+  })
+
+  it("sends an owed registration the deposit screen cannot take to its pending step", async () => {
+    await seedPendingClaim({ l1ChainId: 1 })
+    await render()
+
+    expect(container.textContent).toContain("Your registration for @alice needs a check")
+    expect(coinRow()).toBeNull()
+    const check = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Check registration",
+    )
+    await act(async () => check!.click())
+    expect(navigate).toHaveBeenCalledWith("/claim/alice")
     expect(depositAddress).not.toHaveBeenCalled()
   })
 

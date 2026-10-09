@@ -2,7 +2,6 @@ import { GradientInitialAvatar, Icon, ZkMoneyRoot } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { ShareTagModal } from "../features/contacts/ShareTagModal"
-import { RegistrationDepositPrompt } from "../features/onboarding/RegistrationDepositPrompt"
 import { useRegistrationDepositOwed } from "../features/onboarding/openRegistration"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadOnboardedIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
@@ -356,7 +355,6 @@ export function SidebarLayout({
           .join(" ")}
       >
         <div className="ww-shell__glow" aria-hidden />
-        <RegistrationDepositPrompt />
         {phone
           ? open && <MobileMenu onClose={() => setOpen(false)}>{navigation}</MobileMenu>
           : navigation}

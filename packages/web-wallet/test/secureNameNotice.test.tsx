@@ -137,9 +137,6 @@ const { stashClaimLink, stashTicketSignup } = await import("../src/features/payl
 const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPrompt")
 const { startClaim, endClaim } = await import("../src/features/paylink/runningClaims")
 const { ActivationHome } = await import("../src/features/onboarding/ActivationHome")
-const { isActivationPromptOpen, resetActivationPrompt } = await import(
-  "../src/features/onboarding/activationPrompt"
-)
 
 /** The caller's card for the plain deposit ask, showing the note the notice hands it. */
 const ASK = "Deposit funds."
@@ -661,7 +658,6 @@ describe("ActivationHome", () => {
       await getPendingStore().upsert(ACCOUNT, over, record(over))
     })
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
-    resetActivationPrompt()
     await act(async () => {
       root.render(
         <MemoryRouter>
@@ -688,7 +684,6 @@ describe("ActivationHome", () => {
       container.querySelector<HTMLButtonElement>('[data-testid="activation-deposit"]')!.click(),
     )
     expect(h.navigate).toHaveBeenCalledWith("/deposit")
-    expect(isActivationPromptOpen()).toBe(false)
   })
 
   it("keeps the notice for a deposit the deposit card cannot take", async () => {
@@ -772,11 +767,11 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
         feeWaived: false,
       }),
     )
-  const renderHome = (onActivate: () => void) =>
+  const renderHome = () =>
     act(async () => {
       root.render(
         <MemoryRouter>
-          <SecureNameNoticeCard onActivate={onActivate} ask={ask} />
+          <SecureNameNoticeCard ask={ask} />
         </MemoryRouter>,
       )
     })
@@ -791,8 +786,7 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
       saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
       liveTerms()
       await getPendingStore().upsert(ACCOUNT, {}, record({ broadcast: false, ...over }))
-      const onActivate = vi.fn()
-      await renderHome(onActivate)
+      await renderHome()
       await settleReads()
       const text = container.textContent!
       expect(text).toContain("Activate account")
@@ -800,7 +794,6 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
       expect(text).toContain("Your deposit address was not published. Check on it to try again.")
       expect(notice("deposit-ask")).toBeUndefined()
       await act(async () => container.querySelector("button")!.click())
-      expect(onActivate).not.toHaveBeenCalled()
       expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
     },
   )
@@ -813,8 +806,7 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     liveTerms()
     await getPendingStore().upsert(ACCOUNT, {}, record(over))
-    const onActivate = vi.fn()
-    await renderHome(onActivate)
+    await renderHome()
     await settleReads()
     expect(notice("deposit-ask")).toContain(ASK)
     expect(container.textContent).not.toContain("was not published")
@@ -829,12 +821,10 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
       }),
     )
     await getPendingStore().upsert(ACCOUNT, {}, record({ broadcast: false, retries: 3 }))
-    const onActivate = vi.fn()
-    await renderHome(onActivate)
+    await renderHome()
     expect(container.textContent).toContain("Refresh your deposit")
     expect(container.textContent).not.toContain("was not published")
     await act(async () => container.querySelector("button")!.click())
-    expect(onActivate).not.toHaveBeenCalled()
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
 })
@@ -853,11 +843,11 @@ describe("SecureNameNoticeCard — swept deposit", () => {
       }),
     )
   }
-  const renderHome = (onActivate: () => void) =>
+  const renderHome = () =>
     act(async () => {
       root.render(
         <MemoryRouter>
-          <SecureNameNoticeCard onActivate={onActivate} ask={ask} />
+          <SecureNameNoticeCard ask={ask} />
         </MemoryRouter>,
       )
     })
@@ -881,43 +871,40 @@ describe("SecureNameNoticeCard — swept deposit", () => {
     },
   )
 
-  // Until a tick promotes the record the sheet confirms the deposit; after, its step follows it.
   it.each([
     // The L1 watcher stamped it; no detection tick has promoted the record yet.
-    ["a deposit the L1 watcher saw", { fundedAt: Date.now() }, "sheet"],
+    ["a deposit the L1 watcher saw", { fundedAt: Date.now() }],
     [
       "a funded claim whose address never published",
       { phase: "funded", fundedAt: Date.now(), broadcast: false },
-      "step",
     ],
-  ] as const)("%s is reported, not asked for again, and opens its %s", async (_, over, opens) => {
-    paidName()
-    await getPendingStore().upsert(ACCOUNT, {}, record(over))
-    const onActivate = vi.fn()
-    await renderHome(onActivate)
-    await settleReads()
-    expectReported()
-    await act(async () => container.querySelector("button")!.click())
-    expect(onActivate).toHaveBeenCalledTimes(opens === "sheet" ? 1 : 0)
-    expect(h.navigate.mock.calls).toEqual(opens === "sheet" ? [] : [["/claim/taga"]])
-  })
+  ] as const)(
+    "%s is reported, not asked for again, and opens its pending step",
+    async (_, over) => {
+      paidName()
+      await getPendingStore().upsert(ACCOUNT, {}, record(over))
+      await renderHome()
+      await settleReads()
+      expectReported()
+      await act(async () => container.querySelector("button")!.click())
+      expect(h.navigate.mock.calls).toEqual([["/claim/taga"]])
+    },
+  )
 
-  it("a swept deposit is neither stale nor unpublished, and still opens the sheet", async () => {
+  it("a swept deposit is neither stale nor unpublished, and opens its pending step", async () => {
     paidName(Math.floor(Date.now() / 1000) - 60)
     await getPendingStore().upsert(
       ACCOUNT,
       {},
       record({ broadcast: false, retries: 3, sweptAt: Date.now(), sweepTxHash: SWEEP }),
     )
-    const onActivate = vi.fn()
-    await renderHome(onActivate)
+    await renderHome()
     await settleReads()
     expectReported()
     expect(container.textContent).not.toContain("Refresh your deposit")
     expect(container.textContent).not.toContain("was not published")
     await act(async () => container.querySelector("button")!.click())
-    expect(onActivate).toHaveBeenCalledTimes(1)
-    expect(h.navigate).not.toHaveBeenCalled()
+    expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
 })
 
@@ -1047,15 +1034,14 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
     expect(container.textContent).toContain("was not published")
   })
 
-  it("opens the link's review when the link is on this tab, else the activation prompt", async () => {
+  it("opens the link's review when the link is on this tab, else the pending step", async () => {
     await pendingName()
     ticketTerms()
     stash()
-    const onActivate = vi.fn()
     await act(async () => {
       root.render(
         <MemoryRouter>
-          <SecureNameNoticeCard onActivate={onActivate} ask={ask} />
+          <SecureNameNoticeCard ask={ask} />
         </MemoryRouter>,
       )
     })
@@ -1065,16 +1051,14 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
     })
     // The review with the claim's step and status, in the one place that owns the claim.
     expect(takeClaimPromptRequest()).toBe("paylink-frag")
-    expect(onActivate).not.toHaveBeenCalled()
     expect(h.navigate).not.toHaveBeenCalled()
 
-    // Without the link on this tab, the activation prompt says how to get it back.
+    // Without the link on this tab, the pending step says how to get it back.
     sessionStorage.clear()
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="secure-name-notice"]')!.click()
     })
     expect(takeClaimPromptRequest()).toBeNull()
-    expect(onActivate).toHaveBeenCalledOnce()
-    expect(h.navigate).not.toHaveBeenCalled()
+    expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
 })

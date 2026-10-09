@@ -98,13 +98,7 @@ function subscribeRailStage(onChange: () => void): () => void {
  * waiver note; a quote to refresh, paused registrations and an unpublished address are banners that
  * lead to the pending step. Once funds are in it reads as claiming until the name registers.
  */
-export function SecureNameNoticeCard({
-  onActivate,
-  ask,
-}: {
-  onActivate?: () => void
-  ask: (note: string) => ReactNode
-}) {
+export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode }) {
   const navigate = useNavigate()
   const config = getConfig()
   const escalated = useRegistrationEscalated()
@@ -206,9 +200,7 @@ export function SecureNameNoticeCard({
         data-testid="secure-name-notice"
         data-ticket-state={ticket.state}
         aria-label={`Activate @${record.tag}`}
-        onClick={() =>
-          openTicketClaimReview() || (onActivate ? onActivate() : navigate(`/claim/${record.tag}`))
-        }
+        onClick={() => openTicketClaimReview() || navigate(`/claim/${record.tag}`)}
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">{title}</span>
@@ -280,14 +272,7 @@ export function SecureNameNoticeCard({
         className="zkm-btn-reset ww-banner ww-banner--activate"
         data-testid="claiming-notice"
         aria-label={`Claiming @${record.tag}`}
-        // The sheet holds a registration only while it awaits its deposit; a promoted one is
-        // followed on its pending step.
-        onClick={() =>
-          openTicketClaimReview() ||
-          (onActivate && record.phase === "awaiting_deposit"
-            ? onActivate()
-            : navigate(`/claim/${record.tag}`))
-        }
+        onClick={() => openTicketClaimReview() || navigate(`/claim/${record.tag}`)}
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">Claiming @{record.tag}</span>

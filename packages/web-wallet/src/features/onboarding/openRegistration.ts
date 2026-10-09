@@ -66,7 +66,7 @@ function openRegistrationKey(): string | null {
 }
 
 /** Whether the active wallet owes its registration deposit: the gate that sends an action to the
- *  activation prompt instead. */
+ *  deposit screen instead. */
 export function useRegistrationDepositOwed(): boolean {
   return useSyncExternalStore(subscribeRegistrationStage, () => {
     const open = openRegistration()
