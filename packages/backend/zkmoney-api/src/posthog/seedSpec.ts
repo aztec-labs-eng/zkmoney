@@ -610,62 +610,24 @@ export const DASHBOARDS: DashboardSpec[] = [
   {
     name: "Onboarding",
     description:
-      "Wallet signup steps (docs/analytics/dashboards.md §1). Funnels follow each device through the wallet's anonymous device id. The wallet asks for analytics consent at the end of signup and never sends earlier events, so the step panels only see signups from browsers that had already agreed. A first signup is first seen at wallet_entered.",
+      "Wallet signup timings and failures (docs/analytics/dashboards.md §1). The signup steps carry no identifier and report whatever the analytics answer, so these panels count events, not devices; the daily step counts are on the Signup funnel dashboard. Failed actions and the passkey lookup are usage events, sent only with consent.",
     insights: [
-      {
-        name: "Onboarding funnel",
-        description:
-          "Only signups from browsers that had already agreed to analytics. A first signup is asked at its end, so its steps are never sent and do not count as drop-off. The steps are the ones every signup sends: signups without a tag skip the handle check and tag events. named splits signups that claimed a tag from those that did not.",
-        query: funnel(
-          [
-            ev("onboarding_started", { label: "Onboarding started" }),
-            ev("onboarding_account_created", { label: "Account created" }),
-            ev("onboarding_completed", { label: "Onboarding completed" }),
-          ],
-          { breakdown: "named" },
-        ),
-      },
       {
         name: "Wallet entries by source",
         formerNames: ["Entry cohorts (campaign crossing)"],
         description:
-          "Signups that entered the wallet with analytics on (wallet_entered), by where they came from: the campaign, a shared claim link or direct. entry=campaign comes from a fixed src=campaign value on the campaign link, so it splits groups, not users. Signups that declined analytics are not counted.",
+          "Signups entering the wallet (wallet_entered), by entry: direct or a shared claim link (link). Every signup reports, once per account; counts are events, not people.",
         query: trends([ev("wallet_entered", { label: "Wallet entries" })], {
           breakdown: ["entry"],
         }),
       },
       {
-        name: "Admission outcomes",
+        name: "Completions and pending tag claims",
         description:
-          "Admission checks by outcome and by where they ran (surface). surface=gate is the wallet gate turning a user away; it runs no check, so its outcome is unknown.",
-        query: trends([ev("admission_checked", { label: "Admission checks" })], {
-          breakdown: ["outcome", "surface"],
-        }),
-      },
-      {
-        name: "Tag branch",
-        description:
-          "Account creation, then a tag claim confirmed during signup, then completion with a tag. onboarding_account_created does not say whether the signup has a tag, so step 1 counts every observed account creation: read the conversion as a share of all account creations. A claim the bundler still held at the end completes in the custody path panel. Only browsers that had already agreed to analytics.",
-        query: funnel([
-          ev("onboarding_account_created", { label: "Account created" }),
-          ev("onboarding_tag_claimed", { label: "Tag claimed" }),
-          ev("onboarding_completed", {
-            label: "Completed with a tag",
-            filters: [where("named", true)],
-          }),
-        ]),
-      },
-      {
-        name: "Tag branch (custody path)",
-        description:
-          "Signups with a tag whose claim the bundler still held when signup ended; the confirmation arrives later as onboarding_tag_claimed. As in Tag branch, step 1 counts every observed account creation, so the conversion is a share of all account creations. Only browsers that had already agreed to analytics.",
-        query: funnel([
-          ev("onboarding_account_created", { label: "Account created" }),
+          "Completed signups, and signups whose tag claim the bundler still held when signup ended; their confirmation arrives later as onboarding_tag_claimed.",
+        query: trends([
+          ev("onboarding_completed", { label: "Completed" }),
           ev("onboarding_tag_custody", { label: "Tag claim pending" }),
-          ev("onboarding_completed", {
-            label: "Completed with a tag",
-            filters: [where("named", true)],
-          }),
         ]),
       },
       {
@@ -786,24 +748,14 @@ group by day order by day desc`,
     name: "Registration deposit",
     formerNames: ["Registration deposit (deposit-to-skip)"],
     description:
-      "The campaign's paid admission: after creating the account and before the tag is claimed, a user can pay a deposit to skip the waitlist (docs/analytics/dashboards.md §1b). No event carries an address or amount. Shown, funded and swept are each sent once per registration. A first signup is asked for consent at its end, so its terms and deposit are not sent, though a later sweep can be. Read the panels as browsers that had already agreed.",
+      "The deposit that registers a new account's tag (docs/analytics/dashboards.md §1b). Shown, funded, swept and lapsed are signup steps: every signup reports them once per registration, with no identifier and no address or amount, so they count events, not devices. Accepted terms and failed actions are usage events, sent only with consent.",
     insights: [
-      {
-        name: "Deposit-to-skip funnel",
-        description: "Per device, from accepting the terms to the swept deposit.",
-        query: funnel([
-          ev("registration_terms_accepted", { label: "Terms accepted" }),
-          ev("registration_deposit_shown", { label: "Deposit address shown" }),
-          ev("registration_deposit_funded", { label: "Deposit funded" }),
-          ev("registration_deposit_swept", { label: "Deposit swept" }),
-        ]),
-      },
       {
         name: "Deposit intent at terms",
         description:
-          "Accepted terms, by whether the user chose to pay the deposit (deposit_intent) and by fee_waived, the hint passed from the campaign.",
+          "Accepted terms, by whether the user chose to pay the deposit (deposit_intent).",
         query: trends([ev("registration_terms_accepted", { label: "Terms accepted" })], {
-          breakdown: ["deposit_intent", "fee_waived"],
+          breakdown: ["deposit_intent"],
         }),
       },
       {
@@ -1286,31 +1238,16 @@ group by week order by week desc`,
   {
     name: "Activation",
     description:
-      "Whether a device reaches a deposit and a send, and how fast (docs/analytics/dashboards.md §6). Per device, using the wallet's anonymous device id, from browsers that agreed to analytics. A new wallet is first seen at wallet_entered, when signup ends with consent; its signup and first boot are never sent. First means first observed: events before consent or from another browser are not seen.",
+      "Whether a device reaches a deposit and a send, and how fast (docs/analytics/dashboards.md §6). Per device, using the wallet's anonymous device id, from browsers that agreed to analytics. A new wallet is first seen at its first boot after consent, which is asked once onboarding ends; its signup is on the Signup funnel dashboard. First means first observed: events before consent or from another browser are not seen.",
     insights: [
       {
         name: "Wallet boot → deposit → send (30 days)",
         formerNames: ["Session funnel"],
         description:
-          "Per device: a wallet boot, then a swept deposit, then a send, within 30 days. The steps can happen on different visits, so this is not a session. A new wallet's first boot comes before consent, so it is seen from a later boot. The New wallet activation funnel follows new wallets from their first entry.",
+          "Per device: a wallet boot, then a swept deposit, then a send, within 30 days. The steps can happen on different visits, so this is not a session. A new wallet's first boot comes before consent, so it is seen from a later boot.",
         query: funnel(
           [
             ev("pxe_boot_completed", { label: "Wallet booted" }),
-            ev("deposit_swept", { label: "Deposit swept" }),
-            ev("send_submitted", { label: "Sent funds" }),
-          ],
-          {
-            windowDays: 30,
-          },
-        ),
-      },
-      {
-        name: "New wallet activation funnel",
-        description:
-          "Per device, from a new wallet's first entry with analytics on (wallet_entered) to a swept deposit to a send, within 30 days. Nothing before the entry is sent, and sends from other browsers are not seen.",
-        query: funnel(
-          [
-            ev("wallet_entered", { label: "Entered wallet" }),
             ev("deposit_swept", { label: "Deposit swept" }),
             ev("send_submitted", { label: "Sent funds" }),
           ],
@@ -1350,15 +1287,15 @@ order by week desc`,
         name: "Time to first observed funding",
         formerNames: ["Time-to-first-funding"],
         description:
-          "Hours from a device's first observed wallet_entered to its first observed funded deposit, and to its first observed swept deposit, by week of funding. First events are looked up over all history; dashboard filters choose which first fundings count. A device funded before it entered is left out, since that funding was never sent.",
+          "Hours from a device's first observed wallet boot to its first observed funded deposit, and to its first observed swept deposit, by week of funding. First events are looked up over all history; dashboard filters choose which first fundings count. A device funded before its first observed boot is left out.",
         query: hogql(
           `
 select toStartOfWeek(f.at) as week,
   count() as newly_funded_devices,
-  round(median(toUnixTimestamp(f.at) - toUnixTimestamp(o.at)) / 3600, 1) as onboard_to_funded_p50_hours,
-  round(quantile(0.9)(toUnixTimestamp(f.at) - toUnixTimestamp(o.at)) / 3600, 1) as onboard_to_funded_p90_hours,
-  round(medianIf(toUnixTimestamp(s.at) - toUnixTimestamp(o.at), s.at >= o.at) / 3600, 1) as onboard_to_swept_p50_hours,
-  round(quantileIf(0.9)(toUnixTimestamp(s.at) - toUnixTimestamp(o.at), s.at >= o.at) / 3600, 1) as onboard_to_swept_p90_hours
+  round(median(toUnixTimestamp(f.at) - toUnixTimestamp(o.at)) / 3600, 1) as boot_to_funded_p50_hours,
+  round(quantile(0.9)(toUnixTimestamp(f.at) - toUnixTimestamp(o.at)) / 3600, 1) as boot_to_funded_p90_hours,
+  round(medianIf(toUnixTimestamp(s.at) - toUnixTimestamp(o.at), s.at >= o.at) / 3600, 1) as boot_to_swept_p50_hours,
+  round(quantileIf(0.9)(toUnixTimestamp(s.at) - toUnixTimestamp(o.at), s.at >= o.at) / 3600, 1) as boot_to_swept_p90_hours
 from (
   select distinct_id, min(timestamp) as at
   from events where event = 'deposit_funded' group by distinct_id
@@ -1369,7 +1306,7 @@ join (
 ) r on r.distinct_id = f.distinct_id
 join (
   select distinct_id, min(timestamp) as at
-  from events where event = 'wallet_entered' group by distinct_id
+  from events where event = 'pxe_boot_completed' group by distinct_id
 ) o on o.distinct_id = f.distinct_id
 left join (
   select distinct_id, min(timestamp) as at
@@ -1604,7 +1541,7 @@ order by week`,
   {
     name: "Campaign — waitlist funnel",
     description:
-      "Browser events from the launch campaign site. They carry no identifier and share one distinct_id, so panels count events, not people or per-person paths; a reload counts again. Wallet outcomes are on the Onboarding and Registration deposit dashboards, from browsers with analytics consent only. See docs/analytics/campaign-dashboards.md §6.",
+      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Browser events from the launch campaign site. They carry no identifier and share one distinct_id, so panels count events, not people or per-person paths; a reload counts again. Wallet outcomes are on the Onboarding and Registration deposit dashboards, from browsers with analytics consent only. See docs/analytics/campaign-dashboards.md §6.",
     insights: [
       {
         name: "Waitlist funnel",
@@ -1863,7 +1800,7 @@ group by day order by day desc`,
   {
     name: "Campaign — queue mechanics",
     description:
-      "Daily facts copied from the campaign database. They are dated to the day, share one distinct_id and have a fixed set of properties, so they show counts, not people. Ask per-user questions in Postgres. Facts carry no platform, so a platform filter hides them. Earned tags, paid entries and operator grants are separate routes. See docs/analytics/campaign-dashboards.md §7.",
+      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Daily facts copied from the campaign database. They are dated to the day, share one distinct_id and have a fixed set of properties, so they show counts, not people. Ask per-user questions in Postgres. Facts carry no platform, so a platform filter hides them. Earned tags, paid entries and operator grants are separate routes. See docs/analytics/campaign-dashboards.md §7.",
     insights: [
       {
         name: "Daily campaign signups by source",
