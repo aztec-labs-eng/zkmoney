@@ -5,6 +5,8 @@ import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import { normalizeTag, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { Modal } from "../../ui/Modal"
+import { InviteFriendActions, InviteFriendRow } from "../invite/InviteFriendRow"
+import { useInvite } from "../invite/useInvite"
 import { usdFigure } from "../../ui/format"
 import { chooseOwnName } from "./chooseOwnName"
 import { useNameAvailability } from "./nameAvailability"
@@ -22,19 +24,25 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
   const [typed, setTyped] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const [route, setRoute] = useState<"invite" | "pay">("pay")
+  const invite = useInvite()
   const name = normalizeTag(typed)
   const fresh = name !== null && name !== tag
   const { status, checking } = useNameAvailability(typed, fresh)
   const available = fresh && !checking && status === "available"
 
-  const pay = async () => {
+  const deposit = () => {
+    onClose()
+    if (pathname !== "/deposit") navigate("/deposit")
+  }
+
+  const claim = async (earned: boolean) => {
     if (!available || !name || !obsidionAccount || !obsidionWallet) return
     setBusy(true)
     setError(undefined)
     try {
-      await chooseOwnName(name, obsidionAccount, obsidionWallet)
-      onClose()
-      if (pathname !== "/deposit") navigate("/deposit")
+      await chooseOwnName(name, obsidionAccount, obsidionWallet, earned)
+      deposit()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setBusy(false)
@@ -77,30 +85,54 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
         />
       )}
       <p className="ww-choose-name__label">How to get it</p>
-      <div className="ww-choose-name__route" role="radio" aria-checked="true">
+      <InviteFriendRow
+        invite={invite}
+        selected={route === "invite"}
+        onSelect={() => setRoute("invite")}
+      />
+      <button
+        type="button"
+        role="radio"
+        aria-checked={route === "pay"}
+        className="zkm-btn-reset ww-choose-name__route"
+        onClick={() => setRoute("pay")}
+      >
         <span className="ww-choose-name__dot" />
         <span>Pay</span>
         <b>{PAY_PRICE}</b>
-      </div>
+      </button>
       {error && (
         <p className="ww-invite__error" role="alert">
           {error}
         </p>
       )}
-      <PrimaryGradientButton
-        title={`Add ${PAY_PRICE} to my deposit`}
-        isDisabled={!available}
-        isLoading={busy}
-        onClick={() => void pay()}
-      />
-      <button
-        type="button"
-        className="zkm-btn-reset ww-deposit__link"
-        disabled={busy}
-        onClick={onClose}
-      >
-        Keep @{tag}
-      </button>
+      {route === "invite" ? (
+        <InviteFriendActions
+          invite={invite}
+          tag={tag}
+          name={available ? name : null}
+          busy={busy}
+          onClaim={() => void claim(true)}
+          onDeposit={deposit}
+        />
+      ) : (
+        <>
+          <PrimaryGradientButton
+            title={`Add ${PAY_PRICE} to my deposit`}
+            isDisabled={!available}
+            isLoading={busy}
+            onClick={() => void claim(false)}
+          />
+          <button
+            type="button"
+            className="zkm-btn-reset ww-deposit__link"
+            disabled={busy}
+            onClick={onClose}
+          >
+            Keep @{tag}
+          </button>
+        </>
+      )}
     </Modal>
   )
 }

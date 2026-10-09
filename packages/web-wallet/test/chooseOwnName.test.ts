@@ -73,6 +73,22 @@ describe("chooseOwnName", () => {
     expect(loadWalletIdentity()).toMatchObject({ handle: "river", pending: true })
   })
 
+  it("asks for the earned schedule when the name is free", async () => {
+    await seed()
+    const replaced = getPendingStore().current()
+    await chooseOwnName("river", account, wallet, true)
+    expect(h.claimTag).toHaveBeenCalledWith(
+      "river",
+      h.keys,
+      getConfig(),
+      wallet,
+      undefined,
+      true,
+      undefined,
+      replaced,
+    )
+  })
+
   it("refuses once the first deposit has reached the address", async () => {
     await seed({ fundedAt: Date.now() })
     await expect(chooseOwnName("river", account, wallet)).rejects.toThrow("cannot change")
