@@ -4,6 +4,7 @@ import * as errors from "../src/policy/passkeyErrors.js"
 import { MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "../src/policy/passkeyCapabilities.js"
 import {
   APPLE_FLOOR_COPY,
+  CHROME_REFUSAL_COPY,
   EXTENSION_ADVICE_COPY,
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
@@ -336,7 +337,8 @@ describe("copy", () => {
     }
     // A laptop that may not create on its own manager reads today's steps whatever it says.
     for (const creation of [
-      { local: false, chromeTip: true },
+      { local: false, chromeTip: "apple" },
+      { local: false, chromeTip: "gpm" },
       { local: false, chromeTip: false },
     ] as const) {
       expect(stepsCopyFor("ok", creation)).toBe(PHONE_STEPS_COPY)
@@ -399,13 +401,22 @@ describe("copy", () => {
       expect(
         supportedFor({ ...macChrome, managers: ["apple"], withdrawn: ["gpm"] }).providers,
       ).not.toContain("Google Password Manager")
-      expect(supportedFor({ local: false, chromeTip: true })).toBe(PHONE_STEPS_COPY.supported)
+      expect(supportedFor({ local: false, chromeTip: "apple" })).toBe(PHONE_STEPS_COPY.supported)
       expect(supportedFor()).toBe(PHONE_STEPS_COPY.supported)
     })
 
     it("tips Safari and Firefox users with the floor's own numbers", () => {
-      expect(PHONE_STEPS_COPY.chromeTip).toContain("macOS 26.4.1 or later")
-      expect(PHONE_STEPS_COPY.chromeTip).toContain("no QR code")
+      expect(PHONE_STEPS_COPY.chromeTip.apple).toContain("macOS 26.4.1 or later")
+      expect(PHONE_STEPS_COPY.chromeTip.apple).toContain("no QR code")
+    })
+
+    it("tips another browser on Windows or Linux towards Chrome's own manager", () => {
+      expect(PHONE_STEPS_COPY.chromeTip.gpm).toBe(
+        "In Chrome, you can save the passkey in Google Password Manager with no QR code.",
+      )
+      expect(CHROME_REFUSAL_COPY).toBe(
+        "Or sign up in Chrome and save it in Google Password Manager.",
+      )
     })
   })
 
