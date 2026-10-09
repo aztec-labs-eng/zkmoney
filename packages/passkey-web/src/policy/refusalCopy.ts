@@ -284,11 +284,24 @@ export const PHONE_STEPS_COPY = {
     /** Shown when the sheet re-opens after the browser's prompt closed with nothing created. */
     unfinished: "Setup didn't finish. Try again, or use your phone.",
   },
-  /** For Safari and Firefox on a Mac, which cannot say which macOS they run on. */
-  chromeTip:
-    `On macOS ${MAC_LAPTOP_CREATION_FLOOR} or later, Chrome can save the passkey in Apple ` +
-    "Passwords with no QR code.",
+  /**
+   * Where another browser keeps phone creation and Chrome would not. `apple` is for Safari and
+   * Firefox on a Mac, which cannot say which macOS they run on; `gpm` for another browser on
+   * Windows or Linux, which has no Google Password Manager.
+   */
+  chromeTip: {
+    apple:
+      `On macOS ${MAC_LAPTOP_CREATION_FLOOR} or later, Chrome can save the passkey in Apple ` +
+      "Passwords with no QR code.",
+    gpm: "In Chrome, you can save the passkey in Google Password Manager with no QR code.",
+  },
 } as const
+
+/**
+ * Under a sign-up refused for saving on this computer, where Chrome could have saved it here
+ * (`chromeTip` of `gpm`).
+ */
+export const CHROME_REFUSAL_COPY = "Or sign up in Chrome and save it in Google Password Manager."
 
 /**
  * What to do when a password manager's browser extension pops up over the local variant: its

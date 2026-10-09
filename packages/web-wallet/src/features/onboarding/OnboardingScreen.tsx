@@ -277,13 +277,19 @@ type CreateAttempt = {
   route?: SignInRoute
   from?: SheetVariant
   reach: PhoneReach
-  /** The gate's decision for this laptop, so a refusal's advice names only what its row admits. */
+  /** The gate's decision for this laptop, so a refusal's advice follows what the sheet offered. */
   creation?: LaptopCreation
   ticketAttemptId?: string
 }
 
 /** A creation's refusal, with what it attempted so the card's actions can go back to the sheet. */
 type CreateRefusal = RouteRefusal & { from?: SheetVariant; ticketAttemptId?: string }
+
+/** A sign-up saved on this computer, in a browser whose sheet said Chrome could keep it here. */
+const chromeAdviceFor = (err: { name: string }, attempted: CreateAttempt | undefined): boolean =>
+  err.name === "PhoneRequiredError" &&
+  attempted?.creation?.local === false &&
+  attempted.creation.chromeTip === "gpm"
 
 /**
  * A sign-up on this computer refused for want of key material, or for a manager that withheld its
@@ -982,6 +988,7 @@ export function OnboardingScreen({
             message: err.message,
             leftover,
             ...(belowMacFloor ? { belowMacFloor } : {}),
+            ...(chromeAdviceFor(err, attempted) ? { chromeAdvice: true } : {}),
             extensionAdvice: extensionAdviceFor(err, attempted),
             ...attempted,
           })

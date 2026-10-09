@@ -23,8 +23,12 @@ export type LocalManager = "apple" | "gpm" | "1password"
 export type LaptopCreation =
   | {
       local: false
-      /** Safari or Firefox on a Mac: a line saying Chrome can save in Apple Passwords. */
-      chromeTip: boolean
+      /**
+       * A line saying Chrome can create on this computer, and in which manager: Apple Passwords
+       * for Safari or Firefox on a Mac, Google Password Manager for another browser on Windows or
+       * Linux.
+       */
+      chromeTip: false | "apple" | "gpm"
     }
   | {
       local: true
@@ -84,25 +88,32 @@ export function laptopCreationFor(
   const appleWithdrawn = (withdrawn ?? WITHDRAWN).macChrome.includes("apple")
   // Linux hints carry no version, so naming the platform is its proof of Client Hints.
   const hinted = ua.osVersionFromHints || (ua.osFamily === "linux" && ua.platformFromHints)
+  // Google Password Manager lives only in the browser that names itself Google Chrome; another
+  // Chromium carries Chrome's user-agent token without it.
+  const googleChrome = hinted && ua.browserFamily === "chrome" && ua.browserFromHints === true
+  if (ua.osFamily === "windows" || ua.osFamily === "linux") {
+    const chrome =
+      ua.osFamily === "windows"
+        ? row("windows", "windowsChrome", ["gpm", "1password"], withdrawn)
+        : row("linux", "linuxChrome", ["gpm"], withdrawn)
+    if (googleChrome) return chrome
+    // Another browser has no admitted manager here; Chrome is where this computer can create.
+    const chromeCreates = chrome.local && chrome.managers.includes("gpm")
+    return { local: false, chromeTip: chromeCreates ? "gpm" : false }
+  }
   if (!hinted) {
     const macWebKitOrGecko =
       ua.osFamily === "macos" && (ua.browserFamily === "safari" || ua.browserFamily === "firefox")
-    return { local: false, chromeTip: macWebKitOrGecko && !appleWithdrawn }
+    return { local: false, chromeTip: macWebKitOrGecko && !appleWithdrawn ? "apple" : false }
   }
-  if (ua.osFamily === "macos" && ua.browserFamily === "chrome") {
+  if (ua.osFamily === "macos" && googleChrome) {
     const managers: LocalManager[] = apple ? ["apple", "gpm", "1password"] : ["gpm", "1password"]
     return row("macos", "macChrome", managers, withdrawn)
   }
   if (ua.osFamily === "macos" && TRUSTED_CHROMIUM.includes(ua.browserFamily)) {
-    // Edge and Brave have no Google Password Manager and are not measured with 1Password, so
-    // without Apple there is nothing to offer.
+    // Edge, Brave and a Chromium without Chrome's name have no Google Password Manager and are
+    // not measured with 1Password, so without Apple there is nothing to offer.
     return apple ? row("macos", "macEdgeBrave", ["apple"], withdrawn) : PHONE
-  }
-  if (ua.osFamily === "windows" && ua.browserFamily === "chrome") {
-    return row("windows", "windowsChrome", ["gpm", "1password"], withdrawn)
-  }
-  if (ua.osFamily === "linux" && ua.browserFamily === "chrome") {
-    return row("linux", "linuxChrome", ["gpm"], withdrawn)
   }
   return PHONE
 }

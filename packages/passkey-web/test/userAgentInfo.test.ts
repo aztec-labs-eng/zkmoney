@@ -141,7 +141,25 @@ describe("parseUserAgent", () => {
       platformFromHints: true,
       browserFamily: "chrome",
       browserVersionReported: "126",
+      browserFromHints: true,
     })
+  })
+
+  it("says the browser's name came from a Client Hints brand only when it did", () => {
+    const chromiumUa =
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+    const named = parseUserAgent({
+      userAgent: chromiumUa,
+      userAgentData: { brands: [{ brand: "Google Chrome", version: "140" }] },
+    })
+    expect(named).toMatchObject({ browserFamily: "chrome", browserFromHints: true })
+    // A Chromium with no brand of its own is Chrome only by its user-agent token.
+    const unnamed = parseUserAgent({
+      userAgent: chromiumUa,
+      userAgentData: { brands: [{ brand: "Chromium", version: "140" }] },
+    })
+    expect(unnamed.browserFamily).toBe("chrome")
+    expect(unnamed.browserFromHints).toBeUndefined()
   })
 
   it("says the OS version came from Client Hints only when it did", () => {

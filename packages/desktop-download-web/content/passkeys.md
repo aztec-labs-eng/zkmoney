@@ -67,6 +67,8 @@ The passkey was saved in a manager zk.money does not accept. Pick one from
 
 You are on a computer whose browser can't save the wallet's passkey on the computer itself, and the
 passkey was saved there anyway. Sign up again and choose the QR code option, or use a security key.
+On Windows or Linux you can also sign up in Google Chrome, which can save the passkey on the
+computer in Google Password Manager.
 
 ### <span id="save-somewhere-else"></span>"Save the passkey somewhere else"
 

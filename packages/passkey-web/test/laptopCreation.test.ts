@@ -30,6 +30,8 @@ const IPAD_CHROME_DESKTOP_UA =
 const chrome = { brand: "Google Chrome", version: "155" }
 const edge = { brand: "Microsoft Edge", version: "155" }
 const brave = { brand: "Brave", version: "155" }
+/** A Chromium that carries no brand of its own: Chrome only by its user-agent token. */
+const chromium = { brand: "Chromium", version: "155" }
 
 /** A Chromium on a Mac answering Client Hints with the given version. */
 const mac = (version: string, brand: { brand: string; version: string } = chrome) =>
@@ -64,6 +66,8 @@ const linux = (brand = chrome) =>
   })
 
 const phone: LaptopCreation = { local: false, chromeTip: false }
+/** Phone creation, with the line saying Chrome can create here in Google Password Manager. */
+const tipsChrome: LaptopCreation = { local: false, chromeTip: "gpm" }
 
 describe("laptopCreationFor", () => {
   it("admits Apple on Mac Chrome at the floor, beside Google Password Manager and 1Password", () => {
@@ -106,9 +110,9 @@ describe("laptopCreationFor", () => {
     })
   })
 
-  it("keeps Windows Edge, Brave and Firefox on phone creation", () => {
-    expect(laptopCreationFor(windows(edge))).toEqual(phone)
-    expect(laptopCreationFor(windows(brave))).toEqual(phone)
+  it("keeps Windows Edge, Brave and Firefox on phone creation, and says Chrome can create here", () => {
+    expect(laptopCreationFor(windows(edge))).toEqual(tipsChrome)
+    expect(laptopCreationFor(windows(brave))).toEqual(tipsChrome)
     expect(
       laptopCreationFor(
         parseUserAgent({
@@ -116,12 +120,27 @@ describe("laptopCreationFor", () => {
           userAgentData: { platform: "Windows", platformVersion: "15.0.0" },
         }),
       ),
-    ).toEqual(phone)
+    ).toEqual(tipsChrome)
+    expect(laptopCreationFor(parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }))).toEqual(tipsChrome)
+  })
+
+  it("takes only a browser that names itself Google Chrome for Chrome", () => {
+    // A Chromium with Chrome's user-agent token has no Google Password Manager.
+    expect(laptopCreationFor(windows(chromium))).toEqual(tipsChrome)
+    expect(laptopCreationFor(linux(chromium))).toEqual(tipsChrome)
+    // On a Mac it can still save in Apple Passwords, as Edge and Brave can.
+    expect(laptopCreationFor(mac("26.4.1", chromium))).toEqual({
+      local: true,
+      os: "macos",
+      managers: ["apple"],
+      withdrawn: [],
+    })
+    expect(laptopCreationFor(mac("26.3.0", chromium))).toEqual(phone)
   })
 
   it("needs Client Hints: no hints is phone creation, WebKit in a Mac's clothing included", () => {
     expect(laptopCreationFor(parseUserAgent({ userAgent: MAC_CHROME_UA }))).toEqual(phone)
-    expect(laptopCreationFor(parseUserAgent({ userAgent: WINDOWS_CHROME_UA }))).toEqual(phone)
+    expect(laptopCreationFor(parseUserAgent({ userAgent: WINDOWS_CHROME_UA }))).toEqual(tipsChrome)
     expect(laptopCreationFor(parseUserAgent({ userAgent: IPAD_CHROME_DESKTOP_UA }))).toEqual(phone)
     expect(
       laptopCreationFor(parseUserAgent({ userAgent: MAC_CHROME_UA, userAgentData: {} })),
@@ -129,25 +148,21 @@ describe("laptopCreationFor", () => {
   })
 
   it("offers Linux Chrome Google Password Manager on its platform claim, which carries no version", () => {
-    const expected = { local: true, os: "linux", managers: ["gpm"], withdrawn: [] }
-    expect(laptopCreationFor(linux())).toEqual(expected)
-    expect(
-      laptopCreationFor(
-        parseUserAgent({
-          userAgent: LINUX_CHROME_UA,
-          userAgentData: { platformVersion: "6.1.0" },
-        }),
-      ),
-    ).toEqual(expected)
+    expect(laptopCreationFor(linux())).toEqual({
+      local: true,
+      os: "linux",
+      managers: ["gpm"],
+      withdrawn: [],
+    })
   })
 
-  it("keeps Linux without Client Hints, and its other browsers, on phone creation", () => {
-    expect(laptopCreationFor(parseUserAgent({ userAgent: LINUX_CHROME_UA }))).toEqual(phone)
+  it("keeps Linux without Client Hints, and its other browsers, on phone creation with the tip", () => {
+    expect(laptopCreationFor(parseUserAgent({ userAgent: LINUX_CHROME_UA }))).toEqual(tipsChrome)
     expect(
       laptopCreationFor(parseUserAgent({ userAgent: LINUX_CHROME_UA, userAgentData: {} })),
-    ).toEqual(phone)
-    expect(laptopCreationFor(linux(edge))).toEqual(phone)
-    expect(laptopCreationFor(linux(brave))).toEqual(phone)
+    ).toEqual(tipsChrome)
+    expect(laptopCreationFor(linux(edge))).toEqual(tipsChrome)
+    expect(laptopCreationFor(linux(brave))).toEqual(tipsChrome)
   })
 
   it("keeps other systems on phone creation", () => {
@@ -166,16 +181,15 @@ describe("laptopCreationFor", () => {
     ).toEqual(phone)
   })
 
-  it("tips Safari and Firefox on a Mac towards Chrome, and nobody else", () => {
+  it("tips Safari and Firefox on a Mac towards Chrome and Apple Passwords", () => {
     expect(laptopCreationFor(parseUserAgent({ userAgent: MAC_SAFARI_UA }))).toEqual({
       local: false,
-      chromeTip: true,
+      chromeTip: "apple",
     })
     expect(laptopCreationFor(parseUserAgent({ userAgent: MAC_FIREFOX_UA }))).toEqual({
       local: false,
-      chromeTip: true,
+      chromeTip: "apple",
     })
-    expect(laptopCreationFor(parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }))).toEqual(phone)
   })
 
   describe("withdrawal", () => {
@@ -217,6 +231,8 @@ describe("laptopCreationFor", () => {
     it("needs Google Password Manager on Windows: a 1Password-only sheet is not offered", () => {
       expect(laptopCreationFor(windows(), withdrawn({ windowsChrome: ["gpm"] }))).toEqual(phone)
       expect(laptopCreationFor(linux(), withdrawn({ linuxChrome: ["gpm"] }))).toEqual(phone)
+      // With nothing for Chrome to create in, no other browser is pointed at it.
+      expect(laptopCreationFor(windows(edge), withdrawn({ windowsChrome: ["gpm"] }))).toEqual(phone)
     })
 
     it("drops the Chrome tip while Apple is withdrawn", () => {

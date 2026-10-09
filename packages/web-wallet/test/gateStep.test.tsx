@@ -608,12 +608,19 @@ describe("GateStep — the local variant", () => {
   it("the Chrome tip shows on the phone variant only where the snapshot asks for it", async () => {
     const { state } = holding("phone-steps", {
       reach: "ok",
-      creation: { local: false, chromeTip: true },
+      creation: { local: false, chromeTip: "apple" },
     })
     await act(async () => root.render(<GateStep state={state} />))
     expect(variant()).toBe("phone")
     expect(byTestId("phone-steps-chrome-tip")!.textContent).toContain("26.4.1")
     expect(byTestId("phone-steps-switch-local")).toBeNull()
+    // Another browser on Windows or Linux is pointed at Chrome's own manager.
+    const { state: other } = holding("phone-steps", {
+      reach: "ok",
+      creation: { local: false, chromeTip: "gpm" },
+    })
+    await act(async () => root.render(<GateStep key="gpm" state={other} />))
+    expect(byTestId("phone-steps-chrome-tip")!.textContent).toBe(PHONE_STEPS_COPY.chromeTip.gpm)
   })
 
   it("says the setup didn't finish when the sheet re-opens after a closed prompt", async () => {

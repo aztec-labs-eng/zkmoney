@@ -26,6 +26,8 @@ export type UserAgentInfo = {
   architectureReported?: string
   browserFamily: BrowserFamily
   browserVersionReported: string
+  /** Present when a Client Hints brand, not the user-agent string, named the browser. */
+  browserFromHints?: true
 }
 
 export type UserAgentSnapshot = {
@@ -104,11 +106,17 @@ const UA_FAMILIES: [RegExp, BrowserFamily][] = [
 
 function browserFrom(
   snapshot: UserAgentSnapshot,
-): Pick<UserAgentInfo, "browserFamily" | "browserVersionReported"> {
+): Pick<UserAgentInfo, "browserFamily" | "browserVersionReported" | "browserFromHints"> {
   const brands = snapshot.userAgentData?.brands ?? []
   for (const [pattern, family] of BRAND_FAMILIES) {
     const brand = brands.find((b) => pattern.test(b.brand))
-    if (brand) return { browserFamily: family, browserVersionReported: brand.version || UNKNOWN }
+    if (brand) {
+      return {
+        browserFamily: family,
+        browserVersionReported: brand.version || UNKNOWN,
+        browserFromHints: true,
+      }
+    }
   }
   for (const [pattern, family] of UA_FAMILIES) {
     const m = snapshot.userAgent.match(pattern)

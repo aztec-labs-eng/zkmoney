@@ -953,7 +953,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
       await expect(
         none.service.createPasskey("@alice", undefined, { route: "this-device" }),
       ).rejects.toThrow("laptop creation was not offered")
-      none.service.useLaptopCreation({ local: false, chromeTip: true })
+      none.service.useLaptopCreation({ local: false, chromeTip: "apple" })
       await expect(
         none.service.createPasskey("@alice", undefined, { route: "this-device" }),
       ).rejects.toThrow("laptop creation was not offered")

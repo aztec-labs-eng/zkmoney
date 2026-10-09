@@ -537,7 +537,7 @@ export function PhoneSteps({
           >
             {!creation.local && creation.chromeTip && (
               <p className="ww-phone-steps__why-body" data-testid="phone-steps-chrome-tip">
-                {copy.chromeTip}
+                {copy.chromeTip[creation.chromeTip]}
               </p>
             )}
           </WhyBox>
