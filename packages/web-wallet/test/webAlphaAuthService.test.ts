@@ -1036,6 +1036,33 @@ describe("WebAlphaAuthService.createPasskey", () => {
       ).rejects.toThrow("laptop creation was not offered")
     })
 
+    it("a browser that never answers a probe does not hold the sheet", async () => {
+      vi.useFakeTimers()
+      vi.stubGlobal("navigator", {
+        userAgent:
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        userAgentData: {
+          platform: "Windows",
+          brands: [{ brand: "Google Chrome", version: "155" }],
+          getHighEntropyValues: () => new Promise(() => {}),
+        },
+      })
+      try {
+        const service = new WebAlphaAuthService({
+          storage: new MemoryStorage(),
+          rpId: "localhost",
+          ceremony: new FakePasskeyCeremony({ route: "local", aaguid: GPM_AAGUID }),
+          posture: () => "laptop",
+        })
+        const probes = Promise.all([service.probePhoneReach(), service.probeLaptopCreation()])
+        await vi.advanceTimersByTimeAsync(1000)
+        expect(await probes).toEqual(["unknown", { local: false, chromeTip: false }])
+      } finally {
+        vi.unstubAllGlobals()
+        vi.useRealTimers()
+      }
+    })
+
     it("phone: the chained assertion must come over the same route as creation", async () => {
       const { service } = phone({ prfAtCreate: false, assertAttachment: "cross-platform" })
       await expect(service.createPasskey("@alice")).rejects.toMatchObject({
