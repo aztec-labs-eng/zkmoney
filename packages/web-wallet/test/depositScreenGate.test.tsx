@@ -59,6 +59,7 @@ vi.mock("../src/features/deposit/l1DepositTokenBalance", async (importOriginal) 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => aztec,
+  useAccountContext: () => ({ obsidionAccount: {} }),
   useContractServiceContext: () => contracts,
 }))
 // One instance, like the real singleton — the screen keys effects off the gateway identity.
