@@ -308,6 +308,57 @@ describe("GateStep", () => {
   })
 })
 
+describe("the creation sheet's tips", () => {
+  const rows = () => [...container.querySelectorAll<HTMLElement>(".ww-phone-steps__tiprow")]
+  const label = (row: HTMLElement) => row.querySelector("button")!
+  const isOpen = (row: HTMLElement) => row.dataset.open === "true"
+  const press = (target: Element) =>
+    act(async () => {
+      target.dispatchEvent(new Event("pointerdown", { bubbles: true }))
+      if (target instanceof HTMLButtonElement) target.click()
+    })
+
+  beforeEach(async () => {
+    await act(async () => root.render(<GateStep state={holding("phone-steps").state} />))
+  })
+
+  it("stay closed until pressed, and close on a second press", async () => {
+    const [supported] = rows()
+    expect(isOpen(supported!)).toBe(false)
+    expect(label(supported!).getAttribute("aria-expanded")).toBe("false")
+    await press(label(supported!))
+    expect(isOpen(supported!)).toBe(true)
+    expect(label(supported!).getAttribute("aria-expanded")).toBe("true")
+    await press(label(supported!))
+    expect(isOpen(supported!)).toBe(false)
+  })
+
+  it("close on Escape, on a press elsewhere, and when another row opens", async () => {
+    const [supported, loss] = rows()
+    await press(label(supported!))
+    await act(async () =>
+      label(supported!).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      ),
+    )
+    expect(isOpen(supported!)).toBe(false)
+    await press(label(supported!))
+    await press(document.body)
+    expect(isOpen(supported!)).toBe(false)
+    await press(label(supported!))
+    await press(label(loss!))
+    expect(isOpen(supported!)).toBe(false)
+    expect(isOpen(loss!)).toBe(true)
+  })
+
+  it("stay open for a press inside the tip", async () => {
+    const [supported] = rows()
+    await press(label(supported!))
+    await press(supported!.querySelector('[role="tooltip"]')!)
+    expect(isOpen(supported!)).toBe(true)
+  })
+})
+
 describe("the creation sheet's lines before the prompt", () => {
   const MAC_UA =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
@@ -428,13 +479,13 @@ describe("GateStep — the local variant", () => {
     expect(variant()).toBe("local")
     const text = container.textContent!
     expect(text).toContain(PHONE_STEPS_COPY.local.title)
-    expect(text).toContain(PHONE_STEPS_COPY.local.subtitle)
+    expect(container.querySelector(".ww-phone-steps__sub")).toBeNull()
     expect(text).toContain(PHONE_STEPS_COPY.local.why.title)
     expect(text).not.toContain("Scan QR code")
     expect(text).not.toContain(PHONE_STEPS_COPY.noPhone.note)
     expect(byTestId("phone-steps-unfinished")).toBeNull()
     const primary = byTestId("phone-steps-local")!
-    expect(primary.textContent).toBe("Create passkey")
+    expect(primary.textContent).toBe("Continue")
     // The tips list only this row's managers and the key.
     const tips = [...container.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent)
     expect(tips[0]).toContain("iCloud Keychain")

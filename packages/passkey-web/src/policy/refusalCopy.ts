@@ -265,7 +265,6 @@ export const PHONE_STEPS_COPY = {
    */
   local: {
     title: "Create your passkey",
-    subtitle: "One-time setup, about 10 seconds.",
     why: {
       title: "Why a password manager?",
       body:
@@ -274,7 +273,7 @@ export const PHONE_STEPS_COPY = {
       link: "How passkeys work on zk.money",
     },
     routes: [
-      { hint: "client-device", label: "Create passkey" },
+      { hint: "client-device", label: "Continue" },
       { hint: "hybrid", label: USE_PHONE_INSTEAD },
       { hint: "security-key", label: SECURITY_KEY_INSTEAD },
     ] as readonly StepsRoute[],
