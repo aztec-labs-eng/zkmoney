@@ -66,6 +66,7 @@ import {
   TX_AMOUNT_CAP,
 } from "@obsidion/sdk"
 import {
+  deploymentScanRange,
   depositSipaImplementation,
   deriveSelfSipaKey,
   deriveStealthKey,
@@ -1464,6 +1465,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       l1ChainId: this.config.l1ChainId,
       registrationScheduleFor: registrationScheduleForSipa,
       onFundingWalletDetected: upsertDepositL1WalletContact,
+      // The account has no on-chain creation block, and no deposit to it predates the deployment.
+      historyStartBlock: async () =>
+        (
+          await deploymentScanRange(this.publicClient, tuple)
+        ).fromBlock,
     })
     // This pass is what creates the records the funding hashes were waiting on.
     await drainFundingTxStash(this.store, this.pendingFundingTx)
