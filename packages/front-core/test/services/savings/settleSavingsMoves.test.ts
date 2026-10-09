@@ -121,7 +121,8 @@ describe("settleSavingsMoves", () => {
     )
     expect(claims.savings).toHaveBeenCalledTimes(1)
     expect(store.get("w1")).toMatchObject({
-      deposit: { inboxIndex: "12", amount: "34", claimed: true },
+      // The deposit's L1 block time: when the move's shares landed.
+      deposit: { inboxIndex: "12", amount: "34", claimed: true, at: (1_000_000 - 64 * 12) * 1000 },
       endTime: 5_000,
     })
   })
@@ -175,6 +176,7 @@ describe("settleSavingsMoves", () => {
       claimed: false,
       txHash: RUN_TX,
       blockNumber: "36",
+      at: (1_000_000 - 64 * 12) * 1000,
     })
     expect(store.get("w1")?.lastCheck?.message).toBe("claim refused: No L1 to L2 message found")
     // The next pass claims without searching again.
@@ -245,6 +247,7 @@ describe("settleSavingsMoves", () => {
       claimed: true,
       txHash: RUN_TX,
       blockNumber: "36",
+      at: (1_000_000 - 64 * 12) * 1000,
     })
     expect(settled.vault).toEqual({ txHash: RUN_TX, assets: "33", shares: "34" })
     expect(publicClient.getTransactionReceipt).toHaveBeenCalledWith({ hash: RUN_TX })
