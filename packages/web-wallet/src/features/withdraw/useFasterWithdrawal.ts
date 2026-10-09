@@ -52,7 +52,8 @@ let estimatorCache:
   | { network: Network; node: WithdrawalSpeedupNode; estimator: WithdrawalSpeedupEstimator }
   | undefined
 
-function speedupEstimator(
+/** One estimator per node, so the proof-latency calibration is shared across flows. */
+export function speedupEstimator(
   network: Network,
   node: WithdrawalSpeedupNode,
   publicClient: PublicClient,

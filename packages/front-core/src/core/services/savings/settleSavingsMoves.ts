@@ -102,13 +102,20 @@ async function settlePass(
     withdrawals.find((w) => w.localId === record.withdrawalLocalId)?.startTimeEstimated
       ? undefined
       : record.startTime
+  // A move stored before its factory was kept takes it from its burn's Sky meta.
+  const withFactory = (record: SavingsMoveRecord): SavingsMoveRecord => {
+    const factory =
+      record.factory ??
+      withdrawals.find((w) => w.localId === record.withdrawalLocalId)?.skyMove?.factory
+    return factory && !record.factory ? { ...record, factory } : record
+  }
   // Claimed before the vault's figures were kept: read them from the move's transaction, before any
   // claim. A move out's release is the tracker's hash, else found by the DAI paid to its escrow.
   if (deps.vault)
     for (const record of store.list().filter(needsVaultFigures)) {
       const burn = withdrawals.find((w) => w.localId === record.withdrawalLocalId)
       const { move, error } = await backfillSavingsMoveFigures(
-        record,
+        withFactory(record),
         deps,
         startedAtOf(record),
         burn,
@@ -148,7 +155,7 @@ async function settlePass(
     if (burn?.phase === "failed") continue
     let settled: Awaited<ReturnType<typeof settleSavingsMove>>
     try {
-      settled = await settleSavingsMove(record, deps, startedAt)
+      settled = await settleSavingsMove(withFactory(record), deps, startedAt)
     } catch (error) {
       // A chain read that failed for this move: the others still settle.
       const current = store.get(record.withdrawalLocalId)

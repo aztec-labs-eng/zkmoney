@@ -5,6 +5,7 @@ import {
   createArtifactPinResolver,
   resolveWalletProfile,
   type ConfigProfileErrorCode,
+  type ConfigVersion,
   type WalletProfileBoot,
   type ResolveWalletProfileInput,
 } from "@obsidion/config-client"
@@ -33,6 +34,9 @@ import { http } from "viem"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
 export type EndpointSource = "settings" | "default"
+
+/** An asset the profile lists: an oxide deployment in the same manifest as the wallet token's. */
+export type ProfileAsset = NonNullable<ConfigVersion["assets"]>[number]
 
 /** Who chose an endpoint's URL, and whether it normalizes to the build/profile default's. */
 export interface EndpointProvenance {
@@ -102,6 +106,8 @@ export type WebWalletConfig = {
    * appended. Empty means "use the manifest's own enclaveUrl verbatim".
    */
   enclaveUrl: string
+  /** The Savings deployment's enclave base URL, the same way; it has its own TEE. */
+  savingsEnclaveUrl: string
   /** Real WASM proving in the browser (overrides the per-network default). */
   proverEnabled: boolean
   /** XMTP network from the selected config profile. */
@@ -117,6 +123,8 @@ export type WebWalletConfig = {
    * policy oxide's relayer enforces, or the client verdict and the relayer's disagree.
    */
   predicate?: PredicateScreeningConfig
+  /** The version's assets, the wallet token among them. Empty where the profile lists none. */
+  assets: ProfileAsset[]
 }
 
 /** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
@@ -162,6 +170,14 @@ function resolveAccountServiceTestMode(
  */
 function defaultEnclaveUrl(env: Record<string, string | undefined>, network: Network): string {
   return env.VITE_ENCLAVE_URL ?? (network === Network.SANDBOX ? "/svc/enclave" : "")
+}
+
+/** Savings' enclave, by the same rule: sandbox's mock Sky TEE rides its own `/svc/enclave-sky` proxy. */
+function defaultSavingsEnclaveUrl(
+  env: Record<string, string | undefined>,
+  network: Network,
+): string {
+  return env.VITE_SAVINGS_ENCLAVE_URL ?? (network === Network.SANDBOX ? "/svc/enclave-sky" : "")
 }
 
 /**
@@ -272,7 +288,12 @@ export function resolveNetwork(env: Record<string, string | undefined>): Network
  */
 export type BaseWebWalletConfig = Omit<
   WebWalletConfig,
-  "oxideProfile" | "endpoints" | "nodeEndpointDigest" | "profileRollupVersion" | "xmtpEnv"
+  | "oxideProfile"
+  | "endpoints"
+  | "nodeEndpointDigest"
+  | "profileRollupVersion"
+  | "assets"
+  | "xmtpEnv"
 >
 
 /** The campaign URL as baked, once its origin has passed the hand-off's rule (see campaignOrigin.ts). */
@@ -309,6 +330,7 @@ export function loadConfig(
     admissionGate: false,
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: defaultEnclaveUrl(env, network),
+    savingsEnclaveUrl: defaultSavingsEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
     googleClientId: env.VITE_GOOGLE_CLIENT_ID || undefined,
     predicate: resolvePredicateConfig(env, network),
@@ -420,6 +442,7 @@ function mergeProfileConfig(
     xmtpEnv: boot.profile.shared.xmtpEnv,
     oxideProfile,
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
+    assets: boot.version.assets ?? [],
   }
 }
 
