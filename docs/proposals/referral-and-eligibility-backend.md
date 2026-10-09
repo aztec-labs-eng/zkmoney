@@ -97,9 +97,9 @@ The legacy row reaches a terminal state: a credited referral or a burned nullifi
 4. Past-user claim route: verify, burn, grant in one transaction, rate limit, pg tests (ZKM-1464).
 5. Referral credit trigger, as ZKM-1393 decides.
 6. Wallet sheets for both routes, the prover, and leaf-file hosting (ZKM-1456, ZKM-1457).
-7. One-off data migration script with its dry run, in `packages/tooling`.
-8. Remove the campaign-NAT lookup and proxy trust from `zkmoney-app`, and `/domain/entitlements`.
-9. Campaign deletion: package, terraform, workflows.
+7. One-off data migration script with its dry run, in `packages/tooling` (ZKM-1466).
+8. Remove the campaign-NAT lookup and proxy trust from `zkmoney-app`, and `/domain/entitlements` (ZKM-1467).
+9. Campaign deletion: package, terraform, workflows (ZKM-1468).
 
 ## Option B — keep the campaign API
 
