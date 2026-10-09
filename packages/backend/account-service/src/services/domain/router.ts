@@ -131,7 +131,10 @@ const EntitlementSchema = z.object({
 export function createDomainRouter(
   service: DomainService,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
-  limiters: Pick<AccountServiceLimiters, "onboardingGated" | "onboardingRequests" | "availability">,
+  limiters: Pick<
+    AccountServiceLimiters,
+    "onboardingGated" | "onboardingRequests" | "availability" | "draw"
+  >,
   entitlementsToken: string,
   goldenTicket?: GoldenTicketDeps,
 ): Router {
@@ -271,9 +274,7 @@ export function createDomainRouter(
     },
   )
 
-  // A draw is a pre-passkey probe like the availability check and shares its budget; a flood
-  // costs one short-lived grant per request.
-  router.post("/draw", limiters.availability, validateRequest(DrawSchema), async (req, res) => {
+  router.post("/draw", limiters.draw, validateRequest(DrawSchema), async (req, res) => {
     try {
       res.json(await service.drawName(req.body.ensDomain))
     } catch (err) {

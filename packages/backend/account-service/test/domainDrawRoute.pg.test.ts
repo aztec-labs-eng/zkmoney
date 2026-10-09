@@ -23,7 +23,8 @@ import {
   BootstrapKeyCredential,
 } from "../src/gating/bootstrapKeyCredential.js"
 import type { OperatorSigner } from "../src/signers/OperatorSigner.js"
-import { disabledLimiters } from "./harness/limiters.js"
+import { DRAW_MAX, type AccountServiceLimiters } from "../src/gating/rateLimiting.js"
+import { disabledLimiters, liveLimiters, resetLimiterCounters } from "./harness/limiters.js"
 import { withServer } from "./harness/withServer.js"
 
 const USER = `0x${"22".repeat(20)}` as Address
@@ -57,7 +58,10 @@ const CONFIG: DomainConfig = {
 /** No chain clock, tickets or terms reader; a registry that holds no name. */
 const FREE = [undefined, undefined, undefined, async () => false] as const
 
-function buildApp(config: DomainConfig = CONFIG): Express {
+function buildApp(
+  config: DomainConfig = CONFIG,
+  limiters: AccountServiceLimiters = disabledLimiters(),
+): Express {
   const signer = {
     signTypedData: vi.fn(async () => SIG),
     address: USER,
@@ -70,7 +74,7 @@ function buildApp(config: DomainConfig = CONFIG): Express {
     createDomainRouter(
       service,
       { testMode: false, verifiers: [new BootstrapKeyCredential()] },
-      disabledLimiters(),
+      limiters,
     ),
   )
   return app
@@ -139,6 +143,28 @@ describe("POST /domain/draw", () => {
       expect(grant.rows).toEqual([{ kind: "drawn", used_by: `bootstrap-key:${SUBJECT}` }])
       const terms = await pool.query("SELECT reduced, drawn FROM terms_grants")
       expect(terms.rows).toEqual([{ reduced: true, drawn: true }])
+    })
+  })
+
+  it("holds a drawn name for its grant: a sign without the token is refused", async () => {
+    await withServer(buildApp(), async (base) => {
+      const drawn = await (await draw(base)).json()
+      const typed = await postSign(base, { nameHash: drawn.nameHash })
+      expect(typed.status).toBe(409)
+      expect((await typed.json()).reason).toBe("name_reserved")
+      const signed = await postSign(base, {
+        nameHash: drawn.nameHash,
+        grantToken: drawn.grantToken,
+      })
+      expect(signed.status).toBe(200)
+    })
+  })
+
+  it("refuses draws past the draw budget", async () => {
+    await resetLimiterCounters(pool)
+    await withServer(buildApp(CONFIG, liveLimiters(pool)), async (base) => {
+      for (let i = 0; i < DRAW_MAX; i++) expect((await draw(base)).status).toBe(200)
+      expect((await draw(base)).status).toBe(429)
     })
   })
 
