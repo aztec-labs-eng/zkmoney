@@ -1,59 +1,21 @@
-# How to use the command line
+# zkmoney CLI
 
-`zkmoney` is the command-line client for zk.money: private DAI on Aztec, with exits to Ethereum and other chains. It prints plain text, for people at a shell and for agents that run one. You do not need it to use zk.money on web or on desktop.
+`zkmoney` is the command-line client for zk.money: private DAI on Aztec, with exits to Ethereum and other chains. It is experimental and moves real funds on mainnet. The installer and releases live in [`aztec-labs-eng/zkmoney-cli`](https://github.com/aztec-labs-eng/zkmoney-cli).
 
-**The CLI is experimental and moves real funds on mainnet. Use it with amounts you can afford to lose.**
-
-The source and releases live in [`aztec-labs-eng/zkmoney-cli`](https://github.com/aztec-labs-eng/zkmoney-cli). This page describes the latest release; `zkmoney <command> --help` prints the options of the version you have installed.
+```shell
+gh release download -R aztec-labs-eng/zkmoney-cli -p install.sh -O - | sh
+```
 
 ## Installation
 
-You need:
-
-- macOS or Linux, x64 or arm64.
-- Node.js 22 or later.
-- The GitHub CLI (`gh`), signed in.
-- An Aztec node API key. The Aztec v5 mainnet RPC requires one. If you do not have one, ask the Oxide team, or run your own Aztec RPC and set `node.url` instead.
-- On mainnet, an Ethereum RPC that serves historical logs. The default public one answers only recent blocks.
+macOS or Linux, x64 or arm64. Requires Node.js 22+ and a signed-in `gh`.
 
 ```shell
 gh release download -R aztec-labs-eng/zkmoney-cli -p install.sh -O - | sh            # latest
-gh release download -R aztec-labs-eng/zkmoney-cli -p install.sh -O - | sh -s -- <version>  # pinned
+gh release download -R aztec-labs-eng/zkmoney-cli -p install.sh -O - | sh -s -- 0.3.2  # pinned
 ```
 
 Installs to `~/.local/share/zkmoney-cli` and links `~/.local/bin/zkmoney`, after checking `SHA256SUMS`. Rerun to upgrade.
-
-## Get started
-
-Save the node key and your Ethereum RPC once:
-
-```shell
-zkmoney config set node.apiKey <node key>
-zkmoney config set l1.rpc <Ethereum RPC URL>
-```
-
-Create an account. With a security key plugged in, the account uses it, and the same passkey opens the account in the web wallet. Without one, set `ZKMONEY_PASSPHRASE` to seal a key file, and back up `~/.zkmoney/mainnet/account.json`:
-
-```shell
-zkmoney account init
-```
-
-Register a tag. The command prints a [deposit address](/docs/deposit) and the amount to send in DAI, USDC or USDT. Send it in one transfer before the printed deadline. What is left after the fee becomes your opening balance:
-
-```shell
-zkmoney register <tag>
-zkmoney register status
-```
-
-Then pay and withdraw. Always pass `--idempotency-key`: a retry with the same key returns the earlier payment instead of paying twice.
-
-```shell
-zkmoney balance
-zkmoney send 1 DAI --to <tag> --idempotency-key first-send
-zkmoney withdraw 1 --to 0x… --idempotency-key first-withdrawal --wait
-```
-
-The same [limits](/docs/limits) apply as in the wallet.
 
 ## Configuration
 
