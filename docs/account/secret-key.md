@@ -75,7 +75,8 @@ engineers who don't need the full harness context.
   The check runs on the id the provider reports, and an absent or all-zero id is admitted, because
   iCloud reports zeros on iOS and Chromium zeros every roaming key's — so where a browser withholds
   the id the provider check is steering rather than a gate, and the backup, PRF and route gates
-  carry the weight.
+  carry the weight. A laptop's own password manager is the exception: there the id must name a
+  manager the laptop's row admits, so an absent or all-zero id is refused.
 - **At rest, the MSK is cached in the clear** in the rollup's wallet database on OPFS and proved
   against the stored account before it is used again (see
   [Where the MSK lives at rest](#where-the-msk-lives-at-rest)).
