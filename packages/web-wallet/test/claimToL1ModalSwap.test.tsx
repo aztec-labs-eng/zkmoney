@@ -59,14 +59,11 @@ const faster = vi.hoisted(() => ({
       }
     | undefined,
   loading: false,
-  pastTipCutoff: false,
 }))
 vi.mock("../src/features/withdraw/useFasterWithdrawal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/withdraw/useFasterWithdrawal")>()),
   useFasterWithdrawal: ({ active }: { active: boolean }) =>
-    active
-      ? { offer: faster.offer, loading: faster.loading, pastTipCutoff: faster.pastTipCutoff }
-      : { loading: false, pastTipCutoff: false },
+    active ? { offer: faster.offer, loading: faster.loading } : { loading: false },
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -106,7 +103,6 @@ beforeEach(() => {
   verify.mockReset()
   verify.mockResolvedValue(proof)
   faster.offer = undefined
-  faster.pastTipCutoff = false
   simulation.mockImplementation(({ proverTip = 0n }: { proverTip?: bigint }) => ({
     status: "ready",
     fee: {
@@ -419,21 +415,6 @@ describe("ClaimToL1Modal email swap speed", () => {
     expect(speedRow()!.querySelector("button")!.textContent).toBe("Faster")
     expect(await fasterDetail()).toContain("0.5 DAI")
     await chooseSpeed("Standard")
-    expect(planSwap).toHaveBeenCalledTimes(3)
-    expect((planSwap.mock.calls[2] as unknown[])[4]).toBe(0n)
-    expect(button("Confirm and claim")).toBeUndefined()
-    expect(button("Verify email with Google")).toBeTruthy()
-  })
-
-  it("drops a verified tipped leg once the burn may land past the tip cutoff, and re-plans without the tip", async () => {
-    await confirmSheet("25", "email", "USDC")
-    planSwap.mockResolvedValueOnce(tippedLeg as never)
-    await chooseSpeed("Faster")
-    await click("Verify email with Google")
-    faster.offer = undefined
-    faster.pastTipCutoff = true
-    await renderSheet("25", "email")
-    expect(speedRow()).toBeUndefined()
     expect(planSwap).toHaveBeenCalledTimes(3)
     expect((planSwap.mock.calls[2] as unknown[])[4]).toBe(0n)
     expect(button("Confirm and claim")).toBeUndefined()

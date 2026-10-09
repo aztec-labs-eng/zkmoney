@@ -236,7 +236,7 @@ export function ClaimToL1Modal({
     return fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
   }, [readSource])
   // The proof binds a tipped leg's escrow, so the leg keeps its tip and offer until the user
-  // picks Standard or the burn may land past the tip cutoff.
+  // picks Standard, whatever later quotes say.
   const speedChoice = useSpeedChoice({
     active: phase !== "recipient",
     node,
@@ -304,8 +304,7 @@ export function ClaimToL1Modal({
   }, [emailPayee, readSource])
 
   // A speed choice that changes the tip moves the escrow, so its plan and the proof bound to it go.
-  const replan =
-    !!swapLeg && (speedChoice.held ? speed === "standard" : proverTip !== swapLeg.proverTip)
+  const replan = !!swapLeg && (speedChoice.held ? speed === "standard" : proverTip > 0n)
   useEffect(() => {
     if (!replan) return
     emailAbort.current?.abort()

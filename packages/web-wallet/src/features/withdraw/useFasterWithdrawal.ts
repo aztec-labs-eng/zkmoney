@@ -86,8 +86,6 @@ export const loadFasterWithdrawal: LoadFasterWithdrawal = async (node) => {
 export interface FasterWithdrawalState {
   offer?: FasterWithdrawal
   loading: boolean
-  /** The latest quote says the burn may land past the tip cutoff. */
-  pastTipCutoff: boolean
 }
 
 /**
@@ -110,13 +108,11 @@ export function useFasterWithdrawal({
 }): FasterWithdrawalState {
   const [offer, setOffer] = useState<FasterWithdrawal | undefined>(undefined)
   const [answered, setAnswered] = useState(false)
-  const [pastTipCutoff, setPastTipCutoff] = useState(false)
   const on = active && node !== undefined
 
   useEffect(() => {
     setOffer(undefined)
     setAnswered(false)
-    setPastTipCutoff(false)
     if (!active || !node) return
     let live = true
     let inFlight = false
@@ -136,7 +132,6 @@ export function useFasterWithdrawal({
         if (!live) return
         loadedAt = Date.now()
         setOffer(fasterWithdrawalOffer(loaded))
-        setPastTipCutoff(loaded.estimate.pastTipCutoff)
       } catch {
         if (live) setOffer(undefined)
       } finally {
@@ -157,7 +152,5 @@ export function useFasterWithdrawal({
     }
   }, [active, node, load, refreshMs, answerWithinMs])
 
-  return on
-    ? { offer, loading: !answered, pastTipCutoff }
-    : { loading: false, pastTipCutoff: false }
+  return on ? { offer, loading: !answered } : { loading: false }
 }

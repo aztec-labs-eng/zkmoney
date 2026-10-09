@@ -30,7 +30,7 @@ export interface SpeedChoice {
   setSpeed: (speed: WithdrawalSpeed) => void
   /** No tip would help: Faster shows as chosen and the burn carries none. */
   settled: boolean
-  /** An offer a planned burn is bound to: it stands until the burn may land past the tip cutoff. */
+  /** An offer a planned burn is bound to: it stands whatever later quotes say. */
   held: boolean
   /** The tip to price the fee with: the chosen one, before affordability is known. */
   pricedTip: bigint
@@ -42,7 +42,7 @@ export function useSpeedChoice({
   initialSpeed = "standard",
   answerWithinMs,
   load,
-  held: heldOffer,
+  held,
 }: {
   active: boolean
   node?: WithdrawalSpeedupNode
@@ -53,7 +53,6 @@ export function useSpeedChoice({
 }): SpeedChoice {
   const [speed, setSpeed] = useState<WithdrawalSpeed>(initialSpeed)
   const live = useFasterWithdrawal({ active, node, answerWithinMs, load })
-  const held = live.pastTipCutoff ? undefined : heldOffer
   const offer = held ?? live.offer
   const settled = !held && !!offer && !fasterIsWorthIt(offer)
   const pricedTip = speed === "faster" && offer && !settled ? offer.proverTip : 0n
