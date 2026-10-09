@@ -13,6 +13,7 @@ import {
   claimRefusalReason,
   DOMAIN_RESERVATION_PREIMAGE,
   DOMAIN_SIGN_PREIMAGE,
+  INVITE_CODE,
   INVITE_PREIMAGE,
   ReadOnlyClientError,
   isClaimConflict,
@@ -573,6 +574,13 @@ describe("AccountServiceClient invites", () => {
       "OBSIDION_ACCT_AUTH_V1:INVITE_ATTRIBUTE:0xab:7:k7q2m9x",
     )
     expect(INVITE_PREIMAGE("CODE", "0xab", 7)).toBe("OBSIDION_ACCT_AUTH_V1:INVITE_CODE:0xab:7:")
+  })
+
+  it("matches the invite code format", () => {
+    expect(INVITE_CODE.test("k7q2m9x")).toBe(true)
+    for (const code of ["k7q2m9", "k7q2m9xb", "K7Q2M9X", "a7q2m9x", "k7q2m0x"]) {
+      expect(INVITE_CODE.test(code)).toBe(false)
+    }
   })
 
   it("reads the caller's code with a signed GET", async () => {

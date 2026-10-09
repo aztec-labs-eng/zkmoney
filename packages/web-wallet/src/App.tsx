@@ -28,6 +28,7 @@ import {
   Routes,
   useLocation,
   useOutlet,
+  useParams,
 } from "react-router-dom"
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import { getConfig, type WebBootConfig } from "./config/env"
@@ -48,6 +49,7 @@ import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailRead
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
+import { stashInviteCode } from "./features/onboarding/inviteCode"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
@@ -353,6 +355,12 @@ function useSponsoredRailGate(): "open" | "checking" | "pending" | "required" {
   return registrationPending ? "pending" : "open"
 }
 
+function InviteRoute() {
+  const { code = "" } = useParams()
+  const [invited] = useState(() => stashInviteCode(code))
+  return <OnboardingScreen invited={invited} />
+}
+
 /**
  * A contact's page with its Send flow as a child route, so opening Send keeps the page mounted.
  * Send is gated like the SponsoredRailGate routes. The check starts with the page and never holds the
@@ -470,6 +478,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                   element={<ClaimRoute assetOptions={services.assetOptions} />}
                                 />
                                 <Route path="enter" element={<EnterAppScreen />} />
+                                <Route path="invite/:code" element={<InviteRoute />} />
                               </Route>
                               {/* Wallet + paylink surfaces additionally mount the asset layer. */}
                               <Route element={<AssetGate assetOptions={services.assetOptions} />}>
