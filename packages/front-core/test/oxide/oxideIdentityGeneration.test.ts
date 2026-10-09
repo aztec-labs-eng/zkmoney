@@ -302,8 +302,7 @@ describe("resolveOxideIdentity", () => {
       expect(outcome.kind).toBe("verified")
       const identity = outcome.kind === "verified" ? outcome.identity : undefined
       expect(identity?.account).toBe(NEW_ACCOUNT)
-      // Never a sponsorship target: the retired generation admits the identity but must not
-      // surface where claimSponsorship.ts picks ClaimFPC instances to read/transact against.
+      // Admitted, but never a live sponsorship target.
       expect(identity?.generations).toEqual([])
     })
 
