@@ -46,6 +46,12 @@ export const AVAILABILITY_MAX = 60
  * re-entries behind a shared address, and bounds the registry reads a draw makes for each name. */
 export const DRAW_MAX = 10
 
+/** Invite requests one viewer may make per onboarding window, each route on its own budget. Status
+ * is polled while a referral is pending, so it gets the most room. */
+export const INVITE_CODE_MAX = 20
+export const INVITE_ATTRIBUTE_MAX = 10
+export const INVITE_STATUS_MAX = 40
+
 /** The `nameHash` shape `/domain/sign` takes. The limiter and the route schema must agree on it. */
 export const NAME_HASH_HEX = /^0x[0-9a-fA-F]{64}$/
 
@@ -151,6 +157,9 @@ export interface AccountServiceLimiters {
   availability: RequestHandler
   /** `POST /domain/draw`, unauthenticated: its own per-viewer budget. */
   draw: RequestHandler
+  inviteCode: RequestHandler
+  inviteAttribute: RequestHandler
+  inviteStatus: RequestHandler
 }
 
 const passThrough: RequestHandler = (_req, _res, next) => next()
@@ -171,6 +180,9 @@ export function createLimiters(
       onboardingRequests: passThrough,
       availability: passThrough,
       draw: passThrough,
+      inviteCode: passThrough,
+      inviteAttribute: passThrough,
+      inviteStatus: passThrough,
     }
   }
 
@@ -197,6 +209,9 @@ export function createLimiters(
   const byViewer = viewerKey(trustedProxyToken)
   const charge = perNameCharge(store, ONBOARDING_WINDOW_MS, byViewer)
 
+  const invite = (route: string, max: number) =>
+    build(`invite-${route}`, ONBOARDING_WINDOW_MS, max, "Too many invite requests", byViewer)
+
   const requests = build(
     "onboarding-requests",
     ONBOARDING_WINDOW_MS,
@@ -214,6 +229,9 @@ export function createLimiters(
       byViewer,
     ),
     draw: build("draw", ONBOARDING_WINDOW_MS, DRAW_MAX, "Too many draws", byViewer),
+    inviteCode: invite("code", INVITE_CODE_MAX),
+    inviteAttribute: invite("attribute", INVITE_ATTRIBUTE_MAX),
+    inviteStatus: invite("status", INVITE_STATUS_MAX),
     onboardingRequests: requests,
     onboardingGated: both(
       requests,
