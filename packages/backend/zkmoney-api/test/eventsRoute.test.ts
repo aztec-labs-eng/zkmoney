@@ -42,7 +42,7 @@ const post = (body: unknown) =>
 describe("POST /events", () => {
   it("accepts a valid event with 204 and inserts the row", async () => {
     const res = await post({
-      event: "onboarding_started",
+      event: "send_submitted",
       session_id: "s1",
       platform: "web",
       props: { a: 1 },
@@ -51,7 +51,7 @@ describe("POST /events", () => {
     expect(query).toHaveBeenCalledOnce()
     const [sql, params] = query.mock.calls[0] as unknown as [string, unknown[]]
     expect(sql).toContain("INSERT INTO events")
-    expect(params).toEqual(["onboarding_started", "s1", "web", null, "test-agent/1.0", '{"a":1}'])
+    expect(params).toEqual(["send_submitted", "s1", "web", null, "test-agent/1.0", '{"a":1}'])
   })
 
   it("rejects an invalid body with 400 and no insert", async () => {

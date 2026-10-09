@@ -71,7 +71,7 @@ afterAll(async () => {
         .filter((event) => event.environment === environment)
         .map((event) => event.event)
         .sort(),
-    ).toEqual(["onboarding_started", "paylink_funnel"])
+    ).toEqual(["paylink_funnel", "send_submitted"])
   }
   const exported = JSON.stringify(backend.exported())
   expect(exported).not.toMatch(/private|report_id/)
