@@ -479,13 +479,13 @@ describe("GateStep — the local variant", () => {
     expect(variant()).toBe("local")
     const text = container.textContent!
     expect(text).toContain(PHONE_STEPS_COPY.local.title)
-    expect(text).toContain(PHONE_STEPS_COPY.local.subtitle)
+    expect(container.querySelector(".ww-phone-steps__sub")).toBeNull()
     expect(text).toContain(PHONE_STEPS_COPY.local.why.title)
     expect(text).not.toContain("Scan QR code")
     expect(text).not.toContain(PHONE_STEPS_COPY.noPhone.note)
     expect(byTestId("phone-steps-unfinished")).toBeNull()
     const primary = byTestId("phone-steps-local")!
-    expect(primary.textContent).toBe("Create passkey")
+    expect(primary.textContent).toBe("Continue")
     // The tips list only this row's managers and the key.
     const tips = [...container.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent)
     expect(tips[0]).toContain("iCloud Keychain")

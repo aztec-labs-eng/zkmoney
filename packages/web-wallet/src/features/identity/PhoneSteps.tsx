@@ -446,7 +446,6 @@ export function PhoneSteps({
       <>
         <div className="ww-phone-steps__heading">
           <p className="ww-phone-steps__hero-title">{copy.title}</p>
-          <p className="ww-phone-steps__sub">{copy.subtitle}</p>
         </div>
         {details}
         {unfinished && (

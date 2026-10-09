@@ -5027,7 +5027,7 @@ details[open] .ww-withdraw__warning-chevron {
   cursor: pointer;
 }
 .ww-phone-steps__alt + .ww-phone-steps__alt {
-  margin-top: -16px;
+  margin-top: -24px;
 }
 .zkm-btn-reset.ww-phone-steps__alt:disabled {
   opacity: 0.4;
