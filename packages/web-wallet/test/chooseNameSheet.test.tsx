@@ -3,11 +3,20 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-const h = vi.hoisted(() => ({ navigate: vi.fn(), choose: vi.fn(async () => {}), status: "" }))
+const h = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  choose: vi.fn(async () => {}),
+  status: "",
+  invite: { credited: false } as { code?: string; credited: boolean },
+}))
 const [account, wallet] = [{}, {}]
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => h.navigate,
+}))
+vi.mock("../src/features/invite/useInvite", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/invite/useInvite")>()),
+  useInvite: () => h.invite,
 }))
 vi.mock("../src/features/onboarding/chooseOwnName", () => ({ chooseOwnName: h.choose }))
 vi.mock("../src/features/onboarding/nameAvailability", async (importOriginal) => ({
@@ -62,6 +71,7 @@ describe("ChooseNameSheet", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     h.status = "available"
+    h.invite = { credited: false }
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -71,11 +81,11 @@ describe("ChooseNameSheet", () => {
     container.remove()
   })
 
-  it("offers only the Pay route for an available name, claims it and goes to Deposit", async () => {
+  it("pays for an available name and goes to Deposit", async () => {
     await open("/settings")
     expect(text()).toContain("@river is available")
+    expect(text()).toContain("Invite a friendFree")
     expect(text()).toContain("Pay$5")
-    expect(text()).not.toMatch(/Invite a friend|Used zk.money before/)
     await act(async () => pay().click())
     expect(h.choose).toHaveBeenCalledWith("river", account, wallet)
     expect(onClose).toHaveBeenCalledOnce()
@@ -98,5 +108,31 @@ describe("ChooseNameSheet", () => {
     await act(async () => pay().click())
     expect(text()).toContain("The name was taken.")
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  const pickInvite = () =>
+    act(async () => document.querySelector<HTMLButtonElement>("[role='radio']")!.click())
+
+  it("has no invite link until the code arrives", async () => {
+    await open()
+    await pickInvite()
+    expect(text()).toContain("Creating your link…")
+    expect(button("Copy invite link").disabled).toBe(true)
+  })
+
+  it("copies the pending invite link, and deposits now on the drawn tag", async () => {
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
+    h.invite = { code: "k7q2m9x", credited: false }
+    await open("/settings")
+    await pickInvite()
+    expect(text()).toContain("Your invite linkinvite.zk.money/k7q2m9x")
+    expect(text()).toContain("Free when a friend makes their first deposit")
+    await act(async () => button("Copy invite link").click())
+    expect(writeText).toHaveBeenCalledWith("https://invite.zk.money/k7q2m9x")
+    await act(async () => button("Deposit now as @brave-otter-42").click())
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(h.navigate).toHaveBeenCalledWith("/deposit")
+    expect(h.choose).not.toHaveBeenCalled()
   })
 })
