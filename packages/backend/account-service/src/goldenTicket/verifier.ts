@@ -59,14 +59,23 @@ function api(): Promise<Barretenberg> {
   return apiPromise
 }
 
-export async function verifyGoldenTicketProof(proof: Hex, publicInputs: Hex[]): Promise<boolean> {
-  if (!GOLDEN_TICKET_VK_BASE64) throw new Error("GOLDEN_TICKET_VK_BASE64 is not pinned")
+export function verifyGoldenTicketProof(proof: Hex, publicInputs: Hex[]): Promise<boolean> {
+  return verifyUltraHonkProof(GOLDEN_TICKET_VK_BASE64, proof, publicInputs)
+}
+
+/** Verifies against a key pinned in core, so the service needs no circuit. */
+export async function verifyUltraHonkProof(
+  vkBase64: string,
+  proof: Hex,
+  publicInputs: Hex[],
+): Promise<boolean> {
+  if (!vkBase64) throw new Error("verification key is not pinned")
   const backend = new UltraHonkVerifierBackend(await api())
   try {
     return await backend.verifyProof({
       proof: new Uint8Array(Buffer.from(proof.slice(2), "hex")),
       publicInputs,
-      verificationKey: new Uint8Array(Buffer.from(GOLDEN_TICKET_VK_BASE64, "base64")),
+      verificationKey: new Uint8Array(Buffer.from(vkBase64, "base64")),
     })
   } catch {
     // bb rejects malformed proofs by throwing; to the route that is just "not a proof".
