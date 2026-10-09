@@ -1,4 +1,3 @@
-import { leavePage } from "../../platform/storage/walletStorage"
 import { ModalFrame } from "../../ui/Modal"
 import {
   useCallback,
@@ -687,22 +686,6 @@ export function OnboardingScreen({
     intoWallet()
   }
 
-  /** Fresh signup starts on the campaign; grants, active registrations and entered accounts stay here. */
-  const leaveForCampaign = (): boolean => {
-    if (mock || embedded || hasRouteGrant || !config.campaignUrl) return false
-    try {
-      void leavePage(config.campaignUrl)
-    } catch {
-      return false
-    }
-    return true
-  }
-  useEffect(() => {
-    if (passkeyEntry || openRecord || recoveryVisit || resuming) return
-    if (loadWalletIdentity()) return
-    leaveForCampaign()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- retry only when the route grant is cleared
-  }, [hasRouteGrant])
   const checkRouteGrant = Boolean(
     routeHandle &&
       routeGrantToken &&
@@ -712,8 +695,7 @@ export function OnboardingScreen({
       !openRecord &&
       !recoveryVisit &&
       !resuming &&
-      !loadWalletIdentity() &&
-      config.campaignUrl,
+      !loadWalletIdentity(),
   )
   useEffect(() => {
     if (!checkRouteGrant || !routeHandle || !routeGrantToken) return
@@ -1518,8 +1500,6 @@ export function OnboardingScreen({
     setModalBusy(false)
     setCreateBusyPhase("passkey")
     setModalRefusal(undefined)
-    // A notice and a grant link stay here; other fresh signups return to the campaign.
-    if (!notice && leaveForCampaign()) return
     setInviteNotice(notice)
     setStep(fromPaylink ? "tag" : "invite")
     if (pathname.startsWith("/claim")) {
