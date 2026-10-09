@@ -620,10 +620,9 @@ What's true about the security-key path on the web:
   gate (a manager id on a key, or a key id on a phone passkey, is refused), not the fund-safety
   oracle. Chromium zeros every roaming key's id, so an absent id passes.
 - **A key that answers with no PRF** gets its own refusal (`SecurityKeyNoPrfError`) rather than the
-  "pick another provider" copy, and the wallet asks the authenticator to forget the credential it
-  just wrote (`signalUnknownCredential`, best effort). Known causes: an iPhone below iOS 26.4 as the
-  browser, a YubiKey Bio, an Android below the Play Services floor. None is detectable before the
-  credential is written.
+  "pick another provider" copy. Known causes: an iPhone below iOS 26.4 as the browser, a YubiKey
+  Bio, an Android below the Play Services floor. None is detectable before the credential is
+  written.
 - **The key IS the credential — single source of truth, by design.** No sync, no backup, no escrow.
   Lose the key, lose the funds — _intended_ (the deliberate hardware-wallet model; the counterpart
   to the platform path, where the manager's sync **is** the backup). Every sign-up step on both web
@@ -667,6 +666,18 @@ on).
   harmless, removable by the user (in their password manager, or with YubiKey Manager / a FIDO2 tool
   for a hardware key), and recoverable-from by simply retrying. The refusal copy says so. De-duping
   orphans on retry via `excludeCredentials` is a deferred follow-up.
+- **The creation driver asks the authenticator to remove the orphan.** Any failure of
+  `runPasskeyCreation` after the ceremony handed it a credential (a policy refusal, a follow-up
+  prompt that closed or failed, the caller's own callback throwing, a caller that ended the attempt)
+  calls `signalUnknownCredential` once, with the id that creation returned and no other. A failed
+  creation returns nothing, so no account, recovery record or hand-off names that credential. A
+  credential the ceremony could not decode never reaches the driver, so nothing asks for its
+  removal. The call shows no prompt and is best effort:
+  Chrome and Edge act on it for Google Password Manager and leave extension managers to decide,
+  Safari 26 acts on it, Firefox has no such call, and it reaches neither a phone that answered over
+  QR nor a security key. It is never made on a sign-in (a "no wallet" answer can be the user's real
+  passkey), nor for a failure after the driver returned: the campaign signs the passkey in before it
+  reserves a name, so that passkey can already have an account.
 
 ---
 
