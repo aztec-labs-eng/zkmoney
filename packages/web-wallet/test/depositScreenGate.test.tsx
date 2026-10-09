@@ -185,6 +185,7 @@ describe("DepositScreen — claiming gate", () => {
 
   const coinRow = () =>
     container.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-TEST']")
+  const tagRow = () => container.querySelector("[data-testid='deposit-tag-row']")
   const fundSheet = () => document.querySelector("dialog[aria-label='Deposit from wallet']")
 
   /** First visit opens the privacy disclaimer in front of the coin list. */
@@ -218,6 +219,7 @@ describe("DepositScreen — claiming gate", () => {
 
     expect(container.textContent).toContain("still being claimed")
     expect(container.querySelector("[data-testid='deposit-registration-ask']")).toBeNull()
+    expect(tagRow()).toBeNull()
     expect(depositAddress).not.toHaveBeenCalled()
 
     // Confirmation as detection applies it: the identity write, then the record close whose
@@ -228,6 +230,7 @@ describe("DepositScreen — claiming gate", () => {
     })
 
     expect(container.textContent).not.toContain("still being claimed")
+    expect(tagRow()).toBeNull()
     // Settling reads the pool, which is empty, and derives nothing: generation waits for the coin row.
     expect(depositAddress).toHaveBeenCalledTimes(1)
     expect(depositAddress).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "alice", {
@@ -369,6 +372,7 @@ describe("DepositScreen — claiming gate", () => {
     expect(container.querySelector("[data-testid='deposit-registration-ask']")?.textContent).toBe(
       "Deposit at least $10.00 to register your tag and activate your account.",
     )
+    expect(tagRow()?.textContent).toBe("Your name@aliceChoose your own")
     await act(async () => coinRow()!.click())
     expect(isActivationPromptOpen()).toBe(true)
 
