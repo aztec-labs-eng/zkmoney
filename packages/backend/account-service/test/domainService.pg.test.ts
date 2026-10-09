@@ -76,6 +76,7 @@ function makeService(
     tickets?: RedeemedTicket[] | (() => Promise<RedeemedTicket[]>)
     config?: DomainConfig
     termsConsumed?: (nonce: bigint) => Promise<boolean>
+    nameRegistered?: (nameHash: Hex) => Promise<boolean>
   },
 ) {
   // reserve() returns 'reserved' so signName reaches the sign+finalize path; the deadline it
@@ -108,12 +109,14 @@ function makeService(
       opts?.checkAvailability ?? { status: "available", blocked: false },
   )
   const markIssued = vi.fn(async () => {})
+  const claimNameGrant = vi.fn(async () => false)
   const policy = {
     checkAndReserve,
     checkAvailability,
     getOrCreateTerms,
     entitlementFor,
     markIssued,
+    claimNameGrant,
   } as unknown as PgNamePolicyStore
   const signer = {
     signTypedData: vi.fn(async () => SIG),
@@ -133,6 +136,7 @@ function makeService(
     nowSeconds,
     tickets,
     opts?.termsConsumed,
+    opts && "nameRegistered" in opts ? opts.nameRegistered : async () => false,
   )
   return {
     service,
@@ -142,6 +146,7 @@ function makeService(
     getOrCreateTerms,
     ticketsFor,
     markIssued,
+    claimNameGrant,
     signer,
   }
 }
@@ -375,6 +380,26 @@ describe("DomainService — name policy gate (blocklist + global reservation)", 
       service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
     ).rejects.toMatchObject({ status: 503 })
     expect(reserve).not.toHaveBeenCalled()
+  })
+})
+
+describe("DomainService — on-chain registration gate", () => {
+  const registered = { status: 409, options: { details: { reason: "name_registered" } } }
+  const unavailable = { status: 503, options: { retryAfterSec: 15 } }
+  it.each([
+    ["a registered name", async (nameHash: Hex) => nameHash === NAME_HASH, registered],
+    ["any name when the read fails", () => Promise.reject(new Error("rpc down")), unavailable],
+    ["any name without a registry reader", undefined, unavailable],
+  ])("refuses %s before any store call or signature", async (_, nameRegistered, refusal) => {
+    const { service, signer, ...store } = makeService(undefined, undefined, {
+      nameRegistered,
+      config: TERMS_CONFIG,
+    })
+    const input = { keyId: "d", nameHash: NAME_HASH, userAddress: USER, grantToken: "t" }
+    await expect(service.signName(input)).rejects.toMatchObject(refusal)
+    for (const spy of [...Object.values(store), signer.signTypedData]) {
+      expect(spy).not.toHaveBeenCalled()
+    }
   })
 })
 
@@ -613,6 +638,9 @@ describe("createApp — domain-only clock wiring", () => {
       expect(
         (domainService as unknown as { chainNow?: () => Promise<number> }).chainNow,
       ).toBeDefined()
+      expect(
+        (domainService as unknown as { nameRegistered?: unknown }).nameRegistered,
+      ).toBeDefined()
     } finally {
       await shutdown()
     }
@@ -623,6 +651,9 @@ describe("createApp — domain-only clock wiring", () => {
     try {
       expect(
         (domainService as unknown as { chainNow?: () => Promise<number> }).chainNow,
+      ).toBeUndefined()
+      expect(
+        (domainService as unknown as { nameRegistered?: unknown }).nameRegistered,
       ).toBeUndefined()
     } finally {
       await shutdown()

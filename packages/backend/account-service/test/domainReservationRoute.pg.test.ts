@@ -74,6 +74,9 @@ function buildApp(
     new PgClaimStore(opts.claimsPool ?? pool, hasher),
     new PgNamePolicyStore(pool),
     opts.clock,
+    undefined,
+    undefined,
+    async () => false,
   )
   const app = express()
   app.use(express.json())

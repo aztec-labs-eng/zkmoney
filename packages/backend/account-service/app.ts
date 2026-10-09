@@ -44,7 +44,11 @@ import { domainConfigFrom } from "./src/services/domain/config.js"
 import { createDomainRouter } from "./src/services/domain/router.js"
 import { createLimiters } from "./src/gating/rateLimiting.js"
 
-import { createL1PublicClient, createTermsConsumedReader } from "./src/clients.js"
+import {
+  createL1PublicClient,
+  createNameRegisteredReader,
+  createTermsConsumedReader,
+} from "./src/clients.js"
 import { freezeGate } from "./src/gating/freeze.js"
 
 dotenv.config()
@@ -183,7 +187,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   const gateDeps = { testMode: config.IS_TEST_MODE, verifiers: credentialVerifiers }
 
   // The domain signer needs the chain clock even on this domain-only service (see
-  // DomainService.chainNow); it is the sole remaining consumer of an L1 client.
+  // DomainService.chainNow).
   const publicClient = config.l1RpcUrl
     ? createL1PublicClient(config.l1RpcUrl, config.chainId)
     : null
@@ -205,6 +209,9 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       publicClient && config.registrationController
         ? createTermsConsumedReader(publicClient, config.registrationController)
         : undefined
+    const nameRegistered = publicClient
+      ? createNameRegisteredReader(publicClient, config.registry)
+      : undefined
     domainService = new DomainService(
       domainConfigFrom(config),
       signer,
@@ -213,6 +220,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       chainNow,
       goldenTicketStore,
       termsConsumed,
+      nameRegistered,
     )
     app.use(
       "/domain",

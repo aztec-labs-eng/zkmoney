@@ -7,13 +7,16 @@
 import {
   type Address,
   type Chain,
+  type Hex,
   type PublicClient,
   createPublicClient,
   defineChain,
   http,
   parseAbi,
+  zeroAddress,
 } from "viem"
 import { foundry, mainnet, sepolia } from "viem/chains"
+import { readUserAddress } from "@oxide/l1-contracts"
 
 /** The supported L1 targets: mainnet, Sepolia, and local anvil (plan Q9). */
 export function chainFor(chainId: bigint): Chain {
@@ -52,4 +55,12 @@ export function createTermsConsumedReader(
       functionName: "usedTermsNonces",
       args: [nonce],
     })
+}
+
+/** Whether the NameRegistry holds `nameHash`: it reads a zero owner for a free name. */
+export function createNameRegisteredReader(
+  client: PublicClient,
+  registry: Address,
+): (nameHash: Hex) => Promise<boolean> {
+  return async (nameHash) => (await readUserAddress(client, registry, nameHash)) !== zeroAddress
 }
