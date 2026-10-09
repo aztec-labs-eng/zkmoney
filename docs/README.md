@@ -67,12 +67,6 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `current` | [`web-wallet/custom-endpoints.md`](web-wallet/custom-endpoints.md) | Node, L1 RPC and enclave URLs: their three sources (editor, build, config profile) and why each exists, what a node can and cannot do to the wallet, the L1 boot check and its refusals, where every L1 RPC is checked for `eth_simulateV1`, per-node stores and scan cursors, and the desktop launcher's role. |
 | `current` | [`web-wallet/preview-config-editor.md`](web-wallet/preview-config-editor.md) | Preview-only Settings editor, complete profile field map, adjacent build and browser inputs, draft behavior, recovery, and local setup. |
 
-## Command-line client
-
-| Lifecycle | Document | Scope |
-| --- | --- | --- |
-| `current` | [`cli/zkmoney-cli.md`](cli/zkmoney-cli.md) | The `zkmoney` CLI: installation, configuration keys and resolution order, every command group (account, register, deposits, balance, send, withdraw, bridge, savings, paylink, contacts), bridge routes by chain, environment variables, and output conventions. |
-
 ## Conventions
 
 | Lifecycle | Document | Scope |
