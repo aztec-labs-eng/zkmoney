@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import {
   isUnfundedSipaDeposit,
@@ -154,7 +154,11 @@ export function DepositScreen() {
   const claiming = useTagPresentationPending()
   const escalated = useRegistrationEscalated()
   const owed = useRegistrationDepositOwed()
+  const { state } = useLocation()
   const [choosingName, setChoosingName] = useState(false)
+  useEffect(() => {
+    if ((state as { chooseName?: string } | null)?.chooseName) setChoosingName(true)
+  }, [state])
   const { obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
   const gateway = getSipaDepositGateway()

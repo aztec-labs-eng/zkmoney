@@ -55,6 +55,9 @@ export type MigrationResidualsNotificationTarget = {
   type: "migration.residuals"
 }
 
+/** A friend the user invited made their first deposit, so the user's own tag is free. */
+export type InviteCreditedNotificationTarget = { type: "invite.credited" }
+
 export type AppNotificationTarget =
   | BridgeNotificationTarget
   | TransferNotificationTarget
@@ -63,6 +66,7 @@ export type AppNotificationTarget =
   | ReorgNotificationTarget
   | ContactAddedNotificationTarget
   | MigrationResidualsNotificationTarget
+  | InviteCreditedNotificationTarget
   | {
       type: string
       [key: string]: unknown

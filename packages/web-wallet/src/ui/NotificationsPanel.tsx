@@ -68,6 +68,7 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
     return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
   }
   if (t.type === "migration.residuals") return { to: "/activity" }
+  if (t.type === "invite.credited") return { to: "/deposit", state: { chooseName: "invite" } }
   if (t.type === "registration.pending") {
     // A payment link's registration is Home's: its claim runs there and its review reports it, so
     // the wizard's deposit ask is never the place to land.

@@ -105,6 +105,12 @@ export interface SponsorResponse {
   validAfter: string
 }
 
+/** The referrals this bootstrap key made: still waiting on a first deposit, and credited. */
+export interface InviteStatus {
+  pending: number
+  credited: number
+}
+
 export interface BundleResponse {
   userOpHash: Hex
 }
@@ -520,6 +526,27 @@ export class AccountServiceClient {
     } finally {
       clearTimeout(timer)
     }
+  }
+
+  /** GET /domain/invite/status — signed by the bootstrap key in every mode, which names the inviter. */
+  async inviteStatus(): Promise<InviteStatus> {
+    const path = "/domain/invite/status"
+    if (this.readOnly) throw new ReadOnlyClientError(path)
+    if (!this.bootstrapProvider) {
+      throw new Error(`AccountServiceClient: ${path} needs a bootstrap provider`)
+    }
+    const keyId = this.bootstrapProvider.subject
+    const timestamp = Math.floor(Date.now() / 1000)
+    const preimage = `OBSIDION_ACCT_AUTH_V1:INVITE_STATUS:${keyId}:${timestamp}:`
+    const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
+    const signature = await this.bootstrapProvider.signClientDataHash(clientDataHash)
+    const query = new URLSearchParams({ keyId, timestamp: String(timestamp) })
+    return this.parse(
+      await this.fetchRead(`${this.baseUrl}${path}?${query}`, {
+        method: "GET",
+        headers: { [BOOTSTRAP_SIGNATURE_HEADER]: signature },
+      }),
+    )
   }
 
   /**
