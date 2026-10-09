@@ -159,9 +159,9 @@ streams out of the denominator. A new wallet is first seen at `wallet_entered`: 
 Every passkey action in the launch campaign and the web wallet ends in at most one
 `passkey_ceremony` event: ceremony, outcome and reason, provider, whether a credential was created,
 route, request count (`prompts`), attempt number, last request duration (`elapsed`), on laptop
-creations the phone-route check (`phone_reach`), device class, and OS and browser families with
-majors. The values are the closed list in
-`packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
+creations the phone-route check (`phone_reach`), on assertions where the passkey was made as its
+user handle claims (`made_on`), device class, and OS and browser families with majors. The values
+are the closed list in `packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
 
 This data comes from two collection methods, and `platform` tells them apart. A passkey step that the
 signup flow opened is identifier-free and no consent is asked for it — `campaign-web` on the
@@ -234,6 +234,16 @@ Caveats:
   `local_route_mismatch` another device answering a request for this one. All three come after a
   passkey was made (`credential_created = yes`), so each is an orphan passkey the user was told
   about; a rise in `apple_below_floor` on one macOS major is the floor being hit, not a defect.
+- **`made_on` is what the creating page claimed, read back from the handle at sign-in.** It is
+  present when the attempt's first answered request was an assertion whose handle had been read by
+  the time the row went out: `sign_in`, `unlock`, `approve_tx` and `untracked` rows, never a
+  `create` row whatever requests it made, so a wrong-key panel filters on the ceremony. An
+  allow-list assertion may return no handle, and then the row has none. `unknown` is a passkey made
+  before the handle carried it, by the iOS app, by a creation that wrote nothing, or by a laptop
+  whose steer was suppressed (the e2e build). Every value names the device class, OS family and
+  route the creating page asked for, never which authenticator answered, and nothing verifies it.
+  It rides the row's own channel: the wallet's enter and unlock rows carry it only with consent,
+  while onboarding, hand-off and campaign rows carry it identifier-free.
 - **Provider is reported only on creation.** Assertions carry no AAGUID, so sign-in, unlock and
   approval events report `unknown`.
 - **`not_reported` readings are hypotheses.** An all-zero AAGUID names no provider (security keys

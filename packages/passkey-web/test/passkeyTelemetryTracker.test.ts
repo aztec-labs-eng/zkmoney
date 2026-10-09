@@ -2,6 +2,7 @@
 import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@obsidion/core/constants"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { bytesToHex, hexToBytes } from "../src/ceremony/bytes.js"
+import { type UserHandleProvenance, encodeUserHandle } from "../src/ceremony/userHandle.js"
 import {
   BrowserPasskeyCeremony,
   type CeremonyTiming,
@@ -91,6 +92,8 @@ type Step = {
   /** Thrown after the answer, or with no answer. */
   error?: unknown
   credentialId?: string
+  /** Returned with an assertion's result, as the passkey's user handle. */
+  userHandle?: Uint8Array
 }
 
 /** Each call signals `issued`, then plays the next step. */
@@ -104,7 +107,11 @@ function scripted(hook: PasskeyRequestHook, advance: (ms: number) => void, steps
       hook({ phase: "answered", kind, request, evidence: step.answer } as PasskeyRequestSignal)
     }
     if (step.error !== undefined) throw step.error
-    return { credentialId: step.credentialId ?? "cred-1", pubkey: new Uint8Array(64) } as never
+    return {
+      credentialId: step.credentialId ?? "cred-1",
+      pubkey: new Uint8Array(64),
+      ...(step.userHandle ? { userHandle: step.userHandle } : {}),
+    } as never
   }
   return {
     create: (request) => play("create", request),
@@ -569,6 +576,7 @@ describe("each run owns the requests it makes", () => {
     ])
     expect(h.sent[1]).not.toHaveProperty("attempt")
     expect(h.sent[1]).not.toHaveProperty("elapsed")
+    expect(h.sent[1]).not.toHaveProperty("made_on")
   })
 
   it("gives two attempts running at once their own requests", async () => {
@@ -1779,5 +1787,171 @@ describe("a browser that labels another device's answer as this one's", () => {
     expect(h.sent).toEqual([
       expect.objectContaining({ route: "same_device", device_class: "phone" }),
     ])
+  })
+})
+
+describe("where the passkey was made", () => {
+  const MAC_QR: UserHandleProvenance = { context: "mac_qr", osVersion: {}, chip: "unknown" }
+  const WINDOWS_KEY: UserHandleProvenance = {
+    context: "windows_key",
+    osVersion: {},
+    chip: "unknown",
+  }
+  const handleMadeOn = (provenance?: UserHandleProvenance) => encodeUserHandle("@alice", provenance)
+  /** The shape the web wrote before provenance: the name, then sixteen random bytes. */
+  const LEGACY = new Uint8Array([
+    ...new TextEncoder().encode("@alice"),
+    0x00,
+    ...new Uint8Array(16).fill(0x5a),
+  ])
+
+  /** One tracked attempt asserting once per step, then everything the tracker sent. */
+  async function asserting(
+    steps: Step[],
+    context: PasskeyAttemptContext = { ceremony: "sign_in" },
+  ) {
+    const h = harness()
+    const calls = steps.length
+    const ceremony = h.telemetry.wrap(scripted(h.telemetry.requestHook, h.advance, steps))
+    await caught(
+      h.telemetry.track(context, async () => {
+        for (let i = 0; i < calls; i++) await ceremony.assert(assertRequest())
+      }),
+    )
+    return h.sent
+  }
+
+  it("names the context the answering passkey's handle claims", async () => {
+    for (const ceremony of ["sign_in", "unlock"] as const) {
+      const sent = await asserting([{ answer: LOCAL_ASSERT, userHandle: handleMadeOn(MAC_QR) }], {
+        ceremony,
+      })
+      expect(sent).toEqual([
+        expect.objectContaining({ ceremony, outcome: "succeeded", made_on: "mac_qr" }),
+      ])
+    }
+  })
+
+  it("says unknown for a handle written before provenance, or without any", async () => {
+    for (const userHandle of [LEGACY, handleMadeOn()]) {
+      const sent = await asserting([{ answer: LOCAL_ASSERT, userHandle }])
+      expect(sent).toEqual([expect.objectContaining({ made_on: "unknown" })])
+    }
+  })
+
+  it("says nothing when the assertion returns no handle", async () => {
+    const sent = await asserting([{ answer: LOCAL_ASSERT }])
+    expect(sent).toEqual([expect.objectContaining({ outcome: "succeeded" })])
+    expect(sent[0]).not.toHaveProperty("made_on")
+  })
+
+  it("reads the first answered assertion only", async () => {
+    const none = await asserting([
+      { answer: LOCAL_ASSERT },
+      { answer: LOCAL_ASSERT, userHandle: handleMadeOn(MAC_QR) },
+    ])
+    expect(none).toHaveLength(1)
+    expect(none[0]).not.toHaveProperty("made_on")
+    const first = await asserting([
+      { answer: LOCAL_ASSERT, userHandle: handleMadeOn(MAC_QR) },
+      { answer: LOCAL_ASSERT, userHandle: handleMadeOn(WINDOWS_KEY) },
+    ])
+    expect(first).toEqual([expect.objectContaining({ made_on: "mac_qr" })])
+  })
+
+  it("keeps a creation's row to what answered it", async () => {
+    const h = harness()
+    const ceremony = h.telemetry.wrap(
+      scripted(h.telemetry.requestHook, h.advance, [
+        { answer: QR_CREATE },
+        { answer: LOCAL_ASSERT, userHandle: handleMadeOn(MAC_QR) },
+      ]),
+    )
+    await h.telemetry.track({ ceremony: "create" }, async () => {
+      await ceremony.create(createRequest())
+      await ceremony.assert(assertRequest())
+    })
+    const onlyAsserted = await asserting(
+      [{ answer: LOCAL_ASSERT, userHandle: handleMadeOn(MAC_QR) }],
+      {
+        ceremony: "create",
+      },
+    )
+    expect(h.sent).toEqual([
+      expect.objectContaining({ ceremony: "create", credential_created: "yes" }),
+    ])
+    expect(onlyAsserted).toEqual([expect.objectContaining({ ceremony: "create" })])
+    for (const row of [...h.sent, ...onlyAsserted]) expect(row).not.toHaveProperty("made_on")
+  })
+
+  it("carries it on an untracked assertion's row", async () => {
+    const h = harness()
+    const ceremony = h.telemetry.wrap(
+      scripted(h.telemetry.requestHook, h.advance, [
+        { answer: LOCAL_ASSERT, userHandle: handleMadeOn(MAC_QR) },
+      ]),
+    )
+    await ceremony.assert(assertRequest())
+    expect(h.sent).toEqual([expect.objectContaining({ ceremony: "untracked", made_on: "mac_qr" })])
+  })
+
+  it("keeps it when the answer is refused afterwards, and has none when the call itself fails", async () => {
+    const h = harness()
+    const ceremony = h.telemetry.wrap(
+      scripted(h.telemetry.requestHook, h.advance, [
+        { answer: LOCAL_ASSERT, userHandle: handleMadeOn(MAC_QR) },
+        { answer: LOCAL_ASSERT, userHandle: handleMadeOn(MAC_QR), error: new TypeError("x") },
+      ]),
+    )
+    await caught(
+      h.telemetry.track({ ceremony: "sign_in" }, async () => {
+        await ceremony.assert(assertRequest())
+        throw new UnsupportedProviderError("manager")
+      }),
+    )
+    await caught(h.telemetry.track({ ceremony: "sign_in" }, () => ceremony.assert(assertRequest())))
+    expect(h.sent).toEqual([
+      expect.objectContaining({
+        outcome: "refused",
+        reason: "provider_not_supported",
+        made_on: "mac_qr",
+      }),
+      expect.objectContaining({ ceremony: "sign_in", prompts: "1" }),
+    ])
+    expect(h.sent[1]).not.toHaveProperty("made_on")
+  })
+
+  it("has none when the page closes between the answer and its result", async () => {
+    const h = harness()
+    const hook: PasskeyRequestHook = (signal) => {
+      h.telemetry.requestHook(signal)
+      if (signal.phase === "answered") h.pageHide()
+    }
+    const ceremony = h.telemetry.wrap(
+      scripted(hook, h.advance, [{ answer: LOCAL_ASSERT, userHandle: handleMadeOn(MAC_QR) }]),
+    )
+    await h.telemetry.track({ ceremony: "sign_in" }, () => ceremony.assert(assertRequest()))
+    expect(h.sent).toEqual([expect.objectContaining({ outcome: "abandoned", prompts: "1" })])
+    expect(h.sent[0]).not.toHaveProperty("made_on")
+  })
+
+  it("reads the handle a passkey was created with, and nothing when the assertion withholds it", async () => {
+    const h = harness()
+    const fake = new FakePasskeyCeremony({
+      onRequest: h.telemetry.requestHook,
+      aaguid: APPLE_ICLOUD_AAGUID,
+    })
+    const ceremony = h.telemetry.wrap(fake)
+    const created = await ceremony.create({ ...createRequest(), provenance: MAC_QR })
+    const request = () => assertRequest({ credentialIds: [created.credentialId] })
+    await h.telemetry.track({ ceremony: "sign_in" }, () => ceremony.assert(request()))
+    fake.opts.assertHandle = false
+    await h.telemetry.track({ ceremony: "sign_in" }, () => ceremony.assert(request()))
+    expect(h.sent.map((row) => [row.ceremony, row.made_on])).toEqual([
+      ["untracked", undefined],
+      ["sign_in", "mac_qr"],
+      ["sign_in", undefined],
+    ])
+    expect(h.sent[2]).not.toHaveProperty("made_on")
   })
 })

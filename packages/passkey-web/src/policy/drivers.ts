@@ -8,6 +8,7 @@ import type {
 } from "../ceremony/passkeyCeremony.js"
 import { prfSalts } from "./derivation.js"
 import type { DevicePosture } from "./devicePosture.js"
+import type { UserAgentInfo } from "./userAgentInfo.js"
 import { type Evidence, evidenceOf, isComplete, prfOutputFor } from "./evidence.js"
 import type { LocalManager } from "./laptopCreation.js"
 import { mislabelledAssertion, mislabelledCreation } from "./passkeyCapabilities.js"
@@ -25,6 +26,7 @@ import {
   providerNameFor,
   refusalKindFor,
 } from "./passkeyProviders.js"
+import { creationProvenanceFor } from "./provenance.js"
 import {
   checkAssertionRoute,
   checkCreationRoute,
@@ -71,6 +73,11 @@ export type PasskeyCreationOptions = {
    * value comes from `laptopCreationFor`, probed once for the attempt the sheet showed.
    */
   localCreation?: { managers: readonly LocalManager[]; appleWithdrawn?: boolean }
+  /**
+   * The browser's claims about its OS and chip, written into the passkey's handle beside the route
+   * this request asks for; absent writes an unknown OS.
+   */
+  userAgent?: UserAgentInfo
   /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
   extraProviders?: readonly string[]
   /** The challenge the chained assertion signs; asked for only when creation left a gap. */
@@ -139,6 +146,12 @@ export async function runPasskeyCreation(
     userName: options.userName,
     authenticatorAttachment: requested,
     hints,
+    provenance: creationProvenanceFor({
+      posture,
+      userAgent: options.userAgent,
+      requested,
+      laptopHints: options.laptopHints,
+    }),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
     ...ending,
     ...salts,

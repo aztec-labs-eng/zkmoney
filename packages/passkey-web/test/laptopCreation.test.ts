@@ -232,6 +232,6 @@ describe("currentLaptopCreation", () => {
       managers: ["apple", "gpm", "1password"],
       withdrawn: [],
     })
-    expect(getHighEntropyValues).toHaveBeenCalledWith(["platformVersion"])
+    expect(getHighEntropyValues).toHaveBeenCalledWith(["platformVersion", "architecture"])
   })
 })
