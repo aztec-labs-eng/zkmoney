@@ -16,6 +16,7 @@ vi.mock("@obsidion/core/oxide", async (importOriginal) => ({
 import { Network } from "@obsidion/core/constants"
 import {
   ASSET_TUPLE_TIMEOUT_MS,
+  RETIRED_ROLLUP_TIMEOUT_MS,
   getRetiredRollupSources,
 } from "../src/config/oxideTuple"
 import type { WebWalletConfig } from "../src/config/env"
@@ -31,12 +32,14 @@ describe("getRetiredRollupSources", () => {
     h.loadRetiredRollupSources.mockReset()
   })
 
-  it("rejects a stalled fetch after the timeout instead of hanging forever", async () => {
+  it("rejects a stalled fetch after its own timeout, shorter than the asset tuple's", async () => {
+    expect(RETIRED_ROLLUP_TIMEOUT_MS).toBeLessThan(ASSET_TUPLE_TIMEOUT_MS)
+
     vi.useFakeTimers()
     h.loadRetiredRollupSources.mockReturnValue(new Promise(() => {}))
 
     const settled = expect(getRetiredRollupSources(CONFIG)).rejects.toThrow(/timed out/)
-    await vi.advanceTimersByTimeAsync(ASSET_TUPLE_TIMEOUT_MS)
+    await vi.advanceTimersByTimeAsync(RETIRED_ROLLUP_TIMEOUT_MS)
     await settled
   })
 
@@ -44,7 +47,7 @@ describe("getRetiredRollupSources", () => {
     vi.useFakeTimers()
     h.loadRetiredRollupSources.mockReturnValueOnce(new Promise(() => {}))
     const first = expect(getRetiredRollupSources(CONFIG)).rejects.toThrow(/timed out/)
-    await vi.advanceTimersByTimeAsync(ASSET_TUPLE_TIMEOUT_MS)
+    await vi.advanceTimersByTimeAsync(RETIRED_ROLLUP_TIMEOUT_MS)
     await first
 
     vi.useRealTimers()
