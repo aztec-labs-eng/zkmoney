@@ -33,6 +33,10 @@ vi.mock("@obsidion/front-core", () => ({
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => undefined }))
+vi.mock("../src/features/onboarding/openRegistration", () => ({
+  useRegistrationDepositOwed: () => false,
+}))
+vi.mock("../src/features/onboarding/ChooseNameSheet", () => ({ ChooseNameSheet: () => null }))
 vi.mock("../src/lib/analytics", () => ({ appVersion: "0.0.0" }))
 vi.mock("../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
 vi.mock("../src/ui/FeedbackModals", () => ({
