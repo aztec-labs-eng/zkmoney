@@ -10,12 +10,8 @@ import { chooseOwnName } from "./chooseOwnName"
 import { useNameAvailability } from "./nameAvailability"
 import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
 
-const PAY_PRICE = usdFigure(
-  formatUnits(
-    REGISTRATION_ASK_DEPOSIT_TOTAL.standard - REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag,
-    18,
-  ),
-)
+const { standard, earned_tag } = REGISTRATION_ASK_DEPOSIT_TOTAL
+const PAY_PRICE = usdFigure(formatUnits(standard - earned_tag, 18))
 
 /** Picks a name of the user's own before the first deposit, in place of the drawn `tag`. */
 export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => void }) {
