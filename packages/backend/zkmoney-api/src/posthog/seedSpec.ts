@@ -103,6 +103,9 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "onboarding_create_attempted",
   "onboarding_tag_drawn",
   "onboarding_failed",
+  "registration_deposit_opened",
+  "name_sheet_opened",
+  "name_route_chosen",
   "passkey_by_tag_lookup_resolved",
   // Campaign waitlist pings (ULT-774).
   "campaign_landing_view",
@@ -707,6 +710,7 @@ select toStartOfDay(timestamp) as day,
   countIf(event = 'passkey_ceremony') as passkeys,
   countIf(event = 'onboarding_account_created') as accounts,
   countIf(event = 'wallet_entered') as entered,
+  countIf(event = 'registration_deposit_opened') as deposit_opened,
   countIf(event = 'registration_deposit_shown') as deposit_shown,
   countIf(event = 'registration_deposit_funded') as deposit_funded,
   countIf(event = 'registration_deposit_swept') as deposit_swept,
@@ -715,7 +719,8 @@ from (
   select distinct uuid, event, timestamp, properties.attempt as attempt
   from events
   where (event in ('onboarding_started', 'onboarding_create_attempted', 'onboarding_tag_drawn',
-      'onboarding_account_created', 'wallet_entered', 'registration_deposit_shown',
+      'onboarding_account_created', 'wallet_entered', 'registration_deposit_opened',
+      'registration_deposit_shown',
       'registration_deposit_funded', 'registration_deposit_swept', 'onboarding_tag_claimed')
     or (event = 'passkey_ceremony' and properties.platform = 'web-signup'
       and properties.ceremony = 'create' and properties.outcome = 'succeeded'))
@@ -732,6 +737,26 @@ group by day order by day desc`,
           "Create wallet screens shown, by traffic source: a known utm_source, an invite link, an X referrer, or direct.",
         query: trends([ev("onboarding_started", { label: "Create wallet screens" })], {
           breakdown: ["source"],
+        }),
+      },
+      {
+        name: "Name sheet opens and routes",
+        description:
+          "Choose your name sheets opened, by the screen they opened from (deposit or settings), and names claimed through it, by route (pay, invite or past_user).",
+        query: trends(
+          [
+            ev("name_sheet_opened", { label: "Sheets opened" }),
+            ev("name_route_chosen", { label: "Routes chosen" }),
+          ],
+          { breakdown: ["screen", "route"] },
+        ),
+      },
+      {
+        name: "Name sheet verdicts",
+        description:
+          "Availability verdicts the sheet showed, once per distinct name: available, taken or blocked.",
+        query: trends([ev("onboarding_handle_checked", { label: "Name checks" })], {
+          breakdown: ["status"],
         }),
       },
       {

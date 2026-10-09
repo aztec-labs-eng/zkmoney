@@ -79,8 +79,10 @@ Every signup's steps, from the "Create wallet" screen to the confirmed tag ([Onb
 
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Signup steps by day | HogQL table: one count per step per UTC day, each row counted once by `uuid` because the hourly send can repeat an hour. Each step is dated to its own hour, so a day's later steps can exceed its earlier ones | `onboarding_started`, `onboarding_create_attempted`, `onboarding_tag_drawn`, signup `passkey_ceremony` creations, `onboarding_account_created`, `wallet_entered`, `registration_deposit_shown`, `_funded`, `_swept`, `onboarding_tag_claimed` |
+| Signup steps by day | HogQL table: one count per step per UTC day, each row counted once by `uuid` because the hourly send can repeat an hour. Each step is dated to its own hour, so a day's later steps can exceed its earlier ones | `onboarding_started`, `onboarding_create_attempted`, `onboarding_tag_drawn`, signup `passkey_ceremony` creations, `onboarding_account_created`, `wallet_entered`, `registration_deposit_opened`, `_shown`, `_funded`, `_swept`, `onboarding_tag_claimed` |
 | Landings by source | Trends, breakdown by `source` (`email` \| `x-post` \| `x-ads` \| `invite` \| `direct`) | `onboarding_started` |
+| Name sheet opens and routes | Trends — Choose your name sheets opened, by `screen` (`deposit` \| `settings`), and names claimed through it, by `route` (`pay` \| `invite` \| `past_user`) | `name_sheet_opened`, `name_route_chosen` |
+| Name sheet verdicts | Trends, breakdown by `status` (`available` \| `taken` \| `blocked`), once per distinct name the sheet checked | `onboarding_handle_checked` |
 | Failed signup steps | Trends, breakdown by `step` (`draw` \| `account` \| `claim`) and `code`. Passkey failures are on the Passkeys dashboard | `onboarding_failed` |
 
 ### 2. Send (contact send + pay-a-request)

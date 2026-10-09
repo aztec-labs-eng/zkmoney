@@ -39,6 +39,7 @@ vi.mock("../src/features/deposit/capacityStore", async () =>
 vi.mock("../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/analytics")>()),
   fireEvent,
+  fireOnboardingEvent: fireEvent,
 }))
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
@@ -172,7 +173,7 @@ describe("DepositScreen — claiming gate", () => {
   const render = () =>
     act(async () => {
       root.render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={["/deposit"]}>
           <ScreeningProvider screener={passThroughScreener}>
             <DepositScreen />
           </ScreeningProvider>
@@ -366,8 +367,10 @@ describe("DepositScreen — claiming gate", () => {
 
     expect(container.textContent).not.toContain("still being claimed")
     expect(tagRow()?.textContent).toBe("Your name@aliceChoose your own")
+    expect(fireEvent).toHaveBeenCalledWith("registration_deposit_opened")
     await act(async () => tagRow()!.querySelector("button")!.click())
     expect(document.querySelector("dialog[aria-label='Choose your name']")).not.toBeNull()
+    expect(fireEvent).toHaveBeenCalledWith("name_sheet_opened", { screen: "deposit" })
     await act(async () => coinRow()!.click())
     expect(container.innerHTML).toContain(`0x${"5a".repeat(20)}`)
     expect(container.querySelector("[data-testid='activation-sheet']")).toBeNull()
