@@ -336,10 +336,9 @@ export function migrationSources(manifest: unknown, pinned: OxideEnvTuple): Oxid
 /**
  * Every other rollup's entry sharing the pinned deployment's L1 chain and name registry — an
  * earlier rollup generation of the same identity lineage (what a rollup cutover leaves behind),
- * not an unrelated deployment that merely differs in rollupVersion. An entry missing a
- * well-formed, non-zero `accountFactory`/`namePortal` is skipped rather than treated as "this
- * account doesn't exist there": sign-in admission rebuilds a retired generation's binding from
- * these fields alone, with no live read of that rollup's ClaimFPC.
+ * not an unrelated deployment that merely differs in rollupVersion. Skips an entry whose
+ * `accountFactory`/`namePortal` aren't well-formed, non-zero addresses, rather than returning an
+ * incomplete entry as if it were a complete deployment.
  */
 export function retiredRollupDeployments(manifest: unknown, pinned: OxideEnvTuple): OxideEnvTuple[] {
   return requireDeployments(manifest)
