@@ -117,6 +117,9 @@ export class DeviceBoundPasskeyError extends PasskeyPolicyError {
 export type LaptopRefusalKind = "apple" | "unnamed" | "not-local"
 
 export class LaptopPasskeyRefusedError extends PasskeyPolicyError {
+  /** Apple Passwords on a Mac below the macOS floor: the refusal the docs explain. */
+  readonly belowMacFloor: boolean
+
   constructor(
     readonly kind: LaptopRefusalKind,
     readonly managers: readonly LocalManager[] = [],
@@ -126,6 +129,7 @@ export class LaptopPasskeyRefusedError extends PasskeyPolicyError {
       `${laptopRefusalLead(kind, options.appleWithdrawn === true)} ${tryAgainLocally(managers)}`,
     )
     this.name = "LaptopPasskeyRefusedError"
+    this.belowMacFloor = kind === "apple" && options.appleWithdrawn !== true
   }
 }
 
@@ -133,8 +137,9 @@ function laptopRefusalLead(kind: LaptopRefusalKind, appleWithdrawn: boolean): st
   if (kind === "apple") {
     return appleWithdrawn
       ? "Apple Passwords isn't available for a wallet on this browser yet."
-      : "Apple Passwords on this Mac can't be used for a wallet yet: it needs macOS " +
-          `${MAC_LAPTOP_CREATION_FLOOR} or later.`
+      : "Apple Passwords on this Mac can't be used for a wallet yet: before macOS " +
+          `${MAC_LAPTOP_CREATION_FLOOR}, an Apple bug can give a Mac the wrong secret key from a ` +
+          "synced passkey."
   }
   if (kind === "unnamed") {
     return "zk.money couldn't tell which passkey manager saved this one, so it can't use it."

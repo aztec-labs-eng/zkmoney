@@ -943,7 +943,14 @@ export function OnboardingScreen({
           reopenRef.current = { openOn: "local", unfinished: true }
           retryRef.current?.()
         } else if (isPasskeyPolicyError(err)) {
-          setModalRefusal({ name: err.name, message: err.message, leftover, ...attempted })
+          const belowMacFloor = (err as { belowMacFloor?: boolean }).belowMacFloor === true
+          setModalRefusal({
+            name: err.name,
+            message: err.message,
+            leftover,
+            ...(belowMacFloor ? { belowMacFloor } : {}),
+            ...attempted,
+          })
         } else if (leftover) {
           // A passkey was saved before this failed, so the card that links the cleanup shows it.
           const { name } = err as { name?: unknown }
