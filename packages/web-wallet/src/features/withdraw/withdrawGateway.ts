@@ -58,6 +58,7 @@ import {
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { usdBalance } from "../../ui/format"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
@@ -262,7 +263,7 @@ export function submitSponsoredWithdrawal(
   swap?: SwapCommit,
   proverTip = 0n,
 ): Promise<WithdrawalRecord> {
-  const summary = `$${amountDisplay} to ${recipientAlias?.trim() || "Ethereum"}`
+  const summary = `${usdBalance(amountDisplay)} to ${recipientAlias?.trim() || "Ethereum"}`
   return runOperation(
     { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
     (op) =>
