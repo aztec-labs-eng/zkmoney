@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import * as errors from "../src/policy/passkeyErrors.js"
 import { MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "../src/policy/passkeyCapabilities.js"
 import {
+  EXTENSION_ADVICE_COPY,
   IN_APP_BROWSER_REFUSAL,
   IN_APP_BROWSER_ROWS,
   IN_APP_UP_FRONT_COPY,
@@ -435,5 +436,17 @@ describe("copy", () => {
       anchor: "leftover-passkey",
     })
     expect(LEFTOVER_PASSKEY_COPY.anchor).not.toMatch(/[#/]/)
+  })
+
+  it("the extension advice says what an extension may have withheld, and how to let the system offer 1Password instead", () => {
+    expect(EXTENSION_ADVICE_COPY).toBe(
+      "If your password manager's extension answered, it did so without the key material " +
+        "zk.money needs. If you use 1Password, turn it on in System Settings > General > " +
+        "AutoFill & Passwords (on Windows, in Settings > Accounts > Passkeys), then dismiss the " +
+        "extension's pop-up so your browser's own prompt offers 1Password. That setting needs " +
+        "macOS 14 or later, or an up-to-date Windows 11.",
+    )
+    // Advice, not a verdict: the check cannot say which surface answered, so neither does the line.
+    expect(EXTENSION_ADVICE_COPY).not.toMatch(/refused|can't be used|isn't supported/i)
   })
 })

@@ -149,6 +149,25 @@ describe("PasskeyRefusal", () => {
     expect(container.querySelector('[data-testid="passkey-retry"]')).toBeNull()
     expect(container.textContent).toContain("key changed")
   })
+
+  it("adds the extension advice under the message when the screen says it applies, and only then", async () => {
+    const e = new errors.NoPrfError()
+    const advised = { name: e.name, message: e.message, extensionAdvice: true }
+    await act(async () => root.render(<PasskeyRefusal error={advised} onRetry={() => {}} />))
+    const line = container.querySelector('[data-testid="passkey-extension-advice"]')!
+    expect(line.textContent).toBe(errors.EXTENSION_ADVICE_COPY)
+    // The refusal's own words stay the alert; the advice follows them.
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(e.message)
+    expect(container.querySelector("h2")?.textContent).toBe("Try a different passkey manager")
+    expect(container.querySelector('[data-testid="passkey-retry"]')).not.toBeNull()
+
+    await act(async () =>
+      root.render(
+        <PasskeyRefusal error={{ ...advised, extensionAdvice: false }} onRetry={() => {}} />,
+      ),
+    )
+    expect(container.querySelector('[data-testid="passkey-extension-advice"]')).toBeNull()
+  })
 })
 
 describe("PasskeyRefusal in an app's built-in browser", () => {
