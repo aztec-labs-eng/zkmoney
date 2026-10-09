@@ -804,6 +804,19 @@ export function DepositScreen() {
         ) : (
           <>
             <div className="ww-deposit__fields">
+              {owed && (
+                <div className="ww-deposit__tag" data-testid="deposit-tag-row">
+                  <span>Your name</span>
+                  <b>@{handle}</b>
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-deposit__link"
+                    onClick={() => {}}
+                  >
+                    Choose your own
+                  </button>
+                </div>
+              )}
               <p className="ww-deposit__label">Which token are you sending?</p>
               <div className="ww-deposit__coins">
                 {coins.map((t) => (
