@@ -9,8 +9,15 @@ describe("registration deposit prompt", () => {
     expect(depositAmount("standard")).toBe("10 DAI")
     expect(depositAmount("earned_tag")).toBe("5 DAI")
     expect(depositDollars("standard")).toBe("$10")
-    expect(buyTagHelper()).toBe("$10 total · $5 tag + $5 opening balance")
+    expect(buyTagHelper()).toBe("$10 total · $5 tag + $0.60 fees + $4.40 opening balance")
     expect(buyTagHelper("earned_tag")).toBe("$5 total")
+  })
+
+  it("drops the fees when none are charged, and the split when no balance is left", () => {
+    vi.stubEnv("VITE_REGISTRATION_NETWORK_FEES_TOTAL", "0")
+    expect(buyTagHelper()).toBe("$10 total · $5 tag + $5 opening balance")
+    vi.stubEnv("VITE_REGISTRATION_NETWORK_FEES_TOTAL", "5000000000000000000")
+    expect(buyTagHelper()).toBe("$10 total")
   })
 
   it("names no deposit at all when this build asks for none", () => {
