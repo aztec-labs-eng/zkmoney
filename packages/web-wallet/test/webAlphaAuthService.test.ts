@@ -5,6 +5,7 @@ import { deriveMskFromPrfOutput } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { walletStorage } from "../src/platform/storage/walletStorage"
 import {
+  bytesToBase64Url,
   type DevicePosture,
   NoPrfError,
   PhoneRequiredError,
@@ -14,6 +15,7 @@ import {
 } from "@obsidion/passkey-web"
 import { statusForAttempt } from "../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../src/platform/auth/WebAlphaAuthService"
+import { WebPasskeyIdentityMap } from "../src/platform/auth/WebPasskeyIdentityMap"
 import {
   clearActiveStorage,
   getActiveCredentialId,
@@ -118,6 +120,17 @@ async function record(
     transports: created.transports,
   })
 }
+
+describe("WebAlphaAuthService user handle", () => {
+  it("records the handle the passkey was created under", async () => {
+    const { service, ceremony, storage } = phone()
+    const created = await service.createPasskey("alice")
+    await record(service, created, "0xabc")
+    const handle = bytesToBase64Url(ceremony.creds.get(created.credentialId)!.handle)
+    const map = new WebPasskeyIdentityMap(storage, "localhost")
+    expect((await map.get(created.credentialId))?.userHandle).toBe(handle)
+  })
+})
 
 describe("WebAlphaAuthService transports", () => {
   it("a laptop sign-in sends no transport restriction, so the copy synced to it can answer", async () => {

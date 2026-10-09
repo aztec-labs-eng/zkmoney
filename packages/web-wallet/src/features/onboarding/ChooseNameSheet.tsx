@@ -74,7 +74,12 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
         />
       </span>
       {available ? (
-        <p className="ww-choose-name__ok">@{name} is available</p>
+        <>
+          <p className="ww-choose-name__ok">@{name} is available</p>
+          <p className="ww-reg-sheet__note">
+            Your passkey may still be labeled @{tag} where your browser cannot rename it.
+          </p>
+        </>
       ) : (
         <TagAvailabilityNotes
           typed={typed}
