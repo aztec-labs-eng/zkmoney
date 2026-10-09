@@ -6,13 +6,11 @@
  * rides native libsecp256k1 bindings, which don't load in a browser, so
  * the secp256k1 ops here are `@noble/curves` instead.
  *
- * A SIPA's salt has two origins. A resolver-issued SIPA carries the resolver's
- * ECDH shared secret (`deriveSharedSecret`, symmetric, so the wallet could
- * reproduce it from its stealth key). A wallet-derived SIPA carries
- * `deriveSelfSipaSecret`, hashed from a key only the wallet holds, so the
- * resolver cannot enumerate the wallet's own addresses. Either way the
- * discovered SIPA event carries the salt, and the recipient commitment and
- * recovery key derive from it with no ECDH and no day/nonce search.
+ * A SIPA's salt has two origins: the resolver's ECDH shared secret
+ * (`deriveSharedSecret`) for a resolver-issued SIPA, and `deriveSelfSipaSecret`
+ * for one the wallet derives itself. Either way the discovered SIPA event
+ * carries the salt, and the recipient commitment and recovery key derive from
+ * it with no ECDH and no day/nonce search.
  *
  * Pure compute only — no contract call, no RPC, no storage.
  */
@@ -111,11 +109,12 @@ export function deriveSharedSecret(
 }
 
 /**
- * The salt of a wallet-derived SIPA at `(day, nonce)`:
- * `SHA256(sep ‖ selfSipaKey ‖ day ‖ nonce)` as a field. Same coordinates as
- * the resolver's ECDH salt, so slots, ledgers and resumes keep their shape,
- * but hashed from a key the resolver never sees, so it cannot reproduce the
- * address, its recipient commitment or its recovery commitment.
+ * The salt of a wallet-derived SIPA at `(day, nonce)`. Same coordinates as the
+ * resolver's ECDH salt, so slots, ledgers and resumes keep their shape, but
+ * hashed from a key the resolver never sees: the resolver can replay its own
+ * ECDH against the registry stealth key for any `(day, nonce)`, and that would
+ * reproduce the wallet's addresses, recipient commitments and recovery
+ * commitments. This key is never registered, so it cannot.
  */
 export function deriveSelfSipaSecret(selfSipaKey: Fr, day: number, nonce: number): Fr {
   if (selfSipaKey.isZero()) {

@@ -1,12 +1,10 @@
 import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
 /**
  * SIPA self-resolution — the recipient derives its own deposit address from a key only it holds
- * (`deriveSelfSipaSecret`), so the resolver, which issues its SIPAs from an ECDH it can replay,
- * cannot reproduce or enumerate the wallet's own addresses. Pure derivation — no gateway, no RPC —
- * except `resolveAddress`, which adds the one Registry CREATE2-predict read on top. A self-resolved
- * address is announced on L2 through a ClaimFPC-sponsored `OxideToken.notify_sipa_recipient`, with
- * no user signature and no resolver involvement — eligibility is the sponsoring entrypoint's
- * subscription.
+ * (`deriveSelfSipaSecret`). Pure derivation — no gateway, no RPC — except `resolveAddress`, which
+ * adds the one Registry CREATE2-predict read on top. A self-resolved address is announced on L2
+ * through a ClaimFPC-sponsored `OxideToken.notify_sipa_recipient`, with no user signature and no
+ * resolver involvement — eligibility is the sponsoring entrypoint's subscription.
  */
 
 import type { Fr } from "@aztec/foundation/curves/bn254"
@@ -59,11 +57,11 @@ export function selfSipaNonce(slot: number): number {
   return MAX_NONCE - 1 - slot
 }
 
-/** The two wallet keys a self-resolution needs; `selfSipaResolverKeys` in front-core derives both. */
+/** The two wallet keys a self-resolution needs. */
 export interface SipaSelfResolverKeys {
   /** The registry stealth scalar. Its point is the base of a `legacy-eoa` recovery address. */
   stealthScalar: bigint
-  /** The wallet-only key the salts hash from. Never registered anywhere. */
+  /** The wallet-only key the salts hash from. */
   selfSipaKey: Fr
 }
 

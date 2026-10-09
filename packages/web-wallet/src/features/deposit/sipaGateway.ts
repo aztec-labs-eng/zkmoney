@@ -10,11 +10,11 @@ import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classA
  * from the shared front-core contexts — the gateway never builds its own.
  *
  * Receiving: the recipient derives its own deposit address rather than asking the resolver for one.
- * `SipaSelfResolver` hashes it from a key only this wallet holds, so the resolver can neither
- * reproduce nor enumerate it — no gateway, no CCIP read, no CORS. The relayer still has to learn
- * the address exists, which is what the SIPA broadcast does with no user signature: the token
- * sends this wallet a `SIPA` event and the `Broadcaster` publishes the sweep's L1 operation. The
- * calls are whitelisted members of a ClaimFPC batch like every other
+ * `SipaSelfResolver` hashes it from a key only this wallet holds — no gateway, no CCIP read, no
+ * CORS. The relayer still has to learn the address exists, which is what the SIPA broadcast does
+ * with no user signature: the token sends this wallet a `SIPA` event and the `Broadcaster`
+ * publishes the sweep's L1 operation. The calls are whitelisted members of a ClaimFPC batch like
+ * every other
  * sponsored call — the FPC only pays, and eligibility is the entrypoint's subscription — so a
  * first-ever Receive folds the deferred subscription into that same tx. From there the rail is
  * unchanged — a sender does a plain ERC-20 transfer, the relayer sweeps into the portal, this
@@ -23,7 +23,7 @@ import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classA
  * asset layer's balance reflects the credit.
  */
 import { NO_FROM } from "@aztec/aztec.js/account"
-import type { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   getAddress,
@@ -42,6 +42,7 @@ import {
   assertSubsidySweepsSipa,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
+  buildDepositIntent,
   buildSipaSweepBroadcasts,
   OxideSipaIntent,
   predictAccountAddress,
@@ -58,6 +59,7 @@ import {
   readDepositFee,
   selfSipaNonce,
   type SelfResolvedSipa,
+  type SipaIntent,
   BroadcasterContract,
   SipaSelfResolver,
   type TokenService,
@@ -69,6 +71,8 @@ import {
   deriveStealthKey,
   deriveBootstrapKey,
   selfSipaResolverKeys,
+  sipaDeployArgCandidates,
+  type SipaRecoverCandidate,
   BroadcastAbandoned,
   BroadcastDeferred,
   setupSipaDiscovery,
@@ -314,6 +318,49 @@ export async function nextSelfSipaNonce(scope: string, day: number, floor = 0): 
 
 export function selfSipaScope(network: string, account: string): string {
   return `webwallet.sipa.${network}.${account}`
+}
+
+/** How many of today's slots are already broadcast: slot k is used when its salt is among `salts`. */
+export function slotFloor(salts: ReadonlySet<string>, selfSipaKey: Fr, day: number): number {
+  let used = 0
+  while (salts.has(deriveSelfSipaSecret(selfSipaKey, day, selfSipaNonce(used)).toString())) used++
+  return used
+}
+
+/** What a broadcast publishes for one address. */
+export interface SipaPublishInputs {
+  address: Address
+  user: AztecAddress
+  messageSecret: Fr
+  intent: SipaIntent
+  sipaArgs: SipaRecoverCandidate["args"]
+}
+
+/**
+ * The publish inputs an address's record holds, written when the address was derived. An address
+ * derived under an earlier key no longer re-derives from `(day, nonce)`, but the user may already
+ * have shared it, so it publishes from its record. Null when the record lacks its identity or its
+ * intent does not hash to what the address commits to.
+ */
+export function publishInputsFromRecord(
+  record: SIPADepositRecord | null | undefined,
+): SipaPublishInputs | null {
+  if (!record?.origin || !record.messageSecret || !record.recipientHash) return null
+  if (!record.recipientL2Address) return null
+  const [candidate] = sipaDeployArgCandidates(record, [])
+  if (!candidate) return null
+  const intent = buildDepositIntent({
+    implementation: candidate.args.implementation,
+    recipientCommitment: record.recipientHash as Hex,
+  })
+  if (intent.intentHash.toLowerCase() !== candidate.args.intentHash.toLowerCase()) return null
+  return {
+    address: getAddress(record.sipaAddress),
+    user: AztecAddress.fromStringUnsafe(record.recipientL2Address),
+    messageSecret: Fr.fromHexString(record.messageSecret),
+    intent,
+    sipaArgs: candidate.args,
+  }
 }
 
 /**
@@ -572,10 +619,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
   /**
    * The local counter alone would let a fresh device re-derive a slot another device already
-   * broadcast today, so the floor is read off the chain: this wallet's own `SIPA` events carry the
-   * salt, and slot k is used when its salt is among them. Pure derivation per slot,
-   * no L1 read. A broadcast still in flight elsewhere is invisible here — a duplicate broadcast of
-   * the same address, never lost funds.
+   * broadcast today, so the floor is read off the chain, from the salts this wallet's own `SIPA`
+   * events carry. Pure derivation per slot, no L1 read. A broadcast still in flight elsewhere is
+   * invisible here — a duplicate broadcast of the same address, never lost funds.
    */
   private async nextNonce(
     wallet: ObsidionWallet,
@@ -591,11 +637,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       user,
     )
     const salts = new Set(events.map((event) => event.sharedSecretSalt.toString()))
-    const selfSipaKey = deriveSelfSipaKey(keys.msk)
-    let used = 0
-    while (salts.has(deriveSelfSipaSecret(selfSipaKey, day, selfSipaNonce(used)).toString())) {
-      used++
-    }
+    const used = slotFloor(salts, deriveSelfSipaKey(keys.msk), day)
     console.debug(`[sipaGateway] slot floor ${used} from ${events.length} events`)
     return nextSelfSipaNonce(selfSipaScope(this.config.network, user.toString()), day, used)
   }
@@ -1063,7 +1105,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
    * Sponsor the L2 broadcast that tells the relayer the address exists, folding the deferred
    * first-tx subscription in when one is pending. Re-derives from the cached `(day, nonce)` rather
    * than being handed the first derivation's result: the second derivation is INDEPENDENT, which
-   * is what makes the equality check below a real check rather than a tautology.
+   * is what makes the equality check below a real check rather than a tautology. An address that
+   * no longer re-derives publishes from its record instead; nothing else is published under it.
    */
   private async broadcastSipa(
     wallet: ObsidionWallet,
@@ -1079,19 +1122,15 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     } = {},
   ): Promise<string> {
     const { onStage, sponsor: prebuiltSponsor, operationId, onTxHash } = opts
-    const { day } = entry
-    const { address, resolution, user, intent, sipaArgs } = await this.deriveSipa(
-      wallet,
-      tuple,
-      keys,
-      day,
-      entry.nonce,
-    )
+    const derived = await this.deriveSipa(wallet, tuple, keys, entry.day, entry.nonce)
     // The user already holds `entry.address` and may have shared it. Broadcasting anything else
-    // strands whatever they were sent, so refuse rather than publish the wrong one.
-    if (address.toLowerCase() !== entry.address.toLowerCase()) {
-      throw new Error("derived deposit address changed — refusing to broadcast a different one")
-    }
+    // strands whatever they were sent.
+    const inputs: SipaPublishInputs | null =
+      derived.address.toLowerCase() === entry.address.toLowerCase()
+        ? { ...derived, messageSecret: derived.resolution.messageSecret }
+        : publishInputsFromRecord(this.store.get(entry.address))
+    if (!inputs) throw new BroadcastAbandoned("The address no longer derives")
+    const { address, user, messageSecret, intent, sipaArgs } = inputs
     const deployed = await readSipaDeployed(this.publicClient, address)
     if (!deployed && !("recoveryAddress" in sipaArgs)) {
       await assertSubsidySweepsSipa(this.publicClient, {
@@ -1124,7 +1163,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const broadcaster = await this.broadcasterFor(wallet, tuple)
     const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
       recipient: user,
-      sharedSecretSalt: resolution.messageSecret,
+      sharedSecretSalt: messageSecret,
       resweepable: sipaArgs.resweepable,
       intentHash: intent.intentHash,
       sipa: address,

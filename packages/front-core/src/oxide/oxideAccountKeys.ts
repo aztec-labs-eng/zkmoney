@@ -83,11 +83,7 @@ export function deriveStealthKey(masterSecret: FieldLike): { scalar: bigint; pub
   }
 }
 
-/**
- * The key the wallet's own SIPA salts hash from. Held by the wallet alone, unlike the stealth key
- * the registry publishes, so the resolver cannot reproduce a self-derived deposit address the way it
- * can replay its own ECDH salts.
- */
+/** The key the wallet's own SIPA salts hash from. Held by the wallet alone; the registry never sees it. */
 export function deriveSelfSipaKey(masterSecret: FieldLike): Fr {
   return new Fr(deriveScalar(masterSecret, OXIDE_SELF_SIPA_KEY_LABEL, Fr.MODULUS))
 }

@@ -255,9 +255,9 @@ export const BN254_FR_MODULUS =
 export const OXIDE_L1_BOOTSTRAP_KEY_LABEL = "oxide:l1-bootstrap"
 
 /**
- * Label the self-deposit key is derived from the master secret under. The salts of wallet-derived
- * SIPAs hash from that key, never from the resolver's, so the resolver cannot reproduce the wallet's
- * own deposit addresses; a different label derives different addresses for the same passkey.
+ * Label the self-SIPA key is derived from the master secret under. The salts of the wallet's own
+ * SIPAs hash from that key, so a different label derives different deposit addresses for the same
+ * passkey.
  */
 export const OXIDE_SELF_SIPA_KEY_LABEL = "oxide:self-sipa"
 
