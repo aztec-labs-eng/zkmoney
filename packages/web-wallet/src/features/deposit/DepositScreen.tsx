@@ -13,7 +13,7 @@ import {
   useCachedRecords,
   useContractServiceContext,
 } from "@obsidion/front-core"
-import { quotedDepositFee, REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
+import { quotedDepositFee } from "@obsidion/core/constants"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { useUserFlowActive } from "../provingGate"
@@ -86,7 +86,8 @@ const FUNDING_POLL_MS = 10_000
 /** How long the sheet says "Address copied!" before it waits for the funds. */
 const COPIED_MS = 2_000
 
-const MINIMUM_DEPOSIT = usdFigure(formatUnits(REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag, 18))
+/** The smallest deposit the relayer sweeps, as the limits drawer states it. */
+const MINIMUM_DEPOSIT = "$1"
 
 /** The coin list's order; any other token the network offers follows. */
 const COIN_ORDER = ["USDC", "USDT", "DAI"]
