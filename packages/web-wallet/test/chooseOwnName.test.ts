@@ -18,6 +18,9 @@ const { loadWalletIdentity, saveWalletIdentity } = await import(
 )
 const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
 const { getConfig } = await import("../src/config/env")
+const { setActiveCredentialId } = await import("../src/platform/storage/activeStorage")
+const { walletStorage } = await import("../src/platform/storage/walletStorage")
+const { usertagFor } = await import("../src/platform/auth/WebPasskeyIdentityMap")
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
@@ -71,6 +74,30 @@ describe("chooseOwnName", () => {
       replaced,
     )
     expect(loadWalletIdentity()).toMatchObject({ handle: "river", pending: true })
+  })
+
+  it("renames the passkey under the handle it was created with and remembers the new name", async () => {
+    await seed()
+    const { rpId } = getConfig()
+    setActiveCredentialId("cred-1")
+    walletStorage.setItem(
+      "obsidion.obsidion_web_passkey_identity_map",
+      JSON.stringify({
+        version: 1,
+        entries: { "cred-1": { credentialId: "cred-1", rpId, userHandle: "YQAB" } },
+      }),
+    )
+    const signalCurrentUserDetails = vi.fn(async () => {})
+    vi.stubGlobal("PublicKeyCredential", { signalCurrentUserDetails })
+    await chooseOwnName("river", account, wallet)
+    vi.unstubAllGlobals()
+    expect(signalCurrentUserDetails).toHaveBeenCalledWith({
+      rpId,
+      userId: "YQAB",
+      name: "river",
+      displayName: "river",
+    })
+    expect(usertagFor(rpId, "cred-1")).toBe("river")
   })
 
   it("asks for the earned schedule when the name is free", async () => {
