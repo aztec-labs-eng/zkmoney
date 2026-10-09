@@ -10,11 +10,11 @@ import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classA
  * from the shared front-core contexts — the gateway never builds its own.
  *
  * Receiving: the recipient derives its own deposit address rather than asking the resolver for one.
- * ECDH is symmetric, so `SipaSelfResolver` reproduces exactly what the resolver would have derived
- * from the user's registry stealth key and the resolver's — no gateway, no CCIP read, no CORS. The
- * relayer still has to learn the address exists, which is what the SIPA broadcast does with no
- * user signature: the token sends this wallet a `SIPA` event and the `Broadcaster` publishes the
- * sweep's L1 operation. The calls are whitelisted members of a ClaimFPC batch like every other
+ * `SipaSelfResolver` hashes it from a key only this wallet holds, so the resolver can neither
+ * reproduce nor enumerate it — no gateway, no CCIP read, no CORS. The relayer still has to learn
+ * the address exists, which is what the SIPA broadcast does with no user signature: the token
+ * sends this wallet a `SIPA` event and the `Broadcaster` publishes the sweep's L1 operation. The
+ * calls are whitelisted members of a ClaimFPC batch like every other
  * sponsored call — the FPC only pays, and eligibility is the entrypoint's subscription — so a
  * first-ever Receive folds the deferred subscription into that same tx. From there the rail is
  * unchanged — a sender does a plain ERC-20 transfer, the relayer sweeps into the portal, this
@@ -45,7 +45,7 @@ import {
   buildSipaSweepBroadcasts,
   OxideSipaIntent,
   predictAccountAddress,
-  deriveSharedSecret,
+  deriveSelfSipaSecret,
   chainEpochDay,
   DEFAULT_CONTRACTS,
   claimFpcSponsoredFee,
@@ -53,25 +53,22 @@ import {
   ContractService,
   fetchSipaEvents,
   readSipaBroadcastTxHashes,
-  fetchSipaResolverOperators,
   type ObsidionAccount,
   type ObsidionWallet,
   readDepositFee,
-  resolverSelectionPolicy,
-  selectManifestResolverOperator,
   selfSipaNonce,
   type SelfResolvedSipa,
   BroadcasterContract,
-  type SipaResolverOperatorRecord,
   SipaSelfResolver,
   type TokenService,
   TX_AMOUNT_CAP,
 } from "@obsidion/sdk"
 import {
-  deploymentScanRange,
   depositSipaImplementation,
+  deriveSelfSipaKey,
   deriveStealthKey,
   deriveBootstrapKey,
+  selfSipaResolverKeys,
   BroadcastAbandoned,
   BroadcastDeferred,
   setupSipaDiscovery,
@@ -299,7 +296,7 @@ export function readUnpublishedSlots(prefix: string): Array<{ key: string; entry
  * counter covers what this device derived, `floor` is what the chain already shows broadcast today
  * (another device, or this one before its storage was cleared), and the higher of the two wins. One
  * key per scope, reset when the day rolls. Scope is the account, not the view: every view derives
- * from the same stealth key, so they share one nonce space.
+ * from the same keys, so they share one nonce space.
  */
 export async function nextSelfSipaNonce(scope: string, day: number, floor = 0): Promise<number> {
   const key = `${scope}.slot`
@@ -461,7 +458,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   private broadcasters = new Map<string, BroadcasterContract>()
   // Wallet-independent caches (pure L1 reads).
   private meta?: { address: Address; symbol: string; decimals: number }
-  private resolverRecord?: SipaResolverOperatorRecord
   /** Funding hashes whose record event discovery has not created yet. Drained by `sync`. */
   private readonly pendingFundingTx = new Map<string, FundingStamp>()
 
@@ -529,26 +525,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /**
-   * The resolver record whose stealth key the ClaimFPC config pins. Selected with the shared
-   * anti-squatter policy, so this agrees with the deploy — derive against a different resolver and
-   * every proof fails the config check.
-   */
-  private async getResolverRecord(tuple: OxideEnvTuple): Promise<SipaResolverOperatorRecord> {
-    if (this.resolverRecord) return this.resolverRecord
-    const records = await fetchSipaResolverOperators(
-      this.publicClient,
-      requireTupleField(tuple, "accountMetadataRegistry") as Address,
-      await deploymentScanRange(this.publicClient, tuple),
-    )
-    this.resolverRecord = selectManifestResolverOperator(records, {
-      portal: requireTupleField(tuple, "portal"),
-      resolverGatewayUrl: tuple.resolverGatewayUrl,
-      ...resolverSelectionPolicy(this.config.network),
-    })
-    return this.resolverRecord
-  }
-
-  /**
    * Register the broadcaster contract + resolver and sponsor senders in this PXE. Required before
    * BROADCASTING, not just before syncing: the tagging pass needs the address preimages to derive
    * tags, and without them the event this wallet just sent itself is one it cannot discover
@@ -597,7 +573,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   /**
    * The local counter alone would let a fresh device re-derive a slot another device already
    * broadcast today, so the floor is read off the chain: this wallet's own `SIPA` events carry the
-   * shared secret, and slot k is used when its secret is among them. Pure derivation per slot,
+   * salt, and slot k is used when its salt is among them. Pure derivation per slot,
    * no L1 read. A broadcast still in flight elsewhere is invisible here — a duplicate broadcast of
    * the same address, never lost funds.
    */
@@ -615,18 +591,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       user,
     )
     const salts = new Set(events.map((event) => event.sharedSecretSalt.toString()))
-    const resolver = await this.getResolverRecord(tuple)
+    const selfSipaKey = deriveSelfSipaKey(keys.msk)
     let used = 0
-    while (
-      salts.has(
-        deriveSharedSecret(
-          resolver.resolverPublicKey,
-          deriveStealthKey(keys.msk).scalar,
-          day,
-          selfSipaNonce(used),
-        ).toString(),
-      )
-    ) {
+    while (salts.has(deriveSelfSipaSecret(selfSipaKey, day, selfSipaNonce(used)).toString())) {
       used++
     }
     console.debug(`[sipaGateway] slot floor ${used} from ${events.length} events`)
@@ -886,7 +853,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /**
-   * Everything the address depends on: the stealth ECDH against the resolver's registry key, and
+   * Everything the address depends on: the salt hashed from this wallet's self-SIPA key, and
    * the Registry's CREATE2 prediction over the resulting recipient hash. Deterministic in
    * `(day, nonce)`, so the publish step re-derives rather than threading state through.
    */
@@ -898,9 +865,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     nonce: number,
   ) {
     await this.ensureDiscovery(wallet, tuple)
-    const resolver = await this.getResolverRecord(tuple)
-    const stealth = deriveStealthKey(keys.msk)
-    const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.resolverPublicKey)
+    const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(keys.msk))
     const user = keys.account.getAddress()
     const {
       sipaAddress: address,
@@ -962,9 +927,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       address,
       nonce: resolution.nonce,
       resolution,
-      resolver,
       selfResolver,
-      stealth,
       user,
       intent,
       implementation: sipaArgs.implementation,

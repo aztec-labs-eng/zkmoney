@@ -84,7 +84,7 @@ const BOOTSTRAP_PK = `0x${"11".repeat(32)}` as Hex
 const DOMAIN_OWNER_PK = `0x${"22".repeat(32)}` as Hex
 const BENEFICIARY_PK = `0x${"33".repeat(32)}` as Hex
 const STEALTH_SCALAR = BigInt(`0x${"44".repeat(31)}01`)
-const RESOLVER_SCALAR = BigInt(`0x${"55".repeat(31)}01`)
+const SELF_SIPA_KEY = new Fr(BigInt(`0x${"55".repeat(31)}01`) % Fr.MODULUS)
 const NAME_HASH = keccak256(toBytes("regbydeposit-e2e"))
 
 /** The `RegistrationRecord` tuple, matching the contract's `abi.decode(registrationData, (RegistrationRecord))`. */
@@ -201,10 +201,9 @@ describe("registration by deposit (e2e)", () => {
 
     // Stealth key: its pubkey is the record's routing key, its scalar resolves the SIPA recipient.
     const stealthPoint = secp256k1.ProjectivePoint.BASE.multiply(STEALTH_SCALAR).toAffine()
-    const resolverPoint = secp256k1.ProjectivePoint.BASE.multiply(RESOLVER_SCALAR).toAffine()
-    const selfResolver = new SipaSelfResolver(STEALTH_SCALAR, {
-      x: resolverPoint.x,
-      y: resolverPoint.y,
+    const selfResolver = new SipaSelfResolver({
+      stealthScalar: STEALTH_SCALAR,
+      selfSipaKey: SELF_SIPA_KEY,
     })
     const day = epochDay(await getChainTimestamp(sandbox.node))
     resolution = await selfResolver.resolve(user.getAddress(), day, NONCE)
