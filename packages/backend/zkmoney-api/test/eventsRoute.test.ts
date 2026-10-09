@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net"
 import type { Server } from "node:http"
 import express from "express"
 
-import { createEventsRouter } from "../src/routes/events.js"
+import { ONBOARDING_EVENT_PROPS, createEventsRouter } from "../src/routes/events.js"
 import type { Pool } from "../src/db/pool.js"
 import { PosthogForwarder } from "../src/posthog/forwarder.js"
 
@@ -171,19 +171,8 @@ describe("POST /events", () => {
         properties: {},
       })
 
-      // The vocabulary the wallet emits today forwards intact: the admission-gate check, the
-      // nameless-wallet discriminator, and the oxide stage names.
+      // The vocabulary the wallet emits today forwards intact.
       capture.mockClear()
-      await post2({
-        event: "onboarding_handle_checked",
-        session_id: sid,
-        props: { duration_ms: 10, claim_status: "reserved" },
-      })
-      await post2({
-        event: "onboarding_completed",
-        session_id: sid,
-        props: { total_duration_ms: 10, named: false },
-      })
       await post2({
         event: "deposit_address_shown",
         session_id: sid,
@@ -221,8 +210,6 @@ describe("POST /events", () => {
         props: { flow: "deposit-exit" },
       })
       expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
-        { duration_ms: 10, claim_status: "reserved" },
-        { total_duration_ms: 10, named: false },
         { pooled: true },
         { funding: "external", amount_bucket: "<50" },
         {
@@ -695,14 +682,8 @@ describe("POST /events", () => {
         },
       ])
 
-      // ULT-777 vocabulary forwards intact: the campaign crossing, the admission gate, and the
-      // registration-deposit funnel.
+      // ULT-777 vocabulary forwards intact: the admission gate and the registration terms.
       capture.mockClear()
-      await post2({
-        event: "onboarding_started",
-        session_id: sid,
-        props: { has_claim_link: true, entry: "campaign" },
-      })
       await post2({
         event: "admission_checked",
         session_id: sid,
@@ -714,49 +695,15 @@ describe("POST /events", () => {
         props: { fee_waived: true, deposit_intent: false },
       })
       await post2({
-        event: "registration_deposit_funded",
-        session_id: sid,
-        props: { duration_ms: 45_000 },
-      })
-      await post2({
-        event: "registration_lapsed",
-        session_id: sid,
-        props: { phase: "awaiting_deposit" },
-      })
-      await post2({
-        event: "onboarding_completed",
-        session_id: sid,
-        props: { total_duration_ms: 10, named: true, fee_waived: false },
-      })
-      await post2({
         event: "action_failed",
         session_id: sid,
         props: { action: "admission_check", code: "admission_unreachable" },
       })
       expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
-        { has_claim_link: true, entry: "campaign" },
         { outcome: "queued", surface: "enter" },
         { fee_waived: true, deposit_intent: false },
-        { duration_ms: 45_000 },
-        { phase: "awaiting_deposit" },
-        { total_duration_ms: 10, named: true, fee_waived: false },
         { action: "admission_check", code: "admission_unreachable" },
       ])
-
-      // The shown lap carries which schedule the ask was quoted on; a value outside the schedule
-      // vocabulary drops like any other out-of-enum value.
-      capture.mockClear()
-      await post2({
-        event: "registration_deposit_shown",
-        session_id: sid,
-        props: { kind: "earned_tag" },
-      })
-      await post2({
-        event: "registration_deposit_shown",
-        session_id: sid,
-        props: { kind: "smuggled_schedule" },
-      })
-      expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([{ kind: "earned_tag" }, {}])
 
       // Find my passkey by tag: the resolved lookup, the by-tag action and every outcome code
       // forward intact; a tag, credential id or address riding along is stripped.
@@ -1291,7 +1238,7 @@ describe("POST /events", () => {
       })
     })
 
-    describe("hand-off diagnostics", () => {
+    describe("onboarding events", () => {
       const postHandoff = (body: Record<string, unknown>) =>
         fetch(passkeyUrl, {
           method: "POST",
@@ -1378,6 +1325,38 @@ describe("POST /events", () => {
         const res = await postHandoff({ event: "handoff_received", props: "accepted" })
         expect(res.status).toBe(400)
         expect(query).not.toHaveBeenCalled()
+      })
+
+      it.each([...ONBOARDING_EVENT_PROPS.keys()])(
+        "stores %s from the wallet without its session id or user agent, at the hour",
+        async (event) => {
+          const res = await postHandoff({
+            event,
+            platform: "web",
+            session_id: sid,
+            app_version: sha,
+          })
+          expect(res.status).toBe(204)
+          expect(insertParams()[0]).toEqual([event, null, null, null, null, "{}", clock])
+          expect(capture).not.toHaveBeenCalled()
+        },
+      )
+
+      it("keeps an onboarding event's vocabulary, rounds its durations and drops the rest", async () => {
+        await postHandoff({
+          event: "onboarding_failed",
+          platform: "web-signup",
+          props: { step: "draw", code: "tag_taken", tag: "alice", address: "0xabc" },
+        })
+        await postHandoff({
+          event: "onboarding_account_created",
+          platform: "web-signup",
+          props: { mode: "create", duration_ms: 1234.6, step: "draw", viewport: "sm" },
+        })
+        expect(insertParams().map((params) => JSON.parse(params[5] as string))).toEqual([
+          { step: "draw", code: "tag_taken" },
+          { mode: "create", duration_ms: 1235 },
+        ])
       })
     })
   })
