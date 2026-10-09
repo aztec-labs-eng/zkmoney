@@ -293,6 +293,11 @@ export function DepositExitModal({
       }
       if (prompt.cancelled(request)) return
       if (isGateCancelled(e) || isPasskeyCancelled(e) || isWalletRejection(e)) return
+      if (e instanceof AlreadySweptError) {
+        onClose()
+        showErrorModal({ title: "Deposit already swept", message: e.message })
+        return
+      }
       const scope = next === "sweep" ? "deposit:self-sweep" : "deposit:recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
       if (isPasskeyPolicyError(e)) {
@@ -301,11 +306,6 @@ export function DepositExitModal({
       }
       if (e instanceof SweepRefusedError) {
         setRefused(e.message)
-        return
-      }
-      if (e instanceof AlreadySweptError) {
-        onClose()
-        showErrorModal({ title: "Deposit already swept", message: e.message })
         return
       }
       showReportableError(

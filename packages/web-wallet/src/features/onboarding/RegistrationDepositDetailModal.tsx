@@ -58,6 +58,7 @@ import { registrationNeedsRefund, useRegistrationRefunded } from "./registration
 import { DepositProcessingNotice } from "../deposit/DepositProcessingNotice"
 import { SELF_SWEEP_PRIVACY } from "../deposit/DepositExitModal"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
+import { AlreadySweptError } from "../deposit/sipaSweep"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
 import { useOweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
 import {
@@ -502,7 +503,9 @@ export function ManualSweepAction({
         return
       }
       if (isGateCancelled(err) || prompt.cancelled(request)) return
-      fireEvent("action_failed", { action: "registration_deposit", code: failureCode(err) })
+      if (!(err instanceof AlreadySweptError)) {
+        fireEvent("action_failed", { action: "registration_deposit", code: failureCode(err) })
+      }
       if (isPasskeyPolicyError(err)) {
         setRefusal({ name: err.name, message: err.message })
         return

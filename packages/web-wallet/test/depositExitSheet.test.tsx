@@ -33,6 +33,7 @@ const h = vi.hoisted(() => ({
   manualRegistrationSweep: vi.fn(),
   reusePasskeyAccount: vi.fn(),
   showReportableError: vi.fn(),
+  showErrorModal: vi.fn(),
   // Swapped per describe: undefined for the plain-deposit tests, truthy for the registration ones.
   wallet: { current: undefined as unknown },
   processing: { current: undefined as unknown },
@@ -106,7 +107,10 @@ vi.mock("../src/lib/analytics", () => ({
   failureCode: () => "x",
   lapTimer: () => () => 0,
 }))
-vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
+vi.mock("../src/errors/errorModal", () => ({
+  showReportableError: h.showReportableError,
+  showErrorModal: h.showErrorModal,
+}))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ probePhoneReach: async () => "unknown" }),
 }))
@@ -143,7 +147,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { DepositExitModal, waitedLabel } = await import("../src/features/deposit/DepositExitModal")
-const { SweepRefusedError } = await import("../src/features/deposit/sipaSweep")
+const { AlreadySweptError, SweepRefusedError } = await import("../src/features/deposit/sipaSweep")
 const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
 
 declare global {
@@ -721,6 +725,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
 describe("DepositExitModal — opened from Recover", () => {
   let container: HTMLDivElement
   let root: Root
+  const onClose = vi.fn()
 
   const button = (title: string) =>
     Array.from(container.querySelectorAll("button")).find((b) => b.textContent === title)
@@ -748,7 +753,7 @@ describe("DepositExitModal — opened from Recover", () => {
             reason="stuck"
             canSweep={false}
             sweepable={sweepable}
-            onClose={vi.fn()}
+            onClose={onClose}
           />
         </ScreeningProvider>,
       )
@@ -808,6 +813,20 @@ describe("DepositExitModal — opened from Recover", () => {
     await render(true)
     expect(button("Sweep now")).toBeUndefined()
     expect(button("Recover to 0x0000…00aa")).toBeDefined()
+  })
+
+  it("closes on an empty address and shows the plain alert, with no report or failure event", async () => {
+    const { recoverDeposit } = await import("../src/features/deposit/sipaRecovery")
+    vi.mocked(recoverDeposit).mockRejectedValueOnce(new AlreadySweptError())
+    await render()
+    await act(async () => button("Recover to 0x0000…00aa")!.click())
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(h.showErrorModal).toHaveBeenCalledWith({
+      title: "Deposit already swept",
+      message: new AlreadySweptError().message,
+    })
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
   })
 
   it("leads with recovery and states the capacity reason, with no sweep to wait on", async () => {
