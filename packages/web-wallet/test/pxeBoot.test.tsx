@@ -17,7 +17,10 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useAztecContext: () => ({ currentNetwork: "sandbox", initializePXE: h.initializePXE }),
 }))
-vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
+vi.mock("../src/errors/errorModal", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  showReportableError: h.showReportableError,
+}))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: h.fireEvent }))
 vi.mock("../src/platform/storage/walletStorage", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -122,14 +125,14 @@ describe("PxeBootProvider", () => {
     h.initializePXE.mockRejectedValue(error)
     const { bootError } = await mount()
     await flush()
-    const shown = {
+    expect(bootError()).toMatchObject({
+      kind: "other",
       title: "Not enough memory",
       message:
         "The browser could not give zk.money the memory it needs. Wait a few seconds, then reload the page.",
-    }
-    expect(bootError()).toMatchObject({ kind: "other", ...shown })
+    })
     expect(h.showReportableError).toHaveBeenCalledWith(error, "pxe:boot", {
-      ...shown,
+      title: "Not enough memory",
       retry: { label: "Reload page", run: expect.any(Function) },
     })
     h.showReportableError.mock.calls[0][2].retry.run()

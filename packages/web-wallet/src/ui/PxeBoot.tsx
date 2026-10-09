@@ -20,8 +20,7 @@ import type { Hex } from "viem"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig, type WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
-import { showReportableError } from "../errors/errorModal"
-import { isOutOfMemory, OUT_OF_MEMORY } from "../errors/outOfMemory"
+import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
 import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
 import { fireEvent } from "../lib/analytics"
 import { isActiveTab } from "../platform/storage/activeTab"
@@ -260,9 +259,8 @@ export function describeBootError(e: unknown): BootError {
       message: "Check the URL and your connection, then retry.",
     }
   }
-  if (isOutOfMemory(e)) {
-    return { kind: "other", title: OUT_OF_MEMORY.title, message: OUT_OF_MEMORY.message }
-  }
+  const outOfMemory = outOfMemoryCopy(e)
+  if (outOfMemory) return { kind: "other", title: outOfMemory.title, message: outOfMemory.message }
   return {
     kind: "other",
     title: "zk.money failed to start",
@@ -278,7 +276,7 @@ export function reportBootFailure(
   e: unknown,
   { bootStartedAt, attempts }: { bootStartedAt: number | undefined; attempts: number },
 ): void {
-  const { kind, title, message } = describeBootError(e)
+  const { kind, title } = describeBootError(e)
   fireEvent("pxe_boot_failed", {
     duration_ms:
       bootStartedAt === undefined ? undefined : Math.round(performance.now() - bootStartedAt),
@@ -291,8 +289,7 @@ export function reportBootFailure(
   if (kind === "other")
     showReportableError(e, "pxe:boot", {
       title,
-      message,
-      retry: { label: OUT_OF_MEMORY.reloadLabel, run: () => void reloadPage() },
+      retry: { label: "Reload page", run: () => void reloadPage() },
     })
 }
 
