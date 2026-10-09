@@ -1994,8 +1994,13 @@ export function OnboardingScreen({
   // the account's one-shot broadcast, in which case only a manual sweep finishes this one.
   const refundedFrom = record?.replaced?.refunded ? record.replaced.sipaAddress : undefined
   const broadcastSpent = record?.replaced?.broadcastSpent === true
+  // A ticket-funded claim waiting on this tab: the link pays for the registration. The hosted
+  // wizard owns the marker outright; a pending reservation only the link its terms name.
+  const ticketStash = fromPaylink ? peekTicketSignup() : boundTicketSignup(terms)
+  const paylinkStashed = ticketStash !== null
   const readChain = (step === "terms" || step === "pending") && !mock
-  const readRelayerFee = useDepositSkim(config, readChain, readAttempt)
+  // A ticket's tag step prices the split, so its fee is read before the terms.
+  const readRelayerFee = useDepositSkim(config, readChain || paylinkStashed, readAttempt)
   const relayerFee = mock ? mock.fee : readRelayerFee
   const restartAfterRefund = async (keys: OnboardingKeys) => {
     if (!record) return
@@ -2115,10 +2120,6 @@ export function OnboardingScreen({
   const scheduleUnavailable =
     !mock && amounts === undefined && !(readChainSchedule && chainAmounts === undefined)
   const registrationsPaused = readChainSchedule && chainAmounts === null
-  // A ticket-funded claim waiting on this tab: the link pays for the registration. The hosted
-  // wizard owns the marker outright; a pending reservation only the link its terms name.
-  const ticketStash = fromPaylink ? peekTicketSignup() : boundTicketSignup(terms)
-  const paylinkStashed = ticketStash !== null
   // Bound but refused: no claim, no L1 send, the refusal on the sheet until renewed or abandoned.
   const ticketBlocked = paylinkStashed && terms?.paylinkBlocked === true
   const liveDeductions = useSweepDeductions(

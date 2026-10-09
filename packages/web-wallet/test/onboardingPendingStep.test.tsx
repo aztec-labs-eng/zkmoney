@@ -185,8 +185,10 @@ vi.mock("../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => 
 }))
 vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/registrationTerms")>()),
-  useDepositSkim: () => h.skim,
-  useSweepDeductions: () => ({ skim: h.skim, fpcCut: 250_000_000_000_000_000n }),
+  // A disabled read never lands, as in the real hooks.
+  useDepositSkim: (_config: unknown, enabled = true) => (enabled ? h.skim : undefined),
+  useSweepDeductions: (_config: unknown, _token: unknown, enabled = true) =>
+    enabled ? { skim: h.skim, fpcCut: 250_000_000_000_000_000n } : undefined,
 }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,
