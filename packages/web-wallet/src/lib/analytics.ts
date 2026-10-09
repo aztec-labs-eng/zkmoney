@@ -15,21 +15,6 @@ export type AnalyticsEvent =
   | "profile_rollup_skew"
   // Per-tx phase timings (sync/sim/enclave/witgen/proving), from the sdk benchmark registry.
   | "tx_timing"
-  // ── Onboarding funnel ──
-  | "onboarding_started"
-  | "onboarding_handle_checked"
-  | "onboarding_account_created"
-  // `tag_claimed` means CONFIRMED on the Registry; `tag_custody` means the bundler holds the op
-  // (optimistic path). The confirmed event for a submitted op fires from the detection tick with
-  // custody_to_confirmed_ms from the durable record, so the pair never needs cross-session pairing.
-  | "onboarding_tag_claimed"
-  | "onboarding_tag_custody"
-  | "onboarding_oxide_stage"
-  // `named` separates tag-claiming completions from nameless wallets, which skip the tag events.
-  | "onboarding_completed"
-  // A finished signup leaving for the wallet with analytics on. Consent is asked at that exit, so for
-  // a first signup this is the first event the device sends; nothing before it is sent after.
-  | "wallet_entered"
   // Screen-action failures, reported by useAsyncAction for any named action.
   | "action_failed"
   // A Predicate verdict blocked a flow (`flow` prop only — never the address).
@@ -104,8 +89,6 @@ export type AnalyticsEvent =
   | "admission_checked"
   // The registration terms the user accepted, and whether they chose to pay the deposit.
   | "registration_terms_accepted"
-  // A quote that ran out unfunded.
-  | "registration_lapsed"
   // ── Find my passkey by tag ── The L1 read found the tag's credential (`more_keys`: the account
   // holds more than the one pinned). Every other by-tag outcome is an action_failed with its own
   // code under action `enter:by-tag`.
@@ -119,8 +102,25 @@ export type AnalyticsEvent =
  * each event's closed props.
  */
 export type OnboardingEvent =
-  // The registration deposit: shown → funded → swept. No event carries an address or an amount.
-  "registration_deposit_shown" | "registration_deposit_funded" | "registration_deposit_swept"
+  | "onboarding_started"
+  | "onboarding_handle_checked"
+  | "onboarding_account_created"
+  // `tag_claimed` means CONFIRMED on the Registry; `tag_custody` means the bundler holds the op
+  // (optimistic path). The confirmed event for a submitted op fires from the detection tick with
+  // custody_to_confirmed_ms from the durable record, so the pair never needs cross-session pairing.
+  | "onboarding_tag_claimed"
+  | "onboarding_tag_custody"
+  | "onboarding_oxide_stage"
+  // `named` separates tag-claiming completions from nameless wallets, which skip the tag events.
+  | "onboarding_completed"
+  // A finished signup leaving for the wallet, once per account.
+  | "wallet_entered"
+  // The registration deposit: shown → funded → swept, plus the lapse of a quote that ran out
+  // unfunded. No event carries an address or an amount.
+  | "registration_deposit_shown"
+  | "registration_deposit_funded"
+  | "registration_deposit_swept"
+  | "registration_lapsed"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 

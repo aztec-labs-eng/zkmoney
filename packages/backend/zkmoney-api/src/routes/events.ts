@@ -28,14 +28,6 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "node_identity_unverified",
   "profile_rollup_skew",
   "tx_timing",
-  "onboarding_started",
-  "onboarding_handle_checked",
-  "onboarding_account_created",
-  "onboarding_tag_claimed",
-  "onboarding_tag_custody",
-  "onboarding_oxide_stage",
-  "onboarding_completed",
-  "wallet_entered",
   "action_failed",
   "screening_blocked",
   "send_contact_selected",
@@ -75,10 +67,9 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "deposit_swept",
   "deposit_self_swept",
   "deposit_recovered",
-  // Admission gate + registration terms and lapse (ULT-777).
+  // Admission gate + registration terms (ULT-777).
   "admission_checked",
   "registration_terms_accepted",
-  "registration_lapsed",
   // Find my passkey by tag: the L1 read found the tag's credential.
   "passkey_by_tag_lookup_resolved",
   // Passkey results; stored and forwarded only through the passkey projection, never
@@ -125,9 +116,18 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "campaign_phone_help_answer",
   // The onboarding stream and the hand-off diagnostics: stored and forwarded only through
   // ONBOARDING_EVENT_PROPS and the hourly job, never FORWARDED_PROPS.
+  "onboarding_started",
+  "onboarding_handle_checked",
+  "onboarding_account_created",
+  "onboarding_tag_claimed",
+  "onboarding_tag_custody",
+  "onboarding_oxide_stage",
+  "onboarding_completed",
+  "wallet_entered",
   "registration_deposit_shown",
   "registration_deposit_funded",
   "registration_deposit_swept",
+  "registration_lapsed",
   "handoff_received",
   "handoff_adopted",
 ])
@@ -209,7 +209,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   cached: BOOL,
   // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
   call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
-  claim_status: enumOf("reserved", "claimed"),
   // campaign_phone_help_answer: the one-tap answer to "What happened?".
   close_answer: enumOf("no_phone", "no_bluetooth", "windows_hello", "phone_failed", "other"),
   code: enumOf(
@@ -292,9 +291,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   deposit_intent: BOOL,
   email_locked: BOOL,
   enclave_ms: INT,
-  // onboarding_started and wallet_entered cohort crossing (Wallet entries by source reads
-  // wallet_entered): the campaign hand-off's constant src=campaign label.
-  entry: enumOf("campaign", "link", "direct"),
   fee_waived: BOOL,
   flavor: enumOf("direct", "email", "zk"),
   flow: enumOf(
@@ -319,7 +315,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   fulfills_request: BOOL,
   // Connected-wallet send vs an external transfer detected by the funding poll.
   funding: enumOf("wallet", "external"),
-  has_claim_link: BOOL,
   // campaign_in_app_*, and campaign_landing_view / campaign_reserved with `via`: the platform and
   // app whose built-in browser showed the card.
   in_app: enumOf("ios_x", "ios_other", "android_x", "android_other"),

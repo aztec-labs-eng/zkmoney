@@ -1077,7 +1077,7 @@ describe("pending step — a resumed signup's wallet entry", () => {
 
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+    expect(entries()).toEqual([["wallet_entered", { entry: "link" }]])
   })
 
   it("a registration entered while pending sends no second entry when it confirms", async () => {
@@ -1088,7 +1088,7 @@ describe("pending step — a resumed signup's wallet entry", () => {
       await getPendingStore().upsert(ACCOUNT, { phase: "funded", fundedAt: Date.now() })
     })
     expect(loadWalletIdentity()).toMatchObject({ address: L2_ADDRESS, pending: true })
-    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+    expect(entries()).toEqual([["wallet_entered", { entry: "link" }]])
 
     h.navigate.mockClear()
     await act(async () => {
@@ -1135,7 +1135,7 @@ describe("pending step — a resumed signup's wallet entry", () => {
     confirmOnTick()
     await click("Retry")
 
-    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+    expect(entries()).toEqual([["wallet_entered", { entry: "link" }]])
   })
 
   it("overlapping entries for one account find one first", async () => {
@@ -1151,7 +1151,7 @@ describe("pending step — a resumed signup's wallet entry", () => {
     await render("/claim/taga")
 
     expect(h.navigate.mock.calls.filter(([to]) => to === "/").length).toBeGreaterThan(1)
-    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+    expect(entries()).toEqual([["wallet_entered", { entry: "link" }]])
   })
 
   it("a funded record whose identity save fails keeps a retry that enters once saving works", async () => {
@@ -1185,7 +1185,7 @@ describe("pending step — a resumed signup's wallet entry", () => {
 
     expect(button("Share anonymous data")).toBeUndefined()
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+    expect(entries()).toEqual([["wallet_entered", { entry: "link" }]])
   })
 
   it("a registration that must recover its passkey signs in, reporting no entry", async () => {
@@ -1558,7 +1558,6 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     // The answer comes at the end: the exit is reported as the wallet entry, never as a start.
     expect(h.fireEvent).toHaveBeenCalledWith("wallet_entered", {
-      has_claim_link: true,
       entry: "link",
     })
     expect(started()).toHaveLength(startsBeforeAnswer)
@@ -1575,14 +1574,14 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     await render("/claim/taga")
     const started = h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")
-    expect(started).toEqual([["onboarding_started", { has_claim_link: true, entry: "link" }]])
+    expect(started).toEqual([["onboarding_started", { entry: "link" }]])
     await click("landing-signin")
     await clickDeposit()
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 1_600))
     })
     expect(h.fireEvent.mock.calls.filter(([name]) => name === "wallet_entered")).toEqual([
-      ["wallet_entered", { has_claim_link: true, entry: "link" }],
+      ["wallet_entered", { entry: "link" }],
     ])
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     // The exit marks the account, so resuming this registration later is no new entry.

@@ -1391,26 +1391,25 @@ order by active_devices desc, region`,
         ),
       },
       {
-        name: "Entries, deposits and sends by country",
+        name: "Deposits and sends by country",
+        formerNames: ["Entries, deposits and sends by country"],
         description:
-          "Per country, devices with each event in the range, counted separately: wallet_entered (signups entering the wallet with analytics on), deposit_swept and send_submitted. Not a funnel and not a conversion rate. First signups before consent and campaign visitors are not counted. A count under 5 devices is blank.",
+          "Per country, devices with each event in the range, counted separately: deposit_swept and send_submitted, from browsers that agreed to analytics. Not a funnel and not a conversion rate. A count under 5 devices is blank.",
         query: hogql(
           `
 select country,
-  if(entered >= 5 or country = 'unknown', entered, null) as entered_devices,
   if(swept >= 5 or country = 'unknown', swept, null) as swept_deposit_devices,
   if(sending >= 5 or country = 'unknown', sending, null) as sending_devices
 from (
   select ifNull(properties.geo_country, 'unknown') as country,
-    uniqIf(distinct_id, event = 'wallet_entered') as entered,
     uniqIf(distinct_id, event = 'deposit_swept') as swept,
     uniqIf(distinct_id, event = 'send_submitted') as sending
   from events
-  where event in ('wallet_entered', 'deposit_swept', 'send_submitted') and {filters}
+  where event in ('deposit_swept', 'send_submitted') and {filters}
   group by country
-  having greatest(entered, swept, sending) >= 5 or country = 'unknown'
+  having greatest(swept, sending) >= 5 or country = 'unknown'
 )
-order by entered_devices desc, country`,
+order by swept_deposit_devices desc, country`,
           "-30d",
           { display: "table" },
         ),
