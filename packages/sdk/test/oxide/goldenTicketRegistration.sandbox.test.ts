@@ -477,12 +477,7 @@ describe.skipIf(!dockerAvailable())(
         // 4. Derive the registration SIPA from the reduced terms, exactly as the wallet does.
         const stealthScalar =
           BigInt(`0x${Buffer.from(Fr.random().toBuffer()).toString("hex")}`) % secp256k1.CURVE.n
-        const resolverScalar = BigInt(`0x${"5a".repeat(31)}01`)
-        const resolverPoint = secp256k1.ProjectivePoint.BASE.multiply(resolverScalar).toAffine()
-        const resolver = new SipaSelfResolver(stealthScalar, {
-          x: resolverPoint.x,
-          y: resolverPoint.y,
-        })
+        const resolver = new SipaSelfResolver({ stealthScalar, selfSipaKey: Fr.random() })
         const day = epochDay((await publicClient.getBlock()).timestamp)
         const resolution = await resolver.resolve(l2Address, day, 7)
         const beneficiary = privateKeyToAccount(CREATOR_BOOTSTRAP_PK).address

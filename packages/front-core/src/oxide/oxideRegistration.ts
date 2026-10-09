@@ -173,7 +173,7 @@ export interface RegistrationDerivation {
   stealthScalar: bigint
   /** The L2 recipient the broadcast `SIPA` event is delivered to (`UserRecord.l2Address`). */
   recipient: Hex
-  /** The `SIPA` event's `shared_secret_salt` (ECDH secret) the recipient commitment binds to. */
+  /** The `SIPA` event's `shared_secret_salt` the recipient commitment binds to. */
   sharedSecretSalt: Hex
   /** The stealth recipient commitment the post-fee remainder bridges to (the intent's `recipientCommitment`). */
   recipientCommitment: Hex
