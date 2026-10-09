@@ -65,6 +65,7 @@ import { RAIL_REGISTERED } from "../onboarding/rails"
 import { slowWhenHidden } from "../../platform/visibilityScheduler"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
+import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 
 /** Progress stages the modal's proving view renders. */
 export type WithdrawStage = "building" | "proving" | "submitting"
@@ -257,6 +258,8 @@ export interface BurnInput<R extends BurnResult> {
   burn: (record: WithdrawalRecord) => Promise<R>
   /** The mined amount and tip; the seeded record's figures stand in when absent or rejected. */
   minedFigures?: (result: R) => Promise<{ amount: string; relayerTip: string } | undefined>
+  /** The context the failure copy is worded for; "withdraw:submit" when absent. */
+  reportContext?: string
 }
 
 /**
@@ -291,7 +294,9 @@ export async function runBurn<R extends BurnResult>(
     if (isFlowCancelled(err)) {
       await store.remove(localId).catch(() => {})
     } else {
-      const message = err instanceof Error ? err.message : "Withdrawal failed"
+      const message =
+        sponsorshipErrorCopy(err, input.reportContext ?? "withdraw:submit")?.message ??
+        (err instanceof Error ? err.message : "Withdrawal failed")
       await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
     }
     throw err
