@@ -15,7 +15,7 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 vi.mock("../src/features/onboarding/chooseOwnName", () => ({ chooseOwnName: h.choose }))
 vi.mock("../src/features/onboarding/nameAvailability", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/nameAvailability")>()),
-  useNameAvailability: (typed: string, enabled: boolean) => ({
+  useNameAvailability: (_typed: string, enabled: boolean) => ({
     status: enabled ? h.status : "unknown",
     checking: false,
     grantValid: false,
