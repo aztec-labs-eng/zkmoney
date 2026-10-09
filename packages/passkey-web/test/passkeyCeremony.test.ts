@@ -642,6 +642,13 @@ describe("BrowserPasskeyCeremony create", () => {
     expect(create.mock.calls.at(-1)![0].publicKey.timeout).toBe(300_000)
   })
 
+  it("hands back the user handle it sent, so the passkey can be renamed later", async () => {
+    const result = await stubCreate()
+    const sent = create.mock.calls.at(-1)![0].publicKey.user.id
+    expect(result.userHandle).toEqual(new Uint8Array(sent))
+    expect(decodeUserHandle(result.userHandle)).toBe("@alice")
+  })
+
   it("the caller's signal closes an issued creation sheet", async () => {
     const controller = new AbortController()
     create.mockImplementation(wedged())
