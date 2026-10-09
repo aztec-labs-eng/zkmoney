@@ -18,8 +18,6 @@ import {
 import {
   buildSavingsMove,
   createOxideTeeSignerSource,
-  discoverSavingsPortal,
-  loadOxideManifestTuple,
   quoteSavingsMove,
   readSavingsPosition,
   readSavingsVault,
@@ -45,7 +43,6 @@ import { usdAtomicFloor } from "../../ui/format"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { getAssetTuple, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
-import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import {
@@ -68,48 +65,17 @@ import { getSavingsMoveStore } from "./savingsMoveStore"
 import { SavingsQuoteChangedError } from "./quoteChanged"
 
 const SAVINGS_ASSET = "sUSDS"
-export const SAVINGS_DISCOVERY_TIMEOUT_MS = 20_000
 
 const savingsAvailable = createExternalState(false)
 
-let savingsTuple: { key: string; tuple: Promise<OxideEnvTuple | undefined> } | undefined
-
-/**
- * The sUSDS deployment, fetched once per profile: the asset the profile lists, else the Sky portal
- * the DAI entry's escrow factory names, looked up in the one manifest. Undefined where neither
- * exists; nothing then shows. The factory path is TEMPORARY, for staging profiles that predate
- * `assets`; it goes once #2338 has deployed them.
- */
+/** The sUSDS deployment the profile lists; undefined where it lists none, and nothing then shows. */
 export function getSavingsTuple(config: WebWalletConfig): Promise<OxideEnvTuple | undefined> {
-  const key = `${config.oxideProfile.manifestUrl}|${config.oxideProfile.portal}`
-  if (savingsTuple?.key !== key) {
-    // A manifest or RPC that never answers fails the lookup, so a later read tries again.
-    const tuple = withTimeout(
-      (async () => {
-        const listed = getAssetTuple(config, SAVINGS_ASSET)
-        if (listed) return listed
-        const portal = await discoverSavingsPortal(
-          l1PublicClient(config),
-          await getOxideTuple(config),
-        )
-        if (!portal) return undefined
-        return loadOxideManifestTuple({
-          manifestUrl: config.oxideProfile.manifestUrl,
-          portal,
-          network: config.network,
-        })
-      })(),
-      SAVINGS_DISCOVERY_TIMEOUT_MS,
-    )
-    savingsTuple = { key, tuple }
-    tuple.then(
-      (found) => savingsAvailable.set(!!found),
-      () => {
-        if (savingsTuple?.tuple === tuple) savingsTuple = undefined
-      },
-    )
-  }
-  return savingsTuple.tuple
+  const tuple = getAssetTuple(config, SAVINGS_ASSET) ?? Promise.resolve(undefined)
+  tuple.then(
+    (found) => savingsAvailable.set(!!found),
+    () => {},
+  )
+  return tuple
 }
 
 /**
