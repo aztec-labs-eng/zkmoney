@@ -162,10 +162,11 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
         "address_publish_deferred",
         "diagnostic on the deferred-broadcast path; read ad hoc, no panel of its own",
       ],
-      [
-        "onboarding_handle_checked",
-        "its Name-check verdicts panel arrives with the name sheet",
-      ],
+      ["onboarding_handle_checked", "its Name-check verdicts panel arrives with the name sheet"],
+      ...["registration_deposit_opened", "name_sheet_opened", "name_route_chosen"].map(
+        (event) =>
+          [event, "the deposit screen and the name sheet do not send it yet"] as [string, string],
+      ),
     ])
     const referenced = new Set<string>()
     for (const dashboard of DASHBOARDS) {

@@ -117,6 +117,12 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   // The onboarding stream and the hand-off diagnostics: stored and forwarded only through
   // ONBOARDING_EVENT_PROPS and the hourly job, never FORWARDED_PROPS.
   "onboarding_started",
+  "onboarding_create_attempted",
+  "onboarding_tag_drawn",
+  "onboarding_failed",
+  "registration_deposit_opened",
+  "name_sheet_opened",
+  "name_route_chosen",
   "onboarding_handle_checked",
   "onboarding_account_created",
   "onboarding_tag_claimed",

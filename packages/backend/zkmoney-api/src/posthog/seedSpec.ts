@@ -100,6 +100,9 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "registration_deposit_funded",
   "registration_deposit_swept",
   "registration_lapsed",
+  "onboarding_create_attempted",
+  "onboarding_tag_drawn",
+  "onboarding_failed",
   "passkey_by_tag_lookup_resolved",
   // Campaign waitlist pings (ULT-774).
   "campaign_landing_view",
@@ -183,6 +186,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "source",
   "stage",
   "status",
+  "step",
   "surface",
   "sync_ms",
   "ticket",
@@ -719,6 +723,62 @@ export const DASHBOARDS: DashboardSpec[] = [
           ],
           { breakdown: ["code"] },
         ),
+      },
+    ],
+  },
+  {
+    name: "Signup funnel",
+    description:
+      "Every signup's steps, from the Create wallet screen to the confirmed tag (docs/analytics/signup-funnel-events.md). They report whatever the analytics answer, carry no identifier, share one distinct_id and arrive hourly, dated to the hour, so panels count events per day, not people; a reload counts again.",
+    insights: [
+      {
+        name: "Signup steps by day",
+        description:
+          "Daily counts, not people, each step dated to its own hour, so a day's later steps can exceed its earlier ones. An attempt is a Create wallet click; first_attempts is the first of a page load. passkeys counts signup passkey creations that succeeded. Rows are counted once by uuid, since the hourly send can repeat an hour.",
+        query: hogql(
+          `
+select toStartOfDay(timestamp) as day,
+  countIf(event = 'onboarding_started') as started,
+  countIf(event = 'onboarding_create_attempted') as attempts,
+  countIf(event = 'onboarding_create_attempted' and attempt = '1') as first_attempts,
+  countIf(event = 'onboarding_tag_drawn') as tags_drawn,
+  countIf(event = 'passkey_ceremony') as passkeys,
+  countIf(event = 'onboarding_account_created') as accounts,
+  countIf(event = 'wallet_entered') as entered,
+  countIf(event = 'registration_deposit_shown') as deposit_shown,
+  countIf(event = 'registration_deposit_funded') as deposit_funded,
+  countIf(event = 'registration_deposit_swept') as deposit_swept,
+  countIf(event = 'onboarding_tag_claimed') as tags_confirmed
+from (
+  select distinct uuid, event, timestamp, properties.attempt as attempt
+  from events
+  where (event in ('onboarding_started', 'onboarding_create_attempted', 'onboarding_tag_drawn',
+      'onboarding_account_created', 'wallet_entered', 'registration_deposit_shown',
+      'registration_deposit_funded', 'registration_deposit_swept', 'onboarding_tag_claimed')
+    or (event = 'passkey_ceremony' and properties.platform = 'web-signup'
+      and properties.ceremony = 'create' and properties.outcome = 'succeeded'))
+    and {filters}
+)
+group by day order by day desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Landings by source",
+        description:
+          "Create wallet screens shown, by traffic source: a known utm_source, an invite link, an X referrer, or direct.",
+        query: trends([ev("onboarding_started", { label: "Create wallet screens" })], {
+          breakdown: ["source"],
+        }),
+      },
+      {
+        name: "Failed signup steps",
+        description:
+          "Signup steps that ended without their result, by step (draw, account, claim) and code. Passkey failures are on the Passkeys dashboard.",
+        query: trends([ev("onboarding_failed", { label: "Failed steps" })], {
+          breakdown: ["step", "code"],
+        }),
       },
     ],
   },
