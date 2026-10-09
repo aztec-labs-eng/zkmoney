@@ -68,6 +68,12 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `current` | [`web-wallet/custom-endpoints.md`](web-wallet/custom-endpoints.md) | Node, L1 RPC and enclave URLs: their three sources (editor, build, config profile) and why each exists, what a node can and cannot do to the wallet, the L1 boot check and its refusals, where every L1 RPC is checked for `eth_simulateV1`, per-node stores and scan cursors, and the desktop launcher's role. |
 | `current` | [`web-wallet/preview-config-editor.md`](web-wallet/preview-config-editor.md) | Preview-only Settings editor, complete profile field map, adjacent build and browser inputs, draft behavior, recovery, and local setup. |
 
+## Command-line client
+
+| Lifecycle | Document | Scope |
+| --- | --- | --- |
+| `current` | [`cli/zkmoney-cli.md`](cli/zkmoney-cli.md) | The `zkmoney` CLI: installation, configuration keys and resolution order, every command group (account, register, deposits, balance, send, withdraw, bridge, savings, paylink, contacts), bridge routes by chain, environment variables, and output conventions. |
+
 ## Conventions
 
 | Lifecycle | Document | Scope |
@@ -94,6 +100,7 @@ These designs are not implemented. Do not treat them as current product behavior
 | --- | --- | --- |
 | `proposal` | [`proposals/deposit-from-l2.md`](proposals/deposit-from-l2.md) | Proposed deposits from EVM L2s such as Arbitrum and Base through automated L2→L1→Aztec routing. |
 | `proposal` | [`proposals/paylink-ideas.md`](proposals/paylink-ideas.md) | Ideas for universal payment links, auto-portal addresses, UltraTag, offramp integrations, and claim UX. |
+| `proposal` | [`proposals/referral-and-eligibility-backend.md`](proposals/referral-and-eligibility-backend.md) | Decided: invites and the past-user check move into account-service, and the campaign backend is deleted. |
 
 ## Notion upstream and contribution rule
 

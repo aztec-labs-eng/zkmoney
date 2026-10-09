@@ -10,7 +10,7 @@ import {
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
 import { DepositArt } from "../DepositArt"
-import { HighGasNotice } from "../HighGasNotice"
+import { HighGasNotice, HighL2FeeNotice } from "../HighGasNotice"
 import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import gift from "../../assets/home/gift.webp"
@@ -249,6 +249,7 @@ export function HomeScreen() {
 
   return (
     <>
+      <HighL2FeeNotice />
       <HighGasNotice />
       <LostRegistrationNoticeCard />
       <ActivationHome />

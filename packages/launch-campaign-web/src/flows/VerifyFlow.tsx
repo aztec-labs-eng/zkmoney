@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react"
 import { useAccount, useSignMessage } from "wagmi"
 import type { Hex } from "viem"
+import isNetworkError from "is-network-error"
 import verifyCoinsZk from "../assets/verify-coins-zk.webp"
 import { AddressInput, type LookupState } from "../components/AddressInput"
 import { GradientButton, GlassPill } from "../components/Chrome"
 import { Modal, PrivacyBanner, Spinner } from "../components/Modal"
 import { ReportErrorLink } from "../components/ReportError"
 import { SIGN_MESSAGE } from "../../lib/eligibility/constants"
-import { generateProof } from "../../lib/eligibility/prover"
+import { generateProof, ProofNetworkError } from "../../lib/eligibility/prover"
 import { recoverSignerAddress } from "../../lib/eligibility/prover/inputs"
 import { eligibilityNullifier } from "../../lib/eligibility/prover/nullifier"
 import {
@@ -37,6 +38,8 @@ function retryLaterMessage(retryAfterSec: number | null): string {
   const minutes = Math.ceil(retryAfterSec / 60)
   return `Too many claim attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`
 }
+
+const NETWORK_FAILURE = "We couldn't reach the network. Check your connection and try again."
 
 /** Complete EVM address; partial or malformed input never reaches the lookup. */
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
@@ -237,9 +240,10 @@ export function VerifyFlow() {
         setStep({ id: "claimed" })
       }
     } catch (err) {
+      const offline = err instanceof ProofNetworkError || isNetworkError(err)
       const message =
         err instanceof ClaimRateLimitedError ? retryLaterMessage(err.retryAfterSec) : undefined
-      setStep({ id: "error", cause: err, message })
+      setStep({ id: "error", cause: err, message: offline ? NETWORK_FAILURE : message })
     }
   }
 
