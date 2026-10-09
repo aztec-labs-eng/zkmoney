@@ -266,7 +266,7 @@ export const PHONE_STEPS_COPY = {
       link: "How passkeys work on zk.money",
     },
     routes: [
-      { hint: "client-device", label: "Create passkey in my password manager" },
+      { hint: "client-device", label: "Create passkey" },
       { hint: "hybrid", label: USE_PHONE_INSTEAD },
       { hint: "security-key", label: SECURITY_KEY_INSTEAD },
     ] as readonly StepsRoute[],

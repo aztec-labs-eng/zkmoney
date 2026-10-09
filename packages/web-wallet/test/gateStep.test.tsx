@@ -437,7 +437,7 @@ describe("GateStep — the local variant", () => {
     expect(text).not.toContain(PHONE_STEPS_COPY.noPhone.note)
     expect(byTestId("phone-steps-unfinished")).toBeNull()
     const primary = byTestId("phone-steps-local")!
-    expect(primary.textContent).toBe("Create passkey in my password manager")
+    expect(primary.textContent).toBe("Create passkey")
     const managers = byTestId("phone-steps-managers")!
     expect(managers.textContent).toContain("Pick Apple Passwords or Google Password Manager")
     expect(primary.getAttribute("aria-describedby")).toBe(managers.id)
