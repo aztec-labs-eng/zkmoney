@@ -114,6 +114,5 @@ function sandboxProfile(oxide: Record<string, unknown>) {
     version[field] = "http://localhost:1"
   }
   version.oxide = oxide
-  delete version.assets
   return profile
 }
