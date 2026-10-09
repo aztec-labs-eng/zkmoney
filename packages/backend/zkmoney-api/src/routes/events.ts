@@ -28,14 +28,6 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "node_identity_unverified",
   "profile_rollup_skew",
   "tx_timing",
-  "onboarding_started",
-  "onboarding_handle_checked",
-  "onboarding_account_created",
-  "onboarding_tag_claimed",
-  "onboarding_tag_custody",
-  "onboarding_oxide_stage",
-  "onboarding_completed",
-  "wallet_entered",
   "action_failed",
   "screening_blocked",
   "send_contact_selected",
@@ -75,13 +67,9 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "deposit_swept",
   "deposit_self_swept",
   "deposit_recovered",
-  // Campaign crossing + admission gate + registration deposit (ULT-777).
+  // Admission gate + registration terms (ULT-777).
   "admission_checked",
   "registration_terms_accepted",
-  "registration_deposit_shown",
-  "registration_deposit_funded",
-  "registration_deposit_swept",
-  "registration_lapsed",
   // Find my passkey by tag: the L1 read found the tag's credential.
   "passkey_by_tag_lookup_resolved",
   // Passkey results; stored and forwarded only through the passkey projection, never
@@ -126,8 +114,26 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "campaign_phone_help_shown",
   "campaign_phone_help_exit",
   "campaign_phone_help_answer",
-  // The wallet's identifier-free hand-off diagnostics: stored and forwarded only through their own
-  // projection and the hourly job, never FORWARDED_PROPS.
+  // The onboarding stream and the hand-off diagnostics: stored and forwarded only through
+  // ONBOARDING_EVENT_PROPS and the hourly job, never FORWARDED_PROPS.
+  "onboarding_started",
+  "onboarding_create_attempted",
+  "onboarding_tag_drawn",
+  "onboarding_failed",
+  "registration_deposit_opened",
+  "name_sheet_opened",
+  "name_route_chosen",
+  "onboarding_handle_checked",
+  "onboarding_account_created",
+  "onboarding_tag_claimed",
+  "onboarding_tag_custody",
+  "onboarding_oxide_stage",
+  "onboarding_completed",
+  "wallet_entered",
+  "registration_deposit_shown",
+  "registration_deposit_funded",
+  "registration_deposit_swept",
+  "registration_lapsed",
   "handoff_received",
   "handoff_adopted",
 ])
@@ -209,7 +215,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   cached: BOOL,
   // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
   call: enumOf("eth_chainId", "ROLLUP_VERSION", "ROLLUP", "INBOX"),
-  claim_status: enumOf("reserved", "claimed"),
   // campaign_phone_help_answer: the one-tap answer to "What happened?".
   close_answer: enumOf("no_phone", "no_bluetooth", "windows_hello", "phone_failed", "other"),
   code: enumOf(
@@ -292,9 +297,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   deposit_intent: BOOL,
   email_locked: BOOL,
   enclave_ms: INT,
-  // onboarding_started and wallet_entered cohort crossing (Wallet entries by source reads
-  // wallet_entered): the campaign hand-off's constant src=campaign label.
-  entry: enumOf("campaign", "link", "direct"),
   fee_waived: BOOL,
   flavor: enumOf("direct", "email", "zk"),
   flow: enumOf(
@@ -319,7 +321,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   fulfills_request: BOOL,
   // Connected-wallet send vs an external transfer detected by the funding poll.
   funding: enumOf("wallet", "external"),
-  has_claim_link: BOOL,
   // campaign_in_app_*, and campaign_landing_view / campaign_reserved with `via`: the platform and
   // app whose built-in browser showed the card.
   in_app: enumOf("ios_x", "ios_other", "android_x", "android_other"),
@@ -435,10 +436,11 @@ const FORWARDED_INT_MAX = 1e13
  */
 export function sanitizeForwardedProps(
   props: Record<string, unknown> | undefined,
+  specs: Readonly<Record<string, ForwardedPropSpec>> = FORWARDED_PROPS,
 ): Record<string, string | number | boolean> {
   const out: Record<string, string | number | boolean> = {}
   for (const [key, value] of Object.entries(props ?? {})) {
-    const spec = FORWARDED_PROPS[key]
+    const spec = specs[key]
     if (!spec) continue
     switch (spec.kind) {
       case "bool":
@@ -727,21 +729,45 @@ export function projectPasskeyCeremony(body: z.infer<typeof PasskeyCeremonySchem
   }
 }
 
+const ENTRY = enumOf("direct", "link", "invite")
+
 /**
- * The wallet's hand-off diagnostics and their allowed values, mirroring web-wallet
- * `SIGNUP_HANDOFF_VOCABULARY` (src/lib/analytics.ts); its export contract test fails when the two
- * drift. Sent on the signup platform before any consent answer, so they are kept like a signup
- * passkey result: no identifier, no user agent, the UTC hour.
+ * The onboarding stream (docs/analytics/signup-funnel-events.md) and the wallet's hand-off
+ * diagnostics: each event's props and their domains. Sent before any consent answer, so they are
+ * kept like a signup passkey result: no identifier, no user agent, the UTC hour.
  */
-export const HANDOFF_EVENT_PROPS: ReadonlyMap<
+export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
   string,
-  ReadonlyMap<string, ReadonlySet<string>>
+  Readonly<Record<string, ForwardedPropSpec>>
 > = new Map(
-  Object.entries({
+  Object.entries<Record<string, ForwardedPropSpec>>({
+    onboarding_started: {
+      entry: ENTRY,
+      source: enumOf("email", "x-post", "x-ads", "invite", "direct"),
+    },
+    onboarding_create_attempted: { attempt: enumOf("1", "2+") },
+    onboarding_tag_drawn: {},
+    onboarding_account_created: { mode: enumOf("create", "enter"), duration_ms: INT },
+    onboarding_oxide_stage: { stage: enumOf("derive", "claim", "broadcast"), prev_stage_ms: INT },
+    onboarding_failed: { step: enumOf("draw", "account", "claim"), code: FORWARDED_PROPS.code },
+    wallet_entered: { entry: ENTRY },
+    registration_deposit_opened: {},
+    name_sheet_opened: { screen: enumOf("deposit", "settings") },
+    onboarding_handle_checked: { status: enumOf("available", "taken", "blocked") },
+    name_route_chosen: { route: enumOf("pay", "invite", "past_user") },
+    registration_deposit_shown: {
+      route: enumOf("random", "paid", "invite", "past_user", "ticket"),
+    },
+    registration_deposit_funded: { duration_ms: INT },
+    registration_deposit_swept: { duration_ms: INT },
+    onboarding_tag_custody: { duration_ms: INT },
+    onboarding_tag_claimed: { custody_to_confirmed_ms: INT, duration_ms: INT },
+    onboarding_completed: { total_duration_ms: INT, named: BOOL },
+    registration_lapsed: { phase: enumOf("awaiting_deposit", "funded", "none") },
     // One per wallet page load a hand-off reached: sealed material taken, refused, or absent.
     handoff_received: {
-      receipt: ["accepted", "rejected", "plain"],
-      rejection: [
+      receipt: enumOf("accepted", "rejected", "plain"),
+      rejection: enumOf(
         "not_from_campaign",
         "malformed",
         "no_key",
@@ -749,42 +775,34 @@ export const HANDOFF_EVENT_PROPS: ReadonlyMap<
         "unreadable",
         "invalid",
         "error",
-      ],
+      ),
     },
     // One per campaign hand-off whose account the wallet adopted: where the key came from.
     handoff_adopted: {
-      key_source: ["handoff", "cache", "ceremony"],
-      material: ["accepted", "none"],
+      key_source: enumOf("handoff", "cache", "ceremony"),
+      material: enumOf("accepted", "none"),
     },
-  }).map(([event, props]) => [
-    event,
-    new Map(Object.entries(props).map(([key, values]) => [key, new Set(values)] as const)),
-  ]),
+  }),
 )
 
-const HandoffEventSchema = EventSchema.extend({
+const OnboardingEventSchema = EventSchema.extend({
   session_id: z.unknown().optional(),
   platform: z.unknown().optional(),
   app_version: z.unknown().optional(),
 })
 
-export function projectHandoffProps(
+export function projectOnboardingProps(
   event: string,
   props: Record<string, unknown> | undefined,
-): Record<string, string> {
-  const vocabulary = HANDOFF_EVENT_PROPS.get(event)
-  const payload: Record<string, string> = {}
-  for (const [key, value] of Object.entries(props ?? {})) {
-    if (typeof value === "string" && vocabulary?.get(key)?.has(value)) payload[key] = value
-  }
-  return payload
+): Record<string, string | number | boolean> {
+  return sanitizeForwardedProps(props, ONBOARDING_EVENT_PROPS.get(event) ?? {})
 }
 
 /**
- * The only form in which a hand-off diagnostic is stored: vocabulary props, no session id and no
+ * The only form in which an onboarding event is stored: vocabulary props, no session id and no
  * user agent whatever the envelope claims, the signup platform or none, and its build version.
  */
-export function projectHandoffEvent(body: z.infer<typeof HandoffEventSchema>): StoredEvent {
+export function projectOnboardingEvent(body: z.infer<typeof OnboardingEventSchema>): StoredEvent {
   const platform = body.platform === PASSKEY_SIGNUP_PLATFORM ? PASSKEY_SIGNUP_PLATFORM : null
   const version =
     platform !== null &&
@@ -798,7 +816,7 @@ export function projectHandoffEvent(body: z.infer<typeof HandoffEventSchema>): S
     platform,
     app_version: version,
     user_agent: null,
-    payload: projectHandoffProps(body.event, body.props),
+    payload: projectOnboardingProps(body.event, body.props),
   }
 }
 
@@ -908,11 +926,11 @@ export function createEventsRouter(
         // Kept at the UTC hour; posthog/passkeyForward.ts sends it once that hour has closed.
         row.hour_of = now?.().toISOString() ?? null
       }
-    } else if (HANDOFF_EVENT_PROPS.has(req.body?.event)) {
-      // Chosen by name alone: no envelope routes a hand-off diagnostic to the generic path.
-      const parsed = HandoffEventSchema.safeParse(req.body)
+    } else if (ONBOARDING_EVENT_PROPS.has(req.body?.event)) {
+      // Chosen by name alone: no envelope routes an onboarding event to the generic path.
+      const parsed = OnboardingEventSchema.safeParse(req.body)
       if (!parsed.success) return rejectInvalid(res, parsed.error)
-      row = projectHandoffEvent(parsed.data)
+      row = projectOnboardingEvent(parsed.data)
       row.hour_of = now?.().toISOString() ?? null
     } else {
       const parsed = EventSchema.safeParse(req.body)

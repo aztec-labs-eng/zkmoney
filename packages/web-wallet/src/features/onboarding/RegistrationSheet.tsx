@@ -289,7 +289,6 @@ function RegistrationSheetPayment({
           <>
             <DepositAddressRow
               address={address}
-              kind={kind}
               note={
                 check && (
                   <WaitingBlock

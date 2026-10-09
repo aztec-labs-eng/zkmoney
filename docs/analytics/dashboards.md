@@ -26,38 +26,36 @@ space, never joinable to a device.
 
 ## What consent lets the dashboards see
 
-Ordinary wallet events and paylink lifecycle events leave the device only from a browser whose `analyticsConsent` is on. It is off by default, and the wallet asks for it once, at the end of signup. Events from before an answer are dropped, not buffered, and are never sent later. Only the identifier-free signup stream (signup passkey results and the campaign hand-off diagnostics), the paylink-web landing beacon and the campaign pings report without it.
+The wallet's analytics have two streams ([Onboarding funnel and usage analytics](./signup-funnel-events.md)).
 
-So every device panel counts consenting browsers, and a missing step is not drop-off unless the same browser had consented before that step. In particular:
+- **Onboarding**, from the "Create wallet" screen to the confirmed tag, is always on. Its events carry no identifier: no session id, no viewport, no cookie, no user agent. The API stores them at the UTC hour and the hourly job sends them under `distinct_id: "anonymous"`, so they count signups, not people.
+- **Usage**, everything after onboarding, and paylink lifecycle events leave the device only from a browser whose `analyticsConsent` is on. It is off by default. The wallet asks once, when onboarding ends: the identity holds a confirmed tag, or the wallet has no tag. Settings keeps the toggle. Events from before an answer are dropped, not buffered, and are never sent later.
 
-- A first signup is invisible until its end. `onboarding_started`, `onboarding_account_created`, the tag events, `onboarding_completed` and the registration deposit steps are sent only from a browser that answered the prompt before this signup began (a second wallet, or a name registered later). A first signup is first seen at `wallet_entered`, which fires as it leaves for the wallet with consent granted; a signup that declined sends nothing. A signup resumed after a reload sends it when its registration lets it into the wallet. A browser sends it once per account: a registration it already entered, pending or after logging out of it, sends nothing more. The resumed exit asks nothing, so a resumed signup is counted only from a browser that had already consented, and one that finishes through sign-in (`/enter`) is not counted.
+The paylink-web landing beacon, the campaign pings and the hand-off diagnostics also report without consent, with no identifier.
+
+So every device panel counts consenting browsers, and a missing usage step is not drop-off unless the same browser had consented before that step. In particular:
+
 - A first boot is invisible: `pxe_boot_completed` for a new wallet fires before its consent answer, so its first recorded session starts at a later boot.
-- A visitor without an account is never asked. Their link open, route choice and cash-out to Ethereum report only if the browser consented earlier (for example, it holds or held another wallet). A pending cash-out report is kept with the browser's active account data, so one that signs up or in before the burn mines is not reported. A first-time visitor who signs up to receive a link is seen from the Home claim prompt on, after the signup's answer.
+- A visitor without an account is never asked. Their link open, route choice and cash-out to Ethereum report only if the browser consented earlier (for example, it holds or held another wallet). A pending cash-out report is kept with the browser's active account data, so one that signs up or in before the burn mines is not reported.
 - A golden-ticket signup claims its link during signup, so that claim is not sent.
-- A returning user who signs in on a new browser is never asked; they report only after turning analytics on in Settings.
-
-The campaign hand-off diagnostics, `handoff_received` and `handoff_adopted`, go on that same identifier-free signup stream whatever the answer: closed props, no session id, no cookie, stored at the hour. They count hand-off receipts and key sources in aggregate and are never a signup ([Campaign dashboards](./campaign-dashboards.md), Hand-off health).
+- A returning user who signs in on a new browser is asked once their identity holds no pending tag.
 
 Consented wallet events also carry the browser's approximate country and first-level region (see [Wallet geography](#8-wallet-geography)). No other stream carries them, whatever its consent answer.
 
-Nothing here can be recovered by replaying earlier behavior after consent, and the wallet does not try. Measuring first-signup conversion would need an identifier-free stream designed for it, as the signup passkey results already have; no such stream exists for the signup steps.
+Nothing here can be recovered by replaying earlier behavior after consent, and the wallet does not try.
 
 ## Dashboards
 
-Nine dashboards — one per funnel, cross-flow activation, passkey results, and wallet geography — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
+Ten dashboards — one per funnel, the signup funnel, cross-flow activation, passkey results, and wallet geography — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
 
 ### 1. Onboarding
 
+Signup timings and failures. The signup steps are on the onboarding stream, so these panels count events, not devices; the daily step counts are on the Signup funnel dashboard (§1c). Failed actions and the passkey lookup are usage events, sent only with consent.
+
 | Panel                             | Insight                                                                                                                                                                                                                                                                                 | Events                                                                                                         |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Onboarding funnel                 | Funnel, per-step drop-off, breakdown by `named` on the last step — the steps are only what EVERY completion emits: the handle check and the tag events are branch steps, since nameless entries skip both and passkey hand-offs skip the handle check (a named hand-off still claims). Browsers that answered the consent prompt before this signup only; a first signup is not in it | `onboarding_started` → `onboarding_account_created` → `onboarding_completed`                                   |
-| Wallet entries by source          | Trends, breakdown by `entry` (`campaign` \| `link` \| `direct`) — finished signups entering the wallet with consent, by campaign hand-off, shared claim link or direct arrival; `entry=campaign` comes from the hand-off's constant `src=campaign` label, so the split is cohort-level, never per-user | `wallet_entered`                                                                                               |
-| Campaign entry to send funnel     | Funnel — the ULT-505 read: campaign signups entering the wallet with consent, to a send within 30 days. Per-device via the persistent device id. The send is the first one seen after the entry; sends from other browsers or without consent are not seen, so it is not proven to be the account's first | `wallet_entered` (filtered `entry = campaign`) → `send_submitted`                                              |
-| Admission outcomes                | Trends, breakdown by `outcome` (`granted` \| `queued` \| `unknown` \| `unreachable`), split by `surface` (`gate` \| `enter` \| `onboarding`) — how often a verify admits vs bounces, and where; `gate` rows are the WalletGate bounce, which runs no verify and reports `unknown`       | `admission_checked`                                                                                            |
-| Completions by fee-waiver status  | Trends, breakdown by `fee_waived` on completions, read from the saved registration terms. It records whether the terms waived the fee, not whether anyone paid; a completion without saved terms (custody path or no tag) leaves it unset, which means unknown | `onboarding_completed`                                                                                         |
-| Handle checks                     | Trends, breakdown by `claim_status` (`reserved` vs `claimed`) — the availability check on the invite step; not a main funnel step because nameless and hand-off entries never run it                                                                                                          | `onboarding_handle_checked`                                                                                    |
-| Tag branch                        | Funnel: account created → tag claim confirmed during signup → completion filtered `named = true`. `onboarding_account_created` does not say whether the signup has a tag, so step 1 counts every observed account creation and the conversion is a share of all account creations, not of tagged signups; a claim the bundler still held shows as step-2 drop-off here | `onboarding_account_created` → `onboarding_tag_claimed` → `onboarding_completed`                               |
-| Tag branch (custody path)         | The same funnel through the optimistic path: the claim was with the bundler at completion, and its confirmation arrives later as `onboarding_tag_claimed`. Step 1 is again every observed account creation                                                                            | `onboarding_account_created` → `onboarding_tag_custody` → `onboarding_completed`                               |
+| Wallet entries by source          | Trends, breakdown by `entry` (`direct` \| `link` \| `invite`) — signups entering the wallet, once per account, by direct arrival, shared claim link or a friend's invite link. Every signup reports; counts are events, not people | `wallet_entered`                                                                                               |
+| Completions and pending tag claims | Trends — completed signups, and signups whose tag claim the bundler still held at the end (confirmed later as `onboarding_tag_claimed`) | `onboarding_completed`, `onboarding_tag_custody` |
 | Time before each Oxide stage      | Trends, avg of `prev_stage_ms` broken down by `stage` (`derive` / `claim` / `broadcast`). The event for a stage fires when that stage starts, so its value is the time since the previous stage (or since the claim started), not the time spent in the named stage | `onboarding_oxide_stage`                                                                                       |
 | Onboarding failures               | Trends, breakdown by `code`, filtered `action` in (`unlock_access`, `claim_tag`, `enter`, `enter_passkey`, `create_account`, `check_pending`, `pending_retry`, `reregister_check`, `identity:unlock`) — the onboarding/entry action names (`enter` is the returning-user passkey entry) | `action_failed`                                                                                                |
 | Tag confirmation delay            | Trends, avg `custody_to_confirmed_ms`                                                                                                                                                                                                                                                   | `onboarding_tag_claimed`                                                                                       |
@@ -65,18 +63,28 @@ Nine dashboards — one per funnel, cross-flow activation, passkey results, and 
 
 ### 1b. Registration deposit
 
-The campaign's paid admission path: after creating the account and before the tag is claimed, the user can pay a deposit to skip the waitlist. No event carries an address or an amount (the ask is a fixed figure per
-kind). The shown, funded and swept events are sent once per registration, so multiple surfaces and reloads never
-double-count. A first signup answers the consent prompt only at its end, so its terms and deposit steps are not sent (a sweep landing after the answer can be); read these panels as browsers that had opted in before the signup.
+The deposit that registers a new account's tag. Shown, funded, swept and lapsed are on the onboarding stream: every signup reports them, once per registration, with no identifier and no address or amount. Accepted terms and failed actions are usage events, sent only with consent.
 
 | Panel                   | Insight                                                                                                                                                                         | Events                                                                                                                      |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Deposit-to-skip funnel  | Funnel — the terms decision through the sweep, per device                                                                                                                       | `registration_terms_accepted` → `registration_deposit_shown` → `registration_deposit_funded` → `registration_deposit_swept` |
-| Deposit intent at terms | Trends, breakdown by `deposit_intent`, split by `fee_waived` (the hand-off hint) — who chooses the deposit at the fork                                                          | `registration_terms_accepted`                                                                                               |
+| Deposit intent at terms | Trends, breakdown by `deposit_intent` — who chooses the deposit at the fork | `registration_terms_accepted` |
 | Deposit funding time    | Trends, avg `duration_ms` on funded (shown→funded) and swept (funded→swept, the relayer's delay)                                                                           | `registration_deposit_funded`, `registration_deposit_swept`                                                                 |
 | Lapsed reservations     | Trends, breakdown by `phase` — reservations that hit their deadline unfunded, previously completely silent                                                                      | `registration_lapsed`                                                                                                       |
 | Registration failures   | Trends, breakdown by `code`, filtered `action` in (`registration_deposit`, `admission_check`) — includes `reservation_lapsed`, `deposit_below_minimum`, `admission_unreachable` | `action_failed`                                                                                                             |
 | Passkey refusals        | Trends, breakdown by `code`, filtered `action` in (`enter`, `enter_passkey`, `create_account`, `identity:unlock`, `pending_retry`, `registration_deposit`, `deposit:self-sweep`, `deposit:recover`) — the web passkey policy's refusals: `passkey_wrong_device`, `passkey_device_bound`, `passkey_no_key_material`, `passkey_incomplete_creation`, `passkey_no_wallet`, `passkey_unsupported_provider`, `passkey_phone_unreachable` | `action_failed`                                                                                                             |
+
+### 1c. Signup funnel
+
+Every signup's steps, from the "Create wallet" screen to the confirmed tag ([Onboarding funnel and usage analytics](./signup-funnel-events.md)). The rows share one `distinct_id` and carry only the hour, so the panels count events per day, not people, and a reload counts again.
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Signup steps by day | HogQL table: one count per step per UTC day, each row counted once by `uuid` because the hourly send can repeat an hour. Each step is dated to its own hour, so a day's later steps can exceed its earlier ones | `onboarding_started`, `onboarding_create_attempted`, `onboarding_tag_drawn`, signup `passkey_ceremony` creations, `onboarding_account_created`, `wallet_entered`, `registration_deposit_opened`, `_shown`, `_funded`, `_swept`, `onboarding_tag_claimed` |
+| Landings by source | Trends, breakdown by `source` (`email` \| `x-post` \| `x-ads` \| `invite` \| `direct`) | `onboarding_started` |
+| Deposit addresses by route | Trends, breakdown by `route` (`random` \| `paid` \| `invite` \| `past_user` \| `ticket`) — how the tag whose deposit address showed was got. A registration this browser did not start reports no route; a ticket signup asks no deposit | `registration_deposit_shown` |
+| Name sheet opens and routes | Trends — Choose your name sheets opened, by `screen` (`deposit` \| `settings`), and names claimed through it, by `route` (`pay` \| `invite` \| `past_user`) | `name_sheet_opened`, `name_route_chosen` |
+| Name sheet verdicts | Trends, breakdown by `status` (`available` \| `taken` \| `blocked`), once per distinct name the sheet checked | `onboarding_handle_checked` |
+| Failed signup steps | Trends, breakdown by `step` (`draw` \| `account` \| `claim`) and `code`. Passkey failures are on the Passkeys dashboard | `onboarding_failed` |
 
 ### 2. Send (contact send + pay-a-request)
 
@@ -144,14 +152,13 @@ shape; the view carries the number.
 Across flows: does a device reach funding and a send, and how fast. Real
 per-device reads — every step carries the persistent anonymous device id. Week-active devices anchor
 on `pxe_boot_completed` (fires every wallet boot), which keeps the identifier-free campaign/paylink
-streams out of the denominator. A new wallet is first seen at `wallet_entered`: its signup and first boot precede its consent answer. "First" in these panels means first observed: a first event is looked up over all exported history, and events before consent or from another browser are not seen. The HogQL panels follow the dashboard date and property filters for the rows they report (boot weeks, or the week of the first observed funding), never for the first-event lookups.
+streams out of the denominator. A new wallet is first seen at its first boot after consent, which is asked once onboarding ends; its signup steps are on the Signup funnel dashboard (§1c). "First" in these panels means first observed: a first event is looked up over all exported history, and events before consent or from another browser are not seen. The HogQL panels follow the dashboard date and property filters for the rows they report (boot weeks, or the week of the first observed funding), never for the first-event lookups.
 
 | Panel                       | Insight                                                                                                                                                                                                  | Events                                                    |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | Wallet boot → deposit → send (30 days) | Funnel, 30-day window — the ULT-719 "started → deposit → payment" sequence, per device; funding and the send can lag the boot by days, so the steps can span several visits and this is not a session. A new wallet is seen from its first boot after consent | `pxe_boot_completed` → `deposit_swept` → `send_submitted` |
-| New wallet activation funnel | Funnel, 30-day window — signups entering the wallet with consent, to a swept deposit and a send                                                                                                         | `wallet_entered` → `deposit_swept` → `send_submitted`     |
 | First observed send share   | HogQL: devices that booted that week whose first observed send also lands that week / that week's booted devices — the numerator is a subset of the denominator by construction                          | `send_submitted`, `pxe_boot_completed`                    |
-| Time to first observed funding | HogQL: per device, first observed `wallet_entered` → first observed `deposit_funded` (p50/p90 hours), with the time to the first swept deposit alongside, by week of funding — ULT-354's headline metric, reframed entry→funded since the web has no install; a device funded before it entered is excluded | `wallet_entered`, `deposit_funded`, `deposit_swept`       |
+| Time to first observed funding | HogQL: per device, first observed `pxe_boot_completed` → first observed `deposit_funded` (p50/p90 hours), with the time to the first swept deposit alongside, by week of funding — ULT-354's headline metric, reframed boot→funded since the web has no install; a device funded before its first observed boot is excluded | `pxe_boot_completed`, `deposit_funded`, `deposit_swept` |
 | First observed swept deposit share | HogQL: devices that booted that week whose first observed `deposit_swept` also lands that week / that week's booted devices — stands in for a first receive on purpose: no dedicated first-receive event exists | `deposit_swept`, `pxe_boot_completed`                     |
 
 ### 7. Passkeys
@@ -217,8 +224,8 @@ Caveats:
   ping sent again after an unacknowledged delivery keeps its event id, hour, event name and distinct
   id; PostHog treats such copies as duplicates but merges them only eventually, so a count can
   include both for a while. Wallet signup rows (`web-signup`) ride those same batches, and so do
-  the wallet's hand-off diagnostics (`handoff_received`, `handoff_adopted`); only the consent-gated
-  `web` rows arrive in real time.
+  the onboarding events ([Onboarding funnel and usage analytics](./signup-funnel-events.md)) and
+  the hand-off diagnostics; only the consent-gated `web` rows arrive in real time.
 - **Only `in_app_cancel` is certainly the user's choice.** `prompt_closed` is the browser's
   `NotAllowedError`, which covers a user dismissal, a timeout and "no eligible passkey" alike.
 - **`phone_reach` sizes laptops that cannot reach a phone; it does not explain closed QR sheets.**
@@ -284,7 +291,7 @@ filter, then open the seeded dashboard and compare the rendered values with the 
 including series count, percentage formatting, axis assignment, and the values after a date-filter
 change. Campaign fixtures reach PostHog only after their hour has closed; wait for them first.
 
-Apply migrations `010_posthog_passkey_cursor.sql` and `014_signup_forward_index.sql` before
+Apply migrations `010_posthog_passkey_cursor.sql` and `015_onboarding_forward_index.sql` before
 deploying the API. They add the cursor and the index the hourly send reads; without them the send
 logs `[posthog-passkey] forward failed` every run and sends nothing, while ingest is unaffected.
 
@@ -334,7 +341,7 @@ The dashboard reads only consenting wallet devices. It does not count campaign v
 | --- | --- | --- |
 | Active wallet devices by country | Table: devices that booted the wallet with analytics on in the range, by the country on that boot, with an `unknown` row | `pxe_boot_completed` |
 | Active wallet devices by region | Table: the same boots by `geo_region`, for boots that carry one | `pxe_boot_completed` |
-| Entries, deposits and sends by country | Table: per country, devices with each event in the range, counted separately. Not a funnel and not a conversion rate | `wallet_entered`, `deposit_swept`, `send_submitted` |
+| Deposits and sends by country | Table: per country, devices with each event in the range, counted separately. Not a funnel and not a conversion rate | `deposit_swept`, `send_submitted` |
 | Wallet events with a country, weekly | Line: share of `platform = web` events that carry a country — the coverage the other panels have | all wallet events |
 
 The tables hide groups under 5 devices, except `unknown`, and the entries, deposits and sends table also blanks each count under 5. That is a display choice for the dashboard, not anonymization: the events keep every value, and project members can query them.
@@ -359,12 +366,12 @@ The tables hide groups under 5 devices, except `unknown`, and the entries, depos
 | Session funnel: started → deposit → payment          | Activation §6 — Wallet boot → deposit → send (30 days)                                                                                                               |
 | Share of devices reaching first Send/Receive         | Activation §6 — First observed send share; first receive approximated by First observed swept deposit share — there is no dedicated first-receive event              |
 | Time-to-action                                       | Tx phase durations + per-funnel duration panels                                                                                                                      |
-| Conversion by traffic source (`campaign_id`)         | Wallet entries by source panel (`wallet_entered · entry`, ULT-777; consenting signups only) for the campaign↔wallet crossing; acquisition-channel splits live campaign-side (the ULT-773 dashboards) |
+| Conversion by traffic source (`campaign_id`) | Landings by source (`onboarding_started · source`) and Wallet entries by source (`wallet_entered · entry`); every signup reports |
 | Volume counts by path                                | Send count by amount range, Withdraw funnel, Deposit funnel, Paylink lifecycle                                                                                       |
 | Withdrawal completion rate                           | Withdraw funnel (`withdraw_submitted` → `withdraw_finalized`)                                                                                                        |
 | Paylink landing sessions / conversion                | Lifecycle funnel (consenting browsers); precision in `paylink_open_to_claim_weekly`. Landing page views count request links and older `/claim` links only           |
 | Retention / repeat use                               | Repeat use panel (persistent anonymous device id)                                                                                                                    |
-| Onboarding step funnel + drop-off                    | Onboarding funnel — **browsers that consented before the signup only**; first-signup conversion is not measurable (see What consent lets the dashboards see)        |
+| Onboarding step funnel + drop-off | Signup funnel dashboard — daily step counts from every signup; counts, not people |
 | Paylink creation funnel per step                     | Paylink create funnel                                                                                                                                                |
 | Contact send funnel                                  | Contact-send funnel                                                                                                                                                  |
 | Pay-a-request funnel + decline rate                  | Pay-a-request funnel + Decline rate                                                                                                                                  |

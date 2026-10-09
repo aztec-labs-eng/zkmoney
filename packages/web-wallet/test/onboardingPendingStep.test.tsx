@@ -193,6 +193,7 @@ vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) =
 }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,
+  fireOnboardingEvent: h.fireEvent,
   lapTimer: () => () => 0,
   failureCode: () => "err",
 }))
@@ -320,14 +321,6 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-}))
-vi.mock("../src/features/onboarding/AnalyticsConsentModal", () => ({
-  AnalyticsConsentModal: ({ onChoose }: { onChoose: (granted: boolean) => void }) => (
-    <div>
-      <button onClick={() => onChoose(true)}>Share anonymous data</button>
-      <button onClick={() => onChoose(false)}>No thanks</button>
-    </div>
-  ),
 }))
 vi.mock("../src/features/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -568,7 +561,7 @@ const waivedTerms = () =>
   })
 
 /** Props the host passes; the visitor page's ticket signup sets `ticketSignup`. */
-let screenProps: { ticketSignup?: boolean } = {}
+let screenProps: { ticketSignup?: boolean; invited?: boolean } = {}
 afterEach(() => {
   screenProps = {}
 })
@@ -1076,7 +1069,7 @@ describe("pending step — a resumed signup's wallet entry", () => {
 
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+    expect(entries()).toEqual([["wallet_entered", { entry: "link" }]])
   })
 
   it("a registration entered while pending sends no second entry when it confirms", async () => {
@@ -1087,7 +1080,7 @@ describe("pending step — a resumed signup's wallet entry", () => {
       await getPendingStore().upsert(ACCOUNT, { phase: "funded", fundedAt: Date.now() })
     })
     expect(loadWalletIdentity()).toMatchObject({ address: L2_ADDRESS, pending: true })
-    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+    expect(entries()).toEqual([["wallet_entered", { entry: "link" }]])
 
     h.navigate.mockClear()
     await act(async () => {
@@ -1134,7 +1127,7 @@ describe("pending step — a resumed signup's wallet entry", () => {
     confirmOnTick()
     await click("Retry")
 
-    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+    expect(entries()).toEqual([["wallet_entered", { entry: "link" }]])
   })
 
   it("overlapping entries for one account find one first", async () => {
@@ -1150,7 +1143,7 @@ describe("pending step — a resumed signup's wallet entry", () => {
     await render("/claim/taga")
 
     expect(h.navigate.mock.calls.filter(([to]) => to === "/").length).toBeGreaterThan(1)
-    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+    expect(entries()).toEqual([["wallet_entered", { entry: "link" }]])
   })
 
   it("a funded record whose identity save fails keeps a retry that enters once saving works", async () => {
@@ -1184,7 +1177,7 @@ describe("pending step — a resumed signup's wallet entry", () => {
 
     expect(button("Share anonymous data")).toBeUndefined()
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(entries()).toEqual([["wallet_entered", { has_claim_link: true, entry: "link" }]])
+    expect(entries()).toEqual([["wallet_entered", { entry: "link" }]])
   })
 
   it("a registration that must recover its passkey signs in, reporting no entry", async () => {
@@ -1533,7 +1526,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.textContent).toContain("all-set")
   })
 
-  it("All set! asks for analytics consent before entering the wallet", async () => {
+  it("All set! enters the wallet without asking about analytics", async () => {
     h.asked = false
     h.claimTag.mockResolvedValue({
       kind: "custody",
@@ -1547,21 +1540,18 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 1_600))
     })
-    expect(h.navigate).not.toHaveBeenCalled()
-    const started = () => h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")
-    const startsBeforeAnswer = started().length
-    await click("Share anonymous data")
-    await act(async () => {
-      await Promise.resolve()
-      await Promise.resolve()
-    })
-    // The answer comes at the end: the exit is reported as the wallet entry, never as a start.
-    expect(h.fireEvent).toHaveBeenCalledWith("wallet_entered", {
-      has_claim_link: true,
-      entry: "link",
-    })
-    expect(started()).toHaveLength(startsBeforeAnswer)
+    expect(button("Share anonymous data")).toBeUndefined()
+    expect(h.fireEvent).toHaveBeenCalledWith("wallet_entered", { entry: "link" })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("reports an invite link's signup as entry=invite", async () => {
+    screenProps = { invited: true }
+    await render("/claim")
+    expect(h.fireEvent).toHaveBeenCalledWith("onboarding_started", {
+      entry: "invite",
+      source: "direct",
+    })
   })
 
   it("reports the start and the exit of a signup in a browser that answered before it", async () => {
@@ -1574,14 +1564,14 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     await render("/claim/taga")
     const started = h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")
-    expect(started).toEqual([["onboarding_started", { has_claim_link: true, entry: "link" }]])
+    expect(started).toEqual([["onboarding_started", { entry: "link", source: "direct" }]])
     await click("landing-signin")
     await clickDeposit()
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 1_600))
     })
     expect(h.fireEvent.mock.calls.filter(([name]) => name === "wallet_entered")).toEqual([
-      ["wallet_entered", { has_claim_link: true, entry: "link" }],
+      ["wallet_entered", { entry: "link" }],
     ])
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     // The exit marks the account, so resuming this registration later is no new entry.
@@ -1979,6 +1969,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.textContent).toContain("claim-modal")
     expect(container.textContent).toContain("Couldn't claim your tag")
     expect(h.createAccount).toHaveBeenCalledTimes(1)
+    expect(h.fireEvent).toHaveBeenCalledWith("onboarding_failed", { step: "claim", code: "err" })
   })
 
   it("cancelling the claim spinner stops the wait; a landed op still completes truthfully", async () => {
@@ -2163,6 +2154,7 @@ describe("signup in an app's built-in browser", () => {
     expect(refused()?.querySelector('[data-testid="passkey-leftover"]')).toBeNull()
     expect(h.showReportableError).not.toHaveBeenCalled()
     expect(events("action_failed")).toEqual([{ action: "create_account", code: "err" }])
+    expect(events("onboarding_failed")).toEqual([{ step: "account", code: "err" }])
 
     h.fireEvent.mockClear()
     h.claimTag.mockResolvedValue({
@@ -3725,6 +3717,33 @@ describe("the wallet owns signup", () => {
       expect(button("I'll do this later")).toBeUndefined()
       expect(container.textContent).toContain("all-set")
       expect(loadWalletIdentity()).toMatchObject({ handle: "brisk-otter", pending: true })
+      expect(JSON.parse(walletStorage.getItem("webwallet.registration.route")!)).toEqual({
+        tag: "brisk-otter",
+        route: "random",
+      })
+    })
+  })
+
+  it("reports each Create wallet click and the drawn tag on the onboarding stream", async () => {
+    const onboarding = () =>
+      h.fireEvent.mock.calls.filter(([event]) =>
+        ["onboarding_create_attempted", "onboarding_tag_drawn", "onboarding_failed"].includes(
+          event,
+        ),
+      )
+    h.drawTag.mockRejectedValueOnce(new Error("offline"))
+    await withStubbedAssign(async () => {
+      await render("/claim")
+      await click("Create wallet")
+      await settleReads()
+      await click("Create wallet")
+      await settleReads()
+      expect(onboarding()).toEqual([
+        ["onboarding_create_attempted", { attempt: "1" }],
+        ["onboarding_failed", { step: "draw", code: "err" }],
+        ["onboarding_create_attempted", { attempt: "2+" }],
+        ["onboarding_tag_drawn"],
+      ])
     })
   })
 

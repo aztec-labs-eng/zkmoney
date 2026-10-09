@@ -84,16 +84,12 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     )
     await continuePastPhoneSteps(visitor)
 
-    // The reservation is the wizard's last step: "All set!" (transient), the consent prompt, then
-    // Home, with nothing to review and no deposit asked.
-    await expect(visitor.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible({
+    // The reservation is the wizard's last step: "All set!" (transient), then Home, with nothing
+    // to review and no deposit asked.
+    await expect(visitor.getByText(/^(Balance|Main account)$/i)).toBeVisible({
       timeout: 300_000,
     })
     expect(await visitor.getByRole("button", { name: "Claim", exact: true }).count()).toBe(0)
-    await visitor.getByRole("button", { name: "No thanks" }).click()
-    await expect(visitor.getByText(/^(Balance|Main account)$/i)).toBeVisible({
-      timeout: FLOW_TIMEOUT,
-    })
 
     // The ticket priced the name: waived, and bound to this link.
     const terms = (await storedRegistrationTerms(visitor)) as {

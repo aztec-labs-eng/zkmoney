@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
@@ -7,15 +7,33 @@ import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion
 import { Modal } from "../../ui/Modal"
 import { InviteFriendActions, InviteFriendRow } from "../invite/InviteFriendRow"
 import { useInvite } from "../invite/useInvite"
+import { fireOnboardingEvent } from "../../lib/analytics"
 import { usdFigure } from "../../ui/format"
 import { chooseOwnName } from "./chooseOwnName"
-import { useNameAvailability } from "./nameAvailability"
+import { useNameAvailability, type NameAvailability } from "./nameAvailability"
 import type { PastUserState } from "./pastUserCheck"
 import { PastUserRoute } from "./PastUserRoute"
+import { rememberRegistrationRoute, type RegistrationRoute } from "./registrationFunnel"
 import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
 
 const { standard, earned_tag } = REGISTRATION_ASK_DEPOSIT_TOTAL
 const PAY_PRICE = usdFigure(formatUnits(standard - earned_tag, 18))
+const VERDICTS: Partial<Record<NameAvailability, string>> = {
+  "available": "available",
+  "reserved": "taken",
+  "blocked": "blocked",
+  "blocked-reserved": "blocked",
+}
+const CHOSEN_ROUTES: Record<"invite" | "past-user" | "pay", string> = {
+  "invite": "invite",
+  "past-user": "past_user",
+  "pay": "pay",
+}
+const REGISTRATION_ROUTES: Record<"invite" | "past-user" | "pay", RegistrationRoute> = {
+  "invite": "invite",
+  "past-user": "past_user",
+  "pay": "paid",
+}
 
 /** Picks a name of the user's own before the first deposit, in place of the drawn `tag`. */
 export function ChooseNameSheet({
@@ -41,6 +59,19 @@ export function ChooseNameSheet({
   const fresh = name !== null && name !== tag
   const { status, checking } = useNameAvailability(typed, fresh)
   const available = fresh && !checking && status === "available"
+  useEffect(() => {
+    fireOnboardingEvent("name_sheet_opened", {
+      screen: pathname === "/deposit" ? "deposit" : "settings",
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening
+  }, [])
+  const checked = useRef<string | null>(null)
+  useEffect(() => {
+    const verdict = VERDICTS[status]
+    if (!fresh || checking || !verdict || checked.current === name) return
+    checked.current = name
+    fireOnboardingEvent("onboarding_handle_checked", { status: verdict })
+  }, [name, fresh, checking, status])
 
   const deposit = () => {
     onClose()
@@ -53,6 +84,8 @@ export function ChooseNameSheet({
     setError(undefined)
     try {
       await chooseOwnName(name, obsidionAccount, obsidionWallet, earned)
+      fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
+      rememberRegistrationRoute(name, REGISTRATION_ROUTES[route])
       deposit()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))

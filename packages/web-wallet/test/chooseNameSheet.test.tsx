@@ -11,6 +11,12 @@ const h = vi.hoisted(() => ({
   sign: vi.fn(async () => "0x5151"),
   claimPastUser: vi.fn(async () => {}),
   AlreadyUsed: class extends Error {},
+  fire: vi.fn(),
+  remember: vi.fn(),
+}))
+vi.mock("../src/lib/analytics", () => ({ fireOnboardingEvent: h.fire }))
+vi.mock("../src/features/onboarding/registrationFunnel", () => ({
+  rememberRegistrationRoute: h.remember,
 }))
 const [account, wallet] = [{}, {}]
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -106,6 +112,12 @@ describe("ChooseNameSheet", () => {
     expect(h.choose).toHaveBeenCalledWith("river", account, wallet, false)
     expect(onClose).toHaveBeenCalledOnce()
     expect(h.navigate).toHaveBeenCalledWith("/deposit")
+    expect(h.fire.mock.calls).toEqual([
+      ["name_sheet_opened", { screen: "settings" }],
+      ["onboarding_handle_checked", { status: "available" }],
+      ["name_route_chosen", { route: "pay" }],
+    ])
+    expect(h.remember).toHaveBeenCalledWith("river", "paid")
   })
 
   it("shows the refusal for a held name, and Keep closes with the drawn tag", async () => {
@@ -113,6 +125,7 @@ describe("ChooseNameSheet", () => {
     await open()
     expect(text()).toContain("@river is being claimed by someone else.")
     expect(pay().disabled).toBe(true)
+    expect(h.fire).toHaveBeenCalledWith("onboarding_handle_checked", { status: "taken" })
     await act(async () => button("Keep @brave-otter-42").click())
     expect(onClose).toHaveBeenCalledOnce()
     expect(h.choose).not.toHaveBeenCalled()
@@ -124,6 +137,8 @@ describe("ChooseNameSheet", () => {
     await act(async () => pay().click())
     expect(text()).toContain("The name was taken.")
     expect(onClose).not.toHaveBeenCalled()
+    expect(h.fire).not.toHaveBeenCalledWith("name_route_chosen", expect.anything())
+    expect(h.remember).not.toHaveBeenCalled()
   })
 
   const pickInvite = () =>
@@ -189,6 +204,8 @@ describe("ChooseNameSheet", () => {
     expect(text()).toContain("Wallet connected0x3f00…a91cMessage signedPast user confirmed")
     await act(async () => button("Claim @river for free").click())
     expect(h.choose).toHaveBeenCalledWith("river", account, wallet, true)
+    expect(h.fire).toHaveBeenCalledWith("name_route_chosen", { route: "past_user" })
+    expect(h.remember).toHaveBeenCalledWith("river", "past_user")
   })
 
   it("keeps the free claim closed when the old address was already used", async () => {
