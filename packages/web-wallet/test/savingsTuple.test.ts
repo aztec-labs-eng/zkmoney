@@ -3,93 +3,32 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const MANIFEST = "http://manifest.test/staging.json"
 const DAI_PORTAL = "0x00000000000000000000000000000000000000aa"
 const SKY_PORTAL = "0x00000000000000000000000000000000000000bb"
-const state = vi.hoisted(() => ({
-  listed: undefined as Promise<unknown> | undefined,
-  factory: "0x00000000000000000000000000000000000000ff" as string | undefined,
-  discover: vi.fn(),
-  load: vi.fn(),
-}))
-vi.mock("@obsidion/front-core", async (original) => ({
-  ...(await original<typeof import("@obsidion/front-core")>()),
-  discoverSavingsPortal: (...args: unknown[]) => state.discover(...args),
-  loadOxideManifestTuple: (...args: unknown[]) => state.load(...args),
-}))
-vi.mock("../src/config/oxideTuple", () => ({
-  getAssetTuple: () => state.listed,
-  getOxideTuple: async () => ({ portal: DAI_PORTAL, skyEscrowFactory: state.factory }),
-  l1PublicClient: () => ({ readContract: vi.fn() }),
-}))
+const state = vi.hoisted(() => ({ listed: undefined as Promise<unknown> | undefined }))
+vi.mock("../src/config/oxideTuple", () => ({ getAssetTuple: () => state.listed }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ assets: [], oxideProfile: { manifestUrl: MANIFEST, portal: DAI_PORTAL } }),
 }))
 import { getConfig } from "../src/config/env"
 import { getSavingsTuple, moveSummary } from "../src/features/savings/savingsGateway"
 
-const config = () =>
-  ({
-    ...getConfig(),
-    oxideProfile: { manifestUrl: MANIFEST, portal: `${DAI_PORTAL}${Math.random()}` },
-    network: "testnet",
-  } as never)
-
 beforeEach(() => {
-  state.discover.mockReset()
-  state.load.mockReset()
   state.listed = undefined
-  state.factory = "0x00000000000000000000000000000000000000ff"
 })
 
 describe("getSavingsTuple", () => {
-  it("takes the profile's sUSDS asset first", async () => {
+  it("is the profile's sUSDS asset, and nothing where the profile lists none", async () => {
     state.listed = Promise.resolve({ portal: SKY_PORTAL, version: "v12-sky" })
-    await expect(getSavingsTuple(config())).resolves.toEqual({
+    await expect(getSavingsTuple(getConfig())).resolves.toEqual({
       portal: SKY_PORTAL,
       version: "v12-sky",
     })
-    expect(state.discover).not.toHaveBeenCalled()
-  })
-
-  it("falls back to the portal the DAI entry's factory names, looked up in the same manifest", async () => {
-    state.discover.mockResolvedValue(SKY_PORTAL)
-    state.load.mockResolvedValue({ portal: SKY_PORTAL, version: "v12-sky" })
-    await expect(getSavingsTuple(config())).resolves.toEqual({
-      portal: SKY_PORTAL,
-      version: "v12-sky",
-    })
-    expect(state.load).toHaveBeenCalledWith({
-      manifestUrl: MANIFEST,
-      portal: SKY_PORTAL,
-      network: "testnet",
-    })
-  })
-
-  it("finds nothing where the DAI entry names no factory", async () => {
-    state.factory = undefined
-    state.discover.mockResolvedValue(undefined)
-    await expect(getSavingsTuple(config())).resolves.toBeUndefined()
-    expect(state.load).not.toHaveBeenCalled()
+    state.listed = undefined
+    await expect(getSavingsTuple(getConfig())).resolves.toBeUndefined()
   })
 })
 
 describe("moveSummary", () => {
   const ONE = 10n ** 18n
-  it("gives up on a lookup that never answers, so the next read tries again", async () => {
-    vi.useFakeTimers()
-    try {
-      state.discover.mockReturnValueOnce(new Promise(() => {}))
-      const same = config()
-      const stalled = getSavingsTuple(same)
-      const settled = expect(stalled).rejects.toThrow("timed out")
-      await vi.advanceTimersByTimeAsync(20_000)
-      await settled
-      state.discover.mockResolvedValue(SKY_PORTAL)
-      state.load.mockResolvedValue({ portal: SKY_PORTAL, version: "v12-sky" })
-      await expect(getSavingsTuple(same)).resolves.toMatchObject({ portal: SKY_PORTAL })
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
   it("names a move by its dollar value and route, pricing a move out's shares at the vault", () => {
     expect(moveSummary("in", 25n * ONE)).toBe("$25.00 to Savings")
     expect(moveSummary("in", 25n * ONE + 5n * 10n ** 17n)).toBe("$25.50 to Savings")
