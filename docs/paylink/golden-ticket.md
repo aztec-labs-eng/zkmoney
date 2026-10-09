@@ -122,7 +122,7 @@ hash; prove membership under `root`; check token and amount; return
 
 The note struct comes from the contracts' `paylink_note` library, so the circuit follows the
 escrow's layout by construction. `pnpm build-contracts` re-pins `GOLDEN_TICKET_VK_BASE64` from the
-artifact it just compiled through `packages/sdk/scripts/golden-ticket/generate-vk.mjs` and fails
+artifact it just compiled through `packages/sdk/scripts/generate-vk.mjs` and fails
 when it cannot, so the pin follows the circuit; `node generate-vk.mjs --check` reports a pin that
 fell behind without writing. The sdk mirror in `goldenTicket.ts` packs the same seven fields. Any
 change to `PaylinkNote` means a recompile, a re-pin and a regenerated account-service fixture.
