@@ -18,9 +18,9 @@ import iosApp from "../../assets/home/ios-app.webp"
 import quickFresh from "../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../assets/home/quick-paylink.webp"
 import shareTag from "../../assets/home/share-tag.webp"
-import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
 import { ShareTagModal } from "../../features/contacts/ShareTagModal"
+import { inviteLink, useInvite } from "../../features/invite/useInvite"
 import { RegisterNameCard } from "../../features/onboarding/SecureNameNoticeCard"
 import { ActivationHome } from "../../features/onboarding/ActivationHome"
 import { getConfig } from "../../config/env"
@@ -203,7 +203,6 @@ export function HomeScreen() {
 
   const navigate = useNavigate()
   const phone = usePhoneLayout()
-  const identity = loadWalletIdentity()
   // Until the boot detection settles a pending registration, the tag renders as
   // claiming-in-progress — never as settled ownership of a name that may be lost.
   const { walletBalance, balanceKnown, balanceSyncing, balanceSyncProgress } = useBalance()
@@ -236,8 +235,9 @@ export function HomeScreen() {
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
   const feedEntries = entries.filter((entry) => !entry.incomingRequest)
 
-  const inviteLink = `invite.zk.money/@${identity?.handle ?? ""}`
-  const inviteUrl = `https://${inviteLink}`
+  const { code: inviteCode } = useInvite()
+  const inviteText = inviteCode && inviteLink(inviteCode)
+  const inviteUrl = inviteText && `https://${inviteText}`
   const { copied: inviteCopied, copy: copyInvite } = useCopy()
   // Share falls back to the clipboard where the Web Share API is absent, and says so.
   const { copied: inviteShared, share: shareInvite } = useLinkSharing(inviteUrl, "Invite friends")
@@ -385,7 +385,7 @@ export function HomeScreen() {
               </span>
             </button>
 
-            {inviteOpen && (
+            {inviteOpen && inviteUrl && (
               <div className="ww-invite-card">
                 <span className="ww-invite-card__title">Invite friends</span>
                 <button
@@ -399,7 +399,7 @@ export function HomeScreen() {
                 <img className="ww-invite-card__art" src={gift} alt="" />
                 <div className="ww-invite-card__field">
                   <span>Referral link</span>
-                  <code>{inviteLink}</code>
+                  <code>{inviteText}</code>
                   <button
                     type="button"
                     className="zkm-btn-reset"

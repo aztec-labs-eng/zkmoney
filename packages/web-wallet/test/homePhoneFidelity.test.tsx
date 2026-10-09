@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   fresh: false as boolean | undefined,
   navigate: vi.fn(),
   claimFragment: null as string | null,
+  inviteCode: "k7q2m9x" as string | undefined,
   clearClaimStash: vi.fn(),
   endpoints: {} as Record<"node" | "l1Rpc" | "enclave", { source: string; isDefault: boolean }>,
 }))
@@ -75,6 +76,10 @@ vi.mock("../src/features/onboarding/SecureNameNoticeCard", () => ({
 }))
 vi.mock("../src/features/onboarding/ActivationHome", () => ({
   ActivationHome: () => <div>Activation home</div>,
+}))
+vi.mock("../src/features/invite/useInvite", () => ({
+  inviteLink: (code: string) => `invite.zk.money/${code}`,
+  useInvite: () => ({ code: state.inviteCode, credited: false }),
 }))
 vi.mock("../src/features/contacts/ShareTagModal", () => ({ ShareTagModal: () => null }))
 vi.mock("../src/config/env", () => ({
@@ -179,6 +184,7 @@ beforeEach(() => {
   root = createRoot(host)
   vi.clearAllMocks()
   state.claimFragment = null
+  state.inviteCode = "k7q2m9x"
   state.fresh = false
   state.endpoints = { node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
   claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
@@ -253,13 +259,20 @@ describe("phone Home rail alternatives", () => {
         ;[...host.querySelectorAll("button")].find((b) => b.textContent === label)!.click()
       })
     await renderHome(false)
+    expect(host.textContent).toContain("invite.zk.money/k7q2m9x")
     await press("Copy link")
-    expect(writeText).toHaveBeenCalledWith("https://invite.zk.money/@alice")
+    expect(writeText).toHaveBeenCalledWith("https://invite.zk.money/k7q2m9x")
     expect(host.textContent).toContain("Copied!")
 
     await press("Share")
     expect(writeText).toHaveBeenCalledTimes(2)
     expect(host.textContent).toContain("Link copied!")
+  })
+
+  it("hides the invite card until the invite code arrives", async () => {
+    state.inviteCode = undefined
+    await renderHome(false)
+    expect(host.textContent).not.toContain("Invite friends")
   })
 
   it.each([true, false])(
