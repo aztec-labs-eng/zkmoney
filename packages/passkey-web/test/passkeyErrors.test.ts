@@ -31,7 +31,7 @@ describe("the laptop's own route refusals", () => {
     const floor = new LaptopPasskeyRefusedError("apple", ["gpm"])
     expect(floor.name).toBe("LaptopPasskeyRefusedError")
     expect(floor.kind).toBe("apple")
-    expect(floor.message).toContain("macOS 26.4.1 or later on an Apple silicon Mac")
+    expect(floor.message).toContain("it needs macOS 26.4.1 or later.")
     expect(floor.message).toContain("Google Password Manager (sign in to Chrome first)")
     expect(floor.message).toContain("or use your phone instead")
     expect(floor.message).not.toMatch(/choose Apple Passwords/)

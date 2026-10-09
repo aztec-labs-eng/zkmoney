@@ -38,7 +38,7 @@ to the phone, only after the browser asks for it. A key that is already plugged 
 **On a computer, at sign-up**, the passkey is made on your phone (scan the QR code), on a security
 key, or in a password manager on the computer itself where zk.money knows that manager reads the
 passkey right: Google Password Manager in Chrome (on Windows or a Mac, signed in to your Google
-account), or Apple Passwords in Chrome, Edge or Brave on an Apple silicon Mac with macOS 26.4.1 or
+account), or Apple Passwords in Chrome, Edge or Brave on a Mac with macOS 26.4.1 or
 later. The sign-up sheet offers this computer only where that holds; other browsers and older Macs
 use the phone or a key.
 
@@ -69,7 +69,7 @@ passkey was saved there anyway. Sign up again and choose the QR code option, or 
 ### <span id="save-somewhere-else"></span>"Save the passkey somewhere else"
 
 You chose to save the passkey on this computer, but the manager that took it can't hold a wallet's
-passkey here: Apple Passwords on a Mac below macOS 26.4.1 or on an Intel Mac (those Macs can read
+passkey here: Apple Passwords on a Mac below macOS 26.4.1 (those Macs can read
 the wrong secret key from a synced passkey), or a manager the browser didn't name. Sign up again and
 pick one of the managers the sheet names, or choose **Use my phone instead**. The passkey that was
 saved stays in that manager; see [A passkey is left over](#leftover-passkey).
@@ -168,7 +168,7 @@ and use the 1Password app on your phone.
 ### <span id="mac-wrong-key"></span>Your Mac's passkey does not open your wallet
 
 On macOS 26.0 to 26.3, or any macOS 15, a Mac's copy of a passkey made on an iPhone can give the
-wrong secret key. This is an Apple bug, fixed from macOS 26.4 on Apple silicon Macs. zk.money refuses the wrong
+wrong secret key. This is an Apple bug, fixed from macOS 26.4. zk.money refuses the wrong
 secret key, so nothing is lost, and may say "This computer is returning the wrong key". Choose **Show passkeys**
 and use your iPhone (scan the QR code) or a security key, or update macOS.
 

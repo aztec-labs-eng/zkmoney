@@ -31,18 +31,13 @@ const chrome = { brand: "Google Chrome", version: "155" }
 const edge = { brand: "Microsoft Edge", version: "155" }
 const brave = { brand: "Brave", version: "155" }
 
-/** A Chromium on a Mac answering Client Hints with the given version and chip. */
-const mac = (
-  version: string,
-  architecture: string | null = "arm",
-  brand: { brand: string; version: string } = chrome,
-) =>
+/** A Chromium on a Mac answering Client Hints with the given version. */
+const mac = (version: string, brand: { brand: string; version: string } = chrome) =>
   parseUserAgent({
     userAgent: MAC_CHROME_UA,
     userAgentData: {
       platform: "macOS",
       platformVersion: version,
-      ...(architecture === null ? {} : { architecture }),
       brands: [brand, { brand: "Chromium", version: "155" }],
     },
   })
@@ -53,7 +48,6 @@ const windows = (brand = chrome) =>
     userAgentData: {
       platform: "Windows",
       platformVersion: "15.0.0",
-      architecture: "x86",
       brands: [brand, { brand: "Chromium", version: "155" }],
     },
   })
@@ -61,35 +55,29 @@ const windows = (brand = chrome) =>
 const phone: LaptopCreation = { local: false, chromeTip: false }
 
 describe("laptopCreationFor", () => {
-  it("admits Apple on Mac Chrome at the floor on Apple Silicon", () => {
+  it("admits Apple on Mac Chrome at the floor", () => {
     const expected = { local: true, os: "macos", managers: ["apple", "gpm"], withdrawn: [] }
     expect(laptopCreationFor(mac(MAC_LAPTOP_CREATION_FLOOR))).toEqual(expected)
     expect(laptopCreationFor(mac("26.6.2"))).toEqual(expected)
     expect(laptopCreationFor(mac("27.0.1"))).toEqual(expected)
   })
 
-  it("offers Mac Chrome without Apple below the floor, on Intel, or with no chip", () => {
+  it("offers Mac Chrome without Apple below the floor", () => {
     const expected = { local: true, os: "macos", managers: ["gpm"], withdrawn: [] }
-    for (const ua of [
-      mac("26.4.0"),
-      mac("26.3.9"),
-      mac("15.8.1"),
-      mac("26.4.1", "x86"),
-      mac("26.4.1", null),
-    ]) {
+    for (const ua of [mac("26.4.0"), mac("26.3.9"), mac("15.8.1")]) {
       expect(laptopCreationFor(ua)).toEqual(expected)
     }
   })
 
   it("offers Mac Edge and Brave Apple only, and nothing below the floor", () => {
     for (const brand of [edge, brave]) {
-      expect(laptopCreationFor(mac("26.4.1", "arm", brand))).toEqual({
+      expect(laptopCreationFor(mac("26.4.1", brand))).toEqual({
         local: true,
         os: "macos",
         managers: ["apple"],
         withdrawn: [],
       })
-      expect(laptopCreationFor(mac("26.3.0", "arm", brand))).toEqual(phone)
+      expect(laptopCreationFor(mac("26.3.0", brand))).toEqual(phone)
     }
   })
 
@@ -177,7 +165,7 @@ describe("laptopCreationFor", () => {
         phone,
       )
       expect(
-        laptopCreationFor(mac("26.4.1", "arm", edge), withdrawn({ macEdgeBrave: ["apple"] })),
+        laptopCreationFor(mac("26.4.1", edge), withdrawn({ macEdgeBrave: ["apple"] })),
       ).toEqual(phone)
     })
 
@@ -215,10 +203,8 @@ describe("currentLaptopCreation", () => {
     expect(getHighEntropyValues).not.toHaveBeenCalled()
   })
 
-  it("asks the live browser for the version and the chip", async () => {
-    const getHighEntropyValues = vi
-      .fn()
-      .mockResolvedValue({ platformVersion: "26.4.1", architecture: "arm" })
+  it("asks the live browser for the version", async () => {
+    const getHighEntropyValues = vi.fn().mockResolvedValue({ platformVersion: "26.4.1" })
     vi.stubGlobal("navigator", {
       userAgent: MAC_CHROME_UA,
       userAgentData: {
@@ -233,6 +219,6 @@ describe("currentLaptopCreation", () => {
       managers: ["apple", "gpm"],
       withdrawn: [],
     })
-    expect(getHighEntropyValues).toHaveBeenCalledWith(["platformVersion", "architecture"])
+    expect(getHighEntropyValues).toHaveBeenCalledWith(["platformVersion"])
   })
 })
