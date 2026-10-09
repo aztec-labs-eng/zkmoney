@@ -49,6 +49,9 @@ vi.mock("@obsidion/front-core", () => ({
   isSafeAmountNumber: () => true,
 }))
 vi.mock("@obsidion/passkey-web", () => ({ isPasskeyCancelled: () => false }))
+vi.mock("@obsidion/sdk", () => ({
+  classifyPortalCapError: (err: { frozen?: boolean }) => (err?.frozen ? "frozen" : undefined),
+}))
 // A small per-burn maximum and Main's dollar limit, so both are reachable in a test.
 const limits = vi.hoisted(() => ({ cap: 10n ** 30n, dollars: 10n ** 30n }))
 vi.mock("../src/features/limits/withdrawalLimit", () => ({
@@ -308,6 +311,33 @@ describe("MoveFundsSheet", () => {
     await settle()
     expect(host.querySelector('[data-testid="limit-notice"]')).toBeNull()
     expect(button("Review").disabled).toBe(false)
+  })
+
+  it("pauses both directions while a portal is frozen, without quoting", async () => {
+    state.position = { ...state.position!, paused: true } as typeof state.position
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    expect(host.textContent).toContain("Savings is paused.")
+    expect(host.textContent).toContain("Moving funds in or out of Savings is off on this network.")
+    expect(button("Review").disabled).toBe(true)
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Swap direction"]')!.click())
+    await settle()
+    expect(host.textContent).toContain("Savings is paused.")
+    expect(button("Review").disabled).toBe(true)
+    expect(state.quote).not.toHaveBeenCalled()
+  })
+
+  it("says Savings is paused when a quote reverts on a frozen portal, not that the fee is unreadable", async () => {
+    state.quote.mockRejectedValue(
+      Object.assign(new Error("OxidePortal__FrozenPortal"), { frozen: true }),
+    )
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+    type("10")
+    await settle()
+    expect(host.textContent).toContain("Savings is paused.")
+    expect(host.textContent).not.toContain("The fee can't be read")
+    expect(button("Review").disabled).toBe(true)
   })
 
   it("moves in the whole DAI balance for MAX, past the cent the field shows", async () => {

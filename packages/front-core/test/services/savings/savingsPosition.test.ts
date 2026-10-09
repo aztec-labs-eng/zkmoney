@@ -4,6 +4,7 @@ import { SHARE } from "../../../src/core/services/savings/savingsMath"
 import {
   TEST_SAVINGS_APY,
   readSavingsPosition,
+  readPortalsFrozen,
 } from "../../../src/core/services/savings/savingsPosition"
 
 const VAULT = "0x00000000000000000000000000000000000000cc" as Address
@@ -60,5 +61,23 @@ describe("readSavingsPosition", () => {
     expect(mainnet.apy).toBeUndefined()
     const unknown = await readSavingsPosition(vault() as never, VAULT, SHARE)
     expect(unknown.apy).toBeUndefined()
+  })
+})
+
+describe("readPortalsFrozen", () => {
+  it("is true when any portal is frozen, Main's or Savings', and false when none is", async () => {
+    const MAIN = "0x00000000000000000000000000000000000000aa" as Address
+    const SAVINGS = "0x00000000000000000000000000000000000000bb" as Address
+    const client = (frozen: Address[]) => ({
+      readContract: vi.fn(
+        async ({ address, functionName }: { address: Address; functionName: string }) => {
+          expect(functionName).toBe("$frozen")
+          return frozen.includes(address)
+        },
+      ),
+    })
+    expect(await readPortalsFrozen(client([SAVINGS]) as never, [MAIN, SAVINGS])).toBe(true)
+    expect(await readPortalsFrozen(client([MAIN]) as never, [MAIN, SAVINGS])).toBe(true)
+    expect(await readPortalsFrozen(client([]) as never, [MAIN, SAVINGS])).toBe(false)
   })
 })

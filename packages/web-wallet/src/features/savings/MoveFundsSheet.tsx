@@ -15,6 +15,7 @@ import {
   type SavingsQuote,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { classifyPortalCapError } from "@obsidion/sdk"
 import {
   GradientText,
   Icon,
@@ -77,6 +78,20 @@ function moveEstimate(timing: SavingsMoveTiming | undefined, nowMs: number): str
   return eta ? savingsEtaCopy(eta) : FALLBACK_ESTIMATE
 }
 
+/** Shown while a frozen portal has moves off. */
+function SavingsPaused() {
+  return (
+    <Warning
+      tone="warning"
+      title={
+        <span>
+          <b>Savings is paused.</b> Moving funds in or out of Savings is off on this network.
+        </span>
+      }
+    />
+  )
+}
+
 /** The shares worth `value` DAI at the position's price; every share for the whole value. */
 export function sharesFor(
   position: Pick<SavingsPosition, "shares" | "value">,
@@ -114,6 +129,8 @@ export function MoveFundsSheet({
     /** This quote's fee plus the fee of moving its net back, for a move in with a priced position. */
     roundTrip?: bigint
     error?: string
+    /** The quote reverted on a frozen portal. */
+    paused?: boolean
   } | null>(null)
   const [quoting, setQuoting] = useState(false)
   /** Why the review shows figures other than the ones confirmed. */
@@ -171,7 +188,7 @@ export function MoveFundsSheet({
   const key = burnAtomic === undefined ? "" : `${direction}:${burnAtomic}`
 
   useEffect(() => {
-    if (!key || burnAtomic === undefined || burnAtomic <= 0n || overspent) {
+    if (!key || burnAtomic === undefined || burnAtomic <= 0n || overspent || position?.paused) {
       setPriced(null)
       setQuoting(false)
       return
@@ -194,13 +211,17 @@ export function MoveFundsSheet({
           },
           (err: unknown) =>
             !stale &&
-            setPriced({
-              key,
-              error:
-                err instanceof SavingsFeeError
-                  ? `The amount does not cover the L1 fee (${usdAtomic(err.fee)}).`
-                  : FEE_UNAVAILABLE_COPY,
-            }),
+            setPriced(
+              classifyPortalCapError(err) === "frozen"
+                ? { key, paused: true }
+                : {
+                    key,
+                    error:
+                      err instanceof SavingsFeeError
+                        ? `The amount does not cover the L1 fee (${usdAtomic(err.fee)}).`
+                        : FEE_UNAVAILABLE_COPY,
+                  },
+            ),
         )
         .finally(() => !stale && setQuoting(false))
     }, QUOTE_DEBOUNCE_MS)
@@ -208,7 +229,7 @@ export function MoveFundsSheet({
       stale = true
       clearTimeout(timer)
     }
-  }, [key, direction, burnAtomic, overspent, quote])
+  }, [key, direction, burnAtomic, overspent, quote, position?.paused])
 
   const current = priced?.key === key ? priced : null
   const quoted = current?.quote
@@ -227,7 +248,10 @@ export function MoveFundsSheet({
         )} to earn back the ${usdAtomic(current.roundTrip)} in fees to move to savings and back.`
       : undefined
   const slowPayback = payback !== undefined && payback > PAYBACK_WARNING_YEARS
+  // A frozen portal takes no deposit and releases no new burn: both directions are off.
+  const paused = !!position?.paused || !!current?.paused
   const valid =
+    !paused &&
     burnAtomic !== undefined &&
     burnAtomic > 0n &&
     !overspent &&
@@ -309,6 +333,7 @@ export function MoveFundsSheet({
       {phase === "amount" && (
         <>
           <div className="ww-fund__fields">
+            {paused && <SavingsPaused />}
             <div className="ww-move__route">
               <span>
                 <small>From</small>
@@ -420,6 +445,7 @@ export function MoveFundsSheet({
       {phase === "confirm" && (
         <>
           <div className="ww-fund__fields">
+            {paused && <SavingsPaused />}
             <div className="ww-sheet__facts">
               <DepositFact label="From">
                 <b>{from}</b>

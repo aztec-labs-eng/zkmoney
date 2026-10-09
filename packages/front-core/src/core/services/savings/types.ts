@@ -15,6 +15,8 @@ export interface SavingsPosition {
   sharePrice: bigint
   /** Yearly yield from Sky's savings rate; absent where the vault publishes none. */
   apy?: number
+  /** Moves are off: Main's or Savings' portal is frozen, so it takes no deposit and releases no new burn. */
+  paused?: boolean
   readAt: number
 }
 

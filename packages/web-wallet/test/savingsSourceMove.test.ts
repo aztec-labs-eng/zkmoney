@@ -7,6 +7,7 @@ import { SavingsMoveStorage, type SavingsQuote } from "@obsidion/front-core"
 import { InMemoryStorageAdapter } from "./support/memoryStorage"
 
 const h = vi.hoisted(() => ({
+  frozen: vi.fn(async () => false),
   signerLoad: vi.fn(),
   signerOpts: vi.fn(),
   loadTuple: vi.fn(),
@@ -46,6 +47,13 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   settleSavingsMoves: h.settle,
   readSkyFactoryPortals: h.portals,
   readSavingsVault: async () => `0x${"cc".repeat(20)}`,
+  readPortalsFrozen: h.frozen,
+  readSavingsPosition: async (_client: unknown, _vault: unknown, shares: bigint) => ({
+    shares,
+    value: shares,
+    sharePrice: 10n ** 18n,
+    readAt: 1,
+  }),
   resolveSkyFactory: async () => ({}),
   buildSavingsMove: async () => ({
     escrow: `0x${"ee".repeat(20)}`,
@@ -249,6 +257,23 @@ describe("createSavingsSource move", () => {
         portal: TUPLE.portal,
       })
       expect(h.portals).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("marks the position paused while Main's or Savings' portal is frozen, read once per page", async () => {
+    vi.useFakeTimers()
+    try {
+      h.frozen.mockResolvedValue(true)
+      const savings = source()
+      expect((await savings.read()).paused).toBe(true)
+      expect(h.frozen).toHaveBeenCalledWith(expect.anything(), [TUPLE.portal, TUPLE.portal])
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect((await savings.read()).paused).toBe(true)
+      expect(h.frozen).toHaveBeenCalledTimes(1)
+      h.frozen.mockResolvedValue(false)
+      expect((await source().read()).paused).toBeUndefined()
     } finally {
       vi.useRealTimers()
     }

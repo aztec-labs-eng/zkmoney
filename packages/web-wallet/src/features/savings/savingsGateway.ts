@@ -20,6 +20,7 @@ import {
   createOxideTeeSignerSource,
   quoteSavingsMove,
   readSkyFactoryPortals,
+  readPortalsFrozen,
   readSavingsPosition,
   readSavingsVault,
   resolveSkyFactory,
@@ -231,14 +232,24 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
   )
   let lastRead: { at: number; value: Promise<SavingsPosition> } | undefined
 
+  // Read once per page; a failed read is retried and does not pause anything.
+  const paused = once(async () => {
+    const { main, savings } = await deployments()
+    return readPortalsFrozen(client, [tupleField(main, "portal"), tupleField(savings, "portal")])
+  })
   const read = () => {
     const now = Date.now()
     if (lastRead && now - lastRead.at < READ_TTL_MS) return lastRead.value
     const value = (async () => {
-      const [token, address] = await Promise.all([savingsToken(), vault()])
-      return readSavingsPosition(client, address, await token.getBalance(), {
+      const [token, address, frozen] = await Promise.all([
+        savingsToken(),
+        vault(),
+        paused().catch(() => false),
+      ])
+      const position = await readSavingsPosition(client, address, await token.getBalance(), {
         l1ChainId: config.l1ChainId,
       })
+      return frozen ? { ...position, paused: true } : position
     })()
     lastRead = { at: now, value }
     value.catch(() => {

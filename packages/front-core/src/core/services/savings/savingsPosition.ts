@@ -62,3 +62,16 @@ export async function readSavingsPosition(
       : undefined
   return { shares, value, sharePrice, ...(apy === undefined ? {} : { apy }), readAt: now }
 }
+
+/** Whether any of `portals` is frozen: it takes no deposit, and releases only burns from before its freeze. */
+export async function readPortalsFrozen(
+  client: Pick<Reader, "readContract">,
+  portals: Address[],
+): Promise<boolean> {
+  const frozen = await Promise.all(
+    portals.map((address) =>
+      client.readContract({ address, abi: OxidePortalAbi, functionName: "$frozen" }),
+    ),
+  )
+  return frozen.some(Boolean)
+}
