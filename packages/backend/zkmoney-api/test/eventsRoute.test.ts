@@ -920,6 +920,7 @@ describe("POST /events", () => {
         attempt: "3+",
         elapsed: "10_60s",
         phone_reach: "no_hybrid",
+        made_on: "windows_qr",
         device_class: "laptop",
         os: "macos",
         os_major: 15,
@@ -1237,6 +1238,7 @@ describe("POST /events", () => {
             provider: "lastpass",
             route: { same_device: true },
             phone_reach: "below_floor",
+            made_on: "mars",
             constructor: "create",
             os_major: major,
             browser_major: major,
@@ -1251,7 +1253,14 @@ describe("POST /events", () => {
         Array(4).fill({ ...kept, platform: "web", app_version: "dev" }),
       )
       const batch = JSON.stringify(await sentBatch())
-      for (const dropped of [aaguid, credentialId, "lastpass", "tag_taken", "duration_ms"]) {
+      for (const dropped of [
+        aaguid,
+        credentialId,
+        "lastpass",
+        "tag_taken",
+        "duration_ms",
+        "mars",
+      ]) {
         expect(batch).not.toContain(dropped)
       }
     })

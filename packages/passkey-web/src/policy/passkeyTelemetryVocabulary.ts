@@ -113,6 +113,29 @@ export type PasskeyElapsed = (typeof PASSKEY_ELAPSED)[number]
 export const PASSKEY_PHONE_REACHES = ["ok", "no_hybrid", "unknown"] as const
 export type PasskeyPhoneReach = (typeof PASSKEY_PHONE_REACHES)[number]
 
+/**
+ * Where the passkey an assertion answered with was made, as its user handle claims: the device
+ * class and the route the creating page asked for. `unknown` is a handle that carries no
+ * recognisable provenance.
+ */
+export const PASSKEY_MADE_ON = [
+  "unknown",
+  "ios_app",
+  "ios_browser",
+  "android_browser",
+  "phone_other",
+  "mac_local",
+  "mac_qr",
+  "mac_key",
+  "windows_local",
+  "windows_qr",
+  "windows_key",
+  "laptop_other_local",
+  "laptop_other_qr",
+  "laptop_other_key",
+] as const
+export type PasskeyMadeOn = (typeof PASSKEY_MADE_ON)[number]
+
 export const PASSKEY_DEVICE_CLASSES = ["phone", "laptop"] as const
 export type PasskeyDeviceClass = (typeof PASSKEY_DEVICE_CLASSES)[number]
 
@@ -169,6 +192,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS = {
   attempt: PASSKEY_ATTEMPTS,
   elapsed: PASSKEY_ELAPSED,
   phone_reach: PASSKEY_PHONE_REACHES,
+  made_on: PASSKEY_MADE_ON,
   device_class: PASSKEY_DEVICE_CLASSES,
   os: PASSKEY_OS_FAMILIES,
   browser: PASSKEY_BROWSER_FAMILIES,
