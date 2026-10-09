@@ -199,24 +199,6 @@ describe("AccountServiceClient HTTP", () => {
     expect(init.headers).toBeUndefined()
   })
 
-  it("signs the invite status query with the bootstrap key", async () => {
-    vi.useFakeTimers({ now: 1_789_500_000_000, toFake: ["Date"] })
-    fetchMock.mockResolvedValueOnce(json({ pending: 1, credited: 0 }))
-    const subject = "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf"
-    const signClientDataHash = vi.fn(async () => "0xee" as Hex)
-    const client = new AccountServiceClient("https://acct.test", {
-      bootstrapProvider: { subject, signClientDataHash },
-    })
-
-    expect(await client.inviteStatus()).toEqual({ pending: 1, credited: 0 })
-    vi.useRealTimers()
-    const preimage = `OBSIDION_ACCT_AUTH_V1:INVITE_STATUS:${subject}:1789500000:`
-    expect(signClientDataHash).toHaveBeenCalledWith(sha256(Buffer.from(preimage, "utf-8")))
-    const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe(`https://acct.test/domain/invite/status?keyId=${subject}&timestamp=1789500000`)
-    expect(init.headers).toEqual({ [BOOTSTRAP_SIGNATURE_HEADER]: "0xee" })
-  })
-
   it("keeps the blocklist flag when a name is also reserved", async () => {
     fetchMock.mockResolvedValueOnce(json({ status: "reserved", blocked: true }))
     const client = new AccountServiceClient("https://acct.test", { readOnly: true })

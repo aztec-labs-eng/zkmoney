@@ -155,9 +155,10 @@ export function DepositScreen() {
   const escalated = useRegistrationEscalated()
   const owed = useRegistrationDepositOwed()
   const { state } = useLocation()
-  const [choosingName, setChoosingName] = useState(false)
+  const [choosingName, setChoosingName] = useState<"invite" | "pay">()
   useEffect(() => {
-    if ((state as { chooseName?: string } | null)?.chooseName) setChoosingName(true)
+    if ((state as { chooseName?: string } | null)?.chooseName === "invite")
+      setChoosingName("invite")
   }, [state])
   const { obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
@@ -817,7 +818,7 @@ export function DepositScreen() {
                   <button
                     type="button"
                     className="zkm-btn-reset ww-deposit__link"
-                    onClick={() => setChoosingName(true)}
+                    onClick={() => setChoosingName("pay")}
                   >
                     Choose your own
                   </button>
@@ -975,7 +976,11 @@ export function DepositScreen() {
       {sentRecord && <DepositDetailModal record={sentRecord} onClose={() => setSent(undefined)} />}
 
       {choosingName && handle && (
-        <ChooseNameSheet tag={handle} onClose={() => setChoosingName(false)} />
+        <ChooseNameSheet
+          tag={handle}
+          route={choosingName}
+          onClose={() => setChoosingName(undefined)}
+        />
       )}
 
       {disclaimer && (

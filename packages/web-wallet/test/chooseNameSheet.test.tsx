@@ -136,6 +136,18 @@ describe("ChooseNameSheet", () => {
     expect(h.choose).not.toHaveBeenCalled()
   })
 
+  it("opens on the invite row when asked", async () => {
+    h.invite = { code: "k7q2m9x", credited: true }
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <ChooseNameSheet tag="brave-otter-42" route="invite" onClose={onClose} />
+        </MemoryRouter>,
+      ),
+    )
+    expect(text()).toContain("A friend you invited made their first deposit")
+  })
+
   it("claims the name for free once a friend has deposited", async () => {
     h.invite = { code: "k7q2m9x", credited: true }
     await open()
