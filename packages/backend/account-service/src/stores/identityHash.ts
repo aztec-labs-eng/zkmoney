@@ -17,6 +17,7 @@ const SEPARATOR = Buffer.from([0])
 export type IdentityHashLabel =
   | "domain-claims:user-address"
   | "request-log:credential-subject"
+  | "referrals:invited-subject"
 
 export class IdentityHasher {
   constructor(private readonly pepper: string) {
