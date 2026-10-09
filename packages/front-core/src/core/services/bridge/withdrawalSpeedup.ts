@@ -51,7 +51,6 @@ export interface ProofCalibration extends ProofLatency {
  * The last 1-based checkpoint index in an epoch a tip is offered for. A partial proof proves the epoch's prefix from
  * its first checkpoint, so a later burn is covered by the full epoch proof first and its tip buys nothing.
  */
-// ponytail: observed on mainnet with 32-slot epochs; derive it from measured partial-proof latency if it drifts.
 export const LAST_TIPPED_CHECKPOINT_INDEX = 25
 
 export const DEFAULT_PROOF_LATENCY: ProofLatency = {
