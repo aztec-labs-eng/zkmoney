@@ -17,7 +17,6 @@ import {
   REFUSAL_ROWS,
   SIGN_IN_SHEET_COPY,
   extensionLineFor,
-  localManagersLine,
   refusalFor,
   stepsCopyFor,
   supportedFor,
@@ -380,51 +379,6 @@ describe("copy", () => {
       expect(PHONE_STEPS_COPY.local.back).toBe("Back")
       expect(PHONE_STEPS_COPY.local.switchToLocal).toMatch(/this computer/)
       expect(PHONE_STEPS_COPY.local.unfinished).not.toMatch(/no passkey|wasn't saved/i)
-    })
-
-    it("names only the row's managers, with what Google Password Manager needs and which phone the choice reaches", () => {
-      const mac = localManagersLine(macChrome)
-      expect(mac).toContain(
-        "Pick Apple Passwords, Google Password Manager (sign in to Chrome first) or 1Password.",
-      )
-      expect(mac).toContain("Android phone? Pick Google Password Manager or 1Password")
-      expect(mac).toContain("has no backup")
-      expect(mac).not.toContain("iPhone")
-      const below = localManagersLine(belowFloor)
-      expect(below).toContain("Google Password Manager (sign in to Chrome first) or 1Password")
-      expect(below).toContain("not Apple Passwords")
-      expect(below).toContain("refused on this Mac")
-      expect(below).toContain(
-        "iPhone without Google Password Manager or 1Password? Use your phone instead.",
-      )
-      expect(below).not.toMatch(/^Pick Apple/)
-      const edgeLine = localManagersLine(edge)
-      expect(edgeLine).toBe("Pick Apple Passwords. Android phone? Use your phone instead.")
-      const win = localManagersLine(windows)
-      expect(win).toContain("or 1Password, not Windows Hello")
-      expect(win).toContain("stays on this PC and is refused")
-      expect(win).toContain("sign in to Chrome first")
-      expect(win).toContain(
-        "iPhone without Google Password Manager or 1Password? Use your phone instead.",
-      )
-      // A row without 1Password names only what it has.
-      const gpmOnly = localManagersLine({ ...windows, managers: ["gpm"] })
-      expect(gpmOnly).toContain("iPhone without Google Password Manager? Use your phone instead.")
-      expect(gpmOnly).not.toContain("1Password")
-      expect(localManagersLine({ ...macChrome, managers: ["apple", "gpm"] })).toContain(
-        "Android phone? Pick Google Password Manager:",
-      )
-    })
-
-    it("names a withdrawn manager only as unavailable", () => {
-      const line = localManagersLine({
-        ...macChrome,
-        managers: ["apple", "1password"],
-        withdrawn: ["gpm"],
-      })
-      expect(line).toContain("Google Password Manager isn't available for a wallet here yet.")
-      expect(line).toContain("Pick Apple Passwords or 1Password. Android phone? Pick 1Password:")
-      expect(line).not.toContain("sign in to Chrome first")
     })
 
     it("tells a user whose extension pops up how to reach the row's managers", () => {

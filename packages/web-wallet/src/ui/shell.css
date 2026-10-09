@@ -5020,7 +5020,7 @@ details[open] .ww-withdraw__warning-chevron {
   text-wrap: balance;
   color: var(--text-secondary);
 }
-/* The local variant: the managers to pick, read with the button above it, and the reason box
+/* The local variant: what to do with an extension's pop-up, under the button, and the reason box
    below; the line wraps at phone width without pushing the button down. */
 .ww-phone-steps__managers {
   margin: -8px 0 0;

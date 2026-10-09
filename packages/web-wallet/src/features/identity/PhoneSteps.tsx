@@ -11,7 +11,6 @@ import {
   currentUserAgentInfoSync,
   extensionAnswersPasskeys,
   extensionLineFor,
-  localManagersLine,
   stepsCopyFor,
   supportedFor,
 } from "@obsidion/passkey-web"
@@ -292,7 +291,7 @@ function initialVariant(
  * The creation sheet, the campaign's sign-up sheet in the wallet's frame so a passkey is offered the
  * same way on both fronts. Three variants, one shown at a time. The local variant, where
  * `creation` says this laptop may create on its own password manager: the button that opens the
- * browser's prompt on this computer, the managers to pick under it, and links to the other two.
+ * browser's prompt on this computer, and links to the other two.
  * The phone variant: the button drawn over a blurred picture of the browser's QR step, so the
  * picture is not taken for the code to scan, and under the card a link that swaps the sheet to its
  * key variant. The key variant: what a key means for the wallet, the button that opens the
@@ -349,7 +348,6 @@ export function PhoneSteps({
   const shown: SheetVariant =
     picked === "local" && localOk ? "local" : picked === "phone" && phoneOk ? "phone" : "key"
   const root = useRef<HTMLDivElement>(null)
-  const managersId = useId()
   // A swap removes the control that had focus: a forward swap gives it to the new variant's primary
   // button, a Back to the control that opened the variant being left.
   const focusNext = useRef<string | undefined>(undefined)
@@ -435,12 +433,8 @@ export function PhoneSteps({
           testId="phone-steps-local"
           className="ww-phone-steps__primary"
           isDisabled={disabled}
-          ariaDescribedBy={managersId}
           onClick={() => onChoose([route!.hint], "local")}
         />
-        <p id={managersId} className="ww-phone-steps__managers" data-testid="phone-steps-managers">
-          {localManagersLine(creation)}
-        </p>
         {extension && (
           <p className="ww-phone-steps__managers" data-testid="phone-steps-extension">
             {extensionLineFor(creation)}
