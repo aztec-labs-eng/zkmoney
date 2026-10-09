@@ -363,10 +363,12 @@ export function EarningsCalculatorSheet({
       <div className="ww-deposit-warning__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
-      <GradientText size={24} weight={700}>
-        Earnings calculator
-      </GradientText>
-      <EarningsCalculator apy={apy} balances={balances} onMove={onMove} />
+      <div className="ww-savings-sheet__body">
+        <GradientText size={24} weight={700}>
+          Earnings calculator
+        </GradientText>
+        <EarningsCalculator apy={apy} balances={balances} onMove={onMove} />
+      </div>
     </Modal>
   )
 }
