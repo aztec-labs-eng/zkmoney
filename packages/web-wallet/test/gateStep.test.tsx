@@ -18,7 +18,6 @@ vi.mock("@obsidion/web-ds", () => ({
     className,
     isDisabled,
     isLoading,
-    ariaDescribedBy,
     onClick,
   }: {
     title: string
@@ -26,14 +25,12 @@ vi.mock("@obsidion/web-ds", () => ({
     className?: string
     isDisabled?: boolean
     isLoading?: boolean
-    ariaDescribedBy?: string
     onClick?: () => void
   }) => (
     <button
       data-testid={testId}
       className={className}
       disabled={isDisabled || isLoading}
-      aria-describedby={ariaDescribedBy}
       onClick={onClick}
     >
       {title}
@@ -425,7 +422,7 @@ const follows = (first: Element, second: Element) =>
   !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
 
 describe("GateStep — the local variant", () => {
-  it("offers this computer's managers first, with the line naming them read with the button", async () => {
+  it("offers this computer first, with the phone and the key under the reason", async () => {
     const { state, proceed } = holding("phone-steps", { reach: "ok", creation: MAC })
     await act(async () => root.render(<GateStep state={state} />))
     expect(variant()).toBe("local")
@@ -438,10 +435,6 @@ describe("GateStep — the local variant", () => {
     expect(byTestId("phone-steps-unfinished")).toBeNull()
     const primary = byTestId("phone-steps-local")!
     expect(primary.textContent).toBe("Create passkey")
-    const managers = byTestId("phone-steps-managers")!
-    expect(managers.textContent).toContain("Pick Apple Passwords or Google Password Manager")
-    expect(primary.getAttribute("aria-describedby")).toBe(managers.id)
-    expect(follows(primary, managers)).toBe(true)
     // The tips list only this row's managers and the key.
     const tips = [...container.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent)
     expect(tips[0]).toContain("iCloud Keychain")
@@ -453,7 +446,7 @@ describe("GateStep — the local variant", () => {
     const phone = byTestId("phone-steps-phone")!
     const key = byTestId("phone-steps-security-key")!
     expect(phone.textContent).toBe("Use my phone instead")
-    expect(follows(managers, phone)).toBe(true)
+    expect(follows(primary, phone)).toBe(true)
     expect(follows(phone, key)).toBe(true)
     expect(text).toContain("agree to the Terms & Conditions")
     expect(byTestId("phone-steps")!.contains(document.activeElement)).toBe(false)
@@ -461,7 +454,7 @@ describe("GateStep — the local variant", () => {
     expect(proceed).toHaveBeenCalledWith("this-device", "local")
   })
 
-  it("names a withdrawn manager only as unavailable", async () => {
+  it("leaves a withdrawn manager out of the supported list", async () => {
     const withdrawn: LaptopCreation = {
       local: true,
       os: "macos",
@@ -470,11 +463,6 @@ describe("GateStep — the local variant", () => {
     }
     const { state } = holding("phone-steps", { reach: "ok", creation: withdrawn })
     await act(async () => root.render(<GateStep state={state} />))
-    const managers = byTestId("phone-steps-managers")!.textContent!
-    expect(managers).toContain("Google Password Manager isn't available for a wallet here yet")
-    expect(managers.indexOf("Google Password Manager")).toBe(
-      managers.lastIndexOf("Google Password Manager"),
-    )
     const tips = [...container.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent)
     expect(tips[0]).not.toContain("Google Password Manager")
   })

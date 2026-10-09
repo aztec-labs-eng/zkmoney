@@ -29,7 +29,7 @@ export type LaptopCreation =
       os: "macos" | "windows"
       /** The managers this row admits, in the order the copy names them. */
       managers: readonly LocalManager[]
-      /** Managers a failed release gate removed from this row, so the copy can say so. */
+      /** Managers a failed release gate removed from this row. */
       withdrawn: readonly LocalManager[]
     }
 

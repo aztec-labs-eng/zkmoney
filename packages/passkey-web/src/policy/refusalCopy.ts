@@ -6,7 +6,7 @@ import {
   MAC_LAPTOP_CREATION_FLOOR,
 } from "./laptopCreation.js"
 import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "./passkeyCapabilities.js"
-import { LOCAL_MANAGER_NAMES, localManagersClause } from "./passkeyProviders.js"
+import { localManagersClause } from "./passkeyProviders.js"
 import { IOS_PASSKEY_FLOOR } from "./userAgentInfo.js"
 
 export const UNSUPPORTED_BROWSER_MESSAGE =
@@ -252,8 +252,7 @@ export const PHONE_STEPS_COPY = {
   },
   /**
    * The local variant: shown where `laptopCreationFor` lets this laptop create on its own password
-   * manager. The managers line under its button comes from `localManagersLine`, the one place
-   * that knows which managers the row admits.
+   * manager.
    */
   local: {
     title: "Create your passkey",
@@ -275,52 +274,13 @@ export const PHONE_STEPS_COPY = {
     /** On the phone variant, where this laptop could have created on its own manager. */
     switchToLocal: "Save it on this computer instead",
     /** Shown when the sheet re-opens after the browser's prompt closed with nothing created. */
-    unfinished: "Setup didn't finish. Pick one of the managers below, or use your phone.",
+    unfinished: "Setup didn't finish. Try again, or use your phone.",
   },
   /** For Safari and Firefox on a Mac, which cannot say which macOS they run on. */
   chromeTip:
     `On macOS ${MAC_LAPTOP_CREATION_FLOOR} or later, Chrome can save the passkey in Apple ` +
     "Passwords with no QR code.",
 } as const
-
-const IPHONE_STEER = " iPhone without Google Password Manager? Use your phone instead."
-
-/**
- * The one instruction under the local variant's button: which managers to pick in the browser's
- * prompt, which to avoid, and which phone the choice reaches. Built from the row's managers so
- * a withdrawn manager is never recommended.
- */
-export function localManagersLine(creation: LocalCreation): string {
-  const clause = localManagersClause(creation.managers)
-  const apple = creation.managers.includes("apple")
-  const gpm = creation.managers.includes("gpm")
-  const steer = gpm ? IPHONE_STEER : ""
-  let line: string
-  if (creation.os === "windows") {
-    line =
-      `Pick ${clause}, not Windows Hello: a passkey saved with Windows Hello stays on this PC ` +
-      `and is refused.${steer}`
-  } else if (apple && gpm) {
-    line =
-      `Pick ${clause}. Android phone? Pick Google Password Manager: Apple Passwords doesn't ` +
-      "reach it, and a passkey only on this Mac has no backup."
-  } else if (apple) {
-    line = `Pick ${clause}. Android phone? Use your phone instead.`
-  } else {
-    line = `Pick ${clause}, not Apple Passwords: a passkey saved there is refused on this Mac.${steer}`
-  }
-  if (creation.withdrawn.length > 0) {
-    const names = creation.withdrawn.map((m) => plainName(m))
-    line += ` ${names.join(" and ")} ${
-      names.length > 1 ? "aren't" : "isn't"
-    } available for a wallet here yet.`
-  }
-  return line
-}
-
-/** The manager's name without the Chrome sign-in note. */
-const plainName = (manager: LocalManager): string =>
-  manager === "gpm" ? "Google Password Manager" : LOCAL_MANAGER_NAMES[manager]
 
 /**
  * What to do when a password manager's browser extension pops up over the local variant: its

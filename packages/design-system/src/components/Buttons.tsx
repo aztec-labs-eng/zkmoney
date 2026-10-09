@@ -17,8 +17,6 @@ export interface PrimaryGradientButtonProps {
   style?: CSSProperties
   /** Stable hook for the e2e. Set it on CTAs that drive a flow, so a copy change is not a red suite. */
   testId?: string
-  /** The id of the text read with the button, e.g. the instruction under it. */
-  ariaDescribedBy?: string
 }
 
 /** Optics for the "dark" secondary capsule. Chrome/Edge bend the live backdrop
@@ -46,7 +44,6 @@ export function PrimaryGradientButton({
   className,
   style,
   testId,
-  ariaDescribedBy,
 }: PrimaryGradientButtonProps) {
   const disabled = isLoading || isDisabled
   const label = (
@@ -63,7 +60,6 @@ export function PrimaryGradientButton({
         data-testid={testId}
         tabIndex={disabled ? -1 : 0}
         aria-disabled={disabled || undefined}
-        aria-describedby={ariaDescribedBy}
         className={[
           "zkm-btn-reset zkm-pressable zkm-primary-btn",
           disabled ? "zkm-primary-btn--disabled" : "",
@@ -99,7 +95,6 @@ export function PrimaryGradientButton({
         .filter(Boolean)
         .join(" ")}
       disabled={disabled}
-      aria-describedby={ariaDescribedBy}
       onClick={onClick}
       style={style}
     >
