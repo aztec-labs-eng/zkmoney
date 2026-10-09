@@ -66,6 +66,8 @@ export type PasskeyCreateResult = {
    * where the class is decided.
    */
   transports: readonly string[] | undefined
+  /** The `user.id` the passkey was created under; the one key that can relabel it later. */
+  userHandle: Uint8Array
 }
 
 export type PasskeyAssertRequest = {
@@ -617,12 +619,13 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
   ) {}
 
   async create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult> {
+    const userHandle = encodeUserHandle(request.userName)
     const publicKey: CreationOptionsL3 = {
       rp: { id: request.rpId, name: request.rpName },
       // The name rides in the handle so an assertion anywhere hands it back; no secret (the PRF
       // only exists after create).
       user: {
-        id: encodeUserHandle(request.userName),
+        id: userHandle,
         name: request.userName,
         displayName: request.userName,
       },
@@ -694,6 +697,7 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
         backupEligible: readBackupEligible(authData),
         aaguid: readAaguid(authData),
         transports: readTransports(response),
+        userHandle,
       }
     } catch (err) {
       throw markPasskeyWritten(err)
