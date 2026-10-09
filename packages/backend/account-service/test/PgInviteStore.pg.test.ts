@@ -2,9 +2,11 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest"
 
 import { createPool } from "../src/db/pool.js"
 import { INVITE_CODE, PgInviteStore } from "../src/invites/PgInviteStore.js"
+import { IdentityHasher } from "../src/stores/identityHash.js"
 
 const pool = createPool()
-const store = new PgInviteStore(pool)
+const hasher = new IdentityHasher("test-pepper")
+const store = new PgInviteStore(pool, hasher)
 const [inviter, friend, other] = ["0xa1", "0xa2", "0xa3"]
 
 beforeEach(() => pool.query("TRUNCATE invite_codes, referrals"))
@@ -21,7 +23,7 @@ describe("PgInviteStore", () => {
 
   it("redraws a code another subject holds", async () => {
     const draws = ["bbbbbbb", "bbbbbbb", "ccccccc"]
-    const drawing = new PgInviteStore(pool, () => draws.shift()!)
+    const drawing = new PgInviteStore(pool, hasher, () => draws.shift()!)
     expect(await drawing.codeFor(inviter)).toBe("bbbbbbb")
     expect(await drawing.codeFor(other)).toBe("ccccccc")
   })

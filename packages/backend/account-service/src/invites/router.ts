@@ -7,7 +7,7 @@ import {
   type CredentialGateOptions,
 } from "../gating/credential.js"
 import type { AccountServiceLimiters } from "../gating/rateLimiting.js"
-import { respondHttpError } from "../httpError.js"
+import { HttpError, respondHttpError } from "../httpError.js"
 import { validateRequest } from "../middleware/validation.js"
 import { RESERVATION_FRESHNESS_SECONDS } from "../services/domain/router.js"
 import { INVITE_CODE, type PgInviteStore } from "./PgInviteStore.js"
@@ -33,6 +33,7 @@ export function createInviteRouter(
   store: PgInviteStore,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
   limiters: Pick<AccountServiceLimiters, "inviteCode" | "inviteAttribute" | "inviteStatus">,
+  inviteeRegistered: (subject: string) => Promise<boolean>,
 ): Router {
   const router = Router()
 
@@ -82,9 +83,10 @@ export function createInviteRouter(
     "/invite/attribute",
     limiters.inviteAttribute,
     ...signed("ATTRIBUTE", "body", Attribute),
-    handle("domain/invite/attribute", async (subject, req) => ({
-      attributed: await store.attribute(subject, req.body.code),
-    })),
+    handle("domain/invite/attribute", async (subject, req) => {
+      if (await inviteeRegistered(subject)) throw new HttpError(409, "invitee_registered")
+      return { attributed: await store.attribute(subject, req.body.code) }
+    }),
   )
   router.get(
     "/invite/status",
