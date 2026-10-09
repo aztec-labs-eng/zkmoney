@@ -78,6 +78,8 @@ function makeService(
     getOrCreateTerms?: TermsGrant | (() => Promise<TermsGrant>)
     /** What presenting a grant token binds as; undefined refuses it. */
     grantKind?: GrantKind
+    /** Whether this key already spent a drawn grant on the name. */
+    spentDrawn?: boolean
     entitlement?: string
     tickets?: RedeemedTicket[] | (() => Promise<RedeemedTicket[]>)
     config?: DomainConfig
@@ -120,6 +122,7 @@ function makeService(
   })
   const markIssued = vi.fn(async () => {})
   const claimNameGrant = vi.fn(async () => opts?.grantKind)
+  const drawnGrantSpentBy = vi.fn(async () => opts?.spentDrawn ?? false)
   const mintDrawnGrant = vi.fn(async () => (await opts?.mintDrawnGrant?.()) ?? true)
   const policy = {
     checkAndReserve,
@@ -128,6 +131,7 @@ function makeService(
     entitlementFor,
     markIssued,
     claimNameGrant,
+    drawnGrantSpentBy,
     mintDrawnGrant,
   } as unknown as PgNamePolicyStore
   const signer = {
@@ -608,6 +612,23 @@ describe("DomainService — drawn names", () => {
       expect.anything(),
       true,
     )
+  })
+
+  it("keeps the drawn price, and the blocklist, when the drawer signs again without the token", async () => {
+    const { service, getOrCreateTerms, checkAndReserve } = makeService(undefined, undefined, {
+      config: REDUCED_CONFIG,
+      spentDrawn: true,
+      getOrCreateTerms: DRAWN_TERMS,
+    })
+    const signed = await service.signName({
+      keyId: "d",
+      nameHash: NAME_HASH,
+      userAddress: USER,
+      credentialSubject: BOOTSTRAP,
+    })
+    expect(signed.terms?.reduced).toBe(true)
+    expect(checkAndReserve.mock.calls[0]?.[4]).toBe(false)
+    expect(getOrCreateTerms.mock.calls[0]?.[7]).toBe(true)
   })
 
   it("prices an operator grant standard and waives the blocklist", async () => {
