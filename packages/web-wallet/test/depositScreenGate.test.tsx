@@ -59,6 +59,7 @@ vi.mock("../src/features/deposit/l1DepositTokenBalance", async (importOriginal) 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => aztec,
+  useAccountContext: () => ({ obsidionAccount: {} }),
   useContractServiceContext: () => contracts,
 }))
 // One instance, like the real singleton — the screen keys effects off the gateway identity.
@@ -128,6 +129,9 @@ const { getBroadcastLedger, resetBroadcastsForTests } = await import(
   "../src/features/broadcasts/broadcasts"
 )
 const { getConfig } = await import("../src/config/env")
+const { isActivationPromptOpen, resetActivationPrompt } = await import(
+  "../src/features/onboarding/activationPrompt"
+)
 import { seedBootConfig } from "./seedBootConfig"
 
 /**
@@ -141,7 +145,7 @@ describe("DepositScreen — claiming gate", () => {
   let container: HTMLDivElement
   let root: Root
 
-  async function seedPendingClaim() {
+  async function seedPendingClaim(over: { fundedAt?: number } = { fundedAt: Date.now() }) {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     const store = getPendingStore()
@@ -159,6 +163,7 @@ describe("DepositScreen — claiming gate", () => {
         phase: "awaiting_deposit",
         retries: 0,
         startTime: Date.now(),
+        ...over,
       },
     )
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
@@ -178,6 +183,7 @@ describe("DepositScreen — claiming gate", () => {
 
   const coinRow = () =>
     container.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-TEST']")
+  const tagRow = () => container.querySelector("[data-testid='deposit-tag-row']")
   const fundSheet = () => document.querySelector("dialog[aria-label='Deposit from wallet']")
 
   /** First visit opens the privacy disclaimer in front of the coin list. */
@@ -192,6 +198,7 @@ describe("DepositScreen — claiming gate", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetBroadcastsForTests()
+    resetActivationPrompt()
     l1.account = null
     l1.pickerOpen = false
     container = document.createElement("div")
@@ -209,6 +216,7 @@ describe("DepositScreen — claiming gate", () => {
     await render()
 
     expect(container.textContent).toContain("still being claimed")
+    expect(tagRow()).toBeNull()
     expect(depositAddress).not.toHaveBeenCalled()
 
     // Confirmation as detection applies it: the identity write, then the record close whose
@@ -219,6 +227,7 @@ describe("DepositScreen — claiming gate", () => {
     })
 
     expect(container.textContent).not.toContain("still being claimed")
+    expect(tagRow()).toBeNull()
     // Settling reads the pool, which is empty, and derives nothing: generation waits for the coin row.
     expect(depositAddress).toHaveBeenCalledTimes(1)
     expect(depositAddress).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), "alice", {
@@ -348,6 +357,27 @@ describe("DepositScreen — claiming gate", () => {
     expect(connect!.disabled).toBe(true)
 
     await act(async () => connect!.click())
+    expect(l1.connect).not.toHaveBeenCalled()
+    expect(depositAddress).not.toHaveBeenCalled()
+  })
+
+  it("opens the registration's deposit from the coins and the connect link while the name is owed its deposit", async () => {
+    await seedPendingClaim({})
+    await render()
+
+    expect(container.textContent).not.toContain("still being claimed")
+    expect(tagRow()?.textContent).toBe("Your name@aliceChoose your own")
+    await act(async () => tagRow()!.querySelector("button")!.click())
+    expect(document.querySelector("dialog[aria-label='Choose your name']")).not.toBeNull()
+    await act(async () => coinRow()!.click())
+    expect(isActivationPromptOpen()).toBe(true)
+
+    resetActivationPrompt()
+    const connect = container.querySelector<HTMLButtonElement>(
+      "[data-testid='deposit-connect-link']",
+    )
+    await act(async () => connect!.click())
+    expect(isActivationPromptOpen()).toBe(true)
     expect(l1.connect).not.toHaveBeenCalled()
     expect(depositAddress).not.toHaveBeenCalled()
   })

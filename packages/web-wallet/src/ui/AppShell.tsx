@@ -4,7 +4,6 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { ShareTagModal } from "../features/contacts/ShareTagModal"
 import { RegistrationDepositPrompt } from "../features/onboarding/RegistrationDepositPrompt"
 import { useRegistrationDepositOwed } from "../features/onboarding/openRegistration"
-import { openActivationPrompt } from "../features/onboarding/activationPrompt"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadOnboardedIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
 import { logout } from "../features/identity/logout"
@@ -68,7 +67,7 @@ const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/set
 const NAV_TABS: NavItem[] = NAV_PHONE.filter(
   ({ path }) => path !== "/contacts" && path !== "/activity",
 )
-/** Routes that move money: with a name still waiting for its deposit they raise the activation sheet. */
+/** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
 const ACTIVATION_GATED = new Set(["/deposit", "/send", "/receive", "/withdraw"])
 
 function activePath(pathname: string): string {
@@ -197,8 +196,7 @@ export function SidebarLayout({
 
   const go = (item: NavItem) => {
     setOpen(false)
-    if (awaitingActivation && ACTIVATION_GATED.has(item.path)) openActivationPrompt()
-    else navigate(item.path)
+    navigate(awaitingActivation && ACTIVATION_GATED.has(item.path) ? "/deposit" : item.path)
   }
 
   const navButton = (item: NavItem) => (

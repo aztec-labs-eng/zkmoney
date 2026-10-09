@@ -24,6 +24,9 @@ import { shortAddr, usdFigure } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { RegistrationPendingError } from "../onboarding/registrationRail"
+import { useRegistrationDepositOwed } from "../onboarding/openRegistration"
+import { openActivationPrompt } from "../onboarding/activationPrompt"
+import { ChooseNameSheet } from "../onboarding/ChooseNameSheet"
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
 import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -150,6 +153,8 @@ export function DepositScreen() {
   // publishing a deposit address for a name that may be lost must not happen at all.
   const claiming = useTagPresentationPending()
   const escalated = useRegistrationEscalated()
+  const owed = useRegistrationDepositOwed()
+  const [choosingName, setChoosingName] = useState(false)
   const { obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
   const gateway = getSipaDepositGateway()
@@ -698,8 +703,9 @@ export function DepositScreen() {
         type="button"
         className="zkm-btn-reset ww-deposit__link"
         data-testid="deposit-connect-link"
-        disabled={fee == null || claiming}
+        disabled={!owed && (fee == null || claiming)}
         onClick={() => {
+          if (owed) return openActivationPrompt()
           if (!canFund) {
             setFundOnConnect(true)
             return void l1.connect()
@@ -731,7 +737,7 @@ export function DepositScreen() {
           Deposit funds
         </GradientText>
 
-        {claiming ? (
+        {claiming && !owed ? (
           <>
             <div className="ww-deposit__note" style={{ width: "auto" }}>
               Your @tag is still being claimed. Deposit addresses become available once it settles.{" "}
@@ -800,6 +806,19 @@ export function DepositScreen() {
         ) : (
           <>
             <div className="ww-deposit__fields">
+              {owed && (
+                <div className="ww-deposit__tag" data-testid="deposit-tag-row">
+                  <span>Your name</span>
+                  <b>@{handle}</b>
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-deposit__link"
+                    onClick={() => setChoosingName(true)}
+                  >
+                    Choose your own
+                  </button>
+                </div>
+              )}
               <p className="ww-deposit__label">Which token are you sending?</p>
               <div className="ww-deposit__coins">
                 {coins.map((t) => (
@@ -809,7 +828,7 @@ export function DepositScreen() {
                     className="zkm-btn-reset ww-deposit__coin"
                     data-testid={`deposit-coin-${t.symbol}`}
                     disabled={busy && !deposit}
-                    onClick={() => openSheet(t)}
+                    onClick={() => (owed ? openActivationPrompt() : openSheet(t))}
                   >
                     <CoinIcon token={t} />
                     <span className="ww-deposit__coin-name">
@@ -950,6 +969,10 @@ export function DepositScreen() {
       )}
 
       {sentRecord && <DepositDetailModal record={sentRecord} onClose={() => setSent(undefined)} />}
+
+      {choosingName && handle && (
+        <ChooseNameSheet tag={handle} onClose={() => setChoosingName(false)} />
+      )}
 
       {disclaimer && (
         <DepositPrivacyDisclaimer handle={handle} onClose={() => setDisclaimer(false)} />
