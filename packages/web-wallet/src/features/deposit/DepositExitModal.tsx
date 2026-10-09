@@ -254,7 +254,7 @@ export function DepositExitModal({
       if (!obsidionWallet) throw new Error("The wallet is still starting. Try again in a moment.")
       const reg = registrationRecordForSipa(record.sipaAddress)
       if (!reg || !canManualRegistrationSweep(reg)) {
-        throw new Error(
+        throw new SweepRefusedError(
           "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
         )
       }

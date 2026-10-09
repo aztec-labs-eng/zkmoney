@@ -719,7 +719,10 @@ describe("DepositExitModal — registration-backed deposit", () => {
     expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
     expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
     expect(h.selfSweep).not.toHaveBeenCalled()
-    expect(h.showReportableError).toHaveBeenCalledOnce()
+    expect(container.querySelector('[data-testid="deposit-sweep-refused"]')?.textContent).toMatch(
+      /registration has moved on/,
+    )
+    expect(h.showReportableError).not.toHaveBeenCalled()
   })
 })
 describe("DepositExitModal — opened from Recover", () => {
