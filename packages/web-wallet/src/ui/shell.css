@@ -5219,9 +5219,8 @@ details[open] .ww-withdraw__warning-chevron {
   color: inherit;
   text-decoration: underline;
 }
-/* The rows under the reason: which passkeys work, and what losing one means. Hover or keyboard focus
-   opens a row's tooltip above the card, over the blurred preview; a laptop's sheet, so touch is not
-   catered for. */
+/* The rows under the reason: which passkeys work, and what losing one means. A press opens a row's
+   tip above the card, over the blurred preview. */
 .ww-phone-steps__tiprow {
   align-self: flex-start;
 }
@@ -5239,7 +5238,7 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-secondary);
   text-decoration: underline dotted;
   text-underline-offset: 3px;
-  cursor: help;
+  cursor: pointer;
 }
 .ww-phone-steps__tiprow-label > svg {
   flex: none;
@@ -5273,10 +5272,7 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 12px;
   line-height: 1.4;
   color: var(--text-primary);
-  /* Hides with a delay, so the pointer can cross the card from the label to the popup; over the
-     popup the row still counts as hovered. */
   visibility: hidden;
-  transition: visibility 0s linear 350ms;
 }
 .ww-phone-steps__tip strong {
   display: block;
@@ -5295,17 +5291,10 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-phone-steps__tip p + p {
   margin-top: 6px;
 }
-@media (hover: hover) {
-  .ww-phone-steps__tiprow:hover .ww-phone-steps__tip {
-    visibility: visible;
-    transition-delay: 0s;
-  }
-}
-.ww-phone-steps__tiprow-label:focus-visible + .ww-phone-steps__tip {
+.ww-phone-steps__tiprow[data-open] .ww-phone-steps__tip {
   visibility: visible;
-  transition-delay: 0s;
 }
-/* A sentence to act on in the browser's prompt: plain text, so it reads without hover or focus. */
+/* A sentence to act on in the browser's prompt: plain text, so it reads without a press. */
 .ww-phone-steps__note {
   margin: 0;
   display: flex;

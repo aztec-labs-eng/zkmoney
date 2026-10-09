@@ -20,7 +20,11 @@ import qrPreview from "../../assets/onboarding/passkey-qr-preview.png"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { PHONE_CREATION, routeForHints, type GateState, type SheetVariant } from "./ceremonyGate"
 
-/** A label under the reason for the phone; its tooltip opens above the card while hovered or focused. */
+/**
+ * A label under the reason for the phone. A press opens its tip above the card; a second press,
+ * Escape, or a press or focus elsewhere closes it. Never on hover: the pointer often rests here
+ * when the sheet appears.
+ */
 function TipRow({
   mark,
   label,
@@ -36,8 +40,32 @@ function TipRow({
   children: ReactNode
 }) {
   const id = useId()
+  const [open, setOpen] = useState(false)
+  const row = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const closeOutside = (event: Event) => {
+      if (!row.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener("pointerdown", closeOutside)
+    return () => document.removeEventListener("pointerdown", closeOutside)
+  }, [open])
   return (
-    <div className="ww-phone-steps__tiprow" data-testid={testId}>
+    <div
+      ref={row}
+      className="ww-phone-steps__tiprow"
+      data-testid={testId}
+      data-open={open || undefined}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") setOpen(false)
+      }}
+      onBlur={(event) => {
+        // Focus moved to another control; text selected inside the tip moves it nowhere.
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+          setOpen(false)
+        }
+      }}
+    >
       <button
         type="button"
         className={
@@ -46,6 +74,8 @@ function TipRow({
             : "zkm-btn-reset ww-phone-steps__tiprow-label"
         }
         aria-describedby={id}
+        aria-expanded={open}
+        onClick={() => setOpen((was) => !was)}
       >
         {mark}
         {label}
