@@ -1291,7 +1291,7 @@ export function useActivityEntries(): ActivityEntriesState {
             record={exit.record}
             deployment={
               exit.savings && obsidionWallet
-                ? () => savingsFinalizeDeployment(obsidionWallet)
+                ? () => savingsFinalizeDeployment(obsidionWallet, exit.record)
                 : undefined
             }
             onClose={() => setExit(null)}

@@ -18,6 +18,7 @@ import {
 import {
   buildSavingsMove,
   createOxideTeeSignerSource,
+  loadOxideManifestTuple,
   quoteSavingsMove,
   readSavingsPosition,
   readSavingsVault,
@@ -182,8 +183,20 @@ export async function connectSavingsSigner(
 /** What finalizing a move out's burn by hand runs on: the Savings deployment and its co-signer. */
 export async function savingsFinalizeDeployment(
   wallet: ObsidionWallet,
+  burn: Pick<WithdrawalRecord, "deployment">,
 ): Promise<{ tuple: OxideEnvTuple; signer: TeeSigner }> {
-  const tuple = await getSavingsTuple(getConfig())
+  const config = getConfig()
+  const current = await getSavingsTuple(config)
+  // The burn's own deployment, which an older move keeps after Savings moves to a new portal.
+  const portal = burn.deployment?.portal
+  const tuple =
+    portal && portal.toLowerCase() !== current?.portal.toLowerCase()
+      ? await loadOxideManifestTuple({
+          manifestUrl: config.oxideProfile.manifestUrl,
+          portal,
+          network: config.network,
+        })
+      : current
   if (!tuple) throw new Error("Savings isn't available on this network.")
   return { tuple, signer: await connectSavingsSigner(wallet, tuple) }
 }
