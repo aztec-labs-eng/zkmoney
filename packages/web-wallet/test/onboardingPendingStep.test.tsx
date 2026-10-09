@@ -1212,7 +1212,7 @@ describe("pending step — the broadcast behind the shown address", () => {
     })
 
   it("owes the broadcast once the pending step shows the address, and drops its status once it lands", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     claimUnpublished()
     await render("/claim/taga")
     await click("landing-signin")
@@ -2311,7 +2311,7 @@ describe("modal overlay — one node for the whole step sequence (ULT-803)", () 
 
   it("create → pending keeps the same overlay node", async () => {
     // A priced deployment, so the step lands on its ordinary reservation copy.
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     let release!: (outcome: unknown) => void
     h.claimTag.mockImplementation(() => new Promise((resolve) => (release = resolve)))
     await render("/claim/taga")
@@ -2896,7 +2896,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   })
 
   it("keeps a paid registration on its own terms after a recovery: no earned restart", async () => {
-    await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
+    await seedRecord({ fee: "5500000000000000000", broadcast: true, retries: 3 })
     const original = getPendingStore().current()!
     const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
     const rail = SIPADepositStore.get(webStorage)
@@ -2912,7 +2912,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
         messageSecret: NAME_HASH,
         recoveryAddress: ACCOUNT,
         recipientHash: NAME_HASH,
-        amount: "15",
+        amount: "10",
         startTime: 1,
       },
     )
@@ -2922,7 +2922,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       tag: "taga",
       deadline: 4102444800,
       fee: original.fee,
-      minDeposit: "5000000000000000000",
+      minDeposit: "3900000000000000000",
       feeWaived: false,
     })
     await render("/claim/taga?recovery=1")
@@ -3239,17 +3239,17 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   })
 
   it("without a waiver the gate quotes the registry's minimum, fee and total on the deposit chain", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     await walkToPendingWithKeys()
     await settleReads()
     const text = container.textContent!
     expect(text).toContain("@taga is reserved for you")
-    expect(text).toContain("Send at least $15.00 to claim your tag and activate your account.")
+    expect(text).toContain("Send at least $10.00 to claim your tag and activate your account.")
     expect(text).toContain("NetworkSepolia")
-    expect(termsValue("opening-balance")).toBe(usd(475n * 10n ** 16n))
+    expect(termsValue("opening-balance")).toBe(usd(425n * 10n ** 16n))
     // The tag price is what the fee carries above the relayer's sweep; the sweep and the portal's
     // cut are network funding, the same figure a free schedule quotes.
-    expect(termsValue("tag-price")).toBe(usd(95n * 10n ** 17n))
+    expect(termsValue("tag-price")).toBe(usd(5n * 10n ** 18n))
     expect(termsValue("network-funding")).toBe(usd(75n * 10n ** 16n))
     expect(termsValue("total")).toBe(ask("standard"))
     expect(text).toContain("Reserved until")
@@ -3302,18 +3302,18 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
 describe("pending step — deposit feedback", () => {
   it("a landed deposit shows as received with its amount and nudges one forced tick", async () => {
     vi.useFakeTimers()
-    h.amounts = { min: 95n * 10n ** 17n, fee: 5n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     await seedRecord()
     unsignedTerms()
     await render()
     expect(container.textContent).toContain("@taga is reserved for you")
 
-    h.balance = 15n * 10n ** 18n
+    h.balance = 10n * 10n ** 18n
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
     expect(container.textContent).toContain("Deposit received for @taga")
-    expect(container.textContent).toContain("Deposit received: $15.00")
+    expect(container.textContent).toContain("Deposit received: $10.00")
     expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
     expect(h.runDetectionTick.mock.calls[0][1]).toMatchObject({ force: true })
     h.balance = 0n
@@ -3337,18 +3337,18 @@ describe("pending step — deposit feedback", () => {
     // Under the ask with no floor to weigh it against: no verdict, so the panel keeps asking.
     expect(container.textContent).not.toContain("Deposit received")
 
-    h.balance = 15n * 10n ** 18n
+    h.balance = 10n * 10n ** 18n
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
     // The whole ask covers any floor it was priced to, so the panel reports it.
-    expect(container.textContent).toContain(`Deposit received: ${seen(15n * 10n ** 18n)}`)
+    expect(container.textContent).toContain(`Deposit received: ${seen(10n * 10n ** 18n)}`)
     h.balance = 0n
   })
 
   it("a deposit short of the quote prices the top-up and keeps the address, no celebration", async () => {
     vi.useFakeTimers()
-    h.amounts = { min: 10n * 10n ** 18n, fee: 1n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     await seedRecord()
     unsignedTerms()
     await render()
@@ -3371,11 +3371,11 @@ describe("pending step — deposit feedback", () => {
     })
     expect(h.l1.connect).toHaveBeenCalledTimes(1)
 
-    h.balance = 11n * 10n ** 18n
+    h.balance = 10n * 10n ** 18n
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
-    expect(container.textContent).toContain("Deposit received: $11.00")
+    expect(container.textContent).toContain("Deposit received: $10.00")
     h.balance = 0n
     h.amounts = { min: 0n, fee: 0n }
   })
@@ -3385,7 +3385,7 @@ describe("pending step — a reload with no signed quote left", () => {
   it("a stored expectation quotes the earned ask without inventing a signed waiver", async () => {
     // The record outlives the quote: freshClaim is memory-only and the stored copy can be absent.
     // Reading that as "you pay" reprices a free tag at the full total.
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     await seedRecord()
     saveRegistrationTerms({ account: ACCOUNT, tag: "taga", deadline: 0, earnedExpected: true })
     await render("/claim/taga")
@@ -3407,7 +3407,7 @@ describe("pending step — a reload with no signed quote left", () => {
   })
 
   it("without a stored expectation it stays priced, rather than inventing a waiver", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     await seedRecord()
     unsignedTerms()
     await render("/claim/taga")
@@ -3415,7 +3415,7 @@ describe("pending step — a reload with no signed quote left", () => {
     expect(termsValue("total")).toBe(ask("standard"))
     // The claim carried no schedule, so the controller's immutables are what price it.
     expect(h.scheduleReads).toBeGreaterThan(0)
-    expect(termsValue("tag-price")).toBe(usd(95n * 10n ** 17n))
+    expect(termsValue("tag-price")).toBe(usd(5n * 10n ** 18n))
   })
 
   it("drops the split once the controller answers a fee this address is not committed to", async () => {
@@ -3434,7 +3434,7 @@ describe("pending step — a reload with no signed quote left", () => {
   })
 
   it("a registration whose sign never landed asks the total alone and reads no schedule", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     await seedRecord()
     await render("/claim/taga")
     await settleReads()
@@ -3484,7 +3484,7 @@ describe("pending step — a reload with no signed quote left", () => {
   it("a schedule read that failed keeps checking, and prices the rows once one lands", async () => {
     vi.useFakeTimers()
     h.scheduleFails = true
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     await seedRecord()
     unsignedTerms()
     await render("/claim/taga")
@@ -3496,7 +3496,7 @@ describe("pending step — a reload with no signed quote left", () => {
     h.scheduleFails = false
     await tick(CHAIN_READ_RETRY_MS + 1_000)
     expect(h.scheduleReads).toBeGreaterThan(reads)
-    expect(termsValue("tag-price")).toBe(usd(95n * 10n ** 17n))
+    expect(termsValue("tag-price")).toBe(usd(5n * 10n ** 18n))
   })
 })
 
@@ -3533,7 +3533,7 @@ describe("pending step — a quote past its deadline", () => {
   })
 
   it("a still-free name is re-claimed through the re-broadcast branch, with the new deadline kept", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     await seedRecord()
     expiredTerms()
     await render()
@@ -4178,7 +4178,7 @@ describe("deposit terms step — before any passkey prompt", () => {
   })
 
   it("quotes a paid tag's ask alone before the claim, with no schedule read behind it", async () => {
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     await render("/claim/taga")
     await click("landing-signin")
     await settleReads()
@@ -4192,17 +4192,17 @@ describe("deposit terms step — before any passkey prompt", () => {
 
   it("a link stashed for an ordinary claim on Home leaves the signup on its own schedule", async () => {
     sessionStorage.setItem(CLAIM_STASH_KEY, "paylink-frag")
-    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
     try {
       await render("/claim/taga")
       await click("landing-signin")
       await settleReads()
       const text = container.textContent!
       expect(text).toContain("Get instant access")
-      expect(text).toContain("Total to send$15.00")
+      expect(text).toContain("Total to send$10.00")
       expect(text).not.toContain("This payment covers your account")
       expect(text).not.toContain("Welcome")
-      expect(button("Deposit $15.00")).toBeTruthy()
+      expect(button("Deposit $10.00")).toBeTruthy()
       expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
     } finally {
       h.amounts = { min: 0n, fee: 0n }
@@ -5149,8 +5149,8 @@ describe("deposit terms step — before any passkey prompt", () => {
       ticketStash({ amount: 20n * ONE })
       const PAID_CLAIM = nameClaim({
         terms: earnedTerms({
-          fee: "4900000000000000000",
-          minDeposit: "9500000000000000000",
+          fee: "5500000000000000000",
+          minDeposit: "3900000000000000000",
           reduced: false,
         }),
       })
@@ -5174,7 +5174,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
       expect(getPendingStore().current()?.phase).toBe("awaiting_deposit")
       const terms = loadRegistrationTerms(ACCOUNT, "taga")
-      expect(terms).toMatchObject({ fee: "4900000000000000000", feeWaived: false })
+      expect(terms).toMatchObject({ fee: "5500000000000000000", feeWaived: false })
       expect(terms?.paylinkFunded).toBeUndefined()
       expect(terms?.paylinkId).toBeUndefined()
     })
@@ -5254,7 +5254,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await render("/claim")
       await settleReads()
       expect(container.textContent).toContain("Claim your payment")
-      expect(container.textContent).not.toContain("Send 15 DAI")
+      expect(container.textContent).not.toContain("Send 10 DAI")
       expect(button("Enter now, deposit later")).toBeUndefined()
     })
 
@@ -5276,7 +5276,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await render("/claim")
       await settleReads()
       expect(container.textContent).toContain("being published")
-      expect(container.textContent).not.toContain("Send 15 DAI")
+      expect(container.textContent).not.toContain("Send 10 DAI")
       expect(button("Claim your payment")?.disabled).toBe(true)
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
       // The claim it holds needs the address published, so the step owes its broadcast.
@@ -5521,7 +5521,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(h.showReportableError).not.toHaveBeenCalled()
       expect(button("Claim your payment")).toBeUndefined()
       expect(button("Enter now, deposit later")).toBeUndefined()
-      expect(container.textContent).not.toContain("Send 15 DAI")
+      expect(container.textContent).not.toContain("Send 10 DAI")
       expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
         paylinkFunded: true,
         paylinkId: "id:paylink-frag",
@@ -5591,7 +5591,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await render("/claim/taga")
       await settleReads()
       expect(container.textContent).toContain("did not waive the tag price")
-      expect(container.textContent).not.toContain("Send 15 DAI")
+      expect(container.textContent).not.toContain("Send 10 DAI")
       expect(button("Claim your payment")).toBeUndefined()
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
     })
