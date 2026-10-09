@@ -26,6 +26,7 @@ import { useRegistrationEscalated, useTagPresentationPending } from "../onboardi
 import { RegistrationPendingError } from "../onboarding/registrationRail"
 import { useRegistrationDepositOwed } from "../onboarding/openRegistration"
 import { openActivationPrompt } from "../onboarding/activationPrompt"
+import { RegistrationAskLine } from "../onboarding/RegistrationAskLine"
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
 import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -804,6 +805,7 @@ export function DepositScreen() {
         ) : (
           <>
             <div className="ww-deposit__fields">
+              {owed && <RegistrationAskLine />}
               <p className="ww-deposit__label">Which token are you sending?</p>
               <div className="ww-deposit__coins">
                 {coins.map((t) => (
