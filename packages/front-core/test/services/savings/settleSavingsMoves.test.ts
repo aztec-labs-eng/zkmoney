@@ -557,4 +557,53 @@ describe("settleSavingsMoves", () => {
     expect(store.get("w2")?.vault).toBeUndefined()
     expect(unknown).not.toHaveBeenCalled()
   })
+
+  it("searches and claims a move whose factory names an older Savings portal on that portal's deployment", async () => {
+    const { store, deps, claims, publicClient } = harness()
+    const OLD = "0x00000000000000000000000000000000000000b0" as Address
+    const FACTORY = "0x00000000000000000000000000000000000000fa" as Address
+    const oldClaim = vi.fn()
+    const destinationFor = vi.fn(async () => ({
+      portal: OLD,
+      claimer: async () => ({
+        claimSweptDeposit: async (params: unknown) => void oldClaim(params),
+      }),
+    }))
+    await store.load()
+    await store.put(move({ factory: FACTORY }))
+    await settleSavingsMoves(store, { ...deps, destinationFor } as never)
+    expect(destinationFor).toHaveBeenCalledWith(expect.objectContaining({ factory: FACTORY }))
+    expect(publicClient.getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ address: OLD }),
+    )
+    expect(oldClaim).toHaveBeenCalledTimes(1)
+    expect(claims.savings).not.toHaveBeenCalled()
+    expect(store.get("w1")?.deposit?.claimed).toBe(true)
+    // A move stored before its factory was kept takes it from its burn.
+    destinationFor.mockClear()
+    await store.put(move({ withdrawalLocalId: "w2" }))
+    await settleSavingsMoves(store, { ...deps, destinationFor } as never, [
+      burn({
+        localId: "w2",
+        phase: "done",
+        skyMove: { ...burn().skyMove!, direction: "in", factory: FACTORY },
+      }),
+    ])
+    expect(destinationFor).toHaveBeenCalledWith(
+      expect.objectContaining({ withdrawalLocalId: "w2", factory: FACTORY }),
+    )
+  })
+
+  it("keeps the current deployment for a move with no factory", async () => {
+    const { store, deps, claims, publicClient } = harness()
+    const destinationFor = vi.fn()
+    await store.load()
+    await store.put(move())
+    await settleSavingsMoves(store, { ...deps, destinationFor } as never)
+    expect(destinationFor).not.toHaveBeenCalled()
+    expect(publicClient.getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ address: SAVINGS }),
+    )
+    expect(claims.savings).toHaveBeenCalledTimes(1)
+  })
 })

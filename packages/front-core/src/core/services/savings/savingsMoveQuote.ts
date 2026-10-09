@@ -40,6 +40,21 @@ export const savingsRoute = (direction: SavingsDirection): SkyRoute =>
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /** The Sky escrow factory the manifest names, checked to move between these two deployments. */
+/** The two portals a Sky escrow factory's escrows deposit into: DAI's for a move out, sUSDS's for a move in. */
+export async function readSkyFactoryPortals(
+  client: Pick<PublicClient, "readContract">,
+  factory: Address,
+): Promise<{ daiPortal: Address; sUsdsPortal: Address }> {
+  const read = (functionName: "DAI_PORTAL" | "SUSDS_PORTAL") =>
+    client.readContract({
+      address: factory,
+      abi: SkyEscrowFactoryAbi,
+      functionName,
+    }) as Promise<Address>
+  const [daiPortal, sUsdsPortal] = await Promise.all([read("DAI_PORTAL"), read("SUSDS_PORTAL")])
+  return { daiPortal, sUsdsPortal }
+}
+
 export async function resolveSkyFactory(
   client: Pick<PublicClient, "readContract">,
   { main, savings }: SavingsDeployments,
