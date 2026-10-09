@@ -71,7 +71,7 @@ passkey was saved there anyway. Sign up again and choose the QR code option, or 
 You chose to save the passkey on this computer, but the manager that took it can't hold a wallet's
 passkey here: Apple Passwords on a Mac below macOS 26.4.1 (those Macs can read
 the wrong secret key from a synced passkey), or a manager the browser didn't name. Sign up again and
-pick one of the managers the sheet names, or choose **Use my phone instead**. The passkey that was
+pick one of the managers the card names, or choose **Use my phone instead**. The passkey that was
 saved stays in that manager; see [A passkey is left over](#leftover-passkey).
 
 ### <span id="no-backup"></span>"This passkey can't be backed up"

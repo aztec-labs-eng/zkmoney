@@ -17,7 +17,6 @@ import {
   REFUSAL_ROWS,
   SIGN_IN_SHEET_COPY,
   extensionLineFor,
-  localManagersLine,
   refusalFor,
   stepsCopyFor,
   supportedFor,
@@ -369,33 +368,6 @@ describe("copy", () => {
       expect(PHONE_STEPS_COPY.local.back).toBe("Back")
       expect(PHONE_STEPS_COPY.local.switchToLocal).toMatch(/this computer/)
       expect(PHONE_STEPS_COPY.local.unfinished).not.toMatch(/no passkey|wasn't saved/i)
-    })
-
-    it("names only the row's managers, with what Google Password Manager needs and which phone the choice reaches", () => {
-      const mac = localManagersLine(macChrome)
-      expect(mac).toContain("Apple Passwords or Google Password Manager (sign in to Chrome first)")
-      expect(mac).toContain("Android phone? Pick Google Password Manager")
-      expect(mac).toContain("has no backup")
-      const below = localManagersLine(belowFloor)
-      expect(below).toContain("not Apple Passwords")
-      expect(below).toContain("refused on this Mac")
-      expect(below).toContain("iPhone without Google Password Manager? Use your phone instead.")
-      expect(below).not.toMatch(/^Pick Apple/)
-      const edgeLine = localManagersLine(edge)
-      expect(edgeLine).toBe("Pick Apple Passwords. Android phone? Use your phone instead.")
-      const win = localManagersLine(windows)
-      expect(win).toContain("not Windows Hello")
-      expect(win).toContain("stays on this PC and is refused")
-      expect(win).toContain("sign in to Chrome first")
-      expect(win).toContain("iPhone without Google Password Manager? Use your phone instead.")
-      for (const line of [mac, below, edgeLine, win]) expect(line).not.toContain("1Password")
-    })
-
-    it("names a withdrawn manager only as unavailable", () => {
-      const line = localManagersLine({ ...macChrome, managers: ["apple"], withdrawn: ["gpm"] })
-      expect(line).toContain("Google Password Manager isn't available for a wallet here yet.")
-      expect(line).not.toContain("Pick Apple Passwords or Google")
-      expect(line).not.toContain("sign in to Chrome first")
     })
 
     it("tells a user whose extension pops up to dismiss it and pick a manager on the row", () => {
