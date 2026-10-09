@@ -91,4 +91,12 @@ describe("ChooseNameSheet", () => {
     expect(onClose).toHaveBeenCalledOnce()
     expect(h.choose).not.toHaveBeenCalled()
   })
+
+  it("says why a claim failed and stays open", async () => {
+    h.choose.mockRejectedValueOnce(new Error("The name was taken."))
+    await open()
+    await act(async () => pay().click())
+    expect(text()).toContain("The name was taken.")
+    expect(onClose).not.toHaveBeenCalled()
+  })
 })
