@@ -3717,6 +3717,10 @@ describe("the wallet owns signup", () => {
       expect(button("I'll do this later")).toBeUndefined()
       expect(container.textContent).toContain("all-set")
       expect(loadWalletIdentity()).toMatchObject({ handle: "brisk-otter", pending: true })
+      expect(JSON.parse(walletStorage.getItem("webwallet.registration.route")!)).toEqual({
+        tag: "brisk-otter",
+        route: "random",
+      })
     })
   })
 
