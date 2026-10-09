@@ -10,6 +10,8 @@ import { useInvite } from "../invite/useInvite"
 import { usdFigure } from "../../ui/format"
 import { chooseOwnName } from "./chooseOwnName"
 import { useNameAvailability } from "./nameAvailability"
+import type { PastUserState } from "./pastUserCheck"
+import { PastUserRoute } from "./PastUserRoute"
 import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
 
 const { standard, earned_tag } = REGISTRATION_ASK_DEPOSIT_TOTAL
@@ -24,7 +26,8 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
   const [typed, setTyped] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const [route, setRoute] = useState<"invite" | "pay">("pay")
+  const [route, setRoute] = useState<"invite" | "past-user" | "pay">("pay")
+  const [pastUser, setPastUser] = useState<PastUserState>({ step: "connect" })
   const invite = useInvite()
   const name = normalizeTag(typed)
   const fresh = name !== null && name !== tag
@@ -90,6 +93,11 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
         selected={route === "invite"}
         onSelect={() => setRoute("invite")}
       />
+      <PastUserRoute
+        selected={route === "past-user"}
+        onSelect={() => setRoute("past-user")}
+        onChange={setPastUser}
+      />
       <button
         type="button"
         role="radio"
@@ -118,10 +126,16 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
       ) : (
         <>
           <PrimaryGradientButton
-            title={`Add ${PAY_PRICE} to my deposit`}
-            isDisabled={!available}
+            title={
+              route === "pay"
+                ? `Add ${PAY_PRICE} to my deposit`
+                : pastUser.step === "check" && !pastUser.error
+                ? "Checking…"
+                : `Claim ${name ? `@${name} ` : ""}for free`
+            }
+            isDisabled={!available || (route === "past-user" && pastUser.step !== "confirmed")}
             isLoading={busy}
-            onClick={() => void claim(false)}
+            onClick={() => void claim(route === "past-user")}
           />
           <button
             type="button"
