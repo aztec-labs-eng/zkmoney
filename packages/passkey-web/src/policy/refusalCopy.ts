@@ -452,12 +452,20 @@ export const APPROVE_AGAIN_COPY = {
   cancelLabel: "Cancel",
 } as const
 
+/** The phone variant, or the key-only one where no phone can be reached. */
+type PhoneStepsCopy = typeof PHONE_STEPS_COPY | typeof PHONE_STEPS_COPY.noPhone
+
 /**
  * The steps to show for what the browser said about reaching a phone, and for whether this laptop
  * may create on its own manager. Both fronts call this rather than matching on the reach
  * themselves, so the two never drift. The local variant drops its phone route where no phone can
- * be reached, keeping the key.
+ * be reached, keeping the key. A front that passes no creation never gets the local variant.
  */
+export function stepsCopyFor(reach: PhoneReach): PhoneStepsCopy
+export function stepsCopyFor(
+  reach: PhoneReach,
+  creation: LaptopCreation | undefined,
+): PhoneStepsCopy | typeof PHONE_STEPS_COPY.local
 export function stepsCopyFor(reach: PhoneReach, creation?: LaptopCreation) {
   if (creation?.local) {
     const local = PHONE_STEPS_COPY.local
