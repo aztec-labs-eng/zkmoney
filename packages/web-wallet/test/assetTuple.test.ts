@@ -6,7 +6,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   loadOxideManifestTuple: load,
 }))
-const { ASSET_TUPLE_TIMEOUT_MS, getAssetTuple } = await import("../src/config/oxideTuple")
+const { ASSET_TUPLE_TIMEOUT_MS, getAssetTuple, getPortalTuple } = await import(
+  "../src/config/oxideTuple"
+)
 
 const config = {
   network: "testnet",
@@ -28,6 +30,26 @@ describe("getAssetTuple", () => {
       expect(load).toHaveBeenCalledTimes(2)
       // Fetched once it answers.
       await getAssetTuple(config, "sUSDS")
+      expect(load).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("loads any portal's tuple the same way: a stalled fetch rejects and the next read fetches again", async () => {
+    vi.useFakeTimers()
+    try {
+      load.mockReset()
+      load.mockReturnValueOnce(new Promise(() => {}))
+      const stalled = getPortalTuple(config, "0xOLD")
+      const settled = expect(stalled).rejects.toThrow("timed out")
+      await vi.advanceTimersByTimeAsync(ASSET_TUPLE_TIMEOUT_MS)
+      await settled
+      load.mockResolvedValueOnce({ portal: "0xold" })
+      await expect(getPortalTuple(config, "0xold")).resolves.toEqual({ portal: "0xold" })
+      // One cache for both paths: the asset and the same portal share it.
+      expect(load).toHaveBeenCalledTimes(2)
+      await getPortalTuple(config, "0xOLD")
       expect(load).toHaveBeenCalledTimes(2)
     } finally {
       vi.useRealTimers()

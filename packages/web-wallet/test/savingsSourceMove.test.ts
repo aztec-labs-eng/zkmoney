@@ -68,6 +68,8 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => TUPLE,
   getAssetTuple: () => Promise.resolve(TUPLE),
+  getPortalTuple: (_config: unknown, portal: string) => h.loadTuple({ portal }),
+  ASSET_TUPLE_TIMEOUT_MS: 20_000,
   l1PublicClient: () => ({ getBlockNumber: async () => 100n }),
 }))
 vi.mock("../src/features/fees/fpcFundingCut", () => ({ fpcFundingCut: async () => 0n }))
@@ -221,12 +223,34 @@ describe("createSavingsSource move", () => {
     const old = await destinationFor({ direction: "in", factory: "0xold" })
     expect(old.portal).toBe(OLD)
     expect(h.loadTuple).toHaveBeenCalledWith(expect.objectContaining({ portal: OLD }))
-    // Cached per factory and per portal for the page.
+    // The factory's portals are read once for the page; the tuple comes from the shared portal cache.
     await destinationFor({ direction: "in", factory: "0xold" })
     expect(h.portals).toHaveBeenCalledTimes(1)
-    expect(h.loadTuple).toHaveBeenCalledTimes(1)
+    h.loadTuple.mockClear()
     const current = await destinationFor({ direction: "in", factory: "0xnew" })
     expect(current.portal).toBe(TUPLE.portal)
-    expect(h.loadTuple).toHaveBeenCalledTimes(1)
+    expect(h.loadTuple).not.toHaveBeenCalled()
+  })
+
+  it("gives up on a stalled factory read so the pass can end, and reads again on the next pass", async () => {
+    vi.useFakeTimers()
+    try {
+      h.portals.mockReturnValueOnce(new Promise(() => {}))
+      await source().settle()
+      const { destinationFor } = h.settle.mock.calls.at(-1)![1] as {
+        destinationFor: (move: object) => Promise<{ portal: string }>
+      }
+      const stalled = destinationFor({ direction: "in", factory: "0xstall" })
+      const settled = expect(stalled).rejects.toThrow("timed out")
+      await vi.advanceTimersByTimeAsync(20_000)
+      await settled
+      h.portals.mockResolvedValueOnce({ daiPortal: TUPLE.portal, sUsdsPortal: TUPLE.portal })
+      await expect(destinationFor({ direction: "in", factory: "0xstall" })).resolves.toMatchObject({
+        portal: TUPLE.portal,
+      })
+      expect(h.portals).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

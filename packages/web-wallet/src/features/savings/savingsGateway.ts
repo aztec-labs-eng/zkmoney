@@ -18,7 +18,6 @@ import {
 import {
   buildSavingsMove,
   createOxideTeeSignerSource,
-  loadOxideManifestTuple,
   quoteSavingsMove,
   readSkyFactoryPortals,
   readSavingsPosition,
@@ -29,7 +28,6 @@ import {
   tupleField,
   type SavingsDeployments,
   type SavingsDirection,
-  type SavingsMoveDestination,
   type SavingsMoveRecord,
   type SavingsMoveStorage,
   type SavingsMoveStage,
@@ -44,8 +42,15 @@ import { useSyncExternalStore } from "react"
 import { formatUnits, type Address, type Hex } from "viem"
 import { usdAtomicFloor } from "../../ui/format"
 import { getConfig, type WebWalletConfig } from "../../config/env"
-import { getAssetTuple, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import {
+  ASSET_TUPLE_TIMEOUT_MS,
+  getAssetTuple,
+  getOxideTuple,
+  getPortalTuple,
+  l1PublicClient,
+} from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
+import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import {
@@ -193,11 +198,7 @@ export async function savingsFinalizeDeployment(
   const portal = burn.deployment?.portal
   const tuple =
     portal && portal.toLowerCase() !== current?.portal.toLowerCase()
-      ? await loadOxideManifestTuple({
-          manifestUrl: config.oxideProfile.manifestUrl,
-          portal,
-          network: config.network,
-        })
+      ? await getPortalTuple(config, portal)
       : current
   if (!tuple) throw new Error("Savings isn't available on this network.")
   return { tuple, signer: await connectSavingsSigner(wallet, tuple) }
@@ -385,10 +386,10 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     )
   }
 
-  // An older move's escrow deposits into the portals its factory was built with, kept per factory
-  // and per portal for the page.
+  // An older move's escrow deposits into the portals its factory was built with: those are read
+  // once per factory, and an older portal's token service is made once per token.
   const factoryPortals = new Map<string, ReturnType<typeof readSkyFactoryPortals>>()
-  const olderDestinations = new Map<string, Promise<SavingsMoveDestination>>()
+  const olderTokens = new Map<string, Promise<TokenService>>()
   const cachedOnce = <T>(cache: Map<string, Promise<T>>, key: string, make: () => Promise<T>) => {
     let value = cache.get(key)
     if (!value) {
@@ -438,26 +439,22 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
             move.direction === "in"
               ? destination(savings, savingsToken)
               : destination(main, async () => deps.tokenService)
+          // A read that stalls fails this move's search; the pass settles the others.
           const portals = await cachedOnce(factoryPortals, move.factory.toLowerCase(), () =>
-            readSkyFactoryPortals(client, move.factory),
+            withTimeout(readSkyFactoryPortals(client, move.factory), ASSET_TUPLE_TIMEOUT_MS),
           )
           const portal = move.direction === "in" ? portals.sUsdsPortal : portals.daiPortal
           if (portal.toLowerCase() === current.portal.toLowerCase()) return current
-          return cachedOnce(olderDestinations, portal.toLowerCase(), async () => {
-            const tuple = await loadOxideManifestTuple({
-              manifestUrl: config.oxideProfile.manifestUrl,
-              portal,
-              network: config.network,
-            })
-            const token = once(() =>
+          const tuple = await getPortalTuple(config, portal)
+          return destination(tuple, () =>
+            cachedOnce(olderTokens, tuple.l2Token.toLowerCase(), () =>
               TokenService.create(
                 deps.wallet,
                 deps.account,
                 AztecAddress.fromStringUnsafe(tuple.l2Token),
               ),
-            )
-            return destination(tuple, token)
-          })
+            ),
+          )
         },
       },
       withdrawals.list(),
