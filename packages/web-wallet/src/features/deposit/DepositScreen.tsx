@@ -18,7 +18,13 @@ import { GradientText, Icon } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { useUserFlowActive } from "../provingGate"
 import { showReportableError } from "../../errors/errorModal"
-import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import {
+  amountBucket,
+  failureCode,
+  fireEvent,
+  fireOnboardingEvent,
+  lapTimer,
+} from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
 import { shortAddr, usdFigure } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
@@ -267,6 +273,12 @@ export function DepositScreen() {
   useEffect(() => {
     fireEvent("deposit_sheet_opened")
   }, [])
+  const reportedOwed = useRef(false)
+  useEffect(() => {
+    if (!owed || reportedOwed.current) return
+    reportedOwed.current = true
+    fireOnboardingEvent("registration_deposit_opened")
+  }, [owed])
 
   // Both halves of the quote are per-deployment immutables, so the read is redone only on Retry
   // and when the deployment behind it changes.
