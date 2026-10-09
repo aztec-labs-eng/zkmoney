@@ -25,10 +25,6 @@ test("a fresh visitor enters on a drawn tag after one passkey prompt", async ({
   await expect(page.getByTestId("have-wallet")).toHaveText("I already have a wallet")
   await page.getByTestId("create-wallet").click()
   await continuePastPhoneSteps(page)
-  await expect(page.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible({
-    timeout: 180_000,
-  })
-  await page.getByRole("button", { name: "No thanks" }).click()
   await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: FLOW_TIMEOUT })
 
   const identity = JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as {
