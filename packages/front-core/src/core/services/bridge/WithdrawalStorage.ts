@@ -260,6 +260,7 @@ export class WithdrawalStorage {
         rawAmount,
         relayerTip: relayerTip ?? existing.relayerTip,
         phase: "l2_mined",
+        minedAt: existing.minedAt ?? Date.now(),
       }
     })
     this.indexReplace(previousHash, stored!)
