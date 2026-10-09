@@ -635,6 +635,28 @@ describe("BrowserPasskeyCeremony create", () => {
     expect(sent.pubKeyCredParams).toEqual([{ type: "public-key", alg: -7 }])
   })
 
+  it("waits as long as the request says, and the default when it names no timeout", async () => {
+    await stubCreate()
+    expect(create.mock.calls.at(-1)![0].publicKey.timeout).toBe(timing.createTimeoutMs)
+    await stubCreate({}, { timeoutMs: 300_000 })
+    expect(create.mock.calls.at(-1)![0].publicKey.timeout).toBe(300_000)
+  })
+
+  it("the caller's signal closes an issued creation sheet", async () => {
+    const controller = new AbortController()
+    create.mockImplementation(wedged())
+    const creating = new BrowserPasskeyCeremony(timing).create({
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+      signal: controller.signal,
+    })
+    await new Promise((r) => setTimeout(r, 5))
+    controller.abort(new DOMException("the user cancelled", "AbortError"))
+    await expect(creating).rejects.toThrow(/the user cancelled/)
+  })
+
   it("takes the key from the SPKI, and the browser's algorithm report does not get a veto", async () => {
     // A browser that cannot parse an attestation answers getPublicKeyAlgorithm() with a default
     // such as 0. The bytes decide, not the report.
