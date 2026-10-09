@@ -268,9 +268,6 @@ describe("resolveOxideIdentity", () => {
     ).rejects.toThrow(/rpc down/)
   })
 
-  // OX-1964: a passkey bound only to a retired rollup's generation must still sign in — the L1
-  // AccountMetadataRegistry record it needs is readable today, with zero PXE/node dependency on
-  // that rollup; only the admissible-rollup-version set needs widening.
   describe("a retired rollup the deployment names as admissible", () => {
     const RETIRED_ROLLUP = "6"
 
