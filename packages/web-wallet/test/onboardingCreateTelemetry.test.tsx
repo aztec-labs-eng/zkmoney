@@ -613,6 +613,7 @@ describe("signup create on this computer — passkey telemetry", () => {
     ])
     const card = byTestId("create-refused")!
     expect(card.dataset.reason).toBe("LaptopPasskeyRefusedError")
+    expect(byTestId("passkey-apple-floor")).not.toBeNull()
     expect(byTestId("passkey-leftover")).not.toBeNull()
     expect(byTestId("passkey-phone")).not.toBeNull()
     // Try again: the sheet, on this computer, not the browser's prompt.
