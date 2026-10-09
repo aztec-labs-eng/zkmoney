@@ -138,6 +138,7 @@ describe("parseUserAgent", () => {
       osFamily: "macos",
       osVersionReported: "14.5.0",
       osVersionFromHints: true,
+      platformFromHints: true,
       browserFamily: "chrome",
       browserVersionReported: "126",
     })
@@ -213,6 +214,9 @@ describe("parseUserAgent with empty Client Hints", () => {
     })
     expect(info.osFamily).toBe("linux")
     expect(info.osVersionReported).toBe("unknown")
+    // The platform's name is all Linux hints carry.
+    expect(info.osVersionFromHints).toBeUndefined()
+    expect(info.platformFromHints).toBe(true)
   })
 })
 
