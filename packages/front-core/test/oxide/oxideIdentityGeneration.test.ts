@@ -267,4 +267,63 @@ describe("resolveOxideIdentity", () => {
       ),
     ).rejects.toThrow(/rpc down/)
   })
+
+  // OX-1964: a passkey bound only to a retired rollup's generation must still sign in — the L1
+  // AccountMetadataRegistry record it needs is readable today, with zero PXE/node dependency on
+  // that rollup; only the admissible-rollup-version set needs widening.
+  describe("a retired rollup the deployment names as admissible", () => {
+    const RETIRED_ROLLUP = "6"
+
+    const RETIRED = generation({
+      fpcAddress: `0x${"ee".repeat(32)}`,
+      accountFactory: CURRENT.accountFactory,
+      namePortal: CURRENT.namePortal,
+      rollupVersion: RETIRED_ROLLUP,
+    })
+
+    const admitting = (chain: Chain, catalog: IdentityGeneration[], l2Address = L2) =>
+      resolveOxideIdentity(
+        {
+          reader: readerFor(chain),
+          registry: REGISTRY,
+          catalog,
+          rollupVersion: ROLLUP,
+          admissibleRollupVersions: new Set([ROLLUP, RETIRED_ROLLUP]),
+        },
+        BOOTSTRAP,
+        l2Address,
+      )
+
+    it("admits an account whose only record and generation are on the retired rollup", async () => {
+      const chain: Chain = {
+        names: { [NEW_ACCOUNT.toLowerCase()]: NAME_HASH },
+        records: {
+          [NEW_ACCOUNT.toLowerCase()]: { l2Address: L2, rollupVersion: BigInt(RETIRED_ROLLUP) },
+        },
+      }
+      const outcome = await admitting(chain, [RETIRED])
+      expect(outcome.kind).toBe("verified")
+      const identity = outcome.kind === "verified" ? outcome.identity : undefined
+      expect(identity?.account).toBe(NEW_ACCOUNT)
+      // Never a sponsorship target: the retired generation admits the identity but must not
+      // surface where claimSponsorship.ts picks ClaimFPC instances to read/transact against.
+      expect(identity?.generations).toEqual([])
+    })
+
+    it("keeps the retired generation out of the output when a current-rollup one also binds the account, in either catalog order", async () => {
+      const chain: Chain = {
+        names: { [NEW_ACCOUNT.toLowerCase()]: NAME_HASH },
+        records: { [NEW_ACCOUNT.toLowerCase()]: { l2Address: L2 } },
+      }
+      for (const catalog of [
+        [CURRENT, RETIRED],
+        [RETIRED, CURRENT],
+      ]) {
+        const outcome = await admitting(chain, catalog)
+        expect(outcome.kind).toBe("verified")
+        const identity = outcome.kind === "verified" ? outcome.identity : undefined
+        expect(identity?.generations.map((g) => g.fpcAddress)).toEqual([CURRENT.fpcAddress])
+      }
+    })
+  })
 })

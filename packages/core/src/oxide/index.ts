@@ -49,6 +49,11 @@ export function requireNonZeroL1Address(value: unknown, field: string): string {
   return v
 }
 
+/** Non-throwing form of {@link requireNonZeroL1Address}, for a field a caller skips rather than rejects. */
+function isWellFormedNonZeroL1Address(value: unknown): value is string {
+  return typeof value === "string" && L1_ADDRESS.test(value) && !isAllZeroHex(value)
+}
+
 /** L2 address that is well-formed AND not the zero address. */
 export function requireNonZeroL2Address(value: unknown, field: string): string {
   const v = requirePattern(value, L2_ADDRESS, field)
@@ -328,6 +333,29 @@ export function migrationSources(manifest: unknown, pinned: OxideEnvTuple): Oxid
     .filter((tuple) => tuple.rollupVersion === pinned.rollupVersion)
 }
 
+/**
+ * Every other rollup's entry sharing the pinned deployment's L1 chain and name registry — an
+ * earlier rollup generation of the same identity lineage (what a rollup cutover leaves behind),
+ * not an unrelated deployment that merely differs in rollupVersion. An entry missing a
+ * well-formed, non-zero `accountFactory`/`namePortal` is skipped rather than treated as "this
+ * account doesn't exist there": sign-in admission rebuilds a retired generation's binding from
+ * these fields alone, with no live read of that rollup's ClaimFPC.
+ */
+export function retiredRollupDeployments(manifest: unknown, pinned: OxideEnvTuple): OxideEnvTuple[] {
+  return requireDeployments(manifest)
+    .map((entry) => parseDeployment(entry).tuple)
+    .filter(
+      (tuple) =>
+        tuple.rollupVersion !== pinned.rollupVersion &&
+        tuple.chainId === pinned.chainId &&
+        typeof pinned.registry === "string" &&
+        typeof tuple.registry === "string" &&
+        tuple.registry.toLowerCase() === pinned.registry.toLowerCase() &&
+        isWellFormedNonZeroL1Address(tuple.accountFactory) &&
+        isWellFormedNonZeroL1Address(tuple.namePortal),
+    )
+}
+
 /** The pinned entry as a tuple, with the mainnet gate applied when `opts` says so. */
 export function extractPinnedOxideEnvTuple(
   manifest: unknown,
@@ -366,4 +394,22 @@ export async function loadOxideManifestTuple(opts: LoadOxideManifestOpts): Promi
     })
   }
   return tuple
+}
+
+/**
+ * Fetch and validate the oxide manifest's retired-rollup siblings of the pinned entry. A separate
+ * fetch from {@link loadOxideManifestTuple} (not its cached result): callers that need both pay
+ * two small requests rather than entangle this with the pinned-tuple cache every other consumer
+ * shares.
+ */
+export async function loadRetiredRollupDeployments(
+  opts: LoadOxideManifestOpts,
+): Promise<OxideEnvTuple[]> {
+  const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
+  if (!response.ok) {
+    throw new Error(`oxide manifest HTTP ${response.status} (${opts.manifestUrl})`)
+  }
+  const manifest = await response.json()
+  const { tuple: pinned } = extractPinnedOxideEnvTuple(manifest, opts, pinnedEntryPolicy(opts))
+  return retiredRollupDeployments(manifest, pinned)
 }
