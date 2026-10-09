@@ -8,7 +8,7 @@ export function InviteFriendRow(props: {
   selected: boolean
   onSelect: () => void
 }) {
-  const { code } = props.invite
+  const { code, credited } = props.invite
   return (
     <button
       type="button"
@@ -26,7 +26,11 @@ export function InviteFriendRow(props: {
             Your invite link
             <code>{code ? inviteLink(code) : "Creating your link…"}</code>
           </span>
-          <span className="ww-invite-row__note">Free when a friend makes their first deposit</span>
+          <span className="ww-invite-row__note">
+            {credited
+              ? "A friend you invited made their first deposit"
+              : "Free when a friend makes their first deposit"}
+          </span>
         </span>
       )}
     </button>
@@ -36,18 +40,29 @@ export function InviteFriendRow(props: {
 export function InviteFriendActions(props: {
   invite: Invite
   tag: string
+  name: string | null
   busy: boolean
+  onClaim: () => void
   onDeposit: () => void
 }) {
   const { copied, copy } = useCopy()
-  const { code } = props.invite
+  const { code, credited } = props.invite
   return (
     <>
-      <PrimaryGradientButton
-        title={copied ? "Copied!" : "Copy invite link"}
-        isDisabled={!code}
-        onClick={() => code && void copy(`https://${inviteLink(code)}`)}
-      />
+      {credited ? (
+        <PrimaryGradientButton
+          title={props.name ? `Claim @${props.name} for free` : "Claim your name for free"}
+          isDisabled={!props.name}
+          isLoading={props.busy}
+          onClick={props.onClaim}
+        />
+      ) : (
+        <PrimaryGradientButton
+          title={copied ? "Copied!" : "Copy invite link"}
+          isDisabled={!code}
+          onClick={() => code && void copy(`https://${inviteLink(code)}`)}
+        />
+      )}
       <button
         type="button"
         className="zkm-btn-reset ww-deposit__link"

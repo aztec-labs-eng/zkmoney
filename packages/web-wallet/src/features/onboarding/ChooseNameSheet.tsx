@@ -36,12 +36,12 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
     if (pathname !== "/deposit") navigate("/deposit")
   }
 
-  const pay = async () => {
+  const claim = async (earned: boolean) => {
     if (!available || !name || !obsidionAccount || !obsidionWallet) return
     setBusy(true)
     setError(undefined)
     try {
-      await chooseOwnName(name, obsidionAccount, obsidionWallet)
+      await chooseOwnName(name, obsidionAccount, obsidionWallet, earned)
       deposit()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -107,14 +107,21 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
         </p>
       )}
       {route === "invite" ? (
-        <InviteFriendActions invite={invite} tag={tag} busy={busy} onDeposit={deposit} />
+        <InviteFriendActions
+          invite={invite}
+          tag={tag}
+          name={available ? name : null}
+          busy={busy}
+          onClaim={() => void claim(true)}
+          onDeposit={deposit}
+        />
       ) : (
         <>
           <PrimaryGradientButton
             title={`Add ${PAY_PRICE} to my deposit`}
             isDisabled={!available}
             isLoading={busy}
-            onClick={() => void pay()}
+            onClick={() => void claim(false)}
           />
           <button
             type="button"
