@@ -18,7 +18,6 @@ import {
   TxInFlightError,
   useAccountContext,
   useAztecContext,
-  useConfigValue,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
@@ -141,7 +140,6 @@ import {
 } from "./webRegistration"
 import { noteRegistrationDepositSeen } from "./registrationRailSync"
 import { readRegistrationStage, useRegistrationStage } from "./openRegistration"
-import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { InvitationChrome } from "./InvitationChrome"
 import { CreateWalletStep } from "./steps/CreateWalletStep"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
@@ -599,11 +597,6 @@ export function OnboardingScreen({
     if (record) oxideAccountRef.current = record.account
   }, [record])
 
-  // Consent is asked at the end of signup; it gates usage events, not the onboarding stream.
-  const { value: asked, setValue: setAsked } = useConfigValue("analyticsAsked")
-  const { setValue: setConsent } = useConfigValue("analyticsConsent")
-  // The consent prompt is the last thing between a finished signup and the wallet.
-  const [consentPending, setConsentPending] = useState(false)
   const startedAtRef = useRef<number>(performance.now())
   useEffect(() => {
     startedAtRef.current = performance.now()
@@ -1705,21 +1698,13 @@ export function OnboardingScreen({
     return () => clearInterval(timer)
   }, [step])
 
-  /**
-   * The exit into the wallet from a signup this tab ran. Consent is asked here and nowhere
-   * earlier: by this point the account exists, so the question lands on someone who has finished
-   * rather than over the page they arrived on. Everything the gate would have covered has already
-   * run, so a grant here starts reporting from the wallet onward, not from onboarding.
-   */
-  const finishOnboarding = () => (asked ? enterWallet() : setConsentPending(true))
-
-  // "All set!" holds briefly, then the exit above.
+  // "All set!" holds briefly, then enters the wallet.
   useEffect(() => {
     if (step !== "allset") return
-    const timer = setTimeout(finishOnboarding, ALL_SET_MS)
+    const timer = setTimeout(enterWallet, ALL_SET_MS)
     return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- finishOnboarding is stable per render
-  }, [step, next, asked])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- enterWallet is stable per render
+  }, [step, next])
 
   // The whole pending surface pins the record's tag; the typed/route handle is only a fallback.
   const pendingTag = record?.tag ?? handle
@@ -2187,19 +2172,6 @@ export function OnboardingScreen({
       (e) => showReportableError(e, "onboarding:sign-out"),
     )
   }
-  // Rendered beside every terminal step, including the setup spinner, which returns early.
-  const consentModal = consentPending ? (
-    <AnalyticsConsentModal
-      onChoose={(granted) => {
-        setConsentPending(false)
-        void (async () => {
-          await setConsent(granted)
-          await setAsked(true)
-          enterWallet()
-        })()
-      }}
-    />
-  ) : null
 
   // Once reserved, the deposit gate is dismissible only with a waiver.
   // Before the ceremony starts, anyone can return to the invitation and choose another tag.
@@ -2880,7 +2852,6 @@ export function OnboardingScreen({
       <>
         {invitation}
         {modals}
-        {consentModal}
       </>
     )
   }
@@ -2888,7 +2859,6 @@ export function OnboardingScreen({
     <InvitationChrome>
       {invitation}
       {modals}
-      {consentModal}
     </InvitationChrome>
   )
 }

@@ -322,14 +322,6 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
-vi.mock("../src/features/onboarding/AnalyticsConsentModal", () => ({
-  AnalyticsConsentModal: ({ onChoose }: { onChoose: (granted: boolean) => void }) => (
-    <div>
-      <button onClick={() => onChoose(true)}>Share anonymous data</button>
-      <button onClick={() => onChoose(false)}>No thanks</button>
-    </div>
-  ),
-}))
 vi.mock("../src/features/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
@@ -1534,7 +1526,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.textContent).toContain("all-set")
   })
 
-  it("All set! asks for analytics consent before entering the wallet", async () => {
+  it("All set! enters the wallet without asking about analytics", async () => {
     h.asked = false
     h.claimTag.mockResolvedValue({
       kind: "custody",
@@ -1548,19 +1540,8 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 1_600))
     })
-    expect(h.navigate).not.toHaveBeenCalled()
-    const started = () => h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")
-    const startsBeforeAnswer = started().length
-    await click("Share anonymous data")
-    await act(async () => {
-      await Promise.resolve()
-      await Promise.resolve()
-    })
-    // The answer comes at the end: the exit is reported as the wallet entry, never as a start.
-    expect(h.fireEvent).toHaveBeenCalledWith("wallet_entered", {
-      entry: "link",
-    })
-    expect(started()).toHaveLength(startsBeforeAnswer)
+    expect(button("Share anonymous data")).toBeUndefined()
+    expect(h.fireEvent).toHaveBeenCalledWith("wallet_entered", { entry: "link" })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
