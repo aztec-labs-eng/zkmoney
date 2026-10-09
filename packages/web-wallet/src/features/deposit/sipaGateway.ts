@@ -112,6 +112,7 @@ import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
 import { sipaFundingTokens } from "./loadDepositFacts"
 import { readSipaDeployed } from "./sipaSweep"
+import { predictSipaCandidate } from "./sipaPredict"
 
 /** TestERC20 mint is minter-gated (sandbox faucet convenience; a real sender already holds funds). */
 const TEST_ERC20_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -336,6 +337,11 @@ export interface SipaPublishInputs {
   sipaArgs: SipaRecoverCandidate["args"]
 }
 
+/** Publish inputs read back from a record, with the CREATE2 origin they came from. */
+export interface RecordedPublishInputs extends SipaPublishInputs {
+  candidate: SipaRecoverCandidate
+}
+
 /**
  * The publish inputs an address's record holds, written when the address was derived. An address
  * derived under an earlier key no longer re-derives from `(day, nonce)`, but the user may already
@@ -344,7 +350,7 @@ export interface SipaPublishInputs {
  */
 export function publishInputsFromRecord(
   record: SIPADepositRecord | null | undefined,
-): SipaPublishInputs | null {
+): RecordedPublishInputs | null {
   if (!record?.origin || !record.messageSecret || !record.recipientHash) return null
   if (!record.recipientL2Address) return null
   const [candidate] = sipaDeployArgCandidates(record, [])
@@ -360,6 +366,7 @@ export function publishInputsFromRecord(
     messageSecret: Fr.fromHexString(record.messageSecret),
     intent,
     sipaArgs: candidate.args,
+    candidate,
   }
 }
 
@@ -1102,6 +1109,23 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /**
+   * What an address that no longer re-derives still publishes: its record, provided the record's
+   * args deploy exactly that address under this deployment's factory. An address of another factory
+   * is not this deployment's to publish; its record stays for recovery.
+   */
+  private async recordedPublishInputs(
+    address: Address,
+    tuple: OxideEnvTuple,
+  ): Promise<SipaPublishInputs | null> {
+    const recorded = publishInputsFromRecord(this.store.get(address))
+    if (!recorded) return null
+    const factory = requireTupleField(tuple, "sipaFactory") as Address
+    if (recorded.candidate.sipaFactory.toLowerCase() !== factory.toLowerCase()) return null
+    const predicted = await predictSipaCandidate(this.publicClient, recorded.candidate)
+    return predicted.toLowerCase() === address.toLowerCase() ? recorded : null
+  }
+
+  /**
    * Sponsor the L2 broadcast that tells the relayer the address exists, folding the deferred
    * first-tx subscription in when one is pending. Re-derives from the cached `(day, nonce)` rather
    * than being handed the first derivation's result: the second derivation is INDEPENDENT, which
@@ -1128,7 +1152,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const inputs: SipaPublishInputs | null =
       derived.address.toLowerCase() === entry.address.toLowerCase()
         ? { ...derived, messageSecret: derived.resolution.messageSecret }
-        : publishInputsFromRecord(this.store.get(entry.address))
+        : await this.recordedPublishInputs(entry.address, tuple)
     if (!inputs) throw new BroadcastAbandoned("The address no longer derives")
     const { address, user, messageSecret, intent, sipaArgs } = inputs
     const deployed = await readSipaDeployed(this.publicClient, address)

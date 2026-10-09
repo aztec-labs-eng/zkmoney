@@ -73,6 +73,9 @@ describe("publishInputsFromRecord", () => {
       resweepable: true,
       recoveryAddress: RECOVERY,
     })
+    // The factory the address was derived under travels with it; a broadcast must not pair the
+    // args with another one.
+    expect(inputs!.candidate).toMatchObject({ protocol: "legacy-eoa", sipaFactory: FACTORY })
   })
 
   it("carries an account address's recovery commitment", () => {
