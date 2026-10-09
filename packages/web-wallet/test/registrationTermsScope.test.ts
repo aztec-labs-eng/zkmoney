@@ -577,6 +577,14 @@ it("preserves the campaign expectation when the same quote is refreshed, but nev
   expect(loadRegistrationTerms(ACCOUNT_A, "different")?.earnedExpected).toBeUndefined()
 })
 
+it("keeps a drawn tag drawn when its quote is refreshed, but never marks another tag drawn", () => {
+  saveRegistrationTerms({ account: ACCOUNT_A, tag: "drawn", deadline: 0, drawn: true })
+  saveRegistrationTerms({ account: ACCOUNT_A, tag: "drawn", deadline: 100 })
+  expect(loadRegistrationTerms(ACCOUNT_A, "drawn")?.drawn).toBe(true)
+  saveRegistrationTerms({ account: ACCOUNT_A, tag: "mine", deadline: 100 })
+  expect(loadRegistrationTerms(ACCOUNT_A, "mine")?.drawn).toBeUndefined()
+})
+
 describe("what to ask for and what the chain takes are two figures", () => {
   // Staging's signed schedule: a 9.4 floor under the 10 every registration is asked for.
   const staging = { min: dai(3.9), fee: dai(5.5) }

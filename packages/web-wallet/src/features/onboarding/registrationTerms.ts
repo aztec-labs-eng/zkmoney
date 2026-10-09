@@ -56,6 +56,7 @@ export interface RegistrationTerms {
    *  sweep fee. Stored, not derived, so pre-terms records stay readable. Absent where no signed
    *  schedule has named a kind, which is not the same as one signed on the standard schedule. */
   feeWaived?: boolean
+  drawn?: boolean
   /** A paylink's golden ticket bought this schedule; the link's claim funds the SIPA. */
   paylinkFunded?: boolean
   /** That link, as `linkIdentity` names it: never the fragment, whose secret spends the link. Only
@@ -180,6 +181,7 @@ export function saveRegistrationTerms(terms: RegistrationTerms): Promise<void> {
       JSON.stringify({
         ...rest,
         ...(previous?.earnedExpected || terms.earnedExpected ? { earnedExpected: true } : {}),
+        ...(previous?.drawn || terms.drawn ? { drawn: true } : {}),
         ...ticketBinding(previous, terms),
       }),
     )

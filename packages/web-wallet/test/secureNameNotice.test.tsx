@@ -653,7 +653,9 @@ describe("SecureNameNoticeCard — a quote past its deadline", () => {
 describe("ActivationHome", () => {
   const renderHome = async (deadlineMs: number, over: Partial<PendingRegistrationRecord> = {}) => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    saveRegistrationTerms(registrationTerms({ deadline: Math.floor(deadlineMs / 1000) }))
+    saveRegistrationTerms(
+      registrationTerms({ deadline: Math.floor(deadlineMs / 1000), drawn: true }),
+    )
     await act(async () => {
       await getPendingStore().upsert(ACCOUNT, over, record(over))
     })
@@ -684,6 +686,20 @@ describe("ActivationHome", () => {
       container.querySelector<HTMLButtonElement>('[data-testid="activation-deposit"]')!.click(),
     )
     expect(h.navigate).toHaveBeenCalledWith("/deposit")
+  })
+
+  it("checks the own-tag step once a chosen name replaces the drawn one", async () => {
+    await renderHome(Date.now() + 3 * DAY)
+    expect(steps()[2]).toBe("Choose your own tag:false")
+    expect(container.textContent).toContain("2 left")
+
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, { tag: "mine" }, record({ tag: "mine" }))
+      await saveRegistrationTerms(registrationTerms({ tag: "mine" }))
+    })
+    expect(container.textContent).toContain("Welcome, mine")
+    expect(steps()).toEqual(["Tag chosen:true", "Deposit funds:false", "Choose your own tag:true"])
+    expect(container.textContent).toContain("1 left")
   })
 
   it("keeps the notice for a deposit the deposit card cannot take", async () => {

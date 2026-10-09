@@ -817,7 +817,7 @@ export function checkpointRegistrationTerms(
   account: string,
   tag: string,
   claim: NameClaimResponse,
-  opts: { earnedExpected: boolean; ticket: TicketSignupStash | null },
+  opts: { earnedExpected: boolean; ticket: TicketSignupStash | null; drawn?: boolean },
 ): RegistrationTerms {
   const ticket = opts.ticket && wireTermsFundTicket(claim.terms) ? opts.ticket : null
   return {
@@ -825,6 +825,7 @@ export function checkpointRegistrationTerms(
     tag,
     ...claimTerms(claim),
     ...(opts.earnedExpected ? { earnedExpected: true } : {}),
+    ...(opts.drawn ? { drawn: true } : {}),
     ...(ticket
       ? {
           paylinkFunded: true,

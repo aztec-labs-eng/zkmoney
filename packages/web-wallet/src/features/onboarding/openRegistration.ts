@@ -60,7 +60,15 @@ function openRegistrationKey(): string | null {
   const open = openRegistration()
   if (!open) return null
   const { record, stage } = open
-  return [stage, record.account, record.phase, record.broadcast, record.fundedAt, record.sweptAt]
+  return [
+    stage,
+    record.account,
+    record.tag,
+    record.phase,
+    record.broadcast,
+    record.fundedAt,
+    record.sweptAt,
+  ]
     .map((v) => v ?? "")
     .join(":")
 }

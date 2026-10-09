@@ -1176,6 +1176,7 @@ export function OnboardingScreen({
       checkpointRegistrationTerms(outcome.oxideAccount, handle, outcome.claim, {
         earnedExpected: expectedEarned,
         ticket,
+        drawn,
       }),
     )
     setFreshClaim(outcome.claim)

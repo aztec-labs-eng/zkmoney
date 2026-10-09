@@ -3,6 +3,7 @@ import { depositOwed } from "@obsidion/front-core"
 import { Card, GradientHeroCard, Icon, NumberedStepRow } from "@obsidion/web-ds"
 import { activationSteps, type ActivationStep } from "./activationSteps"
 import { useOpenRegistration } from "./openRegistration"
+import { useRegistrationTerms } from "./registrationTerms"
 import { SecureNameNoticeCard } from "./SecureNameNoticeCard"
 
 function StepsProgress({ steps }: { steps: ActivationStep[] }) {
@@ -35,8 +36,12 @@ function stepClass(step: ActivationStep, next: ActivationStep | undefined): stri
 export function ActivationHome() {
   const navigate = useNavigate()
   const open = useOpenRegistration()
+  const terms = useRegistrationTerms(open?.record.account, open?.record.tag)
   if (!open || open.stage === "failed") return null
-  const steps = activationSteps({ deposited: !depositOwed(open.stage), ownTag: false })
+  const steps = activationSteps({
+    deposited: !depositOwed(open.stage),
+    ownTag: terms !== null && !terms.drawn,
+  })
   const remaining = steps.filter((step) => !step.done)
 
   return (
