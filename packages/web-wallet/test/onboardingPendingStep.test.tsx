@@ -569,7 +569,7 @@ const waivedTerms = () =>
   })
 
 /** Props the host passes; the visitor page's ticket signup sets `ticketSignup`. */
-let screenProps: { ticketSignup?: boolean } = {}
+let screenProps: { ticketSignup?: boolean; invited?: boolean } = {}
 afterEach(() => {
   screenProps = {}
 })
@@ -1564,6 +1564,15 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
+  it("reports an invite link's signup as entry=invite", async () => {
+    screenProps = { invited: true }
+    await render("/claim")
+    expect(h.fireEvent).toHaveBeenCalledWith("onboarding_started", {
+      entry: "invite",
+      source: "direct",
+    })
+  })
+
   it("reports the start and the exit of a signup in a browser that answered before it", async () => {
     h.asked = true
     h.claimTag.mockResolvedValue({
@@ -1574,7 +1583,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     await render("/claim/taga")
     const started = h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")
-    expect(started).toEqual([["onboarding_started", { entry: "link" }]])
+    expect(started).toEqual([["onboarding_started", { entry: "link", source: "direct" }]])
     await click("landing-signin")
     await clickDeposit()
     await act(async () => {

@@ -30,6 +30,7 @@ import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, fireOnboardingEvent, lapTimer } from "../../lib/analytics"
+import { landingSource } from "../../lib/trafficSource"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { useHoldEndpoints } from "../../ui/endpointsHold"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
@@ -319,7 +320,7 @@ export function OnboardingScreen({
   const boundGrantOwner =
     resuming && (state as { boundGrantOwner?: string } | null)?.boundGrantOwner === routeHandle
   const recoveryVisit = params.get("recovery") === "1"
-  const entryCohort = routeHandle ? "link" : "direct"
+  const entryCohort = invited ? "invite" : routeHandle ? "link" : "direct"
   const navigate = useNavigate()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
@@ -606,7 +607,10 @@ export function OnboardingScreen({
   const startedAtRef = useRef<number>(performance.now())
   useEffect(() => {
     startedAtRef.current = performance.now()
-    fireOnboardingEvent("onboarding_started", { entry: entryCohort })
+    fireOnboardingEvent("onboarding_started", {
+      entry: entryCohort,
+      source: landingSource(),
+    })
   }, [routeHandle, entryCohort])
   /** Every signup exit into the wallet; the entry is reported for the account's first one only. */
   const enterWallet = () => {
