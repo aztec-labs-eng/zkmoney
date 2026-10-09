@@ -255,7 +255,6 @@ export function readSipaPool(cacheKey: string, now: number = Date.now()): Cached
     const raw = walletStorage.getItem(poolStorageKey(cacheKey))
     if (!raw) return []
     const parsed = JSON.parse(raw)
-    // ponytail: aged from the derivation day, which never postdates the broadcast; an entry may go a day early.
     return Array.isArray(parsed)
       ? parsed.filter(
           (e) => isCachedSipa(e) && e.published && now - e.day * DAY_MS < SIPA_POOL_MAX_AGE_MS,
