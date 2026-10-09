@@ -8,6 +8,9 @@ const h = vi.hoisted(() => ({
   choose: vi.fn(async () => {}),
   status: "",
   invite: { credited: false } as { code?: string; credited: boolean },
+  sign: vi.fn(async () => "0x5151"),
+  claimPastUser: vi.fn(async () => {}),
+  AlreadyUsed: class extends Error {},
 }))
 const [account, wallet] = [{}, {}]
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -19,6 +22,18 @@ vi.mock("../src/features/invite/useInvite", async (importOriginal) => ({
   useInvite: () => h.invite,
 }))
 vi.mock("../src/features/onboarding/chooseOwnName", () => ({ chooseOwnName: h.choose }))
+vi.mock("../src/features/deposit/l1Wallet", () => ({
+  useL1Wallet: () => ({ account: `0x3f${"00".repeat(17)}a91c`, connect: vi.fn() }),
+  isWalletRejection: () => false,
+}))
+vi.mock("../src/features/onboarding/pastUserProver", () => ({
+  signPastUserMessage: h.sign,
+  NotPastUserError: class extends Error {},
+}))
+vi.mock("../src/features/onboarding/pastUserClaim", () => ({
+  claimPastUser: h.claimPastUser,
+  PastUserAlreadyUsedError: h.AlreadyUsed,
+}))
 vi.mock("../src/features/onboarding/nameAvailability", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/nameAvailability")>()),
   useNameAvailability: (_typed: string, enabled: boolean) => ({
@@ -85,6 +100,7 @@ describe("ChooseNameSheet", () => {
     await open("/settings")
     expect(text()).toContain("@river is available")
     expect(text()).toContain("Invite a friendFree")
+    expect(text()).toContain("Used zk.money beforeFree")
     expect(text()).toContain("Pay$5")
     await act(async () => pay().click())
     expect(h.choose).toHaveBeenCalledWith("river", account, wallet, false)
@@ -156,5 +172,30 @@ describe("ChooseNameSheet", () => {
     await act(async () => button("Claim @river for free").click())
     expect(h.choose).toHaveBeenCalledWith("river", account, wallet, true)
     expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  const pickPastUser = () =>
+    act(async () =>
+      [...document.querySelectorAll<HTMLButtonElement>("[role='radio']")]
+        .find((r) => r.textContent?.startsWith("Used zk.money before"))!
+        .click(),
+    )
+
+  it("confirms a past user in three steps, then claims the name for free", async () => {
+    await open()
+    await pickPastUser()
+    expect(h.sign).toHaveBeenCalledWith(`0x3f${"00".repeat(17)}a91c`)
+    expect(h.claimPastUser).toHaveBeenCalledWith(account, "0x5151")
+    expect(text()).toContain("Wallet connected0x3f00…a91cMessage signedPast user confirmed")
+    await act(async () => button("Claim @river for free").click())
+    expect(h.choose).toHaveBeenCalledWith("river", account, wallet, true)
+  })
+
+  it("keeps the free claim closed when the old address was already used", async () => {
+    h.claimPastUser.mockRejectedValueOnce(new h.AlreadyUsed())
+    await open()
+    await pickPastUser()
+    expect(text()).toContain("This address was already used")
+    expect(button("Claim @river for free").disabled).toBe(true)
   })
 })

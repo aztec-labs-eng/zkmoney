@@ -4001,6 +4001,26 @@
   border-radius: 50%;
   box-shadow: inset 0 0 0 4px #a000ff;
 }
+.ww-choose-name__steps {
+  display: flex;
+  flex-direction: column;
+  flex-basis: 100%;
+  gap: 10px;
+  padding-left: 26px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.ww-choose-name__steps > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ww-choose-name__steps small {
+  color: var(--text-secondary);
+}
+.ww-choose-name__steps [role="alert"] {
+  color: var(--accent-pink);
+}
 .ww-deposit__network {
   display: flex;
   align-items: center;
