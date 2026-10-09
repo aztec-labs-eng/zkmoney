@@ -63,6 +63,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,
+  fireOnboardingEvent: h.fireEvent,
   lapTimer: () => () => 0,
   failureCode: () => "err",
 }))

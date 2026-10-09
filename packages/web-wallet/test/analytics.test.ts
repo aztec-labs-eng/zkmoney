@@ -33,7 +33,7 @@ async function inDemoMode(run: () => void | Promise<void>): Promise<void> {
 
 describe("fireEvent", () => {
   it("is a no-op without VITE_ZKMONEY_API_URL", () => {
-    expect(() => fireEvent("onboarding_started", { has_claim_link: true })).not.toThrow()
+    expect(() => fireEvent("pxe_boot_completed")).not.toThrow()
   })
 })
 

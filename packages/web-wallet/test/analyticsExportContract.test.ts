@@ -172,14 +172,15 @@ function callSites(): { props: Sent[]; actions: { where: string; name: string }[
 describe("wallet analytics against the export allowlists", () => {
   it("exports every event the wallet declares", () => {
     const declared = declaredEvents()
-    expect(declared.length).toBeGreaterThan(50)
+    expect(declared.length).toBeGreaterThan(40)
     expect(declared.filter((event) => !FORWARDED_EVENTS.has(event))).toEqual([])
   })
 
-  it("projects every onboarding event", () => {
+  it("projects every onboarding event, and sends none of them as usage", () => {
     const onboarding = declaredEvents("OnboardingEvent")
     expect(onboarding).not.toEqual([])
     expect(onboarding.filter((event) => !ONBOARDING_EVENT_PROPS.has(event))).toEqual([])
+    expect(declaredEvents().filter((event) => ONBOARDING_EVENT_PROPS.has(event))).toEqual([])
   })
 
   it("gives the country and region to exactly the events the wallet declares", () => {
