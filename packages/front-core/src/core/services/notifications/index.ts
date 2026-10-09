@@ -16,6 +16,7 @@ export type {
   ReorgNotificationTarget,
   ContactAddedNotificationTarget,
   MigrationResidualsNotificationTarget,
+  InviteCreditedNotificationTarget,
 } from "./AppNotificationStore"
 export { NotificationProducerRegistry, SnapshotNotificationProducer } from "./NotificationProducer"
 export type { NotificationFeed, NotificationProducer } from "./NotificationProducer"

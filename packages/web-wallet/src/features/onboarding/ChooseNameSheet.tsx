@@ -16,7 +16,15 @@ const { standard, earned_tag } = REGISTRATION_ASK_DEPOSIT_TOTAL
 const PAY_PRICE = usdFigure(formatUnits(standard - earned_tag, 18))
 
 /** Picks a name of the user's own before the first deposit, in place of the drawn `tag`. */
-export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => void }) {
+export function ChooseNameSheet({
+  tag,
+  route: opening = "pay",
+  onClose,
+}: {
+  tag: string
+  route?: "invite" | "pay"
+  onClose: () => void
+}) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { obsidionAccount } = useAccountContext()
@@ -24,7 +32,7 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
   const [typed, setTyped] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const [route, setRoute] = useState<"invite" | "pay">("pay")
+  const [route, setRoute] = useState(opening)
   const invite = useInvite()
   const name = normalizeTag(typed)
   const fresh = name !== null && name !== tag

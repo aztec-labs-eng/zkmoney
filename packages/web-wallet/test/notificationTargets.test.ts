@@ -96,6 +96,11 @@ describe("notification target -> activity detail", () => {
     expect(notificationRoute(entry({ type: "migration.residuals" }))).toEqual({ to: "/activity" })
   })
 
+  it("opens the name sheet on Deposit for a credited invite", () => {
+    const route = notificationRoute(entry({ type: "invite.credited" }))
+    expect(route).toEqual({ to: "/deposit", state: { chooseName: "invite" } })
+  })
+
   it("opens the claim screen for a registration in flight", () => {
     expect(notificationRoute(entry({ type: "registration.pending", tag: "alice" }))).toEqual({
       to: "/claim/alice",
