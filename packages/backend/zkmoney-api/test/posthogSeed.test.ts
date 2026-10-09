@@ -163,6 +163,7 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
         "diagnostic on the deferred-broadcast path; read ad hoc, no panel of its own",
       ],
       ["onboarding_handle_checked", "its Name-check verdicts panel arrives with the name sheet"],
+      ["admission_checked", "the admission gate is gone; only old wallet builds send it"],
       ...["registration_deposit_opened", "name_sheet_opened", "name_route_chosen"].map(
         (event) =>
           [event, "the deposit screen and the name sheet do not send it yet"] as [string, string],
@@ -325,7 +326,7 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
     const allHistory: Record<string, string[]> = {
       "First observed send share": ["send_submitted"],
       "First observed swept deposit share": ["deposit_swept"],
-      "Time to first observed funding": ["deposit_funded", "deposit_swept", "wallet_entered"],
+      "Time to first observed funding": ["deposit_funded", "deposit_swept", "pxe_boot_completed"],
     }
     const insights = DASHBOARDS.flatMap((d) => d.insights)
     for (const [name, events] of Object.entries(allHistory)) {
