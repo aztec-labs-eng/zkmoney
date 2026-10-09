@@ -279,8 +279,8 @@ export const PHONE_STEPS_COPY = {
   },
   /** For Safari and Firefox on a Mac, which cannot say which macOS they run on. */
   chromeTip:
-    `On an Apple silicon Mac with macOS ${MAC_LAPTOP_CREATION_FLOOR} or later, Chrome can save ` +
-    "the passkey in Apple Passwords with no QR code.",
+    `On macOS ${MAC_LAPTOP_CREATION_FLOOR} or later, Chrome can save the passkey in Apple ` +
+    "Passwords with no QR code.",
 } as const
 
 const IPHONE_STEER = " iPhone without Google Password Manager? Use your phone instead."

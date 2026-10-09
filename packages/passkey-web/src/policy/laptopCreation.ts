@@ -11,8 +11,8 @@ import { type UserAgentInfo, atLeast, currentUserAgentInfo } from "./userAgentIn
  * Only a browser that answers Client Hints is eligible: it is the only way to read the macOS
  * version (Safari and Firefox freeze theirs) and it keeps WebKit browsers that imitate a Mac
  * (an iPad in desktop mode) on phone creation. Apple Passwords is admitted only where a Mac is
- * known to read its own synced passkey correctly: Apple Silicon at macOS 26.4.1 or later. Below
- * that an Apple answer is refused after creation.
+ * known to read its own synced passkey correctly: macOS 26.4.1 or later. Below that an Apple
+ * answer is refused after creation.
  */
 
 /** The managers a row may admit. `1password` is kept for the row edit that admits it later. */
@@ -36,7 +36,7 @@ export type LaptopCreation =
 /** A `LaptopCreation` that offers the local route. */
 export type LocalCreation = Extract<LaptopCreation, { local: true }>
 
-/** The first macOS at which an Apple Silicon Mac is known to read its own synced passkey right. */
+/** The first macOS at which a Mac is known to read its own synced passkey right. */
 export const MAC_LAPTOP_CREATION_FLOOR = "26.4.1"
 
 type Row = "macChrome" | "macEdgeBrave" | "windowsChrome"
@@ -51,7 +51,7 @@ export const WITHDRAWN: Readonly<Record<Row, readonly LocalManager[]>> = {
 const PHONE: LaptopCreation = { local: false, chromeTip: false }
 
 const appleAdmitted = (ua: UserAgentInfo): boolean =>
-  atLeast(ua.osVersionReported, MAC_LAPTOP_CREATION_FLOOR) && ua.architectureReported === "arm"
+  atLeast(ua.osVersionReported, MAC_LAPTOP_CREATION_FLOOR)
 
 function row(
   os: "macos" | "windows",

@@ -20,8 +20,6 @@ export type UserAgentInfo = {
   osVersionReported: string
   /** Present when Client Hints, not the user-agent string, supplied the OS version. */
   osVersionFromHints?: true
-  /** Client Hints `architecture` (`arm`, `x86`), a claim like the versions; absent without hints. */
-  architectureReported?: string
   browserFamily: BrowserFamily
   browserVersionReported: string
 }
@@ -32,8 +30,6 @@ export type UserAgentSnapshot = {
     platform?: string
     /** Client Hints high-entropy `platformVersion`, when the caller asked for it. */
     platformVersion?: string
-    /** Client Hints high-entropy `architecture`, when the caller asked for it. */
-    architecture?: string
     brands?: readonly { brand: string; version: string }[]
   }
 }
@@ -111,46 +107,32 @@ function browserFrom(
 }
 
 export function parseUserAgent(snapshot: UserAgentSnapshot): UserAgentInfo {
-  const architecture = snapshot.userAgentData?.architecture || undefined
-  return {
-    ...osFrom(snapshot),
-    ...(architecture ? { architectureReported: architecture } : {}),
-    ...browserFrom(snapshot),
-  }
+  return { ...osFrom(snapshot), ...browserFrom(snapshot) }
 }
 
 type NavigatorWithHints = Navigator & {
   userAgentData?: {
     platform?: string
     brands?: readonly { brand: string; version: string }[]
-    getHighEntropyValues?: (
-      hints: string[],
-    ) => Promise<{ platformVersion?: string; architecture?: string }>
+    getHighEntropyValues?: (hints: string[]) => Promise<{ platformVersion?: string }>
   }
 }
 
-/**
- * The live browser's claims; asks Client Hints for the platform version and the architecture
- * where the API exists.
- */
+/** The live browser's claims; asks Client Hints for the platform version where the API exists. */
 export async function currentUserAgentInfo(): Promise<UserAgentInfo> {
   if (typeof navigator === "undefined") return parseUserAgent({ userAgent: "" })
   const nav = navigator as NavigatorWithHints
   const hints = nav.userAgentData
   let platformVersion: string | undefined
-  let architecture: string | undefined
   try {
-    const values = await hints?.getHighEntropyValues?.(["platformVersion", "architecture"])
-    platformVersion = values?.platformVersion
-    architecture = values?.architecture
+    platformVersion = (await hints?.getHighEntropyValues?.(["platformVersion"]))?.platformVersion
   } catch {
     platformVersion = undefined
-    architecture = undefined
   }
   return parseUserAgent({
     userAgent: nav.userAgent ?? "",
     userAgentData: hints
-      ? { platform: hints.platform, brands: hints.brands, platformVersion, architecture }
+      ? { platform: hints.platform, brands: hints.brands, platformVersion }
       : undefined,
   })
 }

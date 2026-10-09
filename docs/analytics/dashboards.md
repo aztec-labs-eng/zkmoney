@@ -229,7 +229,7 @@ Caveats:
   any request is sent once per page load, so its `phone_reach` is that first cancel's. The
   campaign's "What happened?" answers (campaign dashboards) are the direct read on why sheets close.
 - **Three refusal reasons belong to a laptop creating on its own manager.** `apple_below_floor` is
-  an Apple Passwords answer on a Mac the policy does not admit for it (below macOS 26.4.1, Intel, or
+  an Apple Passwords answer where the policy does not admit it (a Mac below macOS 26.4.1, or
   a Windows row), `provider_unnamed` an answer whose id the browser withheld or zeroed, and
   `local_route_mismatch` another device answering a request for this one. All three come after a
   passkey was made (`credential_created = yes`), so each is an orphan passkey the user was told

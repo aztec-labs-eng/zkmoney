@@ -431,7 +431,6 @@ describe("copy", () => {
 
     it("tips Safari and Firefox users with the floor's own numbers", () => {
       expect(PHONE_STEPS_COPY.chromeTip).toContain("macOS 26.4.1 or later")
-      expect(PHONE_STEPS_COPY.chromeTip).toContain("Apple silicon")
       expect(PHONE_STEPS_COPY.chromeTip).toContain("no QR code")
     })
   })
