@@ -1,3 +1,4 @@
+import docsCliMd from "../content/cli.md?raw"
 import docsDepositMd from "../content/deposit.md?raw"
 import docsDesktopMd from "../content/desktop.md?raw"
 import docsFaqJson from "../content/faq.json?raw"
@@ -134,6 +135,11 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       title: "How to run a relayer — zk.money",
       markdown: docsRunARelayerMd,
       nav: { group: "Run zk.money locally", label: "How to run a relayer" },
+    },
+    "/docs/cli": {
+      title: "How to use the command line — zk.money",
+      markdown: docsCliMd,
+      nav: { group: "Run zk.money locally", label: "How to use the command line" },
     },
     // Top level, not under /docs: the Privacy Policy's own text sends readers to
     // docs.zk.money/terms, and a later move to zk.money/terms needs no path change.

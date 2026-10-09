@@ -39,6 +39,7 @@ const EXPECTED_ROUTES = [
   "/docs/how-it-works",
   "/docs/run-an-enclave",
   "/docs/run-a-relayer",
+  "/docs/cli",
   "/privacy-policy",
   "/terms",
 ]
@@ -61,6 +62,7 @@ const EXPECTED_NAV = [
       "How the desktop app works",
       "How to run an enclave",
       "How to run a relayer",
+      "How to use the command line",
     ],
   },
   { group: "Legal", labels: ["Privacy Policy", "Terms of Use"] },
