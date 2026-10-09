@@ -366,6 +366,8 @@ describe("DepositScreen — claiming gate", () => {
 
     expect(container.textContent).not.toContain("still being claimed")
     expect(tagRow()?.textContent).toBe("Your name@aliceChoose your own")
+    await act(async () => tagRow()!.querySelector("button")!.click())
+    expect(document.querySelector("dialog[aria-label='Choose your name']")).not.toBeNull()
     await act(async () => coinRow()!.click())
     expect(isActivationPromptOpen()).toBe(true)
 

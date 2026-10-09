@@ -26,6 +26,7 @@ import { useRegistrationEscalated, useTagPresentationPending } from "../onboardi
 import { RegistrationPendingError } from "../onboarding/registrationRail"
 import { useRegistrationDepositOwed } from "../onboarding/openRegistration"
 import { openActivationPrompt } from "../onboarding/activationPrompt"
+import { ChooseNameSheet } from "../onboarding/ChooseNameSheet"
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
 import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -153,6 +154,7 @@ export function DepositScreen() {
   const claiming = useTagPresentationPending()
   const escalated = useRegistrationEscalated()
   const owed = useRegistrationDepositOwed()
+  const [choosingName, setChoosingName] = useState(false)
   const { obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
   const gateway = getSipaDepositGateway()
@@ -811,7 +813,7 @@ export function DepositScreen() {
                   <button
                     type="button"
                     className="zkm-btn-reset ww-deposit__link"
-                    onClick={() => {}}
+                    onClick={() => setChoosingName(true)}
                   >
                     Choose your own
                   </button>
@@ -967,6 +969,10 @@ export function DepositScreen() {
       )}
 
       {sentRecord && <DepositDetailModal record={sentRecord} onClose={() => setSent(undefined)} />}
+
+      {choosingName && handle && (
+        <ChooseNameSheet tag={handle} onClose={() => setChoosingName(false)} />
+      )}
 
       {disclaimer && (
         <DepositPrivacyDisclaimer handle={handle} onClose={() => setDisclaimer(false)} />
