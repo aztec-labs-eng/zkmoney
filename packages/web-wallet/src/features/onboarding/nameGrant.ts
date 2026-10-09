@@ -56,6 +56,11 @@ export function stashInboundNameGrant(): void {
   window.history.replaceState(window.history.state, "", url)
 }
 
+/** The grant behind a tag the claim server drew for this signup; the claim spends it like a link's. */
+export function stashDrawnGrant(handle: string, token: string): void {
+  writeGrant({ token, handle })
+}
+
 export function nameGrantToken(handle?: string): string | undefined {
   const grant = storedGrant()
   if (grant && !grant.handle) {
