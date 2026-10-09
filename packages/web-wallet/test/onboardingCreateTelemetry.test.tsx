@@ -9,8 +9,10 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@obsidion/core/constants"
 import {
+  CHROME_REFUSAL_COPY,
   LaptopPasskeyRefusedError,
   NoPrfError,
+  PhoneRequiredError,
   markPasskeyWritten,
   type LaptopCreation,
 } from "@obsidion/passkey-web"
@@ -596,6 +598,21 @@ describe("signup create on this computer — passkey telemetry", () => {
     ])
   })
 
+  it("a passkey saved on this computer is pointed at Chrome where the sheet said Chrome could keep it", async () => {
+    h.probeLaptopCreation.mockResolvedValue({ local: false, chromeTip: "gpm" })
+    refusedCreate(GPM_ANSWER, () =>
+      markPasskeyWritten(
+        new PhoneRequiredError({ providerName: "Windows Hello", ceremony: "create" }),
+      ),
+    )
+    await pressLabel("landing-signin")
+    await deposit()
+    expect(variant()).toBe("phone")
+    await press(() => byTestId("phone-steps-continue"))
+    expect(byTestId("create-refused")!.dataset.reason).toBe("PhoneRequiredError")
+    expect(byTestId("passkey-chrome-advice")!.textContent).toBe(CHROME_REFUSAL_COPY)
+  })
+
   it("an Apple answer below the floor is refused on a card that leads back to the sheet", async () => {
     refusedCreate(APPLE_ANSWER, () =>
       markPasskeyWritten(new LaptopPasskeyRefusedError("apple", ["gpm"])),
@@ -614,6 +631,7 @@ describe("signup create on this computer — passkey telemetry", () => {
     const card = byTestId("create-refused")!
     expect(card.dataset.reason).toBe("LaptopPasskeyRefusedError")
     expect(byTestId("passkey-apple-floor")).not.toBeNull()
+    expect(byTestId("passkey-chrome-advice")).toBeNull()
     expect(byTestId("passkey-leftover")).not.toBeNull()
     expect(byTestId("passkey-phone")).not.toBeNull()
     // Try again: the sheet, on this computer, not the browser's prompt.

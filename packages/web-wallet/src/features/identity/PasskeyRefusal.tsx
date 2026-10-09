@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import type { SignInRoute } from "@obsidion/core/types"
 import {
   APPLE_FLOOR_COPY,
+  CHROME_REFUSAL_COPY,
   type DevicePosture,
   EXTENSION_ADVICE_COPY,
   IN_APP_BROWSER_ROWS,
@@ -38,6 +39,8 @@ export type RouteRefusal = RefusalState & {
   extensionAdvice?: boolean
   /** Apple Passwords was refused below the macOS floor, so the card links the docs entry that says why. */
   belowMacFloor?: boolean
+  /** The passkey was saved on this computer where only Chrome can keep one, so the card names Chrome. */
+  chromeAdvice?: boolean
   /** The creation route that was refused and the reach the gate probed, so the card can offer the phone. */
   route?: SignInRoute
   reach?: PhoneReach
@@ -306,6 +309,14 @@ export function PasskeyRefusal({
         {row.message ?? error.message}
       </p>
       {error.belowMacFloor && <AppleFloorLine />}
+      {error.chromeAdvice && (
+        <p
+          className="ww-paylink-summary__caption ww-passkey-refusal__message"
+          data-testid="passkey-chrome-advice"
+        >
+          {CHROME_REFUSAL_COPY}
+        </p>
+      )}
       {error.leftover && <LeftoverPasskeyLine />}
       {error.extensionAdvice && (
         <p
