@@ -82,6 +82,21 @@ const toFrCandidates = (prf: PrfCandidates): RecoverPasskeyResult["candidates"] 
   second: prf.second && deriveMskFromPrfOutput(prf.second),
 })
 
+const PROBE_WAIT_MS = 1000
+
+/** `probe`'s answer, or `fallback` when the browser has not given one in time to open the sheet. */
+async function answeredInTime<T>(probe: Promise<T>, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expired = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), PROBE_WAIT_MS)
+  })
+  try {
+    return await Promise.race([probe, expired])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Which passkey a recovery ceremony asks for; `discover` leaves the browser's list open. `signal`
  * ends the assertion — sheet, queue and retries — wherever it is. `own` is the attempt the requests
@@ -473,19 +488,21 @@ export class WebAlphaAuthService implements AlphaAuthService {
   /**
    * Whether this browser can hand a ceremony to a phone. Asked by the screens on laptop posture
    * before the phone explainer; the ceremonies themselves never ask. Off under the e2e seam, whose
-   * virtual authenticators report no hybrid transport.
+   * virtual authenticators report no hybrid transport. A browser that never answers reads as
+   * unknown, which keeps the phone's steps.
    */
   async probePhoneReach(): Promise<PhoneReach> {
     if (!this.probeEnabled) return "unknown"
-    return currentPhoneReach(this.posture())
+    return answeredInTime(currentPhoneReach(this.posture()), "unknown")
   }
 
   /**
    * Whether this laptop may create the passkey on its own password manager, and with which. Asked
    * by the gate before the creation sheet; never stored here, so a cancelled attempt leaves nothing.
+   * A browser that never answers gets phone creation.
    */
   probeLaptopCreation(): Promise<LaptopCreation> {
-    return this.laptopCreation()
+    return answeredInTime(this.laptopCreation(), { local: false, chromeTip: false })
   }
 
   /** The snapshot the gate decided from, for the creation that follows at once. */
