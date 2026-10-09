@@ -9,7 +9,7 @@ import { createErrorReportsRouter } from "../src/routes/errorReports.js"
 import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
-  HANDOFF_EVENT_PROPS,
+  ONBOARDING_EVENT_PROPS,
   VIEWER_GEO_HEADER,
   VIEWER_GEO_PROPS,
   WALLET_USAGE_EVENTS,
@@ -121,7 +121,8 @@ describe("eligible events", () => {
       "campaign_landing_view",
       "campaign_wallet_handoff",
       "campaign_reserved",
-      ...HANDOFF_EVENT_PROPS.keys(),
+      "handoff_received",
+      "handoff_adopted",
     ]) {
       expect(WALLET_USAGE_EVENTS.has(event), event).toBe(false)
     }
@@ -264,7 +265,7 @@ describe("POST /events with the proxy's geography header", () => {
     expect(stored()).toEqual({ path: "/claim" })
   })
 
-  it.each([...HANDOFF_EVENT_PROPS.keys()])(
+  it.each([...ONBOARDING_EVENT_PROPS.keys()])(
     "stores %s at the hour with no geography, whatever the envelope",
     async (event) => {
       await post({ event, ...wallet, props: { geo_country: "FR" } }, "US-CA")
