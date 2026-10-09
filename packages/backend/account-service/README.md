@@ -91,7 +91,8 @@ binding for its key, like any grant.
 `ensDomain` is the caller's because a deployment may leave the wire domain to the app; where the
 profile pins one, another is a `403 domain_mismatch`. The first label is always the drawn tag, so
 the domain cannot steer a draw onto a chosen name. The route has its own budget: 10 draws per viewer
-per 10 minutes.
+(one IPv4 address or IPv6 /64) per 10 minutes, and 300 a minute per replica, which holds even while
+the limiter store is down.
 
 **`POST /domain/entitlements` needs a bearer token, and is unmounted without one.** The campaign
 writes the row server-to-server when a user reaches a qualifying state; no user request reaches this
