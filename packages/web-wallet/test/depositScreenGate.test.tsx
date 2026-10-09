@@ -128,6 +128,9 @@ const { getBroadcastLedger, resetBroadcastsForTests } = await import(
   "../src/features/broadcasts/broadcasts"
 )
 const { getConfig } = await import("../src/config/env")
+const { isActivationPromptOpen, resetActivationPrompt } = await import(
+  "../src/features/onboarding/activationPrompt"
+)
 import { seedBootConfig } from "./seedBootConfig"
 
 /**
@@ -141,7 +144,7 @@ describe("DepositScreen — claiming gate", () => {
   let container: HTMLDivElement
   let root: Root
 
-  async function seedPendingClaim() {
+  async function seedPendingClaim(over: { fundedAt?: number } = { fundedAt: Date.now() }) {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     const store = getPendingStore()
@@ -159,6 +162,7 @@ describe("DepositScreen — claiming gate", () => {
         phase: "awaiting_deposit",
         retries: 0,
         startTime: Date.now(),
+        ...over,
       },
     )
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
@@ -192,6 +196,7 @@ describe("DepositScreen — claiming gate", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetBroadcastsForTests()
+    resetActivationPrompt()
     l1.account = null
     l1.pickerOpen = false
     container = document.createElement("div")
@@ -348,6 +353,24 @@ describe("DepositScreen — claiming gate", () => {
     expect(connect!.disabled).toBe(true)
 
     await act(async () => connect!.click())
+    expect(l1.connect).not.toHaveBeenCalled()
+    expect(depositAddress).not.toHaveBeenCalled()
+  })
+
+  it("opens the registration's deposit from the coins and the connect link while the name is owed its deposit", async () => {
+    await seedPendingClaim({})
+    await render()
+
+    expect(container.textContent).not.toContain("still being claimed")
+    await act(async () => coinRow()!.click())
+    expect(isActivationPromptOpen()).toBe(true)
+
+    resetActivationPrompt()
+    const connect = container.querySelector<HTMLButtonElement>(
+      "[data-testid='deposit-connect-link']",
+    )
+    await act(async () => connect!.click())
+    expect(isActivationPromptOpen()).toBe(true)
     expect(l1.connect).not.toHaveBeenCalled()
     expect(depositAddress).not.toHaveBeenCalled()
   })

@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom"
 import { depositOwed } from "@obsidion/front-core"
 import { Card, GradientHeroCard, Icon, NumberedStepRow } from "@obsidion/web-ds"
 import { activationSteps, type ActivationStep } from "./activationSteps"
@@ -33,6 +34,7 @@ function stepClass(step: ActivationStep, next: ActivationStep | undefined): stri
 
 /** Home's lead while the tag is pending: what is done, the deposit it needs, and what remains. */
 export function ActivationHome() {
+  const navigate = useNavigate()
   const open = useOpenRegistration()
   if (!open || open.stage === "failed") return null
   const steps = activationSteps({ deposited: !depositOwed(open.stage), ownTag: false })
@@ -69,7 +71,7 @@ export function ActivationHome() {
                     type="button"
                     className="zkm-btn-reset ww-activation__cta"
                     data-testid="activation-deposit"
-                    onClick={openActivationPrompt}
+                    onClick={() => navigate("/deposit")}
                   >
                     Deposit now
                     <Icon name="arrow-right" size={14} />
