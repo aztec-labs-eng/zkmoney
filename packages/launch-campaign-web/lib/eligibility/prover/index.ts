@@ -23,36 +23,39 @@ interface Pending {
   reject: (err: Error) => void
 }
 
+export class ProofNetworkError extends Error {}
+
 let worker: Worker | null = null
 let nextId = 0
 const pending = new Map<number, Pending>()
 
 /** A dead worker (failed WASM load, OOM, crash) never answers: reject everything pending and
  * drop the worker so the next generateProof spins up a fresh one (that is the retry path). */
-function failAllPending(message: string): void {
+function failAllPending(error: Error): void {
   const jobs = [...pending.values()]
   pending.clear()
   worker?.terminate()
   worker = null
-  for (const job of jobs) job.reject(new Error(message))
+  for (const job of jobs) job.reject(error)
 }
 
 function getWorker(): Worker {
   if (!worker) {
     worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })
     worker.onmessage = (event: MessageEvent) => {
-      const { id, ok, proof, error } = event.data
+      const { id, ok, proof, error, network } = event.data
       const job = pending.get(id)
       if (!job) return
       pending.delete(id)
       if (ok) job.resolve(proof as Hex)
-      else job.reject(new Error(error ?? "proving failed"))
+      else job.reject(network ? new ProofNetworkError(error) : new Error(error ?? "proving failed"))
     }
     worker.onerror = (event: ErrorEvent) => {
-      failAllPending(event.message ? `proving worker error: ${event.message}` : "proving worker crashed")
+      if (event.message) failAllPending(new Error(`proving worker error: ${event.message}`))
+      else failAllPending(new ProofNetworkError("proving worker failed to load"))
     }
     worker.onmessageerror = () => {
-      failAllPending("proving worker message error")
+      failAllPending(new Error("proving worker message error"))
     }
   }
   return worker
