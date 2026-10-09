@@ -158,16 +158,16 @@ export function analyticsEnabled(): boolean {
 }
 
 /**
- * Consent disclosure, shared by the onboarding modal and the Settings caption so the two can't
+ * Consent disclosure, shared by the consent prompt and the Settings caption so the two can't
  * drift. Paylink events carry amount ranges and a hashed link identifier (derived from the link's
  * tagging public key), so neither may promise that amounts are never sent — "anonymized link
- * identifier" is the honest phrasing.
+ * identifier" is the honest phrasing. Both name the onboarding counts, which no answer turns off.
  */
 export const ANALYTICS_CONSENT_COPY =
-  "Share anonymous data on usage events — like onboarding progress, timings, and paylink activity shown in amount ranges (e.g., “under $50”) linked to an anonymized ID. Exact amounts, addresses, or tags are never shared. You can update this anytime in settings."
+  "Share anonymous data on how you use the wallet — like timings and paylink activity shown in amount ranges (e.g., “under $50”) linked to an anonymized ID. Exact amounts, addresses, or tags are never shared. Signup steps are always counted, with no ID. You can update this anytime in settings."
 
 export const ANALYTICS_SETTINGS_COPY =
-  "Anonymous events only — onboarding progress, timings, and payment-link activity as amount ranges tied to an anonymized link identifier. Never exact amounts, addresses, or tags."
+  "Anonymous usage events only — timings and payment-link activity as amount ranges tied to an anonymized link identifier. Never exact amounts, addresses, or tags. Signup steps are always counted, with no identifier."
 
 const BASE_ID_KEY = "zkm_bid"
 /** Storage keys of the pre-base independent random ids; unread now, deleted when the base is minted. */
