@@ -20,7 +20,7 @@ import type { Hex } from "viem"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig, type WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
-import { showReportableError } from "../errors/errorModal"
+import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
 import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
 import { fireEvent } from "../lib/analytics"
 import { isActiveTab } from "../platform/storage/activeTab"
@@ -259,6 +259,8 @@ export function describeBootError(e: unknown): BootError {
       message: "Check the URL and your connection, then retry.",
     }
   }
+  const outOfMemory = outOfMemoryCopy(e)
+  if (outOfMemory) return { kind: "other", title: outOfMemory.title, message: outOfMemory.message }
   return {
     kind: "other",
     title: "zk.money failed to start",
@@ -284,7 +286,11 @@ export function reportBootFailure(
   // The inline copy names no cause; devtools keeps the transport error.
   if (e instanceof NodeUnreachableError) console.error(e.message, e.cause)
   // The identity refusals render in place with their exits.
-  if (kind === "other") showReportableError(e, "pxe:boot", { title })
+  if (kind === "other")
+    showReportableError(e, "pxe:boot", {
+      title,
+      retry: { label: "Reload page", run: () => void reloadPage() },
+    })
 }
 
 /** The store the active tab opened for the PXE, or none in demo mode, which boots no PXE. */
