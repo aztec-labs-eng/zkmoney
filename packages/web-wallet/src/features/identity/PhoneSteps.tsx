@@ -80,7 +80,11 @@ function TipRow({
         {mark}
         {label}
       </button>
-      <div className="ww-phone-steps__tip" role="tooltip" id={id}>
+      <div
+        className={gold ? "ww-phone-steps__tip ww-phone-steps__tip--gold" : "ww-phone-steps__tip"}
+        role="tooltip"
+        id={id}
+      >
         {children}
       </div>
     </div>
