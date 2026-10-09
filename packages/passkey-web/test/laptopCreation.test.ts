@@ -52,6 +52,17 @@ const windows = (brand = chrome) =>
     },
   })
 
+/** Chrome on Linux as it answers Client Hints: the platform's name and an empty version. */
+const linux = (brand = chrome) =>
+  parseUserAgent({
+    userAgent: LINUX_CHROME_UA,
+    userAgentData: {
+      platform: "Linux",
+      platformVersion: "",
+      brands: [brand, { brand: "Chromium", version: "155" }],
+    },
+  })
+
 const phone: LaptopCreation = { local: false, chromeTip: false }
 
 describe("laptopCreationFor", () => {
@@ -112,14 +123,34 @@ describe("laptopCreationFor", () => {
     ).toEqual(phone)
   })
 
+  it("offers Linux Chrome Google Password Manager on its platform claim, which carries no version", () => {
+    const expected = { local: true, os: "linux", managers: ["gpm"], withdrawn: [] }
+    expect(laptopCreationFor(linux())).toEqual(expected)
+    expect(
+      laptopCreationFor(
+        parseUserAgent({
+          userAgent: LINUX_CHROME_UA,
+          userAgentData: { platformVersion: "6.1.0" },
+        }),
+      ),
+    ).toEqual(expected)
+  })
+
+  it("keeps Linux without Client Hints, and its other browsers, on phone creation", () => {
+    expect(laptopCreationFor(parseUserAgent({ userAgent: LINUX_CHROME_UA }))).toEqual(phone)
+    expect(
+      laptopCreationFor(parseUserAgent({ userAgent: LINUX_CHROME_UA, userAgentData: {} })),
+    ).toEqual(phone)
+    expect(laptopCreationFor(linux(edge))).toEqual(phone)
+    expect(laptopCreationFor(linux(brave))).toEqual(phone)
+  })
+
   it("keeps other systems on phone creation", () => {
-    for (const userAgent of [LINUX_CHROME_UA, CROS_UA]) {
-      expect(
-        laptopCreationFor(
-          parseUserAgent({ userAgent, userAgentData: { platformVersion: "6.1.0" } }),
-        ),
-      ).toEqual(phone)
-    }
+    expect(
+      laptopCreationFor(
+        parseUserAgent({ userAgent: CROS_UA, userAgentData: { platformVersion: "6.1.0" } }),
+      ),
+    ).toEqual(phone)
     expect(
       laptopCreationFor(
         parseUserAgent({
@@ -147,6 +178,7 @@ describe("laptopCreationFor", () => {
       macChrome: [],
       macEdgeBrave: [],
       windowsChrome: [],
+      linuxChrome: [],
       ...overrides,
     })
 
@@ -171,6 +203,7 @@ describe("laptopCreationFor", () => {
 
     it("needs Google Password Manager on Windows", () => {
       expect(laptopCreationFor(windows(), withdrawn({ windowsChrome: ["gpm"] }))).toEqual(phone)
+      expect(laptopCreationFor(linux(), withdrawn({ linuxChrome: ["gpm"] }))).toEqual(phone)
     })
 
     it("drops the Chrome tip while Apple is withdrawn", () => {
@@ -183,7 +216,12 @@ describe("laptopCreationFor", () => {
     })
 
     it("ships with nothing withdrawn", () => {
-      expect(WITHDRAWN).toEqual({ macChrome: [], macEdgeBrave: [], windowsChrome: [] })
+      expect(WITHDRAWN).toEqual({
+        macChrome: [],
+        macEdgeBrave: [],
+        windowsChrome: [],
+        linuxChrome: [],
+      })
     })
   })
 })
