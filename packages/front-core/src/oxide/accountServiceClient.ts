@@ -138,6 +138,9 @@ export const INVITE_PREIMAGE = (
   code = "",
 ): string => `OBSIDION_ACCT_AUTH_V1:INVITE_${route}:${subject.toLowerCase()}:${timestamp}:${code}`
 
+/** The account-service invite code format, which the campaign's codes share. */
+export const INVITE_CODE = /^[bcdfghjkmnpqrstvwxz2-9]{7}$/
+
 export interface InviteStatus {
   pending: number
   credited: number

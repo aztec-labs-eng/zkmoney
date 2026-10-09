@@ -111,6 +111,7 @@ import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
 import {
+  accountServiceFor,
   buildRetrySignDeps,
   checkpointRegistrationTerms,
   claimTag,
@@ -125,6 +126,7 @@ import {
   type PasskeyHints,
 } from "./oxideOnboarding"
 import { clearNameGrant, scopeNameGrant, stashDrawnGrant } from "./nameGrant"
+import { attributeStashedInvite } from "./inviteCode"
 import { drawTag, routeGrantIsCurrent } from "./nameAvailability"
 import {
   abandonPendingRegistration,
@@ -283,6 +285,8 @@ export interface OnboardingScreenProps {
    *  asset layer (`PaylinkOnboardingScreen`). Ordinary onboarding runs outside that layer and
    *  passes none. */
   paylinkKit?: PaylinkKit
+  /** Opened from a friend's invite link with a well-formed code. */
+  invited?: boolean
 }
 
 export function OnboardingScreen({
@@ -291,6 +295,7 @@ export function OnboardingScreen({
   inviteHeader,
   onExit,
   paylinkKit,
+  invited = false,
 }: OnboardingScreenProps) {
   // `/claim/:handle` is the only tag source that skips the invitation step's own check. Folded
   // because registration hashes a tag as typed while every resolver folds first, then dropped if it
@@ -804,6 +809,7 @@ export function OnboardingScreen({
       keysRef.current = keys
       addressRef.current = keys.account.getAddress().toString()
       if (gen !== opGen.current) return
+      void attributeStashedInvite(() => accountServiceFor(config, keys))
       if (resumeTicketWithKeys(keys, previousStorageId)) return
       if (reloadIfSessionSwitched(previousStorageId, addressRef.current)) return abandonOp()
       fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode })
@@ -2831,6 +2837,7 @@ export function OnboardingScreen({
       {freshStart ? (
         <CreateWalletStep
           busy={inviteBusy}
+          invited={invited}
           notice={step === "invite" ? inviteNotice : undefined}
           onCreate={() => void createDrawnWallet()}
           onLogIn={logIn}

@@ -66,6 +66,13 @@ describe("CreateWalletStep", () => {
     expect(onLogIn).toHaveBeenCalledTimes(1)
   })
 
+  it("names the invite above the title only for an invited visitor", async () => {
+    await render()
+    expect(container.textContent).not.toContain("A friend invited you")
+    await render({ invited: true })
+    expect(container.firstElementChild?.firstElementChild?.textContent).toBe("A friend invited you")
+  })
+
   it("holds the button while the draw runs, with a cancel, and shows a failed draw", async () => {
     await render({ busy: true })
     expect(button("Create wallet").disabled).toBe(true)

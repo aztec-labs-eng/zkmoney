@@ -4,12 +4,15 @@ import type { InviteNotice } from "./TagAvailabilityNotes"
 /** The landing for a visitor with nothing here yet: the claim server draws their tag. */
 export function CreateWalletStep({
   busy,
+  invited,
   notice,
   onCreate,
   onLogIn,
   onCancel,
 }: {
   busy: boolean
+  /** The visitor opened a friend's invite link. */
+  invited?: boolean
   /** The draw failed; renders under the button. */
   notice?: InviteNotice
   onCreate: () => void
@@ -19,6 +22,11 @@ export function CreateWalletStep({
 }) {
   return (
     <div className="ww-invite__content">
+      {invited && (
+        <span className="ww-invite__pill" style={{ marginBottom: 16 }}>
+          A friend invited you
+        </span>
+      )}
       <h1 className="ww-invite__title" style={{ marginBottom: 28 }}>
         Your money, private by default
       </h1>
