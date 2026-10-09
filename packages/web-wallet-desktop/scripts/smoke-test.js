@@ -25,7 +25,7 @@ const {
 } = require("../src/config")
 const probeModule = require("../src/probe")
 const { probeConfigProfile } = probeModule
-const { upstreamPathFor } = require("../src/proxy")
+const { matchProxy, upstreamPathFor } = require("../src/proxy")
 const { createL1SubmitBridge, SUBMISSION_TTL_MS } = require("../src/l1SubmitBridge")
 const { renderL1SubmitPage, renderL1SubmitGonePage } = require("../src/l1SubmitPage")
 const {
@@ -133,6 +133,12 @@ async function main() {
     assert.equal(committed.localPort, 5173)
     assert.ok(committed.proxies["/svc/enclave"])
     assert.ok(committed.proxies["/svc/account"])
+    // Savings' co-signer has its own enclave, matching vite's /svc/enclave-sky proxy.
+    assert.deepEqual(matchProxy("/svc/enclave-sky/rpc", committed.proxies), {
+      prefix: "/svc/enclave-sky",
+      target: "http://localhost:5072",
+    })
+    assert.equal(matchProxy("/svc/enclave/rpc", committed.proxies).target, "http://localhost:5071")
 
     // configuration settings: save/load round-trip, validation, env precedence, reset-to-empty
     const endpointsFile = path.join(temporaryDirectory, "endpoints.json")
