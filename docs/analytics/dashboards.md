@@ -26,21 +26,23 @@ space, never joinable to a device.
 
 ## What consent lets the dashboards see
 
-Ordinary wallet events and paylink lifecycle events leave the device only from a browser whose `analyticsConsent` is on. It is off by default, and the wallet asks for it once, at the end of signup. Events from before an answer are dropped, not buffered, and are never sent later. Only the identifier-free signup stream (signup passkey results and the campaign hand-off diagnostics), the paylink-web landing beacon and the campaign pings report without it.
+The wallet's analytics have two streams ([Onboarding funnel and usage analytics](./signup-funnel-events.md)).
 
-So every device panel counts consenting browsers, and a missing step is not drop-off unless the same browser had consented before that step. In particular:
+- **Onboarding**, from the "Create wallet" screen to the confirmed tag, is always on. Its events carry no identifier: no session id, no viewport, no cookie, no user agent. The API stores them at the UTC hour and the hourly job sends them under `distinct_id: "anonymous"`, so they count signups, not people.
+- **Usage**, everything after onboarding, and paylink lifecycle events leave the device only from a browser whose `analyticsConsent` is on. It is off by default. The wallet asks once, when onboarding ends: the identity holds a confirmed tag, or the wallet has no tag. Settings keeps the toggle. Events from before an answer are dropped, not buffered, and are never sent later.
 
-- A first signup is invisible until its end. `onboarding_started`, `onboarding_account_created`, the tag events, `onboarding_completed` and the registration deposit steps are sent only from a browser that answered the prompt before this signup began (a second wallet, or a name registered later). A first signup is first seen at `wallet_entered`, which fires as it leaves for the wallet with consent granted; a signup that declined sends nothing. A signup resumed after a reload sends it when its registration lets it into the wallet. A browser sends it once per account: a registration it already entered, pending or after logging out of it, sends nothing more. The resumed exit asks nothing, so a resumed signup is counted only from a browser that had already consented, and one that finishes through sign-in (`/enter`) is not counted.
+The paylink-web landing beacon, the campaign pings and the hand-off diagnostics also report without consent, with no identifier.
+
+So every device panel counts consenting browsers, and a missing usage step is not drop-off unless the same browser had consented before that step. In particular:
+
 - A first boot is invisible: `pxe_boot_completed` for a new wallet fires before its consent answer, so its first recorded session starts at a later boot.
-- A visitor without an account is never asked. Their link open, route choice and cash-out to Ethereum report only if the browser consented earlier (for example, it holds or held another wallet). A pending cash-out report is kept with the browser's active account data, so one that signs up or in before the burn mines is not reported. A first-time visitor who signs up to receive a link is seen from the Home claim prompt on, after the signup's answer.
+- A visitor without an account is never asked. Their link open, route choice and cash-out to Ethereum report only if the browser consented earlier (for example, it holds or held another wallet). A pending cash-out report is kept with the browser's active account data, so one that signs up or in before the burn mines is not reported.
 - A golden-ticket signup claims its link during signup, so that claim is not sent.
-- A returning user who signs in on a new browser is never asked; they report only after turning analytics on in Settings.
-
-The campaign hand-off diagnostics, `handoff_received` and `handoff_adopted`, go on that same identifier-free signup stream whatever the answer: closed props, no session id, no cookie, stored at the hour. They count hand-off receipts and key sources in aggregate and are never a signup ([Campaign dashboards](./campaign-dashboards.md), Hand-off health).
+- A returning user who signs in on a new browser is asked once their identity holds no pending tag.
 
 Consented wallet events also carry the browser's approximate country and first-level region (see [Wallet geography](#8-wallet-geography)). No other stream carries them, whatever its consent answer.
 
-Nothing here can be recovered by replaying earlier behavior after consent, and the wallet does not try. Measuring first-signup conversion would need an identifier-free stream designed for it, as the signup passkey results already have; no such stream exists for the signup steps.
+Nothing here can be recovered by replaying earlier behavior after consent, and the wallet does not try.
 
 ## Dashboards
 
