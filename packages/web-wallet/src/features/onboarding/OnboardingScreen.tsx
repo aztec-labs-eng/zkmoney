@@ -136,9 +136,8 @@ import {
   registrationTermsAreInUse,
   runDetectionTick,
 } from "./webRegistration"
-import { activationPromptDismissed, openActivationPrompt } from "./activationPrompt"
 import { noteRegistrationDepositSeen } from "./registrationRailSync"
-import { useRegistrationStage } from "./openRegistration"
+import { readRegistrationStage, useRegistrationStage } from "./openRegistration"
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { InvitationChrome } from "./InvitationChrome"
 import { CreateWalletStep } from "./steps/CreateWalletStep"
@@ -338,21 +337,18 @@ export function OnboardingScreen({
   const go = (to: string) => navigate(to, { replace: true, ...(next ? { state: { next } } : {}) })
   // A leftover inbound stash still claims on Home, unless a signup's own claim is spending it.
   /**
-   * Home paints, and a name still owed its deposit raises the activation sheet on arrival, which owes
-   * its broadcast. A name a payment link funds raises nothing: Home claims the link itself and the
-   * hero carries it.
+   * A name still owed its deposit lands on the deposit screen, which owes its broadcast. A name a
+   * payment link funds lands on Home, which claims the link itself.
    */
   const intoWallet = () => {
-    go(peekClaimStash() ? "/" : next ?? "/")
     const rec = getPendingStore().current()
-    if (
-      rec &&
-      (rec.phase === "awaiting_deposit" || rec.phase === "funded") &&
-      !activationPromptDismissed(rec) &&
+    const owed =
+      rec?.phase === "awaiting_deposit" &&
+      depositOwed(readRegistrationStage(rec)) &&
+      !hasDepositAdmission(rec) &&
+      rec.replaced?.refunded !== true &&
       !pendingTicketRegistration()
-    ) {
-      openActivationPrompt()
-    }
+    go(peekClaimStash() ? "/" : next ?? (owed ? "/deposit" : "/"))
   }
 
   // Any open record lands on the pending step, whether or not its op reached the bundler: the tag
@@ -1143,9 +1139,8 @@ export function OnboardingScreen({
 
   /**
    * Route a claim outcome: custody completes the signup; pending is resumable, never failure copy.
-   * A reduced (earned) schedule with no deposit intent enters now, and the activation sheet on Home
-   * asks for a deposit still owed. Only a
-   * signup that chose the deposit up front waits on the wizard's own pending step.
+   * A reduced (earned) schedule with no deposit intent enters now, and the deposit screen asks
+   * for a deposit still owed. Only a signup that chose the deposit up front waits on the wizard's own pending step.
    *
    * A ticket-funded signup enters at once too: Home owes the SIPA's broadcast, then claims the link
    * and funds the registration in one batch once it lands, and the bell carries the claim. Every

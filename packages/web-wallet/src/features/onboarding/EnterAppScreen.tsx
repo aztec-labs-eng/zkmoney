@@ -83,7 +83,6 @@ import {
   type EnteredClaim,
   type EnterResult,
 } from "./oxideOnboarding"
-import { openActivationPrompt } from "./activationPrompt"
 import { boundNameGrantOwner, reservedNameHashes } from "./recoveryProbes"
 import { probeNameAvailability } from "./nameAvailability"
 import { saveRegistrationTerms } from "./registrationTerms"
@@ -450,7 +449,7 @@ export function EnterAppScreen() {
   /**
    * The signup a reservation names, picked back up where the sign-in landed: the claim server
    * replays the claim and re-signs the same terms, so the record derives the address any deposit
-   * already went to, and the wallet opens on its activation sheet the way the signup would have. A
+   * already went to, and the wallet opens on the deposit screen the way the signup would have. A
    * claim that cannot be replayed leaves the card whose way on is the signup itself.
    */
   const resumeClaim = async (result: Unclaimed, tag: string, entry: Entry) => {
@@ -476,13 +475,12 @@ export function EnterAppScreen() {
         ticket: null,
       }),
     )
-    // The activation sheet this opens shows the address and owes its broadcast.
+    // The deposit screen shows the address and owes its broadcast.
     if (!live()) return
     setObsidionAccount(result.account)
     await saveWalletIdentity({ handle: tag, address, claimedAt: Date.now(), pending: true }, live)
     if (!live()) return
-    openActivationPrompt()
-    navigate(peekClaimStash() ? "/" : next ?? "/", { replace: true })
+    navigate(peekClaimStash() ? "/" : next ?? "/deposit", { replace: true })
   }
 
   /**

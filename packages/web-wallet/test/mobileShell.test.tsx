@@ -19,9 +19,6 @@ const state = vi.hoisted(() => ({
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
 )
-vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
-  RegistrationDepositPrompt: () => null,
-}))
 vi.mock("../src/features/onboarding/openRegistration", () => ({
   useRegistrationDepositOwed: () => state.owed,
 }))
