@@ -134,7 +134,7 @@ function laptopRefusalLead(kind: LaptopRefusalKind, appleWithdrawn: boolean): st
     return appleWithdrawn
       ? "Apple Passwords isn't available for a wallet on this browser yet."
       : "Apple Passwords on this Mac can't be used for a wallet yet: it needs macOS " +
-          `${MAC_LAPTOP_CREATION_FLOOR} or later on an Apple silicon Mac.`
+          `${MAC_LAPTOP_CREATION_FLOOR} or later.`
   }
   if (kind === "unnamed") {
     return "zk.money couldn't tell which passkey manager saved this one, so it can't use it."
