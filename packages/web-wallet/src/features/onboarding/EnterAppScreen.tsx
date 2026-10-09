@@ -19,14 +19,16 @@ import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import {
   NoWalletForPasskeyError,
   currentDevicePosture,
+  currentUserAgentInfo,
+  currentUserAgentInfoSync,
   extensionAnswersPasskeys,
   inAppBrowserRefusal,
   isPasskeyPolicyError,
   type ExtensionAdviceKind,
-  type OsFamily,
-  parseUserAgent,
   type PasskeyAttemptHandle,
   type PasskeyClassification,
+  systemProviderPossible,
+  type UserAgentInfo,
 } from "@obsidion/passkey-web"
 import { peekAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
@@ -165,18 +167,16 @@ const NO_RETRY = new Set<string>([
   NO_PASSKEY_RECORDED,
 ])
 
-/** The systems whose passkey-provider setting the advice names; 1Password registers on both. */
-const SYSTEM_PROVIDER_OS: ReadonlySet<OsFamily> = new Set(["macos", "windows"])
-
 /**
  * A sign-in refused for want of key material, on a system where 1Password can be the passkey
  * provider, while an extension answers the page's sign-ins gets the extension advice. The check
  * cannot say the extension answered this request, so the line is advice beside the refusal.
  */
-const extensionAdviceFor = (e: { name: string }): ExtensionAdviceKind | undefined =>
-  e.name === "NoPrfError" &&
-  SYSTEM_PROVIDER_OS.has(parseUserAgent({ userAgent: navigator.userAgent }).osFamily) &&
-  extensionAnswersPasskeys("get")
+const extensionAdviceFor = (
+  e: { name: string },
+  browser: UserAgentInfo,
+): ExtensionAdviceKind | undefined =>
+  e.name === "NoPrfError" && systemProviderPossible(browser) && extensionAnswersPasskeys("get")
     ? "no-key-material"
     : undefined
 
@@ -388,10 +388,21 @@ export function EnterAppScreen() {
     [cancelGate],
   )
 
+  // The OS version the extension advice turns on comes from Client Hints; the user-agent string's
+  // claims stand until they answer.
+  const browser = useRef(currentUserAgentInfoSync())
+  useEffect(() => {
+    void currentUserAgentInfo().then((info) => (browser.current = info))
+  }, [])
+
   // A refusal is not an error to report, but it is a failed entry for the funnel.
   const refuse = (e: Error, action: Entry["action"] = "enter") => {
     fireEvent("action_failed", { action, code: failureCode(e) })
-    setRefusal({ name: e.name, message: e.message, extensionAdvice: extensionAdviceFor(e) })
+    setRefusal({
+      name: e.name,
+      message: e.message,
+      extensionAdvice: extensionAdviceFor(e, browser.current),
+    })
   }
   const failByTag = (outcome: keyof typeof BY_TAG_FAILURE_CODES) =>
     fireEvent("action_failed", { action: "enter:by-tag", code: BY_TAG_FAILURE_CODES[outcome] })

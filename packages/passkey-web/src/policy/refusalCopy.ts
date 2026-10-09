@@ -483,8 +483,9 @@ export type ExtensionAdviceKind = "no-key-material" | "unnamed"
 
 const ONEPASSWORD_SYSTEM_PROVIDER =
   "If you use 1Password, turn it on in System Settings > General > AutoFill & Passwords (on " +
-  "Windows, in Settings > Passkeys), then dismiss the extension's pop-up so your browser's own " +
-  "prompt offers 1Password."
+  "Windows, in Settings > Accounts > Passkeys), then dismiss the extension's pop-up so your " +
+  "browser's own prompt offers 1Password. That setting needs macOS 14 or later, or an " +
+  "up-to-date Windows 11."
 
 /**
  * Under a refusal on a laptop whose page has a password manager's extension answering passkeys,

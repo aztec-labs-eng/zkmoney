@@ -552,8 +552,9 @@ describe("copy", () => {
   it("the extension advice says what the answer lacked, and how to let the system offer 1Password instead", () => {
     const way =
       "If you use 1Password, turn it on in System Settings > General > AutoFill & Passwords (on " +
-      "Windows, in Settings > Passkeys), then dismiss the extension's pop-up so your browser's own " +
-      "prompt offers 1Password."
+      "Windows, in Settings > Accounts > Passkeys), then dismiss the extension's pop-up so your " +
+      "browser's own prompt offers 1Password. That setting needs macOS 14 or later, or an " +
+      "up-to-date Windows 11."
     const lead = "If your password manager's extension answered, it did so without"
     expect(EXTENSION_ADVICE_COPY["no-key-material"]).toBe(
       `${lead} the key material zk.money needs. ${way}`,

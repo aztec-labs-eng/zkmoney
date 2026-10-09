@@ -6,6 +6,7 @@ import {
   currentUserAgentInfoSoon,
   iosBelowFloor,
   parseUserAgent,
+  systemProviderPossible,
   versionBelow,
 } from "../src/policy/userAgentInfo.js"
 
@@ -434,5 +435,31 @@ describe("iosBelowFloor", () => {
     expect(iosBelowFloor(ios("26.0"))).toBe(false)
     expect(iosBelowFloor(ios("unknown"))).toBe(false)
     expect(iosBelowFloor({ osFamily: "macos", osVersionReported: "10.15.7" })).toBe(false)
+  })
+})
+
+describe("systemProviderPossible", () => {
+  const hinted = (osFamily: "macos" | "windows", v: string) => ({
+    osFamily,
+    osVersionReported: v,
+    osVersionFromHints: true as const,
+  })
+  it("is ruled out only by a Client Hints version below macOS 14 or Windows 11", () => {
+    expect(systemProviderPossible(hinted("macos", "13.6.0"))).toBe(false)
+    expect(systemProviderPossible(hinted("macos", "14.0.0"))).toBe(true)
+    expect(systemProviderPossible(hinted("macos", "26.4.1"))).toBe(true)
+    // Windows 10 reports a platform version of 10 or less, Windows 11 of 13 or more.
+    expect(systemProviderPossible(hinted("windows", "10.0.0"))).toBe(false)
+    expect(systemProviderPossible(hinted("windows", "13.0.0"))).toBe(true)
+    expect(systemProviderPossible(hinted("windows", "19.0.0"))).toBe(true)
+  })
+  it("stays open on a user-agent string's frozen version", () => {
+    expect(systemProviderPossible({ osFamily: "macos", osVersionReported: "10.15.7" })).toBe(true)
+    expect(systemProviderPossible({ osFamily: "windows", osVersionReported: "10.0" })).toBe(true)
+  })
+  it("is never possible where no system offers the setting", () => {
+    for (const osFamily of ["linux", "chromeos", "ios", "android", "unknown"] as const) {
+      expect(systemProviderPossible({ osFamily, osVersionReported: "99" })).toBe(false)
+    }
   })
 })
