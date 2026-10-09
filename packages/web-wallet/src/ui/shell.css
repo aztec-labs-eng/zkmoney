@@ -3893,6 +3893,16 @@
   font-weight: 600;
   color: var(--text-primary);
 }
+.ww-deposit__ask {
+  align-self: flex-start;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.ww-deposit__ask strong {
+  color: var(--text-primary);
+}
 .ww-deposit__coins {
   display: flex;
   flex-direction: column;

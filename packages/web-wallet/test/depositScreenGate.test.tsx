@@ -130,6 +130,7 @@ const { getBroadcastLedger, resetBroadcastsForTests } = await import(
   "../src/features/broadcasts/broadcasts"
 )
 const { getConfig } = await import("../src/config/env")
+const { saveRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
 import { seedBootConfig } from "./seedBootConfig"
 
 /**
@@ -184,6 +185,7 @@ describe("DepositScreen — claiming gate", () => {
   const coinRow = () =>
     container.querySelector<HTMLButtonElement>("[data-testid='deposit-coin-TEST']")
   const tagRow = () => container.querySelector("[data-testid='deposit-tag-row']")
+  const askLine = () => container.querySelector("[data-testid='deposit-registration-ask']")
   const fundSheet = () => document.querySelector("dialog[aria-label='Deposit from wallet']")
 
   /** First visit opens the privacy disclaimer in front of the coin list. */
@@ -367,6 +369,9 @@ describe("DepositScreen — claiming gate", () => {
 
     expect(container.textContent).not.toContain("still being claimed")
     expect(tagRow()?.textContent).toBe("Your name@aliceChoose your own")
+    expect(askLine()?.textContent).toBe(
+      "Deposit at least $10.00 to register your tag and activate your account.",
+    )
     expect(fireEvent).toHaveBeenCalledWith("registration_deposit_opened")
     await act(async () => tagRow()!.querySelector("button")!.click())
     expect(document.querySelector("dialog[aria-label='Choose your name']")).not.toBeNull()
@@ -382,6 +387,15 @@ describe("DepositScreen — claiming gate", () => {
     await act(async () => connect!.click())
     expect(l1.connect).toHaveBeenCalled()
     expect(depositAddress).not.toHaveBeenCalled()
+  })
+
+  it("asks the earned price for a drawn tag", async () => {
+    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
+    await saveRegistrationTerms({ account: ACCOUNT, tag: "alice", deadline: 0, feeWaived: true })
+    await render()
+    expect(askLine()?.textContent).toBe(
+      "Deposit at least $5.00 to register your tag and activate your account.",
+    )
   })
 
   it("sends an owed registration the deposit screen cannot take to its pending step", async () => {

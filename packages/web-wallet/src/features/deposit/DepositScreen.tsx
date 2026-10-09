@@ -35,6 +35,7 @@ import { registrationAddressPublished } from "../onboarding/webRegistration"
 import { noteRegistrationDepositSeen } from "../onboarding/registrationRailSync"
 import { OweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
 import { ChooseNameSheet } from "../onboarding/ChooseNameSheet"
+import { RegistrationAskLine } from "../onboarding/RegistrationAskLine"
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
 import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -853,6 +854,7 @@ export function DepositScreen() {
                   </button>
                 </div>
               )}
+              {registration && <RegistrationAskLine />}
               <p className="ww-deposit__label">Which token are you sending?</p>
               <div className="ww-deposit__coins">
                 {coins.map((t) => (
