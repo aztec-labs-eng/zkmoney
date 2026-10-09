@@ -1,6 +1,9 @@
 import { depositOwed } from "@obsidion/front-core"
+import { base64UrlToBytes, renamePasskey } from "@obsidion/passkey-web"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
+import { rememberUsertag, userHandleFor } from "../../platform/auth/WebPasskeyIdentityMap"
+import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import { loadWalletIdentity, saveWalletIdentity } from "../identity/walletIdentity"
 import { openRegistration } from "./openRegistration"
 import { claimTag, collectOnboardingKeys } from "./oxideOnboarding"
@@ -27,4 +30,10 @@ export async function chooseOwnName(
   const keys = await collectOnboardingKeys(account)
   await claimTag(tag, keys, getConfig(), wallet, undefined, earned, undefined, open.record)
   await saveWalletIdentity({ ...identity, handle: tag, pending: true })
+  const credentialId = getActiveCredentialId()
+  if (!credentialId) return
+  const { rpId } = getConfig()
+  const userHandle = userHandleFor(rpId, credentialId)
+  if (userHandle) renamePasskey(rpId, base64UrlToBytes(userHandle), tag)
+  await rememberUsertag(rpId, credentialId, tag).catch(() => {})
 }

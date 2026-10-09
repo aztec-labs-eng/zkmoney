@@ -20,6 +20,7 @@ import {
   type PhoneReach,
   type PrfCandidates,
   RotatedCredentialError,
+  bytesToBase64Url,
   candidatePubkeys,
   candidatesFrom,
   currentDevicePosture,
@@ -260,6 +261,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * that inference. Persisted beside the record where the record has no creation list.
    */
   private readonly implied = new Map<string, readonly string[] | "refused">()
+
+  /** The handle each passkey this session created was created under, base64url, for its record. */
+  private readonly createdHandles = new Map<string, string>()
 
   /** Where each credential's passkey answered from this session, and the attempt that saw it. */
   private readonly answers = new Map<string, { where: PasskeyAnswer; owns?: () => boolean }>()
@@ -700,6 +704,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     })
     const secretKey = deriveMskFromPrfOutput(prfOutput)
     const authProvider = this.buildProvider(created.pubkey, created.credentialId)
+    this.createdHandles.set(created.credentialId, bytesToBase64Url(created.userHandle))
 
     return {
       authProvider,
@@ -723,7 +728,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   /** `stillOwns` is checked under the map's lock, so a cancel that landed while waiting writes nothing. */
   async recordRecoveryMetadata(meta: RecoveryMetadata, stillOwns?: () => boolean): Promise<void> {
-    await this.identityMap.upsert(meta, stillOwns)
+    const userHandle = this.createdHandles.get(meta.credentialId)
+    await this.identityMap.upsert(userHandle ? { ...meta, userHandle } : meta, stillOwns)
     const where = this.answerSeen(meta.credentialId)
     if (where) {
       await this.identityMap

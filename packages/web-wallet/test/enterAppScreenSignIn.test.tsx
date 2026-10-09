@@ -1091,7 +1091,52 @@ describe("the pinned sign-in", () => {
     })
     await click("sign-in-show-passkeys")
     expect(leaveAssign).toHaveBeenCalled()
-    expect(leaveAssign.mock.calls.at(-1)?.[0]).toContain("handle=carol")
+    expect(leaveAssign.mock.calls.at(-1)?.[0]).toContain("named=carol")
+    expect(leaveAssign.mock.calls.at(-1)?.[0]).not.toContain("handle=")
+  })
+
+  it("the name this browser remembers beats the passkey's own", async () => {
+    const { namehash } = await import("viem/ens")
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce({
+      ...nameless(),
+      usertag: "niall",
+      userHandle: "eager-lips",
+    })
+    h.reservedNameHashes.mockResolvedValueOnce([
+      namehash("eager-lips.zk.money"),
+      namehash("niall.zk.money"),
+    ])
+    await click("sign-in-show-passkeys")
+    expect(h.claimTag.mock.calls[0]?.[0]).toBe("niall")
+  })
+
+  it("after the reload, the remembered name still beats the one the passkey carried", async () => {
+    const { namehash } = await import("viem/ens")
+    h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), usertag: "niall" })
+    h.reservedNameHashes.mockResolvedValueOnce([
+      namehash("eager-lips.zk.money"),
+      namehash("niall.zk.money"),
+    ])
+    await render("/enter?named=eager-lips")
+    expect(h.claimTag.mock.calls[0]?.[0]).toBe("niall")
+  })
+
+  it("after the reload, the passkey's name still names its reservation", async () => {
+    const { namehash } = await import("viem/ens")
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    h.reservedNameHashes.mockResolvedValueOnce([namehash("eager-lips.zk.money")])
+    await render("/enter?named=eager-lips")
+    expect(h.claimTag.mock.calls[0]?.[0]).toBe("eager-lips")
+  })
+
+  it("after the reload, a passkey name that names nothing never fills the tag", async () => {
+    const { namehash } = await import("viem/ens")
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    h.reservedNameHashes.mockResolvedValueOnce([namehash("dave.zk.money")])
+    await render("/enter?named=eager-lips")
+    expect(h.claimTag).not.toHaveBeenCalled()
+    expect(byTestId("confirm-tag")?.dataset.handle).toBe("")
   })
 
   it("a reservation whose claim cannot be replayed keeps the card whose way on is the signup", async () => {
