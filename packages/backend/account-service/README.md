@@ -86,7 +86,8 @@ the availability probe reports the name reserved except to the grant's own token
 
 An unspent draw past its expiry no longer binds: presented, it confers no drawn price and stays
 unspent, and the retention sweep deletes it so the name frees for another draw. A spent one keeps
-binding for its key, like any grant.
+binding for its key, like any grant, and that key keeps the drawn price on a sign without the token.
+Unlike an operator grant, a drawn grant does not waive the blocklist.
 
 `ensDomain` is the caller's because a deployment may leave the wire domain to the app; where the
 profile pins one, another is a `403 domain_mismatch`. The first label is always the drawn tag, so

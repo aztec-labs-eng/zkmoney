@@ -135,6 +135,20 @@ export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): str
 export const DOMAIN_RESERVATION_PREIMAGE = (subject: string, timestamp: number): string =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVATION:${subject.toLowerCase()}:${timestamp}`
 
+export type InviteRoute = "CODE" | "ATTRIBUTE" | "STATUS"
+
+export const INVITE_PREIMAGE = (
+  route: InviteRoute,
+  subject: string,
+  timestamp: number,
+  code = "",
+): string => `OBSIDION_ACCT_AUTH_V1:INVITE_${route}:${subject.toLowerCase()}:${timestamp}:${code}`
+
+export interface InviteStatus {
+  pending: number
+  credited: number
+}
+
 export const GOLDEN_TICKET_PREIMAGE = (nullifier: string, owner: string): string =>
   `OBSIDION_ACCT_AUTH_V1:GOLDEN_TICKET:${nullifier.toLowerCase()}:${owner.toLowerCase()}`
 
@@ -466,6 +480,41 @@ export class AccountServiceClient {
       return this.post("/domain/golden-ticket", body, { [BOOTSTRAP_SIGNATURE_HEADER]: signature })
     }
     return this.postGated("/domain/golden-ticket", owner, preimage, body)
+  }
+
+  /** GET /domain/invite — the caller's invite code, created on the first call. */
+  async inviteCode(): Promise<string> {
+    const { code } = await this.signedInvite<{ code?: unknown }>("/domain/invite", "CODE")
+    if (typeof code !== "string" || !code)
+      throw new Error("account-service /domain/invite answered with a malformed body")
+    return code
+  }
+
+  /** POST /domain/invite/attribute — names the code this signup came from. */
+  async attributeInvite(code: string): Promise<void> {
+    await this.signedInvite("/domain/invite/attribute", "ATTRIBUTE", code)
+  }
+
+  /** GET /domain/invite/status — the caller's referrals, by credit state. */
+  async inviteStatus(): Promise<InviteStatus> {
+    return this.signedInvite("/domain/invite/status", "STATUS")
+  }
+
+  private async signedInvite<T>(path: string, route: InviteRoute, code?: string): Promise<T> {
+    if (this.readOnly) throw new ReadOnlyClientError(path)
+    if (!this.bootstrapProvider)
+      throw new Error(`AccountServiceClient: ${path} needs a bootstrap provider`)
+    const keyId = this.bootstrapProvider.subject
+    const timestamp = Math.floor(Date.now() / 1000)
+    const preimage = INVITE_PREIMAGE(route, keyId, timestamp, code)
+    const headers = {
+      [BOOTSTRAP_SIGNATURE_HEADER]: await this.bootstrapProvider.signClientDataHash(
+        sha256(Buffer.from(preimage, "utf-8")),
+      ),
+    }
+    if (code !== undefined) return this.post(path, { keyId, timestamp, code }, headers)
+    const query = new URLSearchParams({ keyId, timestamp: String(timestamp) })
+    return this.parse(await this.fetchWithTimeout(`${this.baseUrl}${path}?${query}`, { headers }))
   }
 
   /**

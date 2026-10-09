@@ -168,6 +168,37 @@ describe("POST /domain/draw", () => {
     })
   })
 
+  it("keeps the drawn price when the sign resumes without the token", async () => {
+    await withServer(buildApp(), async (base) => {
+      const drawn = await (await draw(base)).json()
+      const terms = vi.spyOn(policy, "getOrCreateTerms").mockRejectedValueOnce(new Error("down"))
+      const failed = await postSign(base, {
+        nameHash: drawn.nameHash,
+        grantToken: drawn.grantToken,
+      })
+      expect(failed.status).toBe(503)
+      terms.mockRestore()
+      const resumed = await postSign(base, { nameHash: drawn.nameHash })
+      expect(resumed.status).toBe(200)
+      expect((await resumed.json()).terms).toMatchObject({ reduced: true, fee: "500" })
+    })
+  })
+
+  it("refuses a drawn name blocklisted after the draw", async () => {
+    await withServer(buildApp(), async (base) => {
+      const drawn = await (await draw(base)).json()
+      await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [
+        Buffer.from(drawn.nameHash.slice(2), "hex"),
+      ])
+      const signed = await postSign(base, {
+        nameHash: drawn.nameHash,
+        grantToken: drawn.grantToken,
+      })
+      expect(signed.status).toBe(403)
+      expect((await signed.json()).reason).toBe("name_blocked")
+    })
+  })
+
   it("prices an expired draw standard and leaves its grant unspent for the sweep", async () => {
     await withServer(buildApp(), async (base) => {
       const drawn = await (await draw(base)).json()
