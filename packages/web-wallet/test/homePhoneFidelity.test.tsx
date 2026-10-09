@@ -19,8 +19,7 @@ const state = vi.hoisted(() => ({
   growing: false,
   savingsLedger: undefined as
     | {
-        putIn: bigint
-        takenOut: bigint
+        basis: bigint
         counted: number
         shares: bigint
         excluded: { withdrawalLocalId: string; reason: string; backfilling: boolean }[]
@@ -48,11 +47,20 @@ vi.mock("@obsidion/front-core", () => ({
   // A micro-dollar a millisecond while a test asks the value to grow.
   projectValueAtomic: (value: bigint, readAt: number, now: number) =>
     state.growing ? value + BigInt(now - readAt) * 10n ** 12n : value,
-  // As the real one: unknown while a counted move lacks its figure.
+  // As the real one: nothing once no shares are held; unknown while a counted move lacks its
+  // figure or the moves do not account for the shares held beyond dust.
   savingsEarned: (
-    ledger: { putIn: bigint; takenOut: bigint; excluded: unknown[] },
+    ledger: { basis: bigint; shares: bigint; excluded: unknown[] },
     valueNow: bigint,
-  ) => (ledger.excluded.length ? undefined : valueNow + ledger.takenOut - ledger.putIn),
+    held: bigint,
+  ) =>
+    ledger.excluded.length
+      ? undefined
+      : held === 0n
+      ? 0n
+      : (ledger.shares > held ? ledger.shares - held : held - ledger.shares) > 10n ** 12n
+      ? undefined
+      : valueNow - ledger.basis,
   savingsEarningsPending: (ledger: { excluded: { backfilling: boolean }[] }) =>
     ledger.excluded.length > 0 && ledger.excluded.every((e) => e.backfilling),
   useAztecContext: () => ({}),
@@ -427,9 +435,8 @@ describe("Savings earnings", () => {
     hydrated: true,
     moves: [],
   }
-  const ledger = (putIn: bigint, takenOut = 0n, counted = 1) => ({
-    putIn,
-    takenOut,
+  const ledger = (basis: bigint, counted = 1) => ({
+    basis,
     counted,
     shares: 100n * WAD,
     excluded: [] as { withdrawalLocalId: string; reason: string; backfilling: boolean }[],
@@ -466,34 +473,35 @@ describe("Savings earnings", () => {
   it("shows no earnings while the moves do not account for every share held", async () => {
     state.savings = funded
     // A restored device before its moves are rebuilt: the whole balance would read as earned.
-    state.savingsLedger = { ...ledger(0n, 0n, 0), shares: 0n }
+    state.savingsLedger = { ...ledger(0n, 0), shares: 0n }
     await renderHome(true, "/savings")
     expect(host.querySelector(".ww-home__earned")).toBeNull()
     state.savingsLedger = { ...ledger(980n * WAD), shares: 60n * WAD }
     await renderHome(true, "/savings")
     expect(host.querySelector(".ww-home__earned")).toBeNull()
-    state.savingsLedger = ledger(980n * WAD)
+    // Rounding dust between the moves and the shares held does not hide it.
+    state.savingsLedger = { ...ledger(980n * WAD), shares: 100n * WAD + 3n }
     await renderHome(true, "/savings")
     expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$20.00 earned")
   })
 
-  it("says what the position earned to date: its value plus what left, less what was put in", async () => {
+  it("says what the shares held earned: their value less what they cost", async () => {
     state.savings = funded
-    state.savingsLedger = ledger(980n * WAD, 30n * WAD, 2)
+    state.savingsLedger = ledger(950n * WAD, 2)
     await renderHome(true, "/savings")
     expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$50.00 earned")
     expect(host.querySelector(".ww-home__earned b")?.hasAttribute("data-positive")).toBe(true)
   })
 
-  it("shows a tiny gain as +$0.00, and keeps showing once everything has moved out", async () => {
+  it("shows a tiny gain as +$0.00, and zero once everything has moved out", async () => {
     state.savings = funded
     state.savingsLedger = ledger(1000n * WAD - 1n)
     await renderHome(true, "/savings")
     expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$0.00 earned")
     state.savings = { ...funded, position: { ...funded.position, shares: 0n, value: 0n } }
-    state.savingsLedger = { ...ledger(100n * WAD, 103n * WAD, 2), shares: 0n }
+    state.savingsLedger = { ...ledger(0n, 2), shares: 0n }
     await renderHome(true, "/savings")
-    expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$3.00 earned")
+    expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("$0.00 earned")
   })
 
   it("shows no figure before the moves are read, while the position loads, with a move missing its figures, or with nothing to count", async () => {
@@ -502,19 +510,19 @@ describe("Savings earnings", () => {
     expect(host.querySelector(".ww-home__earned")).toBeNull()
     // The position's value is not known yet: nothing to subtract from, so nothing shows.
     state.savings = { ...funded, position: null, hydrated: false }
-    state.savingsLedger = ledger(752n * WAD, 0n, 1)
+    state.savingsLedger = ledger(752n * WAD, 1)
     await renderHome(true, "/savings")
     expect(host.querySelector(".ww-home__earned")).toBeNull()
     // A counted move whose figures are gone for good: the total is unknown, never the full value.
     state.savings = funded
     state.savingsLedger = {
-      ...ledger(0n, 0n, 1),
+      ...ledger(0n, 1),
       excluded: [{ withdrawalLocalId: "w1", reason: "no vault event", backfilling: false }],
     }
     await renderHome(true, "/savings")
     expect(host.querySelector(".ww-home__earned")).toBeNull()
     state.savings = { ...funded, position: { ...funded.position, shares: 0n, value: 0n } }
-    state.savingsLedger = ledger(0n, 0n, 0)
+    state.savingsLedger = ledger(0n, 0)
     await renderHome(true, "/savings")
     expect(host.querySelector(".ww-home__earned")).toBeNull()
     expect(host.textContent).not.toContain("earned")
@@ -523,7 +531,7 @@ describe("Savings earnings", () => {
   it("says it is calculating while a move's figures are still being read from its escrow run", async () => {
     state.savings = funded
     state.savingsLedger = {
-      ...ledger(0n, 0n, 1),
+      ...ledger(0n, 1),
       excluded: [{ withdrawalLocalId: "w1", reason: "no net or burn figures", backfilling: true }],
     }
     await renderHome(true, "/savings")
@@ -570,7 +578,7 @@ describe("Savings earnings", () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {})
     try {
       state.savings = { ...funded, position: null, hydrated: false }
-      state.savingsLedger = ledger(752n * WAD, 0n, 1)
+      state.savingsLedger = ledger(752n * WAD, 1)
       await renderHome(true, "/savings")
       expect(host.querySelector(".ww-home__earned")).toBeNull()
       const lines = info.mock.calls
