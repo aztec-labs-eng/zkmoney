@@ -100,14 +100,12 @@ export interface RegistrationSheetProps {
   actions?: ReactNode
   /** Withheld while the gate is not dismissible: a queued user has nothing to close back to. */
   onClose?: () => void
-  /** The onboarding card's wide frame, or the wallet's standard sheet sizing. */
-  variant?: "onboarding" | "wallet"
 }
 
 /**
  * The one registration sheet (Figma 10788:26927 / 10788:27111). Every surface that shows a
- * reservation opens this: the terms step before the address exists, the pending step after it
- * does, and the Home hero. A fixed sheet whose card scrolls, so the close button always sits in
+ * reservation opens this: the terms step before the address exists and the pending step after it
+ * does. A fixed sheet whose card scrolls, so the close button always sits in
  * the same corner.
  */
 export function RegistrationSheet({
@@ -120,15 +118,9 @@ export function RegistrationSheet({
   notices,
   actions,
   onClose,
-  variant = "onboarding",
 }: RegistrationSheetProps) {
   return (
-    <OnboardingCard
-      className={
-        variant === "wallet" ? "ww-reg-sheet ww-reg-sheet--wallet" : "ww-modal--create ww-reg-sheet"
-      }
-      onClose={onClose}
-    >
+    <OnboardingCard className="ww-modal--create ww-reg-sheet" onClose={onClose}>
       <div className="ww-reg-sheet__card">
         <div className="ww-reg-sheet__head">
           <span className="ww-invite-modal-badge ww-invite-modal-badge--brand">

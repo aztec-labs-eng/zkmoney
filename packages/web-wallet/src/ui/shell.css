@@ -745,16 +745,6 @@
   z-index: 1;
   margin: 0;
 }
-/* Doubled class: plain `.ww-modal` declares the generic 440px later in this file and would
-   otherwise win on source order. */
-.ww-modal.ww-reg-sheet--wallet {
-  --modal-pad-y: 24px;
-  --modal-pad-x: 24px;
-  --sheet-pad-bottom: var(--modal-pad-y);
-  width: min(500px, calc(100vw - 32px));
-  border: 1px solid #303030;
-  border-radius: 24px;
-}
 .ww-reg-sheet__card {
   display: flex;
   flex-direction: column;

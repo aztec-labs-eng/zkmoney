@@ -2,7 +2,6 @@ import { useNavigate } from "react-router-dom"
 import { depositOwed } from "@obsidion/front-core"
 import { Card, GradientHeroCard, Icon, NumberedStepRow } from "@obsidion/web-ds"
 import { activationSteps, type ActivationStep } from "./activationSteps"
-import { openActivationPrompt } from "./activationPrompt"
 import { useOpenRegistration } from "./openRegistration"
 import { SecureNameNoticeCard } from "./SecureNameNoticeCard"
 
@@ -54,7 +53,6 @@ export function ActivationHome() {
       </header>
       <div className="ww-activation__grid">
         <SecureNameNoticeCard
-          onActivate={openActivationPrompt}
           ask={(note) => (
             <div className="ww-activation__deposit">
               <GradientHeroCard

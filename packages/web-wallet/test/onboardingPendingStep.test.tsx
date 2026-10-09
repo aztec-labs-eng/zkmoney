@@ -511,9 +511,6 @@ const { getBroadcastLedger, resetBroadcastsForTests } = await import(
   "../src/features/broadcasts/broadcasts"
 )
 const { userFlowActive } = await import("../src/features/provingGate")
-const { isActivationPromptOpen, resetActivationPrompt } = await import(
-  "../src/features/onboarding/activationPrompt"
-)
 const { CLAIM_STASH_KEY, TICKET_STASH_KEY, stashTicketSignup, updateTicketSignup } = await import(
   "../src/features/paylink/claimStash"
 )
@@ -3285,17 +3282,13 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     // The ask, never the signed floor.
     expect(termsValue("total")).not.toBe(due(45n * 10n ** 17n))
 
-    resetActivationPrompt()
     await click("Enter now, deposit later")
     expect(loadWalletIdentity()).toMatchObject({
       handle: "taga",
       address: L2_ADDRESS,
       pending: true,
     })
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    // The deposit still owed is the activation sheet's to ask for, over Home.
-    expect(isActivationPromptOpen()).toBe(true)
-    resetActivationPrompt()
+    expect(h.navigate).toHaveBeenCalledWith("/deposit", { replace: true })
   })
 })
 
