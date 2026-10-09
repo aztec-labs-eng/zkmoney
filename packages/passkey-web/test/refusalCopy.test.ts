@@ -369,7 +369,7 @@ describe("copy", () => {
     it("offers its own manager first, then the phone, then the key, and drops the phone where none can be reached", () => {
       const copy = stepsCopyFor("ok", macChrome)
       expect(copy.routes.map((r) => r.hint)).toEqual(["client-device", "hybrid", "security-key"])
-      expect(copy.routes[0]!.label).toBe("Create passkey in my password manager")
+      expect(copy.routes[0]!.label).toBe("Create passkey")
       expect(copy.routes[1]!.label).toBe("Use my phone instead")
       expect(copy.title).toBe("Create your passkey")
       expect(copy).toBe(PHONE_STEPS_COPY.local)
