@@ -160,6 +160,15 @@ describe("parseUserAgent", () => {
     })
     expect(unnamed.browserFamily).toBe("chrome")
     expect(unnamed.browserFromHints).toBeUndefined()
+    // A brand that only contains Chrome's name is not Chrome's.
+    for (const brand of ["Not Google Chrome", "Google Chrome Helper"]) {
+      const near = parseUserAgent({
+        userAgent: chromiumUa,
+        userAgentData: { brands: [{ brand, version: "140" }] },
+      })
+      expect(near.browserFamily).toBe("chrome")
+      expect(near.browserFromHints).toBeUndefined()
+    }
   })
 
   it("says the OS version came from Client Hints only when it did", () => {

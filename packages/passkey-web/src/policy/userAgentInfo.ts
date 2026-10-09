@@ -85,11 +85,14 @@ function osFrom(
   return { osFamily: "unknown", osVersionReported: UNKNOWN }
 }
 
-/** Checked in this order whatever order the brands come in. Brave's version is Chromium's. */
+/**
+ * Checked in this order whatever order the brands come in. Brave's version is Chromium's. Chrome's
+ * brand is matched whole: it admits a password manager, so a name that only contains it is not it.
+ */
 const BRAND_FAMILIES: [RegExp, BrowserFamily][] = [
   [/Microsoft Edge/, "edge"],
   [/Brave/, "brave"],
-  [/Google Chrome/, "chrome"],
+  [/^Google Chrome$/, "chrome"],
   [/Samsung Internet/, "samsung"],
 ]
 
