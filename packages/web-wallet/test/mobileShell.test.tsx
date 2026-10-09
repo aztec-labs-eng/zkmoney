@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   unlocked: true,
   handle: "alice" as string | undefined,
   pending: false,
+  owed: false,
   blocked: false,
   onboarded: true,
   launcher: false,
@@ -22,7 +23,7 @@ vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
   RegistrationDepositPrompt: () => null,
 }))
 vi.mock("../src/features/onboarding/openRegistration", () => ({
-  useRegistrationDepositOwed: () => false,
+  useRegistrationDepositOwed: () => state.owed,
 }))
 vi.mock("@obsidion/front-core", () => ({
   INTERRUPTED_ERRORS: {},
@@ -181,6 +182,7 @@ beforeEach(() => {
   state.unlocked = true
   state.handle = "alice"
   state.pending = false
+  state.owed = false
   state.blocked = false
   state.onboarded = true
   state.launcher = false
@@ -256,6 +258,13 @@ describe("phone shell", () => {
     expect(host.querySelector(".ww-shell--tabbar")).not.toBeNull()
     act(() => tabs[3].click())
     expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Send")
+  })
+  it("sends a money route to Deposit while the name waits for its deposit", () => {
+    state.owed = true
+    render()
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>(".ww-tabbar button")]
+    act(() => tabs[3].click())
+    expect(host.querySelector('.ww-tabbar [aria-current="page"]')?.textContent).toBe("Deposit")
   })
   it("keeps the tab bar off desktop", () => {
     state.phone = false

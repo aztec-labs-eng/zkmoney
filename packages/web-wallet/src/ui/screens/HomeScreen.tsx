@@ -20,8 +20,6 @@ import quickPaylink from "../../assets/home/quick-paylink.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
-import { useRegistrationDepositOwed } from "../../features/onboarding/openRegistration"
-import { openActivationPrompt } from "../../features/onboarding/activationPrompt"
 import { ShareTagModal } from "../../features/contacts/ShareTagModal"
 import { RegisterNameCard } from "../../features/onboarding/SecureNameNoticeCard"
 import { ActivationHome } from "../../features/onboarding/ActivationHome"
@@ -212,10 +210,7 @@ export function HomeScreen() {
   const [hideBal, setHideBal] = useHideBalances()
   const balanceText = hideBal ? "$••••••" : usdBalance(walletBalance)
   const [inviteOpen, setInviteOpen] = useState(true)
-  // While the name waits for its deposit, every Deposit control raises the activation sheet the
-  // shell hosts, since that deposit is the one the account needs first.
-  const nameAwaitingDeposit = useRegistrationDepositOwed()
-  const openDeposit = () => (nameAwaitingDeposit ? openActivationPrompt() : navigate("/deposit"))
+  const openDeposit = () => navigate("/deposit")
   const [shareTagOpen, setShareTagOpen] = useState(false)
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)

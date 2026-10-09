@@ -275,7 +275,7 @@ describe("DepositScreen with the address sheet", () => {
     await openDrawer()
     const drawer = byTestId("address-limits")!
     for (const row of [
-      "Minimum deposit$1",
+      "Minimum deposit$5",
       "Limit right now$2,500 incl. feesCheck again",
       "Fee$0.25",
       "Deposit arrival time~5 minutes",
