@@ -11,6 +11,7 @@ import {
 } from "../src/gating/bootstrapKeyCredential.js"
 import { INVITE_PREIMAGE, createInviteRouter } from "../src/invites/router.js"
 import { PgInviteStore } from "../src/invites/PgInviteStore.js"
+import { IdentityHasher } from "../src/stores/identityHash.js"
 import { disabledLimiters } from "./harness/limiters.js"
 import { withServer } from "./harness/withServer.js"
 
@@ -18,7 +19,10 @@ const pool = createPool()
 const [inviter, friend] = ["41", "42"].map((b) => privateKeyToAccount(`0x${b.repeat(32)}` as Hex))
 const gate = { testMode: false, verifiers: [new BootstrapKeyCredential()] }
 const app = express().use(express.json())
-app.use("/domain", createInviteRouter(new PgInviteStore(pool), gate, disabledLimiters()))
+const store = new PgInviteStore(pool, new IdentityHasher("test-pepper"))
+const named = new Set<string>()
+const registered = async (subject: string) => named.has(subject)
+app.use("/domain", createInviteRouter(store, gate, disabledLimiters(), registered))
 
 type Route = "CODE" | "ATTRIBUTE" | "STATUS"
 const PATHS = { CODE: "invite", ATTRIBUTE: "invite/attribute", STATUS: "invite/status" }
@@ -42,7 +46,10 @@ async function call(base: string, signer: typeof inviter, route: Route, over = {
   return { status: res.status, json: (await res.json()) as Record<string, unknown> }
 }
 
-beforeEach(() => pool.query("TRUNCATE invite_codes, referrals"))
+beforeEach(() => {
+  named.clear()
+  return pool.query("TRUNCATE invite_codes, referrals")
+})
 afterAll(() => pool.end())
 
 it("serves the signer's code, attribution and status", () =>
@@ -54,12 +61,14 @@ it("serves the signer's code, attribution and status", () =>
     expect((await call(base, inviter, "STATUS")).json).toEqual({ pending: 1, credited: 0 })
   }))
 
-it("refuses another key, a stale timestamp and a self-referral", () =>
+it("refuses another key, a stale timestamp, a self-referral and a registered invitee", () =>
   withServer(app, async (base) => {
     const { code } = (await call(base, inviter, "CODE")).json
     const forged = { code, keyId: friend.address.toLowerCase() }
     expect((await call(base, inviter, "ATTRIBUTE", forged)).status).toBe(401)
     expect((await call(base, friend, "STATUS", { timestamp: 1 })).status).toBe(401)
     expect((await call(base, inviter, "ATTRIBUTE", { code })).status).toBe(403)
+    named.add(friend.address.toLowerCase())
+    expect((await call(base, friend, "ATTRIBUTE", { code })).status).toBe(409)
     expect((await pool.query("SELECT 1 FROM referrals")).rowCount).toBe(0)
   }))

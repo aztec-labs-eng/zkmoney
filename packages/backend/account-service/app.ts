@@ -16,6 +16,7 @@ import cors from "cors"
 import dotenv from "dotenv"
 import { randomUUID } from "node:crypto"
 import { pathToFileURL } from "url"
+import type { Address } from "viem"
 
 import {
   fingerprintUrl,
@@ -45,8 +46,11 @@ import { createDomainRouter } from "./src/services/domain/router.js"
 import { createLimiters } from "./src/gating/rateLimiting.js"
 import { PgInviteStore } from "./src/invites/PgInviteStore.js"
 import { createInviteRouter } from "./src/invites/router.js"
+import { INVITE_CREDIT_INTERVAL_MS, runInviteCreditPass } from "./src/invites/creditPass.js"
+import { HttpError } from "./src/httpError.js"
 
 import {
+  createAccountNamedReader,
   createL1PublicClient,
   createNameRegisteredReader,
   createTermsConsumedReader,
@@ -185,6 +189,8 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // Built whether or not tickets are accepted: a redeemed ticket keeps binding its holder's
   // reduced grant after the route is unmounted.
   const goldenTicketStore = new PgGoldenTicketStore(pool)
+  const inviteStore = new PgInviteStore(pool, identityHasher)
+  let inviteeRegistered: ((subject: string) => Promise<boolean>) | undefined
 
   // The sole credential this tier accepts: a bootstrap-key signature over the request preimage.
   const credentialVerifiers: CredentialVerifier[] = config.acceptedCredentials.map(
@@ -242,7 +248,13 @@ export async function createApp(config: AccountServiceConfig): Promise<{
         },
       ),
     )
-    app.use("/domain", createInviteRouter(new PgInviteStore(pool), gateDeps, limiters))
+    const service = domainService
+    const accountNamed = publicClient && createAccountNamedReader(publicClient, config.registry)
+    inviteeRegistered = async (subject) => {
+      if (!accountNamed) throw new HttpError(503, "name registry unavailable")
+      return accountNamed(service.predictAccount(subject as Address))
+    }
+    app.use("/domain", createInviteRouter(inviteStore, gateDeps, limiters, inviteeRegistered))
   }
 
   app.get("/health", (_req, res) => {
@@ -258,6 +270,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // reservations. Not started under FREEZE — an incident investigation must not race a timer
   // deleting the rows that distinguish legitimate claims from forged ones.
   let retentionTimer: NodeJS.Timeout | undefined
+  let inviteCreditTimer: NodeJS.Timeout | undefined
   if (!config.freeze) {
     const sweep = (label: string, run: () => Promise<unknown>) =>
       run().catch((err) =>
@@ -280,12 +293,20 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       void sweep("drawn-names", () => namePolicyStore.deleteExpiredDrawnGrants())
     }, RETENTION_SWEEP_INTERVAL_MS)
     retentionTimer.unref()
+    const registered = inviteeRegistered
+    if (registered) {
+      inviteCreditTimer = setInterval(() => {
+        void sweep("invite-credit", () => runInviteCreditPass(inviteStore, registered))
+      }, INVITE_CREDIT_INTERVAL_MS)
+      inviteCreditTimer.unref()
+    }
   }
 
   const shutdown = async () => {
     // Timers first, pools last: anything still holding a client when the pools end would reject
     // on a closed pool.
     if (retentionTimer) clearInterval(retentionTimer)
+    if (inviteCreditTimer) clearInterval(inviteCreditTimer)
     await rateLimitStore?.shutdown()
     await Promise.all([pool.end(), limiterPool.end()])
   }
