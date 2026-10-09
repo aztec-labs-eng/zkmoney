@@ -1979,6 +1979,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.textContent).toContain("claim-modal")
     expect(container.textContent).toContain("Couldn't claim your tag")
     expect(h.createAccount).toHaveBeenCalledTimes(1)
+    expect(h.fireEvent).toHaveBeenCalledWith("onboarding_failed", { step: "claim", code: "err" })
   })
 
   it("cancelling the claim spinner stops the wait; a landed op still completes truthfully", async () => {
@@ -2163,6 +2164,7 @@ describe("signup in an app's built-in browser", () => {
     expect(refused()?.querySelector('[data-testid="passkey-leftover"]')).toBeNull()
     expect(h.showReportableError).not.toHaveBeenCalled()
     expect(events("action_failed")).toEqual([{ action: "create_account", code: "err" }])
+    expect(events("onboarding_failed")).toEqual([{ step: "account", code: "err" }])
 
     h.fireEvent.mockClear()
     h.claimTag.mockResolvedValue({
@@ -3725,6 +3727,29 @@ describe("the wallet owns signup", () => {
       expect(button("I'll do this later")).toBeUndefined()
       expect(container.textContent).toContain("all-set")
       expect(loadWalletIdentity()).toMatchObject({ handle: "brisk-otter", pending: true })
+    })
+  })
+
+  it("reports each Create wallet click and the drawn tag on the onboarding stream", async () => {
+    const onboarding = () =>
+      h.fireEvent.mock.calls.filter(([event]) =>
+        ["onboarding_create_attempted", "onboarding_tag_drawn", "onboarding_failed"].includes(
+          event,
+        ),
+      )
+    h.drawTag.mockRejectedValueOnce(new Error("offline"))
+    await withStubbedAssign(async () => {
+      await render("/claim")
+      await click("Create wallet")
+      await settleReads()
+      await click("Create wallet")
+      await settleReads()
+      expect(onboarding()).toEqual([
+        ["onboarding_create_attempted", { attempt: "1" }],
+        ["onboarding_failed", { step: "draw", code: "err" }],
+        ["onboarding_create_attempted", { attempt: "2+" }],
+        ["onboarding_tag_drawn"],
+      ])
     })
   })
 

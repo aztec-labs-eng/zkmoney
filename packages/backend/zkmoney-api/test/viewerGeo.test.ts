@@ -121,8 +121,7 @@ describe("eligible events", () => {
       "campaign_landing_view",
       "campaign_wallet_handoff",
       "campaign_reserved",
-      "handoff_received",
-      "handoff_adopted",
+      ...ONBOARDING_EVENT_PROPS.keys(),
     ]) {
       expect(WALLET_USAGE_EVENTS.has(event), event).toBe(false)
     }
