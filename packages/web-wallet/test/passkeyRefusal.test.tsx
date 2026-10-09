@@ -200,7 +200,7 @@ describe("PasskeyRefusal after a creation on this computer", () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("an Apple bug")
     expect(whyLink()!.textContent).toBe("Why Apple Passwords is refused on this Mac")
     expect(whyLink()!.getAttribute("href")).toBe(
-      "https://docs.zk.money/docs/passkeys#save-somewhere-else",
+      "https://docs.zk.money/docs/passkeys#mac-wrong-key",
     )
     expect(container.querySelector('[data-testid="passkey-leftover"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="passkey-retry"]')).not.toBeNull()
