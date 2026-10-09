@@ -534,7 +534,7 @@ describe("copy", () => {
   it("the Apple floor link names the refusal and a bare anchor", () => {
     expect(APPLE_FLOOR_COPY).toEqual({
       link: "Why Apple Passwords is refused on this Mac",
-      anchor: "save-somewhere-else",
+      anchor: "mac-wrong-key",
     })
   })
 

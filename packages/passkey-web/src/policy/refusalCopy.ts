@@ -79,11 +79,11 @@ export const LEFTOVER_PASSKEY_COPY = {
 
 /**
  * The link under an Apple Passwords refusal below the macOS floor (`belowMacFloor`), to the docs
- * entry that says why. Each front builds the href from its passkeys docs URL and `anchor`.
+ * entry about Apple's bug. Each front builds the href from its passkeys docs URL and `anchor`.
  */
 export const APPLE_FLOOR_COPY = {
   link: "Why Apple Passwords is refused on this Mac",
-  anchor: "save-somewhere-else",
+  anchor: "mac-wrong-key",
 } as const
 
 /**
