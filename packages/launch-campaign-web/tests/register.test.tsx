@@ -8,7 +8,11 @@ import {
   NoPrfError,
   DeviceBoundPasskeyError,
   NoWalletForPasskeyError,
+  PHONE_HELP_COPY,
+  PHONE_STEPS_COPY,
   PhoneRequiredError,
+  RelatedOriginPasskeyError,
+  UnsupportedProviderError,
   markPasskeyWritten,
 } from "@obsidion/passkey-web"
 import { claimResponse, HOLD_END_MS, reducedTerms, TEST_USER } from "./fixtures/claim"
@@ -213,7 +217,13 @@ describe("laptop preflight", () => {
     await flush()
     await flush()
     // The button is the phone route, so the browser's sheet opens on the QR code.
-    expect(account.select).toHaveBeenCalledWith("create", "alice", ["hybrid"], expect.any(Function))
+    expect(account.select).toHaveBeenCalledWith(
+      "create",
+      "alice",
+      ["hybrid"],
+      expect.any(Function),
+      expect.any(AbortSignal),
+    )
     expect(account.reserve).toHaveBeenCalled()
     expect(join).toHaveBeenCalled()
   })
@@ -248,6 +258,7 @@ describe("laptop preflight", () => {
       "alice",
       ["security-key"],
       expect.any(Function),
+      expect.any(AbortSignal),
     )
   })
 
@@ -378,6 +389,7 @@ describe("laptop preflight", () => {
       "alice",
       ["security-key"],
       expect.any(Function),
+      expect.any(AbortSignal),
     )
   })
 
@@ -424,7 +436,13 @@ describe("phone posture", () => {
     // No steps, so no route: a phone's own passkey is the only one it can use, and its sheet is
     // never steered.
     expect(account.select).toHaveBeenCalledTimes(1)
-    expect(account.select).toHaveBeenCalledWith("create", "alice", undefined, expect.any(Function))
+    expect(account.select).toHaveBeenCalledWith(
+      "create",
+      "alice",
+      undefined,
+      expect.any(Function),
+      expect.any(AbortSignal),
+    )
     expect(account.reserve).toHaveBeenCalled()
     expect(join).toHaveBeenCalled()
   })
@@ -1014,6 +1032,10 @@ const UA = {
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.71 Mobile Safari/537.36",
   macSafari:
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+  windowsChrome:
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+  linuxChrome:
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
 }
 
 function useUserAgent(userAgent: string) {
@@ -1522,8 +1544,7 @@ describe("the in-app card's mark on a reservation", () => {
 })
 
 describe("the laptop help card after a closed sheet", () => {
-  const WINDOWS =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+  const WINDOWS = UA.windowsChrome
   const clock = { now: 0 }
 
   type Sheet = {
@@ -1688,6 +1709,85 @@ describe("the laptop help card after a closed sheet", () => {
     expect(answerValues()).toEqual(["no_phone", "no_bluetooth", "phone_failed", "other"])
   })
 
+  it.each([
+    ["Windows", UA.windowsChrome, "windows"],
+    ["Linux", UA.linuxChrome, "linux"],
+  ])("leads with the phone link on %s, and keeps Try again beside Back", async (_name, ua, os) => {
+    useUserAgent(ua)
+    await closeOnLaptop({ openFor: 25_000 })
+    expect(buttonNamed("Sign up on your phone instead")?.className).toContain("lcw-btn-gradient")
+    expect(buttonNamed("Try again")?.className).toContain("lcw-btn-glass")
+    expect(help()?.textContent).toContain("Check that Bluetooth")
+
+    await act(async () => clickText("Sign up on your phone instead"))
+    expect(container.querySelector('[data-testid="phone-link"]')).not.toBeNull()
+    await act(async () => clickText("Back"))
+    await act(async () => clickText("Try again"))
+    await flush()
+    await flush()
+    expect(account.select).toHaveBeenLastCalledWith(
+      "create",
+      "alice",
+      ["hybrid"],
+      expect.any(Function),
+    )
+    const card = { sheet_open: "10s_plus", sheet_route: "phone_qr", os }
+    expect(helpPings().slice(1)).toEqual([
+      ["campaign_phone_help_exit", { ...card, control: "phone_link" }],
+      ["campaign_phone_help_exit", { ...card, control: "try_again" }],
+    ])
+  })
+
+  it("leads with Try again on a Mac, the phone link beside Back", async () => {
+    await closeOnLaptop({ openFor: 25_000 })
+    expect(buttonNamed("Try again")?.className).toContain("lcw-btn-gradient")
+    expect(buttonNamed("Sign up on your phone instead")?.className).toContain("lcw-btn-glass")
+    expect(help()?.querySelector("h2")?.textContent).toBe(PHONE_HELP_COPY.slow.title)
+    expect(help()?.querySelector('[data-testid="phone-help-extension"]')).toBeNull()
+  })
+
+  describe("where a password manager's extension answers creation", () => {
+    const managerLine = () =>
+      help()?.querySelector('[data-testid="phone-help-extension"]')?.textContent
+
+    beforeEach(() => {
+      Object.defineProperty(navigator, "credentials", {
+        value: { get: Promise.resolve.bind(Promise, null), create: async () => null },
+        configurable: true,
+      })
+    })
+
+    afterEach(() => {
+      delete (navigator as { credentials?: unknown }).credentials
+    })
+
+    it("blames nothing after a long close, and leads with the phone link", async () => {
+      await closeOnLaptop({ openFor: 25_000 })
+      expect(help()?.querySelector("h2")?.textContent).toBe(PHONE_HELP_COPY.extensionTitle)
+      expect(managerLine()).toBe(PHONE_STEPS_COPY.extension)
+      // The QR may still be what closed, so what to check stays.
+      expect(help()?.textContent).toContain("Check that Bluetooth")
+      expect(buttonNamed("Sign up on your phone instead")?.className).toContain("lcw-btn-gradient")
+      expect(buttonNamed("Try again")?.className).toContain("lcw-btn-glass")
+    })
+
+    it("promises no QR code after a quick close: the manager can answer the retry first", async () => {
+      await closeOnLaptop({ openFor: 3_000 })
+      expect(help()?.dataset.card).toBe("under_10s")
+      expect(help()?.querySelector("h2")?.textContent).toBe(PHONE_HELP_COPY.extensionTitle)
+      expect(managerLine()).toBe(PHONE_STEPS_COPY.extension)
+      expect(help()?.textContent).not.toContain(PHONE_HELP_COPY.quick.body)
+    })
+
+    it("carries the line on the card of a computer that can't reach a phone", async () => {
+      posture.reach = "no-hybrid"
+      await closeOnLaptop({ openFor: 25_000 }, "Create account with my security key")
+      expect(help()?.dataset.card).toBe("no-phone")
+      expect(managerLine()).toBe(PHONE_STEPS_COPY.extension)
+      expect(help()?.textContent).toContain(PHONE_HELP_COPY.noPhone.body)
+    })
+  })
+
   it("keeps today's return to the name field after a close of the follow-up prompt", async () => {
     await closeOnLaptop({ openFor: 4_000, created: true })
     expect(help()).toBeNull()
@@ -1735,6 +1835,7 @@ describe("the laptop help card after a closed sheet", () => {
       "alice",
       ["security-key"],
       expect.any(Function),
+      expect.any(AbortSignal),
     )
     expect(helpPings()).toContainEqual([
       "campaign_phone_help_exit",
@@ -1752,6 +1853,7 @@ describe("the laptop help card after a closed sheet", () => {
       "alice",
       ["hybrid"],
       expect.any(Function),
+      expect.any(AbortSignal),
     )
     expect(attempts()).toBe(2)
     expect(join).toHaveBeenCalled()
@@ -1802,6 +1904,7 @@ describe("the laptop help card after a closed sheet", () => {
       "alice",
       ["security-key"],
       expect.any(Function),
+      expect.any(AbortSignal),
     )
   })
 
@@ -1931,6 +2034,29 @@ describe("the laptop help card after a closed sheet", () => {
     expect(helpPings()).toEqual([])
   })
 
+  it("ends the passkey request when its screen goes away, reserving and reporting nothing", async () => {
+    let signal: AbortSignal | undefined
+    account.select.mockImplementationOnce(
+      (...args: unknown[]) =>
+        new Promise((_, reject) => {
+          signal = args[4] as AbortSignal
+          signal.addEventListener("abort", () => reject(signal!.reason))
+        }),
+    )
+    await render()
+    await signUp()
+    await act(async () => clickText("Show QR Code"))
+    expect(signal?.aborted).toBe(false)
+    act(() => root.unmount())
+    root = createRoot(container)
+    await flush()
+    expect(signal?.aborted).toBe(true)
+    expect(account.reserve).not.toHaveBeenCalled()
+    expect(
+      metrics.ping.mock.calls.filter(([event]) => event === "campaign_reserve_failed"),
+    ).toEqual([])
+  })
+
   it("keeps an older run's answer out of the newer run's card", async () => {
     let releaseA!: () => void
     const holdA = new Promise<void>((resolve) => (releaseA = resolve))
@@ -1992,6 +2118,191 @@ describe("the laptop help card after a closed sheet", () => {
   function rememberInviteFor() {
     document.cookie = "lcw_invite=bcd2345; path=/"
   }
+})
+
+describe("the laptop sheet's lines before the prompt", () => {
+  const line = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+  const THIS_COMPUTER = "phone-steps-this-computer"
+  const EXTENSION = "phone-steps-extension"
+  const WINDOWS_UNDER_BUTTON = "phone-steps-windows-under-button"
+  const ALL = [THIS_COMPUTER, EXTENSION, WINDOWS_UNDER_BUTTON]
+  const tip = () => line(THIS_COMPUTER)?.querySelector('[role="tooltip"]')?.textContent ?? ""
+  const native = () => Promise.resolve.bind(Promise, null)
+  const useCredentials = (value: { get: unknown; create: unknown }) =>
+    Object.defineProperty(navigator, "credentials", { value, configurable: true })
+  /** The browser's own functions, or a password manager's script over `create`. */
+  const useExtension = (present: boolean) =>
+    useCredentials({ get: native(), create: present ? async () => null : native() })
+
+  afterEach(() => {
+    delete (navigator as { credentials?: unknown }).credentials
+  })
+
+  async function openSheet(userAgent: string) {
+    useUserAgent(userAgent)
+    await render()
+    await signUp()
+  }
+
+  it("shows none of them on a Mac whose browser answers passkeys itself", async () => {
+    useExtension(false)
+    await openSheet(UA.macSafari)
+    expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
+    for (const id of ALL) expect(line(id)).toBeNull()
+  })
+
+  it("warns a browser with a password manager's extension, in a row whose tooltip names it", async () => {
+    useExtension(true)
+    await openSheet(UA.macSafari)
+    const row = line(THIS_COMPUTER)!
+    expect(row.closest(".lcw-phone-steps__why")).not.toBeNull()
+    expect(row.querySelector("button")?.textContent).toBe(PHONE_STEPS_COPY.thisComputer.label)
+    expect(row.querySelector("button")?.className).toContain("--gold")
+    for (const sentence of PHONE_STEPS_COPY.thisComputer.extension)
+      expect(tip()).toContain(sentence)
+    expect(tip()).toContain("Bitwarden")
+    expect(tip()).not.toContain("Windows Hello")
+    expect(line(WINDOWS_UNDER_BUTTON)).toBeNull()
+  })
+
+  it("tells Windows which device to choose, in the row's tooltip", async () => {
+    await openSheet(UA.windowsChrome)
+    expect(tip()).toContain(PHONE_HELP_COPY.windows)
+    expect(tip()).not.toContain("Bitwarden")
+  })
+
+  it("tells Windows which device to choose, under the QR button", async () => {
+    await openSheet(UA.windowsChrome)
+    const under = line(WINDOWS_UNDER_BUTTON)!
+    expect(under.textContent).toBe(PHONE_HELP_COPY.windows)
+    expect(under.closest(".lcw-phone-steps__why")).toBeNull()
+    expect(under.tagName).toBe("P")
+    expect(under.querySelector("button, a, [tabindex]")).toBeNull()
+    const shot = container.querySelector(".lcw-phone-steps__shot")!
+    expect(shot.compareDocumentPosition(under) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("keeps the row and the Windows line off a Linux browser that answers itself", async () => {
+    await openSheet(UA.linuxChrome)
+    for (const id of ALL) expect(line(id)).toBeNull()
+  })
+
+  it("names the extension before Windows Hello in one tooltip, the card's third", async () => {
+    useExtension(true)
+    await openSheet(UA.windowsChrome)
+    const text = tip()
+    expect(text.indexOf("Bitwarden")).toBeGreaterThan(-1)
+    expect(text.indexOf(PHONE_HELP_COPY.windows)).toBeGreaterThan(text.indexOf("Bitwarden"))
+    const steps = container.querySelector('[data-testid="phone-steps"]')!
+    expect(steps.querySelectorAll('[role="tooltip"]')).toHaveLength(3)
+    expect(account.select).not.toHaveBeenCalled()
+  })
+
+  it("says it in one line on the security-key variant, which a manager can answer too", async () => {
+    useExtension(true)
+    await openSheet(UA.windowsChrome)
+    await act(async () => clickText("Have a security key? Use it instead"))
+    expect(line(EXTENSION)?.textContent).toBe(PHONE_STEPS_COPY.extension)
+    expect(line(EXTENSION)?.textContent).toContain("on this computer")
+    for (const id of [THIS_COMPUTER, WINDOWS_UNDER_BUTTON]) expect(line(id)).toBeNull()
+  })
+
+  it("shows none of them on the security-key variant of a browser that answers itself", async () => {
+    useExtension(false)
+    await openSheet(UA.windowsChrome)
+    await act(async () => clickText("Have a security key? Use it instead"))
+    for (const id of ALL) expect(line(id)).toBeNull()
+  })
+
+  it("reads a manager's script over sign-in alone as no reason for the row", async () => {
+    useCredentials({ get: async () => null, create: native() })
+    await openSheet(UA.macSafari)
+    expect(line(THIS_COMPUTER)).toBeNull()
+  })
+})
+
+describe("the phone link on a refused laptop sign-up", () => {
+  const PHONE_LINK = "Sign up on your phone instead"
+  const helpPings = () =>
+    campaignPings().filter(([event]) => String(event).startsWith("campaign_phone_help_"))
+
+  it("sits beside Back under Try again, opens the QR panel, and Back returns to the refusal", async () => {
+    const refusal = new PhoneRequiredError({ providerName: "Bitwarden" })
+    await failOnLaptop(UA.macSafari, refusal)
+    expect(refused()?.getAttribute("data-reason")).toBe("PhoneRequiredError")
+    expect(buttonNamed("Try again")?.className).toContain("lcw-btn-gradient")
+    expect(buttonNamed(PHONE_LINK)?.className).toContain("lcw-btn-glass")
+
+    await act(async () => clickText(PHONE_LINK))
+    const panel = container.querySelector('[data-testid="phone-link"]')!
+    expect(panel.querySelector(".lcw-escape__url")!.textContent).toBe(
+      "https://launch.zk.money/?via=phone_link",
+    )
+    useClipboard({ writeText: vi.fn(() => Promise.resolve()) })
+    await act(async () => clickText("Copy link"))
+    await act(async () => clickText("Back"))
+    expect(refused()?.getAttribute("data-reason")).toBe("PhoneRequiredError")
+    expect(refused()?.querySelector('[role="alert"]')?.textContent).toBe(refusal.message)
+    // The tap counts belong to the help card.
+    expect(helpPings()).toEqual([])
+
+    await act(async () => clickText("Try again"))
+    await flush()
+    expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
+  })
+
+  it.each([
+    ["no key material", () => new NoPrfError()],
+    ["a passkey that can't be backed up", () => new DeviceBoundPasskeyError()],
+    ["an unsupported security key", () => new UnsupportedProviderError("security-key")],
+  ])("keeps Try again first after %s", async (_name, refusal) => {
+    await failOnLaptop(UA.windowsChrome, refusal())
+    expect(buttonNamed("Try again")?.className).toContain("lcw-btn-gradient")
+    expect(buttonNamed(PHONE_LINK)?.className).toContain("lcw-btn-glass")
+  })
+
+  it("leads where the browser can't use passkeys on this site, which offers no retry", async () => {
+    await failOnLaptop(UA.macSafari, new RelatedOriginPasskeyError())
+    expect(refused()?.getAttribute("data-reason")).toBe("RelatedOriginPasskeyError")
+    expect(buttonNamed("Try again")).toBeUndefined()
+    expect(buttonNamed(PHONE_LINK)?.className).toContain("lcw-btn-gradient")
+  })
+
+  it("leads where the browser can't reach a phone, and Back returns to that refusal", async () => {
+    posture.reach = "below-floor"
+    await render()
+    await signUp()
+    expect(buttonNamed("Try again")).toBeUndefined()
+    expect(buttonNamed(PHONE_LINK)?.className).toContain("lcw-btn-gradient")
+    await act(async () => clickText(PHONE_LINK))
+    expect(container.querySelector('[data-testid="phone-link"]')).not.toBeNull()
+    await act(async () => clickText("Back"))
+    expect(refused()?.getAttribute("data-reason")).toBe("PhoneUnreachableError")
+  })
+
+  it("is not offered after an unsupported manager, which the phone would offer again", async () => {
+    await failOnLaptop(UA.macSafari, new UnsupportedProviderError("manager"))
+    expect(refused()).not.toBeNull()
+    expect(buttonNamed(PHONE_LINK)).toBeUndefined()
+    expect(buttonNamed("Try again")?.className).toContain("lcw-btn-gradient")
+  })
+
+  it("is not offered on a phone", async () => {
+    await failOnPhone(UA.iosSafari, new PhoneRequiredError())
+    expect(refused()?.getAttribute("data-reason")).toBe("PhoneRequiredError")
+    expect(buttonNamed(PHONE_LINK)).toBeUndefined()
+  })
+
+  it("is not offered by a refusal card given no handler", async () => {
+    const { PasskeyRefusal } = await import("../src/components/PasskeyRefusal")
+    await act(async () =>
+      root.render(
+        <PasskeyRefusal error={new PhoneRequiredError()} onRetry={() => {}} onBack={() => {}} />,
+      ),
+    )
+    expect(refused()).not.toBeNull()
+    expect(buttonNamed(PHONE_LINK)).toBeUndefined()
+  })
 })
 
 describe("loss notice", () => {

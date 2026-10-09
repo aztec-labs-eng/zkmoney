@@ -203,6 +203,69 @@ describe("creation binds the route's slot and carries every candidate", () => {
     const identity = await selectCampaignIdentity("create", "alice")
     expect(identity.slot).toBe("first")
   })
+
+  it("gives a laptop five minutes to answer, and a phone the default", async () => {
+    stubApi()
+    const laptop = laptopFake()
+    __setCeremonyForTests(laptop)
+    __setPostureForTests("laptop")
+    await selectCampaignIdentity("create", "alice")
+    expect(laptop.creates[0]!.timeoutMs).toBe(300_000)
+    const phone = phoneFake()
+    __setCeremonyForTests(phone)
+    __setPostureForTests("phone")
+    await selectCampaignIdentity("create", "alice")
+    expect(phone.creates[0]!.timeoutMs).toBeUndefined()
+  })
+})
+
+describe("a selection its caller ended", () => {
+  it("publishes no identity, and the hand-off still reads the passkey stored before it", async () => {
+    stubApi()
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    const earlier = await selectCampaignIdentity("create", "alice")
+    const stored = passkeyHandoffHint()
+    expect(stored?.credentialId).toBe(earlier.passkey.credentialId)
+
+    // The fake answers whatever its signal says, as a browser that ignores an abort does.
+    const late = phoneFake()
+    __setCeremonyForTests(late)
+    const gone = new AbortController()
+    gone.abort()
+    await expect(
+      selectCampaignIdentity("create", "bob", undefined, undefined, gone.signal),
+    ).rejects.toMatchObject({ name: "AbortError" })
+    expect(late.creates[0]!.signal).toBe(gone.signal)
+    // Cleared when the entry began, as on every entry, and not replaced.
+    expect(currentCampaignIdentity()).toBeUndefined()
+    expect(passkeyHandoffHint()).toEqual(stored)
+  })
+
+  it("a sign-in ended while its account was being looked up publishes nothing, and removes nothing", async () => {
+    stubApi()
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    const created = await selectCampaignIdentity("create", "alice")
+    const stored = passkeyHandoffHint()
+    const removals = vi.fn(async () => {})
+    vi.stubGlobal("PublicKeyCredential", { signalUnknownCredential: removals })
+
+    // The passkey answers, then the caller ends the sign-in during the lookup that follows.
+    stubApi({ known: [created.address.toLowerCase()] })
+    const answer = globalThis.fetch
+    const gone = new AbortController()
+    vi.stubGlobal("fetch", (...args: Parameters<typeof fetch>) => {
+      if (String(args[0]).includes("/api/admission/verify")) gone.abort()
+      return answer(...args)
+    })
+    await expect(
+      selectCampaignIdentity("passkey", "alice", undefined, undefined, gone.signal),
+    ).rejects.toMatchObject({ name: "AbortError" })
+    expect(currentCampaignIdentity()).toBeUndefined()
+    expect(passkeyHandoffHint()).toEqual(stored)
+    expect(removals).not.toHaveBeenCalled()
+  })
 })
 
 describe("creation route and gate refusals leave no identity", () => {
