@@ -1,6 +1,11 @@
 import type { DevicePosture } from "./devicePosture.js"
 import { TRUSTED_CHROMIUM } from "./passkeyCapabilities.js"
-import { type UserAgentInfo, atLeast, currentUserAgentInfo } from "./userAgentInfo.js"
+import {
+  type UserAgentInfo,
+  atLeast,
+  currentUserAgentInfo,
+  systemProviderPossible,
+} from "./userAgentInfo.js"
 
 /**
  * Whether a laptop may create the wallet's passkey on its own password manager ("laptop
@@ -13,8 +18,9 @@ import { type UserAgentInfo, atLeast, currentUserAgentInfo } from "./userAgentIn
  * (an iPad in desktop mode) on phone creation. Apple Passwords is admitted only where a Mac is
  * known to read its own synced passkey correctly: macOS 26.4.1 or later. Below that an Apple
  * answer is refused after creation. 1Password is admitted on the Chrome rows through the
- * operating system's passkey-provider surface, whose answer carries its id; its browser
- * extension's in-page answer carries none and is refused by the named-id rule.
+ * operating system's passkey-provider surface, on the systems that have one; its answer there
+ * carries its id, while its browser extension's in-page answer carries none and is refused by the
+ * named-id rule.
  */
 
 /** The managers a row may admit. */
@@ -91,10 +97,12 @@ export function laptopCreationFor(
   // Google Password Manager lives only in the browser that names itself Google Chrome; another
   // Chromium carries Chrome's user-agent token without it.
   const googleChrome = hinted && ua.browserFamily === "chrome" && ua.browserFromHints === true
+  // 1Password answers through the system's passkey provider, which older systems do not have.
+  const onePassword: LocalManager[] = systemProviderPossible(ua) ? ["1password"] : []
   if (ua.osFamily === "windows" || ua.osFamily === "linux") {
     const chrome =
       ua.osFamily === "windows"
-        ? row("windows", "windowsChrome", ["gpm", "1password"], withdrawn)
+        ? row("windows", "windowsChrome", ["gpm", ...onePassword], withdrawn)
         : row("linux", "linuxChrome", ["gpm"], withdrawn)
     if (googleChrome) return chrome
     // Another browser has no admitted manager here; Chrome is where this computer can create.
@@ -107,8 +115,8 @@ export function laptopCreationFor(
     return { local: false, chromeTip: macWebKitOrGecko && !appleWithdrawn ? "apple" : false }
   }
   if (ua.osFamily === "macos" && googleChrome) {
-    const managers: LocalManager[] = apple ? ["apple", "gpm", "1password"] : ["gpm", "1password"]
-    return row("macos", "macChrome", managers, withdrawn)
+    const managers: LocalManager[] = ["gpm", ...onePassword]
+    return row("macos", "macChrome", apple ? ["apple", ...managers] : managers, withdrawn)
   }
   if (ua.osFamily === "macos" && TRUSTED_CHROMIUM.includes(ua.browserFamily)) {
     // Edge, Brave and a Chromium without Chrome's name have no Google Password Manager and are

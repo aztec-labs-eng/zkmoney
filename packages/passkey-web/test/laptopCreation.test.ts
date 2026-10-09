@@ -44,12 +44,13 @@ const mac = (version: string, brand: { brand: string; version: string } = chrome
     },
   })
 
-const windows = (brand = chrome) =>
+/** A Chromium on Windows; the hinted version is 13 or more on Windows 11, 10 or less before it. */
+const windows = (brand = chrome, version = "15.0.0") =>
   parseUserAgent({
     userAgent: WINDOWS_CHROME_UA,
     userAgentData: {
       platform: "Windows",
-      platformVersion: "15.0.0",
+      platformVersion: version,
       brands: [brand, { brand: "Chromium", version: "155" }],
     },
   })
@@ -108,6 +109,22 @@ describe("laptopCreationFor", () => {
       managers: ["gpm", "1password"],
       withdrawn: [],
     })
+  })
+
+  it("leaves 1Password off a system too old to make it the passkey provider", () => {
+    expect(laptopCreationFor(windows(chrome, "10.0.0"))).toEqual({
+      local: true,
+      os: "windows",
+      managers: ["gpm"],
+      withdrawn: [],
+    })
+    expect(laptopCreationFor(mac("13.6.0"))).toEqual({
+      local: true,
+      os: "macos",
+      managers: ["gpm"],
+      withdrawn: [],
+    })
+    expect(laptopCreationFor(mac("14.0.0"))).toMatchObject({ managers: ["gpm", "1password"] })
   })
 
   it("keeps Windows Edge, Brave and Firefox on phone creation, and says Chrome can create here", () => {

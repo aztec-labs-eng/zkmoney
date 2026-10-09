@@ -38,7 +38,7 @@ to the phone, only after the browser asks for it. A key that is already plugged 
 **On a computer, at sign-up**, the passkey is made on your phone (scan the QR code), on a security
 key, or in a password manager on the computer itself where zk.money knows that manager reads the
 passkey right: Google Password Manager in Chrome (on Windows, a Mac or Linux, signed in to your Google
-account), 1Password in Chrome (on Windows or a Mac, turned on as the system's passkey provider, not
+account), 1Password in Chrome (on Windows 11 or macOS 14 or later, turned on as the system's passkey provider, not
 through its browser extension; see [The 1Password extension gives no secret key](#1password-extension)),
 or Apple Passwords in Chrome, Edge or Brave on a Mac with macOS 26.4.1 or later. The
 sign-up sheet offers this computer only where that holds; other browsers and older Macs use the
@@ -173,9 +173,10 @@ name zk.money checks at sign-up and, on a Mac, without your secret key. zk.money
 the passkey somewhere else" or "Try a different passkey manager". Where 1Password is supported on
 this computer and zk.money can tell that an extension answers passkeys on the page, the card adds
 what the extension may have left out and the way past it: turn 1Password on in **System Settings > General >
-AutoFill & Passwords** (on Windows, in **Settings > Passkeys**), then dismiss the extension's pop-up
+AutoFill & Passwords** (on Windows, in **Settings > Accounts > Passkeys**), then dismiss the extension's pop-up
 so your browser's own prompt offers 1Password. That prompt passes 1Password's answer with everything
-the wallet needs. Or choose the QR code option and use the 1Password app on your phone.
+the wallet needs. The setting needs macOS 14 or later, or an up-to-date Windows 11. Or choose the QR
+code option and use the 1Password app on your phone.
 
 ### <span id="mac-wrong-key"></span>Your Mac's passkey does not open your wallet
 
