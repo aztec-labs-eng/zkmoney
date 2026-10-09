@@ -51,6 +51,8 @@ export const DRAW_MAX = 10
 export const INVITE_CODE_MAX = 20
 export const INVITE_ATTRIBUTE_MAX = 10
 export const INVITE_STATUS_MAX = 40
+/** Past-user claims one viewer may make per onboarding window. Each runs a proof verification. */
+export const PAST_USER_MAX = 10
 
 /** The `nameHash` shape `/domain/sign` takes. The limiter and the route schema must agree on it. */
 export const NAME_HASH_HEX = /^0x[0-9a-fA-F]{64}$/
@@ -160,6 +162,8 @@ export interface AccountServiceLimiters {
   inviteCode: RequestHandler
   inviteAttribute: RequestHandler
   inviteStatus: RequestHandler
+  /** `POST /domain/eligibility/claim`: its own per-viewer budget. */
+  pastUser: RequestHandler
 }
 
 const passThrough: RequestHandler = (_req, _res, next) => next()
@@ -183,6 +187,7 @@ export function createLimiters(
       inviteCode: passThrough,
       inviteAttribute: passThrough,
       inviteStatus: passThrough,
+      pastUser: passThrough,
     }
   }
 
@@ -232,6 +237,13 @@ export function createLimiters(
     inviteCode: invite("code", INVITE_CODE_MAX),
     inviteAttribute: invite("attribute", INVITE_ATTRIBUTE_MAX),
     inviteStatus: invite("status", INVITE_STATUS_MAX),
+    pastUser: build(
+      "past-user",
+      ONBOARDING_WINDOW_MS,
+      PAST_USER_MAX,
+      "Too many past-user claims",
+      byViewer,
+    ),
     onboardingRequests: requests,
     onboardingGated: both(
       requests,

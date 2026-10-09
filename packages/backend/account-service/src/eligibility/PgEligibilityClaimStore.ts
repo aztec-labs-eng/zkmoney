@@ -1,0 +1,63 @@
+import type { Pool } from "pg"
+import { HttpError } from "../httpError.js"
+
+export const PAST_USER_CAMP = "zkmoney"
+
+export interface EligibilityClaim {
+  category: number
+  nullifier: bigint
+}
+
+const bytes32 = (v: bigint | string) => Buffer.from(BigInt(v).toString(16).padStart(64, "0"), "hex")
+
+/** Burns a past-user nullifier and grants the claimant's entitlement in one transaction. */
+export class PgEligibilityClaimStore {
+  constructor(private readonly pool: Pool) {}
+
+  /** "created" on the first claim; "repeat" when the same subject claims the same nullifier again. */
+  async claim(
+    input: EligibilityClaim & { subject: string; merkleRoot: string },
+  ): Promise<"created" | "repeat"> {
+    const nullifier = bytes32(input.nullifier)
+    const subject = input.subject.toLowerCase()
+    const client = await this.pool.connect()
+    try {
+      await client.query("BEGIN")
+      const inserted = await client.query(
+        `INSERT INTO eligibility_claims (category, nullifier, subject, merkle_root)
+         VALUES ($1, $2, $3, $4) ON CONFLICT (category, nullifier) DO NOTHING RETURNING subject`,
+        [input.category, nullifier, subject, bytes32(input.merkleRoot)],
+      )
+      if (inserted.rows.length === 0) {
+        const existing = await client.query<{ subject: string | null }>(
+          `SELECT subject FROM eligibility_claims WHERE category = $1 AND nullifier = $2`,
+          [input.category, nullifier],
+        )
+        if (existing.rows[0]?.subject !== subject) throw new HttpError(409, "past_user_claimed")
+        await client.query("COMMIT")
+        return "repeat"
+      }
+      await client.query(
+        `INSERT INTO entitlements (subject, camp) VALUES ($1, $2) ON CONFLICT (subject) DO NOTHING`,
+        [subject, PAST_USER_CAMP],
+      )
+      await client.query("COMMIT")
+      return "created"
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => undefined)
+      throw err
+    } finally {
+      client.release()
+    }
+  }
+
+  /** Records nullifiers the campaign burned, with no subject; returns how many were new. */
+  async importClaims(claims: EligibilityClaim[]): Promise<number> {
+    const result = await this.pool.query(
+      `INSERT INTO eligibility_claims (category, nullifier)
+       SELECT * FROM unnest($1::int[], $2::bytea[]) ON CONFLICT DO NOTHING`,
+      [claims.map((c) => c.category), claims.map((c) => bytes32(c.nullifier))],
+    )
+    return result.rowCount ?? 0
+  }
+}
