@@ -43,6 +43,8 @@ import { DomainService } from "./src/services/domain/domain_service.js"
 import { domainConfigFrom } from "./src/services/domain/config.js"
 import { createDomainRouter } from "./src/services/domain/router.js"
 import { createLimiters } from "./src/gating/rateLimiting.js"
+import { PgInviteStore } from "./src/invites/PgInviteStore.js"
+import { createInviteRouter } from "./src/invites/router.js"
 
 import {
   createL1PublicClient,
@@ -65,6 +67,9 @@ const ACCOUNT_ROUTES = new Set([
   "/domain/reservation",
   "/domain/entitlements",
   "/domain/golden-ticket",
+  "/domain/invite",
+  "/domain/invite/attribute",
+  "/domain/invite/status",
 ])
 
 function safeAccountRoute(path: string): string {
@@ -237,6 +242,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
         },
       ),
     )
+    app.use("/domain", createInviteRouter(new PgInviteStore(pool), gateDeps, limiters))
   }
 
   app.get("/health", (_req, res) => {
