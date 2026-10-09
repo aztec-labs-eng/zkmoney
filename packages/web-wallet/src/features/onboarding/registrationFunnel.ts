@@ -4,8 +4,7 @@
  * onboarding panel, the activity feed row, the detail modal, the manual sweep) never
  * double-count. Keys carry the SIPA address / account only locally — no event does.
  */
-import type { RegistrationKind } from "@obsidion/core/types"
-import { fireEvent } from "../../lib/analytics"
+import { fireOnboardingEvent } from "../../lib/analytics"
 import { walletStorage } from "../../platform/storage/walletStorage"
 
 const REPORTED_KEY = "webwallet.registration.reported"
@@ -30,21 +29,20 @@ function lap(ms: number): number {
   return Math.max(0, Math.round(ms))
 }
 
-/** The pay-to address became visible (onboarding panel or the feed's detail modal), and on which
- *  schedule the deposit it asks for was quoted. */
-export function reportRegistrationDepositShown(sipaAddress: string, kind?: RegistrationKind): void {
+/** The pay-to address became visible (onboarding panel or the feed's detail modal). */
+export function reportRegistrationDepositShown(sipaAddress: string): void {
   if (!latch(`shown:${sipaAddress}`)) return
-  fireEvent("registration_deposit_shown", kind === undefined ? undefined : { kind })
+  fireOnboardingEvent("registration_deposit_shown")
 }
 
 /** Funds first seen at the address; `sinceStartMs` from the durable record's startTime. */
 export function reportRegistrationDepositFunded(sipaAddress: string, sinceStartMs: number): void {
   if (!latch(`funded:${sipaAddress}`)) return
-  fireEvent("registration_deposit_funded", { duration_ms: lap(sinceStartMs) })
+  fireOnboardingEvent("registration_deposit_funded", { duration_ms: lap(sinceStartMs) })
 }
 
 /** The deposit left the address for the portal (relayer-observed or manual sweep). */
 export function reportRegistrationDepositSwept(account: string, sinceFundedMs: number): void {
   if (!latch(`swept:${account}`)) return
-  fireEvent("registration_deposit_swept", { duration_ms: lap(sinceFundedMs) })
+  fireOnboardingEvent("registration_deposit_swept", { duration_ms: lap(sinceFundedMs) })
 }
