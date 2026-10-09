@@ -606,4 +606,23 @@ describe("settleSavingsMoves", () => {
     )
     expect(claims.savings).toHaveBeenCalledTimes(1)
   })
+
+  it("settles the other moves when one move's destination cannot be resolved, and says why on that one", async () => {
+    const { store, deps, claims } = harness()
+    const FACTORY = "0x00000000000000000000000000000000000000fa" as Address
+    const destinationFor = vi.fn(async () => {
+      throw new Error("timed out after 20000ms")
+    })
+    await store.load()
+    await store.put(move({ withdrawalLocalId: "stalled", factory: FACTORY }))
+    await store.put(move({ withdrawalLocalId: "ok" }))
+    await settleSavingsMoves(store, { ...deps, destinationFor } as never)
+    expect(store.get("ok")?.deposit?.claimed).toBe(true)
+    expect(claims.savings).toHaveBeenCalledTimes(1)
+    expect(store.get("stalled")?.lastCheck?.message).toBe("search failed: timed out after 20000ms")
+    // The next pass tries it again.
+    destinationFor.mockClear()
+    await settleSavingsMoves(store, { ...deps, destinationFor } as never)
+    expect(destinationFor).toHaveBeenCalledTimes(1)
+  })
 })
