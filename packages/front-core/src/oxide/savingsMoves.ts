@@ -47,6 +47,8 @@ export interface SavingsMove {
     claimed: boolean
     txHash?: Hex
     blockNumber?: string
+    /** When the deposit's L1 block was made, ms: when the move's shares entered or left Savings' side. */
+    at?: number
   }
   /**
    * The vault's own figures from the escrow run's receipt: the USDS it took in for a move in, or
@@ -394,12 +396,19 @@ async function findDeposit(
     }),
   )
   if (log) {
+    const at = log.blockNumber
+      ? await client
+          .getBlock({ blockNumber: log.blockNumber })
+          .then((block) => Number(block.timestamp) * 1000)
+          .catch(() => undefined)
+      : undefined
     const deposit: SavingsDeposit = {
       inboxIndex: log.args.index!.toString(),
       amount: log.args.amount!.toString(),
       claimed: false,
       ...(log.transactionHash ? { txHash: log.transactionHash } : {}),
       ...(log.blockNumber ? { blockNumber: log.blockNumber.toString() } : {}),
+      ...(at !== undefined ? { at } : {}),
     }
     return { deposit, scanFrom: from.toString(), scanFloor: floor.toString() }
   }
