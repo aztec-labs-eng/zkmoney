@@ -236,7 +236,7 @@ export const SIPA_POOL_TARGET = 1
  * Oldest a pooled address may be. The relayer drops a broadcast operation still waiting for funds
  * after its max pending age, so an older address would take funds nobody sweeps.
  */
-export const SIPA_POOL_MAX_AGE_MS = 14 * 24 * 60 * 60_000
+export const SIPA_POOL_MAX_AGE_MS = 14 * DAY_MS
 
 const DAY_MS = 24 * 60 * 60_000
 
