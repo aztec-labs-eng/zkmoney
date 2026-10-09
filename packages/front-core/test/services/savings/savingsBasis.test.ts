@@ -101,6 +101,31 @@ describe("savingsLedger", () => {
     expect(again.basis).toBe(50n * ONE)
   })
 
+  it("replays shares in the order they moved: a move out mined before a top-up landed takes none of its cost", () => {
+    // 100 shares for 100 landed first. A top-up of 50 shares for 60 starts next, but before it lands
+    // a move out of 50 shares is mined: it takes half of the first cost, none of the top-up's.
+    const first = move("in", {
+      startTime: 0,
+      net: (100n * ONE).toString(),
+      deposit: { inboxIndex: "1", amount: (100n * ONE).toString(), claimed: true, at: 100 },
+    })
+    const topUp = move("in", {
+      startTime: 1,
+      net: (60n * ONE).toString(),
+      deposit: { inboxIndex: "2", amount: (50n * ONE).toString(), claimed: true, at: 300 },
+    })
+    const out = move("out", { startTime: 2, amount: (50n * ONE).toString() })
+    const burn = {
+      localId: out.withdrawalLocalId,
+      phase: "done",
+      startTime: 2,
+      minedAt: 200,
+    } as WithdrawalRecord
+    const ledger = savingsLedger([first, topUp, out], burns(burn))
+    expect(ledger.basis).toBe(110n * ONE)
+    expect(ledger.shares).toBe(100n * ONE)
+  })
+
   it("replays in the order the moves were made, whatever order the store lists them", () => {
     const first = landed(100n * ONE)
     const { out, burn } = left(sharesFor(100n * ONE), "done")

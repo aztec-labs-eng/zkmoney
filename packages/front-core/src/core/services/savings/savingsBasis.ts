@@ -1,7 +1,8 @@
 /**
  * What the shares Savings holds now have earned: their value now less what they cost, at average
- * cost. Moves are replayed in order: a claimed move in adds its shares and the USDS it put in, and a
- * mined move out takes its shares and their part of the cost with it. A position moved out in full
+ * cost. Moves are replayed in the order their shares moved: a move in when its deposit landed, a move
+ * out when its burn was mined. A claimed move in adds its shares and the USDS it put in, and a mined
+ * move out takes its shares and their part of the cost with it. A position moved out in full
  * has nothing left to earn on. The vault's own figures from the escrow run come first and the quote's
  * stand in until they are read; a counted move in with neither is named and leaves the figure
  * unknown, since a missing cost must never count as zero.
@@ -68,7 +69,13 @@ export function savingsLedger(
   burns: ReadonlyMap<string, WithdrawalRecord>,
 ): SavingsLedger {
   const ledger: SavingsLedger = { basis: 0n, counted: 0, shares: 0n, excluded: [] }
-  for (const move of [...moves].sort((a, b) => a.startTime - b.startTime)) {
+  const movedAt = (move: SavingsMoveRecord) =>
+    move.direction === "in"
+      ? move.deposit?.at ?? move.endTime ?? move.startTime
+      : burns.get(move.withdrawalLocalId)?.minedAt ??
+        burns.get(move.withdrawalLocalId)?.startTime ??
+        move.startTime
+  for (const move of [...moves].sort((a, b) => movedAt(a) - movedAt(b))) {
     const burn = burns.get(move.withdrawalLocalId)
     if (move.direction === "in") {
       if (!move.deposit?.claimed) continue
