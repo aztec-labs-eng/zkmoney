@@ -20,6 +20,8 @@ export type UserAgentInfo = {
   osVersionReported: string
   /** Present when Client Hints, not the user-agent string, supplied the OS version. */
   osVersionFromHints?: true
+  /** Present when Client Hints named the platform; Linux hints carry no version, only this. */
+  platformFromHints?: true
   /** Client Hints `architecture` (`arm`, `x86`), a claim like the versions; absent without hints. */
   architectureReported?: string
   browserFamily: BrowserFamily
@@ -44,14 +46,19 @@ const dotted = (raw: string | undefined) => (raw ? raw.replace(/_/g, ".") : UNKN
 
 function osFrom(
   snapshot: UserAgentSnapshot,
-): Pick<UserAgentInfo, "osFamily" | "osVersionReported" | "osVersionFromHints"> {
+): Pick<
+  UserAgentInfo,
+  "osFamily" | "osVersionReported" | "osVersionFromHints" | "platformFromHints"
+> {
   const ua = snapshot.userAgent
   const hinted = snapshot.userAgentData?.platform
   const hintedVersion = snapshot.userAgentData?.platformVersion || undefined
-  const version = (fromUserAgent: string) =>
-    hintedVersion
+  const version = (fromUserAgent: string) => ({
+    ...(hintedVersion
       ? { osVersionReported: hintedVersion, osVersionFromHints: true as const }
-      : { osVersionReported: fromUserAgent }
+      : { osVersionReported: fromUserAgent }),
+    ...(hinted ? { platformFromHints: true as const } : {}),
+  })
   const ios = ua.match(/(?:iPhone|iPad|iPod).*?OS (\d+(?:[_.]\d+)*)/)
   if (ios) return { osFamily: "ios", osVersionReported: dotted(ios[1]) }
   if (hinted === "Android" || /Android/.test(ua)) {

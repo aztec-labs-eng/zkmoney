@@ -37,7 +37,7 @@ to the phone, only after the browser asks for it. A key that is already plugged 
 
 **On a computer, at sign-up**, the passkey is made on your phone (scan the QR code), on a security
 key, or in a password manager on the computer itself where zk.money knows that manager reads the
-passkey right: Google Password Manager in Chrome (on Windows or a Mac, signed in to your Google
+passkey right: Google Password Manager in Chrome (on Windows, a Mac or Linux, signed in to your Google
 account), 1Password in Chrome (on Windows or a Mac, turned on as the system's passkey provider, not
 through its browser extension; see [The 1Password extension gives no secret key](#1password-extension)),
 or Apple Passwords in Chrome, Edge or Brave on a Mac with macOS 26.4.1 or later. The

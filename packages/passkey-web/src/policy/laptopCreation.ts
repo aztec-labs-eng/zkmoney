@@ -28,7 +28,7 @@ export type LaptopCreation =
     }
   | {
       local: true
-      os: "macos" | "windows"
+      os: "macos" | "windows" | "linux"
       /** The managers this row admits, in the order the copy names them. */
       managers: readonly LocalManager[]
       /** Managers a failed release gate removed from this row. */
@@ -41,13 +41,14 @@ export type LocalCreation = Extract<LaptopCreation, { local: true }>
 /** The first macOS at which a Mac is known to read its own synced passkey right. */
 export const MAC_LAPTOP_CREATION_FLOOR = "26.4.1"
 
-type Row = "macChrome" | "macEdgeBrave" | "windowsChrome"
+type Row = "macChrome" | "macEdgeBrave" | "windowsChrome" | "linuxChrome"
 
 /** Managers a release gate withdrew, per row. Empty at launch; one entry removes a manager. */
 export const WITHDRAWN: Readonly<Record<Row, readonly LocalManager[]>> = {
   macChrome: [],
   macEdgeBrave: [],
   windowsChrome: [],
+  linuxChrome: [],
 }
 
 const PHONE: LaptopCreation = { local: false, chromeTip: false }
@@ -56,7 +57,7 @@ const appleAdmitted = (ua: UserAgentInfo): boolean =>
   atLeast(ua.osVersionReported, MAC_LAPTOP_CREATION_FLOOR)
 
 function row(
-  os: "macos" | "windows",
+  os: "macos" | "windows" | "linux",
   key: Row,
   base: readonly LocalManager[],
   withdrawnOverride?: Readonly<Record<Row, readonly LocalManager[]>>,
@@ -81,7 +82,9 @@ export function laptopCreationFor(
 ): LaptopCreation {
   const apple = appleAdmitted(ua)
   const appleWithdrawn = (withdrawn ?? WITHDRAWN).macChrome.includes("apple")
-  if (!ua.osVersionFromHints) {
+  // Linux hints carry no version, so naming the platform is its proof of Client Hints.
+  const hinted = ua.osVersionFromHints || (ua.osFamily === "linux" && ua.platformFromHints)
+  if (!hinted) {
     const macWebKitOrGecko =
       ua.osFamily === "macos" && (ua.browserFamily === "safari" || ua.browserFamily === "firefox")
     return { local: false, chromeTip: macWebKitOrGecko && !appleWithdrawn }
@@ -97,6 +100,9 @@ export function laptopCreationFor(
   }
   if (ua.osFamily === "windows" && ua.browserFamily === "chrome") {
     return row("windows", "windowsChrome", ["gpm", "1password"], withdrawn)
+  }
+  if (ua.osFamily === "linux" && ua.browserFamily === "chrome") {
+    return row("linux", "linuxChrome", ["gpm"], withdrawn)
   }
   return PHONE
 }
