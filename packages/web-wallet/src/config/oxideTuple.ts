@@ -39,39 +39,49 @@ export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
   return cached.tuple
 }
 
-const assetTuples = new Map<string, Promise<OxideEnvTuple>>()
+const portalTuples = new Map<string, Promise<OxideEnvTuple>>()
 
-/** How long one asset tuple fetch may take before a later read fetches again. */
+/** How long one manifest tuple fetch may take before a later read fetches again. */
 export const ASSET_TUPLE_TIMEOUT_MS = 20_000
 
 /**
- * The manifest tuple of the profile asset `symbol`, fetched once per portal; undefined where the
- * profile lists no such asset. A failed or stalled fetch is not sticky.
+ * The manifest tuple of `portal` in the profile's manifest, fetched once per manifest and portal.
+ * A failed or stalled fetch is not sticky: it rejects after {@link ASSET_TUPLE_TIMEOUT_MS} and the
+ * next read fetches again.
  */
+export function getPortalTuple(
+  config: WebWalletConfig,
+  portal: string,
+  expectedGitSha?: string,
+): Promise<OxideEnvTuple> {
+  const key = `${config.oxideProfile.manifestUrl}|${portal.toLowerCase()}`
+  let tuple = portalTuples.get(key)
+  if (!tuple) {
+    const made = withTimeout(
+      loadOxideManifestTuple({
+        manifestUrl: config.oxideProfile.manifestUrl,
+        portal,
+        ...(expectedGitSha ? { expectedGitSha } : {}),
+        network: config.network,
+      }),
+      ASSET_TUPLE_TIMEOUT_MS,
+    )
+    portalTuples.set(key, made)
+    made.catch(() => {
+      if (portalTuples.get(key) === made) portalTuples.delete(key)
+    })
+    tuple = made
+  }
+  return tuple
+}
+
+/** The manifest tuple of the profile asset `symbol`; undefined where the profile lists no such asset. */
 export function getAssetTuple(
   config: WebWalletConfig,
   symbol: string,
 ): Promise<OxideEnvTuple> | undefined {
   const asset = config.assets.find((candidate) => candidate.symbol === symbol)
-  if (!asset) return undefined
-  const key = `${config.oxideProfile.manifestUrl}|${asset.portal}`
-  let tuple = assetTuples.get(key)
-  if (!tuple) {
-    tuple = withTimeout(
-      loadOxideManifestTuple({
-        manifestUrl: config.oxideProfile.manifestUrl,
-        portal: asset.portal,
-        expectedGitSha: asset.expectedGitSha,
-        network: config.network,
-      }),
-      ASSET_TUPLE_TIMEOUT_MS,
-    )
-    assetTuples.set(key, tuple)
-    tuple.catch(() => {
-      if (assetTuples.get(key) === tuple) assetTuples.delete(key)
-    })
-  }
-  return tuple
+  return asset && getPortalTuple(config, asset.portal, asset.expectedGitSha)
 }
 
 // TEMPORARY — remove once oxide's manifest carries registrationController. It is the one contract

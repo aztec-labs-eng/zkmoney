@@ -292,6 +292,9 @@ export interface WithdrawalRecord {
    */
   phaseEnteredAt?: number
 
+  /** ms epoch when the burn was first seen mined: when its shares left the balance. A rebuilt burn's `startTime` is its block's time. */
+  minedAt?: number
+
   /**
    * Provider slug for the destination linked wallet (e.g. "rainbow",
    * "metamask"). Scopes counterparty identity as

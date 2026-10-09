@@ -112,6 +112,8 @@ export interface SIPADepositRecord {
    * re-walking the whole look-back.
    */
   lastScannedBlock?: string
+  /** A scan from the account's history start has completed for this SIPA. */
+  historyScanned?: boolean
   /** ms epoch of the last `Sweep` scan — the slow lane's cadence check. */
   lastScanAt?: number
   /** Blocks (decimal strings) of sweeps a tick left unresolved; the next tick re-reads each one. */

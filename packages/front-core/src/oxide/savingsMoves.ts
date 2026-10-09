@@ -47,6 +47,8 @@ export interface SavingsMove {
     claimed: boolean
     txHash?: Hex
     blockNumber?: string
+    /** When the deposit's L1 block was made, ms: when the move's shares entered or left Savings' side. */
+    at?: number
   }
   /**
    * The vault's own figures from the escrow run's receipt: the USDS it took in for a move in, or
@@ -63,6 +65,8 @@ export interface SavingsMove {
   runScanFrom?: string
   /** Where the escrow's funds were sent when it never ran. */
   recovered?: { to: Address; txHashes: Hex[] }
+  /** The Sky escrow factory the move was built with; its portals are where the escrow deposits. */
+  factory?: Address
 }
 
 /** Where a move's deposit lands, and the token service that claims it there. */
@@ -89,6 +93,19 @@ export interface SavingsMoveSettleDeps {
   /** A move out lands on Main's deployment, a move in on Savings'. */
   main: SavingsMoveDestination
   savings: SavingsMoveDestination
+  /**
+   * Where a move with a factory lands: the portal its factory deposits into, which an older move
+   * keeps after the profile moves Savings or Main to a new deployment. Without it, or for a move
+   * without a factory, the current deployment for its direction.
+   */
+  destinationFor?: (move: SavingsMove & { factory: Address }) => Promise<SavingsMoveDestination>
+}
+
+/** The deployment `move`'s escrow deposits into. */
+async function destinationOf(move: SavingsMove, deps: SavingsMoveSettleDeps) {
+  if (move.factory && deps.destinationFor)
+    return deps.destinationFor({ ...move, factory: move.factory })
+  return move.direction === "in" ? deps.savings : deps.main
 }
 
 export const isSavingsMovePending = (move: SavingsMove) => !move.recovered && !move.deposit?.claimed
@@ -112,6 +129,7 @@ export function savingsMoveOfWithdrawal(record: WithdrawalRecord): SavingsMove |
     direction: sky.direction,
     withdrawalLocalId: record.localId,
     escrow: record.recipient,
+    factory: sky.factory,
     nonce: sky.nonce,
     recipientCommitment: sky.recipientCommitment,
     amount: record.rawAmount ?? parseUnits(record.amount, DEFAULT_DECIMALS).toString(),
@@ -138,7 +156,7 @@ export async function settleSavingsMove(
   startedAtMs?: number,
 ): Promise<{ move: SavingsMove; claimError?: unknown }> {
   if (!isSavingsMovePending(move)) return { move }
-  const destination = move.direction === "in" ? deps.savings : deps.main
+  const destination = await destinationOf(move, deps)
   let deposit = move.deposit
   if (!deposit) {
     const found = await findDeposit(move, destination, deps.publicClient, startedAtMs)
@@ -244,7 +262,7 @@ export async function backfillSavingsMoveFigures(
   }
   let deposit = move.deposit
   if (!deposit.txHash) {
-    const destination = move.direction === "in" ? deps.savings : deps.main
+    const destination = await destinationOf(move, deps)
     const found = await findDeposit(
       { ...move, depositScanFrom: move.runScanFrom, depositScanFloor: move.runScanFrom },
       destination,
@@ -394,12 +412,19 @@ async function findDeposit(
     }),
   )
   if (log) {
+    const at = log.blockNumber
+      ? await client
+          .getBlock({ blockNumber: log.blockNumber })
+          .then((block) => Number(block.timestamp) * 1000)
+          .catch(() => undefined)
+      : undefined
     const deposit: SavingsDeposit = {
       inboxIndex: log.args.index!.toString(),
       amount: log.args.amount!.toString(),
       claimed: false,
       ...(log.transactionHash ? { txHash: log.transactionHash } : {}),
       ...(log.blockNumber ? { blockNumber: log.blockNumber.toString() } : {}),
+      ...(at !== undefined ? { at } : {}),
     }
     return { deposit, scanFrom: from.toString(), scanFloor: floor.toString() }
   }

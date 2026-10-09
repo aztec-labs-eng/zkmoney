@@ -39,6 +39,21 @@ export const savingsRoute = (direction: SavingsDirection): SkyRoute =>
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
+/** The two portals a Sky escrow factory's escrows deposit into: DAI's for a move out, sUSDS's for a move in. */
+export async function readSkyFactoryPortals(
+  client: Pick<PublicClient, "readContract">,
+  factory: Address,
+): Promise<{ daiPortal: Address; sUsdsPortal: Address }> {
+  const read = (functionName: "DAI_PORTAL" | "SUSDS_PORTAL") =>
+    client.readContract({
+      address: factory,
+      abi: SkyEscrowFactoryAbi,
+      functionName,
+    }) as Promise<Address>
+  const [daiPortal, sUsdsPortal] = await Promise.all([read("DAI_PORTAL"), read("SUSDS_PORTAL")])
+  return { daiPortal, sUsdsPortal }
+}
+
 /** The Sky escrow factory the manifest names, checked to move between these two deployments. */
 export async function resolveSkyFactory(
   client: Pick<PublicClient, "readContract">,
@@ -46,13 +61,12 @@ export async function resolveSkyFactory(
 ): Promise<SkyFactory> {
   const address = (main.skyEscrowFactory || savings.skyEscrowFactory) as Address | undefined
   if (!address) throw new Error("The oxide manifest names no Sky escrow factory")
-  const read = (functionName: "DAI" | "DAI_PORTAL" | "SUSDS" | "SUSDS_PORTAL") =>
+  const read = (functionName: "DAI" | "SUSDS") =>
     client.readContract({ address, abi: SkyEscrowFactoryAbi, functionName }) as Promise<Address>
-  const [dai, daiPortal, sUsds, sUsdsPortal] = await Promise.all([
+  const [dai, sUsds, { daiPortal, sUsdsPortal }] = await Promise.all([
     read("DAI"),
-    read("DAI_PORTAL"),
     read("SUSDS"),
-    read("SUSDS_PORTAL"),
+    readSkyFactoryPortals(client, address),
   ])
   if (!sameAddress(daiPortal, main.portal) || !sameAddress(sUsdsPortal, savings.portal)) {
     throw new Error(

@@ -121,7 +121,8 @@ describe("settleSavingsMoves", () => {
     )
     expect(claims.savings).toHaveBeenCalledTimes(1)
     expect(store.get("w1")).toMatchObject({
-      deposit: { inboxIndex: "12", amount: "34", claimed: true },
+      // The deposit's L1 block time: when the move's shares landed.
+      deposit: { inboxIndex: "12", amount: "34", claimed: true, at: (1_000_000 - 64 * 12) * 1000 },
       endTime: 5_000,
     })
   })
@@ -175,6 +176,7 @@ describe("settleSavingsMoves", () => {
       claimed: false,
       txHash: RUN_TX,
       blockNumber: "36",
+      at: (1_000_000 - 64 * 12) * 1000,
     })
     expect(store.get("w1")?.lastCheck?.message).toBe("claim refused: No L1 to L2 message found")
     // The next pass claims without searching again.
@@ -245,6 +247,7 @@ describe("settleSavingsMoves", () => {
       claimed: true,
       txHash: RUN_TX,
       blockNumber: "36",
+      at: (1_000_000 - 64 * 12) * 1000,
     })
     expect(settled.vault).toEqual({ txHash: RUN_TX, assets: "33", shares: "34" })
     expect(publicClient.getTransactionReceipt).toHaveBeenCalledWith({ hash: RUN_TX })
@@ -553,5 +556,73 @@ describe("settleSavingsMoves", () => {
     await settleSavingsMoves(store, deps)
     expect(store.get("w2")?.vault).toBeUndefined()
     expect(unknown).not.toHaveBeenCalled()
+  })
+
+  it("searches and claims a move whose factory names an older Savings portal on that portal's deployment", async () => {
+    const { store, deps, claims, publicClient } = harness()
+    const OLD = "0x00000000000000000000000000000000000000b0" as Address
+    const FACTORY = "0x00000000000000000000000000000000000000fa" as Address
+    const oldClaim = vi.fn()
+    const destinationFor = vi.fn(async () => ({
+      portal: OLD,
+      claimer: async () => ({
+        claimSweptDeposit: async (params: unknown) => void oldClaim(params),
+      }),
+    }))
+    await store.load()
+    await store.put(move({ factory: FACTORY }))
+    await settleSavingsMoves(store, { ...deps, destinationFor } as never)
+    expect(destinationFor).toHaveBeenCalledWith(expect.objectContaining({ factory: FACTORY }))
+    expect(publicClient.getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ address: OLD }),
+    )
+    expect(oldClaim).toHaveBeenCalledTimes(1)
+    expect(claims.savings).not.toHaveBeenCalled()
+    expect(store.get("w1")?.deposit?.claimed).toBe(true)
+    // A move stored before its factory was kept takes it from its burn.
+    destinationFor.mockClear()
+    await store.put(move({ withdrawalLocalId: "w2" }))
+    await settleSavingsMoves(store, { ...deps, destinationFor } as never, [
+      burn({
+        localId: "w2",
+        phase: "done",
+        skyMove: { ...burn().skyMove!, direction: "in", factory: FACTORY },
+      }),
+    ])
+    expect(destinationFor).toHaveBeenCalledWith(
+      expect.objectContaining({ withdrawalLocalId: "w2", factory: FACTORY }),
+    )
+  })
+
+  it("keeps the current deployment for a move with no factory", async () => {
+    const { store, deps, claims, publicClient } = harness()
+    const destinationFor = vi.fn()
+    await store.load()
+    await store.put(move())
+    await settleSavingsMoves(store, { ...deps, destinationFor } as never)
+    expect(destinationFor).not.toHaveBeenCalled()
+    expect(publicClient.getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ address: SAVINGS }),
+    )
+    expect(claims.savings).toHaveBeenCalledTimes(1)
+  })
+
+  it("settles the other moves when one move's destination cannot be resolved, and says why on that one", async () => {
+    const { store, deps, claims } = harness()
+    const FACTORY = "0x00000000000000000000000000000000000000fa" as Address
+    const destinationFor = vi.fn(async () => {
+      throw new Error("timed out after 20000ms")
+    })
+    await store.load()
+    await store.put(move({ withdrawalLocalId: "stalled", factory: FACTORY }))
+    await store.put(move({ withdrawalLocalId: "ok" }))
+    await settleSavingsMoves(store, { ...deps, destinationFor } as never)
+    expect(store.get("ok")?.deposit?.claimed).toBe(true)
+    expect(claims.savings).toHaveBeenCalledTimes(1)
+    expect(store.get("stalled")?.lastCheck?.message).toBe("search failed: timed out after 20000ms")
+    // The next pass tries it again.
+    destinationFor.mockClear()
+    await settleSavingsMoves(store, { ...deps, destinationFor } as never)
+    expect(destinationFor).toHaveBeenCalledTimes(1)
   })
 })

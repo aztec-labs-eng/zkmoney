@@ -18,9 +18,8 @@ import {
 import {
   buildSavingsMove,
   createOxideTeeSignerSource,
-  discoverSavingsPortal,
-  loadOxideManifestTuple,
   quoteSavingsMove,
+  readSkyFactoryPortals,
   readSavingsPosition,
   readSavingsVault,
   resolveSkyFactory,
@@ -43,7 +42,13 @@ import { useSyncExternalStore } from "react"
 import { formatUnits, type Address, type Hex } from "viem"
 import { usdAtomicFloor } from "../../ui/format"
 import { getConfig, type WebWalletConfig } from "../../config/env"
-import { getAssetTuple, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
+import {
+  ASSET_TUPLE_TIMEOUT_MS,
+  getAssetTuple,
+  getOxideTuple,
+  getPortalTuple,
+  l1PublicClient,
+} from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
 import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -68,48 +73,17 @@ import { getSavingsMoveStore } from "./savingsMoveStore"
 import { SavingsQuoteChangedError } from "./quoteChanged"
 
 const SAVINGS_ASSET = "sUSDS"
-export const SAVINGS_DISCOVERY_TIMEOUT_MS = 20_000
 
 const savingsAvailable = createExternalState(false)
 
-let savingsTuple: { key: string; tuple: Promise<OxideEnvTuple | undefined> } | undefined
-
-/**
- * The sUSDS deployment, fetched once per profile: the asset the profile lists, else the Sky portal
- * the DAI entry's escrow factory names, looked up in the one manifest. Undefined where neither
- * exists; nothing then shows. The factory path is TEMPORARY, for staging profiles that predate
- * `assets`; it goes once #2338 has deployed them.
- */
+/** The sUSDS deployment the profile lists; undefined where it lists none, and nothing then shows. */
 export function getSavingsTuple(config: WebWalletConfig): Promise<OxideEnvTuple | undefined> {
-  const key = `${config.oxideProfile.manifestUrl}|${config.oxideProfile.portal}`
-  if (savingsTuple?.key !== key) {
-    // A manifest or RPC that never answers fails the lookup, so a later read tries again.
-    const tuple = withTimeout(
-      (async () => {
-        const listed = getAssetTuple(config, SAVINGS_ASSET)
-        if (listed) return listed
-        const portal = await discoverSavingsPortal(
-          l1PublicClient(config),
-          await getOxideTuple(config),
-        )
-        if (!portal) return undefined
-        return loadOxideManifestTuple({
-          manifestUrl: config.oxideProfile.manifestUrl,
-          portal,
-          network: config.network,
-        })
-      })(),
-      SAVINGS_DISCOVERY_TIMEOUT_MS,
-    )
-    savingsTuple = { key, tuple }
-    tuple.then(
-      (found) => savingsAvailable.set(!!found),
-      () => {
-        if (savingsTuple?.tuple === tuple) savingsTuple = undefined
-      },
-    )
-  }
-  return savingsTuple.tuple
+  const tuple = getAssetTuple(config, SAVINGS_ASSET) ?? Promise.resolve(undefined)
+  tuple.then(
+    (found) => savingsAvailable.set(!!found),
+    () => {},
+  )
+  return tuple
 }
 
 /**
@@ -202,7 +176,9 @@ export async function connectSavingsSigner(
   const signer = await createOxideTeeSignerSource({
     l1RpcUrl: config.l1RpcUrl,
     l1Chain: config.l1Chain,
-    transformEnclaveUrl: (url) => (config.enclaveUrl ? `${config.enclaveUrl}/rpc` : url),
+    // Savings' own TEE: Main's enclave cannot sign for the Savings portal.
+    transformEnclaveUrl: (url) =>
+      config.savingsEnclaveUrl ? `${config.savingsEnclaveUrl}/rpc` : url,
     getNode: () => wallet.node,
     getTokenAddress: async () => AztecAddress.fromStringUnsafe(savings.l2Token),
     getTuple: () => savings,
@@ -214,8 +190,16 @@ export async function connectSavingsSigner(
 /** What finalizing a move out's burn by hand runs on: the Savings deployment and its co-signer. */
 export async function savingsFinalizeDeployment(
   wallet: ObsidionWallet,
+  burn: Pick<WithdrawalRecord, "deployment">,
 ): Promise<{ tuple: OxideEnvTuple; signer: TeeSigner }> {
-  const tuple = await getSavingsTuple(getConfig())
+  const config = getConfig()
+  const current = await getSavingsTuple(config)
+  // The burn's own deployment, which an older move keeps after Savings moves to a new portal.
+  const portal = burn.deployment?.portal
+  const tuple =
+    portal && portal.toLowerCase() !== current?.portal.toLowerCase()
+      ? await getPortalTuple(config, portal)
+      : current
   if (!tuple) throw new Error("Savings isn't available on this network.")
   return { tuple, signer: await connectSavingsSigner(wallet, tuple) }
 }
@@ -328,6 +312,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
       nonce: build.nonce,
       recipientCommitment: build.recipientCommitment,
       amount: amount.toString(),
+      factory: build.skyMove.factory,
       depositScanFrom,
       depositScanFloor: depositScanFrom,
       startTime: record.startTime,
@@ -401,6 +386,21 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
     )
   }
 
+  // An older move's escrow deposits into the portals its factory was built with: those are read
+  // once per factory, and an older portal's token service is made once per token.
+  const factoryPortals = new Map<string, ReturnType<typeof readSkyFactoryPortals>>()
+  const olderTokens = new Map<string, Promise<TokenService>>()
+  const cachedOnce = <T>(cache: Map<string, Promise<T>>, key: string, make: () => Promise<T>) => {
+    let value = cache.get(key)
+    if (!value) {
+      const made = make()
+      cache.set(key, made)
+      made.catch(() => cache.delete(key))
+      value = made
+    }
+    return value
+  }
+
   let waitingForKey = false
   const settle = async () => {
     const masterSecret = await getAuthService().getSecretKey()
@@ -434,6 +434,28 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
         recipient: deps.account.getAddress(),
         main: destination(main, async () => deps.tokenService),
         savings: destination(savings, savingsToken),
+        destinationFor: async (move) => {
+          const current =
+            move.direction === "in"
+              ? destination(savings, savingsToken)
+              : destination(main, async () => deps.tokenService)
+          // A read that stalls fails this move's search; the pass settles the others.
+          const portals = await cachedOnce(factoryPortals, move.factory.toLowerCase(), () =>
+            withTimeout(readSkyFactoryPortals(client, move.factory), ASSET_TUPLE_TIMEOUT_MS),
+          )
+          const portal = move.direction === "in" ? portals.sUsdsPortal : portals.daiPortal
+          if (portal.toLowerCase() === current.portal.toLowerCase()) return current
+          const tuple = await getPortalTuple(config, portal)
+          return destination(tuple, () =>
+            cachedOnce(olderTokens, tuple.l2Token.toLowerCase(), () =>
+              TokenService.create(
+                deps.wallet,
+                deps.account,
+                AztecAddress.fromStringUnsafe(tuple.l2Token),
+              ),
+            ),
+          )
+        },
       },
       withdrawals.list(),
       (move, err) => console.warn(`[savingsGateway] claim for move ${move.escrow} refused:`, err),
