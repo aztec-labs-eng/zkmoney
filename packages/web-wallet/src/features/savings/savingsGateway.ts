@@ -168,7 +168,9 @@ export async function connectSavingsSigner(
   const signer = await createOxideTeeSignerSource({
     l1RpcUrl: config.l1RpcUrl,
     l1Chain: config.l1Chain,
-    transformEnclaveUrl: (url) => (config.enclaveUrl ? `${config.enclaveUrl}/rpc` : url),
+    // Savings' own TEE: Main's enclave cannot sign for the Savings portal.
+    transformEnclaveUrl: (url) =>
+      config.savingsEnclaveUrl ? `${config.savingsEnclaveUrl}/rpc` : url,
     getNode: () => wallet.node,
     getTokenAddress: async () => AztecAddress.fromStringUnsafe(savings.l2Token),
     getTuple: () => savings,

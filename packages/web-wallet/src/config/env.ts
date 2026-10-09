@@ -106,6 +106,8 @@ export type WebWalletConfig = {
    * appended. Empty means "use the manifest's own enclaveUrl verbatim".
    */
   enclaveUrl: string
+  /** The Savings deployment's enclave base URL, the same way; it has its own TEE. */
+  savingsEnclaveUrl: string
   /** Real WASM proving in the browser (overrides the per-network default). */
   proverEnabled: boolean
   /** XMTP network from the selected config profile. */
@@ -168,6 +170,14 @@ function resolveAccountServiceTestMode(
  */
 function defaultEnclaveUrl(env: Record<string, string | undefined>, network: Network): string {
   return env.VITE_ENCLAVE_URL ?? (network === Network.SANDBOX ? "/svc/enclave" : "")
+}
+
+/** Savings' enclave, by the same rule: sandbox's mock Sky TEE rides its own `/svc/enclave-sky` proxy. */
+function defaultSavingsEnclaveUrl(
+  env: Record<string, string | undefined>,
+  network: Network,
+): string {
+  return env.VITE_SAVINGS_ENCLAVE_URL ?? (network === Network.SANDBOX ? "/svc/enclave-sky" : "")
 }
 
 /**
@@ -320,6 +330,7 @@ export function loadConfig(
     admissionGate: false,
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: defaultEnclaveUrl(env, network),
+    savingsEnclaveUrl: defaultSavingsEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
     googleClientId: env.VITE_GOOGLE_CLIENT_ID || undefined,
     predicate: resolvePredicateConfig(env, network),

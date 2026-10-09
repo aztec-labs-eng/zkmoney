@@ -8,6 +8,7 @@ import { InMemoryStorageAdapter } from "./support/memoryStorage"
 
 const h = vi.hoisted(() => ({
   signerLoad: vi.fn(),
+  signerOpts: vi.fn(),
   quote: vi.fn(),
   setTeeSigner: vi.fn(),
   runBurn: vi.fn(),
@@ -33,7 +34,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  createOxideTeeSignerSource: () => ({ load: h.signerLoad }),
+  createOxideTeeSignerSource: (opts: unknown) => {
+    h.signerOpts(opts)
+    return { load: h.signerLoad }
+  },
   quoteSavingsMove: h.quote,
   resolveSkyFactory: async () => ({}),
   buildSavingsMove: async () => ({
@@ -46,7 +50,12 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
-  getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
+  getConfig: () => ({
+    network: "sandbox",
+    l1ChainId: 31337,
+    enclaveUrl: "/svc/enclave",
+    savingsEnclaveUrl: "/svc/enclave-sky",
+  }),
 }))
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => TUPLE,
@@ -156,5 +165,13 @@ describe("createSavingsSource move", () => {
     h.quote.mockResolvedValue({ ...quoteOf(90n), value: 105n })
     await source().move("out", 100n, () => {})
     expect(h.runBurn.mock.calls[0][0].record.skyMove).toMatchObject({ value: "105" })
+  })
+
+  it("connects the Savings co-signer to Savings' own enclave, never Main's", async () => {
+    h.signerLoad.mockResolvedValue({})
+    h.quote.mockResolvedValue(quoteOf(90n))
+    await source().move("out", 100n, () => {})
+    const opts = h.signerOpts.mock.calls[0][0] as { transformEnclaveUrl: (url: string) => string }
+    expect(opts.transformEnclaveUrl("http://localhost:5072/rpc")).toBe("/svc/enclave-sky/rpc")
   })
 })
