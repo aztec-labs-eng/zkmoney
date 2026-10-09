@@ -291,8 +291,14 @@ export class DomainService {
       } catch {
         throw new HttpError(503, "name policy store unavailable")
       }
-      allowBlocked = kind !== undefined
+      allowBlocked = kind === "operator"
       drawn = kind === "drawn"
+    } else {
+      try {
+        drawn = await this.policy.drawnGrantSpentBy(input.nameHash, input.keyId)
+      } catch {
+        throw new HttpError(503, "name policy store unavailable")
+      }
     }
 
     let availability: ReservationOutcome
