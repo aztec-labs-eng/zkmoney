@@ -3,12 +3,12 @@ title: Invites and past-user backend — port into account-service, or keep the 
 description: >-
   Decision note for ZKM-1396: which backend serves the wallet's "Invite a friend" and "Used
   zk.money before" free-tag routes
-status: proposal — awaiting sign-off by Joe Andrews
+status: decided — Option A
 ---
 
 # Invites and past-user backend
 
-**Decision for Joe Andrews (handoff author, owns the final call):** port invites and the past-user check into account-service (Option A), migrate the campaign's invite and claim rows once, then delete the campaign backend. Do not keep the campaign API as a second backend (Option B).
+**Decision (Joe Andrews, handoff author):** port invites and the past-user check into account-service (Option A), migrate the campaign's invite and claim rows once, then delete the campaign backend. The campaign API does not stay as a second backend (Option B). ZKM-1466, ZKM-1467 and ZKM-1468 carry the migration, the decoupling and the deletion.
 
 Without either option, a person on the wallet's choose-your-name sheet cannot take the two free routes, "Invite a friend" (frames 4b–4d) and "Used zk.money before" (frame 12). The wallet has no backend that accepts them. The campaign API has both features, but each route needs a campaign sign-in session that the wallet will never have.
 
@@ -153,13 +153,13 @@ No data migration. Each layer reverts with its PR. A revert of layer 1 leaves th
 | Backends to run, patch and pay for | One | Two, indefinitely |
 | Leaf file, prover, bb.js alignment in the wallet | Needed | Needed |
 
-Option B makes both wallet routes work with one PR fewer and no migration. It does not avoid new identity work, it does not avoid the wallet-side prover work, and it leaves every campaign cost in place. Choose Option A.
+Option B makes both wallet routes work with one PR fewer and no migration. It does not avoid new identity work, it does not avoid the wallet-side prover work, and it leaves every campaign cost in place.
 
 ## Referral credit trigger
 
 Both options adopt the trigger, the verification and the anti-abuse rule that ZKM-1393 decides. This note does not decide them. The trigger lands in account-service under Option A and is forwarded to the campaign under Option B.
 
-## Open items for sign-off
+## Open items
 
 - Whether a campaign user with no `walletAddress` row keeps their invite codes. The answer depends on the count query in the Option A failure table.
 - Where the wallet build gets the leaf file without the address list entering the public export.

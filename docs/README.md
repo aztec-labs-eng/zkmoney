@@ -99,7 +99,7 @@ These designs are not implemented. Do not treat them as current product behavior
 | --- | --- | --- |
 | `proposal` | [`proposals/deposit-from-l2.md`](proposals/deposit-from-l2.md) | Proposed deposits from EVM L2s such as Arbitrum and Base through automated L2→L1→Aztec routing. |
 | `proposal` | [`proposals/paylink-ideas.md`](proposals/paylink-ideas.md) | Ideas for universal payment links, auto-portal addresses, UltraTag, offramp integrations, and claim UX. |
-| `proposal` | [`proposals/referral-and-eligibility-backend.md`](proposals/referral-and-eligibility-backend.md) | Decision note: move invites and the past-user check into account-service and delete the campaign backend, or keep the campaign API. |
+| `proposal` | [`proposals/referral-and-eligibility-backend.md`](proposals/referral-and-eligibility-backend.md) | Decided: invites and the past-user check move into account-service, and the campaign backend is deleted. |
 
 ## Notion upstream and contribution rule
 
