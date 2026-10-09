@@ -740,6 +740,14 @@ group by day order by day desc`,
         }),
       },
       {
+        name: "Deposit addresses by route",
+        description:
+          "Registration deposit addresses shown, by how the tag was got: random (drawn), paid, invite or past_user. A registration this browser did not start reports no route.",
+        query: trends([ev("registration_deposit_shown", { label: "Deposit addresses shown" })], {
+          breakdown: ["route"],
+        }),
+      },
+      {
         name: "Name sheet opens and routes",
         description:
           "Choose your name sheets opened, by the screen they opened from (deposit or settings), and names claimed through it, by route (pay, invite or past_user).",

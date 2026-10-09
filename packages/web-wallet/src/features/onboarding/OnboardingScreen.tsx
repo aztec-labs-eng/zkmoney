@@ -208,6 +208,7 @@ import {
 } from "./registrationTerms"
 import { firstWalletEntry } from "./walletEntry"
 import {
+  rememberRegistrationRoute,
   reportRegistrationDepositFunded,
   reportRegistrationDepositSwept,
 } from "./registrationFunnel"
@@ -806,6 +807,9 @@ export function OnboardingScreen({
       keysRef.current = keys
       addressRef.current = keys.account.getAddress().toString()
       if (gen !== opGen.current) return
+      if (handle && (fromPaylink || drawn)) {
+        rememberRegistrationRoute(handle, fromPaylink ? "ticket" : "random")
+      }
       if (resumeTicketWithKeys(keys, previousStorageId)) return
       if (reloadIfSessionSwitched(previousStorageId, addressRef.current)) return abandonOp()
       fireOnboardingEvent("onboarding_account_created", { duration_ms: elapsed(), mode })
