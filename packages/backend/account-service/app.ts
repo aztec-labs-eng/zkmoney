@@ -59,6 +59,7 @@ const RETENTION_SWEEP_INTERVAL_MS = 600_000
 const ACCOUNT_ROUTES = new Set([
   "/domain/info",
   "/domain/available",
+  "/domain/draw",
   "/domain/account",
   "/domain/sign",
   "/domain/reservation",
