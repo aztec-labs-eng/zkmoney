@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const h = vi.hoisted(() => ({
   readClaimFpcIdentityCatalog: vi.fn(),
   createOxideL1Reader: vi.fn(),
-  getRetiredRollupDeployments: vi.fn(async (): Promise<Record<string, unknown>[]> => []),
+  getRetiredRollupSources: vi.fn(async (): Promise<Record<string, unknown>[]> => []),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -18,7 +18,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => TUPLE,
   l1PublicClient: () => L1_CLIENT,
-  getRetiredRollupDeployments: h.getRetiredRollupDeployments,
+  getRetiredRollupSources: h.getRetiredRollupSources,
 }))
 
 import { loadOxideGenerations } from "../src/features/onboarding/oxideGenerations"
@@ -56,7 +56,7 @@ const RETIRED_TUPLE = {
 
 describe("loadOxideGenerations", () => {
   beforeEach(() => {
-    h.getRetiredRollupDeployments.mockReset().mockResolvedValue([])
+    h.getRetiredRollupSources.mockReset().mockResolvedValue([])
     h.readClaimFpcIdentityCatalog.mockReset()
     h.createOxideL1Reader.mockReset()
   })
@@ -81,7 +81,7 @@ describe("loadOxideGenerations", () => {
   it("merges a retired rollup's manifest-derived candidate without any live read of it", async () => {
     h.readClaimFpcIdentityCatalog.mockResolvedValue(BINDINGS)
     h.createOxideL1Reader.mockReturnValue(READER)
-    h.getRetiredRollupDeployments.mockResolvedValue([RETIRED_TUPLE])
+    h.getRetiredRollupSources.mockResolvedValue([RETIRED_TUPLE])
 
     const deps = await loadOxideGenerations(wallet(3) as never, {} as never, {} as never)
 
@@ -100,7 +100,7 @@ describe("loadOxideGenerations", () => {
   it("falls back to the current-rollup-only catalog when the retired-deployments fetch fails", async () => {
     h.readClaimFpcIdentityCatalog.mockResolvedValue(BINDINGS)
     h.createOxideL1Reader.mockReturnValue(READER)
-    h.getRetiredRollupDeployments.mockRejectedValue(new Error("manifest fetch failed"))
+    h.getRetiredRollupSources.mockRejectedValue(new Error("manifest fetch failed"))
 
     const deps = await loadOxideGenerations(wallet(3) as never, {} as never, {} as never)
 

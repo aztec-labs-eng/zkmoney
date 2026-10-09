@@ -7,9 +7,9 @@
 //
 // The pinned entry carries the ATOMIC attestation triple `enclaveUrl` ↔ `portal` ↔ `pcr0`
 // (the enclave is verified against the on-chain portal binding), so consumers never mix that
-// triple across entries. Every other entry on the same rollup and underlying (migrationSources
-// plus the caller's UNDERLYING read) identifies a deployment a user may still hold funds on AND
-// supplies the enclave the migration burn is co-signed against.
+// triple across entries. Every other entry on the same rollup and underlying
+// (intraRollupMigrationSources plus the caller's UNDERLYING read) identifies a deployment a user
+// may still hold funds on AND supplies the enclave the migration burn is co-signed against.
 
 import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../constants/index.js"
 import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
@@ -326,7 +326,7 @@ function isCurrentProtocol(entry: Record<string, unknown>): boolean {
  * their portal escrows another asset, so the caller must still drop portals whose UNDERLYING differs from the pin's.
  * A malformed entry throws.
  */
-export function migrationSources(manifest: unknown, pinned: OxideEnvTuple): OxideEnvTuple[] {
+export function intraRollupMigrationSources(manifest: unknown, pinned: OxideEnvTuple): OxideEnvTuple[] {
   return requireDeployments(manifest)
     .filter((entry) => !samePortal(entry, pinned.portal) && isCurrentProtocol(entry))
     .map((entry) => parseDeployment(entry).tuple)
@@ -340,7 +340,7 @@ export function migrationSources(manifest: unknown, pinned: OxideEnvTuple): Oxid
  * `accountFactory`/`namePortal` aren't well-formed, non-zero addresses, rather than returning an
  * incomplete entry as if it were a complete deployment.
  */
-export function retiredRollupDeployments(manifest: unknown, pinned: OxideEnvTuple): OxideEnvTuple[] {
+export function retiredRollupSources(manifest: unknown, pinned: OxideEnvTuple): OxideEnvTuple[] {
   return requireDeployments(manifest)
     .map((entry) => parseDeployment(entry).tuple)
     .filter(
@@ -401,7 +401,7 @@ export async function loadOxideManifestTuple(opts: LoadOxideManifestOpts): Promi
  * two small requests rather than entangle this with the pinned-tuple cache every other consumer
  * shares.
  */
-export async function loadRetiredRollupDeployments(
+export async function loadRetiredRollupSources(
   opts: LoadOxideManifestOpts,
 ): Promise<OxideEnvTuple[]> {
   const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
@@ -410,5 +410,5 @@ export async function loadRetiredRollupDeployments(
   }
   const manifest = await response.json()
   const { tuple: pinned } = extractPinnedOxideEnvTuple(manifest, opts, pinnedEntryPolicy(opts))
-  return retiredRollupDeployments(manifest, pinned)
+  return retiredRollupSources(manifest, pinned)
 }

@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { describe, expect, it } from "vitest"
-import { extractPinnedOxideEnvTuple, migrationSources } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple, intraRollupMigrationSources } from "@obsidion/core/oxide"
 import {
   newestPortal,
   nextSandboxLabel,
@@ -166,7 +166,7 @@ describe("upsertDeployment", () => {
     const b = sandboxDeployment(outputs("2"), { ...META, label: "sandbox-1" })
     const doc = upsertDeployment(sandboxManifest([a]), b)
     expect(doc.deployments.map((d) => d.portal)).toEqual([a.portal, b.portal])
-    expect(migrationSources(doc, sandboxTuple(doc, b.portal)).map((t) => t.portal)).toEqual([
+    expect(intraRollupMigrationSources(doc, sandboxTuple(doc, b.portal)).map((t) => t.portal)).toEqual([
       a.portal,
     ])
   })

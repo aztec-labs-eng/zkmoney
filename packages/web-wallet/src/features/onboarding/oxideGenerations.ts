@@ -12,7 +12,7 @@ import {
 import type { WebWalletConfig } from "../../config/env"
 import {
   getOxideTuple,
-  getRetiredRollupDeployments,
+  getRetiredRollupSources,
   l1PublicClient,
   requireTupleField,
 } from "../../config/oxideTuple"
@@ -28,7 +28,7 @@ export async function loadOxideGenerations(
     readClaimFpcIdentityCatalog(wallet, contractService),
     // Best-effort: a device that can't sign in on a retired rollup today loses nothing new if
     // this fetch fails — it just falls back to the current-rollup-only catalog, same as before.
-    getRetiredRollupDeployments(config).catch(() => []),
+    getRetiredRollupSources(config).catch(() => []),
   ])
   const rollupVersion = String(identity.rollupVersion)
   return {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { parseDeployment, retiredRollupDeployments } from "../dist/oxide/index.js"
+import { parseDeployment, retiredRollupSources } from "../dist/oxide/index.js"
 
 const REGISTRY = "0xa14905681a6d078c0bd03957df3685d4f009aacb"
 const OTHER_REGISTRY = "0xb14905681a6d078c0bd03957df3685d4f009aacb"
@@ -35,25 +35,25 @@ function manifestWith(...deployments) {
   return { schemaVersion: "4", deployments: [PINNED_ENTRY, ...deployments] }
 }
 
-test("retiredRollupDeployments returns a well-formed entry on a different rollup, same L1 chain and registry", () => {
+test("retiredRollupSources returns a well-formed entry on a different rollup, same L1 chain and registry", () => {
   const retired = entry({ label: "retired", rollupVersion: "6", chainId: "1" })
   const manifest = manifestWith(retired)
-  assert.deepEqual(retiredRollupDeployments(manifest, pinned).map((t) => t.version), ["retired"])
+  assert.deepEqual(retiredRollupSources(manifest, pinned).map((t) => t.version), ["retired"])
 })
 
-test("retiredRollupDeployments never returns an entry on the pinned rollup", () => {
+test("retiredRollupSources never returns an entry on the pinned rollup", () => {
   const sameRollup = entry({ label: "same-rollup", rollupVersion: "7", chainId: "1" })
   const manifest = manifestWith(sameRollup)
-  assert.deepEqual(retiredRollupDeployments(manifest, pinned), [])
+  assert.deepEqual(retiredRollupSources(manifest, pinned), [])
 })
 
-test("retiredRollupDeployments skips an entry on another L1 chain", () => {
+test("retiredRollupSources skips an entry on another L1 chain", () => {
   const wrongChain = entry({ label: "wrong-chain", rollupVersion: "6", chainId: "2" })
   const manifest = manifestWith(wrongChain)
-  assert.deepEqual(retiredRollupDeployments(manifest, pinned), [])
+  assert.deepEqual(retiredRollupSources(manifest, pinned), [])
 })
 
-test("retiredRollupDeployments skips an entry naming another name registry", () => {
+test("retiredRollupSources skips an entry naming another name registry", () => {
   const wrongRegistry = entry({
     label: "wrong-registry",
     rollupVersion: "6",
@@ -61,19 +61,19 @@ test("retiredRollupDeployments skips an entry naming another name registry", () 
     nameRegistry: OTHER_REGISTRY,
   })
   const manifest = manifestWith(wrongRegistry)
-  assert.deepEqual(retiredRollupDeployments(manifest, pinned), [])
+  assert.deepEqual(retiredRollupSources(manifest, pinned), [])
 })
 
-test("retiredRollupDeployments skips an entry missing accountFactory or namePortal", () => {
+test("retiredRollupSources skips an entry missing accountFactory or namePortal", () => {
   const noFactory = entry({ label: "no-factory", rollupVersion: "6", chainId: "1" })
   delete noFactory.accountFactory
   const noPortal = entry({ label: "no-portal", rollupVersion: "5", chainId: "1" })
   delete noPortal.namePortal
   const manifest = manifestWith(noFactory, noPortal)
-  assert.deepEqual(retiredRollupDeployments(manifest, pinned), [])
+  assert.deepEqual(retiredRollupSources(manifest, pinned), [])
 })
 
-test("retiredRollupDeployments skips an entry whose accountFactory or namePortal is the zero address", () => {
+test("retiredRollupSources skips an entry whose accountFactory or namePortal is the zero address", () => {
   const zeroFactory = entry({
     label: "zero-factory",
     rollupVersion: "6",
@@ -87,10 +87,10 @@ test("retiredRollupDeployments skips an entry whose accountFactory or namePortal
     namePortal: ZERO_L1,
   })
   const manifest = manifestWith(zeroFactory, zeroPortal)
-  assert.deepEqual(retiredRollupDeployments(manifest, pinned), [])
+  assert.deepEqual(retiredRollupSources(manifest, pinned), [])
 })
 
-test("retiredRollupDeployments compares the name registry without case", () => {
+test("retiredRollupSources compares the name registry without case", () => {
   const retired = entry({
     label: "retired-upper",
     rollupVersion: "6",
@@ -98,13 +98,13 @@ test("retiredRollupDeployments compares the name registry without case", () => {
     nameRegistry: REGISTRY.toUpperCase().replace("0X", "0x"),
   })
   const manifest = manifestWith(retired)
-  assert.deepEqual(retiredRollupDeployments(manifest, pinned).map((t) => t.version), [
+  assert.deepEqual(retiredRollupSources(manifest, pinned).map((t) => t.version), [
     "retired-upper",
   ])
 })
 
-test("retiredRollupDeployments throws on a malformed known-schema entry instead of dropping it", () => {
+test("retiredRollupSources throws on a malformed known-schema entry instead of dropping it", () => {
   const broken = entry({ label: "broken", rollupVersion: "not-a-number", chainId: "1" })
   const manifest = manifestWith(broken)
-  assert.throws(() => retiredRollupDeployments(manifest, pinned), /rollupVersion/)
+  assert.throws(() => retiredRollupSources(manifest, pinned), /rollupVersion/)
 })

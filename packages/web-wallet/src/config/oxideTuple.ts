@@ -8,7 +8,7 @@ import {
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
 } from "@obsidion/front-core"
-import { loadRetiredRollupDeployments } from "@obsidion/core/oxide"
+import { loadRetiredRollupSources } from "@obsidion/core/oxide"
 import { l1Transport, type WebWalletConfig } from "./env"
 
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
@@ -51,18 +51,18 @@ export const ASSET_TUPLE_TIMEOUT_MS = 20_000
  * The pinned deployment's retired-rollup siblings — other current deployments sharing its L1
  * chain and name registry, which is what sign-in admission needs to accept a passkey still bound
  * to a rollup this profile has since cut over from. A separate fetch and cache from
- * {@link getOxideTuple}'s (see {@link loadRetiredRollupDeployments}'s doc comment for why).
+ * {@link getOxideTuple}'s (see {@link loadRetiredRollupSources}'s doc comment for why).
  * Bounded by {@link ASSET_TUPLE_TIMEOUT_MS} like {@link getPortalTuple}: this call is best-effort
  * from `loadOxideGenerations`'s side, and a fetch that never settles must not cache a promise that
  * never rejects, or every later sign-in attempt would reuse that same stuck promise.
  */
-export async function getRetiredRollupDeployments(
+export async function getRetiredRollupSources(
   config: WebWalletConfig,
 ): Promise<OxideEnvTuple[]> {
   const key = cacheKey(config)
   if (retiredCached?.key !== key) {
     const deployments = withTimeout(
-      loadRetiredRollupDeployments({ ...config.oxideProfile, network: config.network }),
+      loadRetiredRollupSources({ ...config.oxideProfile, network: config.network }),
       ASSET_TUPLE_TIMEOUT_MS,
     )
     retiredCached = { key, deployments }
