@@ -102,15 +102,9 @@ export type AnalyticsEvent =
   // no verify and reports `unknown`). The `entry` prop on onboarding_started and wallet_entered is
   // the cohort crossing (Wallet entries by source reads wallet_entered).
   | "admission_checked"
-  // ── Registration deposit (deposit-to-skip, ULT-777) ── The paid admission path between
-  // onboarding_account_created and onboarding_tag_claimed. terms → shown → funded → swept, plus
-  // the lapse terminal for a quote that ran out unfunded. No event carries an address or an amount
-  // (the ask is a fixed figure per kind, nothing to bucket). `registration_deposit_shown` carries
-  // `kind`, which schedule was signed.
+  // The registration terms the user accepted, and whether they chose to pay the deposit.
   | "registration_terms_accepted"
-  | "registration_deposit_shown"
-  | "registration_deposit_funded"
-  | "registration_deposit_swept"
+  // A quote that ran out unfunded.
   | "registration_lapsed"
   // ── Find my passkey by tag ── The L1 read found the tag's credential (`more_keys`: the account
   // holds more than the one pinned). Every other by-tag outcome is an action_failed with its own
@@ -118,6 +112,15 @@ export type AnalyticsEvent =
   | "passkey_by_tag_lookup_resolved"
   // ── Passkeys ── One per passkey attempt, in the closed vocabulary `@obsidion/passkey-web` owns.
   | "passkey_ceremony"
+
+/**
+ * The onboarding stream (docs/analytics/signup-funnel-events.md): sent on the signup platform
+ * whatever the consent answer, with no identifier. zkmoney-api's ONBOARDING_EVENT_PROPS holds
+ * each event's closed props.
+ */
+export type OnboardingEvent =
+  // The registration deposit: shown → funded → swept. No event carries an address or an amount.
+  "registration_deposit_shown" | "registration_deposit_funded" | "registration_deposit_swept"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
@@ -132,9 +135,10 @@ export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefine
 
 /**
  * Opt-in consent gate. Fails closed: until App.tsx binds the config-backed getter AND the user has
- * granted consent (local config `analyticsConsent`), no event leaves the device. Two things do not
- * pass through it: a passkey result the signup flow opened, which carries no identifier (see
- * `fireSignupEvent`), and a report the user submits by hand, which is its own consent.
+ * granted consent (local config `analyticsConsent`), no event leaves the device. Three things do not
+ * pass through it: an onboarding event and a passkey result the signup flow opened, which carry no
+ * identifier (see `fireSignupEvent`), and a report the user submits by hand, which is its own
+ * consent.
  */
 let consentGranted: () => boolean = () => false
 
@@ -293,7 +297,7 @@ const SIGNUP_PLATFORM = "web-signup"
 const SIGNUP_FLOWS: ReadonlySet<string> = new Set(["onboarding"])
 
 /** Events sent on the signup platform, whatever the consent answer. */
-export type SignupEvent = { event: "passkey_ceremony"; props: AnalyticsProps }
+export type SignupEvent = { event: "passkey_ceremony" | OnboardingEvent; props?: AnalyticsProps }
 
 /**
  * An event the signup flow sends before it can ask for consent, on the footing the campaign's
@@ -312,6 +316,10 @@ export function fireSignupEvent({ event, props }: SignupEvent): void {
   } catch {
     // Optional analytics must never break the wallet action that fired it.
   }
+}
+
+export function fireOnboardingEvent(event: OnboardingEvent, props?: AnalyticsProps): void {
+  fireSignupEvent({ event, props })
 }
 
 /**
