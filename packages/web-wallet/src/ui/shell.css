@@ -5201,25 +5201,50 @@ details[open] .ww-withdraw__warning-chevron {
   width: 300px;
   /* Never wider than the card, which a narrow sheet would otherwise clip it against. */
   max-width: 100%;
-  padding: 10px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 10px;
-  background: #0d0d0d;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  padding: 12px 14px;
+  /* The card's green, darkened to an opaque surface, so the tip reads as part of the card. */
+  border: 1px solid rgba(86, 231, 157, 0.3);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #1c2621 0%, #141a17 100%);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
   font-size: 12px;
-  line-height: 1.4;
+  line-height: 1.45;
   color: var(--text-primary);
   visibility: hidden;
 }
+/* A warning row's tip takes the row's gold. */
+.ww-phone-steps__tip--gold {
+  border-color: rgba(238, 208, 78, 0.32);
+  background: linear-gradient(180deg, #27241a 0%, #1a1813 100%);
+}
 .ww-phone-steps__tip strong {
   display: block;
-  margin-bottom: 4px;
-  font-weight: 600;
-  color: #fff;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-green);
+}
+.ww-phone-steps__tip--gold strong {
+  color: var(--accent-gold);
 }
 .ww-phone-steps__tip ul {
-  margin: 0 0 6px;
-  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.ww-phone-steps__tip li {
+  position: relative;
+  padding-left: 18px;
+}
+.ww-phone-steps__tip li::before {
+  content: "✓";
+  position: absolute;
+  left: 1px;
+  font-weight: 700;
+  color: var(--accent-green);
 }
 .ww-phone-steps__tip p {
   margin: 0;
@@ -5230,6 +5255,18 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-phone-steps__tiprow[data-open] .ww-phone-steps__tip {
   visibility: visible;
+  animation: ww-phone-steps-tip-in 140ms ease-out;
+}
+@keyframes ww-phone-steps-tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-phone-steps__tiprow[data-open] .ww-phone-steps__tip {
+    animation: none;
+  }
 }
 /* A sentence to act on in the browser's prompt: plain text, so it reads without a press. */
 .ww-phone-steps__note {
