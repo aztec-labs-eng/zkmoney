@@ -72,6 +72,9 @@ importers:
       express-rate-limit:
         specifier: ^7.5.0
         version: 7.5.1(express@4.22.2)
+      ipaddr.js:
+        specifier: ^1.9.1
+        version: 1.9.1
       pg:
         specifier: ^8.13.1
         version: 8.21.0

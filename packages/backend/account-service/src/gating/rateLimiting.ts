@@ -23,8 +23,9 @@
 
 import { timingSafeEqual } from "crypto"
 
-import rateLimit from "express-rate-limit"
+import rateLimit, { MemoryStore } from "express-rate-limit"
 import type { Request, RequestHandler } from "express"
+import ipaddr from "ipaddr.js"
 import { PROXY_TOKEN_HEADER, VIEWER_IP_HEADER } from "@obsidion/core/constants"
 
 import type { PgRateLimitStore } from "./PgRateLimitStore.js"
@@ -53,6 +54,9 @@ export const INVITE_ATTRIBUTE_MAX = 10
 export const INVITE_STATUS_MAX = 40
 /** Past-user claims one viewer may make per onboarding window. Each runs a proof verification. */
 export const PAST_USER_MAX = 10
+/** Draws one replica serves per minute from all viewers. Held in memory, so it bounds the registry
+ * reads and held names a replica creates even while the shared limiter store is down. */
+export const DRAW_REPLICA_MAX = 300
 
 /** The `nameHash` shape `/domain/sign` takes. The limiter and the route schema must agree on it. */
 export const NAME_HASH_HEX = /^0x[0-9a-fA-F]{64}$/
@@ -83,10 +87,19 @@ const viewerKey =
   (req: Request): string => {
     if (trustedProxyToken && presentedToken(req, trustedProxyToken)) {
       const viewer = req.header(VIEWER_IP_HEADER)?.trim()
-      if (viewer) return viewer
+      if (viewer) return viewerBucket(viewer)
     }
-    return req.ip || "unknown"
+    return viewerBucket(req.ip || "unknown")
   }
+
+/** One budget per IPv4 address and per IPv6 /64, the block one subscriber is routed. */
+export function viewerBucket(ip: string): string {
+  if (!ipaddr.isValid(ip)) return ip
+  const address = ipaddr.process(ip)
+  if (address.kind() === "ipv4") return address.toString()
+  const prefix = (address as ipaddr.IPv6).parts.slice(0, 4)
+  return `${prefix.map((part) => part.toString(16)).join(":")}::/64`
+}
 
 /** The claimed name, when the body carries one the route would accept. */
 const claimedName = (req: Request): string | null => {
@@ -233,7 +246,18 @@ export function createLimiters(
       "Too many availability checks",
       byViewer,
     ),
-    draw: build("draw", ONBOARDING_WINDOW_MS, DRAW_MAX, "Too many draws", byViewer),
+    draw: both(
+      build("draw", ONBOARDING_WINDOW_MS, DRAW_MAX, "Too many draws", byViewer),
+      rateLimit({
+        windowMs: 60_000,
+        max: DRAW_REPLICA_MAX,
+        standardHeaders: true,
+        legacyHeaders: false,
+        store: new MemoryStore(),
+        keyGenerator: () => "replica",
+        message: { error: "Too many draws" },
+      }),
+    ),
     inviteCode: invite("code", INVITE_CODE_MAX),
     inviteAttribute: invite("attribute", INVITE_ATTRIBUTE_MAX),
     inviteStatus: invite("status", INVITE_STATUS_MAX),
