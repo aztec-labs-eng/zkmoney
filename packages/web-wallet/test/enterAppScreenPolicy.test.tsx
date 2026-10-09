@@ -395,8 +395,15 @@ describe("EnterAppScreen refusals", () => {
     const asBrowser = (userAgent: string) => {
       ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
     }
+    /** Client Hints naming the platform and its version, as Chromium answers them. */
+    const withHints = (platform: string, platformVersion: string) =>
+      Object.defineProperty(navigator, "userAgentData", {
+        value: { platform, brands: [], getHighEntropyValues: async () => ({ platformVersion }) },
+        configurable: true,
+      })
     const advice = () => byTestId("passkey-extension-advice")
     afterEach(() => {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
       ua?.mockRestore()
       ua = undefined
       if (credentials) Object.defineProperty(navigator, "credentials", credentials)
@@ -436,6 +443,29 @@ describe("EnterAppScreen refusals", () => {
       expect(refused()?.dataset.reason).toBe("DeviceBoundPasskeyError")
       expect(advice()).toBeNull()
     })
+
+    it.each([
+      ["a Mac before macOS 14", MAC_CHROME_UA, "macOS", "13.6.0", false],
+      ["macOS 14", MAC_CHROME_UA, "macOS", "14.0.0", true],
+      ["Windows 10", WINDOWS_CHROME_UA, "Windows", "10.0.0", false],
+      ["Windows 11", WINDOWS_CHROME_UA, "Windows", "15.0.0", true],
+    ])(
+      "on %s the advice follows whether the system has the setting it names",
+      async (_n, userAgent, platform, version, advised) => {
+        const { NoPrfError } = await policyErrors()
+        asBrowser(userAgent)
+        withHints(platform, version)
+        install({ get: async () => null })
+        h.enterWithPasskey.mockRejectedValueOnce(new NoPrfError())
+        await render()
+        // The hints have answered by the retry, as they have by any real prompt's end.
+        h.enterWithPasskey.mockRejectedValueOnce(new NoPrfError())
+        await act(async () => retry().click())
+        await flush()
+        expect(refused()?.dataset.reason).toBe("NoPrfError")
+        expect(advice() !== null).toBe(advised)
+      },
+    )
 
     it.each([
       ["a phone, whose browser runs no extension", IPHONE_UA],
