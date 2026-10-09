@@ -67,35 +67,50 @@ describe("savingsMoveBasis", () => {
 describe("savingsLedger", () => {
   it("in only: earnings are the value above what was put in", () => {
     const ledger = savingsLedger([landed(107n * ONE)], burns())
-    expect(ledger).toMatchObject({ putIn: 107n * ONE, takenOut: 0n, counted: 1, excluded: [] })
+    expect(ledger).toMatchObject({ basis: 107n * ONE, counted: 1, excluded: [] })
     expect(ledger.shares).toBe(sharesFor(107n * ONE))
-    expect(savingsEarned(ledger, 110n * ONE)).toBe(3n * ONE)
+    const held = ledger.shares
+    expect(savingsEarned(ledger, 110n * ONE, held)).toBe(3n * ONE)
     // A tiny gain still counts, and a position worth less than it cost reads below zero.
-    expect(savingsEarned(ledger, 107n * ONE + 1n)).toBe(1n)
-    expect(savingsEarned(ledger, 100n * ONE)).toBe(-7n * ONE)
+    expect(savingsEarned(ledger, 107n * ONE + 1n, held)).toBe(1n)
+    expect(savingsEarned(ledger, 100n * ONE, held)).toBe(-7n * ONE)
   })
 
-  it("in then a partial out: what left counts at the value it had when it left", () => {
-    const first = landed(107n * ONE)
-    const { out, burn } = left(40n * ONE, "done", (428n * ONE) / 10n)
-    const ledger = savingsLedger([first, out], burns(burn))
-    expect(ledger).toMatchObject({ putIn: 107n * ONE, takenOut: (428n * ONE) / 10n, counted: 2 })
-    expect(ledger.shares).toBe(sharesFor(107n * ONE) - 40n * ONE)
-    // 60 shares left, worth 64.2 at 1.07: lifetime earnings are 64.2 + 42.8 - 107 = 0.
-    expect(savingsEarned(ledger, (642n * ONE) / 10n)).toBe(0n)
-    // At a higher price the shares left are worth more: the gain shows.
-    expect(savingsEarned(ledger, 66n * ONE)).toBe((18n * ONE) / 10n)
-  })
-
-  it("in then a MAX out: the whole position left, earnings are what it was worth less what went in", () => {
+  it("a full move out leaves nothing to earn on: zero, whatever the moves earned before", () => {
     const first = landed(107n * ONE)
     const { out, burn } = left(sharesFor(107n * ONE), "done", 110n * ONE)
     const ledger = savingsLedger([first, out], burns(burn))
-    expect(ledger.shares).toBe(0n)
-    expect(savingsEarned(ledger, 0n)).toBe(3n * ONE)
+    expect(ledger).toMatchObject({ basis: 0n, shares: 0n, counted: 2, excluded: [] })
+    expect(savingsEarned(ledger, 0n, 0n)).toBe(0n)
   })
 
-  it("leaves a failed or in-flight move out uncounted, and a pending move in too", () => {
+  it("in, earn, then half out: what is left earns half the unrealized gain", () => {
+    // 100 shares bought for 100, now worth 110: half leave, with half the cost.
+    const first = move("in", {
+      net: (100n * ONE).toString(),
+      deposit: { inboxIndex: "1", amount: (100n * ONE).toString(), claimed: true },
+    })
+    const { out, burn } = left(50n * ONE, "done", 55n * ONE)
+    const ledger = savingsLedger([first, out], burns(burn))
+    expect(ledger).toMatchObject({ basis: 50n * ONE, shares: 50n * ONE })
+    expect(savingsEarned(ledger, 55n * ONE, 50n * ONE)).toBe(5n * ONE)
+    // A move out needs no figure of its own: it takes its part of the cost.
+    const rebuilt = left(50n * ONE, "done")
+    const again = savingsLedger([first, rebuilt.out], burns(rebuilt.burn))
+    expect(again.excluded).toEqual([])
+    expect(again.basis).toBe(50n * ONE)
+  })
+
+  it("replays in the order the moves were made, whatever order the store lists them", () => {
+    const first = landed(100n * ONE)
+    const { out, burn } = left(sharesFor(100n * ONE), "done")
+    const second = landed(30n * ONE)
+    const ledger = savingsLedger([second, out, first], burns(burn))
+    expect(ledger.basis).toBe(30n * ONE)
+    expect(ledger.shares).toBe(sharesFor(30n * ONE))
+  })
+
+  it("leaves a failed or unsent move out uncounted, and a pending move in too", () => {
     const first = landed(107n * ONE)
     const failed = left(40n * ONE, "failed", 50n * ONE)
     const proving = left(10n * ONE, "submitting", 10n * ONE)
@@ -107,35 +122,34 @@ describe("savingsLedger", () => {
       [first, failed.out, proving.out, pending],
       burns(failed.burn, proving.burn),
     )
-    expect(ledger).toMatchObject({ putIn: 107n * ONE, takenOut: 0n, counted: 1, excluded: [] })
+    expect(ledger).toMatchObject({ basis: 107n * ONE, counted: 1, excluded: [] })
     expect(ledger.shares).toBe(sharesFor(107n * ONE))
   })
 
-  it("names a rebuilt move out with no value when it left, and the total is then unknown, never the full value", () => {
+  it("holds a move out sent but not yet mined as pending, so the figure waits rather than reads a loss", () => {
     const first = landed(107n * ONE)
-    const { out, burn } = left(40n * ONE, "done")
-    const ledger = savingsLedger([first, out], burns(burn))
-    expect(ledger.counted).toBe(2)
+    const { out, burn } = left(40n * ONE, "submitting")
+    const ledger = savingsLedger(
+      [first, out],
+      burns({ ...burn, l2TxHash: "0x5e" } as WithdrawalRecord),
+    )
     expect(ledger.excluded).toEqual([
       {
         withdrawalLocalId: out.withdrawalLocalId,
-        reason: "no value when it left",
+        reason: "burn sent, not yet mined",
         backfilling: true,
       },
     ])
-    expect(savingsEarned(ledger, 70n * ONE)).toBeUndefined()
-    // Still being read from its escrow run: the figure is pending, not gone.
+    expect(savingsEarned(ledger, 70n * ONE, sharesFor(107n * ONE) - 40n * ONE)).toBeUndefined()
     expect(savingsEarningsPending(ledger)).toBe(true)
-    expect(ledger.shares).toBe(sharesFor(107n * ONE) - 40n * ONE)
-    // A move out whose burn has no record counts as mined.
-    expect(savingsLedger([first, left(1n * ONE, "done", ONE).out], burns()).takenOut).toBe(ONE)
   })
 
-  it("still adds up when the shares held differ from the records by dust", () => {
+  it("shows the figure when the shares held differ from the replay by dust, and hides it beyond that", () => {
     const ledger = savingsLedger([landed(107n * ONE)], burns())
-    const held = ledger.shares + 3n
-    expect(held).not.toBe(ledger.shares)
-    expect(savingsEarned(ledger, 108n * ONE)).toBe(1n * ONE)
+    expect(savingsEarned(ledger, 108n * ONE, ledger.shares + 3n)).toBe(1n * ONE)
+    expect(savingsEarned(ledger, 108n * ONE, ledger.shares - 3n)).toBe(1n * ONE)
+    // A restored device before its moves are rebuilt: the balance would read as earnings.
+    expect(savingsEarned(savingsLedger([], burns()), 108n * ONE, ledger.shares)).toBeUndefined()
   })
 
   it("names a claimed move in whose figures cannot be derived; the total is unknown, never the value now", () => {
@@ -151,7 +165,7 @@ describe("savingsLedger", () => {
         backfilling: true,
       },
     ])
-    expect(savingsEarned(ledger, 752n * ONE)).toBeUndefined()
+    expect(savingsEarned(ledger, 752n * ONE, ledger.shares)).toBeUndefined()
     // Once its escrow run turned out to hold no vault event, the figure is gone for good, with the reason.
     const unknown = savingsLedger(
       [{ ...rebuilt, vaultUnknown: "no vault Deposit for its shares in 0xab", vaultLookup: 2 }],
@@ -165,14 +179,8 @@ describe("savingsLedger", () => {
       },
     ])
     expect(savingsEarningsPending(unknown)).toBe(false)
-    expect(savingsEarned(unknown, 752n * ONE)).toBeUndefined()
-    expect(savingsLedger([], burns())).toEqual({
-      putIn: 0n,
-      takenOut: 0n,
-      counted: 0,
-      shares: 0n,
-      excluded: [],
-    })
+    expect(savingsEarned(unknown, 752n * ONE, unknown.shares)).toBeUndefined()
+    expect(savingsLedger([], burns())).toEqual({ basis: 0n, counted: 0, shares: 0n, excluded: [] })
   })
 
   it("takes the vault's own figures from the escrow runs first: rebuilt in and out backfilled from receipts", () => {
@@ -209,63 +217,13 @@ describe("savingsLedger", () => {
     })
     const ledger = savingsLedger([rebuiltIn, rebuiltOut, quoted], burns())
     expect(ledger.excluded).toEqual([])
-    expect(ledger.putIn).toBe((25471n * ONE) / 100n + (499n * ONE) / 10n)
-    expect(ledger.takenOut).toBe(107n * ONE)
-    // Earned = value now + out - in.
-    expect(savingsEarned(ledger, 200n * ONE)).toBe(
-      200n * ONE + 107n * ONE - (25471n * ONE) / 100n - (499n * ONE) / 10n,
-    )
+    // The move out takes its part of the first move's cost; the second adds the vault's figure.
+    const firstShares = sharesFor(254n * ONE)
+    const firstCost = (25471n * ONE) / 100n
+    const basis = firstCost - (firstCost * 100n * ONE) / firstShares + (499n * ONE) / 10n
+    expect(ledger.basis).toBe(basis)
+    expect(ledger.shares).toBe(firstShares - 100n * ONE + 47n * ONE)
+    expect(savingsEarned(ledger, 200n * ONE, ledger.shares)).toBe(200n * ONE - basis)
     expect(savingsMoveBasis(quoted, undefined)).toBe((499n * ONE) / 10n)
-  })
-
-  it("shows a figure at once from the quote while the vault's figures are still to come", () => {
-    // A phone-built move out: its quote's value is there, the vault's Withdraw is not yet read.
-    const first = landed(107n * ONE)
-    const { out, burn } = left(40n * ONE, "done", (428n * ONE) / 10n)
-    const ledger = savingsLedger([first, out], burns({ ...burn, finalizeTxHash: undefined }))
-    expect(ledger.excluded).toEqual([])
-    expect(savingsEarned(ledger, (642n * ONE) / 10n)).toBe(0n)
-  })
-
-  it("waits for a rebuilt move out's figures only while a lookup may still find them", () => {
-    const first = landed(107n * ONE)
-    const { out, burn } = left(40n * ONE, "done")
-    const pending = savingsLedger([first, out], burns(burn))
-    expect(pending.excluded[0]?.backfilling).toBe(true)
-    expect(savingsEarningsPending(pending)).toBe(true)
-    // An unknown from an older lookup does not stick: still pending.
-    const stale = savingsLedger(
-      [first, { ...out, vaultUnknown: "no vault event on the escrow run" }],
-      burns(burn),
-    )
-    expect(stale.excluded[0]?.backfilling).toBe(true)
-    // This lookup's unknown is for good.
-    const gone = savingsLedger(
-      [
-        first,
-        { ...out, vaultUnknown: "no release paying its escrow up to block 61", vaultLookup: 2 },
-      ],
-      burns(burn),
-    )
-    expect(gone.excluded[0]).toMatchObject({
-      backfilling: false,
-      reason: "no release paying its escrow up to block 61",
-    })
-    expect(savingsEarningsPending(gone)).toBe(false)
-  })
-
-  it("holds a move out sent but not yet seen mined as pending, so the total waits rather than reads a loss", () => {
-    const first = landed(107n * ONE)
-    const { out, burn } = left(100n * ONE, "submitting", 107n * ONE)
-    const ledger = savingsLedger([first, out], burns({ ...burn, l2TxHash: `0x${"5a".repeat(32)}` }))
-    expect(ledger.counted).toBe(2)
-    expect(ledger.excluded).toEqual([
-      {
-        withdrawalLocalId: out.withdrawalLocalId,
-        reason: "burn sent, not yet mined",
-        backfilling: true,
-      },
-    ])
-    expect(savingsEarningsPending(ledger)).toBe(true)
   })
 })

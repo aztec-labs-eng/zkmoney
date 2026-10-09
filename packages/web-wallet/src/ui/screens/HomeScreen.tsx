@@ -171,7 +171,7 @@ function QuickActions() {
 
 const HIDDEN = "$••••••"
 const EARNED_TITLE =
-  "What your Savings balance is worth above what you added, at today's share price."
+  "What your Savings balance is worth above what it cost you, at today's share price."
 
 /** Stays up while any endpoint is not the default; leads to where the endpoints are set. */
 function CustomEndpointsPill({
@@ -273,19 +273,16 @@ export function HomeScreen() {
     detailModals,
   } = useActivityEntries()
   const savingsText = hideBal ? HIDDEN : savingsValueText ?? "—"
-  // Earnings to date: the value (ticking when it ticks) plus what left, less what was put in.
-  // Shown once the position's value is read, while there is a position or a counted move, and
-  // only when every counted move has its figures.
+  // What the shares held now have earned: their value (ticking when it ticks) less what they cost.
+  // Shown once the position's value is read, while there is a position or a counted move.
   const earnable =
     savingsLedger !== undefined &&
     estimate.value !== undefined &&
     ((savings.position?.shares ?? 0n) > 0n || savingsLedger.counted > 0)
-  // Only once the moves account for every share held: before a restored device has rebuilt them,
-  // or with shares that came another way, the balance would read as earnings.
-  const covered = savingsLedger?.shares === (savings.position?.shares ?? 0n)
+  const sharesHeld = savings.position?.shares ?? 0n
   const earned =
-    earnable && covered && savingsLedger && estimate.value !== undefined
-      ? savingsEarned(savingsLedger, estimate.value)
+    earnable && savingsLedger && estimate.value !== undefined
+      ? savingsEarned(savingsLedger, estimate.value, sharesHeld)
       : undefined
   // Figures still being read from the escrow runs: the slot says so instead of going blank.
   const calculating =
@@ -300,8 +297,7 @@ export function HomeScreen() {
           estimate.value,
           savingsLedger?.counted,
           savingsLedger?.shares,
-          savingsLedger?.putIn,
-          savingsLedger?.takenOut,
+          savingsLedger?.basis,
           savingsLedger?.excluded.map((e) => `${e.withdrawalLocalId}:${e.reason}:${e.backfilling}`),
         ].join("|")
       : undefined
@@ -314,9 +310,9 @@ export function HomeScreen() {
           : "none"
       } estimate=${estimate.value ?? "none"} ledger=${
         savingsLedger
-          ? `counted ${savingsLedger.counted}, shares ${savingsLedger.shares}, putIn ${
-              savingsLedger.putIn
-            }, takenOut ${savingsLedger.takenOut}, excluded [${savingsLedger.excluded
+          ? `counted ${savingsLedger.counted}, shares ${savingsLedger.shares}, basis ${
+              savingsLedger.basis
+            }, excluded [${savingsLedger.excluded
               .map(
                 (e) =>
                   `${e.withdrawalLocalId} (${e.reason}${e.backfilling ? ", backfilling" : ""})`,
@@ -496,7 +492,7 @@ export function HomeScreen() {
                   ) : (
                     <TickingUsd
                       position={savings.position}
-                      at={(value) => savingsEarned(savingsLedger, value) ?? earned}
+                      at={(value) => savingsEarned(savingsLedger, value, sharesHeld) ?? earned}
                     />
                   )}{" "}
                   earned
