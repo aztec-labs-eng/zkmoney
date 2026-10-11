@@ -14,17 +14,19 @@ Other obsidion packages (`@obsidion/contracts`, `@obsidion/sdk`, `@obsidion/fron
 
 ## Subpath exports
 
-Three named exports — there is intentionally **no** root `.` export. Pick the right axis at the import site:
+Four named exports — there is intentionally **no** root `.` export. Pick the right axis at the import site:
 
 ```ts
 import { Network, ContractName, BaseTransactionResult, AUTH_TYPE } from "@obsidion/core/types"
 import { Network, FPCPaymentType, DEFAULT_CONTRACTS, L1_CHAIN_ID, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { loadOxideManifestTuple } from "@obsidion/core/oxide"
+import { rateLimitSubject } from "@obsidion/core/rate-limit"
 ```
 
 - `./types` — type aliases, interfaces, enum *type* identities (transaction result types, `ContractName`, `IContractServiceStorage`, paylink commitment types, etc.).
 - `./constants` — runtime values: enum *runtime* objects (`Network`, `FPCPaymentType`, `AUTH_TYPE`, the seven cross-cutting domain enums), plain literals (`DEFAULT_CONTRACTS`, decimals, chain IDs), `process.env`-derived URLs, and pure helpers (`getFPCContractName`).
 - `./oxide` — dependency-free manifest validation, extraction, pinned-entry policy, and acquisition shared across runtime layers.
+- `./rate-limit` — `rateLimitSubject`, who a limiter charges for a client address: IPv4 as itself, IPv6 as its /64. Shared by the launch campaign and account-service limiters so a client cannot reset its budget by switching IPv6 address.
 
 Enums appear under both subpaths from a single declaration: the runtime form lives in `./constants`, the type identity is re-exported from `./types`.
 
@@ -32,7 +34,7 @@ Enums appear under both subpaths from a single declaration: the runtime form liv
 
 These are load-bearing — the CI guardrail at `scripts/verify-core-isolation.mjs` enforces them on every push:
 
-1. **No transitive imports of contract artifacts.** Resolution from every public subpath (`dist/types/index.js`, `dist/constants/index.js`, and `dist/oxide/index.js`) must never reach `@obsidion/contracts/dist/`, `@obsidion/sdk/dist/`, or `@aztec/*/dest/`.
+1. **No transitive imports of contract artifacts.** Resolution from every public subpath (`dist/types/index.js`, `dist/constants/index.js`, `dist/oxide/index.js`, and `dist/rate-limit/index.js`) must never reach `@obsidion/contracts/dist/`, `@obsidion/sdk/dist/`, or `@aztec/*/dest/`.
 2. **`@aztec/*` references are type-only.** Compiled output strips them. They are `devDependencies` used to typecheck this package, not dependencies imposed on consumers.
 3. **`process.env` reads stay verbatim.** The `process.env.X || "fallback"` evaluation timing is what consumers that write to `process.env` at module load depend on — do not memoize, lazy-getter, or convert to a getter property. The `_env()` helper guards `typeof process` for browser/worker contexts that lack a polyfill, but the eager-at-module-load semantics are preserved.
 

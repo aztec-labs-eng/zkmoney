@@ -1,6 +1,7 @@
 // Fixed-window per-IP rate limiting for the public surface, following account-service's
 // `PgRateLimitStore`: counters live in the database so every Lambda container enforces one shared
 // budget, keys are stored only as a keyed hash, and lapsed rows are reclaimed in bounded batches.
+// An IPv6 client is charged per /64 (`rateLimitSubject`), so switching address does not reset it.
 // The middleware itself is hand-rolled because express-rate-limit cannot run in a Hono app.
 //
 // A request is let through whenever the limiter cannot answer: the address is unknown (the deployed
@@ -9,6 +10,7 @@
 // an outage.
 
 import { createHmac } from "node:crypto"
+import { rateLimitSubject } from "@obsidion/core/rate-limit"
 import type { Context, MiddlewareHandler } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { dbGet, dbRun, type Db } from "./db"
@@ -115,7 +117,7 @@ export function createRateLimiter(
         // swallowing it would disable the limiter silently.
         let counted: { hits: number; expiresAt: string } | null = null
         try {
-          counted = await consume(namespace, address, rule, at)
+          counted = await consume(namespace, rateLimitSubject(address), rule, at)
           await sweep(at)
         } catch (err) {
           console.error("[rateLimit] counter unavailable, letting the request through:", err)

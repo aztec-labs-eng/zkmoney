@@ -1,7 +1,8 @@
 /**
  * Rate limiting ahead of `/domain/sign`, `/domain/reservation` and the unauthenticated `GET /domain/available`.
  * Keyed by viewer address: the device keyId is caller-supplied and untrusted until the credential gate verifies it,
- * so keying on it here would let an attacker rotate keyIds to evade the limit.
+ * so keying on it here would let an attacker rotate keyIds to evade the limit. An IPv6 viewer is keyed by its /64
+ * (`rateLimitSubject`) for the same reason.
  *
  * Two ceilings, both keyed the same way. The name budget buys distinct names: a viewer coming back
  * for the name it already paid for — a re-issued claim, a reload, a resumed ceremony — rides free,
@@ -26,6 +27,7 @@ import { timingSafeEqual } from "crypto"
 import rateLimit from "express-rate-limit"
 import type { Request, RequestHandler } from "express"
 import { PROXY_TOKEN_HEADER, VIEWER_IP_HEADER } from "@obsidion/core/constants"
+import { rateLimitSubject } from "@obsidion/core/rate-limit"
 
 import type { PgRateLimitStore } from "./PgRateLimitStore.js"
 
@@ -66,14 +68,14 @@ function presentedToken(req: Request, expected: string): boolean {
  * not lean on counting forwarding hops: an `x-forwarded-for` written by the campaign is appended to
  * by CloudFront and the ALB, so `trust proxy 2` resolves the campaign's Lambda, not the viewer.
  */
-const viewerKey =
+export const viewerKey =
   (trustedProxyToken: string) =>
   (req: Request): string => {
     if (trustedProxyToken && presentedToken(req, trustedProxyToken)) {
       const viewer = req.header(VIEWER_IP_HEADER)?.trim()
-      if (viewer) return viewer
+      if (viewer) return rateLimitSubject(viewer)
     }
-    return req.ip || "unknown"
+    return req.ip ? rateLimitSubject(req.ip) : "unknown"
   }
 
 /** The claimed name, when the body carries one the route would accept. */

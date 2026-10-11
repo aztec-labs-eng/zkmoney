@@ -5,7 +5,7 @@
  * never resolve are listed in FORBIDDEN_PATTERNS below.
  *
  * Walks the require graph from every public subpath entry point (./types,
- * ./constants, ./oxide) using Node's createRequire and a small recursive
+ * ./constants, ./oxide, ./rate-limit) using Node's createRequire and a small recursive
  * resolver. No bundler dependency. Designed to run after
  * `pnpm --filter @obsidion/core build`.
  *
@@ -24,6 +24,7 @@ const ENTRY_POINTS = [
   pathResolve(REPO_ROOT, "packages/core/dist/types/index.js"),
   pathResolve(REPO_ROOT, "packages/core/dist/constants/index.js"),
   pathResolve(REPO_ROOT, "packages/core/dist/oxide/index.js"),
+  pathResolve(REPO_ROOT, "packages/core/dist/rate-limit/index.js"),
 ]
 
 const FORBIDDEN_PATTERNS = [

@@ -61,6 +61,26 @@ describe("createRateLimiter", () => {
     expect(await two()).toBe(429)
   })
 
+  it("charges every address in one IPv6 /64 against one budget", async () => {
+    const db = await counterDb()
+    const rotating = await Promise.all(
+      ["2806:269:3486:2cb::1", "2806:269:3486:2cb::2", "2806:269:3486:2cb:55:f9d4:15d4:4167"].map(
+        (address) => runner(address, () => 1_000, db),
+      ),
+    )
+    for (const call of rotating) expect(await call()).toBe(200)
+    expect(await (await runner("2806:269:3486:2cb::4", () => 1_000, db))()).toBe(429)
+    expect(await (await runner("2806:269:3486:2cc::1", () => 1_000, db))()).toBe(200)
+  })
+
+  it("charges an IPv4-mapped address as the IPv4 it carries", async () => {
+    const db = await counterDb()
+    const plain = await runner("203.0.113.5", () => 1_000, db)
+    const mapped = await runner("::ffff:203.0.113.5", () => 1_000, db)
+    expect([await plain(), await mapped(), await plain()]).toEqual([200, 200, 200])
+    expect(await mapped()).toBe(429)
+  })
+
   it("never limits a request with no client address", async () => {
     const call = await runner(null, () => 1_000)
     for (let i = 0; i < RULE.limit * 3; i++) expect(await call()).toBe(200)
@@ -104,6 +124,16 @@ describe("rate-limited routes", () => {
     const backend = await createTestBackend()
     for (let i = 0; i <= PUSH_LIMIT; i++) await get(backend, "/api/push/public-key", "203.0.113.5")
     expect((await get(backend, "/api/push/public-key", "198.51.100.7")).status).toBe(404)
+  })
+
+  it("cuts off a flood that rotates through one IPv6 /64", async () => {
+    const backend = await createTestBackend()
+    for (let i = 1; i <= PUSH_LIMIT; i++) {
+      expect((await get(backend, "/api/push/public-key", `2806:269:3486:2cb::${i}`)).status).toBe(
+        404,
+      )
+    }
+    expect((await get(backend, "/api/push/public-key", "2806:269:3486:2cb::ffff")).status).toBe(429)
   })
 
   it("leaves an addressless caller unlimited", async () => {
