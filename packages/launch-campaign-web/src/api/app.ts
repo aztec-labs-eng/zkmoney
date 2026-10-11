@@ -840,9 +840,10 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   })
 
   /**
-   * The invite landing page: records the visit, drops the attribution cookie, and serves OG meta
-   * tags (crawlers read these; the per-link card is the og:image, the static site card the
-   * fallback) with an instant redirect to the main site for humans. Unknown codes and tags redirect
+   * The invite landing page: records the visit (once per visitor per day, never a self-declared
+   * bot's), drops the attribution cookie, and serves OG meta tags (crawlers read these; the
+   * per-link card is the og:image, the static site card the fallback) with an instant redirect to
+   * the main site for humans. Unknown codes and tags redirect
    * without tracking. Mounted twice: /invite/:code is the public path (the Vercel rewrite and both
    * invite-domain edges target it, for the coded and the @tag form alike), and
    * /api/invite-visit/:code keeps the pre-AWS URL working.
@@ -871,14 +872,19 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
         return value
       }
     }
-    await recordInviteVisit(db, link.id, {
-      ip: clientAddress(c, originTrust),
-      userAgent: header("user-agent"),
-      referer: header("referer"),
-      acceptLanguage: header("accept-language"),
-      country: locationHeader("cloudfront-viewer-country", "x-vercel-ip-country"),
-      city: locationHeader("cloudfront-viewer-city", "x-vercel-ip-city"),
-    }).catch((error) => console.error("invite visit tracking failed:", error))
+    await recordInviteVisit(
+      db,
+      link.id,
+      {
+        ip: clientAddress(c, originTrust),
+        userAgent: header("user-agent"),
+        referer: header("referer"),
+        acceptLanguage: header("accept-language"),
+        country: locationHeader("cloudfront-viewer-country", "x-vercel-ip-country"),
+        city: locationHeader("cloudfront-viewer-city", "x-vercel-ip-city"),
+      },
+      ctx.rateLimitPepper,
+    ).catch((error) => console.error("invite visit tracking failed:", error))
 
     setCookie(c, INVITE_COOKIE_NAME, link.code, {
       path: "/",

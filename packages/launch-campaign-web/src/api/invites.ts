@@ -1,10 +1,11 @@
 // Invite links: opaque 7-char codes owned by a user (or by us, user_id null, for bot-issued
-// links), one per source type, both pointing at the owner's OG card. Visits are tracked and drop
-// the code into a cookie; the sign-up hook reads the page's arrival code, else that cookie, to
-// record the referral, and the invited user's first reservation credits the inviter. Pure domain
-// module: no HTTP/auth imports (auth.ts calls into it from its hooks).
+// links), one per source type, both pointing at the owner's OG card. Visits are tracked (once per
+// visitor per day) and drop the code into a cookie; the sign-up hook reads the page's arrival code,
+// else that cookie, to record the referral, and the invited user's first reservation credits the
+// inviter. Pure domain module: no HTTP/auth imports (auth.ts calls into it from its hooks).
 
-import { randomBytes, randomUUID } from "node:crypto"
+import { createHmac, randomBytes, randomUUID } from "node:crypto"
+import { rateLimitSubject } from "@obsidion/core/rate-limit"
 import {
   INVITE_CODE_ALPHABET,
   INVITE_CODE_HEADER,
@@ -113,15 +114,38 @@ export interface InviteVisit {
   city: string | null
 }
 
+/** Link-preview fetchers and other clients that name themselves as automated. */
+const SELF_DECLARED_BOT =
+  /bot(?:[/);-]|$)|crawl|spider|slurp|facebookexternalhit|whatsapp|curl\/|wget\//i
+
+export function isSelfDeclaredBot(userAgent: string | null): boolean {
+  return userAgent !== null && SELF_DECLARED_BOT.test(userAgent)
+}
+
+/**
+ * Records a visit at most once per link, visitor and UTC day, so a client reloading or polling a
+ * link counts once. The visitor is the address's rate-limit subject (an IPv6 /64), held only as a
+ * digest keyed by `pepper`. Self-declared bots are not recorded.
+ */
 export async function recordInviteVisit(
   db: Db,
   inviteLinkId: string,
   visit: InviteVisit,
+  pepper: string,
+  now: Date = new Date(),
 ): Promise<void> {
+  if (isSelfDeclaredBot(visit.userAgent)) return
+  const visitedAt = now.toISOString()
+  const visitKey = visit.ip
+    ? createHmac("sha256", pepper)
+        .update(`invite-visit ${visitedAt.slice(0, 10)} ${rateLimitSubject(visit.ip)}`)
+        .digest("hex")
+    : null
   await dbRun(
     db,
-    `insert into "invite_link_visit" ("id", "invite_link_id", "ip", "user_agent", "referer", "accept_language", "country", "city", "visited_at")
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `insert into "invite_link_visit" ("id", "invite_link_id", "ip", "user_agent", "referer", "accept_language", "country", "city", "visited_at", "visit_key")
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     on conflict ("invite_link_id", "visit_key") do nothing`,
     [
       randomUUID(),
       inviteLinkId,
@@ -131,7 +155,8 @@ export async function recordInviteVisit(
       visit.acceptLanguage,
       visit.country,
       visit.city,
-      new Date().toISOString(),
+      visitedAt,
+      visitKey,
     ],
   )
 }

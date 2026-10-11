@@ -280,6 +280,49 @@ describe("GET /invite/:code", () => {
     ])
   })
 
+  it("records one visit per visitor and day, however often the link is loaded", async () => {
+    const backend = await createTestBackend()
+    const cookie = await signIn(backend)
+    const [link] = await myLinks(backend, cookie)
+    const load = (ip: string) =>
+      backend.handler(
+        new Request(`${backend.baseURL}/invite/${link.code}`, {
+          headers: { "user-agent": "test-browser/1.0", "x-forwarded-for": ip },
+        }),
+      )
+
+    const ips = ["203.0.113.7", "203.0.113.7", "2001:db8:0:1::1", "2001:db8:0:1::2"]
+    for (const ip of ips) expect((await load(ip)).status).toBe(200)
+    const recorded = backend.db.database
+      .prepare('SELECT ip FROM "invite_link_visit" ORDER BY visited_at')
+      .all()
+    expect(recorded).toEqual([{ ip: "203.0.113.7" }, { ip: "2001:db8:0:1::1" }])
+  })
+
+  it("serves a self-declared bot the page without recording a visit", async () => {
+    const backend = await createTestBackend()
+    const cookie = await signIn(backend)
+    const [link] = await myLinks(backend, cookie)
+    for (const userAgent of [
+      "Twitterbot/1.0",
+      "TelegramBot (like TwitterBot)",
+      "Mozilla/5.0 (contract-watch-bot)",
+      "facebookexternalhit/1.1",
+    ]) {
+      const res = await backend.handler(
+        new Request(`${backend.baseURL}/invite/${link.code}`, {
+          headers: { "user-agent": userAgent, "x-forwarded-for": "203.0.113.7" },
+        }),
+      )
+      expect(res.status, userAgent).toBe(200)
+      expect(await res.text(), userAgent).toContain("og:title")
+    }
+    const count = backend.db.database
+      .prepare('SELECT count(*) AS n FROM "invite_link_visit"')
+      .get() as { n: number }
+    expect(count.n).toBe(0)
+  })
+
   it("redirects unknown codes to the site without tracking", async () => {
     const backend = await createTestBackend()
     const res = await backend.handler(new Request(`${backend.baseURL}/invite/bcdfghk`))
