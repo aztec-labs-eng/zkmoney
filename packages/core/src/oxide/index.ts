@@ -358,9 +358,7 @@ function sameLineage(entry: Record<string, unknown>, pinned: OxideEnvTuple): boo
 /**
  * Every other rollup's entry sharing the pinned deployment's L1 chain and name registry — an
  * earlier rollup generation of the same identity lineage (what a rollup cutover leaves behind),
- * not an unrelated deployment that merely differs in rollupVersion. The lineage match is checked
- * on the entry's raw fields, before parsing (like `intraRollupMigrationSources`'s own pre-filter),
- * so an entry outside the lineage never has to be schema-valid. Skips an entry whose
+ * not an unrelated deployment that merely differs in rollupVersion. Skips an entry whose
  * `accountFactory`/`namePortal` aren't well-formed, non-zero addresses, rather than returning an
  * incomplete entry as if it were a complete deployment.
  */
