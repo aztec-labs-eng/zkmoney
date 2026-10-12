@@ -4,7 +4,12 @@ import { useAccountContext } from "@obsidion/front-core"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
 import { shortAddr } from "../../ui/format"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
-import { claimPastUser, PastUserAlreadyUsedError } from "./pastUserClaim"
+import {
+  claimPastUser,
+  grantPastUser,
+  PastUserAlreadyUsedError,
+  PastUserNameTakenError,
+} from "./pastUserClaim"
 import {
   pastUserReducer,
   pastUserRows,
@@ -17,6 +22,7 @@ import { NotPastUserError, signPastUserMessage } from "./pastUserProver"
 
 function errorCopy(err: unknown): string {
   if (err instanceof PastUserAlreadyUsedError) return "This address was already used"
+  if (err instanceof PastUserNameTakenError) return err.message
   if (err instanceof NotPastUserError) return "This wallet has not used zk.money before"
   if (isWalletRejection(err)) return "The wallet did not sign the message"
   return "The check did not finish. Try again."
@@ -29,15 +35,23 @@ function StepIcon({ status }: Pick<PastUserRow, "status">) {
   return <Icon name="check-circle" size={16} color="var(--accent-green)" />
 }
 
-/** "Used zk.money before": the old wallet signs, this browser proves, account-service records it. */
+/**
+ * "Used zk.money before": the old wallet signs, this browser proves, account-service records it.
+ * With `onGrant` there is no account yet: the proof earns a grant for `grantName`, the tag chosen.
+ */
 export function PastUserRoute({
   selected,
   onSelect,
   onChange,
+  grantName,
+  onGrant,
 }: {
   selected: boolean
   onSelect: () => void
   onChange: (state: PastUserState) => void
+  /** The available tag the grant is for; null until one is typed. */
+  grantName?: string | null
+  onGrant?: (name: string, grantToken: string) => void
 }) {
   const { obsidionAccount } = useAccountContext()
   const wallet = useL1Wallet()
@@ -50,8 +64,13 @@ export function PastUserRoute({
     try {
       const signature = await signPastUserMessage(account)
       dispatch({ type: "signed" })
-      if (!obsidionAccount) throw new Error("The wallet is still starting.")
-      await claimPastUser(obsidionAccount, signature)
+      if (onGrant) {
+        if (!grantName) throw new Error("Choose an available name first.")
+        onGrant(grantName, await grantPastUser(signature, grantName))
+      } else {
+        if (!obsidionAccount) throw new Error("The wallet is still starting.")
+        await claimPastUser(obsidionAccount, signature)
+      }
       dispatch({ type: "confirmed" })
     } catch (err) {
       dispatch({ type: "failed", error: errorCopy(err) })
@@ -106,7 +125,7 @@ export function PastUserRoute({
                 <button
                   type="button"
                   className="zkm-btn-reset zkm-pressable ww-deposit__pill ww-choose-name__connect"
-                  disabled={wallet.connecting}
+                  disabled={wallet.connecting || (onGrant !== undefined && !grantName)}
                   onClick={start}
                 >
                   {state.error

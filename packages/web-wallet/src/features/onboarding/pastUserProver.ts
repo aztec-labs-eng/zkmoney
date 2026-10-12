@@ -28,10 +28,15 @@ export function provePastUser(req: {
   return new Promise<{ proof: Hex; publicInputs: string[] }>((resolve, reject) => {
     worker.onmessage = ({ data }: MessageEvent<PastUserProofReply>) => {
       if (data.ok) resolve({ proof: data.proof, publicInputs: data.publicInputs })
-      else reject(data.notPastUser ? new NotPastUserError() : new Error(data.error))
+      else {
+        console.error("[past-user] proof failed:", data.error)
+        reject(data.notPastUser ? new NotPastUserError() : new Error(data.error))
+      }
     }
-    worker.onerror = (event) =>
+    worker.onerror = (event) => {
+      console.error("[past-user] worker error", event.message, event.filename, event.lineno, event)
       reject(new Error(event.message || "The proving worker did not load."))
+    }
     worker.postMessage({ ...req, leavesUrl: pastUserLeavesUrl() } satisfies PastUserProofRequest)
   }).finally(() => worker.terminate())
 }

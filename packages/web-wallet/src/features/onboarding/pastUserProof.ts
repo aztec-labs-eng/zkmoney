@@ -72,6 +72,7 @@ export async function pastUserInputs(req: {
   const messageHash = hashMessage(ELIGIBILITY_SIGN_MESSAGE)
   const address = await recoverAddress({ hash: messageHash, signature: req.signature })
   const index = indexOf(req.leaves, bytesToHex(hash(field(PAST_USER), field(address))))
+  console.log(`[past-user] leaf index ${index}`, import.meta.env.DEV ? address : "")
   if (index < 0) throw new NotPastUserError("not a past zk.money user")
   const { root, siblings } = merklePath(req.leaves, index, hash)
   const publicKey = hexToBytes(

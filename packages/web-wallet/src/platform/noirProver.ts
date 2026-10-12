@@ -21,14 +21,19 @@ export async function proveNoirCircuit(
 ): Promise<{ proof: Uint8Array; publicInputs: string[] }> {
   const started = performance.now()
   await initWasm()
+  const step = (name: string) =>
+    console.log(`[${label}] ${name} +${Math.round(performance.now() - started)}ms`)
+  step("wasm ready")
   const witnessMap = abiEncode(circuit.abi as never, inputs as never)
   const bytecode = Uint8Array.from(atob(circuit.bytecode), (c) => c.charCodeAt(0))
   const solved = await executeCircuit(bytecode, witnessMap, () => {
     throw new Error(`${label} has no oracles — a foreign call means the wrong circuit`)
   })
+  step("witness solved")
   const api = await Barretenberg.new({})
   try {
     const backend = new UltraHonkBackend(circuit.bytecode, api)
+    step("backend ready")
     const result = await backend.generateProof(compressWitness(solved))
     console.log(`[${label}] proof in ${Math.round(performance.now() - started)}ms`)
     return result
