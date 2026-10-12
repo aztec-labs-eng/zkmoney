@@ -547,10 +547,12 @@ export function HomeScreen() {
       <HighL2FeeNotice />
       <HighGasNotice />
       <LostRegistrationNoticeCard />
-      <ActivationHome />
+      {!claimPending && <ActivationHome />}
       <RegisterNameCard />
       <div className="ww-home">
-        {claimPending ? null : onSavings ? (
+        {claimPending ? (
+          <ActivationHome />
+        ) : onSavings ? (
           <div className="ww-savings__main">
             {card}
             <SavingsCards onCalculator={() => setSheet("calculator")} />
