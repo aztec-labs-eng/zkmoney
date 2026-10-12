@@ -1,9 +1,11 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  MACOS_SYNCED_COPY_FLOORS,
   atLeast,
   currentUserAgentInfo,
   iosBelowFloor,
+  macosSyncedCopyReadsRight,
   parseUserAgent,
   systemProviderPossible,
   versionBelow,
@@ -274,6 +276,47 @@ describe("atLeast", () => {
   it("fails closed on anything that is not a plain version", () => {
     for (const version of ["26.4.0-beta", "26.x", "", "unknown", "26.4.1.2", " 26.4.1"]) {
       expect(atLeast(version, "26.4.1")).toBe(false)
+    }
+  })
+})
+
+describe("macosSyncedCopyReadsRight", () => {
+  it("admits the Sequoia range from its floor to the end of macOS 15", () => {
+    for (const version of [
+      MACOS_SYNCED_COPY_FLOORS.sequoia,
+      "15.7.9",
+      "15.8",
+      "15.8.1",
+      "15.10.0",
+    ]) {
+      expect(macosSyncedCopyReadsRight(version)).toBe(true)
+    }
+  })
+
+  it("admits Tahoe from its floor on, with no ceiling", () => {
+    for (const version of [MACOS_SYNCED_COPY_FLOORS.tahoe, "26.6.2", "27.0.1"]) {
+      expect(macosSyncedCopyReadsRight(version)).toBe(true)
+    }
+  })
+
+  it("refuses everything outside the two ranges", () => {
+    for (const version of [
+      "15.7",
+      "15.7.4",
+      "14.8.5",
+      "16.0.0",
+      "25.9.9",
+      "26.3.9",
+      "26.4",
+      "26.4.0",
+    ]) {
+      expect(macosSyncedCopyReadsRight(version)).toBe(false)
+    }
+  })
+
+  it("fails closed on anything that is not a plain version", () => {
+    for (const version of ["unknown", "", " ", "15.7.5-beta", "15.7.5.1"]) {
+      expect(macosSyncedCopyReadsRight(version)).toBe(false)
     }
   })
 })

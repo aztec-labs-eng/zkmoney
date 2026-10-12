@@ -3,15 +3,17 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   type LaptopCreation,
   type LocalManager,
-  MAC_LAPTOP_CREATION_FLOOR,
   WITHDRAWN,
   currentLaptopCreation,
   laptopCreationFor,
 } from "../src/policy/laptopCreation.js"
-import { parseUserAgent } from "../src/policy/userAgentInfo.js"
+import { MACOS_SYNCED_COPY_FLOORS, parseUserAgent } from "../src/policy/userAgentInfo.js"
 
 const MAC_CHROME_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+/** A Chrome whose user-agent string alone would admit Apple: real Chrome freezes it at 10_15_7. */
+const MAC_CHROME_UA_UNFROZEN =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_8_1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
 const WINDOWS_CHROME_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
 const LINUX_CHROME_UA =
@@ -70,29 +72,57 @@ const phone: LaptopCreation = { local: false, chromeTip: false }
 const tipsChrome: LaptopCreation = { local: false, chromeTip: "gpm" }
 
 describe("laptopCreationFor", () => {
-  it("admits Apple on Mac Chrome at the floor", () => {
+  it("admits Apple on Mac Chrome at either floor", () => {
     const expected = { local: true, os: "macos", managers: ["apple", "gpm"], withdrawn: [] }
-    expect(laptopCreationFor(mac(MAC_LAPTOP_CREATION_FLOOR))).toEqual(expected)
-    expect(laptopCreationFor(mac("26.6.2"))).toEqual(expected)
-    expect(laptopCreationFor(mac("27.0.1"))).toEqual(expected)
-  })
-
-  it("offers Mac Chrome without Apple below the floor", () => {
-    const expected = { local: true, os: "macos", managers: ["gpm"], withdrawn: [] }
-    for (const ua of [mac("26.4.0"), mac("26.3.9"), mac("15.8.1")]) {
-      expect(laptopCreationFor(ua)).toEqual(expected)
+    for (const version of [MACOS_SYNCED_COPY_FLOORS.tahoe, "26.6.2", "27.0.1"]) {
+      expect(laptopCreationFor(mac(version))).toEqual(expected)
+    }
+    for (const version of [
+      MACOS_SYNCED_COPY_FLOORS.sequoia,
+      "15.7.9",
+      "15.8",
+      "15.8.1",
+      "15.10.0",
+    ]) {
+      expect(laptopCreationFor(mac(version))).toEqual(expected)
     }
   })
 
-  it("offers Mac Edge and Brave Apple only, and nothing below the floor", () => {
-    for (const brand of [edge, brave]) {
-      expect(laptopCreationFor(mac("26.4.1", brand))).toEqual({
-        local: true,
-        os: "macos",
-        managers: ["apple"],
-        withdrawn: [],
-      })
-      expect(laptopCreationFor(mac("26.3.0", brand))).toEqual(phone)
+  /** Versions outside both ranges, and hinted versions the floor check cannot read. */
+  const refused = [
+    "26.4.0",
+    "26.3.9",
+    "26.3.0",
+    "15.7.4",
+    "15.7",
+    "16.0.0",
+    "25.9.9",
+    "14.8.5",
+    "15.7.5-beta",
+    "15.7.5.1",
+    " ",
+  ]
+
+  it("offers Mac Chrome without Apple outside the two ranges", () => {
+    const expected = { local: true, os: "macos", managers: ["gpm"], withdrawn: [] }
+    for (const version of refused) {
+      expect(laptopCreationFor(mac(version))).toEqual(expected)
+    }
+  })
+
+  it("offers Mac Edge and Brave Apple only, and nothing outside the ranges", () => {
+    for (const brand of [edge, brave, chromium]) {
+      for (const version of ["26.4.1", "15.7.5", "15.8.1"]) {
+        expect(laptopCreationFor(mac(version, brand))).toEqual({
+          local: true,
+          os: "macos",
+          managers: ["apple"],
+          withdrawn: [],
+        })
+      }
+      for (const version of refused) {
+        expect(laptopCreationFor(mac(version, brand))).toEqual(phone)
+      }
     }
   })
 
@@ -128,12 +158,14 @@ describe("laptopCreationFor", () => {
       tipsChrome,
     )
     // On a Mac it can still save in Apple Passwords, as Edge and Brave can.
-    expect(laptopCreationFor(mac("26.4.1", chromium))).toEqual({
-      local: true,
-      os: "macos",
-      managers: ["apple"],
-      withdrawn: [],
-    })
+    for (const version of ["26.4.1", "15.8.1"]) {
+      expect(laptopCreationFor(mac(version, chromium))).toEqual({
+        local: true,
+        os: "macos",
+        managers: ["apple"],
+        withdrawn: [],
+      })
+    }
     expect(laptopCreationFor(mac("26.3.0", chromium))).toEqual(phone)
   })
 
@@ -144,6 +176,29 @@ describe("laptopCreationFor", () => {
     expect(
       laptopCreationFor(parseUserAgent({ userAgent: MAC_CHROME_UA, userAgentData: {} })),
     ).toEqual(phone)
+  })
+
+  it("needs the version from the hints, not from the user-agent string", () => {
+    // The string alone would admit; only the hints guard can send this Mac to the phone.
+    const hinted = (brand: { brand: string; version: string }, platformVersion?: string) =>
+      parseUserAgent({
+        userAgent: MAC_CHROME_UA_UNFROZEN,
+        userAgentData: {
+          platform: "macOS",
+          brands: [brand, { brand: "Chromium", version: "155" }],
+          ...(platformVersion === undefined ? {} : { platformVersion }),
+        },
+      })
+    expect(laptopCreationFor(hinted(chrome, "15.8.1"))).toEqual({
+      local: true,
+      os: "macos",
+      managers: ["apple", "gpm"],
+      withdrawn: [],
+    })
+    for (const brand of [chrome, edge, brave]) {
+      expect(laptopCreationFor(hinted(brand))).toEqual(phone)
+      expect(laptopCreationFor(hinted(brand, ""))).toEqual(phone)
+    }
   })
 
   it("offers Linux Chrome Google Password Manager on its platform claim, which carries no version", () => {
@@ -201,16 +256,24 @@ describe("laptopCreationFor", () => {
     })
 
     it("removes the manager from its row and names it", () => {
-      expect(laptopCreationFor(mac("26.4.1"), withdrawn({ macChrome: ["gpm"] }))).toEqual({
-        local: true,
-        os: "macos",
-        managers: ["apple"],
-        withdrawn: ["gpm"],
-      })
+      for (const version of ["26.4.1", "15.8.1"]) {
+        expect(laptopCreationFor(mac(version), withdrawn({ macChrome: ["gpm"] }))).toEqual({
+          local: true,
+          os: "macos",
+          managers: ["apple"],
+          withdrawn: ["gpm"],
+        })
+        expect(laptopCreationFor(mac(version), withdrawn({ macChrome: ["apple"] }))).toEqual({
+          local: true,
+          os: "macos",
+          managers: ["gpm"],
+          withdrawn: ["apple"],
+        })
+      }
     })
 
     it("falls back to the phone when a row has no manager left", () => {
-      expect(laptopCreationFor(mac("15.8.1"), withdrawn({ macChrome: ["gpm"] }))).toEqual(phone)
+      expect(laptopCreationFor(mac("15.7.4"), withdrawn({ macChrome: ["gpm"] }))).toEqual(phone)
       expect(laptopCreationFor(mac("26.4.1"), withdrawn({ macChrome: ["apple", "gpm"] }))).toEqual(
         phone,
       )
@@ -278,5 +341,18 @@ describe("currentLaptopCreation", () => {
       withdrawn: [],
     })
     expect(getHighEntropyValues).toHaveBeenCalledWith(["platformVersion"])
+  })
+
+  it("keeps the phone route when the hints request rejects", async () => {
+    const getHighEntropyValues = vi.fn().mockRejectedValue(new Error("denied"))
+    vi.stubGlobal("navigator", {
+      userAgent: MAC_CHROME_UA_UNFROZEN,
+      userAgentData: {
+        platform: "macOS",
+        brands: [chrome, { brand: "Chromium", version: "155" }],
+        getHighEntropyValues,
+      },
+    })
+    expect(await currentLaptopCreation("laptop")).toEqual(phone)
   })
 })

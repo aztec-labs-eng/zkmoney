@@ -612,7 +612,9 @@ describe("GateStep — the local variant", () => {
     })
     await act(async () => root.render(<GateStep state={state} />))
     expect(variant()).toBe("phone")
-    expect(byTestId("phone-steps-chrome-tip")!.textContent).toContain("26.4.1")
+    const tip = byTestId("phone-steps-chrome-tip")!.textContent
+    expect(tip).toContain("macOS 15.7.5 or a later macOS 15")
+    expect(tip).toContain("macOS 26.4.1 or later")
     expect(byTestId("phone-steps-switch-local")).toBeNull()
     // Another browser on Windows or Linux is pointed at Chrome's own manager.
     const { state: other } = holding("phone-steps", {

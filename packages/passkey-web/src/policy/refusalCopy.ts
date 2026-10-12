@@ -3,7 +3,7 @@ import {
   type LaptopCreation,
   type LocalCreation,
   type LocalManager,
-  MAC_LAPTOP_CREATION_FLOOR,
+  MAC_FLOORS_ADMITTED,
 } from "./laptopCreation.js"
 import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "./passkeyCapabilities.js"
 import { localManagersClause } from "./passkeyProviders.js"
@@ -78,12 +78,12 @@ export const LEFTOVER_PASSKEY_COPY = {
 } as const
 
 /**
- * The link under an Apple Passwords refusal below the macOS floor (`belowMacFloor`), to the docs
- * entry about Apple's bug. Each front builds the href from its passkeys docs URL and `anchor`.
+ * The link under an Apple Passwords refusal outside the macOS ranges (`belowMacFloor`), to the
+ * docs entry for that refusal. Each front builds the href from its passkeys docs URL and `anchor`.
  */
 export const APPLE_FLOOR_COPY = {
   link: "Why Apple Passwords is refused on this Mac",
-  anchor: "mac-wrong-key",
+  anchor: "save-somewhere-else",
 } as const
 
 /**
@@ -291,8 +291,8 @@ export const PHONE_STEPS_COPY = {
    */
   chromeTip: {
     apple:
-      `On macOS ${MAC_LAPTOP_CREATION_FLOOR} or later, Chrome can save the passkey in Apple ` +
-      "Passwords with no QR code.",
+      `On ${MAC_FLOORS_ADMITTED}, Chrome can save the passkey in Apple Passwords ` +
+      "with no QR code.",
     gpm: "In Chrome, you can save the passkey in Google Password Manager with no QR code.",
   },
 } as const

@@ -32,7 +32,9 @@ describe("the laptop's own route refusals", () => {
     expect(floor.name).toBe("LaptopPasskeyRefusedError")
     expect(floor.kind).toBe("apple")
     expect(floor.message).toContain(
-      "before macOS 26.4.1, an Apple bug can give a Mac the wrong secret key from a synced passkey.",
+      "only on macOS 15.7.5 or a later macOS 15, or macOS 26.4.1 or later. Before those, an " +
+        "Apple bug can give a Mac the wrong secret key from a synced passkey, and on macOS 14 " +
+        "or earlier it gives none at all.",
     )
     expect(floor.belowMacFloor).toBe(true)
     expect(floor.message).toContain("Google Password Manager (sign in to Chrome first)")
@@ -40,7 +42,7 @@ describe("the laptop's own route refusals", () => {
     expect(floor.message).not.toMatch(/choose Apple Passwords/)
     const withdrawn = new LaptopPasskeyRefusedError("apple", ["gpm"], { appleWithdrawn: true })
     expect(withdrawn.message).toContain("isn't available for a wallet on this browser yet")
-    expect(withdrawn.message).not.toContain("26.4.1")
+    expect(withdrawn.message).not.toMatch(/15\.7\.5|26\.4\.1/)
     expect(withdrawn.belowMacFloor).toBe(false)
     expect(new LaptopPasskeyRefusedError("unnamed", ["gpm"]).belowMacFloor).toBe(false)
   })
@@ -49,7 +51,7 @@ describe("the laptop's own route refusals", () => {
     const unnamed = new LaptopPasskeyRefusedError("unnamed", managers)
     expect(unnamed.message).toContain("couldn't tell which passkey manager saved this one")
     expect(unnamed.message).toContain("Apple Passwords or Google Password Manager")
-    expect(unnamed.message).not.toContain("26.4.1")
+    expect(unnamed.message).not.toMatch(/15\.7\.5|26\.4\.1/)
     const notLocal = new LaptopPasskeyRefusedError("not-local", managers)
     expect(notLocal.message).toContain("wasn't saved by a password manager on this computer")
     expect(notLocal.message).toContain("or use your phone instead")

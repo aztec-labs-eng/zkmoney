@@ -188,6 +188,20 @@ export function atLeast(version: string, floor: string): boolean {
   return !versionBelow(version, floor)
 }
 
+/**
+ * The first macOS on each branch measured to read a synced iPhone-made passkey right. Below either,
+ * a Mac can read the wrong secret key from its own copy.
+ */
+export const MACOS_SYNCED_COPY_FLOORS = { sequoia: "15.7.5", tahoe: "26.4.1" } as const
+
+/** Whether a macOS version is in a range measured to read its synced copy right. Fails closed. */
+export function macosSyncedCopyReadsRight(version: string): boolean {
+  return (
+    atLeast(version, MACOS_SYNCED_COPY_FLOORS.tahoe) ||
+    (atLeast(version, MACOS_SYNCED_COPY_FLOORS.sequoia) && versionBelow(version, "16"))
+  )
+}
+
 /** iOS before this release had a cross-device passkey bug the phone flow trips on. */
 export const IOS_PASSKEY_FLOOR = "18.4"
 

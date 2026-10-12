@@ -405,7 +405,8 @@ describe("copy", () => {
       expect(supportedFor()).toBe(PHONE_STEPS_COPY.supported)
     })
 
-    it("tips Safari and Firefox users with the floor's own numbers", () => {
+    it("tips Safari and Firefox users with both ranges, bounded", () => {
+      expect(PHONE_STEPS_COPY.chromeTip.apple).toContain("macOS 15.7.5 or a later macOS 15")
       expect(PHONE_STEPS_COPY.chromeTip.apple).toContain("macOS 26.4.1 or later")
       expect(PHONE_STEPS_COPY.chromeTip.apple).toContain("no QR code")
     })
@@ -541,7 +542,7 @@ describe("copy", () => {
   it("the Apple floor link names the refusal and a bare anchor", () => {
     expect(APPLE_FLOOR_COPY).toEqual({
       link: "Why Apple Passwords is refused on this Mac",
-      anchor: "mac-wrong-key",
+      anchor: "save-somewhere-else",
     })
   })
 })

@@ -1,6 +1,11 @@
 import type { DevicePosture } from "./devicePosture.js"
 import { TRUSTED_CHROMIUM } from "./passkeyCapabilities.js"
-import { type UserAgentInfo, atLeast, currentUserAgentInfo } from "./userAgentInfo.js"
+import {
+  type UserAgentInfo,
+  MACOS_SYNCED_COPY_FLOORS,
+  currentUserAgentInfo,
+  macosSyncedCopyReadsRight,
+} from "./userAgentInfo.js"
 
 /**
  * Whether a laptop may create the wallet's passkey on its own password manager ("laptop
@@ -11,8 +16,8 @@ import { type UserAgentInfo, atLeast, currentUserAgentInfo } from "./userAgentIn
  * Only a browser that answers Client Hints is eligible: it is the only way to read the macOS
  * version (Safari and Firefox freeze theirs) and it keeps WebKit browsers that imitate a Mac
  * (an iPad in desktop mode) on phone creation. Apple Passwords is admitted only where a Mac is
- * known to read its own synced passkey correctly: macOS 26.4.1 or later. Below that an Apple
- * answer is refused after creation.
+ * known to read its own synced passkey correctly: macOS 15.7.5 or a later macOS 15, or 26.4.1 or
+ * later. Outside those ranges an Apple answer is refused after creation.
  */
 
 /** The managers a row may admit. `1password` is kept for the row edit that admits it later. */
@@ -40,8 +45,10 @@ export type LaptopCreation =
 /** A `LaptopCreation` that offers the local route. */
 export type LocalCreation = Extract<LaptopCreation, { local: true }>
 
-/** The first macOS at which a Mac is known to read its own synced passkey right. */
-export const MAC_LAPTOP_CREATION_FLOOR = "26.4.1"
+/** The admitted macOS ranges, for the Chrome tip and the refusal of an Apple answer elsewhere. */
+export const MAC_FLOORS_ADMITTED =
+  `macOS ${MACOS_SYNCED_COPY_FLOORS.sequoia} or a later macOS 15, ` +
+  `or macOS ${MACOS_SYNCED_COPY_FLOORS.tahoe} or later`
 
 type Row = "macChrome" | "macEdgeBrave" | "windowsChrome" | "linuxChrome"
 
@@ -56,7 +63,7 @@ export const WITHDRAWN: Readonly<Record<Row, readonly LocalManager[]>> = {
 const PHONE: LaptopCreation = { local: false, chromeTip: false }
 
 const appleAdmitted = (ua: UserAgentInfo): boolean =>
-  atLeast(ua.osVersionReported, MAC_LAPTOP_CREATION_FLOOR)
+  macosSyncedCopyReadsRight(ua.osVersionReported)
 
 function row(
   os: "macos" | "windows" | "linux",
