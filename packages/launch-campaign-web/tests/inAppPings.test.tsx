@@ -52,7 +52,9 @@ const UA = {
   androidWebView:
     "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36",
   androidChrome:
-    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.71 Mobile Safari/537.36",
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
+  androidChromeStale:
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
   iosSafari:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
 }
@@ -153,6 +155,26 @@ describe("the in-app browser card's counts", () => {
       ["campaign_in_app_shown", { when: "up_front", in_app: "android_x" }],
       ["campaign_in_app_exit", { when: "up_front", in_app: "android_x", control: "copy_link" }],
     ])
+  })
+
+  it("counts a phone's Chrome far behind stable up front, as a web view", async () => {
+    await open(UA.androidChromeStale)
+    expect(sent).toEqual([["campaign_in_app_shown", { when: "up_front", in_app: "android_other" }]])
+  })
+
+  it("counts a WebView brand in the Client Hints up front, on a current Chrome", async () => {
+    Object.defineProperty(navigator, "userAgentData", {
+      value: { mobile: true, brands: [{ brand: "Android WebView", version: "154" }] },
+      configurable: true,
+    })
+    try {
+      await open(UA.androidChrome)
+      expect(sent).toEqual([
+        ["campaign_in_app_shown", { when: "up_front", in_app: "android_other" }],
+      ])
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    }
   })
 
   it("counts a browser the rule missed only after its failure, as after_miss", async () => {

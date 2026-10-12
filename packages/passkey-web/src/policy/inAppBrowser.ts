@@ -1,5 +1,11 @@
+import { currentDevicePosture } from "./devicePosture.js"
 import { IN_APP_BROWSER_REFUSAL, type RefusalState } from "./refusalCopy.js"
-import { currentUserAgentInfoSync, type OsFamily, type UserAgentInfo } from "./userAgentInfo.js"
+import {
+  currentUserAgentInfoSync,
+  type OsFamily,
+  type UserAgentInfo,
+  versionBelow,
+} from "./userAgentInfo.js"
 
 /**
  * An iOS browser that names no known family: an app's own web view (X, Instagram, ...), where
@@ -9,6 +15,35 @@ export function isIosInAppBrowser(
   info: Pick<UserAgentInfo, "osFamily" | "browserFamily">,
 ): boolean {
   return info.osFamily === "ios" && info.browserFamily === "unknown"
+}
+
+/**
+ * The Chrome major below which a phone's "Chrome" is read as an app's web view: the Android System
+ * WebView lags stable and often drops `wv`. Set just above the highest major with no recorded
+ * success; raised by hand as stable moves, kept well behind it.
+ */
+export const ANDROID_CHROME_WEBVIEW_FLOOR = "141"
+
+/**
+ * A Chrome on Android below the floor, which a phone reads as an app's web view. A user-agent tell
+ * only; `currentIsInAppBrowser` applies it.
+ */
+export function isStaleAndroidChrome(
+  info: Pick<UserAgentInfo, "osFamily" | "browserFamily" | "browserVersionReported">,
+): boolean {
+  return (
+    info.osFamily === "android" &&
+    info.browserFamily === "chrome" &&
+    versionBelow(info.browserVersionReported, ANDROID_CHROME_WEBVIEW_FLOOR)
+  )
+}
+
+/** Chromium's WebView names itself in the Client Hints brands; no real browser does. */
+export function isAndroidWebViewBrand(brands: unknown): boolean {
+  return (
+    Array.isArray(brands) &&
+    brands.some((entry) => (entry as { brand?: unknown } | null)?.brand === "Android WebView")
+  )
 }
 
 /**
@@ -50,13 +85,26 @@ export function currentIsIosInAppBrowser(): boolean {
   return inApp && !isHomeScreenWebApp()
 }
 
+type NavigatorWithBrands = Navigator & {
+  userAgentData?: { brands?: readonly { brand: string; version: string }[] }
+}
+
+/** The low-entropy Client Hints brands, which need no permission and no await. */
+function currentBrands(): unknown {
+  return (globalThis.navigator as NavigatorWithBrands | undefined)?.userAgentData?.brands
+}
+
 /**
- * An app's own browser, as far as its user agent tells: an iOS app's web view, or Android's (`wv`).
+ * An app's own browser, as far as the browser tells: an iOS app's web view, or Android's, by the
+ * `wv` marker on any device and, on a phone, by a WebView brand or a Chrome too far behind stable.
  * Neither answers a passkey request, so a retry there can't help.
  */
 export function currentIsInAppBrowser(): boolean {
-  if (currentUserAgentInfoSync().osFamily === "android") {
-    return /;\s*wv\)/.test(globalThis.navigator?.userAgent ?? "")
+  const info = currentUserAgentInfoSync()
+  if (info.osFamily === "android") {
+    if (/;\s*wv\)/.test(globalThis.navigator?.userAgent ?? "")) return true
+    if (currentDevicePosture() !== "phone") return false
+    return isAndroidWebViewBrand(currentBrands()) || isStaleAndroidChrome(info)
   }
   return currentIsIosInAppBrowser()
 }
@@ -64,7 +112,7 @@ export function currentIsInAppBrowser(): boolean {
 /**
  * What an app's own browser is told before any passkey request: `leave`, on iOS and Android alike.
  * An Android app can turn passkeys on in its web view, but none that reaches the page does, so no
- * way to try is offered. Nothing in a real browser.
+ * way to try is offered. Nothing where the rule finds a real browser.
  */
 export type InAppUpFront = "leave"
 

@@ -1029,7 +1029,10 @@ const UA = {
   androidWebView:
     "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36",
   androidChrome:
-    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.71 Mobile Safari/537.36",
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
+  // An app's web view on the System WebView, with `wv` stripped: only its Chrome major tells.
+  androidChromeStale:
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
   macSafari:
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
   windowsChrome:
@@ -1231,6 +1234,36 @@ describe("the way out of an app's built-in browser", () => {
     expect(escapeBlock()).toBeNull()
     expect(buttonNamed("Try again")?.className).toContain("lcw-btn-gradient")
     expect(window.location.search).toBe("")
+  })
+
+  it("a phone's Chrome far behind stable gets the card up front, and no request runs", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.androidChromeStale)
+    await render()
+    expect(notice()).not.toBeNull()
+    expect(openLink()).toBe(
+      "intent://launch.zk.money/?via=in_app_card&in_app=android_other#Intent;scheme=https;package=com.android.chrome;end",
+    )
+    expect(account.select).not.toHaveBeenCalled()
+  })
+
+  it("a WebView brand in the Client Hints gets the card up front on a current Chrome", async () => {
+    posture.device = "phone"
+    useUserAgent(UA.androidChrome)
+    Object.defineProperty(navigator, "userAgentData", {
+      value: { mobile: true, brands: [{ brand: "Android WebView", version: "154" }] },
+      configurable: true,
+    })
+    try {
+      await render()
+      expect(notice()).not.toBeNull()
+      expect(openLink()).toBe(
+        "intent://launch.zk.money/?via=in_app_card&in_app=android_other#Intent;scheme=https;package=com.android.chrome;end",
+      )
+      expect(account.select).not.toHaveBeenCalled()
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+    }
   })
 
   it("in X's Android app, which drops the Chrome link too, the up-front card leads with Copy link", async () => {
