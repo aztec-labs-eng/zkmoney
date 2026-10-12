@@ -1,0 +1,54 @@
+name: CD — Integration Dev
+
+on:
+  push:
+    branches: [feat/campaign-into-wallet-r1]
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect backend changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Compare with the last successful run
+        id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          base=$(gh run list --workflow deploy-integration-dev.yml --branch "$BRANCH" --status success \
+            --limit 1 --json headSha --jq '.[0].headSha // empty')
+          if [ -n "$base" ] && git cat-file -e "${base}^{commit}" 2>/dev/null &&
+             git diff --quiet "$base" "$GITHUB_SHA" -- packages/backend packages/core; then
+            echo "backend=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    name: Deploy dev
+    needs: changes
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-new-version.yml
+    with:
+      target: dev
+      infra: false
+      contracts: false
+      backend: ${{ needs.changes.outputs.backend == 'true' }}
+      web_wallet: true
+    secrets: inherit

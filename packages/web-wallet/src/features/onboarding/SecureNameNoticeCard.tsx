@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   SIPADepositStore,
@@ -94,10 +94,17 @@ function subscribeRailStage(onChange: () => void): () => void {
 /**
  * The standing reminder for a name entered before its deposit (registration-fee.md Campaign:
  * Free names enter at once, and a waived reload may enter early): that a deposit is owed and how
- * long the reservation holds. The amount and address are in the deposit prompt (`onActivate`),
- * else the pending step. Once funds are in it reads as claiming until the name registers.
+ * long the reservation holds. The caller's `ask` renders the plain deposit ask with its hold and
+ * waiver note; a quote to refresh, paused registrations and an unpublished address are banners that
+ * lead to the pending step. Once funds are in it reads as claiming until the name registers.
  */
-export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void } = {}) {
+export function SecureNameNoticeCard({
+  onActivate,
+  ask,
+}: {
+  onActivate?: () => void
+  ask: (note: string) => ReactNode
+}) {
   const navigate = useNavigate()
   const config = getConfig()
   const escalated = useRegistrationEscalated()
@@ -313,7 +320,8 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     held === undefined
       ? undefined
       : `Reserved until ${formatDateLabel(held)}, ${formatTimeLabel(held)}.`
-  const body = `Send a deposit to keep @${record.tag}.${feeWaived ? " The tag is free." : ""}`
+  if (!quoteStale && !paused && !stalled)
+    return ask([heldLine, feeWaived && "The tag is free."].filter(Boolean).join(" "))
 
   return (
     <button
@@ -321,11 +329,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
       className="zkm-btn-reset ww-banner ww-banner--activate"
       data-testid="secure-name-notice"
       aria-label={`Activate @${record.tag}`}
-      onClick={() =>
-        onActivate && !quoteStale && !paused && !stalled
-          ? onActivate()
-          : navigate(`/claim/${record.tag}`)
-      }
+      onClick={() => navigate(`/claim/${record.tag}`)}
     >
       <span className="ww-banner__text">
         <span className="ww-banner__title">
@@ -336,25 +340,13 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
             : "Activate account"}
         </span>
         <span className="ww-banner__body">
-          {quoteStale ? (
-            "The deposit amount needs a refresh. Open it to get the current amount."
-          ) : paused ? (
-            REGISTRATIONS_PAUSED_NOTICE
-          ) : stalled ? (
-            `${
-              heldLine ? `${heldLine} ` : ""
-            }Your deposit address was not published. Check on it to try again.`
-          ) : (
-            <>
-              {heldLine !== undefined && (
-                <>
-                  {heldLine}
-                  <br />
-                </>
-              )}
-              {body}
-            </>
-          )}
+          {quoteStale
+            ? "The deposit amount needs a refresh. Open it to get the current amount."
+            : paused
+            ? REGISTRATIONS_PAUSED_NOTICE
+            : `${
+                heldLine ? `${heldLine} ` : ""
+              }Your deposit address was not published. Check on it to try again.`}
         </span>
       </span>
       <img src={paylinkCoins} alt="" />

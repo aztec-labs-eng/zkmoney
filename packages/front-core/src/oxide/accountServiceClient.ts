@@ -12,7 +12,11 @@
 
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
-import type { NameClaimResponse, SignedTermsResponse } from "@obsidion/core/types"
+import type {
+  DrawnNameResponse,
+  NameClaimResponse,
+  SignedTermsResponse,
+} from "@obsidion/core/types"
 import { type Hex, encodeAbiParameters, keccak256, parseAbiParameters } from "viem"
 import type { PackedUserOperation } from "@oxide/l1-contracts"
 
@@ -543,6 +547,15 @@ export class AccountServiceClient {
       blocked: blocked ?? status === "blocked",
       ...(grantToken ? { grantValid, grantBound } : {}),
     }
+  }
+
+  /**
+   * POST /domain/draw — open: a random free name under `ensDomain`, with the grant the later sign
+   * spends. Read-plumbed on purpose: it needs no credential, and a draw retried over a dropped
+   * connection only leaves an unspent grant to expire.
+   */
+  async drawName(ensDomain: string): Promise<DrawnNameResponse> {
+    return this.postRead("/domain/draw", { ensDomain })
   }
 
   /** Existing status-only view for callers that do not need the simultaneous blocklist state. */
