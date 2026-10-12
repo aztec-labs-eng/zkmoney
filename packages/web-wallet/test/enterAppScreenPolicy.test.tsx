@@ -1516,6 +1516,9 @@ describe("EnterAppScreen in an app's built-in browser", () => {
     // Chrome itself: a browser the in-app rule misses, so a request runs and can fail there.
     androidChrome:
       "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
+    // An app's web view on the System WebView, with `wv` stripped: only its Chrome major tells.
+    androidChromeStale:
+      "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
     iosX: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80",
     iosInstagram:
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0 (iPhone15,2; iOS 18_5; en_US; en; scale=3.00; 1179x2556; 000000000)",
@@ -1608,6 +1611,20 @@ describe("EnterAppScreen in an app's built-in browser", () => {
     expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
     expect(screen()).toBeNull()
     expect(byTestId("sign-in-show-passkeys")).toBeNull()
+  })
+
+  it("a phone's Chrome far behind stable gets the card too, as a web view without the marker", async () => {
+    await open(UA.androidChromeStale)
+    expect(notice()).not.toBeNull()
+    expect(byTestId("open-in-browser-link")!.getAttribute("href")).toContain("intent://")
+    expect(screen()).toBeNull()
+  })
+
+  it("a passkey that worked in a stale Chrome keeps the screen there, with no card", async () => {
+    remember("cred-bob", "bob")
+    await open(UA.androidChromeStale)
+    expect(notice()).toBeNull()
+    expect(screen()).not.toBeNull()
   })
 
   it("a payment link waiting in this browser gives the reopen line on the card, and no link", async () => {
