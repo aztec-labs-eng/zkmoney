@@ -230,11 +230,15 @@ Caveats:
   any request is sent once per page load, so its `phone_reach` is that first cancel's. The
   campaign's "What happened?" answers (campaign dashboards) are the direct read on why sheets close.
 - **Three refusal reasons belong to a laptop creating on its own manager.** `apple_below_floor` is
-  an Apple Passwords answer where the policy does not admit it (a Mac below macOS 26.4.1, or
-  a Windows row), `provider_unnamed` an answer whose id the browser withheld or zeroed, and
+  an Apple Passwords answer where the policy does not admit it (a Mac whose reported macOS is
+  outside the admitted ranges, 15.7.5 or a later macOS 15 or 26.4.1 or later, or a Windows row),
+  `provider_unnamed` an answer whose id the browser withheld or zeroed, and
   `local_route_mismatch` another device answering a request for this one. All three come after a
   passkey was made (`credential_created = yes`), so each is an orphan passkey the user was told
-  about; a rise in `apple_below_floor` on one macOS major is the floor being hit, not a defect.
+  about; a rise in `apple_below_floor` on one macOS major is a floor being hit, not a defect. The
+  event carries the major version only (`os_major`), which tells macOS 15 from 26 but not which
+  side of a floor a Mac is on; sign-in and unlock rows carry neither the patch version nor where
+  the passkey was made.
 - **Provider is reported only on creation.** Assertions carry no AAGUID, so sign-in, unlock and
   approval events report `unknown`.
 - **`not_reported` readings are hypotheses.** An all-zero AAGUID names no provider (security keys
