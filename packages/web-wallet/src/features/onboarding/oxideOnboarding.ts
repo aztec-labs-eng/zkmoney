@@ -56,7 +56,7 @@ import {
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
-import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
+import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
 import {
   claimTerms,
   readRegistrationSchedule,
@@ -1242,6 +1242,7 @@ export async function buildRetrySignDeps(
       feeToken: env.feeToken,
       l1ChainId: env.l1ChainId,
     }),
+    seededSipaSalt: seededRegistrationSalt,
   }
 }
 

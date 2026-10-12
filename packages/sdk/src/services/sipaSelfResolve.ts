@@ -77,14 +77,17 @@ export class SipaSelfResolver {
     this.userPublicKey = { x: point.x, y: point.y }
   }
 
-  /** Derive the SIPA parameters for `(day, nonce)` with `user` as the L2 recipient. */
+  /**
+   * Derive the SIPA parameters for `(day, nonce)` with `user` as the L2 recipient. `messageSecret`
+   * replays the salt of an address derived under an earlier key.
+   */
   async resolve(
     user: AztecAddress,
     day: number,
     nonce: number,
     recoveryAccount: EthAddress,
+    messageSecret: Fr = deriveSelfSipaSecret(this.selfSipaKey, day, nonce),
   ): Promise<SipaSelfResolution> {
-    const messageSecret = deriveSelfSipaSecret(this.selfSipaKey, day, nonce)
     return {
       day,
       nonce,
