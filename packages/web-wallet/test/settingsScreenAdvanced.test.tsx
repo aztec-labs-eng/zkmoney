@@ -40,6 +40,7 @@ vi.mock("../src/config/env", () => ({
 }))
 vi.mock("../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => undefined }))
 vi.mock("../src/features/onboarding/openRegistration", () => ({
+  useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => false,
 }))
 vi.mock("../src/features/onboarding/ChooseNameSheet", () => ({ ChooseNameSheet: () => null }))

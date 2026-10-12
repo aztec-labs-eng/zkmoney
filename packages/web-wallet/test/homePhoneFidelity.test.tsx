@@ -106,6 +106,7 @@ vi.mock("../src/features/onboarding/LostRegistrationNoticeCard", () => ({
   LostRegistrationNoticeCard: () => <div>Recover registration</div>,
 }))
 vi.mock("../src/features/onboarding/openRegistration", () => ({
+  useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => false,
 }))
 vi.mock("../src/features/onboarding/SecureNameNoticeCard", () => ({

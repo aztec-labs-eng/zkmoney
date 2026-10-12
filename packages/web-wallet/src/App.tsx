@@ -47,6 +47,11 @@ import { walletResumeExtras } from "./features/onboarding/registrationResume"
 import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
+import { ActivationHome } from "./features/onboarding/ActivationHome"
+import {
+  useNameClaimPending,
+  useRegistrationDepositOwed,
+} from "./features/onboarding/openRegistration"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
@@ -332,6 +337,17 @@ export function NameGate() {
 }
 
 /**
+ * Until the tag is claimed on L1 these routes show Home's activation progress instead.
+ * `depositOpen` keeps the deposit screen reachable while the registration still owes its deposit.
+ */
+function ClaimPendingGate({ depositOpen = false }: { depositOpen?: boolean }) {
+  const pending = useNameClaimPending()
+  const owed = useRegistrationDepositOwed()
+  if (pending && !(depositOpen && owed)) return <ActivationHome />
+  return <Outlet />
+}
+
+/**
  * Routes whose only rail is ClaimFPC-sponsored. That rail admits an account the L1 registry
  * registered, so a just-registered account cannot pay for any of them until the NamePortal's
  * L1->L2 message reaches the rollup. The block lands here, on the attempt, and says why — rather
@@ -490,47 +506,59 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                     >
                                       <Route element={<WalletGate />}>
                                         <Route index element={<HomeScreen />} />
-                                        <Route path="activity" element={<ActivityScreen />} />
                                         <Route path="savings" element={<HomeScreen />} />
                                         <Route path="settings" element={<SettingsScreen />} />
-                                        <Route path="receive" element={<ReceiveScreen />} />
-                                        <Route path="contacts" element={<ContactsScreen />} />
-                                        <Route path="connect" element={<ConnectReceiveScreen />} />
-                                        <Route
-                                          path={NON_CONTACT_REQUESTS_PATH}
-                                          element={<NonContactRequestsScreen />}
-                                        />
-                                        <Route path="contacts/:idOrTag" element={<ContactRoute />}>
+                                        <Route path="activity" element={<ActivityScreen />} />
+                                        <Route element={<ClaimPendingGate />}>
+                                          <Route path="receive" element={<ReceiveScreen />} />
+                                          <Route path="contacts" element={<ContactsScreen />} />
                                           <Route
-                                            path="send"
-                                            element={<ContactPayScreen mode="send" />}
+                                            path="connect"
+                                            element={<ConnectReceiveScreen />}
                                           />
+                                          <Route
+                                            path={NON_CONTACT_REQUESTS_PATH}
+                                            element={<NonContactRequestsScreen />}
+                                          />
+                                          <Route
+                                            path="contacts/:idOrTag"
+                                            element={<ContactRoute />}
+                                          >
+                                            <Route
+                                              path="send"
+                                              element={<ContactPayScreen mode="send" />}
+                                            />
+                                          </Route>
                                         </Route>
                                         <Route element={<NameGate />}>
-                                          <Route path="deposit" element={<DepositScreen />} />
-                                          <Route element={<SponsoredRailGate />}>
-                                            <Route path="links/new" element={<NewLinkScreen />} />
-                                            <Route
-                                              path="requests/new"
-                                              element={<NewRequestLinkScreen />}
-                                            />
-                                            <Route path="send" element={<SendScreen />} />
-                                            <Route path="withdraw">
-                                              <Route element={<WithdrawMethodScreen />}>
-                                                <Route index element={null} />
+                                          <Route element={<ClaimPendingGate depositOpen />}>
+                                            <Route path="deposit" element={<DepositScreen />} />
+                                          </Route>
+                                          <Route element={<ClaimPendingGate />}>
+                                            <Route element={<SponsoredRailGate />}>
+                                              <Route path="links/new" element={<NewLinkScreen />} />
+                                              <Route
+                                                path="requests/new"
+                                                element={<NewRequestLinkScreen />}
+                                              />
+                                              <Route path="send" element={<SendScreen />} />
+                                              <Route path="withdraw">
+                                                <Route element={<WithdrawMethodScreen />}>
+                                                  <Route index element={null} />
+                                                  <Route
+                                                    path="existing"
+                                                    element={<WithdrawScreen />}
+                                                  />
+                                                  <Route
+                                                    path="etherfi"
+                                                    element={<WithdrawEtherfiScreen />}
+                                                  />
+                                                </Route>
                                                 <Route
-                                                  path="existing"
-                                                  element={<WithdrawScreen />}
-                                                />
-                                                <Route
-                                                  path="etherfi"
-                                                  element={<WithdrawEtherfiScreen />}
+                                                  path="fresh"
+                                                  element={<WithdrawFreshScreen />}
                                                 />
                                               </Route>
-                                              <Route
-                                                path="fresh"
-                                                element={<WithdrawFreshScreen />}
-                                              />
                                             </Route>
                                           </Route>
                                         </Route>

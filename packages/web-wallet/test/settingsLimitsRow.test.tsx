@@ -38,6 +38,7 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: "brave-otter-42" }),
 }))
 vi.mock("../src/features/onboarding/openRegistration", () => ({
+  useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => name.owed,
 }))
 vi.mock("../src/features/onboarding/ChooseNameSheet", () => ({

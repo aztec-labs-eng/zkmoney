@@ -74,6 +74,19 @@ export function useRegistrationDepositOwed(): boolean {
   })
 }
 
+/** Whether the active wallet's tag is not yet claimed on L1; balance and activity wait for it. */
+export function useNameClaimPending(): boolean {
+  return useSyncExternalStore(subscribeRegistrationStage, () => {
+    const open = openRegistration()
+    return (
+      open !== null &&
+      open.stage !== "crediting" &&
+      open.stage !== "registered" &&
+      open.stage !== "failed"
+    )
+  })
+}
+
 /** `readRegistrationStage` for one record, kept current. Null without a record. */
 export function useRegistrationStage(record: PendingRegistrationRecord): RegistrationStage
 export function useRegistrationStage(

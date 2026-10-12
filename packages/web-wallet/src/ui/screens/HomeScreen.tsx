@@ -25,6 +25,7 @@ import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegist
 import { inviteLink, useInvite } from "../../features/invite/useInvite"
 import { RegisterNameCard } from "../../features/onboarding/SecureNameNoticeCard"
 import { ActivationHome } from "../../features/onboarding/ActivationHome"
+import { useNameClaimPending } from "../../features/onboarding/openRegistration"
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { peekClaimStash } from "../../features/paylink/claimStash"
@@ -389,6 +390,7 @@ export function HomeScreen() {
         withdraw,
       ]
 
+  const claimPending = useNameClaimPending()
   const card = (
     <section className="ww-home__wallet">
       <div className="ww-home__balance">
@@ -548,7 +550,7 @@ export function HomeScreen() {
       <ActivationHome />
       <RegisterNameCard />
       <div className="ww-home">
-        {onSavings ? (
+        {claimPending ? null : onSavings ? (
           <div className="ww-savings__main">
             {card}
             <SavingsCards onCalculator={() => setSheet("calculator")} />
