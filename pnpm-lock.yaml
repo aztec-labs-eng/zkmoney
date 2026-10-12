@@ -97,6 +97,9 @@ importers:
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
+      '@obsidion/launch-campaign-web':
+        specifier: workspace:*
+        version: link:../../launch-campaign-web
       '@obsidion/oxide-build':
         specifier: workspace:*
         version: link:../../oxide-build
