@@ -109,6 +109,10 @@ export type OnboardingEvent =
   // A signup step (`step` draw, account or claim) ended without its result. Passkey failures are
   // passkey_ceremony's.
   | "onboarding_failed"
+  // The Choose your name sheet: opened (`screen`), and the route taken to claim a name (`route`).
+  // onboarding_handle_checked carries the sheet's availability verdict.
+  | "name_sheet_opened"
+  | "name_route_chosen"
   | "onboarding_handle_checked"
   | "onboarding_account_created"
   // `tag_claimed` means CONFIRMED on the Registry; `tag_custody` means the bundler holds the op
@@ -123,6 +127,8 @@ export type OnboardingEvent =
   | "wallet_entered"
   // The registration deposit: shown → funded → swept, plus the lapse of a quote that ran out
   // unfunded. No event carries an address or an amount.
+  // The deposit screen opened while the registration is unpaid.
+  | "registration_deposit_opened"
   | "registration_deposit_shown"
   | "registration_deposit_funded"
   | "registration_deposit_swept"
