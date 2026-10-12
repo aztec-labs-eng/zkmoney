@@ -53,6 +53,12 @@ function cloneMeta(contract: string, meta: Record<string, unknown>): Record<stri
  */
 export class OxideTupleUnresolvedError extends Error {}
 
+/** Where an address-anchored lookup reads the instance: a wallet on another rollup passes its own. */
+export interface ContractChain {
+  node: AztecNode
+  pxe?: PXE
+}
+
 /**
  * Simplified service for managing contract artifacts and instances
  */
@@ -502,9 +508,10 @@ export class ContractService {
 
   private async getContractInstanceFromPXE(
     address: AztecAddress,
+    pxe: PXE = this.pxe,
   ): Promise<ContractInstancePreimageWithAddress | undefined> {
     try {
-      const contractInstance = await this.pxe.getContractInstance(address)
+      const contractInstance = await pxe.getContractInstance(address)
       if (contractInstance) {
         return contractInstance
       }
@@ -516,9 +523,10 @@ export class ContractService {
 
   private async getContractInstanceFromNode(
     address: AztecAddress,
+    node: AztecNode = this.node,
   ): Promise<ContractInstanceWithAddress | undefined> {
     try {
-      const contractInstance = await this.node.getContract(address)
+      const contractInstance = await node.getContract(address)
       if (contractInstance) {
         return contractInstance
       }
@@ -534,11 +542,14 @@ export class ContractService {
    * upgrades; a privately deployed instance (a user account) exists only in the PXE, which
    * stores the original class — the wallet never upgrades those.
    */
-  private async instanceClassId(address: AztecAddress): Promise<string | undefined> {
-    const published = await this.getContractInstanceFromNode(address)
+  private async instanceClassId(
+    address: AztecAddress,
+    chain: ContractChain,
+  ): Promise<string | undefined> {
+    const published = await this.getContractInstanceFromNode(address, chain.node)
     if (published) return published.currentContractClassId.toString()
-    if (!this.pxe) return undefined
-    const local = await this.getContractInstanceFromPXE(address)
+    if (!chain.pxe) return undefined
+    const local = await this.getContractInstanceFromPXE(address, chain.pxe)
     return local?.originalContractClassId.toString()
   }
 
@@ -550,12 +561,13 @@ export class ContractService {
    */
   private async tryGetArtifactFromPXE(
     address: AztecAddress,
+    pxe: PXE | undefined = this.pxe,
   ): Promise<ContractArtifact | undefined> {
     // No PXE reads as "PXE does not know the instance".
-    if (!this.pxe) return undefined
-    const contractInstance = await this.getContractInstanceFromPXE(address)
+    if (!pxe) return undefined
+    const contractInstance = await this.getContractInstanceFromPXE(address, pxe)
     if (!contractInstance) return undefined
-    return this.pxe.getContractArtifact(contractInstance.originalContractClassId)
+    return pxe.getContractArtifact(contractInstance.originalContractClassId)
   }
 
   /**
@@ -567,8 +579,10 @@ export class ContractService {
   private async fetchArtifact(options: {
     contractName?: ContractName
     address?: AztecAddress
+    chain?: ContractChain
   }): Promise<ContractArtifact> {
     const { contractName, address } = options
+    const chain = options.chain ?? { node: this.node, pxe: this.pxe }
 
     // 1. Try to resolve contract name from address (if not provided)
     let resolvedName = contractName
@@ -593,19 +607,19 @@ export class ContractService {
     // 3. An explicit address asks for the INSTANCE's artifact, so the PXE probe outranks the
     //    bundle — mid-transition the bundle is already the incoming class.
     if (address && !this.options.resolveClassArtifact) {
-      const pxeArtifact = await this.tryGetArtifactFromPXE(address)
+      const pxeArtifact = await this.tryGetArtifactFromPXE(address, chain.pxe)
       if (pxeArtifact) return pxeArtifact
     }
 
     if (this.options.resolveClassArtifact) {
-      const instanceClassId = address ? await this.instanceClassId(address) : undefined
+      const instanceClassId = address ? await this.instanceClassId(address, chain) : undefined
       if (address && !instanceClassId) throw new Error("Historical contract instance is missing")
       const classId =
         instanceClassId ??
         (resolvedName ? this.config?.contracts[resolvedName]?.classId : undefined)
       if (!classId) throw new Error("Historical artifact lookup requires a pinned contract class")
       if (address) {
-        const cached = await this.tryGetArtifactFromPXE(address)
+        const cached = await this.tryGetArtifactFromPXE(address, chain.pxe)
         if (cached && (await getContractClassFromArtifact(cached)).id.toString() === classId)
           return cached
       }
@@ -660,9 +674,10 @@ export class ContractService {
   public async getArtifactForContract(
     contract: ContractName,
     knownAddress?: AztecAddress,
+    chain?: ContractChain,
   ): Promise<ContractArtifact> {
     if (knownAddress) {
-      return this.fetchArtifact({ contractName: contract, address: knownAddress })
+      return this.fetchArtifact({ contractName: contract, address: knownAddress, chain })
     }
 
     // Check if already cached
