@@ -187,7 +187,7 @@ import { canManualRegistrationSweep } from "./registrationSweep"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
 import { ChooseTagStep } from "./steps/ChooseTagStep"
-import { TicketPaymentCard, ticketAmountFigure } from "./steps/GoldenTicketHead"
+import { TicketPaymentCard, ticketClaimLabel } from "./steps/GoldenTicketHead"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
 import { WelcomeStep } from "./steps/WelcomeStep"
 import { useDepositWatch } from "./useDepositWatch"
@@ -748,6 +748,7 @@ export function OnboardingScreen({
     }, 200000)
   }
 
+  const autoContinueRef = useRef(false)
   const unlockAccess = async (typedHandle: string) => {
     const chosenHandle = normalizeTag(typedHandle) ?? ""
     if (mock) {
@@ -777,7 +778,10 @@ export function OnboardingScreen({
           setModalBusy(true)
           setStep("create")
           void claimTagStep()
-        } else setStep("terms")
+        } else {
+          autoContinueRef.current = fromPaylink && currentDevicePosture() === "phone"
+          setStep("terms")
+        }
       }
     } catch (err) {
       if (gen !== inviteGen.current) return
@@ -2021,8 +2025,13 @@ export function OnboardingScreen({
   // the account's one-shot broadcast, in which case only a manual sweep finishes this one.
   const refundedFrom = record?.replaced?.refunded ? record.replaced.sipaAddress : undefined
   const broadcastSpent = record?.replaced?.broadcastSpent === true
+  // A ticket-funded claim waiting on this tab: the link pays for the registration. The hosted
+  // wizard owns the marker outright; a pending reservation only the link its terms name.
+  const ticketStash = fromPaylink ? peekTicketSignup() : boundTicketSignup(terms)
+  const paylinkStashed = ticketStash !== null
   const readChain = (step === "terms" || step === "pending") && !mock
-  const readRelayerFee = useDepositSkim(config, readChain, readAttempt)
+  // A ticket's tag step prices the split, so its fee is read before the terms.
+  const readRelayerFee = useDepositSkim(config, readChain || paylinkStashed, readAttempt)
   const relayerFee = mock ? mock.fee : readRelayerFee
   const restartAfterRefund = async (keys: OnboardingKeys) => {
     if (!record) return
@@ -2142,10 +2151,6 @@ export function OnboardingScreen({
   const scheduleUnavailable =
     !mock && amounts === undefined && !(readChainSchedule && chainAmounts === undefined)
   const registrationsPaused = readChainSchedule && chainAmounts === null
-  // A ticket-funded claim waiting on this tab: the link pays for the registration. The hosted
-  // wizard owns the marker outright; a pending reservation only the link its terms name.
-  const ticketStash = fromPaylink ? peekTicketSignup() : boundTicketSignup(terms)
-  const paylinkStashed = ticketStash !== null
   // Bound but refused: no claim, no L1 send, the refusal on the sheet until renewed or abandoned.
   const ticketBlocked = paylinkStashed && terms?.paylinkBlocked === true
   const liveDeductions = useSweepDeductions(
@@ -2643,23 +2648,9 @@ export function OnboardingScreen({
     (ticketThreshold !== undefined && ticketThreshold !== "eligible")
   ticketHeldRef.current = ticketHeld
   const ticketAmount = ticketStash?.amount === undefined ? undefined : BigInt(ticketStash.amount)
-  const ticketAmountLabel =
-    ticketAmount === undefined
-      ? undefined
-      : `${ticketAmountFigure(
-          ticketAmount,
-          tokenDecimalsForNetwork(config.network),
-        )} ${WALLET_TOKEN_SYMBOL}`
-  const ticketSplit =
+  const ticketRows =
     fromPaylink && ticketStash ? (
       <>
-        {ticketAmount !== undefined && (
-          <TicketPaymentCard
-            amount={ticketAmount}
-            tokenDecimals={tokenDecimalsForNetwork(config.network)}
-            tokenSymbol={WALLET_TOKEN_SYMBOL}
-          />
-        )}
         <PaylinkSignupRows
           quote={paylinkQuote}
           tokenSymbol={WALLET_TOKEN_SYMBOL}
@@ -2693,6 +2684,53 @@ export function OnboardingScreen({
         )}
       </>
     ) : undefined
+  const ticketSplit = ticketRows && (
+    <>
+      {ticketAmount !== undefined && (
+        <TicketPaymentCard
+          amount={ticketAmount}
+          tokenDecimals={tokenDecimalsForNetwork(config.network)}
+          tokenSymbol={WALLET_TOKEN_SYMBOL}
+        />
+      )}
+      {ticketRows}
+    </>
+  )
+  const lossWarning = currentDevicePosture() === "phone" && (
+    <PasskeyWarn testId="passkey-loss-notice">
+      <p>{PHONE_STEPS_COPY.loss.line}</p>
+    </PasskeyWarn>
+  )
+  const continueSignup = () => {
+    if (ticketHeld) return
+    if (ticketFragment && isTicketSignupCreating(ticketAttempt)) {
+      try {
+        restartTicketSignupAccount(
+          config.rpId,
+          linkIdentity(ticketFragment),
+          ticketAttempt.attemptId,
+        )
+        setTicketAttempt(null)
+      } catch (err) {
+        try {
+          setTicketAttempt(readTicketAttempt())
+        } catch {
+          /* Show the restart error. */
+        }
+        setModalError(enterErrorMessage(err))
+        setStep("create")
+        return
+      }
+    }
+    unheldGate.current = undefined
+    leaveTerms(!fromPaylink)
+  }
+  // On a phone the tag step's claim button is the passkey's button: the welcome step only runs it.
+  useEffect(() => {
+    if (step !== "terms" || !autoContinueRef.current) return
+    autoContinueRef.current = false
+    if (passkeysSupported()) continueSignup()
+  }, [step])
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
       <GateStep state={gateState} onCancel={cancelModalOp} details={ticketSplit} />
@@ -2726,11 +2764,7 @@ export function OnboardingScreen({
     ) : (
       <div className="ww-deposit-actions">
         {/* A laptop reads this on its sheet; a phone has no sheet, so it reads it with its button. */}
-        {currentDevicePosture() === "phone" && (
-          <PasskeyWarn testId="passkey-loss-notice">
-            <p>{PHONE_STEPS_COPY.loss.line}</p>
-          </PasskeyWarn>
-        )}
+        {lossWarning}
         <PrimaryGradientButton
           title={
             fromPaylink
@@ -2738,39 +2772,19 @@ export function OnboardingScreen({
                 ? "Create another passkey"
                 : resumingTicket
                 ? "Continue with your passkey"
-                : ticketAmountLabel
-                ? `Claim @${handle} and ${ticketAmountLabel}`
-                : "Create account with passkey"
+                : ticketClaimLabel(
+                    handle,
+                    ticketAmount,
+                    tokenDecimalsForNetwork(config.network),
+                    WALLET_TOKEN_SYMBOL,
+                  ) ?? "Create account with passkey"
               : termsTotalLabel
               ? `Deposit ${termsTotalLabel}`
               : "Deposit to register"
           }
           buttonStyle={ctaStyle}
           isDisabled={!passkeysSupported() || ticketHeld}
-          onClick={() => {
-            if (ticketHeld) return
-            if (ticketFragment && isTicketSignupCreating(ticketAttempt)) {
-              try {
-                restartTicketSignupAccount(
-                  config.rpId,
-                  linkIdentity(ticketFragment),
-                  ticketAttempt.attemptId,
-                )
-                setTicketAttempt(null)
-              } catch (err) {
-                try {
-                  setTicketAttempt(readTicketAttempt())
-                } catch {
-                  /* Show the restart error. */
-                }
-                setModalError(enterErrorMessage(err))
-                setStep("create")
-                return
-              }
-            }
-            unheldGate.current = undefined
-            leaveTerms(!fromPaylink)
-          }}
+          onClick={continueSignup}
         />
         {termsFree && !fromPaylink && (
           <button
@@ -2869,6 +2883,9 @@ export function OnboardingScreen({
           grant={routeGrant}
           boundGrantOwner={boundGrantOwner}
           onBoundGrant={(tag) => go(`/enter?handle=${encodeURIComponent(tag)}&bound=1`)}
+          split={ticketRows}
+          warning={lossWarning}
+          held={ticketHeld}
           onClaim={(h) => void unlockAccess(h)}
           onLogIn={logIn}
           onCancel={cancelUnlock}

@@ -473,4 +473,30 @@ describe("InvitationStep availability", () => {
     expect(container.textContent).toContain("is reserved")
     expect(cta().disabled).toBe(true)
   })
+
+  it("shows a golden ticket's split on the tag step and claims the name with the amount", async () => {
+    vi.stubGlobal("fetch", answering({ status: "available" }))
+    const step = (held: boolean) => (
+      <ChooseTagStep
+        ticket={{ amount: 25n * 10n ** 18n, tokenDecimals: 18, tokenSymbol: "DAI" }}
+        split={<p>Network fee</p>}
+        warning={<p>Keep this phone</p>}
+        held={held}
+        initialHandle="alice"
+        busy={false}
+        onClaim={vi.fn()}
+        onLogIn={vi.fn()}
+        onCancel={vi.fn()}
+        onClose={vi.fn()}
+      />
+    )
+    await act(async () => root.render(step(false)))
+    await settle()
+    expect(container.textContent).toContain("Network fee")
+    expect(container.textContent).toContain("Keep this phone")
+    expect(cta().textContent).toBe("Claim @alice and 25.00 DAI")
+    expect(cta().disabled).toBe(false)
+    await act(async () => root.render(step(true)))
+    expect(cta().disabled).toBe(true)
+  })
 })
