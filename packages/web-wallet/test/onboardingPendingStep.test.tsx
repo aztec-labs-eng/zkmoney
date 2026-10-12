@@ -4954,8 +4954,8 @@ describe("deposit terms step — before any passkey prompt", () => {
     beforeEach(() => {
       screenProps = { ticketSignup: true }
     })
-    /** The phone CTA for the default 20 DAI note. */
-    const TICKET_CTA = "Claim @taga and 20 DAI"
+    /** The phone CTA for the default 20.00 DAI note. */
+    const TICKET_CTA = "Claim @taga and 20.00 DAI"
     /** The visitor page stashes the note's amount with every new ticket signup; `null` omits it. */
     const ticketStash = (
       over: { fragment?: string; amount?: bigint | null; threshold?: bigint } = {},
@@ -5017,8 +5017,8 @@ describe("deposit terms step — before any passkey prompt", () => {
         expectWelcomeStep()
         const split = (id: string) =>
           container.querySelector(`[data-testid="paylink-signup-${id}"]`)?.textContent
-        expect(container.textContent).toContain("@sender sent you20 DAI")
-        expect(split("paylink")).toBe("20 DAI")
+        expect(container.textContent).toContain("@sender sent you20.00 DAI")
+        expect(split("paylink")).toBe("20.00 DAI")
         expect(split("tag-price")).toBe("Free with ticket")
         const kept = parseFloat(split("balance-after") ?? "")
         expect(kept).toBeGreaterThan(15)
@@ -5288,7 +5288,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await render("/claim")
       await settleReads()
       expect(container.textContent).toContain("@taga")
-      expect(container.textContent).not.toContain("Choose your")
+      expect(container.textContent).not.toContain("Pick any name, free")
       expect(button("Continue with your passkey")).toBeUndefined()
       expect(h.createAccount).toHaveBeenCalledTimes(1)
       expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
@@ -5501,7 +5501,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       )
       await render("/claim")
       await settleReads()
-      expect(container.textContent).not.toContain("Choose your")
+      expect(container.textContent).not.toContain("Pick any name, free")
       expect(container.textContent).toContain("@taga")
       expect(container.textContent).not.toContain("@tagb")
       h.runDetectionTick.mockClear()
@@ -5550,7 +5550,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       )
       await render("/claim")
       expect(container.textContent).toContain("Continue your signup")
-      expect(container.textContent).not.toContain("Choose your")
+      expect(container.textContent).not.toContain("Pick any name, free")
       h.reusePasskeyAccount.mockImplementationOnce(async () => {
         setActiveStorageId("account-a")
         await walletStorage.flush()
@@ -5575,7 +5575,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await getPendingStore().load()
       await render("/claim")
       expect(container.textContent).toContain("@taga")
-      expect(container.textContent).not.toContain("Choose your")
+      expect(container.textContent).not.toContain("Pick any name, free")
       expect(h.claimTag).not.toHaveBeenCalled()
     })
 
@@ -5849,7 +5849,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       })
       await render("/claim")
       await settleReads()
-      expect(container.textContent).not.toContain("Choose your")
+      expect(container.textContent).not.toContain("Pick any name, free")
       expect(container.textContent).toContain("@taga")
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(h.claimTag).not.toHaveBeenCalled()
@@ -6328,7 +6328,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await render("/claim")
       await settleReads()
       // The ordinary landing, not the three-step modal; the marker is left where it was.
-      expect(container.textContent).not.toContain("Choose your")
+      expect(container.textContent).not.toContain("Pick any name, free")
       expect(container.querySelector("dialog")).toBeNull()
       expect(container.textContent).toContain("Create wallet")
       expect(h.claimTag).not.toHaveBeenCalled()
@@ -6341,7 +6341,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await render("/claim")
       await settleReads()
       expect(container.querySelector("dialog")).not.toBeNull()
-      expect(container.textContent).toContain("Choose your")
+      expect(container.textContent).toContain("Pick any name, free")
       expect(container.textContent).not.toContain("@hmm2.zk.money")
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
     })
@@ -6478,7 +6478,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         pendingClaim(TICKET_CLAIM)
         await renderVisitor()
         await clickContaining("Receive to zk.money")
-        expect(container.textContent).toContain("Choose your")
+        expect(container.textContent).toContain("Pick any name, free")
         await typeTag("taga")
         await click("Claim tag")
         await click(button("Show QR Code") ? "Show QR Code" : "Create account with passkey")
@@ -6502,7 +6502,7 @@ describe("deposit terms step — before any passkey prompt", () => {
           "This payment is below the $2 minimum for a new account.",
         )
         await clickContaining("Receive to zk.money")
-        expect(container.textContent).not.toContain("Choose your")
+        expect(container.textContent).not.toContain("Pick any name, free")
         expect(sessionStorage.getItem(TICKET_STASH_KEY)).toBeNull()
         expect(h.createAccount).not.toHaveBeenCalled()
       })
