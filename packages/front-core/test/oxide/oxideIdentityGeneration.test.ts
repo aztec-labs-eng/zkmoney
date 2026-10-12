@@ -306,6 +306,34 @@ describe("resolveOxideIdentity", () => {
       expect(identity?.generations).toEqual([])
     })
 
+    it("reads each address once across the current-rollup pass and the wider one", async () => {
+      // Named, but recorded on the retired rollup: the current-rollup pass finds it unverified,
+      // so the wider pass revisits the same portal, factory, name and record.
+      const reader = readerFor({
+        names: { [NEW_ACCOUNT.toLowerCase()]: NAME_HASH },
+        records: {
+          [NEW_ACCOUNT.toLowerCase()]: { l2Address: L2, rollupVersion: BigInt(RETIRED_ROLLUP) },
+        },
+      })
+      const outcome = await resolveOxideIdentity(
+        {
+          reader,
+          registry: REGISTRY,
+          catalog: [CURRENT, RETIRED],
+          rollupVersion: ROLLUP,
+          admissibleRollupVersions: new Set([ROLLUP, RETIRED_ROLLUP]),
+        },
+        BOOTSTRAP,
+        L2,
+      )
+      expect(outcome.kind).toBe("verified")
+      expect(reader.readNamePortalRegistry).toHaveBeenCalledTimes(1)
+      expect(reader.readFactoryImplementation).toHaveBeenCalledTimes(1)
+      expect(reader.readNameOf).toHaveBeenCalledTimes(1)
+      expect(reader.readAccountMetadataRegistry).toHaveBeenCalledTimes(1)
+      expect(reader.readUserRecord).toHaveBeenCalledTimes(1)
+    })
+
     it("keeps the retired generation out of the output when a current-rollup one also binds the account, in either catalog order", async () => {
       const chain: Chain = {
         names: { [NEW_ACCOUNT.toLowerCase()]: NAME_HASH },

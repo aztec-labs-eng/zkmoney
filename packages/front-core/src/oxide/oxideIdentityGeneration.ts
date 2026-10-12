@@ -86,19 +86,33 @@ function readOncePerAddress<T>(read: (address: Address) => Promise<T>) {
   }
 }
 
+/** One resolution's L1 reads, each made once however many passes ask for it. */
+function identityReads(deps: OxideIdentityDeps) {
+  const metadataRegistry = readOnce(() => deps.reader.readAccountMetadataRegistry(deps.registry))
+  return {
+    registryBehind: readOncePerAddress((portal: Address) =>
+      deps.reader.readNamePortalRegistry(portal),
+    ),
+    cloneTargetOf: readOncePerAddress((factory: Address) =>
+      deps.reader.readFactoryImplementation(factory),
+    ),
+    nameOf: readOncePerAddress((account: Address) =>
+      deps.reader.readNameOf(deps.registry, account),
+    ),
+    recordOf: readOncePerAddress(async (account: Address) =>
+      deps.reader.readUserRecord(await metadataRegistry(), account),
+    ),
+  }
+}
+
 async function resolveAdmittedIdentity(
   deps: OxideIdentityDeps,
+  reads: ReturnType<typeof identityReads>,
   bootstrap: Address,
   l2Address: string,
   admissibleRollupVersions: ReadonlySet<string>,
 ): Promise<OxideIdentityOutcome> {
-  const metadataRegistry = readOnce(() => deps.reader.readAccountMetadataRegistry(deps.registry))
-  const registryBehind = readOncePerAddress((portal: Address) =>
-    deps.reader.readNamePortalRegistry(portal),
-  )
-  const cloneTargetOf = readOncePerAddress((factory: Address) =>
-    deps.reader.readFactoryImplementation(factory),
-  )
+  const { registryBehind, cloneTargetOf, nameOf, recordOf } = reads
 
   // Admission, not authentication: the portal's registry answer proves nothing, and the local prediction
   // assumes the factory clones its nonce-1 deployment. Only the name read below trusts anything.
@@ -127,10 +141,10 @@ async function resolveAdmittedIdentity(
       continue
     }
     if (named.has(key)) continue
-    const nameHash = await deps.reader.readNameOf(deps.registry, account)
+    const nameHash = await nameOf(account)
     if (isZeroHash(nameHash)) continue
     named.set(key, account)
-    const record = await deps.reader.readUserRecord(await metadataRegistry(), account)
+    const record = await recordOf(account)
     if (!record || !sameAddress(record.l2Address, l2Address)) continue
     if (!admissibleRollupVersions.has(record.rollupVersion.toString())) continue
     const onCurrentRollup = generation.rollupVersion === deps.rollupVersion
@@ -162,8 +176,10 @@ export async function resolveOxideIdentity(
   bootstrap: Address,
   l2Address: string,
 ): Promise<OxideIdentityOutcome> {
+  const reads = identityReads(deps)
   const onCurrentRollup = await resolveAdmittedIdentity(
     deps,
+    reads,
     bootstrap,
     l2Address,
     new Set([deps.rollupVersion]),
@@ -171,7 +187,7 @@ export async function resolveOxideIdentity(
   if (onCurrentRollup.kind === "verified") return onCurrentRollup
   const admissibleRollupVersions = deps.admissibleRollupVersions ?? new Set([deps.rollupVersion])
   if (admissibleRollupVersions.size <= 1) return onCurrentRollup
-  return resolveAdmittedIdentity(deps, bootstrap, l2Address, admissibleRollupVersions)
+  return resolveAdmittedIdentity(deps, reads, bootstrap, l2Address, admissibleRollupVersions)
 }
 
 export function requireVerifiedIdentity(
