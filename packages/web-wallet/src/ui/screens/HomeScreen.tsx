@@ -10,7 +10,7 @@ import {
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
 import { DepositArt } from "../DepositArt"
-import { HighGasNotice } from "../HighGasNotice"
+import { HighGasNotice, HighL2FeeNotice } from "../HighGasNotice"
 import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import gift from "../../assets/home/gift.webp"
@@ -23,10 +23,8 @@ import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegist
 import { useRegistrationDepositOwed } from "../../features/onboarding/openRegistration"
 import { openActivationPrompt } from "../../features/onboarding/activationPrompt"
 import { ShareTagModal } from "../../features/contacts/ShareTagModal"
-import {
-  RegisterNameCard,
-  SecureNameNoticeCard,
-} from "../../features/onboarding/SecureNameNoticeCard"
+import { RegisterNameCard } from "../../features/onboarding/SecureNameNoticeCard"
+import { ActivationHome } from "../../features/onboarding/ActivationHome"
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { peekClaimStash } from "../../features/paylink/claimStash"
@@ -251,9 +249,10 @@ export function HomeScreen() {
 
   return (
     <>
+      <HighL2FeeNotice />
       <HighGasNotice />
       <LostRegistrationNoticeCard />
-      <SecureNameNoticeCard onActivate={openActivationPrompt} />
+      <ActivationHome />
       <RegisterNameCard />
       <div className="ww-home">
         <section className="ww-home__wallet">

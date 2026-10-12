@@ -24,6 +24,7 @@ export const RELAYER_DIR = resolve(SANDBOX_ENV_ROOT, "oxide-relayer")
 export const RELAYER_ENV_PATH = resolve(RELAYER_DIR, ".env.sandbox")
 export const RESOLVER_ENV_PATH = resolve(SANDBOX_ENV_ROOT, "resolver-service/.env.sandbox")
 export const MOCK_TEE_ENV_PATH = resolve(SANDBOX_ENV_ROOT, "mock-oxide-tee/.env.sandbox")
+export const MOCK_TEE_SKY_ENV_PATH = resolve(SANDBOX_ENV_ROOT, "mock-oxide-tee/.env.sky.sandbox")
 
 /** The contracts envelope the sandbox deploy writes, beside the deployer's own sandbox state. */
 export const SANDBOX_ENVELOPE_PATH = resolve(

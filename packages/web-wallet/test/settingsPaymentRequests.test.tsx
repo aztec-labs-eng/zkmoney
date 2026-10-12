@@ -28,7 +28,9 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
 }))
-vi.mock("@obsidion/front-core", () => ({
+// The real module underneath: this screen's import chain reads storage keys from it at import.
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useConfigValue: () => ({ value: false, setValue: vi.fn() }),
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
@@ -44,6 +46,7 @@ vi.mock("../src/features/allowance/useSponsoredAllowance", () => ({
 }))
 vi.mock("../src/features/limits/AboutLimitsSheet", () => ({ WalletAboutLimitsSheet: () => null }))
 vi.mock("../src/ui/ContractAddressesModal", () => ({ ContractAddressesModal: () => null }))
+vi.mock("../src/dev/ConfigProfileModal", () => ({ ConfigProfileModal: () => null }))
 vi.mock("../src/ui/EndpointsModal", () => ({
   EndpointsModal: () => null,
   customEndpointsLabel: () => undefined,

@@ -53,7 +53,11 @@ import {
 } from "@obsidion/sdk"
 import { PORTAL_CONSTANT_SECRET } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { CLAIM_FPC_MAX_BATCH_DA_GAS, CLAIM_FPC_MAX_BATCH_L2_GAS } from "@obsidion/core/constants"
+import {
+  CLAIM_FPC_MAX_BATCH_DA_GAS,
+  CLAIM_FPC_MAX_BATCH_L2_GAS,
+  CLAIM_FPC_MAX_FEE_PER_GAS,
+} from "@obsidion/core/constants"
 
 /**
  * The deployer knob: the fee-per-gas the FPC is willing to sponsor, per dimension. The circuit
@@ -73,8 +77,8 @@ import { CLAIM_FPC_MAX_BATCH_DA_GAS, CLAIM_FPC_MAX_BATCH_L2_GAS } from "@obsidio
  * sponsored tx declares ~3.35e12 — 1e13 leaves ~3x. DA base fee is 0 on both networks; DA gets the
  * same figure so a future nonzero DA price is pre-covered.
  */
-const MAX_FEE_PER_DA_GAS = 10n ** 13n
-const MAX_FEE_PER_L2_GAS = 10n ** 13n
+const MAX_FEE_PER_DA_GAS = CLAIM_FPC_MAX_FEE_PER_GAS
+const MAX_FEE_PER_L2_GAS = CLAIM_FPC_MAX_FEE_PER_GAS
 /** Per-user sponsored-tx allowance per refill window on the open rail (its SubscriptionNote refills
  * to this cap). */
 const MAX_DAILY_TX = 100

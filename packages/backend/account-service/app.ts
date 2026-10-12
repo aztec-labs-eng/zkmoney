@@ -44,7 +44,11 @@ import { domainConfigFrom } from "./src/services/domain/config.js"
 import { createDomainRouter } from "./src/services/domain/router.js"
 import { createLimiters } from "./src/gating/rateLimiting.js"
 
-import { createL1PublicClient, createTermsConsumedReader } from "./src/clients.js"
+import {
+  createL1PublicClient,
+  createNameRegisteredReader,
+  createTermsConsumedReader,
+} from "./src/clients.js"
 import { freezeGate } from "./src/gating/freeze.js"
 
 dotenv.config()
@@ -55,6 +59,7 @@ const RETENTION_SWEEP_INTERVAL_MS = 600_000
 const ACCOUNT_ROUTES = new Set([
   "/domain/info",
   "/domain/available",
+  "/domain/draw",
   "/domain/account",
   "/domain/sign",
   "/domain/reservation",
@@ -205,6 +210,9 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       publicClient && config.registrationController
         ? createTermsConsumedReader(publicClient, config.registrationController)
         : undefined
+    const nameRegistered = publicClient
+      ? createNameRegisteredReader(publicClient, config.registry)
+      : undefined
     domainService = new DomainService(
       domainConfigFrom(config),
       signer,
@@ -213,6 +221,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       chainNow,
       goldenTicketStore,
       termsConsumed,
+      nameRegistered,
     )
     app.use(
       "/domain",
@@ -262,6 +271,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
     retentionTimer = setInterval(() => {
       void sweep("domain-claims", () => claimStore.cleanupExpired())
       void sweep("name-reservations", () => namePolicyStore.cleanupExpiredReservations())
+      void sweep("drawn-names", () => namePolicyStore.deleteExpiredDrawnGrants())
     }, RETENTION_SWEEP_INTERVAL_MS)
     retentionTimer.unref()
   }

@@ -42,6 +42,10 @@ export const ONBOARDING_REQUEST_MAX = 100
  * bounds the L1 clock and ledger-pool reads each probe costs. */
 export const AVAILABILITY_MAX = 60
 
+/** Draws one viewer may make per onboarding window. A wallet draws once per entry; this covers
+ * re-entries behind a shared address, and bounds the registry reads a draw makes for each name. */
+export const DRAW_MAX = 10
+
 /** The `nameHash` shape `/domain/sign` takes. The limiter and the route schema must agree on it. */
 export const NAME_HASH_HEX = /^0x[0-9a-fA-F]{64}$/
 
@@ -145,6 +149,8 @@ export interface AccountServiceLimiters {
   onboardingRequests: RequestHandler
   /** `GET /domain/available`, unauthenticated: its own per-viewer budget, never the onboarding one. */
   availability: RequestHandler
+  /** `POST /domain/draw`, unauthenticated: its own per-viewer budget. */
+  draw: RequestHandler
 }
 
 const passThrough: RequestHandler = (_req, _res, next) => next()
@@ -164,6 +170,7 @@ export function createLimiters(
       onboardingGated: passThrough,
       onboardingRequests: passThrough,
       availability: passThrough,
+      draw: passThrough,
     }
   }
 
@@ -206,6 +213,7 @@ export function createLimiters(
       "Too many availability checks",
       byViewer,
     ),
+    draw: build("draw", ONBOARDING_WINDOW_MS, DRAW_MAX, "Too many draws", byViewer),
     onboardingRequests: requests,
     onboardingGated: both(
       requests,

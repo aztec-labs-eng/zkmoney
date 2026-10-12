@@ -42,7 +42,7 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
   // The identity is gone, so the wallet route bounces to /claim — a redirect the guard only reaches
   // once the PXE is up, which is why the wipe above has to leave a clean store behind it.
   await page.goto("/")
-  await expect(page.getByTestId("unlock-access")).toBeVisible({
+  await expect(page.getByTestId("create-wallet")).toBeVisible({
     timeout: 180_000,
   })
   await expect(page).toHaveURL(/\/claim$/)
@@ -51,7 +51,7 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
   // /enter holds at the phone steps once the PXE is up, then fires the prompt itself; the wipe
   // left a clean store behind it, so the recovered account resolves first time. A "Retry" here is a regression, not weather.
   await continueSignIn(page, 180_000)
-  await afterOnePrompt(page, page.getByText("Balance", { exact: true }), 180_000)
+  await afterOnePrompt(page, page.getByText(/^(Balance|Main account)$/i), 180_000)
   // A registered account costs the passkey exactly one signature to sign in.
   expect((await assertionCount(authenticator)) - signedBefore).toBe(1)
   await expect(page.getByText(`@${handle}`).first()).toBeVisible()

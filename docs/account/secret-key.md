@@ -355,6 +355,7 @@ sends a hardware key's transports so the browser's sheet opens on the key instea
 the passkey is; a synced passkey's signature sends nothing, so the copy on this device can answer. A
 signature steered by that inference that ends without an answer, for any reason, drops the
 inference, so the next attempt is unsteered; a steer from a creation list is never dropped.
+On a laptop the same assertions also record, beside the record, where a passkey last answered from: another device with a passkey that can be backed up (in practice a phone over QR, though the answer cannot prove it), or this computer where the browser's label can be believed. It changes no request. It decides one thing: while the last answer came from another device, the review step of a send, paylink, withdrawal or claim to Ethereum, and the screen each transaction then waits on, say the copy on this computer may answer instead, beside at most three signature attempts in all, until the user dismisses the line. A record known to be a hardware key, and an iCloud Keychain passkey on a laptop that is not a Mac, never get the line, since no copy can exist there.
 A sign-in on `/enter` starts on a screen, on laptop and phone alike, once the arrival probe has found no cached key (a cached key still reopens the wallet with no screen and no prompt). The screen lists every account this browser remembers — the identity-map records that carry a claimed tag, newest first, five visible and the rest scrolling — and a click on one pins the prompt to that record's credential, sending its transports when they name only physical routes (a security key opens on USB; a synced passkey's `hybrid`/`internal` list is dropped, since it would hide the local copy). Below the list a tag field resolves as it is typed, over the cached-tuple resolver, and Login pins the prompt to the first credential the tag's L1 account installed; a tag the list already shows is not read — the field says so, and that row is the way in. "Show passkeys" is the open request — no credential named, no transport restriction — so the browser's own chooser lists whatever holds the passkey: this computer's synced copy, a phone over QR, a security key. Whichever way the prompt opened, the anchors decide whichever answers. Every prompt opens on the screen's own tap: the screen enables its actions only once the manifest is read and the one cache proof has settled, and a tap-driven entry never restores the cache on its way to the prompt. A failure card offers Back to the screen and the cancel; the certain wrong-key verdict offers Show passkeys instead of a retry, since the same local copy would answer again. An unlock names the session's own credential, as it always has. Creation
 refuses a passkey
 whose backup flag is unreadable, a provider outside the measured set (naming it where the id is
@@ -619,10 +620,9 @@ What's true about the security-key path on the web:
   gate (a manager id on a key, or a key id on a phone passkey, is refused), not the fund-safety
   oracle. Chromium zeros every roaming key's id, so an absent id passes.
 - **A key that answers with no PRF** gets its own refusal (`SecurityKeyNoPrfError`) rather than the
-  "pick another provider" copy, and the wallet asks the authenticator to forget the credential it
-  just wrote (`signalUnknownCredential`, best effort). Known causes: an iPhone below iOS 26.4 as the
-  browser, a YubiKey Bio, an Android below the Play Services floor. None is detectable before the
-  credential is written.
+  "pick another provider" copy. Known causes: an iPhone below iOS 26.4 as the browser, a YubiKey
+  Bio, an Android below the Play Services floor. None is detectable before the credential is
+  written.
 - **The key IS the credential — single source of truth, by design.** No sync, no backup, no escrow.
   Lose the key, lose the funds — _intended_ (the deliberate hardware-wallet model; the counterpart
   to the platform path, where the manager's sync **is** the backup). Every sign-up step on both web
@@ -666,6 +666,18 @@ on).
   harmless, removable by the user (in their password manager, or with YubiKey Manager / a FIDO2 tool
   for a hardware key), and recoverable-from by simply retrying. The refusal copy says so. De-duping
   orphans on retry via `excludeCredentials` is a deferred follow-up.
+- **The creation driver asks the authenticator to remove the orphan.** Any failure of
+  `runPasskeyCreation` after the ceremony handed it a credential (a policy refusal, a follow-up
+  prompt that closed or failed, the caller's own callback throwing, a caller that ended the attempt)
+  calls `signalUnknownCredential` once, with the id that creation returned and no other. A failed
+  creation returns nothing, so no account, recovery record or hand-off names that credential. A
+  credential the ceremony could not decode never reaches the driver, so nothing asks for its
+  removal. The call shows no prompt and is best effort:
+  Chrome and Edge act on it for Google Password Manager and leave extension managers to decide,
+  Safari 26 acts on it, Firefox has no such call, and it reaches neither a phone that answered over
+  QR nor a security key. It is never made on a sign-in (a "no wallet" answer can be the user's real
+  passkey), nor for a failure after the driver returned: the campaign signs the passkey in before it
+  reserves a name, so that passkey can already have an account.
 
 ---
 
