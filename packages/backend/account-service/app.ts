@@ -17,6 +17,7 @@ import dotenv from "dotenv"
 import { randomUUID } from "node:crypto"
 import { pathToFileURL } from "url"
 import type { Address } from "viem"
+import { ELIGIBILITY_ROOT } from "@obsidion/core/constants"
 
 import {
   fingerprintUrl,
@@ -43,6 +44,8 @@ import { OperatorSigner } from "./src/signers/OperatorSigner.js"
 import { DomainService } from "./src/services/domain/domain_service.js"
 import { domainConfigFrom } from "./src/services/domain/config.js"
 import { createDomainRouter } from "./src/services/domain/router.js"
+import { createPastUserRouter } from "./src/eligibility/router.js"
+import { PgEligibilityClaimStore } from "./src/eligibility/PgEligibilityClaimStore.js"
 import { createLimiters } from "./src/gating/rateLimiting.js"
 import { PgInviteStore } from "./src/invites/PgInviteStore.js"
 import { createInviteRouter } from "./src/invites/router.js"
@@ -74,6 +77,7 @@ const ACCOUNT_ROUTES = new Set([
   "/domain/invite",
   "/domain/invite/attribute",
   "/domain/invite/status",
+  "/domain/eligibility/claim",
 ])
 
 function safeAccountRoute(path: string): string {
@@ -255,6 +259,13 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       return accountNamed(service.predictAccount(subject as Address))
     }
     app.use("/domain", createInviteRouter(inviteStore, gateDeps, limiters, inviteeRegistered))
+    app.use(
+      "/domain",
+      createPastUserRouter(gateDeps, limiters.pastUser, {
+        root: ELIGIBILITY_ROOT,
+        store: new PgEligibilityClaimStore(pool),
+      }),
+    )
   }
 
   app.get("/health", (_req, res) => {
