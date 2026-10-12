@@ -97,14 +97,7 @@ export function ActivationHome() {
                 <GradientHeroCard
                   avatar={<span className="ww-activation__eyebrow">Your tag</span>}
                   title={`Keep @${record.tag}?`}
-                  subtitle={
-                    <>
-                      Keep this tag or choose your own.
-                      <span className="ww-activation__note">
-                        Once you confirm, your tag can&apos;t change while it registers.
-                      </span>
-                    </>
-                  }
+                  subtitle={<>Keep this tag or choose your own.</>}
                   footer={
                     <span className="ww-activation__choices">
                       <button

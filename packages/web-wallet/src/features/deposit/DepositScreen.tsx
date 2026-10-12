@@ -969,6 +969,7 @@ export function DepositScreen() {
           problem={spottedProblem}
           limitLabel={formatPublicLimit()}
           onOpenActivity={() => navigate("/activity")}
+          ask={owed && <RegistrationAskLine />}
           onClose={() => {
             setSheetOpen(false)
             // Funds spotted: the deposit carries on in Activity, so the screen is done.
@@ -1044,7 +1045,8 @@ export function DepositScreen() {
         <ChooseNameSheet tag={handle} onClose={() => setChoosingName(false)} />
       )}
 
-      {disclaimer && (
+      {/* The fresh-address model applies to deposits, not the registration address. */}
+      {disclaimer && !owed && (
         <DepositPrivacyDisclaimer handle={handle} onClose={() => setDisclaimer(false)} />
       )}
 

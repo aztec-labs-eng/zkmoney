@@ -91,7 +91,6 @@ import {
 import { reloadIfSessionSwitched } from "./sessionReload"
 import {
   boundTicketSignup,
-  pendingTicketRegistration,
   ticketActivation,
   ticketSignupRegistration,
   ticketHoldNotice,
@@ -137,7 +136,7 @@ import {
   runDetectionTick,
 } from "./webRegistration"
 import { noteRegistrationDepositSeen } from "./registrationRailSync"
-import { readRegistrationStage, useRegistrationStage } from "./openRegistration"
+import { useRegistrationStage } from "./openRegistration"
 import { InvitationChrome } from "./InvitationChrome"
 import { CreateWalletStep } from "./steps/CreateWalletStep"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
@@ -339,20 +338,7 @@ export function OnboardingScreen({
   // Omit empty `next` so a direct /claim visit doesn't write `{ next: undefined }` into history.
   const go = (to: string) => navigate(to, { replace: true, ...(next ? { state: { next } } : {}) })
   // A leftover inbound stash still claims on Home, unless a signup's own claim is spending it.
-  /**
-   * A name still owed its deposit lands on the deposit screen, which owes its broadcast. A name a
-   * payment link funds lands on Home, which claims the link itself.
-   */
-  const intoWallet = () => {
-    const rec = getPendingStore().current()
-    const owed =
-      rec?.phase === "awaiting_deposit" &&
-      depositOwed(readRegistrationStage(rec)) &&
-      !hasDepositAdmission(rec) &&
-      rec.replaced?.refunded !== true &&
-      !pendingTicketRegistration()
-    go(peekClaimStash() ? "/" : next ?? (owed ? "/deposit" : "/"))
-  }
+  const intoWallet = () => go(peekClaimStash() ? "/" : next ?? "/")
 
   // Any open record lands on the pending step, whether or not its op reached the bundler: the tag
   // is unconfirmed either way, and this step is where web offers the retry, the status check, and

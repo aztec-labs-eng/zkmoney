@@ -503,12 +503,11 @@ export function EnterAppScreen() {
         ticket: null,
       }),
     )
-    // The deposit screen shows the address and owes its broadcast.
     if (!live()) return
     setObsidionAccount(result.account)
     await saveWalletIdentity({ handle: tag, address, claimedAt: Date.now(), pending: true }, live)
     if (!live()) return
-    navigate(peekClaimStash() ? "/" : next ?? "/deposit", { replace: true })
+    navigate(peekClaimStash() ? "/" : next ?? "/", { replace: true })
   }
 
   /**
