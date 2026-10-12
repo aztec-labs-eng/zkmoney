@@ -28,7 +28,7 @@ import { useNonContactRequests } from "../../features/requests/useNonContactRequ
 import { RESET_PATH } from "../ResetScreen"
 import { useHideBalances } from "../prefs"
 import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
-import { useRegistrationDepositOwed } from "../../features/onboarding/openRegistration"
+import { useRegistrationTagChangeable } from "../../features/onboarding/openRegistration"
 import { ChooseNameSheet } from "../../features/onboarding/ChooseNameSheet"
 
 // ponytail: hoist to config once a FAQ page exists.
@@ -81,7 +81,7 @@ export function SettingsScreen() {
     | "config"
     | "name"
   >()
-  const owed = useRegistrationDepositOwed()
+  const tagChangeable = useRegistrationTagChangeable()
   const allowance = useSponsoredAllowance()
   useEffect(() => {
     // Uses change with every sponsored batch, so each visit reads again.
@@ -148,7 +148,7 @@ export function SettingsScreen() {
             trailing={
               <>
                 <Trailing>{identity ? `@${identity.handle}` : "—"}</Trailing>
-                {owed ? (
+                {tagChangeable ? (
                   <button
                     type="button"
                     className="zkm-btn-reset ww-deposit__link"

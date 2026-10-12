@@ -37,7 +37,7 @@ vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) 
 vi.mock("../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => undefined }))
 vi.mock("../src/features/onboarding/openRegistration", () => ({
   useNameClaimPending: () => false,
-  useRegistrationDepositOwed: () => false,
+  useRegistrationTagChangeable: () => false,
 }))
 vi.mock("../src/features/onboarding/ChooseNameSheet", () => ({ ChooseNameSheet: () => null }))
 vi.mock("../src/lib/analytics", () => ({ appVersion: "0.0.0" }))

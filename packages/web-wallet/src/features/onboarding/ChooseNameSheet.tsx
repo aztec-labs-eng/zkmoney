@@ -154,6 +154,10 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
           <b>{PAY_PRICE}</b>
         </button>
       </div>
+      <p className="ww-choose-name__lock">
+        <Icon name="lock" size={12} color="var(--text-secondary)" />
+        Once you claim a name, it can&apos;t change while it registers.
+      </p>
       {error && (
         <p className="ww-invite__error" role="alert">
           {error}

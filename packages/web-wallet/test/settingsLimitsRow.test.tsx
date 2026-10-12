@@ -39,7 +39,7 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
 }))
 vi.mock("../src/features/onboarding/openRegistration", () => ({
   useNameClaimPending: () => false,
-  useRegistrationDepositOwed: () => name.owed,
+  useRegistrationTagChangeable: () => name.owed,
 }))
 vi.mock("../src/features/onboarding/ChooseNameSheet", () => ({
   ChooseNameSheet: ({ tag }: { tag: string }) => <div data-testid="choose-name">{tag}</div>,
