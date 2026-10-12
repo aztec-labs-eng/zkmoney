@@ -407,8 +407,10 @@ export class PgNamePolicyStore {
    * issuance, and every later call returns the SAME persisted values (even against a changed
    * schedule config) — the deadline may refresh on a re-sign, the quote must not, and the contract
    * burns a terms nonce only on a successful `register()`, so reusing it across re-signs is safe.
-   * One exception: a reduced minimum falls until the row totals the current reduced schedule, so
-   * an earned quote issued under an older schedule still totals what the campaign promises.
+   * One exception: a minimum falls on a re-sign. A reduced row falls until it totals the current
+   * reduced schedule, so an earned quote issued under an older schedule still totals what the
+   * campaign promises. A standard row falls to the current standard minimum, so a quote issued
+   * under an older schedule still clears the deposit the wallets ask for.
    * The reduced schedule needs BOTH: `earned` (the subject holds an entitlement) and room under
    * `earnedTagMax`, counted over live reduced rows under one advisory lock so two names cannot both
    * take the last slot. Without one a name is quoted the standard schedule, so a free tag can never
@@ -534,17 +536,20 @@ export class PgNamePolicyStore {
         existing = { ...existing, retired_at: new Date() }
       } else if (existing.reduced || !(earned || drawn)) {
         // Sticky quote. An offered ticket takes over a reduced, undrawn row it did not pay for yet,
-        // and a reduced row follows its minimum down; `LEAST` keeps a concurrent lowering from
-        // raising the row back. A drawn row ignores an offered ticket and its schedule. A drawn
-        // grant moves an earned row out of the cap.
+        // and the row follows its minimum down; `LEAST` keeps a concurrent lowering from raising it
+        // back. A drawn row ignores an offered ticket and its schedule. A drawn grant moves an earned
+        // row out of the cap.
         const ticketIgnored = existing.drawn && ticketBuf !== null
         const bind =
           existing.reduced &&
           !ticketIgnored &&
           ticketBuf !== null &&
           existing.ticket_nullifier === null
-        const lowered =
-          existing.reduced && !ticketIgnored ? loweredMinimum(existing, req.reduced) : null
+        const lowered = !existing.reduced
+          ? req.standard.minDeposit
+          : ticketIgnored
+          ? null
+          : loweredMinimum(existing, req.reduced)
         const updated = await client.query<TermsRow>(
           `UPDATE terms_grants
               SET last_deadline = COALESCE($2, last_deadline),
@@ -567,11 +572,15 @@ export class PgNamePolicyStore {
 
     if (existing) {
       if (existing.retired_at === null && !open) {
-        await client.query(
-          `UPDATE terms_grants SET last_deadline = COALESCE($2, last_deadline) WHERE name_hash = $1`,
-          [buf, deadline],
+        const updated = await client.query<TermsRow>(
+          `UPDATE terms_grants
+              SET last_deadline = COALESCE($2, last_deadline),
+                  min_deposit = LEAST(min_deposit, $3::numeric)
+            WHERE name_hash = $1
+            RETURNING ${TERMS_COLUMNS}`,
+          [buf, deadline, req.standard.minDeposit.toString()],
         )
-        return rowToGrant(existing)
+        return rowToGrant(updated.rows[0] ?? existing)
       }
       await client.query(
         `UPDATE terms_grants
