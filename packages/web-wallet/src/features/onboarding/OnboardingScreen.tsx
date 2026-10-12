@@ -29,7 +29,7 @@ import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
 import { showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { failureCode, fireEvent, fireOnboardingEvent, lapTimer } from "../../lib/analytics"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { useHoldEndpoints } from "../../ui/endpointsHold"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
@@ -589,8 +589,7 @@ export function OnboardingScreen({
     if (record) oxideAccountRef.current = record.account
   }, [record])
 
-  // Consent is asked at the end of signup, so a first signup's steps, this start included, fire
-  // behind a closed gate and never leave the device; the answer reports from wallet_entered on.
+  // Consent is asked at the end of signup; it gates usage events, not the onboarding stream.
   const { value: asked, setValue: setAsked } = useConfigValue("analyticsAsked")
   const { setValue: setConsent } = useConfigValue("analyticsConsent")
   // The consent prompt is the last thing between a finished signup and the wallet.
@@ -598,13 +597,12 @@ export function OnboardingScreen({
   const startedAtRef = useRef<number>(performance.now())
   useEffect(() => {
     startedAtRef.current = performance.now()
-    fireEvent("onboarding_started", { has_claim_link: !!routeHandle, entry: entryCohort })
+    fireOnboardingEvent("onboarding_started", { entry: entryCohort })
   }, [routeHandle, entryCohort])
   /** Every signup exit into the wallet; the entry is reported for the account's first one only. */
   const enterWallet = () => {
     const address = loadWalletIdentity()?.address
-    const report = () =>
-      fireEvent("wallet_entered", { has_claim_link: !!routeHandle, entry: entryCohort })
+    const report = () => fireOnboardingEvent("wallet_entered", { entry: entryCohort })
     if (address === undefined) report()
     else void firstWalletEntry(address).then((first) => first && report())
     intoWallet()
@@ -666,10 +664,11 @@ export function OnboardingScreen({
     const gen = ++inviteGen.current
     try {
       setHandle(chosenHandle)
-      const elapsed = lapTimer()
       const status = await getClaimStatus(chosenHandle)
       if (gen !== inviteGen.current) return
-      fireEvent("onboarding_handle_checked", { duration_ms: elapsed(), claim_status: status })
+      fireOnboardingEvent("onboarding_handle_checked", {
+        status: status === "claimed" ? "taken" : "available",
+      })
       if (status === "claimed") setInviteNotice({ kind: "taken", handle: chosenHandle })
       else {
         // Only this ticket's reservation can be abandoned when the visitor changes its tag.
@@ -802,7 +801,7 @@ export function OnboardingScreen({
       if (gen !== opGen.current) return
       if (resumeTicketWithKeys(keys, previousStorageId)) return
       if (reloadIfSessionSwitched(previousStorageId, addressRef.current)) return abandonOp()
-      fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode })
+      fireOnboardingEvent("onboarding_account_created", { duration_ms: elapsed(), mode })
       setCreateBusyPhase("claim")
       await applyClaimOutcome(await claimWithAnalytics(keys))
     } catch (err) {
@@ -998,7 +997,7 @@ export function OnboardingScreen({
       keys,
       config,
       obsidionWallet,
-      (stage) => fireEvent("onboarding_oxide_stage", { stage, prev_stage_ms: lap() }),
+      (stage) => fireOnboardingEvent("onboarding_oxide_stage", { stage, prev_stage_ms: lap() }),
       expectedEarned,
       undefined,
       undefined,
@@ -1008,7 +1007,7 @@ export function OnboardingScreen({
       // here; a submitted op fires it from the detection tick once the Registry read settles, with
       // custody_to_confirmed_ms from the durable record. Custody alone gets its own event.
       if (outcome.kind === "custody" && outcome.confirmed) {
-        fireEvent("onboarding_tag_claimed", { duration_ms: elapsed() })
+        fireOnboardingEvent("onboarding_tag_claimed", { duration_ms: elapsed() })
         // The detection tick that normally writes this cache never runs for a session that saw
         // confirmation itself — its record closes with no tick in between.
         cacheConfirmedNameClaim(config, {
@@ -1017,7 +1016,7 @@ export function OnboardingScreen({
           l2Address: keys.account.getAddress().toString(),
         })
       } else if (outcome.kind === "custody") {
-        fireEvent("onboarding_tag_custody", { duration_ms: elapsed() })
+        fireOnboardingEvent("onboarding_tag_custody", { duration_ms: elapsed() })
       }
       return outcome
     })
@@ -1034,12 +1033,9 @@ export function OnboardingScreen({
   const completeSignup = async (effectiveHandle: string) => {
     const rec = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
     const stillPending = rec !== null && rec.phase !== "confirmed"
-    // The persisted terms are the waiver authority; a custody/nameless completion has none.
-    const completedTerms = rec ? loadRegistrationTerms(rec.account, rec.tag) : undefined
-    fireEvent("onboarding_completed", {
+    fireOnboardingEvent("onboarding_completed", {
       total_duration_ms: Math.round(performance.now() - startedAtRef.current),
       named: !!effectiveHandle,
-      fee_waived: completedTerms ? completedTerms.feeWaived === true : undefined,
     })
     // Nothing advances until the identity is saved; a failure keeps this screen.
     try {
@@ -2018,7 +2014,7 @@ export function OnboardingScreen({
   useEffect(() => {
     if (!quoteExpired || lapseReportedRef.current || mock) return
     lapseReportedRef.current = true
-    fireEvent("registration_lapsed", { phase: record?.phase ?? "none" })
+    fireOnboardingEvent("registration_lapsed", { phase: record?.phase ?? "none" })
   }, [quoteExpired, record, mock])
   const paylinkPending = paylinkStashed && awaitingDeposit && !wrongChain && !quoteExpired
   // The pending step's own claim, not a status check sharing the busy flag.
