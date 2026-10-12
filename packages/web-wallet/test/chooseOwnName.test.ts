@@ -27,7 +27,7 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const account = {} as never
 const wallet = {} as never
 
-async function seed(over: { fundedAt?: number } = {}) {
+async function seed(over: { fundedAt?: number; broadcast?: boolean } = {}) {
   ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
   localStorage.clear()
   await getPendingStore().upsert(
@@ -40,7 +40,7 @@ async function seed(over: { fundedAt?: number } = {}) {
       l1ChainId: 11155111,
       sipaAddress: `0x${"5a".repeat(20)}`,
       depositToken: `0x${"bb".repeat(20)}` as Hex,
-      broadcast: true,
+      broadcast: false,
       phase: "awaiting_deposit",
       retries: 0,
       startTime: Date.now(),
@@ -114,6 +114,12 @@ describe("chooseOwnName", () => {
       undefined,
       replaced,
     )
+  })
+
+  it("refuses once the tag is confirmed and its address broadcast", async () => {
+    await seed({ broadcast: true })
+    await expect(chooseOwnName("river", account, wallet)).rejects.toThrow("cannot change")
+    expect(h.claimTag).not.toHaveBeenCalled()
   })
 
   it("refuses once the first deposit has reached the address", async () => {

@@ -2499,6 +2499,7 @@ export function OnboardingScreen({
     mock ? null : record,
     pendingAddressShown ||
       (step === "pending" && paylinkPending && !quoteMismatch && !needsRefund && !replaceUnfunded),
+    { confirmed: true },
   )
 
   const modals = step !== "invite" && (

@@ -5,7 +5,7 @@ import { getConfig } from "../../config/env"
 import { rememberUsertag, userHandleFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import { loadWalletIdentity, saveWalletIdentity } from "../identity/walletIdentity"
-import { openRegistration } from "./openRegistration"
+import { openRegistration, registrationTagConfirmed } from "./openRegistration"
 import { claimTag, collectOnboardingKeys } from "./oxideOnboarding"
 import { hasCustody } from "./webRegistration"
 
@@ -26,6 +26,9 @@ export async function chooseOwnName(
     hasCustody(open.record)
   ) {
     throw new Error("Your first deposit has reached your address, so your name cannot change here.")
+  }
+  if (registrationTagConfirmed(open.record)) {
+    throw new Error("Your name is confirmed and cannot change during registration.")
   }
   const keys = await collectOnboardingKeys(account)
   await claimTag(tag, keys, getConfig(), wallet, undefined, earned, undefined, open.record)
