@@ -585,11 +585,25 @@ jobs:
       # The key names the runner family. A .deb set captured on the hosted image and restored on
       # a self-hosted one reports success and leaves chromium without libatk-1.0.so.0, which
       # surfaces as "Target page, context or browser has been closed" rather than as a bad cache.
+      #
+      # A fresh on-demand runner's unattended-upgrades holds the dpkg lock for its first minutes.
+      # The cache action then installs nothing, still succeeds, and saves the empty set for every
+      # later run under that key, so apt must be free first.
+      - name: Wait for apt
+        timeout-minutes: 12
+        run: |
+          for _ in $(seq 1 120); do
+            pgrep -x 'unattended-upgr|apt.systemd.dai|apt-get|dpkg' >/dev/null || exit 0
+            sleep 5
+          done
+          echo "::error::apt was still busy after 10 minutes"
+          exit 1
+
       - name: Install Playwright system deps
         uses: awalsh128/cache-apt-pkgs-action@0e3c11464a8cfae52ee6ceb2b33777bcc9187892 # v1
         timeout-minutes: 15
         with:
-          version: playwright-deps-v1-${{ runner.environment }}
+          version: playwright-deps-v2-${{ runner.environment }}
           packages: >-
             fonts-freefont-ttf fonts-ipafont-gothic fonts-liberation fonts-noto-color-emoji
             fonts-tlwg-loma-otf fonts-unifont fonts-wqy-zenhei gstreamer1.0-libav
@@ -624,6 +638,17 @@ jobs:
       - name: Install Playwright Chromium
         if: steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install chromium
+        working-directory: packages/web-wallet
+        timeout-minutes: 15
+
+      # A missing library shows only when the browser launches, so check here. An incomplete apt
+      # cache falls back to Playwright's own apt install and warns.
+      - name: Check Chromium's system libraries
+        run: |
+          missing=$(ldd "$PLAYWRIGHT_BROWSERS_PATH"/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | grep 'not found' || true)
+          [ -z "$missing" ] && exit 0
+          echo "::warning::The Playwright apt cache is incomplete; installing from apt. Missing: $(echo "$missing" | awk '{print $1}' | xargs)"
+          pnpm exec playwright install-deps chromium
         working-directory: packages/web-wallet
         timeout-minutes: 15
 
