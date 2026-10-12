@@ -343,6 +343,8 @@ export function NameGate() {
 function ClaimPendingGate({ depositOpen = false }: { depositOpen?: boolean }) {
   const pending = useNameClaimPending()
   const owed = useRegistrationDepositOwed()
+  // Paid: Home holds the progress, so the deposit screen does not reappear once the claim lands.
+  if (pending && depositOpen && !owed) return <Navigate to="/" replace />
   if (pending && !(depositOpen && owed)) return <ActivationHome />
   return <Outlet />
 }
