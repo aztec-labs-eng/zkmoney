@@ -1,12 +1,6 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
-import {
-  type LaptopCreation,
-  type LocalCreation,
-  type LocalManager,
-  MAC_FLOORS_ADMITTED,
-} from "./laptopCreation.js"
+import { type LaptopCreation, type LocalManager, MAC_FLOORS_ADMITTED } from "./laptopCreation.js"
 import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "./passkeyCapabilities.js"
-import { localManagersClause } from "./passkeyProviders.js"
 import { IOS_PASSKEY_FLOOR } from "./userAgentInfo.js"
 
 export const UNSUPPORTED_BROWSER_MESSAGE =
@@ -234,6 +228,12 @@ export const PHONE_STEPS_COPY = {
     switchToLocal: "Save it on this computer instead",
     /** Shown when the sheet re-opens after the browser's prompt closed with nothing created. */
     unfinished: "Setup didn't finish. Try again, or use your phone.",
+    /**
+     * Under the button where a password manager's extension answers passkeys: its in-page answer
+     * carries no id, so the wallet refuses it. The Supported passkeys tip beside it names what to
+     * pick in the browser's prompt.
+     */
+    extension: "If a password manager pops up, dismiss it and use your browser's own prompt.",
   },
   /**
    * Where another browser keeps phone creation and Chrome would not: a label beside the supported
@@ -256,26 +256,6 @@ export const PHONE_STEPS_COPY = {
  * (`chromeTip` of `gpm`).
  */
 export const CHROME_REFUSAL_COPY = "Or sign up in Chrome and save it in Google Password Manager."
-
-/**
- * What to do when a password manager's browser extension pops up over the local variant: its
- * in-page answer carries no id, so the wallet refuses it. Names 1Password only where the row
- * admits it.
- */
-export function extensionLineFor(creation: LocalCreation): string {
-  if (creation.managers.includes("1password")) {
-    return (
-      "If the 1Password extension pops up, choose its option to use another passkey so your " +
-      "browser's own prompt appears, then pick 1Password there. A passkey saved by the extension's " +
-      "pop-up is refused."
-    )
-  }
-  return (
-    "If a password manager extension pops up, dismiss it so your browser's own prompt appears, " +
-    `then pick ${localManagersClause(creation.managers)}. A passkey saved by the extension's ` +
-    "pop-up is refused."
-  )
-}
 
 const SUPPORTED_NAMES: Readonly<Record<LocalManager, string>> = {
   "apple": "iCloud Keychain",

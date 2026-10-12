@@ -439,7 +439,7 @@ describe("the creation sheet's lines before the prompt", () => {
   it("on this computer's variant, says what to do with an extension's pop-up", async () => {
     await open(MAC_UA, true, { reach: "ok", creation: MAC })
     expect(variant()).toBe("local")
-    expect(byTestId(EXTENSION)!.textContent).toContain("If a password manager extension pops up")
+    expect(byTestId(EXTENSION)!.textContent).toBe(PHONE_STEPS_COPY.local.extension)
   })
 
   it("says nothing about the extension on the phone variant even where this computer could have saved the passkey", async () => {

@@ -10,7 +10,6 @@ import {
   type SupportedCopy,
   currentUserAgentInfoSync,
   extensionAnswersPasskeys,
-  extensionLineFor,
   stepsCopyFor,
   supportedFor,
 } from "@obsidion/passkey-web"
@@ -423,7 +422,7 @@ export function PhoneSteps({
         />
         {extension && (
           <p className="ww-phone-steps__managers" data-testid="phone-steps-extension">
-            {extensionLineFor(creation)}
+            {PHONE_STEPS_COPY.local.extension}
           </p>
         )}
         <Facts supported={supportedFor(creation)} />

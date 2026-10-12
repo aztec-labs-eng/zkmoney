@@ -18,7 +18,6 @@ import {
   REFUSAL_FALLBACK,
   REFUSAL_ROWS,
   SIGN_IN_SHEET_COPY,
-  extensionLineFor,
   refusalFor,
   stepsCopyFor,
   supportedFor,
@@ -361,20 +360,13 @@ describe("copy", () => {
       expect(PHONE_STEPS_COPY.local.unfinished).not.toMatch(/no passkey|wasn't saved/i)
     })
 
-    it("tells a user whose extension pops up to dismiss it and pick a manager on the row", () => {
-      for (const creation of [macChrome, belowFloor, edge, windows]) {
-        const line = extensionLineFor(creation)
-        expect(line).toContain("dismiss it")
-        expect(line).toContain("pop-up is refused")
-        expect(line).not.toContain("1Password")
-      }
-      expect(extensionLineFor(windows)).toContain(
-        "then pick Google Password Manager (sign in to Chrome first)",
+    it("tells a user whose extension pops up to dismiss it, in one short line that names no manager", () => {
+      const { extension } = PHONE_STEPS_COPY.local
+      expect(extension).toBe(
+        "If a password manager pops up, dismiss it and use your browser's own prompt.",
       )
-      // The companion that admits 1Password gets the line that names it.
-      expect(extensionLineFor({ ...macChrome, managers: ["apple", "gpm", "1password"] })).toContain(
-        "then pick 1Password there",
-      )
+      // The Supported passkeys tip beside it names the managers; the line does not repeat them.
+      expect(extension).not.toMatch(/1Password|Google|iCloud|refused/)
     })
 
     it("lists only the row's managers and the key as supported, and leaves the phone variant alone", () => {
