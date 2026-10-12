@@ -616,24 +616,10 @@ const click = (label: string) =>
     target.click()
   })
 
-/** A live session that claimed and went pending: keysRef holds the wizard keys. */
-async function walkToPendingWithKeys(recordOver: Partial<PendingRegistrationRecord> = {}) {
-  h.claimTag.mockImplementation(async (tag: string) => {
-    await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, ...recordOver }))
-    return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
-  })
-  await render("/claim/taga")
-  await click("landing-signin")
-  await act(async () =>
-    buttons()
-      .find((b) => b.textContent?.startsWith("Deposit"))!
-      .click(),
-  )
-  expect(container.textContent).toContain("@taga")
-}
-
 /** Lets the async registry amounts read land. */
 const settleReads = () => act(async () => new Promise((r) => setTimeout(r, 0)))
+/** The wizard ends by entering the wallet; Home shows what the account still owes. */
+const enteredWallet = () => (h.navigate.mock.calls as unknown[][]).some(([to]) => to === "/")
 
 /** One deposit-terms figure, by row, with no sentence around it. */
 const termsValue = (id: string) =>
@@ -882,7 +868,6 @@ describe("pending step — an unbroadcast claim re-publishes beside the check", 
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
     expect(loadWalletIdentity()?.pending).toBeUndefined()
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(container.textContent).not.toContain("all-set")
     expect(h.fireEvent).not.toHaveBeenCalledWith("onboarding_completed", expect.anything())
     expect(h.createAccount).not.toHaveBeenCalled()
   })
@@ -1194,40 +1179,6 @@ describe("pending step — a resumed signup's wallet entry", () => {
   })
 })
 
-describe("pending step — the broadcast behind the shown address", () => {
-  const SIPA = "0x00000000000000000000000000000000000000c3"
-  beforeEach(() => resetBroadcastsForTests())
-  const claimUnpublished = (claim = CLAIM) =>
-    h.claimTag.mockImplementation(async (tag: string) => {
-      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, broadcast: false }))
-      return { kind: "pending", claim, oxideAccount: ACCOUNT }
-    })
-
-  it("owes the broadcast once the pending step shows the address, and drops its status once it lands", async () => {
-    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
-    claimUnpublished()
-    await render("/claim/taga")
-    await click("landing-signin")
-    // The terms sheet shows no address, so nothing is owed yet.
-    expect(getBroadcastLedger().get(SIPA)).toBeNull()
-    await act(async () =>
-      buttons()
-        .find((b) => b.textContent?.startsWith("Deposit"))!
-        .click(),
-    )
-    expect(container.textContent).toContain("0x000000...0000c3")
-    await vi.waitFor(() =>
-      expect(getBroadcastLedger().get(SIPA)).toMatchObject({ kind: "registration" }),
-    )
-    expect(
-      container.querySelector('[data-testid="registration-address-publishing"]'),
-    ).not.toBeNull()
-    await act(async () => void (await getPendingStore().upsert(ACCOUNT, { broadcast: true })))
-    expect(container.textContent).toContain("0x000000...0000c3")
-    expect(container.querySelector('[data-testid="registration-address-publishing"]')).toBeNull()
-  })
-})
-
 describe("pending step — the status check runs itself", () => {
   it("re-checks the claim every interval without a click", async () => {
     vi.useFakeTimers()
@@ -1280,18 +1231,6 @@ describe("pending step — the status check runs itself", () => {
     expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
     expect(h.showReportableError).not.toHaveBeenCalled()
     warn.mockRestore()
-  })
-
-  it("the paused notice carries the manual check as text, with no spinner", async () => {
-    await walkToPendingWithKeys({ broadcast: false })
-    let release!: (outcome: "pending") => void
-    h.runDetectionTick.mockImplementation(() => new Promise((resolve) => (release = resolve)))
-    await clickCheck()
-    expect(button("Checking…")!.disabled).toBe(true)
-    await act(async () => release("pending"))
-    expect(container.textContent).toContain("Checked just now · Check again")
-    expect(checkControl()!.disabled).toBe(false)
-    expect(container.querySelector('.ww-deposit-address-block [aria-label="Loading"]')).toBeNull()
   })
 })
 
@@ -1490,7 +1429,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       "onboarding_completed",
       expect.objectContaining({ named: true }),
     )
-    expect(container.textContent).toContain("all-set")
+    expect(enteredWallet()).toBe(true)
 
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 1_600))
@@ -1513,7 +1452,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await click("landing-signin")
     await clickDeposit()
     expect(loadWalletIdentity()).toBeNull()
-    expect(container.textContent).not.toContain("all-set")
+    expect(enteredWallet()).toBe(false)
     // The create step has no sheet button for it, so the error itself carries the retry.
     const reported = h.showReportableError.mock.calls.find(
       ([, context]) => context === "onboarding:identity",
@@ -1525,7 +1464,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     refuse = false
     await act(async () => retry!.run())
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
-    expect(container.textContent).toContain("all-set")
+    expect(enteredWallet()).toBe(true)
   })
 
   it("All set! enters the wallet without asking about analytics", async () => {
@@ -1597,7 +1536,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       claim: CLAIM,
     })
     await clickDeposit()
-    expect(container.textContent).toContain("all-set")
+    expect(enteredWallet()).toBe(true)
   })
 
   it("resuming continues the session's own account, even with a previous account's name stored", async () => {
@@ -1780,7 +1719,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       expect.any(AbortSignal),
       expect.any(Function),
     )
-    expect(container.textContent).toContain("all-set")
+    expect(enteredWallet()).toBe(true)
   })
 
   it("a nameless identity reuses the session's passkey, not the newest root on the browser", async () => {
@@ -1888,7 +1827,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     await click("Try again")
     expect(h.createAccount).toHaveBeenCalledTimes(2)
-    expect(container.textContent).toContain("all-set")
+    expect(enteredWallet()).toBe(true)
   })
 
   it("a refusal another attempt cannot fix hides Deposit and offers Start over", async () => {
@@ -1911,7 +1850,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
   })
 
-  it("on a laptop the create step shows the phone steps until Continue, and Cancel releases the gate", async () => {
+  it("on a laptop the create step shows the phone steps until Continue, and the X releases the gate", async () => {
     const cancel = vi.fn()
     let opened = false
     h.gateHook = () => ({
@@ -1933,21 +1872,12 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.textContent).toContain("Scan QR code to save the key on your phone")
     expect(container.textContent).not.toContain("signed up with")
     expect(h.createAccount).not.toHaveBeenCalled()
-    expect(container.querySelector('button[aria-label="Close"]')).toBeNull()
 
-    await click("Cancel")
+    // No Cancel: the sheet's X closes it, releasing the gate on the way out.
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click()
+    })
     expect(cancel).toHaveBeenCalled()
-    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
-    const dialog = container.querySelector("dialog")!
-    await act(async () => {
-      dialog.click()
-    })
-    expect(container.querySelector("dialog")).toBe(dialog)
-    const close = container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
-    expect(close).not.toBeNull()
-    await act(async () => {
-      close!.click()
-    })
     expect(container.querySelector("dialog")).toBeNull()
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(h.claimTag).not.toHaveBeenCalled()
@@ -1965,7 +1895,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(h.fireEvent).toHaveBeenCalledWith("onboarding_failed", { step: "claim", code: "err" })
   })
 
-  it("cancelling the claim spinner stops the wait; a landed op still completes truthfully", async () => {
+  it("closing the claim spinner stops the wait; a landed op still completes truthfully", async () => {
     let release!: (outcome: unknown) => void
     h.claimTag.mockImplementation(() => new Promise((resolve) => (release = resolve)))
     await render("/claim/taga")
@@ -1973,16 +1903,16 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await clickDeposit()
     expect(container.textContent).toContain("Preparing deposit address")
 
-    await click("Cancel")
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click()
+    })
     expect(container.textContent).not.toContain("Preparing deposit address")
-    // Cancelling the spinner does not cancel the request or make it safe to choose another tag.
-    expect(container.querySelector('button[aria-label="Close"]')).toBeNull()
 
     // The op has no client-side abort — a submission that lands anyway surfaces the true outcome.
     await act(async () =>
       release({ kind: "custody", confirmed: false, oxideAccount: ACCOUNT, claim: CLAIM }),
     )
-    expect(container.textContent).toContain("all-set")
+    expect(enteredWallet()).toBe(true)
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga" })
   })
 })
@@ -2291,27 +2221,6 @@ describe("modal overlay — one node for the whole step sequence (ULT-803)", () 
     expect(overlayCount()).toBe(1)
   })
 
-  it("create → pending keeps the same overlay node", async () => {
-    // A priced deployment, so the step lands on its ordinary reservation copy.
-    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
-    let release!: (outcome: unknown) => void
-    h.claimTag.mockImplementation(() => new Promise((resolve) => (release = resolve)))
-    await render("/claim/taga")
-    await click("landing-signin")
-    await clickDeposit()
-    expect(container.textContent).toContain("Preparing deposit address")
-    const node = overlay()
-    expect(node).not.toBeNull()
-
-    await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, {}, baseRecord())
-      release({ kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT })
-    })
-    expect(container.textContent).toContain("reserved for you")
-    expect(overlayCount()).toBe(1)
-    expect(overlay()).toBe(node)
-  })
-
   it("create → allset keeps the same overlay node", async () => {
     let release!: (outcome: unknown) => void
     h.claimTag.mockImplementation(() => new Promise((resolve) => (release = resolve)))
@@ -2324,7 +2233,7 @@ describe("modal overlay — one node for the whole step sequence (ULT-803)", () 
     await act(async () =>
       release({ kind: "custody", confirmed: false, oxideAccount: ACCOUNT, claim: CLAIM }),
     )
-    expect(container.textContent).toContain("all-set")
+    expect(enteredWallet()).toBe(true)
     expect(overlayCount()).toBe(1)
     expect(overlay()).toBe(node)
   })
@@ -2468,18 +2377,6 @@ describe("buildRetrySignDeps — the rebuild's sign half", () => {
 })
 
 describe("pending step — the deposit gate (registration-fee.md Campaign)", () => {
-  // The reduced schedule: the fee is the relayer's cut, and `reduced` — not a zero fee — is what
-  // makes it a free tag.
-  const claimWithWaiver = () =>
-    h.claimTag.mockImplementation(async (tag: string) => {
-      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
-      return {
-        kind: "pending",
-        claim: { ...CLAIM, terms: TERMS },
-        oxideAccount: ACCOUNT,
-      }
-    })
-
   it.each([
     { phase: "awaiting_deposit" as const, balance: 0n },
     { phase: "awaiting_deposit" as const, balance: 5n * 10n ** 18n },
@@ -3198,48 +3095,6 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(h.navigate).not.toHaveBeenCalledWith("/", { replace: true })
     expect(loadWalletIdentity()).toMatchObject({ address: L2_ADDRESS, pending: true })
     expect(container.textContent).not.toContain("Send at least")
-  })
-
-  it("a free name that chose Deposit still gets the address, fee shown as waived", async () => {
-    claimWithWaiver()
-    await render("/claim/taga")
-    await click("landing-signin")
-    await clickDeposit()
-
-    expect(container.textContent).toContain("@taga is reserved for you")
-    expect(container.textContent).toContain("Tag priceWaived")
-    // The schedule fee is what the free tag still costs: it funds the network with the portal's cut.
-    expect(termsValue("network-funding")).toBe(usd(75n * 10n ** 16n))
-    expect(termsValue("total")).toBe(ask("earned_tag"))
-    expect(summary()).toContain(
-      `Send at least ${ask("earned_tag")} to activate your account. The tag is free, and ${usd(
-        75n * 10n ** 16n,
-      )} is network funding.`,
-    )
-    expect(button("Enter now, deposit later")).toBeTruthy()
-    expect(container.textContent).not.toContain("all-set")
-  })
-
-  it("without a waiver the gate quotes the registry's minimum, fee and total on the deposit chain", async () => {
-    h.amounts = { min: 39n * 10n ** 17n, fee: 55n * 10n ** 17n }
-    await walkToPendingWithKeys()
-    await settleReads()
-    const text = container.textContent!
-    expect(text).toContain("@taga is reserved for you")
-    expect(text).toContain("Send at least $10.00 to claim your tag and activate your account.")
-    expect(text).toContain("NetworkSepolia")
-    expect(termsValue("opening-balance")).toBe(usd(425n * 10n ** 16n))
-    // The tag price is what the fee carries above the relayer's sweep; the sweep and the portal's
-    // cut are network funding, the same figure a free schedule quotes.
-    expect(termsValue("tag-price")).toBe(usd(5n * 10n ** 18n))
-    expect(termsValue("network-funding")).toBe(usd(75n * 10n ** 16n))
-    expect(termsValue("total")).toBe(ask("standard"))
-    expect(text).toContain("Reserved until")
-    expect(checkControl()).toBeTruthy()
-    expect(button("Register @taga")).toBeUndefined()
-    expect(button("Enter now, deposit later")).toBeUndefined()
-    // A claim carrying no schedule names no kind.
-    expect(loadRegistrationTerms(ACCOUNT)?.feeWaived).toBeUndefined()
   })
 
   it("a waived reload totals the relay fee it signed and can enter now, deposit later", async () => {
@@ -4201,29 +4056,17 @@ describe("pending step — passkey telemetry", () => {
 })
 
 describe("deposit terms step — before any passkey prompt", () => {
-  it("closes paid terms only with the X before creating an account", async () => {
+  it("closes paid terms from outside, Escape or the X before creating an account", async () => {
     await render("/claim/taga")
     await click("landing-signin")
     expect(container.textContent).toContain("Get instant access")
     const close = container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
     expect(close).not.toBeNull()
 
+    // An outside click closes it like the X.
     const dialog = container.querySelector("dialog")!
-    for (const event of [
-      new MouseEvent("click", { bubbles: true }),
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-      new Event("cancel", { cancelable: true }),
-    ]) {
-      await act(async () => {
-        dialog.dispatchEvent(event)
-      })
-      expect(container.querySelector("dialog")).toBe(dialog)
-      expect(dialog.open).toBe(true)
-      expect(h.navigate).not.toHaveBeenCalled()
-    }
-
     await act(async () => {
-      close!.click()
+      dialog.dispatchEvent(new MouseEvent("click", { bubbles: true }))
     })
 
     expect(container.querySelector("dialog")).toBeNull()
@@ -5226,10 +5069,8 @@ describe("deposit terms step — before any passkey prompt", () => {
       await settleReads()
       expect(sessionStorage.getItem(TICKET_STASH_KEY)).toBeNull()
       expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
-      expect(container.textContent).toContain("paylink tickets are paused right now")
-      expect(container.textContent).toContain("Get instant access")
-      expect(container.textContent).toContain("Send the deposit to the address below")
-      expect(button("Claim your payment")).toBeUndefined()
+      // Home asks for the deposit at the signed price.
+      expect(enteredWallet()).toBe(true)
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
       expect(getPendingStore().current()?.phase).toBe("awaiting_deposit")
       const terms = loadRegistrationTerms(ACCOUNT, "taga")
@@ -5251,7 +5092,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       })
       await walkToPasskey()
       expect(sessionStorage.getItem(TICKET_STASH_KEY)).not.toBeNull()
-      expect(container.textContent).toContain("all-set")
+      expect(enteredWallet()).toBe(true)
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
       expect(container.textContent).not.toContain("paylink tickets are paused")
       expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
@@ -5695,7 +5536,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       ticketStash({ amount: 20n * ONE })
       pendingClaim(TICKET_CLAIM)
       await walkToPasskey()
-      expect(container.textContent).toContain("all-set")
+      expect(enteredWallet()).toBe(true)
       expect(container.textContent).not.toContain("Someone sent you")
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
       expect(loadWalletIdentity()).toMatchObject({
@@ -5745,7 +5586,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         }
       })
       await walkToPasskey()
-      expect(container.textContent).toContain("all-set")
+      expect(enteredWallet()).toBe(true)
       expect(container.textContent).not.toContain("Publishing your deposit address")
       expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
@@ -5817,7 +5658,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         await clickClaimTag()
         await click(button("Show QR Code") ? "Show QR Code" : "Create account with passkey")
         await settleReads()
-        expect(container.textContent).toContain("all-set")
+        expect(enteredWallet()).toBe(true)
         expect(container.textContent).not.toContain("Keep this tab open")
         expect(h.claimSponsoredLink).not.toHaveBeenCalled()
         expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })

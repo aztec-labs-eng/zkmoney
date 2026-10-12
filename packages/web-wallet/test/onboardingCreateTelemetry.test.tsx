@@ -184,6 +184,9 @@ const press = async (find: () => HTMLElement | undefined | null) => {
 const pressLabel = (label: string) => press(() => buttons().find((b) => b.textContent === label))
 const deposit = () => press(() => buttons().find((b) => b.textContent?.startsWith("Deposit")))
 const continueAtSteps = () => press(() => byTestId("phone-steps-continue"))
+/** The sheet's X, its only way out: there is no Cancel. */
+const closeButton = () => container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
+const closeSheet = () => press(closeButton)
 
 async function render(path = "/claim/taga") {
   await act(async () => {
@@ -248,14 +251,14 @@ afterEach(async () => {
 describe("signup create step — passkey telemetry", () => {
   it("a create cancelled mid-request stays the user's cancel when the next create finishes first", async () => {
     const first = await toCreateRequest()
-    await pressLabel("Cancel")
+    await closeSheet()
 
     const second = heldCreate()
+    await pressLabel("landing-signin")
     await deposit()
     await continueAtSteps()
     await act(async () => second.request!.answer())
     await flush()
-    expect(container.textContent).toContain("all-set")
 
     await act(async () => first.reject(new DOMException("closed", "NotAllowedError")))
     await flush()
@@ -277,7 +280,7 @@ describe("signup create step — passkey telemetry", () => {
     ])
   })
 
-  it("Cancel during the create's request ends the signal that request runs under", async () => {
+  it("closing during the create's request ends the signal that request runs under", async () => {
     let signal: AbortSignal | undefined
     h.createAccount.mockImplementationOnce(async (...args: unknown[]) => {
       signal = (args[5] as { signal?: AbortSignal }).signal
@@ -288,7 +291,7 @@ describe("signup create step — passkey telemetry", () => {
     await deposit()
     await continueAtSteps()
     expect(signal?.aborted).toBe(false)
-    await pressLabel("Cancel")
+    await closeSheet()
     expect(signal?.aborted).toBe(true)
   })
 
@@ -310,12 +313,10 @@ describe("signup create step — passkey telemetry", () => {
     expect(h.fireEvent.mock.calls.filter(([e]) => e === "action_failed")).toEqual([])
   })
 
-  it("Cancel during the create's request, then leaving at once, sends one cancel", async () => {
+  it("closing during the create's request, then leaving at once, sends one cancel", async () => {
     await toCreateRequest()
     act(() => {
-      buttons()
-        .find((b) => b.textContent === "Cancel")!
-        .click()
+      closeButton()!.click()
       root.unmount()
       pageHide()
     })
@@ -372,7 +373,7 @@ describe("signup create step — passkey telemetry", () => {
     await pressLabel("landing-signin")
     await deposit()
     await continueAtSteps()
-    await pressLabel("Cancel")
+    await closeSheet()
 
     // The retry holds at its phone steps and asks the browser for nothing.
     await pressLabel("landing-signin")
@@ -446,7 +447,7 @@ describe("signup create step — passkey telemetry", () => {
     expect(events()).toEqual([])
 
     act(() => {
-      byTestId("phone-steps-cancel")!.click()
+      closeButton()!.click()
       root.unmount()
       pageHide()
     })
@@ -462,11 +463,11 @@ describe("signup create step — passkey telemetry", () => {
     ])
   })
 
-  it("Cancel at the phone steps, then leaving at once, sends one in-app cancel that asked nothing", async () => {
+  it("closing at the phone steps, then leaving at once, sends one in-app cancel that asked nothing", async () => {
     await pressLabel("landing-signin")
     await deposit()
     act(() => {
-      byTestId("phone-steps-cancel")!.click()
+      closeButton()!.click()
       root.unmount()
       pageHide()
     })
@@ -510,7 +511,7 @@ describe("signup create step — passkey telemetry", () => {
  * nothing — a prompt-free success is no ceremony.
  */
 describe("signup create in an app's built-in browser", () => {
-  it("a create Cancel ended shows nothing when it then fails as not supported", async () => {
+  it("a create the user closed shows nothing when it then fails as not supported", async () => {
     const ua = vi
       .spyOn(navigator, "userAgent", "get")
       .mockReturnValue(
@@ -522,7 +523,7 @@ describe("signup create in an app's built-in browser", () => {
       // A phone has no steps to pass: Deposit asks the browser.
       await deposit()
       expect(held.request).toBeDefined()
-      await pressLabel("Cancel")
+      await closeSheet()
       await act(async () => held.request!.reject(new DOMException("late", "NotSupportedError")))
       await flush()
       expect(byTestId("create-refused")).toBeNull()

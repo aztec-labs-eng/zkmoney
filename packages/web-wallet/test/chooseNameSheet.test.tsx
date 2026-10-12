@@ -38,7 +38,9 @@ vi.mock("../src/features/onboarding/pastUserProver", () => ({
 }))
 vi.mock("../src/features/onboarding/pastUserClaim", () => ({
   claimPastUser: h.claimPastUser,
+  grantPastUser: vi.fn(),
   PastUserAlreadyUsedError: h.AlreadyUsed,
+  PastUserNameTakenError: class extends Error {},
 }))
 vi.mock("../src/features/onboarding/nameAvailability", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/nameAvailability")>()),

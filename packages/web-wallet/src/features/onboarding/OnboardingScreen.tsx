@@ -173,7 +173,7 @@ import { depositTokensFor } from "../deposit/loadDepositFacts"
 import { heldDepositLine } from "../deposit/processingCopy"
 import { canManualRegistrationSweep } from "./registrationSweep"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
-import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
+import { ClaimTagModal } from "./steps/ClaimTagModal"
 import { ChooseTagStep } from "./steps/ChooseTagStep"
 import { TicketPaymentCard, ticketClaimLabel } from "./steps/GoldenTicketHead"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
@@ -219,7 +219,7 @@ function warnQuietCheck(err: unknown): undefined {
   return undefined
 }
 
-type Step = "invite" | "tag" | "terms" | "create" | "claim" | "allset" | "pending"
+type Step = "invite" | "tag" | "terms" | "create" | "claim" | "pending"
 
 // Age past which a funded-but-unconfirmed claim warrants the retry lead and the urgency copy.
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
@@ -236,8 +236,6 @@ const REPLACE_SETTLE_MS = 60_000
 // Proposed copy, pending review.
 const REPLACE_WAITING_MESSAGE =
   "The original address is still being published. Try again in a few minutes."
-// How long the "All set!" card holds before the wallet.
-const ALL_SET_MS = 1_400
 
 const BUSY_LABELS = {
   passkey: "Confirm your passkey…",
@@ -643,11 +641,11 @@ export function OnboardingScreen({
 
   /** "Activate account": the claim-status read gates create vs. already-claimed. */
   // ponytail: dev mock — spin briefly, then advance; no backend, no analytics.
-  const mockAdvance = (to: Step) => {
+  const mockAdvance = () => {
     setModalBusy(true)
     setTimeout(() => {
       setModalBusy(false)
-      setStep(to)
+      enterWallet()
     }, 200000)
   }
 
@@ -909,7 +907,7 @@ export function OnboardingScreen({
   const createAccountStep = () => {
     if (mock) {
       setCreateBusyPhase("claim")
-      return mockAdvance("allset")
+      return mockAdvance()
     }
     if (ticketHeldRef.current) return
     const identity = loadWalletIdentity()
@@ -1098,7 +1096,8 @@ export function OnboardingScreen({
     }
     setIdentityRetry(undefined)
     if (rec?.phase === "confirmed") clearNameGrant(effectiveHandle)
-    setStep("allset")
+    // Home shows what the account still owes, the deposit included.
+    enterWallet()
   }
 
   // Whether the user asked for the deposit address on the terms step. A waived claim skips the
@@ -1211,16 +1210,8 @@ export function OnboardingScreen({
       }),
     )
     setFreshClaim(outcome.claim)
-    // Hosted by Home, which asks for the deposit itself.
-    if (
-      draftTag ||
-      ticket ||
-      (outcome.claim.terms?.reduced === true && !depositIntentRef.current)
-    ) {
-      await completeSignup(handle)
-      return
-    }
-    setStep("pending")
+    // Home asks for the deposit itself.
+    await completeSignup(handle)
   }
 
   /**
@@ -1230,7 +1221,7 @@ export function OnboardingScreen({
    */
   const claimTagStep = async () => {
     setModalError(undefined)
-    if (mock) return mockAdvance("allset")
+    if (mock) return mockAdvance()
     const keys = keysRef.current
     if (!keys) {
       setStep("create")
@@ -1731,14 +1722,6 @@ export function OnboardingScreen({
     const timer = setInterval(() => setNowMs(Date.now()), URGENCY_TICK_MS)
     return () => clearInterval(timer)
   }, [step])
-
-  // "All set!" holds briefly, then enters the wallet.
-  useEffect(() => {
-    if (step !== "allset") return
-    const timer = setTimeout(enterWallet, ALL_SET_MS)
-    return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- enterWallet is stable per render
-  }, [step, next])
 
   // The whole pending surface pins the record's tag; the typed/route handle is only a fallback.
   const pendingTag = record?.tag ?? handle
@@ -2450,10 +2433,9 @@ export function OnboardingScreen({
     if (passkeysSupported()) continueSignup()
   }, [step])
   // Cancel closes the sheet; a link's signup keeps its own way back.
-  const cancelPasskey = cancelModalOp
   const termsActions =
     termsBusy && gateState.kind === "awaiting-action" ? (
-      <GateStep state={gateState} onCancel={cancelPasskey} details={ticketSplit} />
+      <GateStep state={gateState} details={ticketSplit} />
     ) : termsBusy || inAppWait ? (
       <OnboardingSpinnerBody
         label={
@@ -2465,8 +2447,6 @@ export function OnboardingScreen({
             ? "Confirming with your passkey…"
             : "Creating your passkey…"
         }
-        cancelLabel="Cancel"
-        onCancel={cancelModalOp}
       />
     ) : (refusalRow && !refusalKeepsActions) || inAppCard ? null : ticketSheet ? (
       // A refusal or the in-app card leaves only what the card itself offers.
@@ -2541,9 +2521,17 @@ export function OnboardingScreen({
     { confirmed: true },
   )
 
+  // The terms and passkey sheet close like their X: outside, Escape, or the X itself.
+  const sheetClose =
+    fromPaylink || (step !== "terms" && step !== "create")
+      ? undefined
+      : termsDismissible
+      ? closeToInvite
+      : termsBusy
+      ? closeBusySheet
+      : undefined
   const modals = step !== "invite" && (
-    // Close through the card's X only; outside clicks and Escape must leave onboarding open.
-    <ModalFrame label="Account setup">
+    <ModalFrame label="Account setup" onClose={sheetClose}>
       {/* One frame from the terms through the ceremony + claim: the same sheet the address
           lands in, so nothing swaps out under the user mid-registration. */}
       {(step === "terms" || step === "create") &&
@@ -2620,7 +2608,6 @@ export function OnboardingScreen({
           onClose={closeToInvite}
         />
       )}
-      {step === "allset" && <AllSetModal />}
       {step === "pending" && (
         <RegistrationSheet
           tag={pendingTag}
