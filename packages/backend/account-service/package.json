@@ -40,7 +40,6 @@
   },
   "devDependencies": {
     "@obsidion/oxide-build": "workspace:*",
-    "@obsidion/launch-campaign-web": "workspace:*",
     "@noble/curves": "^1.9.0",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
