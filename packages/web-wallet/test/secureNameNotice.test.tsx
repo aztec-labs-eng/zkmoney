@@ -73,6 +73,19 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  GradientHeroCard: (
+    props: Record<"avatar" | "title" | "subtitle" | "footer", React.ReactNode>,
+  ) => (
+    <div>
+      {props.avatar}
+      {props.title}
+      {props.subtitle}
+      {props.footer}
+    </div>
+  ),
+  NumberedStepRow: ({ icon, children }: { icon?: string; children: React.ReactNode }) => (
+    <div data-step-done={icon === "check"}>{children}</div>
+  ),
   Icon: () => null,
   Spinner: () => null,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
@@ -123,9 +136,14 @@ const { REGISTRATIONS_PAUSED_NOTICE } = await import(
 const { stashClaimLink, stashTicketSignup } = await import("../src/features/paylink/claimStash")
 const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPrompt")
 const { startClaim, endClaim } = await import("../src/features/paylink/runningClaims")
+const { ActivationHome } = await import("../src/features/onboarding/ActivationHome")
+const { isActivationPromptOpen, resetActivationPrompt } = await import(
+  "../src/features/onboarding/activationPrompt"
+)
 
-/** The ask, figure-free: the sheet the banner opens names the amount. */
-const ASK = "Send a deposit to keep @taga."
+/** The caller's card for the plain deposit ask, showing the note the notice hands it. */
+const ASK = "Deposit funds."
+const ask = (note: string) => <span data-testid="deposit-ask">{`${ASK} ${note}`}</span>
 const notice = (id: string) =>
   container.querySelector(`[data-testid="${id}"]`)?.textContent ?? undefined
 
@@ -138,7 +156,7 @@ const expectReported = () => {
   expect(container.textContent).toContain("Claiming @taga")
   expect(container.textContent).toContain("Deposit received. This only takes a moment.")
   expect(container.textContent).not.toContain("Activate account")
-  expect(container.textContent).not.toContain("Send a deposit")
+  expect(notice("deposit-ask")).toBeUndefined()
 }
 
 let container: HTMLDivElement
@@ -148,7 +166,7 @@ const render = () =>
   act(async () => {
     root.render(
       <MemoryRouter>
-        <SecureNameNoticeCard />
+        <SecureNameNoticeCard ask={ask} />
       </MemoryRouter>,
     )
   })
@@ -188,7 +206,7 @@ describe("SecureNameNoticeCard", () => {
     expect(container.textContent).toBe("")
   })
 
-  it("names the tag free without a figure, and leads to the address", async () => {
+  it("hands the ask its hold and the free tag, without a figure", async () => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms(
@@ -205,15 +223,11 @@ describe("SecureNameNoticeCard", () => {
     await render()
     await settleReads()
 
-    const body = notice("secure-name-notice")!
-    expect(body).toContain("Activate account")
+    const body = notice("deposit-ask")!
     expect(body).toContain("Reserved until")
-    expect(body).toContain(ASK)
     expect(body).toContain("The tag is free.")
     // Every figure is the sheet's: the hero prices nothing.
     expect(body).not.toContain("$")
-    await act(async () => container.querySelector("button")!.click())
-    expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
 
   it("names no received figure while the total is still being priced", async () => {
@@ -237,7 +251,7 @@ describe("SecureNameNoticeCard", () => {
     await render()
     await settleReads()
 
-    const body = notice("secure-name-notice")!
+    const body = notice("deposit-ask")!
     expect(body).toContain(ASK)
     expect(body).toContain("The tag is free.")
     expect(body).not.toContain("received")
@@ -306,7 +320,7 @@ describe("SecureNameNoticeCard", () => {
     })
     await render()
     await settleReads()
-    const body = notice("secure-name-notice")!
+    const body = notice("deposit-ask")!
     expect(body).toContain(ASK)
     expect(body).not.toContain("The tag is free.")
     expect(body).not.toContain("$")
@@ -326,7 +340,7 @@ describe("SecureNameNoticeCard", () => {
     })
     await render()
     await settleReads()
-    expect(notice("secure-name-notice")).toContain(ASK)
+    expect(notice("deposit-ask")).toContain(ASK)
     expect(h.scheduleReads).toBe(0)
   })
 })
@@ -350,7 +364,7 @@ describe("SecureNameNoticeCard — deposit admission", () => {
       if (state === "mounted") {
         await render()
         await settleReads()
-        expect(notice("secure-name-notice")).toContain(ASK)
+        expect(notice("deposit-ask")).toContain(ASK)
       }
       await act(async () => {
         recordDepositAdmission(original, 5n * 10n ** 18n)
@@ -358,6 +372,7 @@ describe("SecureNameNoticeCard — deposit admission", () => {
       if (state !== "mounted") await render()
       expect(notice("registration-pending-notice")).toBeDefined()
       // Paid and admitted: neither the ask nor the past-deadline refresh replaces the pending hero.
+      expect(notice("deposit-ask")).toBeUndefined()
       expect(notice("secure-name-notice")).toBeUndefined()
       await act(async () => container.querySelector("button")!.click())
       expect(h.navigate).toHaveBeenCalledWith("/claim/taga?recovery=1")
@@ -388,7 +403,7 @@ describe("SecureNameNoticeCard — deposit admission", () => {
     saveRegistrationTerms({ ...terms, minDeposit: "4500000000000000000" })
     await render()
     await settleReads()
-    const body = notice("secure-name-notice")!
+    const body = notice("deposit-ask")!
     expect(body).toContain(ASK)
     expect(body).toContain("The tag is free.")
     expect(body).not.toContain("Do not send another deposit")
@@ -428,7 +443,7 @@ describe("SecureNameNoticeCard — deposit admission", () => {
     )
     await render()
     await settleReads()
-    expect(notice("secure-name-notice")).toContain(ASK)
+    expect(notice("deposit-ask")).toContain(ASK)
     expect(notice("registration-pending-notice")).toBeUndefined()
   })
 })
@@ -634,7 +649,61 @@ describe("SecureNameNoticeCard — a quote past its deadline", () => {
     await render()
     await settleReads()
     expect(notice("secure-name-notice")).toContain(REGISTRATIONS_PAUSED_NOTICE)
-    expect(notice("secure-name-notice")).not.toContain("Send a deposit")
+    expect(notice("deposit-ask")).toBeUndefined()
+  })
+})
+
+describe("ActivationHome", () => {
+  const renderHome = async (deadlineMs: number, over: Partial<PendingRegistrationRecord> = {}) => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms(registrationTerms({ deadline: Math.floor(deadlineMs / 1000) }))
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, over, record(over))
+    })
+    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    resetActivationPrompt()
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <ActivationHome />
+        </MemoryRouter>,
+      )
+    })
+    await settleReads()
+  }
+  const steps = () =>
+    [...container.querySelectorAll("[data-step-done]")].map(
+      (row) => `${row.textContent}:${row.getAttribute("data-step-done")}`,
+    )
+
+  it("welcomes the tag, shows the progress and the remaining steps, and asks for the deposit", async () => {
+    await renderHome(Date.now() + 3 * DAY)
+    expect(container.textContent).toContain("Welcome, taga")
+    expect(container.textContent).toContain("You're almost there")
+    expect(container.textContent).toContain("1/3")
+    expect(steps()).toEqual(["Tag chosen:true", "Deposit funds:false", "Choose your own tag:false"])
+    expect(notice("secure-name-notice")).toBeUndefined()
+    expect(container.textContent).toContain("Reserved until")
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="activation-deposit"]')!.click(),
+    )
+    expect(isActivationPromptOpen()).toBe(true)
+  })
+
+  it("keeps the notice for a deposit the deposit card cannot take", async () => {
+    await renderHome(Date.now() - 60_000)
+    expect(container.querySelector('[data-testid="activation-deposit"]')).toBeNull()
+    expect(notice("secure-name-notice")).toContain("Refresh your deposit")
+    expect(steps()).toHaveLength(3)
+  })
+
+  it("counts a deposit on its way as done and steps aside for a lost name", async () => {
+    await act(() => seedRegistrationRail(record(), { phase: "sweeping" }))
+    await renderHome(Date.now() + 3 * DAY)
+    expect(steps().map((step) => step.endsWith(":true"))).toEqual([true, true, false])
+
+    await renderHome(Date.now() + 3 * DAY, { phase: "failed_terminal" })
+    expect(container.querySelector('[data-testid="activation-home"]')).toBeNull()
   })
 })
 
@@ -659,7 +728,7 @@ describe("SecureNameNoticeCard — the lead line", () => {
     feeWaived: true,
   }
 
-  it("leads with how long the reservation holds while the quote is live", async () => {
+  it("hands the ask how long the reservation holds while the quote is live", async () => {
     const deadline = Math.floor((Date.now() + 3 * DAY) / 1000)
     h.amounts = { min: 45n * 10n ** 17n, fee: 5n * 10n ** 17n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
@@ -669,15 +738,14 @@ describe("SecureNameNoticeCard — the lead line", () => {
     })
     await render()
     await settleReads()
-    const body = notice("secure-name-notice")!
+    const body = notice("deposit-ask")!
     const held = `Reserved until ${formatDateLabel(deadline * 1000)}, ${formatTimeLabel(
       deadline * 1000,
     )}.`
     expect(body).toContain(held)
-    expect(body.indexOf(held)).toBeLessThan(body.indexOf(ASK))
   })
 
-  it("asks without a lead where no deadline holds the quote", async () => {
+  it("asks without a hold where no deadline holds the quote", async () => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms(registrationTerms({ deadline: 0, feeWaived: false }))
@@ -686,7 +754,7 @@ describe("SecureNameNoticeCard — the lead line", () => {
     })
     await render()
     await settleReads()
-    const body = notice("secure-name-notice")!
+    const body = notice("deposit-ask")!
     expect(body).toContain(ASK)
     expect(body).not.toContain("Reserved until")
     expect(body).not.toContain("$")
@@ -707,7 +775,7 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
     act(async () => {
       root.render(
         <MemoryRouter>
-          <SecureNameNoticeCard onActivate={onActivate} />
+          <SecureNameNoticeCard onActivate={onActivate} ask={ask} />
         </MemoryRouter>,
       )
     })
@@ -729,7 +797,7 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
       expect(text).toContain("Activate account")
       expect(text).toContain("Reserved until")
       expect(text).toContain("Your deposit address was not published. Check on it to try again.")
-      expect(text).not.toContain("Send a deposit")
+      expect(notice("deposit-ask")).toBeUndefined()
       await act(async () => container.querySelector("button")!.click())
       expect(onActivate).not.toHaveBeenCalled()
       expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
@@ -739,7 +807,7 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
   it.each([
     ["published", { broadcast: true }],
     ["still being re-sent in the background", { broadcast: false, retries: 1 }],
-  ])("a registration %s opens the payment sheet", async (_, over) => {
+  ])("a registration %s gets the deposit ask", async (_, over) => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     liveTerms()
@@ -747,11 +815,8 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
     const onActivate = vi.fn()
     await renderHome(onActivate)
     await settleReads()
-    expect(container.textContent).toContain(ASK)
+    expect(notice("deposit-ask")).toContain(ASK)
     expect(container.textContent).not.toContain("was not published")
-    await act(async () => container.querySelector("button")!.click())
-    expect(onActivate).toHaveBeenCalledTimes(1)
-    expect(h.navigate).not.toHaveBeenCalled()
   })
 
   it("an unpublished registration past its quote asks for the refresh first", async () => {
@@ -791,7 +856,7 @@ describe("SecureNameNoticeCard — swept deposit", () => {
     act(async () => {
       root.render(
         <MemoryRouter>
-          <SecureNameNoticeCard onActivate={onActivate} />
+          <SecureNameNoticeCard onActivate={onActivate} ask={ask} />
         </MemoryRouter>,
       )
     })
@@ -859,7 +924,7 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
   const pendingName = async (over: Partial<PendingRegistrationRecord> = {}) => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, {}, record(over))
+      await getPendingStore().upsert(ACCOUNT, over, record(over))
     })
   }
   const ticketTerms = (over: Parameters<typeof ticketBoundTerms>[0] = {}) =>
@@ -879,14 +944,14 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
     await settleReads()
     expect(state()).toBe("missing_link")
     expect(container.textContent).toContain("Open your payment link")
-    expect(container.textContent).not.toContain("Send a deposit")
+    expect(notice("deposit-ask")).toBeUndefined()
 
     stash()
     await render()
     await settleReads()
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("Claim your payment")
-    expect(container.textContent).not.toContain("Send a deposit")
+    expect(notice("deposit-ask")).toBeUndefined()
 
     // The link reopened on a tab that lost its marker is the same link.
     sessionStorage.clear()
@@ -989,7 +1054,7 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
     await act(async () => {
       root.render(
         <MemoryRouter>
-          <SecureNameNoticeCard onActivate={onActivate} />
+          <SecureNameNoticeCard onActivate={onActivate} ask={ask} />
         </MemoryRouter>,
       )
     })
