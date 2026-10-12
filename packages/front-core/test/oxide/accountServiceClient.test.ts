@@ -16,6 +16,7 @@ import {
   INVITE_PREIMAGE,
   ReadOnlyClientError,
   isClaimConflict,
+  PAST_USER_PREIMAGE,
   PAYMASTER_SPONSOR_PREIMAGE,
   withClaimRetry,
   sponsorRequestFingerprint,
@@ -381,6 +382,32 @@ describe("AccountServiceClient HTTP", () => {
     const [, init] = fetchMock.mock.calls[0]
     expect(JSON.parse(init.body).keyId).toBe(subject)
     expect(init.headers["x-obsidion-bootstrap-signature"]).toBeUndefined()
+  })
+
+  it("claims a past user with the bootstrap key signing the proof's nullifier and owner", async () => {
+    fetchMock.mockResolvedValueOnce(json({ status: "created" }))
+    const subject = "0x2222222222222222222222222222222222222222"
+    const signClientDataHash = vi.fn(async (_hash: Uint8Array) => "0xsig" as Hex)
+    const client = new AccountServiceClient("https://acct.test", {
+      bootstrapProvider: { subject, signClientDataHash },
+    })
+    const publicInputs = [
+      `0x${"11".repeat(32)}`,
+      `0x${"00".repeat(31)}01`,
+      `0x${"00".repeat(12)}${subject.slice(2)}`,
+      `0x${"33".repeat(32)}`,
+    ] as [Hex, Hex, Hex, Hex]
+
+    await expect(client.claimPastUser({ proof: "0xaa", publicInputs })).resolves.toEqual({
+      status: "created",
+    })
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe("https://acct.test/domain/eligibility/claim")
+    expect(JSON.parse(init.body)).toEqual({ keyId: subject, proof: "0xaa", publicInputs })
+    expect(init.headers[BOOTSTRAP_SIGNATURE_HEADER]).toBe("0xsig")
+    const preimage = PAST_USER_PREIMAGE(publicInputs[3], publicInputs[2])
+    expect(signClientDataHash).toHaveBeenCalledWith(sha256(Buffer.from(preimage, "utf-8")))
   })
 
   it("refuses to redeem a golden ticket with no bootstrap subject", async () => {
