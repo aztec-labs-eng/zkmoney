@@ -49,7 +49,7 @@ export interface BroadcastJob {
 
 export const BROADCASTS_STORAGE_KEY = "@obsidion/sipa-broadcasts"
 
-const RETRY_BACKOFF_MS = [30_000, 2 * 60_000, 10 * 60_000, 60 * 60_000]
+const RETRY_BACKOFF_MS = [30_000, 60_000, 2 * 60_000, 5 * 60_000]
 
 /** Wait before the next attempt after `failures` failed ones. A job never stops retrying. */
 export function retryDelay(failures: number): number {
