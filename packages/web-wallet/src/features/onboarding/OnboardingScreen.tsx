@@ -246,6 +246,9 @@ const BUSY_LABELS = {
 
 const subscribePendingStore = (onChange: () => void) => getPendingStore().onListChanged(onChange)
 
+/** Failures passkey_ceremony reports, which onboarding_failed leaves to it. */
+const PASSKEY_STEP_CODE = /^(passkey_|signin_|popup_blocked$)/
+
 const CREATE_PASSKEY: PasskeyAttemptContext = { ceremony: "create", flow: "onboarding" }
 const REUSE_PASSKEY: PasskeyAttemptContext = { ceremony: "sign_in", flow: "onboarding" }
 
@@ -560,6 +563,7 @@ export function OnboardingScreen({
   // Bumped by the invite step's own cancel — the handle-availability read has no client-side abort,
   // so this just makes a settled response a no-op instead of resolving the busy state under it.
   const inviteGen = useRef(0)
+  const createAttempts = useRef(0)
 
   // Live record: escape predicate, urgency clock, feedback line, and terminal routing all read
   // this, never the mount snapshot. RecordStorage emits on every field write. A dev-preview record
@@ -712,9 +716,13 @@ export function OnboardingScreen({
     setInviteNotice(undefined)
     setInviteBusy(true)
     const gen = ++inviteGen.current
+    fireOnboardingEvent("onboarding_create_attempted", {
+      attempt: ++createAttempts.current === 1 ? "1" : "2+",
+    })
     try {
       const { tag, grantToken } = await drawTag()
       if (gen !== inviteGen.current) return
+      fireOnboardingEvent("onboarding_tag_drawn")
       stashDrawnGrant(tag, grantToken)
       setHandle(tag)
       setDrawn(true)
@@ -727,7 +735,9 @@ export function OnboardingScreen({
       }
     } catch (err) {
       if (gen !== inviteGen.current) return
-      fireEvent("action_failed", { action: "draw_tag", code: failureCode(err) })
+      const code = failureCode(err)
+      fireEvent("action_failed", { action: "draw_tag", code })
+      fireOnboardingEvent("onboarding_failed", { step: "draw", code })
       setInviteNotice({ kind: "error", message: "Couldn't pick a tag for you. Try again." })
     } finally {
       if (gen === inviteGen.current) setInviteBusy(false)
@@ -815,8 +825,10 @@ export function OnboardingScreen({
           /* The original error is shown below. */
         }
       }
+      const code = failureCode(err)
       if (keysRef.current) {
-        fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
+        fireEvent("action_failed", { action: "claim_tag", code })
+        fireOnboardingEvent("onboarding_failed", { step: "claim", code })
         if (!steerAfterNameRefusal(err)) {
           setModalError(claimErrorMessage(err, { tag: handle }))
           setStep("claim")
@@ -824,8 +836,11 @@ export function OnboardingScreen({
       } else {
         fireEvent("action_failed", {
           action: mode === "create" ? "create_account" : "enter_passkey",
-          code: failureCode(err),
+          code,
         })
+        if (!PASSKEY_STEP_CODE.test(code)) {
+          fireOnboardingEvent("onboarding_failed", { step: "account", code })
+        }
         // Only a fresh create can start again in another browser: a reuse, or any attempt in a
         // browser that holds an account, needs an account that browser doesn't have.
         const portable = lastAttempt.current === CREATE_PASSKEY && !loadWalletIdentity()
@@ -1195,7 +1210,9 @@ export function OnboardingScreen({
       if (resumeTicketWithKeys(keys)) return
       await applyClaimOutcome(await claimWithAnalytics(keys))
     } catch (err) {
-      fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
+      const code = failureCode(err)
+      fireEvent("action_failed", { action: "claim_tag", code })
+      fireOnboardingEvent("onboarding_failed", { step: "claim", code })
       if (gen !== opGen.current) return
       if (!steerAfterNameRefusal(err)) {
         setModalError(claimErrorMessage(err, { tag: handle }))

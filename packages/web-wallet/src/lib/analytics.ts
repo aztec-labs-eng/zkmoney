@@ -103,6 +103,12 @@ export type AnalyticsEvent =
  */
 export type OnboardingEvent =
   | "onboarding_started"
+  // Each "Create wallet" click (`attempt` 1 or 2+), and the claim server's drawn tag.
+  | "onboarding_create_attempted"
+  | "onboarding_tag_drawn"
+  // A signup step (`step` draw, account or claim) ended without its result. Passkey failures are
+  // passkey_ceremony's.
+  | "onboarding_failed"
   | "onboarding_handle_checked"
   | "onboarding_account_created"
   // `tag_claimed` means CONFIRMED on the Registry; `tag_custody` means the bundler holds the op
