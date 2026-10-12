@@ -264,6 +264,31 @@ describe("ContractService", () => {
         ),
       ).rejects.toThrow(/Historical contract instance is missing/)
     })
+
+    it("an anchored lookup reads the instance on the chain it is given, not the singleton's", async () => {
+      const { service: bundledOnly } = buildService({})
+      const bundled = await bundledOnly.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
+      const classId = (await getContractClassFromArtifact(bundled)).id
+      ContractService.resetInstance()
+
+      const empty = {
+        getContractInstance: async () => undefined,
+        getContractArtifact: async () => undefined,
+      }
+      const { service } = buildService({
+        node: { getContract: async () => undefined },
+        pxe: empty,
+        resolveClassArtifact: unusedResolver,
+      })
+      const sourceNode = { getContract: async () => ({ currentContractClassId: classId }) }
+
+      const artifact = await service.getArtifactForContract(
+        DEFAULT_CONTRACTS.oxideToken,
+        await AztecAddress.random(),
+        { node: sourceNode as never, pxe: empty as never },
+      )
+      expect(artifact.name).toBe(bundled.name)
+    })
   })
 
   describe("registerUserAccount runs one registration per account at a time", () => {
