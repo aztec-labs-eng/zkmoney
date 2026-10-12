@@ -87,7 +87,7 @@ describe("ChooseNameSheet", () => {
     expect(text()).toContain("Invite a friendFree")
     expect(text()).toContain("Pay$5")
     await act(async () => pay().click())
-    expect(h.choose).toHaveBeenCalledWith("river", account, wallet)
+    expect(h.choose).toHaveBeenCalledWith("river", account, wallet, false)
     expect(onClose).toHaveBeenCalledOnce()
     expect(h.navigate).toHaveBeenCalledWith("/deposit")
   })
@@ -134,5 +134,15 @@ describe("ChooseNameSheet", () => {
     expect(onClose).toHaveBeenCalledOnce()
     expect(h.navigate).toHaveBeenCalledWith("/deposit")
     expect(h.choose).not.toHaveBeenCalled()
+  })
+
+  it("claims the name for free once a friend has deposited", async () => {
+    h.invite = { code: "k7q2m9x", credited: true }
+    await open()
+    await pickInvite()
+    expect(text()).toContain("A friend you invited made their first deposit")
+    await act(async () => button("Claim @river for free").click())
+    expect(h.choose).toHaveBeenCalledWith("river", account, wallet, true)
+    expect(onClose).toHaveBeenCalledOnce()
   })
 })
