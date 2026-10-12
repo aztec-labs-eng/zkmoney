@@ -33,6 +33,7 @@ export function BroadcastStatusRow({
         <button
           type="button"
           className="zkm-btn-reset ww-send-to__link"
+          style={{ whiteSpace: "nowrap" }}
           data-testid="broadcast-retry"
           onClick={() =>
             void getBroadcastLedger()
