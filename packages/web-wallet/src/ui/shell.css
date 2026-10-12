@@ -443,7 +443,8 @@
   margin-left: 2px;
   font-size: 0.42em;
   font-weight: 600;
-  color: var(--text-secondary);
+  color: inherit;
+  opacity: 0.6;
   font-variant-numeric: tabular-nums;
 }
 /* Earnings to date under the Savings balance (Harry's growth figure, #2198). */
@@ -742,6 +743,13 @@
   top: 12px;
   left: 226px;
   width: 130px;
+}
+/* The coin starts at 226px; the text stops short of it, and the body's two lines stay even. */
+.ww-quick__slide--savings .ww-banner__text {
+  max-width: 196px;
+}
+.ww-quick__slide--savings .ww-banner__body {
+  text-wrap: balance;
 }
 .ww-shell .ww-quick__slide--savings .ww-banner__body {
   color: rgba(255, 255, 255, 0.8);
@@ -7149,7 +7157,8 @@ details[open] .ww-withdraw__warning-chevron {
   font-weight: 500;
 }
 .ww-shell .ww-account-switcher__trigger[aria-expanded="true"] {
-  background: linear-gradient(110deg, #a600ff, #009cff);
+  border-color: transparent;
+  background: linear-gradient(110deg, #a600ff, #009cff) border-box;
 }
 .ww-account-switcher__menu {
   position: absolute;
@@ -7484,18 +7493,32 @@ details[open] .ww-withdraw__warning-chevron {
 }
 
 /* The calculator sheet. Phones keep the wallet's sheet shape; only the content alignment
-   is its own. */
+   is its own. On desktop the body scrolls inside the padding so the scrollbar clears the rounded edge. */
 .ww-modal.ww-savings-sheet {
   align-items: stretch;
   text-align: left;
+}
+.ww-savings-sheet__body {
+  display: contents;
 }
 @media (min-width: 641px) {
   .ww-modal.ww-savings-sheet {
     width: min(640px, calc(100vw - 32px));
     max-height: calc(100dvh - 48px);
-    overflow-y: auto;
+    overflow: hidden;
+    padding: 32px 0 32px 32px;
+  }
+  .ww-savings-sheet__body {
+    display: flex;
+    flex-direction: column;
     gap: 20px;
-    padding: 32px;
+    min-height: 0;
+    padding-right: 20px;
+    margin-right: 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
   }
 }
 

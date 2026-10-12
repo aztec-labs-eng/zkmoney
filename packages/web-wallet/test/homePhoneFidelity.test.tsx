@@ -405,6 +405,19 @@ describe("Savings Home", () => {
     expect(host.querySelector(".ww-home-txns")).toBeNull()
   })
 
+  it("tells Main's rail to watch the balance, not the cents, tick up", async () => {
+    state.savings = { ...empty, position: { ...empty.position, apy: 0.045 } }
+    await renderHome(false)
+    const slide = host.querySelector(".ww-quick__slide--savings")!
+    expect(slide.querySelector(".ww-banner__title")?.textContent).toBe(
+      "Earn 4.5% APY on your savings",
+    )
+    expect(slide.querySelector(".ww-banner__body")?.textContent).toBe(
+      "Watch your balance tick up in real time.",
+    )
+    expect(slide.textContent).not.toContain("cents")
+  })
+
   it.each([true, false])("has two tiles, in and out, with phone=%s", async (phone) => {
     state.savings = empty
     await renderHome(phone, "/savings")

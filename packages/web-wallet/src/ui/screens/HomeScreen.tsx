@@ -103,7 +103,7 @@ function QuickActions() {
               apy === undefined
                 ? "Earn on your savings"
                 : `Earn ${apyPercent(apy)} APY on your savings`,
-            body: "Move funds from your balance and watch the cents tick up in real time.",
+            body: "Watch your balance tick up in real time.",
             art: earnCoin,
             path: "/savings",
           },
