@@ -49,7 +49,7 @@ The browser check requires OpenSSL and Playwright Chromium (`pnpm --dir packages
 ## Deployment order
 
 1. Publish `packages/auth-web` first. Verify the live well-known response has HTTP 200, JSON content type and exactly the approved origins. Do not change the wallet/campaign production deployment before this check passes.
-2. Merge and deploy the coordinated wallet and campaign build policy. The production wallet must use `WEB_WALLET_CAMPAIGN_URL=https://launch.zk.money`; the production campaign must use `VITE_WALLET_URL=https://wallet.zk.money` and `VITE_SITE_ORIGIN=https://launch.zk.money`. Check each deployed `passkey-target.json`. Obsolete production RP variables can be removed after the old workflows are no longer used; preserve staging and Preview settings.
+2. Merge and deploy the coordinated wallet and campaign build policy. The production campaign must use `VITE_WALLET_URL=https://wallet.zk.money` and `VITE_SITE_ORIGIN=https://launch.zk.money`. Check each deployed `passkey-target.json`. Obsolete production RP variables can be removed after the old workflows are no longer used; preserve staging and Preview settings.
 3. Build the production desktop release with the independent page hostname and RP, then verify its metadata before publishing the draft release.
 4. With a physical passkey provider, create a credential on the production campaign, hand off to the wallet, sign a transaction and recover in a fresh browser profile. Repeat on staging and a paired preview. Confirm neither environment offers the other environment's credential. Repeat signing from the production desktop launcher, and check the unsupported-browser error without an RP fallback.
 
