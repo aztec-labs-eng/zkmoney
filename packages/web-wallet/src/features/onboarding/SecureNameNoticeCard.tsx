@@ -94,14 +94,17 @@ function subscribeRailStage(onChange: () => void): () => void {
 /**
  * The standing reminder for a name entered before its deposit (registration-fee.md Campaign:
  * Free names enter at once, and a waived reload may enter early): that a deposit is owed and how
- * long the reservation holds. The amount and address are in the deposit prompt (`onActivate`),
- * else the pending step. Once funds are in it reads as claiming until the name registers. `ask`
- * replaces the plain deposit ask and gets its hold and waiver note; every other state keeps its banner.
+ * long the reservation holds. The caller's `ask` renders the plain deposit ask with its hold and
+ * waiver note; a quote to refresh, paused registrations and an unpublished address are banners that
+ * lead to the pending step. Once funds are in it reads as claiming until the name registers.
  */
 export function SecureNameNoticeCard({
   onActivate,
   ask,
-}: { onActivate?: () => void; ask?: (note: string) => ReactNode } = {}) {
+}: {
+  onActivate?: () => void
+  ask: (note: string) => ReactNode
+}) {
   const navigate = useNavigate()
   const config = getConfig()
   const escalated = useRegistrationEscalated()
@@ -317,9 +320,7 @@ export function SecureNameNoticeCard({
     held === undefined
       ? undefined
       : `Reserved until ${formatDateLabel(held)}, ${formatTimeLabel(held)}.`
-  const body = `Send a deposit to keep @${record.tag}.${feeWaived ? " The tag is free." : ""}`
-  const asking = !quoteStale && !paused && !stalled
-  if (ask && asking)
+  if (!quoteStale && !paused && !stalled)
     return ask([heldLine, feeWaived && "The tag is free."].filter(Boolean).join(" "))
 
   return (
@@ -328,7 +329,7 @@ export function SecureNameNoticeCard({
       className="zkm-btn-reset ww-banner ww-banner--activate"
       data-testid="secure-name-notice"
       aria-label={`Activate @${record.tag}`}
-      onClick={() => (onActivate && asking ? onActivate() : navigate(`/claim/${record.tag}`))}
+      onClick={() => navigate(`/claim/${record.tag}`)}
     >
       <span className="ww-banner__text">
         <span className="ww-banner__title">
@@ -339,25 +340,13 @@ export function SecureNameNoticeCard({
             : "Activate account"}
         </span>
         <span className="ww-banner__body">
-          {quoteStale ? (
-            "The deposit amount needs a refresh. Open it to get the current amount."
-          ) : paused ? (
-            REGISTRATIONS_PAUSED_NOTICE
-          ) : stalled ? (
-            `${
-              heldLine ? `${heldLine} ` : ""
-            }Your deposit address was not published. Check on it to try again.`
-          ) : (
-            <>
-              {heldLine !== undefined && (
-                <>
-                  {heldLine}
-                  <br />
-                </>
-              )}
-              {body}
-            </>
-          )}
+          {quoteStale
+            ? "The deposit amount needs a refresh. Open it to get the current amount."
+            : paused
+            ? REGISTRATIONS_PAUSED_NOTICE
+            : `${
+                heldLine ? `${heldLine} ` : ""
+              }Your deposit address was not published. Check on it to try again.`}
         </span>
       </span>
       <img src={paylinkCoins} alt="" />
