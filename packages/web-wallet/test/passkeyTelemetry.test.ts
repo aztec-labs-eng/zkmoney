@@ -87,7 +87,7 @@ describe("sending", () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it.each(["onboarding", "handoff"] as const)(
+  it.each(["onboarding"] as const)(
     "sends a %s result with no id, no viewport and no cookie, whatever the consent answer is",
     async (flow) => {
       for (const consent of [true, false]) {

@@ -24,6 +24,13 @@ const responseSource = readFileSync(
   "utf8",
 )
 
+const closedSource = readFileSync(
+  fileURLToPath(
+    new URL("../../../iac/launch-campaign/function/closed-redirect.js.tftpl", import.meta.url),
+  ),
+  "utf8",
+)
+
 const SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 const BASIC = `Basic ${Buffer.from("user:pass").toString("base64")}`
 const VIEWER_IP = "203.0.113.5"
@@ -135,6 +142,14 @@ describe("template drift", () => {
     expect(template).toContain(`"${ORIGIN_VERIFY_HEADER}"`)
     expect(template).toContain(`"${EDGE_VIEWER_IP_HEADER}"`)
     expect(template).toContain(BASIC_AUTH_CHALLENGE)
+  })
+
+  it("closes with the same invite code and tag shapes", () => {
+    for (const shape of [/const INVITE_HOST_CODE = (.+)/, /const INVITE_HOST_TAG = (.+)/]) {
+      const source = shape.exec(template)?.[1]
+      expect(source).toBeTruthy()
+      expect(closedSource).toContain(`= ${source}`)
+    }
   })
 })
 
@@ -534,5 +549,32 @@ describe("invite host", () => {
     const handler = loadHandler({ "basic-auth": BASIC }, { mode: "invite", siteHost: SITE_HOST })
     const result = await handler(inviteRequest("/k7mv2xq", { authorization: BASIC }))
     expect(isResponse(result) && result.statusCode).toBe(503)
+  })
+})
+
+describe("closed campaign", () => {
+  const WALLET = "https://wallet.example"
+  const handler = vm.runInContext(
+    `${closedSource.replace("${wallet_url}", WALLET)}\nhandler`,
+    vm.createContext({}),
+  ) as (event: CfEvent) => CfResponse
+
+  it("sends every page to the wallet, carrying an invite link's code or tag", () => {
+    for (const [uri, query] of [
+      ["/", ""],
+      ["/leaderboard", ""],
+      ["/assets/index-abc.js", ""],
+      ["/invite/k7mv2xq", "?invite=k7mv2xq"],
+      ["/invite/@alice", "?invite=@alice"],
+      ["/invite/not-a-link", ""],
+      ["/k7mv2xq", "?invite=k7mv2xq"],
+      ["/@HonkGoose", "?invite=@HonkGoose"],
+      ["/%40alice", "?invite=@alice"],
+      ["/@chrs999", "?invite=@chrs999"],
+    ]) {
+      const result = handler(viewerRequest(uri))
+      expect(result.statusCode, uri).toBe(302)
+      expect(result.headers?.location?.value, uri).toBe(`${WALLET}/${query}`)
+    }
   })
 })
