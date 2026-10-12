@@ -12,8 +12,12 @@ const h = vi.hoisted(() => ({
   claimPastUser: vi.fn(async () => {}),
   AlreadyUsed: class extends Error {},
   fire: vi.fn(),
+  remember: vi.fn(),
 }))
 vi.mock("../src/lib/analytics", () => ({ fireOnboardingEvent: h.fire }))
+vi.mock("../src/features/onboarding/registrationFunnel", () => ({
+  rememberRegistrationRoute: h.remember,
+}))
 const [account, wallet] = [{}, {}]
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
@@ -116,6 +120,7 @@ describe("ChooseNameSheet", () => {
       ["onboarding_handle_checked", { status: "available" }],
       ["name_route_chosen", { route: "pay" }],
     ])
+    expect(h.remember).toHaveBeenCalledWith("river", "paid")
   })
 
   it("shows the refusal for a held name, and Keep closes with the drawn tag", async () => {
@@ -136,6 +141,7 @@ describe("ChooseNameSheet", () => {
     expect(text()).toContain("The name was taken.")
     expect(onClose).not.toHaveBeenCalled()
     expect(h.fire).not.toHaveBeenCalledWith("name_route_chosen", expect.anything())
+    expect(h.remember).not.toHaveBeenCalled()
   })
 
   const pickInvite = () =>
@@ -190,6 +196,7 @@ describe("ChooseNameSheet", () => {
     await act(async () => button("Claim @river for free").click())
     expect(h.choose).toHaveBeenCalledWith("river", account, wallet, true)
     expect(h.fire).toHaveBeenCalledWith("name_route_chosen", { route: "past_user" })
+    expect(h.remember).toHaveBeenCalledWith("river", "past_user")
   })
 
   it("keeps the free claim closed when the old address was already used", async () => {

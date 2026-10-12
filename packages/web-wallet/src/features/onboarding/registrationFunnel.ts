@@ -6,8 +6,16 @@
  */
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { walletStorage } from "../../platform/storage/walletStorage"
+import { getPendingStore } from "./webRegistration"
 
 const REPORTED_KEY = "webwallet.registration.reported"
+const ROUTE_KEY = "webwallet.registration.route"
+
+/** How the open registration's tag was got, as registration_deposit_shown reports it. */
+export const REGISTRATION_ROUTES = ["random", "paid", "invite", "past_user", "ticket"] as const
+
+export type RegistrationRoute = (typeof REGISTRATION_ROUTES)[number]
+
 const memory = new Set<string>()
 
 /** True exactly once per key; storage failure degrades to a page-lifetime latch. */
@@ -29,10 +37,36 @@ function lap(ms: number): number {
   return Math.max(0, Math.round(ms))
 }
 
+/** Remembers how `tag` was got, for the registration this browser starts on it. */
+export function rememberRegistrationRoute(tag: string, route: RegistrationRoute): void {
+  try {
+    walletStorage.setItem(ROUTE_KEY, JSON.stringify({ tag, route }))
+  } catch {
+    // The deposit's report then names no route.
+  }
+}
+
+/** The route remembered for the current registration, if `sipaAddress` is its address. */
+function shownRoute(sipaAddress: string): string | undefined {
+  try {
+    const record = getPendingStore().current()
+    const saved = JSON.parse(walletStorage.getItem(ROUTE_KEY) ?? "null") as {
+      tag?: string
+      route?: string
+    } | null
+    const current = record?.sipaAddress.toLowerCase() === sipaAddress.toLowerCase()
+    return current && saved?.tag === record?.tag ? saved?.route : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** The pay-to address became visible (onboarding panel or the feed's detail modal). */
 export function reportRegistrationDepositShown(sipaAddress: string): void {
   if (!latch(`shown:${sipaAddress}`)) return
-  fireOnboardingEvent("registration_deposit_shown")
+  const route = shownRoute(sipaAddress)
+  if (route) fireOnboardingEvent("registration_deposit_shown", { route })
+  else fireOnboardingEvent("registration_deposit_shown")
 }
 
 /** Funds first seen at the address; `sinceStartMs` from the durable record's startTime. */

@@ -13,6 +13,7 @@ import { chooseOwnName } from "./chooseOwnName"
 import { useNameAvailability, type NameAvailability } from "./nameAvailability"
 import type { PastUserState } from "./pastUserCheck"
 import { PastUserRoute } from "./PastUserRoute"
+import { rememberRegistrationRoute, type RegistrationRoute } from "./registrationFunnel"
 import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
 
 const { standard, earned_tag } = REGISTRATION_ASK_DEPOSIT_TOTAL
@@ -27,6 +28,11 @@ const CHOSEN_ROUTES: Record<"invite" | "past-user" | "pay", string> = {
   "invite": "invite",
   "past-user": "past_user",
   "pay": "pay",
+}
+const REGISTRATION_ROUTES: Record<"invite" | "past-user" | "pay", RegistrationRoute> = {
+  "invite": "invite",
+  "past-user": "past_user",
+  "pay": "paid",
 }
 
 /** Picks a name of the user's own before the first deposit, in place of the drawn `tag`. */
@@ -71,6 +77,7 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
     try {
       await chooseOwnName(name, obsidionAccount, obsidionWallet, earned)
       fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
+      rememberRegistrationRoute(name, REGISTRATION_ROUTES[route])
       deposit()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
