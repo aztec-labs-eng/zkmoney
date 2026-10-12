@@ -4954,6 +4954,8 @@ describe("deposit terms step — before any passkey prompt", () => {
     beforeEach(() => {
       screenProps = { ticketSignup: true }
     })
+    /** The phone CTA for the default 20 DAI note. */
+    const TICKET_CTA = "Claim @taga and 20 DAI"
     /** The visitor page stashes the note's amount with every new ticket signup; `null` omits it. */
     const ticketStash = (
       over: { fragment?: string; amount?: bigint | null; threshold?: bigint } = {},
@@ -4994,7 +4996,7 @@ describe("deposit terms step — before any passkey prompt", () => {
           ? "Continue with your passkey"
           : button("Show QR Code")
           ? "Show QR Code"
-          : "Create account with passkey",
+          : TICKET_CTA,
       )
     }
     const pendingClaim = (claim: unknown, recordOver: Partial<PendingRegistrationRecord> = {}) =>
@@ -5015,9 +5017,10 @@ describe("deposit terms step — before any passkey prompt", () => {
         expectWelcomeStep()
         const split = (id: string) =>
           container.querySelector(`[data-testid="paylink-signup-${id}"]`)?.textContent
+        expect(container.textContent).toContain("@sender sent you20 DAI")
         expect(split("paylink")).toBe("20 DAI")
-        expect(split("tag-price")).toBe("Waived")
-        const kept = parseFloat(split("you-receive") ?? "")
+        expect(split("tag-price")).toBe("Free with ticket")
+        const kept = parseFloat(split("balance-after") ?? "")
         expect(kept).toBeGreaterThan(15)
         expect(kept).toBeLessThan(20)
         expect(container.textContent).not.toContain(DEPOSIT_TERMS_PENDING)
@@ -5036,13 +5039,13 @@ describe("deposit terms step — before any passkey prompt", () => {
         await typeTag("taga")
         await click("Claim tag")
         await settleReads()
-        const kept = parseFloat(split("you-receive"))
+        const kept = parseFloat(split("balance-after"))
         const fee = parseFloat(split("network-fee"))
         expect(JSON.parse(sessionStorage.getItem(TICKET_STASH_KEY)!).proverTip).toBe("0")
 
         splitTip.value = 10n ** 18n
         await render("/claim")
-        expect(parseFloat(split("you-receive"))).toBeCloseTo(kept - 1)
+        expect(parseFloat(split("balance-after"))).toBeCloseTo(kept - 1)
         expect(parseFloat(split("network-fee"))).toBeCloseTo(fee + 1)
         expect(JSON.parse(sessionStorage.getItem(TICKET_STASH_KEY)!).proverTip).toBe(
           (10n ** 18n).toString(),
@@ -5060,7 +5063,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       /** The CTA on either posture: a laptop's creation sheet, a phone's card. */
       const passkeyCta = () =>
         button("Show QR Code") ??
-        button("Create account with passkey") ??
+        buttons().find((b) => b.textContent?.startsWith("Claim @taga and ")) ??
         button("Create another passkey")
       const walkToWelcome = async () => {
         await render("/claim")
@@ -5333,7 +5336,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await render("/claim")
       expect(container.textContent).toContain("No ticket was redeemed")
       expect(button("Create another passkey")).toBeTruthy()
-      expect(button("Create account with passkey")).toBeUndefined()
+      expect(button(TICKET_CTA)).toBeUndefined()
       expect(h.createAccount).toHaveBeenCalledTimes(1)
       pendingClaim(TICKET_CLAIM)
       await click("Create another passkey")
@@ -5359,7 +5362,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         await typeTag("taga")
         await click("Claim tag")
         expect(container.querySelector('[data-testid="create-in-app-notice"]')).toBeNull()
-        await click("Create account with passkey")
+        await click(TICKET_CTA)
         const card = container.querySelector<HTMLElement>('[data-testid="create-refused"]')
         expect(card?.dataset.reason).toBe("NotSupportedError")
         const escape = container.querySelector<HTMLElement>('[data-testid="open-in-browser"]')
@@ -5425,7 +5428,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(container.querySelector('[data-testid="open-in-browser-link"]')).toBeNull()
         expect(container.textContent).not.toContain("Welcome taga!")
         expect(container.textContent).not.toContain("Pizza dinner")
-        expect(button("Create account with passkey")).toBeUndefined()
+        expect(button(TICKET_CTA)).toBeUndefined()
         expect(h.createAccount).not.toHaveBeenCalled()
         expect(h.claimTag).not.toHaveBeenCalled()
       } finally {
@@ -5684,7 +5687,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(container.querySelectorAll('[data-testid="passkey-loss-notice"]')).toHaveLength(1)
         expect(container.querySelector('[data-testid="phone-steps"]')).toBeNull()
         expect(h.createAccount).not.toHaveBeenCalled()
-        await click("Create account with passkey")
+        await click(TICKET_CTA)
         expect(pickOf(gate.mock.calls[0]?.[0])).toBeUndefined()
       } finally {
         ua.mockRestore()

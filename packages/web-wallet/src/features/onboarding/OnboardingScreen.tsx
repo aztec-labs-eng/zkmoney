@@ -2641,9 +2641,25 @@ export function OnboardingScreen({
     ticketUncovered ||
     (ticketThreshold !== undefined && ticketThreshold !== "eligible")
   ticketHeldRef.current = ticketHeld
+  const ticketAmountLabel =
+    ticketStash?.amount === undefined
+      ? undefined
+      : formatTokenAmount(
+          BigInt(ticketStash.amount),
+          tokenDecimalsForNetwork(config.network),
+          WALLET_TOKEN_SYMBOL,
+        )
   const ticketSplit =
     fromPaylink && ticketStash ? (
       <>
+        {ticketAmountLabel && (
+          <div className="ww-claim-review__payment">
+            <span className="ww-paylink-summary__label">@sender sent you</span>
+            <span className="ww-paylink-summary__amount" data-testid="paylink-signup-paylink">
+              {ticketAmountLabel}
+            </span>
+          </div>
+        )}
         <PaylinkSignupRows
           quote={paylinkQuote}
           tokenSymbol={WALLET_TOKEN_SYMBOL}
@@ -2722,6 +2738,8 @@ export function OnboardingScreen({
                 ? "Create another passkey"
                 : resumingTicket
                 ? "Continue with your passkey"
+                : ticketAmountLabel
+                ? `Claim @${handle} and ${ticketAmountLabel}`
                 : "Create account with passkey"
               : termsTotalLabel
               ? `Deposit ${termsTotalLabel}`
