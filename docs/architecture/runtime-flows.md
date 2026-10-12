@@ -1,0 +1,237 @@
+---
+title: Runtime flows
+---
+
+# Runtime flows
+
+Step-by-step diagrams of what crosses a network boundary when a user does something. Each diagram shows only the hops between processes; the linked docs cover the protocol detail.
+
+| Flow | Starts when | Key components |
+| --- | --- | --- |
+| [Wallet boot](#wallet-boot) | A user opens the wallet | Config store, Oxide manifest, Aztec node |
+| [Claim a name](#claim-a-name) | A user picks a `@name` | account-service, Oxide registration contracts |
+| [Campaign name check](#campaign-name-check) | A visitor checks a name on the campaign site | Campaign API, account-service |
+| [Metrics and error reports](#metrics-and-error-reports) | The wallet sends an event or a crash report | svc proxy, zkmoney-api, PostHog |
+| [Address screening](#address-screening) | A user withdraws to an L1 address | svc proxy, Predicate |
+| [Deposit](#deposit) | Someone sends tokens to a user on L1 | Oxide resolver and relayer, Aztec |
+| [Withdrawal](#withdrawal) | A user moves funds back to L1 | Aztec, Oxide enclave and relayer |
+| [JWK refresh](#jwk-refresh) | Every hour, on the hour | oidc-jwk-cron, Aztec node |
+| [Tag link](#tag-link) | Someone opens `alice.zk.money` | Tag redirect, campaign invite API |
+
+`zone` below means the tier's DNS zone (`zk.money` on prod).
+
+## Wallet boot
+
+The bundle carries a copy of the tier's config profile from build time. At boot the wallet fetches the live profile and falls back to the baked copy if the config store is unreachable.
+
+```mermaid
+sequenceDiagram
+  participant U as Browser
+  participant W as wallet.zone CloudFront
+  participant C as cdn.zone config store
+  participant O as Oxide manifest
+  participant N as Aztec node
+
+  U->>W: GET index.html and hashed assets
+  W-->>U: Static bundle with baked profile
+  U->>C: GET profiles/v5/current.json
+  C-->>U: Profile with contracts, node URL, service URLs, Oxide pointer
+  Note over U: Check profile id, network and expiry. On failure, use the baked copy
+  U->>O: Fetch the Oxide manifest entry the profile points at
+  O-->>U: Portal, token, registry, enclave URL, resolver URL
+  U->>N: Connect the in-browser PXE and sync
+```
+
+- Build-time inputs (`VITE_*`) and user overrides in Settings can replace the node and L1 RPC URLs. See [Custom endpoints](../web-wallet/custom-endpoints.md).
+- The desktop launcher serves the same bundle from the user's machine and may point it at another profile URL.
+
+## Claim a name
+
+account-service signs a `NameClaim` with the tier's domain-owner key and attaches `SignedTerms` that set the registration fee and minimum deposit. The user's own deposit pays for registration.
+
+```mermaid
+sequenceDiagram
+  participant U as Wallet
+  participant CF as account.zone CloudFront and WAF
+  participant A as account-service
+  participant DB as RDS account_service
+  participant K as KMS domain-owner key
+  participant L1 as Ethereum L1
+
+  U->>CF: POST /domain/sign with name and bootstrap-key signature
+  CF->>A: Forward via ALB
+  A->>DB: Check blocklist, reservations and per-device ledger
+  A->>K: kms Sign NameClaim and SignedTerms
+  K-->>A: Signatures
+  A->>DB: Record claim and terms grant
+  A-->>U: NameClaim and SignedTerms
+  U->>L1: Fund the registration SIPA address
+  Note over L1: Oxide sweeps the SIPA and the RegistrationController registers the name
+```
+
+- Every mutating route checks the wallet's bootstrap-key signature (`x-obsidion-bootstrap-signature`).
+- On dev the domain-owner key is a raw SSM secret, not KMS.
+- `FREEZE=true` in SSM makes every mutating route return 503. See [account-service runbook](../../iac/docs/services.md#account-service).
+- Detail: [`packages/backend/account-service/README.md`](../../packages/backend/account-service/README.md), [Golden ticket](../paylink/golden-ticket.md).
+
+## Campaign name check
+
+The campaign site never calls account-service from the browser. Its API calls it server-side, through a NAT with a fixed IP that the backend WAF trusts for forwarded viewer addresses.
+
+```mermaid
+sequenceDiagram
+  participant V as Visitor
+  participant S as launch.zone CloudFront
+  participant G as API Gateway and authorizer
+  participant L as Campaign API Lambda
+  participant A as account.zone
+  participant DB as Campaign RDS
+
+  V->>S: GET /api/registration/available
+  Note over S: Viewer function adds the origin stamp and x-campaign-viewer-ip
+  S->>G: Forward to api.launch.zone
+  G->>G: Authorizer checks the origin stamp
+  G->>L: Invoke
+  L->>A: GET /domain/available with proxy token and x-obsidion-viewer-ip
+  Note over A: WAF rate-limits per forwarded viewer IP for the campaign NAT only
+  A-->>L: Available or taken
+  L->>DB: Record and rate-limit
+  L-->>V: Result
+```
+
+Detail: [`iac/launch-campaign/README.md`](../../iac/launch-campaign/README.md).
+
+## Metrics and error reports
+
+The wallet sends analytics to its own origin. The proxy adds the ingest key so the key never ships in the bundle.
+
+```mermaid
+sequenceDiagram
+  participant U as Wallet
+  participant W as wallet.zone CloudFront
+  participant P as svc proxy Lambda
+  participant API as api.zone zkmoney-api
+  participant DB as RDS zkmoney_api
+  participant PH as PostHog
+
+  U->>W: POST /svc/usage/events
+  W->>P: Forward with x-origin-verify and x-obsidion-viewer-ip
+  P->>P: Look up route usage in PROXY_ROUTES
+  P->>API: POST /v1/usage/events with x-metrics-key, via NAT
+  API->>DB: Insert event
+  API-->>PH: Forward a copy when a PostHog key is set
+  API-->>U: 2xx
+```
+
+- Error reports follow the same path to `/v1/usage/error-reports` and are stored only in Postgres. The cloud console reads them through a restricted view; see [Cloud console read contract](../cloud-console-read-contract.md).
+- Feedback goes to `/v1/usage/feedback` and is emailed through Mailgun.
+- Delivery is fire-and-forget: if zkmoney-api is down, events are dropped, not queued.
+- Per-tier destinations: [Metrics environments](../analytics/environments.md).
+
+## Address screening
+
+Before a withdrawal to an L1 address, the wallet asks Predicate for an attestation. The proxy injects the Predicate API key.
+
+```mermaid
+sequenceDiagram
+  participant U as Wallet
+  participant P as svc proxy Lambda
+  participant PR as api.predicate.io
+
+  U->>P: POST /svc/predicate/v2/attestation
+  P->>PR: POST /v2/attestation with x-api-key
+  PR-->>U: Attestation or refusal
+```
+
+## Deposit
+
+A deposit is a plain L1 token transfer to a fresh address that only the recipient can claim. Oxide's relayer sweeps it into the bridge.
+
+```mermaid
+sequenceDiagram
+  participant S as Sender wallet
+  participant R as Oxide resolver
+  participant L1 as Ethereum L1
+  participant N as Aztec L2
+  participant X as Oxide relayer
+  participant U as Recipient wallet
+
+  S->>R: Resolve recipient name to a SIPA address
+  R-->>S: Address and proof
+  S->>L1: Transfer tokens to the SIPA address
+  S->>N: Publish the SIPA event and sweep operation
+  X->>N: Read the sweep operation
+  X->>L1: Deploy and sweep the SIPA into the Portal
+  L1-->>N: L1 to L2 message settles
+  U->>N: Detect the SIPA event and simulate store_deposit
+  Note over U: Balance shows. The deposit is consumed by a later spend
+```
+
+Detail: [SIPA deposits](../bridge/sipa-deposits.md).
+
+## Withdrawal
+
+A withdrawal burns the token privately on L2 and releases it on L1 once the L2 block is proven. Oxide's relayer submits the release; anyone can if it does not.
+
+```mermaid
+sequenceDiagram
+  participant U as Wallet
+  participant N as Aztec L2
+  participant X as Oxide relayer
+  participant E as Oxide enclave
+  participant L1 as Ethereum L1 Portal
+
+  U->>N: One private tx with the burn and the release broadcast
+  X->>N: Read the release operation
+  Note over X: Wait until the checkpoint is proven and the message is in the Outbox
+  X->>E: Get the enclave co-signature over the proven release
+  X->>L1: OxidePortal.withdraw
+  L1->>L1: Check payload, checkpoint, co-signature, Outbox membership
+  L1-->>U: Tokens to the recipient, tips to relayer and prover
+  U->>L1: Read isWithdrawalSpent and mark done
+```
+
+Detail: [Withdrawals](../bridge/withdrawals.md).
+
+## JWK refresh
+
+Email paylinks prove a Google or Apple sign-in on-chain, which needs the providers' current signing keys in the `OidcKeyRegistry` contract. A scheduled task keeps them fresh.
+
+```mermaid
+sequenceDiagram
+  participant S as EventBridge Scheduler
+  participant T as oidc-jwk-cron task
+  participant C as cdn.zone config store
+  participant J as Google and Apple JWKS
+  participant P as SSM state parameter
+  participant N as Aztec node
+
+  S->>T: RunTask hourly at minute 0
+  T->>C: Fetch profile for registry address and node URL
+  T->>J: Fetch current key sets
+  T->>P: Read last written fingerprints
+  Note over T: Stop here if nothing changed
+  T->>N: Update OidcKeyRegistry as the admin account
+  T->>P: Write new fingerprints
+```
+
+- Admin key and fee password come from `/obsidion/<env>/oidc-jwk-cron/*` in SSM.
+- The alarm `obsidion-<env>-oidc-jwk-sync-stale` fires after three hours without a successful run.
+
+## Tag link
+
+Prod only. A single-label host that has no record of its own lands on the tag redirect.
+
+```mermaid
+sequenceDiagram
+  participant V as Visitor
+  participant T as CloudFront star.zk.money
+  participant I as invite.zk.money
+  participant A as Campaign API
+
+  V->>T: GET alice.zk.money/
+  T-->>V: 302 to invite.zk.money/@alice
+  V->>I: GET /@alice
+  I->>A: GET /invite/@alice with origin stamp
+  A-->>V: Invite page and preview card, or redirect to the launch site
+```

@@ -294,6 +294,16 @@ describe("RegistrationDepositDetailModal", () => {
     )
   })
 
+  it("offers a re-broadcast of the unpublished address it shows once its broadcast is held", async () => {
+    resetBroadcastsForTests()
+    render(<RegistrationDepositDetailModal record={record({ broadcast: false })} {...base} />)
+    await vi.waitFor(() => expect(getBroadcastLedger().get(SIPA)).not.toBeNull())
+    await act(async () => getBroadcastLedger().markFailed(SIPA, "offline"))
+    expect(container.querySelector('[data-testid="broadcast-retry"]')?.textContent).toBe(
+      "Re-broadcast",
+    )
+  })
+
   it("connects a wallet, then pays the exact amount from it, while the address still needs funds", async () => {
     const pay = {
       token: TOKEN,

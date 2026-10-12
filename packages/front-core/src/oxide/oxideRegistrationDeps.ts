@@ -6,6 +6,7 @@ import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contract
  */
 
 import { type Address, type Hex, type PublicClient } from "viem"
+import { Fr } from "@aztec/foundation/curves/bn254"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
@@ -215,6 +216,7 @@ export function createRegistrationSipaDeriver(deps: {
       day,
       nonce,
       EthAddress.fromString(input.owner),
+      input.sharedSecretSalt === undefined ? undefined : Fr.fromHexString(input.sharedSecretSalt),
     )
     const intent: RegistrationIntent = {
       owner: input.owner,

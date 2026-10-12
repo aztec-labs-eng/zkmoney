@@ -17,7 +17,7 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { Network } from "@obsidion/core/constants"
 import {
   extractPinnedOxideEnvTuple,
-  migrationSources,
+  intraRollupMigrationSources,
   pinnedEntryPolicy,
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple, SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
@@ -237,7 +237,7 @@ export class IntraRollupMigrationService {
     }
     const manifest = await res.json()
     const current = extractPinnedOxideEnvTuple(manifest, args, pinnedEntryPolicy(args)).tuple
-    const candidates = migrationSources(manifest, current)
+    const candidates = intraRollupMigrationSources(manifest, current)
     if (candidates.length === 0) return { current, historic: [] }
     const [pinned, ...others] = await Promise.all(
       [current, ...candidates].map((tuple) =>

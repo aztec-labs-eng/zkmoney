@@ -7,7 +7,7 @@
 #     the permissions.
 #   - A Postgres administrator for cloud-console-reader.sh (PGPASSWORD or ~/.pgpass). That script
 #     lists the privileges the administrator needs.
-# Reach RDS through the bastion port forward (iac/docs/staging-deploy-runbook.md). Set PGHOSTADDR to
+# Reach RDS through the bastion port forward (iac/docs/operations.md, "Open a database tunnel"). Set PGHOSTADDR to
 # the forwarded address and keep PGHOST as the RDS endpoint name: libpq then connects to PGHOSTADDR
 # and verifies the certificate against PGHOST.
 #

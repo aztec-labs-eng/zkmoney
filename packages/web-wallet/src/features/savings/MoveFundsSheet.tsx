@@ -38,6 +38,7 @@ import { Modal } from "../../ui/Modal"
 import { Warning } from "../../ui/Warning"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
+import { SavingsTermsAccept } from "./SavingsTerms"
 import { useBusyLabel } from "../operations/operations"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { useUserFlowActive } from "../provingGate"
@@ -118,6 +119,9 @@ export function MoveFundsSheet({
   const [quoting, setQuoting] = useState(false)
   /** Why the review shows figures other than the ones confirmed. */
   const [requoted, setRequoted] = useState<string>()
+  // A move in needs the terms accepted here, each time; a move out is the user's own funds coming back.
+  const [accepted, setAccepted] = useState(false)
+  const termsNeeded = direction === "in" && !accepted
   const cancelled = useRef(false)
   const left = useRef(false)
   const outcome = useProvingOutcome("savings")
@@ -445,11 +449,14 @@ export function MoveFundsSheet({
             {current?.error && <span className="ww-pay__error">{current.error}</span>}
             {requoted && <Warning tone="warning" title={requoted} />}
             <p className="ww-sheet__note">Keep this tab open until the move is sent.</p>
+            {direction === "in" && (
+              <SavingsTermsAccept accepted={accepted} onChange={setAccepted} />
+            )}
           </div>
           <SponsoredActionNotice reason={unsponsored} />
           <PrimaryGradientButton
             title={busy ? busyLabel : "Confirm move"}
-            isDisabled={!valid || busy || !!unsponsored}
+            isDisabled={!valid || busy || !!unsponsored || termsNeeded}
             onClick={run}
             style={{ width: "100%" }}
           />

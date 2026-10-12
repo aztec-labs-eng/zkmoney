@@ -55,6 +55,7 @@ const h = vi.hoisted(() => ({
   registeredOwner: vi.fn(),
   heldName: vi.fn(),
   derive: vi.fn(),
+  seededSalt: vi.fn(async (): Promise<Hex | undefined> => undefined),
   buildSweep: vi.fn(),
   send: vi.fn(),
   wait: vi.fn(),
@@ -121,6 +122,7 @@ vi.mock("../src/features/onboarding/registrationTerms", async (original) => ({
 vi.mock("../src/features/onboarding/registrationDepositSeed", () => ({
   makeRegistrationDepositSeeder: () => vi.fn().mockResolvedValue(undefined),
   healRegistrationDeposits: vi.fn(),
+  seededRegistrationSalt: h.seededSalt,
 }))
 vi.mock("../src/features/onboarding/webRegistrationBroadcast", () => ({
   createWebRegistrationBroadcaster: () => h.broadcast,
@@ -348,6 +350,26 @@ describe("refund then restart the earned registration", () => {
     expect(h.send).toHaveBeenCalledWith(OWNER, "0x1234")
     expect(getPendingStore().get(OWNER)?.sweepTxHash).toBe(HASH)
   })
+  it("sweeps an address shown before the wallet's salt key, from the salt seeded with it", async () => {
+    const record = await fundedReplacement()
+    const seeded = `0x${"99".repeat(32)}` as Hex
+    const shown = await h.derive()
+    // The wallet's key now derives another address; only the seeded salt lands on this one.
+    h.derive.mockImplementation(async ({ sharedSecretSalt }: { sharedSecretSalt?: Hex }) =>
+      sharedSecretSalt === seeded ? shown : { ...shown, sipaAddress: OWNER },
+    )
+    await expect(manualRegistrationSweep(record, { keys })).rejects.toThrow(
+      "different deposit address",
+    )
+    h.seededSalt.mockResolvedValueOnce(seeded)
+    await expect(manualRegistrationSweep(record, { keys })).resolves.toBe(HASH)
+    expect(h.seededSalt).toHaveBeenLastCalledWith(NEW)
+    expect(h.buildSweep).toHaveBeenCalledWith(
+      expect.objectContaining({ sipaAddress: NEW }),
+      expect.anything(),
+    )
+  })
+
   describe("the capacity gate", () => {
     const blocked: SipaProcessingState = {
       reason: {
