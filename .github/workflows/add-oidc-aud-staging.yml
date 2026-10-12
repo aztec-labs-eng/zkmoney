@@ -34,14 +34,14 @@ jobs:
     environment: staging
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22 }
       - uses: ./.github/actions/setup-pnpm
         with:
@@ -53,13 +53,13 @@ jobs:
       # @obsidion/contracts top-level imports gitignored Noir JSON artifacts.
       - name: Cache Aztec installation
         id: cache-aztec
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.aztec
           key: aztec-installation-${{ env.AZTEC_VERSION }}
 
       - name: Install Foundry
-        uses: foundry-rs/foundry-toolchain@v1
+        uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1.9.1
 
       - name: Install Aztec
         if: steps.cache-aztec.outputs.cache-hit != 'true'
@@ -79,7 +79,7 @@ jobs:
         run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Noir package store
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .noir-store
           key: ${{ steps.store-key.outputs.key }}
@@ -115,7 +115,7 @@ jobs:
           pnpm --filter '@obsidion/sdk...' --filter '@obsidion/config-client...' --filter '!@oxide/*' -r --if-present run build
 
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: us-east-1

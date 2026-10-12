@@ -94,13 +94,13 @@ jobs:
           done
           [ -z "$missing" ] || { echo "::error::Preview environment variables unset or placeholders:$missing"; exit 1; }
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Nothing here needs a token; do not leave one where install lifecycle scripts can read it.
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
       - uses: ./.github/actions/setup-pnpm
@@ -120,7 +120,7 @@ jobs:
       # whose eligibility inputs are unchanged restores the artifact instead of recomputing it.
       # The generator still checks what it restored against the committed anchor.
       - name: Cache the eligibility artifact
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: packages/launch-campaign-web/public/eligibility
           key: eligibility-artifact-${{ hashFiles('packages/launch-campaign-web/lib/eligibility/data/**') }}
@@ -144,7 +144,7 @@ jobs:
           printf '%s\n' "$TARGET" > packages/launch-campaign-web/dist/preview-target.txt
 
       - name: Upload bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: launch-campaign-preview-dist
           path: packages/launch-campaign-web/dist
