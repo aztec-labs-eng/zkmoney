@@ -173,6 +173,10 @@ export function assertProdOxideTuple(
     if (tuple.skyEscrowFactory !== undefined) {
       requireNonZeroL1Address(tuple.skyEscrowFactory, "skyEscrowFactory")
     }
+    for (const field of ["stakeEscrowFactory", "stakeVault", "stakeExitQueue"] as const) {
+      const value = tuple[field]
+      if (value !== undefined) requireNonZeroL1Address(value, field)
+    }
   }
   if (opts.expectedGitSha && tuple.gitSha !== opts.expectedGitSha) {
     throw new OxideManifestValidationError(
@@ -300,6 +304,9 @@ export function parseDeployment(entry: Record<string, unknown>): {
     frozenDepositRefundVkSha256: optionalString(entry.frozenDepositRefundVkSha256),
     swapEscrowFactoryV2: optionalString(entry.swapEscrowFactoryV2),
     skyEscrowFactory: optionalString(entry.skyEscrowFactory),
+    stakeEscrowFactory: optionalString(entry.stakeEscrowFactory),
+    stakeVault: optionalString(entry.stakeVault),
+    stakeExitQueue: optionalString(entry.stakeExitQueue),
     operationExecutor: optionalString(entry.operationExecutor),
     fpcFunder: optionalString(entry.fpcFunder),
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),

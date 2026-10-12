@@ -224,6 +224,13 @@ export interface OxideEnvTuple {
   swapEscrowFactoryV2?: string
   /** L1 SkyEscrowFactory that moves funds between this deployment and its Sky savings deployment. */
   skyEscrowFactory?: string
+  /** L1 StakeEscrowFactory for stake-on-withdraw: a withdrawal into its escrow swaps the DAI to the staking asset and
+   *  deposits it into `stakeVault`. Without it, and `stakeVault`, the wallet offers no staking. */
+  stakeEscrowFactory?: string
+  /** L1 Morpho Vault V2 the stake escrow deposits into: an ERC-4626 vault of the staking asset (AZTEC). */
+  stakeVault?: string
+  /** L1 ExitQueue for `stakeVault`: shares wait there when the vault holds too little idle AZTEC to redeem them. */
+  stakeExitQueue?: string
   /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. The swap-on-withdraw
    *  tip is priced by simulating the relayer's exact `execute` call against it. */
   operationExecutor?: string

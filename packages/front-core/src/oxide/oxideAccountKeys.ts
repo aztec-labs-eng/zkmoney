@@ -137,3 +137,19 @@ export function deriveSkyEscrowSalts(
     )
   return { recipient: salt("recipient"), recovery: salt("recovery") }
 }
+
+/**
+ * The bootstrap EOA of the wallet's staking account: a second OxideAccount, separate from the account that holds the
+ * zk.money name, so the vault position is not publicly tied to the name. One per wallet, re-derived from the secret.
+ */
+export function deriveStakingBootstrapKey(masterSecret: FieldLike): PrivateKeyAccount {
+  return privateKeyToAccount(bytes32(deriveScalar(masterSecret, "oxide:staking-account-bootstrap", secp256k1.CURVE.n)))
+}
+
+/** The salt hiding the recovery account in a stake escrow's `recoveryCommitment`, as for a swap escrow. */
+export function deriveStakeEscrowRecoverySalt(masterSecret: FieldLike, nonce: Hex): Fr {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(nonce)) {
+    throw new Error("deriveStakeEscrowRecoverySalt: nonce must be 0x-prefixed 32-byte hex")
+  }
+  return new Fr(deriveScalar(masterSecret, `oxide:stake-escrow-recovery-salt:${nonce.toLowerCase()}`, Fr.MODULUS))
+}

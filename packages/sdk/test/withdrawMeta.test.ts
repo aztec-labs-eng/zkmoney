@@ -3,6 +3,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { getAddress, type Address, type Hex } from "viem"
 import { SkyRoute, predictSkyEscrowAddressLocally } from "@oxide/experiments/sky/sky_savings.js"
+import { predictStakeEscrowAddressLocally, stakeEscrowArgs } from "@oxide/experiments/stake/stake_escrow.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { WITHDRAW_META_LEN, emptyWithdrawMeta } from "@obsidion/core/constants"
 import { SwapRoute } from "@oxide/l1-contracts"
@@ -11,12 +12,14 @@ import {
   buildWithdrawMeta,
   decodeWithdrawMeta,
   type SkyWithdrawMeta,
+  type StakeWithdrawMeta,
   type SwapWithdrawMeta,
   type WithdrawGroupMeta,
 } from "../src/services/withdrawMeta.js"
 import {
   createWithdrawEventSource,
   skyMetaForEscrow,
+  stakeMetaForEscrow,
   swapMetaForEscrow,
 } from "../src/services/withdrawEventSource.js"
 import type { ObsidionWallet } from "../src/obsidion/ObsidionWallet.js"
@@ -485,5 +488,46 @@ describe("createWithdrawEventSource", () => {
       buildWithdrawMeta({ recipient: RECIPIENT, swap: SWAP, group: GROUP }),
     )
     expect(event).toMatchObject({ l1Recipient: RECIPIENT, swap: undefined, group: GROUP })
+  })
+})
+
+const STAKE: StakeWithdrawMeta = {
+  factory: getAddress("0x00000000000000000000000000000000000fac71"),
+  receiver: getAddress("0x0000000000000000000000000000000000057a4e"),
+  minShares: 48_500n * 10n ** 18n,
+  recoveryCommitment: `0x${"0".repeat(63)}5`,
+  relayerTip: 4n * 10n ** 18n,
+  nonce: `0x${"0".repeat(62)}77`,
+}
+const STAKE_ESCROW = getAddress(
+  predictStakeEscrowAddressLocally(STAKE.factory, stakeEscrowArgs(STAKE)),
+)
+
+describe("stake withdraw meta", () => {
+  it("round-trips a stake and its escrow", () => {
+    const meta = buildWithdrawMeta({ recipient: STAKE_ESCROW, stake: STAKE })
+    expect(decodeWithdrawMeta(meta)).toEqual({ recipient: STAKE_ESCROW, stake: STAKE })
+  })
+
+  it("fits the largest minimum share count", () => {
+    const stake = { ...STAKE, minShares: 2n ** 256n - 1n }
+    expect(decodeWithdrawMeta(buildWithdrawMeta({ recipient: STAKE_ESCROW, stake }))).toEqual({
+      recipient: STAKE_ESCROW,
+      stake,
+    })
+  })
+
+  it("is not read as a swap or a Sky move", () => {
+    const decoded = decodeWithdrawMeta(buildWithdrawMeta({ stake: STAKE }))
+    expect(decoded.swap).toBe(undefined)
+    expect(decoded.sky).toBe(undefined)
+  })
+})
+
+describe("stakeMetaForEscrow", () => {
+  it("keeps the meta whose args derive the escrow the burn paid, and drops any other", () => {
+    expect(stakeMetaForEscrow(STAKE, STAKE_ESCROW)).toEqual(STAKE)
+    expect(stakeMetaForEscrow({ ...STAKE, minShares: 1n }, STAKE_ESCROW)).toBe(undefined)
+    expect(stakeMetaForEscrow(undefined, STAKE_ESCROW)).toBe(undefined)
   })
 })

@@ -65,6 +65,37 @@ test("loadOxideManifestTuple reads the deployment's Sky escrow factory", async (
   assert.equal(tuple.skyEscrowFactory, factory)
 })
 
+test("loadOxideManifestTuple reads the deployment's staking contracts", async () => {
+  const stake = {
+    stakeEscrowFactory: "0x00000000000000000000000000000000000000a1",
+    stakeVault: "0x00000000000000000000000000000000000000a2",
+    stakeExitQueue: "0x00000000000000000000000000000000000000a3",
+  }
+  const tuple = await loadOxideManifestTuple({
+    manifestUrl: MANIFEST_URL,
+    portal: PORTAL,
+    network: Network.TESTNET,
+    fetchImpl: jsonFetch(manifest(stake)),
+  })
+
+  assert.equal(tuple.stakeEscrowFactory, stake.stakeEscrowFactory)
+  assert.equal(tuple.stakeVault, stake.stakeVault)
+  assert.equal(tuple.stakeExitQueue, stake.stakeExitQueue)
+})
+
+test("loadOxideManifestTuple rejects a zero staking address on mainnet", async () => {
+  await assert.rejects(
+    loadOxideManifestTuple({
+      manifestUrl: MANIFEST_URL,
+      portal: PORTAL,
+      network: Network.MAINNET,
+      expectedGitSha: GIT_SHA,
+      fetchImpl: jsonFetch(manifest({ stakeVault: "0x0000000000000000000000000000000000000000" })),
+    }),
+    /stakeVault/,
+  )
+})
+
 test("loadOxideManifestTuple gates and overlays the pinned mainnet entry", async () => {
   const tuple = await loadOxideManifestTuple({
     manifestUrl: MANIFEST_URL,

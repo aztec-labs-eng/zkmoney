@@ -16,12 +16,13 @@
  *               0x08 group id (16 bytes), 0x09 group leg (1 byte: 0x01 gas, 0x02 funds),
  *               0x0a Sky route (1 byte, the escrow's `SkyRoute`), 0x0b Sky recipient
  *               commitment (32 bytes), 0x0c swap daiForGas, 0x0d swap minEthForGas (1-32 bytes,
- *               uint256 big-endian, written only when nonzero)
+ *               uint256 big-endian, written only when nonzero), 0x0e stake receiver (20 bytes),
+ *               0x0f stake minimum shares (1-32 bytes, uint256 big-endian)
  *   then        0x00 terminator, zero fill
  *
  * The group entries label the two burns of a fresh-address withdrawal so a rescan pairs them.
  * A swap burn with a group uses 193 of the 217 bytes, one with both gas entries at most 194 (each
- * fits 9 bytes, since `daiForGas` is at most 50 DAI), and a Sky burn 184.
+ * fits 9 bytes, since `daiForGas` is at most 50 DAI), a Sky burn 184, and a stake burn at most 203.
  *
  * Decoding is total — any input yields a (possibly empty) WithdrawMeta, never a throw — and a swap
  * or Sky move is reported only when all six of its required entries are present and well-formed, a
@@ -56,6 +57,8 @@ const TYPE_SKY_ROUTE = 0x0a
 const TYPE_RECIPIENT_COMMITMENT = 0x0b
 const TYPE_DAI_FOR_GAS = 0x0c
 const TYPE_MIN_ETH_FOR_GAS = 0x0d
+const TYPE_STAKE_RECEIVER = 0x0e
+const TYPE_STAKE_MIN_SHARES = 0x0f
 
 const ADDRESS_LEN = 20
 const WORD_LEN = 32
@@ -92,6 +95,18 @@ export interface SkyWithdrawMeta {
   nonce: Hex
 }
 
+/** What a stake-on-withdraw's escrow address commits to, beside the escrow itself. */
+export interface StakeWithdrawMeta {
+  /** The `StakeEscrowFactory` the escrow address was derived from. */
+  factory: Address
+  /** The staking account the vault mints shares to. */
+  receiver: Address
+  minShares: bigint
+  recoveryCommitment: Hex
+  relayerTip: bigint
+  nonce: Hex
+}
+
 /** The fresh-address withdrawal a burn belongs to, and which of its two legs it is. */
 export interface WithdrawGroupMeta {
   /** 16 random bytes as 0x-hex, shared by both legs. */
@@ -104,6 +119,7 @@ export interface WithdrawMeta {
   recipient?: Address
   swap?: SwapWithdrawMeta
   sky?: SkyWithdrawMeta
+  stake?: StakeWithdrawMeta
   group?: WithdrawGroupMeta
 }
 
@@ -143,6 +159,15 @@ export function buildWithdrawMeta(input: WithdrawMeta): Fr[] {
     put(TYPE_RELAYER_TIP, wordBytes(sky.relayerTip))
     put(TYPE_ESCROW_NONCE, hexBytes(sky.nonce, WORD_LEN, "nonce"))
   }
+  if (input.stake) {
+    const { stake } = input
+    put(TYPE_STAKE_RECEIVER, addressBytes(stake.receiver, "receiver"))
+    put(TYPE_ESCROW_FACTORY, addressBytes(stake.factory, "factory"))
+    put(TYPE_STAKE_MIN_SHARES, uintBytes(stake.minShares))
+    put(TYPE_RECOVERY_COMMITMENT, hexBytes(stake.recoveryCommitment, WORD_LEN, "recoveryCommitment"))
+    put(TYPE_RELAYER_TIP, wordBytes(stake.relayerTip))
+    put(TYPE_ESCROW_NONCE, hexBytes(stake.nonce, WORD_LEN, "nonce"))
+  }
   if (input.group) {
     put(TYPE_GROUP_ID, hexBytes(input.group.id, GROUP_ID_LEN, "group id"))
     put(TYPE_GROUP_LEG, Buffer.from([groupLegByte(input.group.leg)]))
@@ -168,6 +193,8 @@ export function decodeWithdrawMeta(meta: readonly FieldLike[] | undefined): With
   let recipientCommitment: Hex | undefined
   let daiForGas: bigint | undefined
   let minEthForGas: bigint | undefined
+  let stakeReceiver: Address | undefined
+  let stakeMinShares: bigint | undefined
   let recipient: Address | undefined
   let groupId: Hex | undefined
   let groupLeg: WithdrawalGroupLeg | undefined
@@ -217,6 +244,10 @@ export function decodeWithdrawMeta(meta: readonly FieldLike[] | undefined): With
       daiForGas = BigInt(`0x${value.toString("hex")}`)
     } else if (type === TYPE_MIN_ETH_FOR_GAS && minEthForGas === undefined && isUintLen(len)) {
       minEthForGas = BigInt(`0x${value.toString("hex")}`)
+    } else if (type === TYPE_STAKE_RECEIVER && stakeReceiver === undefined && len === ADDRESS_LEN) {
+      stakeReceiver = nonZeroAddress(value)
+    } else if (type === TYPE_STAKE_MIN_SHARES && stakeMinShares === undefined && isUintLen(len)) {
+      stakeMinShares = BigInt(`0x${value.toString("hex")}`)
     }
     pos = end
   }
@@ -231,10 +262,20 @@ export function decodeWithdrawMeta(meta: readonly FieldLike[] | undefined): With
     relayerTip,
     nonce,
   }
+  const stake = {
+    factory,
+    receiver: stakeReceiver,
+    minShares: stakeMinShares ?? 0n,
+    recoveryCommitment,
+    relayerTip,
+    nonce,
+  }
+  const noOtherEscrow = swap.output === undefined && skyRoute === undefined
   return {
     ...(recipient ? { recipient } : {}),
     ...(isSwapMeta(swap) ? { swap } : {}),
     ...(swap.output === undefined && isSkyMeta(sky) ? { sky } : {}),
+    ...(noOtherEscrow && isStakeMeta(stake) ? { stake } : {}),
     ...(groupId && groupLeg ? { group: { id: groupId, leg: groupLeg } } : {}),
   }
 }
@@ -251,6 +292,16 @@ function isSkyMeta(sky: Partial<SkyWithdrawMeta>): sky is SkyWithdrawMeta {
     sky.recoveryCommitment !== undefined &&
     sky.relayerTip !== undefined &&
     sky.nonce !== undefined
+  )
+}
+
+function isStakeMeta(stake: Partial<StakeWithdrawMeta>): stake is StakeWithdrawMeta {
+  return (
+    stake.factory !== undefined &&
+    stake.receiver !== undefined &&
+    stake.recoveryCommitment !== undefined &&
+    stake.relayerTip !== undefined &&
+    stake.nonce !== undefined
   )
 }
 

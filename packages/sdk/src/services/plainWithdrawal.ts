@@ -5,6 +5,10 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import { encodeWithdrawalBroadcast } from "@oxide/l1-contracts"
 import { predictSkyEscrowAddressLocally } from "@oxide/experiments/sky/sky_savings.js"
 import {
+  predictStakeEscrowAddressLocally,
+  stakeEscrowArgs,
+} from "@oxide/experiments/stake/stake_escrow.js"
+import {
   broadcastL1Operation,
   broadcastL1OperationPair,
 } from "@oxide/oxide-client/broadcaster_calls.js"
@@ -33,7 +37,7 @@ import type {
   WithdrawOperation,
 } from "../oxide/plainWithdrawal.js"
 import { swapOutputForRoute, type SwapOnWithdrawPlan } from "../oxide/swapOnWithdraw.js"
-import { buildWithdrawMeta, type SkyWithdrawMeta } from "./withdrawMeta.js"
+import { buildWithdrawMeta, type SkyWithdrawMeta, type StakeWithdrawMeta } from "./withdrawMeta.js"
 
 export type WithdrawalDeployment = Pick<
   OxideEnvTuple,
@@ -61,7 +65,8 @@ export interface WithdrawalOptions {
    * An escrow oxide-client built (Sky savings): the burn pays `escrow` under its `userPayload`,
    * and the escrow's `l1Operation` rides the burn tx. `broadcaster` is the L2 broadcaster of the
    * deployment whose relayer runs it; absent, the run pairs with the release on the source's.
-   * `sky` is what the escrow address commits to, kept in the burn's meta for a rescan.
+   * `sky` (a Sky move) or `stake` (a stake-on-withdraw) is what the escrow address commits to, kept in the burn's
+   * meta for a rescan.
    */
   escrow?: {
     escrow: EthAddress
@@ -69,6 +74,7 @@ export interface WithdrawalOptions {
     l1Operation: BroadcastL1Operation
     broadcaster?: string
     sky?: SkyWithdrawMeta
+    stake?: StakeWithdrawMeta
   }
 }
 
@@ -132,7 +138,7 @@ export async function planPayout(
   const plainWithdrawal = { executor, ...options.portal }
 
   if (options.escrow) {
-    const { escrow, userPayload, l1Operation: run, broadcaster: runner, sky } = options.escrow
+    const { escrow, userPayload, l1Operation: run, broadcaster: runner, sky, stake } = options.escrow
     if (!escrow.equals(burn.recipient)) {
       throw new Error("The escrow differs from the withdrawal destination")
     }
@@ -142,6 +148,9 @@ export async function planPayout(
     ) {
       throw new Error("The Sky escrow args do not derive the withdrawal destination")
     }
+    if (stake && !EthAddress.fromString(predictStakeEscrowAddressLocally(stake.factory, stakeArgsOf(stake))).equals(escrow)) {
+      throw new Error("The stake escrow args do not derive the withdrawal destination")
+    }
     const paired = !runner || runner.toLowerCase() === tuple.l2Broadcaster.toLowerCase()
     return {
       plainWithdrawal,
@@ -149,6 +158,7 @@ export async function planPayout(
       meta: buildWithdrawMeta({
         recipient: getAddress(escrow.toString()),
         sky,
+        stake,
       }),
       broadcasts: paired
         ? [broadcastL1OperationPair(broadcaster, [release, run])]
@@ -269,4 +279,14 @@ export async function registerBroadcaster(
     Promise.resolve(artifact),
   )
   return BroadcasterContract.at(address, artifact, wallet)
+}
+
+function stakeArgsOf(stake: StakeWithdrawMeta) {
+  return stakeEscrowArgs({
+    receiver: stake.receiver,
+    minShares: stake.minShares,
+    recoveryCommitment: stake.recoveryCommitment,
+    relayerTip: stake.relayerTip,
+    nonce: stake.nonce,
+  })
 }

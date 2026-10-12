@@ -8,6 +8,10 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { BlockNumber } from "@aztec/foundation/branded-types"
 import { predictSkyEscrowAddressLocally } from "@oxide/experiments/sky/sky_savings.js"
+import {
+  predictStakeEscrowAddressLocally,
+  stakeEscrowArgs,
+} from "@oxide/experiments/stake/stake_escrow.js"
 import type { Address } from "viem"
 import { OxideTokenContract, type Withdraw as WithdrawEvent } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
@@ -20,6 +24,7 @@ import {
 import {
   decodeWithdrawMeta,
   type SkyWithdrawMeta,
+  type StakeWithdrawMeta,
   type SwapWithdrawMeta,
   type WithdrawGroupMeta,
 } from "./withdrawMeta.js"
@@ -37,6 +42,8 @@ export interface ScannedWithdrawEvent {
   swap?: ScannedSwap
   /** The Sky savings move the burn funds, on the same condition. */
   sky?: SkyWithdrawMeta
+  /** The stake-on-withdraw the burn funds, on the same condition. */
+  stake?: StakeWithdrawMeta
   /** The fresh-address withdrawal the burn belongs to, as its meta labels it. */
   group?: WithdrawGroupMeta
 }
@@ -92,6 +99,25 @@ export function skyMetaForEscrow(
   return predicted.toLowerCase() === escrow.toLowerCase() ? sky : undefined
 }
 
+/** `stake` when its args derive `escrow` from its factory, else undefined, as for a swap. */
+export function stakeMetaForEscrow(
+  stake: StakeWithdrawMeta | undefined,
+  escrow: Address,
+): StakeWithdrawMeta | undefined {
+  if (!stake) return undefined
+  const predicted = predictStakeEscrowAddressLocally(
+    stake.factory,
+    stakeEscrowArgs({
+      receiver: stake.receiver,
+      minShares: stake.minShares,
+      recoveryCommitment: stake.recoveryCommitment,
+      relayerTip: stake.relayerTip,
+      nonce: stake.nonce,
+    }),
+  )
+  return predicted.toLowerCase() === escrow.toLowerCase() ? stake : undefined
+}
+
 export function createWithdrawEventSource(deps: {
   wallet: ObsidionWallet
   tokenAddress: string
@@ -120,6 +146,7 @@ export function createWithdrawEventSource(deps: {
           amount: BigInt(event.amount),
           swap: meta.recipient ? swapMetaForEscrow(meta.swap, meta.recipient) : undefined,
           sky: meta.recipient ? skyMetaForEscrow(meta.sky, meta.recipient) : undefined,
+          stake: meta.recipient ? stakeMetaForEscrow(meta.stake, meta.recipient) : undefined,
           group: meta.group,
         }
       })
