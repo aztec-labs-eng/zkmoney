@@ -9,7 +9,7 @@
  *
  * Places that restate these figures by hand:
  *
- * - `iac/docs/{staging,prod}-deploy-runbook.md` schedule snippets
+ * - `iac/docs/services.md` schedule snippets
  * - `iac/secrets/manifest.json` schedule defaults
  * - `packages/backend/account-service/.env.example`
  * - `packages/tooling/sandbox-env/scripts/sandboxRegistration.ts` sandbox constants

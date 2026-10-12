@@ -1,52 +1,45 @@
-# core-backend
+# core
 
-The foundational shared layer for the staging and prod tiers: VPC, ALB,
-RDS Postgres, ECS cluster. Everything below the per-service layer.
-
-This is a composite module. It exists as one unit because the four pieces
-are tightly coupled (the ALB lives in the VPC, the ECS cluster runs in
-the VPC, RDS sits in the VPC's private subnets) and we always deploy them
-together. The per-service `ecs-service` / `ecs-worker` / `scheduled-task`
-modules consume this module's outputs.
+The shared foundation of a tier: VPC, ALB, RDS Postgres, ECS cluster and the shared task execution role. These four are always deployed together and depend on each other, so they are one module. `app-tier` calls it once per tier.
 
 ## What it creates
 
-| Resource              | Notes                                                                              |
-| --------------------- | ---------------------------------------------------------------------------------- |
-| VPC                   | /16, two AZs, public + private subnets, single NAT gateway (cost-optimized)        |
-| ALB                   | Internet-facing, HTTPS-only, default 404; per-service rules attach to its listener |
-| RDS Postgres          | Single-AZ for staging, Multi-AZ when `db_multi_az = true`; managed master password |
-| ECS Fargate cluster   | Container Insights on, Fargate + Fargate Spot capacity providers                   |
-| Task execution role   | Shared across services; pulls ECR + writes CloudWatch logs                         |
+| Resource | Details |
+| --- | --- |
+| VPC `obsidion-<env>-vpc` | `10.0.0.0/16`, two AZs. Public `10.0.0.0/24`, `10.0.1.0/24`; private `10.0.10.0/24`, `10.0.11.0/24`. Free S3 gateway endpoint |
+| NAT | One gateway (`single_nat_gateway = true`, dev and staging) or one per AZ (prod) |
+| ALB `obsidion-<env>-alb` | Internet-facing, HTTPS only (TLS 1.3/1.2 policy), default fixed 404; security group admits only the CloudFront origin prefix list. Service rules attach to its listener |
+| RDS `obsidion-<env>-db` | Postgres 16, gp3 20 GB growing to 100 GB, encrypted, 7-day backups, deletion protection, Performance Insights. Master password managed by RDS in Secrets Manager |
+| ECS cluster `obsidion-<env>-cluster` | Container Insights on. Capacity providers FARGATE, plus FARGATE_SPOT when `ecs_enable_fargate_spot` |
+| Task execution role | Shared; pulls from ECR and writes logs |
+| Security groups | ALB, tasks (open to the ALB and to each other), RDS (5432 from tasks) |
 
-## What it deliberately does NOT create
+Per tier (set in `iac/zkmoney-app/environment.tf`):
 
-- **Per-service Postgres databases and roles.** RDS gives us one master DB.
-  The per-service DBs (`account_service`, `zkmoney_api`)
-  and their LOGIN roles are created by a separate
-  bootstrap step using the `postgresql` provider, run from inside the VPC
-  (bastion or runner). Not in this module because doing it here would
-  require TF itself to have network reachability to a private-subnet RDS,
-  which complicates every `terraform plan`.
-- **VPC interface endpoints** (ECR / Secrets Manager / Logs). Cost per-AZ
-  per-hour and only beat NAT pricing at non-trivial scale. Revisit at prod.
-- **ACM certificates.** The HTTPS listener takes a cert ARN as input; the
-  cert is provisioned out-of-band so it can be reused across distributions.
+| | dev, staging | prod |
+| --- | --- | --- |
+| NAT gateways | 1 | 2 |
+| RDS | `db.t4g.micro`, single-AZ | `db.m7g.large`, Multi-AZ, changes apply immediately |
+| Fargate Spot | on | off |
+| ALB idle timeout | 60 s | 180 s |
 
-## Outputs (what the per-service modules consume)
+## Not created here
 
-- `vpc_id`, `private_subnet_ids` — for task ENIs and the RDS subnet group
-- `alb_https_listener_arn`, `alb_security_group_id` — for `aws_lb_listener_rule` + ENI ingress
-- `ecs_cluster_arn`, `ecs_task_execution_role_arn` — for `aws_ecs_service`
-- `rds_endpoint`, `rds_port`, `rds_security_group_id`, `rds_master_secret_arn` — for service runtime configs
+- **Per-service databases and logins.** `iac/scripts/rds-bootstrap.sh` creates them from the bastion, so Terraform never needs a network path to a private RDS.
+- **Certificates.** `app-tier/dns.tf` creates them and passes the ALB's in.
+- **Interface VPC endpoints.** ECR, SSM and logs traffic goes through NAT, which is cheaper at this scale.
 
-## Cost notes (staging defaults)
+## Outputs
 
-- 1× NAT gateway: ~$32/mo + data
-- 1× ALB: ~$22/mo + LCU
-- `db.t4g.micro` single-AZ: ~$13/mo
-- ECS Fargate: pay-per-task; cluster itself is free
-- Container Insights: ~$0.30/GB ingested
+`vpc_id`, `private_subnet_ids`, `public_subnet_ids`, `nat_public_ips`, `alb_arn`, `alb_dns_name`, `alb_https_listener_arn`, `alb_security_group_id`, `rds_endpoint`, `rds_port`, `rds_security_group_id`, `rds_master_secret_arn`, `ecs_cluster_arn`, `ecs_cluster_name`, `ecs_task_execution_role_arn`, `ecs_tasks_security_group_id`.
 
-For prod, flip `db_multi_az = true`, `single_nat_gateway = false`, and pick
-a real instance class (`db.t4g.small` minimum).
+## Rough monthly cost (dev or staging, before traffic)
+
+| Item | Approx. |
+| --- | --- |
+| NAT gateway | $32 plus data |
+| ALB | $22 plus LCUs |
+| RDS `db.t4g.micro` | $13 |
+| Container Insights | $0.30 per GB ingested |
+
+Approximate list prices; prod costs more (two NATs, a larger Multi-AZ database).

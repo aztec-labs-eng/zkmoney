@@ -4,7 +4,7 @@ name: CD — App Tier IAC
 # fmt/validate and the staging plan are ci-infra.yml.
 #
 # The account roots (iac/accounts/**) are not here and have no apply job: they are applied from a
-# workstation. See iac/README.md, "Account infra".
+# workstation. See iac/README.md, "Rules of the road".
 
 on:
   push:
