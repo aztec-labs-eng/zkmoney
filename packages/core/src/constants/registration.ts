@@ -22,7 +22,7 @@ import type { RegistrationKind, RegistrationSchedule } from "../types/registrati
 
 /** The deposit each kind is asked for, 18-dp DAI. */
 export const REGISTRATION_ASK_DEPOSIT_TOTAL: Record<RegistrationKind, bigint> = {
-  standard: 15n * 10n ** 18n,
+  standard: 10n * 10n ** 18n,
   earned_tag: 5n * 10n ** 18n,
 }
 
