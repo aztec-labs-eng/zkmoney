@@ -4095,6 +4095,19 @@
 .ww-choose-name__label {
   color: var(--text-secondary);
 }
+.ww-deposit__confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+.ww-deposit__confirm p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--text-secondary);
+}
 .ww-choose-name__routes {
   display: flex;
   flex-direction: column;

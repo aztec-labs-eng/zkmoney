@@ -145,7 +145,7 @@ describe("DepositScreen — claiming gate", () => {
   let root: Root
 
   async function seedPendingClaim(
-    over: { fundedAt?: number; l1ChainId?: number } = { fundedAt: Date.now() },
+    over: { fundedAt?: number; l1ChainId?: number; broadcast?: boolean } = { fundedAt: Date.now() },
   ) {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
@@ -357,7 +357,7 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("shows the registration's own address from the coins while the name is owed its deposit", async () => {
-    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
+    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId, broadcast: false })
     await render()
     await dismissDisclaimer()
 
@@ -370,6 +370,14 @@ describe("DepositScreen — claiming gate", () => {
     await act(async () => tagRow()!.querySelector("button")!.click())
     expect(document.querySelector("dialog[aria-label='Choose your name']")).not.toBeNull()
     expect(fireEvent).toHaveBeenCalledWith("name_sheet_opened", { screen: "deposit" })
+
+    // No address, and no broadcast, until the drawn tag is kept; keeping it locks the tag.
+    expect(coinRow()).toBeNull()
+    const keep = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Keep @alice",
+    )
+    await act(async () => keep!.click())
+    expect(tagRow()?.textContent).toBe("Your name@alice")
     await act(async () => coinRow()!.click())
     expect(container.innerHTML).toContain(`0x${"5a".repeat(20)}`)
     expect(container.querySelector("[data-testid='activation-sheet']")).toBeNull()

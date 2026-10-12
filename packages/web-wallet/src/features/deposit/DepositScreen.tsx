@@ -14,7 +14,7 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { quotedDepositFee } from "@obsidion/core/constants"
-import { GradientText, Icon, Spinner } from "@obsidion/web-ds"
+import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
 import { useUserFlowActive } from "../provingGate"
@@ -37,6 +37,7 @@ import { noteRegistrationDepositSeen } from "../onboarding/registrationRailSync"
 import { OweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
 import { RegistrationAskLine } from "../onboarding/RegistrationAskLine"
 import { ChooseNameSheet } from "../onboarding/ChooseNameSheet"
+import { confirmRegistrationTag, useRegistrationTagConfirmed } from "../onboarding/openRegistration"
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
 import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -167,6 +168,7 @@ export function DepositScreen() {
   const owed = owedRegistration !== null
   const registration = owedRegistration?.needsCheck === false ? owedRegistration.record : null
   const [choosingName, setChoosingName] = useState(false)
+  const tagConfirmed = useRegistrationTagConfirmed(registration)
   const { obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
   const gateway = getSipaDepositGateway()
@@ -857,42 +859,62 @@ export function DepositScreen() {
                 <div className="ww-deposit__tag" data-testid="deposit-tag-row">
                   <span>Your name</span>
                   <b>@{handle}</b>
-                  <button
-                    type="button"
-                    className="zkm-btn-reset ww-deposit__link"
-                    onClick={() => setChoosingName(true)}
-                  >
-                    Choose your own
-                  </button>
+                  {tagConfirmed ? (
+                    <Icon name="lock" size={14} color="var(--text-secondary)" />
+                  ) : (
+                    <button
+                      type="button"
+                      className="zkm-btn-reset ww-deposit__link"
+                      onClick={() => setChoosingName(true)}
+                    >
+                      Choose your own
+                    </button>
+                  )}
+                </div>
+              )}
+              {owed && !tagConfirmed && registration && (
+                <div className="ww-deposit__confirm" data-testid="deposit-confirm-tag">
+                  <p>
+                    Keep @{handle} or choose your own. Once you confirm, your name can&apos;t change
+                    while it registers.
+                  </p>
+                  <PrimaryGradientButton
+                    title={`Keep @${handle}`}
+                    onClick={() => confirmRegistrationTag(registration)}
+                  />
                 </div>
               )}
               {owed && <RegistrationAskLine />}
-              <p className="ww-deposit__label">Which token are you sending?</p>
-              <div className="ww-deposit__coins">
-                {coins.map((t) => (
-                  <button
-                    key={t.symbol}
-                    type="button"
-                    className="zkm-btn-reset ww-deposit__coin"
-                    data-testid={`deposit-coin-${t.symbol}`}
-                    disabled={busy && !shown}
-                    onClick={() => openSheet(t)}
-                  >
-                    <CoinIcon token={t} />
-                    <span className="ww-deposit__coin-name">
-                      {t.symbol}
-                      <small>{COIN_NAMES[t.symbol] ?? t.symbol}</small>
+              {(!owed || tagConfirmed) && (
+                <>
+                  <p className="ww-deposit__label">Which token are you sending?</p>
+                  <div className="ww-deposit__coins">
+                    {coins.map((t) => (
+                      <button
+                        key={t.symbol}
+                        type="button"
+                        className="zkm-btn-reset ww-deposit__coin"
+                        data-testid={`deposit-coin-${t.symbol}`}
+                        disabled={busy && !shown}
+                        onClick={() => openSheet(t)}
+                      >
+                        <CoinIcon token={t} />
+                        <span className="ww-deposit__coin-name">
+                          {t.symbol}
+                          <small>{COIN_NAMES[t.symbol] ?? t.symbol}</small>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="ww-deposit__network">
+                    <span>
+                      Network
+                      <Icon name="lock" size={14} />
                     </span>
-                  </button>
-                ))}
-              </div>
-              <div className="ww-deposit__network">
-                <span>
-                  Network
-                  <Icon name="lock" size={14} />
-                </span>
-                <b>{chainName}</b>
-              </div>
+                    <b>{chainName}</b>
+                  </div>
+                </>
+              )}
             </div>
             <section className="ww-deposit__info">
               <button
