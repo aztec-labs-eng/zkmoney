@@ -30,6 +30,7 @@ import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, fireOnboardingEvent, lapTimer } from "../../lib/analytics"
+import { landingSource } from "../../lib/trafficSource"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { useHoldEndpoints } from "../../ui/endpointsHold"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
@@ -601,7 +602,10 @@ export function OnboardingScreen({
   const startedAtRef = useRef<number>(performance.now())
   useEffect(() => {
     startedAtRef.current = performance.now()
-    fireOnboardingEvent("onboarding_started", { entry: entryCohort })
+    fireOnboardingEvent("onboarding_started", {
+      entry: entryCohort,
+      source: landingSource(),
+    })
   }, [routeHandle, entryCohort])
   /** Every signup exit into the wallet; the entry is reported for the account's first one only. */
   const enterWallet = () => {

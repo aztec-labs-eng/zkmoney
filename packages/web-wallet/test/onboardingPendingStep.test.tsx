@@ -1576,7 +1576,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     })
     await render("/claim/taga")
     const started = h.fireEvent.mock.calls.filter(([name]) => name === "onboarding_started")
-    expect(started).toEqual([["onboarding_started", { entry: "link" }]])
+    expect(started).toEqual([["onboarding_started", { entry: "link", source: "direct" }]])
     await click("landing-signin")
     await clickDeposit()
     await act(async () => {
