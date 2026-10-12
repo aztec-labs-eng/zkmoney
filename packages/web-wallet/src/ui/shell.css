@@ -4007,6 +4007,10 @@
 .ww-deposit__ask strong {
   color: var(--text-primary);
 }
+.ww-deposit-sheet__head .ww-deposit__ask {
+  align-self: center;
+  text-align: center;
+}
 .ww-deposit__coins {
   display: flex;
   flex-direction: column;
@@ -4093,14 +4097,6 @@
   color: var(--accent-green);
 }
 .ww-choose-name__label {
-  color: var(--text-secondary);
-}
-.ww-choose-name__lock {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-size: 12px;
   color: var(--text-secondary);
 }
 .ww-deposit__confirm {

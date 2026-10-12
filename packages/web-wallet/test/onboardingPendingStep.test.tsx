@@ -3273,7 +3273,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       address: L2_ADDRESS,
       pending: true,
     })
-    expect(h.navigate).toHaveBeenCalledWith("/deposit", { replace: true })
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 })
 

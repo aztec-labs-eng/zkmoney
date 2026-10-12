@@ -89,6 +89,14 @@ export function useNameClaimPending(): boolean {
   })
 }
 
+/** Whether the active wallet's pending tag is already claimed on L1, so it can no longer be lost. */
+export function useNameClaimedOnL1(): boolean {
+  return useSyncExternalStore(subscribeRegistrationStage, () => {
+    const open = openRegistration()
+    return open !== null && (open.stage === "crediting" || open.stage === "registered")
+  })
+}
+
 /** `readRegistrationStage` for one record, kept current. Null without a record. */
 export function useRegistrationStage(record: PendingRegistrationRecord): RegistrationStage
 export function useRegistrationStage(

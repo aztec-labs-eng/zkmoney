@@ -1026,7 +1026,7 @@ describe("the pinned sign-in", () => {
     expect(h.claimTag.mock.calls[0]![0]).toBe("bob")
     expect(h.saveTerms).toHaveBeenCalledWith(expect.objectContaining({ tag: "bob" }))
     expect(loadWalletIdentity()).toMatchObject({ handle: "bob", address: L2, pending: true })
-    expect(h.navigate).toHaveBeenCalledWith("/deposit", { replace: true })
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(refused()).toBeNull()
     expect(navigatedTo("/claim/alice?resume=1")).toBe(false)
   })
@@ -1039,7 +1039,7 @@ describe("the pinned sign-in", () => {
     await click("sign-in-show-passkeys")
     expect(byTestId("confirm-tag")).toBeNull()
     expect(h.claimTag.mock.calls[0]![0]).toBe("carol")
-    expect(h.navigate).toHaveBeenCalledWith("/deposit", { replace: true })
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
   it("a passkey name no reservation hashes to still asks for the tag", async () => {
@@ -1063,7 +1063,7 @@ describe("the pinned sign-in", () => {
     await click("sign-in-show-passkeys")
     expect(byTestId("confirm-tag")).toBeNull()
     expect(h.claimTag.mock.calls[0]?.[0]).toBe("carol")
-    expect(h.navigate).toHaveBeenCalledWith("/deposit", { replace: true })
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
   it("a key with no reservation its passkey names shows the granted card", async () => {
