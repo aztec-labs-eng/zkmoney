@@ -175,6 +175,9 @@ const type = (value: string) =>
   })
 const button = (label: string) =>
   [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!
+const termsBox = () =>
+  host.querySelector<HTMLInputElement>('.ww-savings__terms input[type="checkbox"]')
+const accept = () => act(() => termsBox()!.click())
 // The debounce, then the quote and the quote of the way back, each a tick of microtasks.
 const settle = () =>
   act(async () => {
@@ -196,6 +199,7 @@ describe("MoveFundsSheet", () => {
     expect(host.textContent).toContain("Savings receives≈ $8.00")
     act(() => button("Review").click())
     expect(host.textContent).toContain("Confirm move")
+    accept()
     await act(async () => button("Confirm move").click())
     expect(state.move).toHaveBeenCalledWith("in", 10n * ONE, expect.any(Function))
   })
@@ -257,6 +261,7 @@ describe("MoveFundsSheet", () => {
       fee: 3n * ONE,
     }
     state.move.mockRejectedValueOnce(new SavingsQuoteChangedError(higher as never))
+    accept()
     await act(async () => button("Confirm move").click())
     expect(host.textContent).toContain(
       "Fees went up since your review: $3.00 now. Nothing was sent.",
@@ -319,6 +324,7 @@ describe("MoveFundsSheet", () => {
     // The way back is quoted after it, so this is not the last call.
     expect(state.quote).toHaveBeenCalledWith("in", state.balance)
     act(() => button("Review").click())
+    accept()
     await act(async () => button("Confirm move").click())
     expect(state.move).toHaveBeenCalledWith("in", state.balance, expect.any(Function))
   })
@@ -461,9 +467,40 @@ describe("MoveFundsSheet, confirm step", () => {
     expect(state.savingsMoveEta).not.toHaveBeenCalled()
   })
 
+  it("holds Confirm on a move in until the terms are accepted, and links all three", async () => {
+    await review()
+    expect(host.textContent).toContain("Confirm you have read and accept the terms")
+    const links = [...host.querySelectorAll<HTMLAnchorElement>(".ww-savings__terms a")]
+    expect(links.map((a) => a.href)).toEqual([
+      "https://docs.zk.money/terms",
+      "https://docs.sky.money/legal/skybase-international/terms-of-use",
+      "https://docs.sky.money/legal/skybase-international/user-risks",
+    ])
+    expect(links.every((a) => a.target === "_blank")).toBe(true)
+    expect(button("Confirm move").disabled).toBe(true)
+    await act(async () => button("Confirm move").click())
+    expect(state.move).not.toHaveBeenCalled()
+    accept()
+    expect(button("Confirm move").disabled).toBe(false)
+    act(() => termsBox()!.click())
+    expect(button("Confirm move").disabled).toBe(true)
+  })
+
+  it("asks nothing of a move out: the funds are the user's own, coming back", async () => {
+    act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+    type("21")
+    await settle()
+    act(() => button("Review").click())
+    expect(host.textContent).toContain("Confirm move")
+    expect(termsBox()).toBeNull()
+    expect(host.textContent).not.toContain("accept the terms")
+    expect(button("Confirm move").disabled).toBe(false)
+  })
+
   it("hands the sheet off once confirmed; the proof carries on under the bell", async () => {
     state.move.mockReturnValue(new Promise(() => {}))
     await review()
+    accept()
     await act(async () => button("Confirm move").click())
     expect(host.textContent).toContain("Working")
     // The sheet hands off once the ceremony is done; the proof and the send carry on under the bell.

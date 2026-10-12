@@ -4185,6 +4185,23 @@
 .ww-deposit-disclaimer .ww-deposit-warning__again {
   color: #fff;
 }
+/* A move into Savings: the terms, then the box that accepts them, above Confirm. */
+.ww-savings__terms {
+  display: grid;
+  gap: 10px;
+  padding-top: 4px;
+}
+.ww-savings__terms a {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+.ww-savings__terms-accept {
+  align-items: flex-start;
+  color: var(--text-primary);
+}
+.ww-savings__terms-accept input {
+  margin-top: 1px;
+}
 @media (max-width: 640px) {
   .ww-deposit-warning.ww-deposit-sheet {
     padding: 32px 24px;
