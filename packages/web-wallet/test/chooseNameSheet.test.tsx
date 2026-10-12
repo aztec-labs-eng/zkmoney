@@ -84,6 +84,9 @@ describe("ChooseNameSheet", () => {
   it("pays for an available name and goes to Deposit", async () => {
     await open("/settings")
     expect(text()).toContain("@river is available")
+    expect(text()).toContain(
+      "may still be labeled @brave-otter-42 where your browser cannot rename it",
+    )
     expect(text()).toContain("Invite a friendFree")
     expect(text()).toContain("Pay$5")
     await act(async () => pay().click())

@@ -124,6 +124,8 @@ export type EnterResult =
       bootstrap: PrivateKeyAccount
       /** The wire domain a claimed tag hashes under, to name a reservation the caller finds. */
       ensDomain: string
+      /** The tag this credential claimed on this browser; tried before `userHandle`. */
+      usertag?: string
       /** The name the passkey carries, to name that reservation without asking. */
       userHandle?: string
     }
@@ -1206,6 +1208,7 @@ export async function enterWithPasskey(
       account: await adopt(),
       bootstrap: deriveBootstrapKey(msk),
       ensDomain,
+      ...(remembered ? { usertag: remembered } : {}),
       ...(recovered.userHandle ? { userHandle: recovered.userHandle } : {}),
     }
   }

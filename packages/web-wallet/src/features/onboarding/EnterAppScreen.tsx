@@ -262,6 +262,8 @@ export function EnterAppScreen() {
   // inside the wallet counts: as a URL the destination is anyone's to write.
   const next = walletPath(useNextRoute() ?? params.get("next") ?? undefined)
   const handle = normalizeTag(params.get("handle") ?? "") ?? ""
+  /** The passkey's own name, carried over a reload; it names a reservation but never fills the field. */
+  const passkeyName = params.get("named") ?? undefined
   const boundGrantToken = handle && params.get("bound") === "1" ? nameGrantToken(handle) : undefined
   // `strict=1`: a by-tag entry reloaded after switching accounts; only the URL's tag names the claim.
   const strict = params.get("strict") === "1"
@@ -393,7 +395,7 @@ export function EnterAppScreen() {
    * does not, so the reloaded document opens from the cached key instead of asking for another
    * passkey.
    */
-  const enterAgain = (entry: { tag: string; strict: boolean }) => {
+  const enterAgain = (entry: { tag: string; strict: boolean; named?: string }) => {
     const carried = new URLSearchParams(params)
     carried.delete("choose")
     carried.delete("avoid")
@@ -402,6 +404,8 @@ export function EnterAppScreen() {
     else carried.delete("handle")
     if (entry.strict) carried.set("strict", "1")
     else carried.delete("strict")
+    if (entry.named) carried.set("named", entry.named)
+    else carried.delete("named")
     if (next) carried.set("next", next)
     const query = carried.toString()
     return query ? `/enter?${query}` : "/enter"
@@ -413,10 +417,10 @@ export function EnterAppScreen() {
    * that is known — before anything reads a record, and whether the attempt settled, was cancelled
    * or failed after the commit. True when the document is going.
    */
-  const reloadIfSwitched = (entry: Pick<Entry, "tag" | "action">): boolean => {
+  const reloadIfSwitched = (entry: Pick<Entry, "tag" | "action">, named?: string): boolean => {
     if (!storesStale()) return false
     const hinted = entry.action === "enter:by-tag"
-    void leavePage(enterAgain({ tag: entry.tag, strict: hinted || strict }))
+    void leavePage(enterAgain({ tag: entry.tag, strict: hinted || strict, named }))
     return true
   }
 
@@ -505,12 +509,14 @@ export function EnterAppScreen() {
     }
     if (entry.op.signal.aborted) return true
     if (nameHashes.length === 0) return false
-    // The attempt's own tag, then the name the passkey carries: each names the reservation only
-    // where it hashes to one the ledger holds, so an attempt tag that hashes to none still yields
-    // to the passkey's own name rather than burying it.
+    // The attempt's own tag, the tag this browser remembers, then the name the passkey carries: each
+    // names the reservation only where it hashes to one the ledger holds, so a tag that hashes to
+    // none still yields to the next rather than burying it.
+    const carried = result.userHandle ?? passkeyName
     const matched =
       (entry.tag && reservedTagMatch(nameHashes, result.ensDomain, entry.tag)) ||
-      (result.userHandle && reservedTagMatch(nameHashes, result.ensDomain, result.userHandle)) ||
+      (result.usertag && reservedTagMatch(nameHashes, result.ensDomain, result.usertag)) ||
+      (carried && reservedTagMatch(nameHashes, result.ensDomain, carried)) ||
       null
     if (matched) {
       await resumeClaim(result, matched, entry)
@@ -690,13 +696,10 @@ export function EnterAppScreen() {
   /** The branches every sign-in result takes, whichever prompt produced it. */
   const settle = async (result: EnterResult, entry: Entry) => {
     // A reserved recovery commits and reloads to shed record stores this document already read
-    // stale; the passkey's own name rides that reload as the tag, so the re-entry (recovered from
-    // the cache, which carries no name) still names the held reservation.
-    const reloadEntry =
-      !result.entered && result.reason === "unclaimed" && !entry.tag && result.userHandle
-        ? { ...entry, tag: result.userHandle }
-        : entry
-    if (reloadIfSwitched(reloadEntry)) return
+    // stale; the passkey's own name rides that reload, so the re-entry (recovered from the cache,
+    // which carries no name) still names the held reservation.
+    const named = !result.entered && result.reason === "unclaimed" ? result.userHandle : undefined
+    if (reloadIfSwitched(entry, named)) return
     const live = () => !entry.op.signal.aborted
     // An entry is committed by the time it is reported; the identity save and the move into the
     // wallet are still the attempt's, and stop at its cancel.
