@@ -114,6 +114,7 @@ const ProfilePanel =
     ? lazy(() => import("./profiling/ProfilePanel").then((m) => ({ default: m.ProfilePanel })))
     : null
 import { WebSavingsProvider } from "./features/savings/SavingsProvider"
+import { WebStakingProvider } from "./features/staking/StakingProvider"
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
@@ -340,7 +341,9 @@ function WalletGate() {
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
       <WebSavingsProvider>
-        <Outlet />
+        <WebStakingProvider>
+          <Outlet />
+        </WebStakingProvider>
       </WebSavingsProvider>
       {/* Funds-gated: pops the upgrade dialog when a retired deployment still holds value.
           Last so it stacks above any route-level sheet (same z-index, later in DOM). */}

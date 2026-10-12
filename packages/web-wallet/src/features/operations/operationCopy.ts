@@ -65,6 +65,14 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     outcome: "record",
     ...failures(true),
   },
+  "stake": {
+    live: "Staking",
+    failed: "Stake failed",
+    busy: "Waiting for your stake to finish",
+    icon: "arrow.up.right",
+    outcome: "record",
+    ...failures(true),
+  },
   "paylink-create": {
     live: "Creating",
     settled: "Paylink created",

@@ -36,6 +36,9 @@ import { EarningsCalculatorSheet, apyPercent } from "../../features/savings/Earn
 import { MoveFundsSheet } from "../../features/savings/MoveFundsSheet"
 import { SavingsArt } from "../../features/savings/SavingsArt"
 import { SavingsCards } from "../../features/savings/SavingsCards"
+import { StakeSheet } from "../../features/staking/StakeSheet"
+import { StakingCard } from "../../features/staking/StakingCard"
+import { useStaking } from "../../features/staking/stakingState"
 import {
   ESTIMATE_TITLE,
   splitTicking,
@@ -370,6 +373,11 @@ export function HomeScreen() {
     phoneIcon: "send",
     run: () => navigate("/send"),
   }
+  const staking = useStaking()
+  const [stakeOpen, setStakeOpen] = useState(false)
+  const stake: HomeAction[] = staking.source
+    ? [{ title: "Stake", icon: "earn", phoneIcon: "earn", run: () => setStakeOpen(true) }]
+    : []
   const withdraw: HomeAction = {
     title: "Withdraw",
     icon: "tray-withdraw",
@@ -391,12 +399,14 @@ export function HomeScreen() {
         receive,
         send,
         withdraw,
+        ...stake,
       ]
     : [
         { title: "Deposit", icon: "coins", phoneIcon: "coins", run: openDeposit },
         send,
         receive,
         withdraw,
+        ...stake,
       ]
 
   const claimPending = useNameClaimPending()
@@ -513,6 +523,7 @@ export function HomeScreen() {
       </div>
       {!onSavings && <UpgradeBanner />}
       <HomeActions actions={actions} phone={phone} />
+      {!onSavings && <StakingCard hidden={hideBal} onStake={() => setStakeOpen(true)} />}
       {onSavings ? (
         savingsHydrated && savingsEntries.length === 0 ? (
           <div className="ww-home__cta">
@@ -648,6 +659,7 @@ export function HomeScreen() {
 
       {claim.modal}
       {detailModals}
+      {stakeOpen && <StakeSheet onClose={() => setStakeOpen(false)} />}
       {(sheet === "in" || sheet === "out") && (
         <MoveFundsSheet direction={sheet} onClose={() => setSheet(null)} />
       )}
