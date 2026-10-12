@@ -21,21 +21,18 @@ import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { PHONE_CREATION, routeForHints, type GateState, type SheetVariant } from "./ceremonyGate"
 
 /**
- * A label under the reason for the phone. A press opens its tip above the card; a second press,
- * Escape, or a press or focus elsewhere closes it. Never on hover: the pointer often rests here
- * when the sheet appears.
+ * A label under a variant's button. A press opens its tip above the row; a second press, Escape,
+ * or a press or focus elsewhere closes it. Never on hover: the pointer often rests here when the
+ * sheet appears.
  */
 function TipRow({
   mark,
   label,
-  gold,
   testId,
   children,
 }: {
   mark: ReactNode
   label: string
-  /** A warning row: gold, as the warn box is. */
-  gold?: boolean
   testId?: string
   children: ReactNode
 }) {
@@ -68,11 +65,7 @@ function TipRow({
     >
       <button
         type="button"
-        className={
-          gold
-            ? "zkm-btn-reset ww-phone-steps__tiprow-label ww-phone-steps__tiprow-label--gold"
-            : "zkm-btn-reset ww-phone-steps__tiprow-label"
-        }
+        className="zkm-btn-reset ww-phone-steps__tiprow-label"
         aria-describedby={id}
         aria-expanded={open}
         onClick={() => setOpen((was) => !was)}
@@ -80,11 +73,7 @@ function TipRow({
         {mark}
         {label}
       </button>
-      <div
-        className={gold ? "ww-phone-steps__tip ww-phone-steps__tip--gold" : "ww-phone-steps__tip"}
-        role="tooltip"
-        id={id}
-      >
+      <div className="ww-phone-steps__tip" role="tooltip" id={id}>
         {children}
       </div>
     </div>
@@ -95,7 +84,11 @@ function TipRow({
 function SupportedPasskeys({ copy }: { copy: SupportedCopy }) {
   const { label, title, providers, refused } = copy
   return (
-    <TipRow mark={<Icon name="info-circle" size={14} />} label={label}>
+    <TipRow
+      testId="phone-steps-supported"
+      mark={<Icon name="info-circle" size={14} />}
+      label={label}
+    >
       <strong>{title}</strong>
       <ul>
         {providers.map((name) => (
@@ -107,34 +100,15 @@ function SupportedPasskeys({ copy }: { copy: SupportedCopy }) {
   )
 }
 
-/** Why the passkey is the only way in, for a synced passkey and for a key. */
-function PasskeyLoss() {
-  const { label, title, body } = PHONE_STEPS_COPY.loss
+/** Under a variant's button: which passkeys work on it, and the docs link. */
+function Facts({ supported }: { supported: SupportedCopy }) {
   return (
-    <TipRow gold mark={<Icon name="alert-triangle" size={14} />} label={label}>
-      <strong>{title}</strong>
-      {body.map((line) => (
-        <p key={line}>{line}</p>
-      ))}
-    </TipRow>
-  )
-}
-
-/** What to pick when this computer offers to save the passkey: an extension's pop-up, Windows Hello. */
-function ThisComputer({ extension, windows }: { extension: boolean; windows: boolean }) {
-  const { label, title, extension: lines, refused } = PHONE_STEPS_COPY.thisComputer
-  return (
-    <TipRow
-      gold
-      testId="phone-steps-this-computer"
-      mark={<Icon name="alert-triangle" size={14} />}
-      label={label}
-    >
-      <strong>{title}</strong>
-      {extension && lines.map((line) => <p key={line}>{line}</p>)}
-      {windows && <p>{PHONE_HELP_COPY.windows}</p>}
-      <p>{refused}</p>
-    </TipRow>
+    <div className="ww-phone-steps__facts">
+      <SupportedPasskeys copy={supported} />
+      <a className="ww-phone-steps__docs" href={PASSKEYS_DOCS_URL} target="_blank" rel="noreferrer">
+        {PHONE_STEPS_COPY.docsLink}
+      </a>
+    </div>
   )
 }
 
@@ -145,40 +119,6 @@ function StepsNote({ testId, children }: { testId: string; children: string }) {
       <Icon name="info-circle" size={14} />
       {children}
     </p>
-  )
-}
-
-/** The reason box under a variant's button: its "why", the docs link, and the tip rows. */
-function WhyBox({
-  why,
-  supported,
-  thisComputer,
-  children,
-}: {
-  why: { title: string; body: string; link: string }
-  supported: SupportedCopy
-  /** The last tip row, where something on this computer can answer instead of the phone. */
-  thisComputer?: ReactNode
-  children?: ReactNode
-}) {
-  return (
-    <div className="ww-phone-steps__why">
-      <p className="ww-phone-steps__why-title">
-        <Icon name="shield-check" size={16} color="var(--accent-green)" />
-        {why.title}
-      </p>
-      <p className="ww-phone-steps__why-body">
-        {why.body}{" "}
-        <a href={PASSKEYS_DOCS_URL} target="_blank" rel="noreferrer">
-          {why.link}
-        </a>
-        .
-      </p>
-      {children}
-      <SupportedPasskeys copy={supported} />
-      <PasskeyLoss />
-      {thisComputer}
-    </div>
   )
 }
 
@@ -237,19 +177,10 @@ function WarningMark() {
   )
 }
 
-/** The gold box on a sign-up step: what losing the passkey, or the key, means. */
-export function PasskeyWarn({
-  alert,
-  testId,
-  children,
-}: {
-  /** Announced to assistive technology when it appears. */
-  alert?: boolean
-  testId?: string
-  children: ReactNode
-}) {
+/** The gold box on the key variant: what a security key means for the wallet. */
+function PasskeyWarn({ children }: { children: ReactNode }) {
   return (
-    <div className="ww-passkey-warn" role={alert ? "alert" : undefined} data-testid={testId}>
+    <div className="ww-passkey-warn" role="alert">
       <Icon name="alert-triangle" size={16} color="var(--accent-gold)" />
       <div className="ww-passkey-warn__body">{children}</div>
     </div>
@@ -473,7 +404,7 @@ export function PhoneSteps({
             {extensionLineFor(creation)}
           </p>
         )}
-        <WhyBox why={PHONE_STEPS_COPY.local.why} supported={supportedFor(creation)} />
+        <Facts supported={supportedFor(creation)} />
         {alts.map((alt) =>
           alt.hint === "hybrid" ? (
             <AltLink
@@ -522,25 +453,16 @@ export function PhoneSteps({
               <span className="ww-phone-steps__pill">{route!.label}</span>
             </button>
           </div>
-          {/* The Windows line shows twice: under the button here, and in the card's tooltip below. */}
-          {windows && (
-            <StepsNote testId="phone-steps-windows-under-button">
-              {PHONE_HELP_COPY.windows}
+          {windows && <StepsNote testId="phone-steps-windows">{PHONE_HELP_COPY.windows}</StepsNote>}
+          {extension && (
+            <StepsNote testId="phone-steps-extension">{PHONE_STEPS_COPY.extension}</StepsNote>
+          )}
+          {!creation.local && creation.chromeTip && (
+            <StepsNote testId="phone-steps-chrome-tip">
+              {copy.chromeTip[creation.chromeTip]}
             </StepsNote>
           )}
-          <WhyBox
-            why={copy.why}
-            supported={supportedFor()}
-            thisComputer={
-              (extension || windows) && <ThisComputer extension={extension} windows={windows} />
-            }
-          >
-            {!creation.local && creation.chromeTip && (
-              <p className="ww-phone-steps__why-body" data-testid="phone-steps-chrome-tip">
-                {copy.chromeTip[creation.chromeTip]}
-              </p>
-            )}
-          </WhyBox>
+          <Facts supported={supportedFor()} />
         </div>
         {keyLink}
         {cameFrom === "local" && localOk ? (
@@ -576,7 +498,7 @@ export function PhoneSteps({
           <p className="ww-phone-steps__hero-title">{copy.title}</p>
           <p className="ww-phone-steps__sub">{copy.subtitle}</p>
         </div>
-        <PasskeyWarn alert>
+        <PasskeyWarn>
           <p>{copy.note}</p>
           <p>{copy.models}</p>
         </PasskeyWarn>

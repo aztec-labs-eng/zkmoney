@@ -138,16 +138,14 @@ describe("GateStep", () => {
     expect(text).toContain("Scan QR code to save the key on your phone")
     expect(text).toContain(PHONE_STEPS_COPY.subtitle)
     expect(text).not.toContain("What you should see next")
-    expect(text).toContain(PHONE_STEPS_COPY.why.title)
-    expect(text).toContain(PHONE_STEPS_COPY.why.body)
     expect(text).toContain(PHONE_STEPS_COPY.supported.label)
-    expect(text).toContain(PHONE_STEPS_COPY.loss.label)
-    const tips = [...container.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent)
-    expect(tips[0]).toContain("1Password")
-    expect(tips[1]).toContain(PHONE_STEPS_COPY.loss.title)
-    expect(text).not.toContain(PHONE_STEPS_COPY.loss.line)
+    // Nothing warns before the prompt: one tip, which lists what works, no gold box, no talk of
+    // losing the passkey.
+    const tips = container.querySelectorAll('[role="tooltip"]')
+    expect(tips).toHaveLength(1)
+    expect(tips[0]!.textContent).toContain("1Password")
+    expect(text).not.toMatch(/lose|recovery|refused|Bitwarden|Windows Hello/i)
     expect(text).not.toContain(PHONE_STEPS_COPY.noPhone.note)
-    // The reasons live in the row's tooltip; this variant has no warn box.
     expect(container.querySelectorAll(".ww-passkey-warn")).toHaveLength(0)
     expect(text).toContain("agree to the Terms & Conditions")
     // The blurred picture is decoration; the button over it is what names the step.
@@ -177,7 +175,7 @@ describe("GateStep", () => {
     expect(keyText).toContain(PHONE_STEPS_COPY.noPhone.models)
     expect(keyText).toContain(PHONE_STEPS_COPY.noPhone.back)
     expect(keyText).not.toContain("Show QR Code")
-    expect(keyText).not.toContain(PHONE_STEPS_COPY.loss.label)
+    expect(keyText).not.toContain(PHONE_STEPS_COPY.supported.label)
     expect(container.querySelectorAll(".ww-passkey-warn")).toHaveLength(1)
     expect(container.querySelector(".ww-passkey-warn")!.getAttribute("role")).toBe("alert")
     expect(byTestId("phone-steps-security-key")).toBeNull()
@@ -200,7 +198,7 @@ describe("GateStep", () => {
     expect(proceed).not.toHaveBeenCalled()
     const text = container.textContent!
     expect(text).toContain("Show QR Code")
-    expect(text).toContain(PHONE_STEPS_COPY.loss.label)
+    expect(text).toContain(PHONE_STEPS_COPY.supported.label)
     expect(text).not.toContain(PHONE_STEPS_COPY.noPhone.note)
     expect(byTestId("phone-steps-back")).toBeNull()
     // Back returns focus to the link that opened the key variant.
@@ -242,7 +240,7 @@ describe("GateStep", () => {
     const { state, proceed } = holding("phone-steps")
     await act(async () => root.render(<GateStep state={state} />))
     const link = [...container.querySelectorAll("a")].find(
-      (a) => a.textContent === PHONE_STEPS_COPY.why.link,
+      (a) => a.textContent === PHONE_STEPS_COPY.docsLink,
     )!
     expect(link.getAttribute("href")).toBe("https://docs.zk.money/docs/passkeys")
     expect(link.target).toBe("_blank")
@@ -308,10 +306,10 @@ describe("GateStep", () => {
   })
 })
 
-describe("the creation sheet's tips", () => {
-  const rows = () => [...container.querySelectorAll<HTMLElement>(".ww-phone-steps__tiprow")]
-  const label = (row: HTMLElement) => row.querySelector("button")!
-  const isOpen = (row: HTMLElement) => row.dataset.open === "true"
+describe("the creation sheet's tip", () => {
+  const row = () => byTestId("phone-steps-supported")!
+  const label = () => row().querySelector("button")!
+  const isOpen = () => row().dataset.open === "true"
   const press = (target: Element) =>
     act(async () => {
       target.dispatchEvent(new Event("pointerdown", { bubbles: true }))
@@ -322,40 +320,45 @@ describe("the creation sheet's tips", () => {
     await act(async () => root.render(<GateStep state={holding("phone-steps").state} />))
   })
 
-  it("stay closed until pressed, and close on a second press", async () => {
-    const [supported] = rows()
-    expect(isOpen(supported!)).toBe(false)
-    expect(label(supported!).getAttribute("aria-expanded")).toBe("false")
-    await press(label(supported!))
-    expect(isOpen(supported!)).toBe(true)
-    expect(label(supported!).getAttribute("aria-expanded")).toBe("true")
-    await press(label(supported!))
-    expect(isOpen(supported!)).toBe(false)
+  it("lists the passkeys that work beside the docs link, and is the sheet's only tip", async () => {
+    const tip = row().querySelector<HTMLElement>('[role="tooltip"]')!
+    expect(label().textContent).toBe(PHONE_STEPS_COPY.supported.label)
+    expect(label().getAttribute("aria-describedby")).toBe(tip.id)
+    expect(tip.querySelector("strong")!.textContent).toBe(PHONE_STEPS_COPY.supported.title)
+    expect([...tip.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      ...PHONE_STEPS_COPY.supported.providers,
+    ])
+    expect(tip.querySelector("p")!.textContent).toBe(PHONE_STEPS_COPY.supported.refused)
+    expect(container.querySelectorAll(".ww-phone-steps__tiprow")).toHaveLength(1)
+    const docs = row().closest(".ww-phone-steps__facts")!.querySelector("a")!
+    expect(docs.textContent).toBe(PHONE_STEPS_COPY.docsLink)
   })
 
-  it("close on Escape, on a press elsewhere, and when another row opens", async () => {
-    const [supported, loss] = rows()
-    await press(label(supported!))
+  it("stays closed until pressed, and closes on a second press", async () => {
+    expect(isOpen()).toBe(false)
+    expect(label().getAttribute("aria-expanded")).toBe("false")
+    await press(label())
+    expect(isOpen()).toBe(true)
+    expect(label().getAttribute("aria-expanded")).toBe("true")
+    await press(label())
+    expect(isOpen()).toBe(false)
+  })
+
+  it("closes on Escape and on a press elsewhere", async () => {
+    await press(label())
     await act(async () =>
-      label(supported!).dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      ),
+      label().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
     )
-    expect(isOpen(supported!)).toBe(false)
-    await press(label(supported!))
+    expect(isOpen()).toBe(false)
+    await press(label())
     await press(document.body)
-    expect(isOpen(supported!)).toBe(false)
-    await press(label(supported!))
-    await press(label(loss!))
-    expect(isOpen(supported!)).toBe(false)
-    expect(isOpen(loss!)).toBe(true)
+    expect(isOpen()).toBe(false)
   })
 
-  it("stay open for a press inside the tip", async () => {
-    const [supported] = rows()
-    await press(label(supported!))
-    await press(supported!.querySelector('[role="tooltip"]')!)
-    expect(isOpen(supported!)).toBe(true)
+  it("stays open for a press inside the tip", async () => {
+    await press(label())
+    await press(row().querySelector('[role="tooltip"]')!)
+    expect(isOpen()).toBe(true)
   })
 })
 
@@ -366,11 +369,9 @@ describe("the creation sheet's lines before the prompt", () => {
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
   const LINUX =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
-  const THIS_COMPUTER = "phone-steps-this-computer"
   const EXTENSION = "phone-steps-extension"
-  const WINDOWS_UNDER_BUTTON = "phone-steps-windows-under-button"
-  const LINES = [THIS_COMPUTER, EXTENSION, WINDOWS_UNDER_BUTTON]
-  const tip = () => byTestId(THIS_COMPUTER)?.querySelector('[role="tooltip"]')?.textContent ?? ""
+  const WINDOWS_LINE = "phone-steps-windows"
+  const LINES = [EXTENSION, WINDOWS_LINE]
   const native = () => Promise.resolve.bind(Promise, null)
 
   /** The sheet on `userAgent`: the browser's own passkey functions, or a manager's `create`. */
@@ -398,57 +399,51 @@ describe("the creation sheet's lines before the prompt", () => {
     for (const id of LINES) expect(byTestId(id)).toBeNull()
   })
 
-  it("warns a browser with a password manager's extension, in a row whose tooltip names it", async () => {
+  it("tells a browser with a password manager's extension where not to save, in one line", async () => {
     await open(MAC_UA, true)
-    const row = byTestId(THIS_COMPUTER)!
-    expect(row.closest(".ww-phone-steps__why")).not.toBeNull()
-    expect(row.querySelector("button")!.textContent).toBe(PHONE_STEPS_COPY.thisComputer.label)
-    expect(row.querySelector("button")!.className).toContain("--gold")
-    for (const sentence of PHONE_STEPS_COPY.thisComputer.extension)
-      expect(tip()).toContain(sentence)
-    expect(tip()).not.toContain("Windows Hello")
-    expect(byTestId(WINDOWS_UNDER_BUTTON)).toBeNull()
+    const line = byTestId(EXTENSION)!
+    expect(line.textContent).toBe(PHONE_STEPS_COPY.extension)
+    expect(line.tagName).toBe("P")
+    // The one tip is the supported list; the warning itself is never behind a press.
+    expect(container.querySelectorAll('[role="tooltip"]')).toHaveLength(1)
+    expect(container.querySelector('[role="tooltip"]')!.textContent).not.toMatch(
+      /pops up|this computer/i,
+    )
+    expect(byTestId(WINDOWS_LINE)).toBeNull()
   })
 
-  it("tells Windows which device to choose, in the row's tooltip", async () => {
+  it("tells Windows which device to choose, once, under the QR button", async () => {
     await open(WINDOWS, false)
-    expect(tip()).toContain(PHONE_HELP_COPY.windows)
-    expect(tip()).not.toContain("Bitwarden")
-  })
-
-  it("tells Windows which device to choose, under the QR button", async () => {
-    await open(WINDOWS, false)
-    const under = byTestId(WINDOWS_UNDER_BUTTON)!
+    const under = byTestId(WINDOWS_LINE)!
     expect(under.textContent).toBe(PHONE_HELP_COPY.windows)
-    expect(under.closest(".ww-phone-steps__why")).toBeNull()
     expect(under.tagName).toBe("P")
     expect(under.querySelector("button, a, [tabindex]")).toBeNull()
     const shot = container.querySelector(".ww-phone-steps__shot")!
     expect(shot.compareDocumentPosition(under) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(container.textContent!.split(PHONE_HELP_COPY.windows)).toHaveLength(2)
+    expect(byTestId(EXTENSION)).toBeNull()
   })
 
-  it("keeps the row and the Windows line off a Linux browser that answers itself", async () => {
+  it("keeps both lines off a Linux browser that answers itself", async () => {
     await open(LINUX, false)
     for (const id of LINES) expect(byTestId(id)).toBeNull()
   })
 
-  it("names the extension before Windows Hello in one tooltip, the card's third", async () => {
+  it("shows the Windows line before the extension's where both apply", async () => {
     await open(WINDOWS, true)
-    const text = tip()
-    expect(text.indexOf("Bitwarden")).toBeGreaterThan(-1)
-    expect(text.indexOf(PHONE_HELP_COPY.windows)).toBeGreaterThan(text.indexOf("Bitwarden"))
-    expect(container.querySelectorAll('[role="tooltip"]')).toHaveLength(3)
+    const windows = byTestId(WINDOWS_LINE)!
+    const extension = byTestId(EXTENSION)!
+    expect(follows(windows, extension)).toBe(true)
   })
 
-  it("says it in one line on the security-key variant, which a manager can answer too", async () => {
+  it("keeps the extension's line on the security-key variant, which a manager can answer too", async () => {
     await open(WINDOWS, true)
     await click("phone-steps-security-key")
     expect(byTestId(EXTENSION)!.textContent).toBe(PHONE_STEPS_COPY.extension)
-    expect(byTestId(THIS_COMPUTER)).toBeNull()
-    expect(byTestId(WINDOWS_UNDER_BUTTON)).toBeNull()
+    expect(byTestId(WINDOWS_LINE)).toBeNull()
   })
 
-  it("shows none of them on the security-key variant of a browser that answers itself", async () => {
+  it("shows neither on the security-key variant of a browser that answers itself", async () => {
     await open(WINDOWS, false)
     await click("phone-steps-security-key")
     for (const id of LINES) expect(byTestId(id)).toBeNull()
@@ -458,14 +453,12 @@ describe("the creation sheet's lines before the prompt", () => {
     await open(MAC_UA, true, { reach: "ok", creation: MAC })
     expect(variant()).toBe("local")
     expect(byTestId(EXTENSION)!.textContent).toContain("If a password manager extension pops up")
-    expect(byTestId(THIS_COMPUTER)).toBeNull()
   })
 
-  it("keeps the phone variant's row where this computer could have saved the passkey", async () => {
+  it("keeps the phone variant's line where this computer could have saved the passkey", async () => {
     await open(MAC_UA, true, { reach: "ok", creation: MAC, openOn: "phone" })
     expect(variant()).toBe("phone")
-    expect(byTestId(THIS_COMPUTER)).not.toBeNull()
-    expect(byTestId(EXTENSION)).toBeNull()
+    expect(byTestId(EXTENSION)!.textContent).toBe(PHONE_STEPS_COPY.extension)
   })
 })
 
@@ -473,27 +466,28 @@ const follows = (first: Element, second: Element) =>
   !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
 
 describe("GateStep — the local variant", () => {
-  it("offers this computer first, with the phone and the key under the reason", async () => {
+  it("offers this computer first, with the phone and the key under the facts", async () => {
     const { state, proceed } = holding("phone-steps", { reach: "ok", creation: MAC })
     await act(async () => root.render(<GateStep state={state} />))
     expect(variant()).toBe("local")
     const text = container.textContent!
     expect(text).toContain(PHONE_STEPS_COPY.local.title)
     expect(container.querySelector(".ww-phone-steps__sub")).toBeNull()
-    expect(text).toContain(PHONE_STEPS_COPY.local.why.title)
     expect(text).not.toContain("Scan QR code")
     expect(text).not.toContain(PHONE_STEPS_COPY.noPhone.note)
     expect(byTestId("phone-steps-unfinished")).toBeNull()
     const primary = byTestId("phone-steps-local")!
     expect(primary.textContent).toBe("Continue")
-    // The tips list only this row's managers and the key.
+    // The one tip lists only this row's managers and the key; nothing warns.
     const tips = [...container.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent)
+    expect(tips).toHaveLength(1)
     expect(tips[0]).toContain("iCloud Keychain")
     expect(tips[0]).toContain("Google Password Manager")
     expect(tips[0]).not.toContain("1Password")
     expect(tips[0]).toContain("YubiKey")
-    expect(tips[1]).toContain(PHONE_STEPS_COPY.loss.title)
-    // Both alternates, under the reason, the phone first.
+    expect(text).not.toMatch(/lose|recovery/i)
+    expect(text).toContain(PHONE_STEPS_COPY.docsLink)
+    // Both alternates, under the facts, the phone first.
     const phone = byTestId("phone-steps-phone")!
     const key = byTestId("phone-steps-security-key")!
     expect(phone.textContent).toBe("Use my phone instead")

@@ -5615,7 +5615,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(byId("phone-steps-continue")).toBeNull()
       expect(byId("phone-steps-local")).toBeNull()
       expect(byId("phone-steps-security-key")).toBeNull()
-      // A laptop reads the loss line on the sheet itself, never as a second notice above it.
+      // Nothing warns above the sheet.
       expect(container.querySelector('[data-testid="passkey-loss-notice"]')).toBeNull()
       // A browser that reaches no phone is offered its key alone, never a phone it cannot use.
       await act(async () => answer("no-hybrid"))
@@ -5843,7 +5843,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       })
     })
 
-    it("a phone's own card warns of loss, then starts the creation with no pick of its own", async () => {
+    it("a phone's own card carries no warning, and starts the creation with no pick of its own", async () => {
       const ua = vi
         .spyOn(navigator, "userAgent", "get")
         .mockReturnValue(
@@ -5860,8 +5860,9 @@ describe("deposit terms step — before any passkey prompt", () => {
         await click("Claim tag")
         await settleReads()
         expectWelcomeStep()
-        // A phone has no sheet, so the loss line sits with its button, before any tap.
-        expect(container.querySelectorAll('[data-testid="passkey-loss-notice"]')).toHaveLength(1)
+        // A phone has no sheet and no warning: its button is the whole step.
+        expect(container.querySelectorAll('[data-testid="passkey-loss-notice"]')).toHaveLength(0)
+        expect(container.textContent).not.toMatch(/lose your passkey|account recovery/i)
         expect(container.querySelector('[data-testid="phone-steps"]')).toBeNull()
         expect(h.createAccount).not.toHaveBeenCalled()
         await click("Create account with passkey")
@@ -6794,18 +6795,18 @@ describe("deposit terms step — before any passkey prompt", () => {
   })
 })
 
-describe("the loss line on an ordinary sign-up", () => {
+describe("no loss line on an ordinary sign-up", () => {
   const PHONE_UA =
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1"
   const notices = () => container.querySelectorAll('[data-testid="passkey-loss-notice"]').length
 
-  it("a phone reads it on the terms sheet before Deposit, which then starts the creation", async () => {
+  it("a phone's terms sheet carries no warning before Deposit, which then starts the creation", async () => {
     const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(PHONE_UA)
     try {
       await render("/claim/taga")
       await click("landing-signin")
-      expect(notices()).toBe(1)
-      expect(container.textContent).toContain("Lose your passkey, lose the wallet.")
+      expect(notices()).toBe(0)
+      expect(container.textContent).not.toMatch(/lose your passkey|account recovery/i)
       expect(h.createAccount).not.toHaveBeenCalled()
       await clickDeposit()
       expect(h.createAccount).toHaveBeenCalledTimes(1)
@@ -6814,7 +6815,7 @@ describe("the loss line on an ordinary sign-up", () => {
     }
   })
 
-  it("a laptop has no notice on the terms sheet: its creation sheet carries the line", async () => {
+  it("a laptop's terms sheet carries none either", async () => {
     await render("/claim/taga")
     await click("landing-signin")
     expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)

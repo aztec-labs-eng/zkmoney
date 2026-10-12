@@ -695,12 +695,13 @@ What's true about the security-key path on the web:
   written.
 - **The key IS the credential — single source of truth, by design.** No sync, no backup, no escrow.
   Lose the key, lose the funds — _intended_ (the deliberate hardware-wallet model; the counterpart
-  to the platform path, where the manager's sync **is** the backup). Every sign-up step on both web
-  fronts says there is no account recovery. A laptop that takes the sheet's own security-key link,
-  or the key-only sheet of a browser that reaches no phone, also reads before the ceremony that the
-  key keeps the only copy, that a second key is no backup, and that YubiKey 5 series keys are the
-  supported ones; a laptop that picks a key inside the browser's QR prompt, and a phone that picks
-  one in its browser's sheet, read the loss line only.
+  to the platform path, where the manager's sync **is** the backup). The security-key sheet is the
+  one sign-up step that says so: a laptop that takes the sheet's own security-key link, or the
+  key-only sheet of a browser that reaches no phone, reads before the ceremony that the key keeps
+  the only copy, that a second key is no backup, that there is no account recovery, and that
+  YubiKey 5 series keys are the supported ones. The local and phone variants, and a phone's own
+  sign-up button, carry no loss warning: a laptop that picks a key inside the browser's QR prompt,
+  and a phone that picks one in its browser's sheet, are not warned before the ceremony.
 
 ---
 

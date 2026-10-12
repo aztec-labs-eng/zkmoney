@@ -153,71 +153,31 @@ export const PHONE_STEPS_COPY = {
     "Choose one below, then follow your browser's prompts.",
   ],
   continueLabel: "Continue",
-  /** The laptop sign-up sheet: what to do with the browser's QR code, and why the phone. */
+  /** The laptop sign-up sheet: what to do with the browser's QR code. */
   title: "Scan QR code to save the key on your phone",
   subtitle: "This creates your account. One-time setup, about 20 seconds.",
-  why: {
-    title: "Why use the phone?",
-    body: "A passkey saved on your phone can sync across your devices.",
-    /** Follows the body as a link to the passkeys docs page; each front supplies the URL. */
-    link: "How passkeys work on zk.money",
-  },
   /**
-   * The managers and keys a creation admits, opened from a label under the reason for the phone,
-   * and what it refuses, so the wrong manager is learnt of before the prompt rather than after it.
+   * Under a variant's button, beside the docs link: a label whose tooltip lists the managers and
+   * key a creation admits. A refused manager is named by its refusal, so the tooltip names none.
    */
   supported: {
     label: "Supported passkeys",
     title: "Works with",
     providers: [
-      "iCloud Keychain (Apple Passwords)",
+      "iCloud Keychain",
       "Google Password Manager",
       "1Password",
       "YubiKey 5 security key",
     ],
-    refused:
-      "Other managers, such as Bitwarden, Proton Pass, LastPass or Windows Hello, aren't " +
-      "supported yet.",
+    refused: "Other password managers aren't supported yet.",
   },
+  /** A link to the passkeys docs page; each front supplies the URL. */
+  docsLink: "How passkeys work on zk.money",
   /**
-   * Under the supported list on the laptop sheet: a label whose tooltip says why the passkey is the
-   * only way in, for a synced passkey and for a key. `line` is the one-sentence form beside a
-   * phone's own sign-up button; the key variant says it in `noPhone.note`.
-   */
-  loss: {
-    label: "Lose your passkey, lose the wallet.",
-    line: "There is no account recovery. Lose your passkey, lose the wallet.",
-    title: "Your passkey is the only way in",
-    body: [
-      "There is no account recovery. zk.money cannot restore a wallet whose passkey is gone.",
-      "A passkey in a password manager syncs to your other devices. That sync is your backup.",
-      "A security key keeps the only copy. A second key can't be a backup, because two keys can't " +
-        "share one passkey's secret: lose the key, lose the wallet.",
-    ],
-  },
-  /**
-   * A gold label in the card, shown where something on this computer can answer a sign-up that
-   * needs the phone: a password manager's extension, or Windows Hello. Its tooltip says what to
-   * pick instead; `extension` is the part for a browser where an extension answers.
-   */
-  thisComputer: {
-    label: "Don't save the passkey on this computer",
-    title: "Use your phone or security key",
-    extension: [
-      "Password manager extensions such as Bitwarden, Proton Pass or Dashlane can pop up and " +
-        "offer to save your passkey on this computer. Don't save it there: choose the " +
-        "extension's option to use another device or hardware key, and your browser's prompt " +
-        "takes over.",
-      "Closing the pop-up can cancel the sign-up. If your browser's prompt doesn't appear, leave " +
-        "full screen and try again.",
-    ],
-    refused: "A passkey saved on this computer is refused.",
-  },
-  /**
-   * The one-sentence form, where there is no card: the security-key sheet and the campaign's help
-   * card. A manager on the phone is accepted, so it names this computer's. Closing a manager's
-   * window can end the sign-up and managers word their way past differently, so it says what not
-   * to do and leaves the rest conditional.
+   * One sentence on the phone and key variants where a password manager's extension answers
+   * passkeys, and on the campaign's help card. A manager on the phone is accepted, so it names this
+   * computer's. Closing a manager's window can end the sign-up and managers word their way past
+   * differently, so it says what not to do and leaves the rest conditional.
    */
   extension:
     "If a password manager pops up on this computer, don't save the passkey there. Choose " +
@@ -226,9 +186,6 @@ export const PHONE_STEPS_COPY = {
     { hint: "hybrid", label: "Show QR Code" },
     { hint: "security-key", label: SECURITY_KEY_INSTEAD },
   ] as readonly StepsRoute[],
-  caption:
-    "Transactions are approved with your passkey: on this computer when it holds a synced copy, " +
-    "otherwise on the phone or security key that holds it.",
   cancelLabel: "Cancel",
   /**
    * The key variant: shown where the browser reports no route to a phone, and where the user picks
@@ -265,13 +222,6 @@ export const PHONE_STEPS_COPY = {
    */
   local: {
     title: "Create your passkey",
-    why: {
-      title: "Why a password manager?",
-      body:
-        "It syncs the passkey to your phone and your other devices, and that sync is your " +
-        "backup.",
-      link: "How passkeys work on zk.money",
-    },
     routes: [
       { hint: "client-device", label: "Continue" },
       { hint: "hybrid", label: USE_PHONE_INSTEAD },
@@ -324,7 +274,7 @@ export function extensionLineFor(creation: LocalCreation): string {
 }
 
 const SUPPORTED_NAMES: Readonly<Record<LocalManager, string>> = {
-  "apple": "iCloud Keychain (Apple Passwords)",
+  "apple": "iCloud Keychain",
   "gpm": "Google Password Manager",
   "1password": "1Password",
 }
