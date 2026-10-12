@@ -10,11 +10,12 @@ import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { bytesToHex } from "../src/ceremony/bytes.js"
+import { bytesToBase64Url, bytesToHex } from "../src/ceremony/bytes.js"
 import type { DevicePosture } from "../src/policy/devicePosture.js"
 import {
   type ObservedCeremony,
   runPasskeyAssertion,
+  renamePasskey,
   runPasskeyCreation,
 } from "../src/policy/drivers.js"
 import { candidatesFrom } from "../src/policy/evidence.js"
@@ -989,6 +990,62 @@ describe("security keys at creation", () => {
       kind: "security-key",
     })
     await expect(run).rejects.toThrow(/YubiKey 5/)
+  })
+})
+
+describe("renamePasskey", () => {
+  type Details = { rpId: string; userId: string; name: string; displayName: string }
+  const HANDLE = new Uint8Array([0x61, 0x00, 0x01, 0x02])
+  let original: unknown
+
+  beforeEach(() => {
+    original = (globalThis as Record<string, unknown>).PublicKeyCredential
+  })
+
+  afterEach(() => {
+    ;(globalThis as Record<string, unknown>).PublicKeyCredential = original
+  })
+
+  it("relabels the passkey under its handle with the new name", () => {
+    const sent: Details[] = []
+    ;(globalThis as Record<string, unknown>).PublicKeyCredential = {
+      signalCurrentUserDetails: (details: Details) => {
+        sent.push(details)
+        return Promise.resolve()
+      },
+    }
+    renamePasskey("localhost", HANDLE, "niall")
+    expect(sent).toEqual([
+      { rpId: "localhost", userId: bytesToBase64Url(HANDLE), name: "niall", displayName: "niall" },
+    ])
+  })
+
+  it("never throws: no call, a rejected call, or a call that throws", async () => {
+    ;(globalThis as Record<string, unknown>).PublicKeyCredential = {}
+    expect(() => renamePasskey("localhost", HANDLE, "niall")).not.toThrow()
+    ;(globalThis as Record<string, unknown>).PublicKeyCredential = {
+      signalCurrentUserDetails: () => Promise.reject(new Error("nope")),
+    }
+    expect(() => renamePasskey("localhost", HANDLE, "niall")).not.toThrow()
+    ;(globalThis as Record<string, unknown>).PublicKeyCredential = {
+      signalCurrentUserDetails: () => {
+        throw new Error("nope")
+      },
+    }
+    expect(() => renamePasskey("localhost", HANDLE, "niall")).not.toThrow()
+    await new Promise((r) => setTimeout(r, 0))
+  })
+
+  it("is made from one place in the package, with one call", () => {
+    const src = join(dirname(fileURLToPath(import.meta.url)), "../src")
+    const read = (file: string) => readFileSync(join(src, file), "utf8")
+    const files = (readdirSync(src, { recursive: true }) as string[]).filter((file) =>
+      file.endsWith(".ts"),
+    )
+    expect(files.filter((file) => read(file).includes("signalCurrentUserDetails"))).toEqual([
+      join("policy", "drivers.ts"),
+    ])
+    expect(read(join("policy", "drivers.ts")).match(/signalCurrentUserDetails\(/g)).toHaveLength(1)
   })
 })
 

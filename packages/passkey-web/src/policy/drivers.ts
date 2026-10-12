@@ -6,6 +6,7 @@ import type {
   PasskeyCreateResult,
   PasskeyHint,
 } from "../ceremony/passkeyCeremony.js"
+import { bytesToBase64Url } from "../ceremony/bytes.js"
 import { prfSalts } from "./derivation.js"
 import type { DevicePosture } from "./devicePosture.js"
 import { type Evidence, evidenceOf, isComplete, prfOutputFor } from "./evidence.js"
@@ -237,6 +238,35 @@ function forgetCredential(rpId: string, credentialId: string): void {
     void Promise.resolve(api.signalUnknownCredential({ rpId, credentialId })).catch(() => {})
   } catch {
     // Nothing to do: the refusal stands on its own.
+  }
+}
+
+/**
+ * Ask the authenticator to show `name` on the passkey created under `userHandle`. WebAuthn cannot
+ * change the handle itself, so the name it carries stays the creation's. Best effort: browsers
+ * without the call keep the old label.
+ */
+export function renamePasskey(rpId: string, userHandle: Uint8Array, name: string): void {
+  try {
+    const api = (
+      globalThis as {
+        PublicKeyCredential?: {
+          signalCurrentUserDetails?: (o: {
+            rpId: string
+            userId: string
+            name: string
+            displayName: string
+          }) => Promise<void>
+        }
+      }
+    ).PublicKeyCredential
+    if (typeof api?.signalCurrentUserDetails !== "function") return
+    const userId = bytesToBase64Url(userHandle)
+    void Promise.resolve(
+      api.signalCurrentUserDetails({ rpId, userId, name, displayName: name }),
+    ).catch(() => {})
+  } catch {
+    // The label is cosmetic; nothing here may fail the caller.
   }
 }
 
