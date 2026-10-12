@@ -94,15 +94,14 @@ describe("loadConfig", () => {
     })
   })
 
-  describe("the campaign and its admission gate", () => {
-    it("names no campaign and arms no gate, whatever the env bakes", () => {
+  describe("the campaign", () => {
+    it("names no campaign, whatever the env bakes", () => {
       const config = loadConfig({
         ...testnetEnv,
         VITE_CAMPAIGN_URL: "http://launch.staging.zk.money",
         VITE_ADMISSION_GATE: "true",
       })
       expect(config.campaignUrl).toBe("")
-      expect(config.admissionGate).toBe(false)
     })
   })
 

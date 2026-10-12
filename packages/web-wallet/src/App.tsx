@@ -35,7 +35,6 @@ import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
-import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
 import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import {
@@ -44,9 +43,7 @@ import {
   startDetectionLoop,
   watchRegistrationRail,
 } from "./features/onboarding/webRegistration"
-import { campaignClaimSigner, walletResumeExtras } from "./features/onboarding/registrationResume"
-import { startCampaignClaimNoticeLoop } from "./features/identity/campaignClaimNotice"
-import { watchWalletPresence } from "./features/identity/walletPresence"
+import { walletResumeExtras } from "./features/onboarding/registrationResume"
 import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
@@ -193,7 +190,6 @@ function RegistrationDetectionMount() {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
   useEffect(() => watchRegistrationRail(), [])
-  useEffect(() => watchWalletPresence(), [])
   useEffect(() => {
     const config = getConfig()
     return startDetectionLoop(
@@ -205,16 +201,6 @@ function RegistrationDetectionMount() {
           }
         : {},
     )
-  }, [obsidionWallet])
-  return null
-}
-
-/** Tells the campaign about confirmed names (campaignClaimNotice.ts), signing once unlocked. */
-function CampaignClaimNoticeMount() {
-  const { obsidionWallet } = useAztecContext()
-  useEffect(() => {
-    if (!obsidionWallet) return
-    return startCampaignClaimNoticeLoop(campaignClaimSigner(obsidionWallet))
   }, [obsidionWallet])
   return null
 }
@@ -291,17 +277,11 @@ function SipaDepositsMount() {
 
 /**
  * Wallet routes require an entered identity (a name is NOT required — nameless accounts are
- * prompted to register from Home) and waitlist admission (granted, or a confirmed registration —
- * the paid queue-skip). Both are storage reads, so this sits above BootHold: a visitor who fails
- * them is routed without waiting on the PXE.
+ * prompted to register from Home). It is a storage read, so this sits above BootHold: a visitor
+ * without one is routed without waiting on the PXE.
  */
 function WalletEntryGate() {
   if (!loadOnboardedIdentity()) return <Navigate to="/claim" replace />
-  // An onboarded identity refused entry is the queued-user bounce ULT-777 counts.
-  if (!hasWalletEntry()) {
-    reportGateBounce()
-    return <Navigate to="/claim" replace />
-  }
   return <Outlet />
 }
 
@@ -431,7 +411,6 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
               >
                 <RegistrationDetectionMount />
                 <LeaveGuardMount />
-                <CampaignClaimNoticeMount />
                 {ProfilePanel && (
                   <Suspense fallback={null}>
                     <ProfilePanel />

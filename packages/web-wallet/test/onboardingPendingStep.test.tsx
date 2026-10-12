@@ -106,7 +106,6 @@ const h = vi.hoisted(() => ({
     l1RpcUrl: "http://127.0.0.1:8545",
     accountServiceUrl: "http://127.0.0.1:5060",
     accountServiceTestMode: false,
-    admissionGate: false,
     /** Empty by default: a bare visit only leaves for a campaign a build actually names. */
     campaignUrl: "" as string | undefined,
     rpId: "localhost",
@@ -691,7 +690,6 @@ beforeEach(async () => {
   h.getClaimStatus.mockResolvedValue("reserved")
   h.balance = 0n
   h.balanceRead = undefined
-  h.config.admissionGate = false
   h.amounts = { min: 0n, fee: 0n }
   // The sandbox relayer's cut, and what a waived schedule's whole fee is.
   h.skim = 5n * 10n ** 17n
@@ -1538,44 +1536,6 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await act(async () => retry!.run())
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
     expect(container.textContent).toContain("all-set")
-  })
-
-  it("a name the chain already holds for this account owes the campaign its claim notice", async () => {
-    const owed = () =>
-      JSON.parse(walletStorage.getItem("obsidion.obsidion_campaign_claim_notices") ?? "{}")
-    h.config.campaignUrl = "https://launch.test.invalid"
-    const real = window.location
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      value: { ...real, assign: vi.fn(), href: real.href, origin: real.origin, pathname: "/claim" },
-    })
-    try {
-      h.claimTag.mockResolvedValue({ kind: "custody", confirmed: false, oxideAccount: ACCOUNT })
-      await render("/claim/taga")
-      await click("landing-signin")
-      await clickDeposit()
-      // Custody without confirmation owes nothing: the detection tick owes it once the name lands.
-      expect(owed()).toEqual({})
-      act(() => root.unmount())
-      root = createRoot(container)
-
-      h.claimTag.mockResolvedValue({ kind: "custody", confirmed: true, oxideAccount: ACCOUNT })
-      await render("/claim/taga")
-      await click("landing-signin")
-      await clickDeposit()
-      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
-      expect(owed()).toEqual({
-        [L2_ADDRESS]: {
-          l2Address: L2_ADDRESS,
-          tag: "taga",
-          owedAt: expect.any(Number),
-          attempts: 0,
-        },
-      })
-    } finally {
-      Object.defineProperty(window, "location", { configurable: true, value: real })
-      h.config.campaignUrl = ""
-    }
   })
 
   it("All set! asks for analytics consent before entering the wallet", async () => {
@@ -2552,7 +2512,6 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     })
     const original = getPendingStore().current()!
     h.balance = balance
-    h.config.admissionGate = true
     saveRegistrationTerms({
       account: ACCOUNT,
       tag: "taga",
@@ -2577,8 +2536,6 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
         handle: "taga",
         pending: true,
       })
-      const { hasWalletEntry } = await import("../src/features/identity/admission")
-      expect(hasWalletEntry()).toBe(true)
       expect(getPendingStore().current()?.phase).toBe("awaiting_deposit")
       expect(getPendingStore().current()?.fundedAt).toBeUndefined()
     }
@@ -2607,7 +2564,6 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   ])("reads a signed earned floor against the earned ask: %s", async ({ minDeposit, mismatch }) => {
     await seedRecord({ phase: "awaiting_deposit", broadcast: false })
     h.balance = 0n
-    h.config.admissionGate = true
     saveRegistrationTerms({
       account: ACCOUNT,
       tag: "taga",
@@ -2627,7 +2583,6 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
 
   it("reopens admitted registration refund through real navigation and preserves wallet access", async () => {
     h.realNavigation = true
-    h.config.admissionGate = true
     await seedRecord({ broadcast: false, retries: 3, startTime: Date.now() - 30 * 60_000 })
     const original = getPendingStore().current()!
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
@@ -2641,9 +2596,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       earnedExpected: true,
     })
     const savedTerms = loadRegistrationTerms(ACCOUNT)
-    const { recordDepositAdmission, hasWalletEntry } = await import(
-      "../src/features/identity/admission"
-    )
+    const { recordDepositAdmission } = await import("../src/features/identity/admission")
     const { SecureNameNoticeCard } = await import("../src/features/onboarding/SecureNameNoticeCard")
     recordDepositAdmission(original, 5n * 10n ** 18n)
     await act(async () =>
@@ -2680,7 +2633,6 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(h.runDetectionTick).toHaveBeenCalled()
     expect(getPendingStore().current()?.sipaAddress).toBe(original.sipaAddress)
     expect(loadRegistrationTerms(ACCOUNT)).toEqual(savedTerms)
-    expect(hasWalletEntry()).toBe(true)
     await click("Back to wallet")
     expect(container.querySelector("[data-testid='registration-pending-notice']")).not.toBeNull()
     await openRecovery()
@@ -3229,7 +3181,6 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     async (savedState) => {
       await seedRecord()
       const original = getPendingStore().current()!
-      h.config.admissionGate = true
       h.balance = savedState === "expected-price" ? 5n * 10n ** 18n : 0n
       saveRegistrationTerms({
         account: ACCOUNT,
@@ -3259,7 +3210,6 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   it("routes a paid pending registration to passkey recovery when wallet entry has no root breadcrumb", async () => {
     await seedRecord()
     h.hasRootBreadcrumb = false
-    h.config.admissionGate = true
     h.balance = 5n * 10n ** 18n
     saveRegistrationTerms({ account: ACCOUNT, tag: "taga", deadline: 0, earnedExpected: true })
     await render("/claim/taga")

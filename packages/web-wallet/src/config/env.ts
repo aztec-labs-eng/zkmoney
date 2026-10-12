@@ -81,10 +81,8 @@ export type WebWalletConfig = {
    */
   claimFpcAddress?: string
   accountServiceUrl: string
-  /** Always empty: the wallet names no campaign, so its admission, presence and claim-notice calls stay off. */
+  /** Always empty: the wallet names no campaign. */
   campaignUrl: string
-  /** Always false: wallet entry asks no waitlist. `VITE_ADMISSION_GATE` is accepted and arms nothing. */
-  admissionGate: boolean
   /**
    * Skip the account-service attestation gate. Only valid against an
    * `IS_TEST_MODE=true` instance: the browser has no App Attest, so a client
@@ -294,7 +292,6 @@ export function loadConfig(
     // 5060 port (SIP, restricted).
     accountServiceUrl: "/svc/account",
     campaignUrl: "",
-    admissionGate: false,
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: defaultEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
