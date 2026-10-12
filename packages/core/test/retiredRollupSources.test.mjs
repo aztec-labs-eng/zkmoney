@@ -38,7 +38,10 @@ function manifestWith(...deployments) {
 test("retiredRollupSources returns a well-formed entry on a different rollup, same L1 chain and registry", () => {
   const retired = entry({ label: "retired", rollupVersion: "6", chainId: "1" })
   const manifest = manifestWith(retired)
-  assert.deepEqual(retiredRollupSources(manifest, pinned).map((t) => t.version), ["retired"])
+  assert.deepEqual(
+    retiredRollupSources(manifest, pinned).map((t) => t.version),
+    ["retired"],
+  )
 })
 
 test("retiredRollupSources never returns an entry on the pinned rollup", () => {
@@ -98,13 +101,27 @@ test("retiredRollupSources compares the name registry without case", () => {
     nameRegistry: REGISTRY.toUpperCase().replace("0X", "0x"),
   })
   const manifest = manifestWith(retired)
-  assert.deepEqual(retiredRollupSources(manifest, pinned).map((t) => t.version), [
-    "retired-upper",
-  ])
+  assert.deepEqual(
+    retiredRollupSources(manifest, pinned).map((t) => t.version),
+    ["retired-upper"],
+  )
 })
 
 test("retiredRollupSources throws on a malformed known-schema entry instead of dropping it", () => {
   const broken = entry({ label: "broken", rollupVersion: "not-a-number", chainId: "1" })
   const manifest = manifestWith(broken)
   assert.throws(() => retiredRollupSources(manifest, pinned), /rollupVersion/)
+})
+
+test("retiredRollupSources ignores a malformed entry outside the pinned lineage instead of throwing", () => {
+  const unrelated = {
+    portal: portalFor("unrelated"),
+    chainId: "999",
+    nameRegistry: OTHER_REGISTRY,
+    // No updatedAt, deployedAt, token, l2Token, enclaveUrl or rollupVersion — an entry this
+    // parser was never built to read, from an L1 chain and registry this pin has nothing to do
+    // with.
+  }
+  const manifest = manifestWith(unrelated)
+  assert.deepEqual(retiredRollupSources(manifest, pinned), [])
 })

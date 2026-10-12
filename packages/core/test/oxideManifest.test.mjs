@@ -65,6 +65,20 @@ test("loadOxideManifestTuple reads the deployment's Sky escrow factory", async (
   assert.equal(tuple.skyEscrowFactory, factory)
 })
 
+test("loadOxideManifestTuple canonicalizes a non-canonical rollupVersion", async () => {
+  // A record's own on-chain rollupVersion is a bigint; its .toString() is always canonical
+  // ("6", never "06"). The manifest's string must match that canonical form for a retired-rollup
+  // comparison against it to mean anything.
+  const tuple = await loadOxideManifestTuple({
+    manifestUrl: MANIFEST_URL,
+    portal: PORTAL,
+    network: Network.TESTNET,
+    fetchImpl: jsonFetch(manifest({ rollupVersion: "06" })),
+  })
+
+  assert.equal(tuple.rollupVersion, "6")
+})
+
 test("loadOxideManifestTuple gates and overlays the pinned mainnet entry", async () => {
   const tuple = await loadOxideManifestTuple({
     manifestUrl: MANIFEST_URL,

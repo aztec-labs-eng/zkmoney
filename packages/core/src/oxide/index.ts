@@ -43,13 +43,16 @@ export function isAllZeroHex(value: string): boolean {
 
 /** L1 address that is well-formed AND not the zero address (a zero address is truthy). */
 export function requireNonZeroL1Address(value: unknown, field: string): string {
-  const v = requirePattern(value, L1_ADDRESS, field)
-  if (isAllZeroHex(v))
+  if (isWellFormedNonZeroL1Address(value)) return value
+  if (typeof value === "string" && L1_ADDRESS.test(value)) {
     throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
-  return v
+  }
+  throw new OxideManifestValidationError(
+    `oxide env registry: ${field} is missing or malformed (got ${JSON.stringify(value)})`,
+  )
 }
 
-/** Non-throwing form of {@link requireNonZeroL1Address}, for a field a caller skips rather than rejects. */
+/** Well-formed L1 address AND not the zero address — the predicate {@link requireNonZeroL1Address} enforces by throwing. */
 function isWellFormedNonZeroL1Address(value: unknown): value is string {
   return typeof value === "string" && L1_ADDRESS.test(value) && !isAllZeroHex(value)
 }
@@ -93,6 +96,11 @@ function requireIsoTimestamp(value: unknown, field: string): { iso: string; ms: 
     )
   }
   return { iso, ms }
+}
+
+/** A non-negative integer, required and in its canonical (no leading zeros) decimal form — comparable against an on-chain bigint's own `.toString()`. */
+function canonicalDecimal(value: unknown, field: string): string {
+  return BigInt(requirePattern(value, /^\d+$/, field)).toString()
 }
 
 /** A non-negative integer as a decimal string; anything else reads as absent. */
@@ -268,7 +276,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     l2Token: requirePattern(entry.l2Token, L2_ADDRESS, "l2Token"),
     enclaveUrl: requireHttpUrl(entry.enclaveUrl, "enclaveUrl"),
     pcr0: optionalString(entry.pcr0) ?? "",
-    rollupVersion: requirePattern(entry.rollupVersion, /^\d+$/, "rollupVersion"),
+    rollupVersion: canonicalDecimal(entry.rollupVersion, "rollupVersion"),
     chainId: requirePattern(entry.chainId, /^[1-9]\d*$/, "chainId"),
     certManager: optionalString(entry.certManager),
     nitroValidator: optionalString(entry.nitroValidator),
@@ -326,30 +334,43 @@ function isCurrentProtocol(entry: Record<string, unknown>): boolean {
  * their portal escrows another asset, so the caller must still drop portals whose UNDERLYING differs from the pin's.
  * A malformed entry throws.
  */
-export function intraRollupMigrationSources(manifest: unknown, pinned: OxideEnvTuple): OxideEnvTuple[] {
+export function intraRollupMigrationSources(
+  manifest: unknown,
+  pinned: OxideEnvTuple,
+): OxideEnvTuple[] {
   return requireDeployments(manifest)
     .filter((entry) => !samePortal(entry, pinned.portal) && isCurrentProtocol(entry))
     .map((entry) => parseDeployment(entry).tuple)
     .filter((tuple) => tuple.rollupVersion === pinned.rollupVersion)
 }
 
+/** Raw chainId/nameRegistry match against `pinned`, checked without parsing — so an entry outside this lineage never has to be schema-valid. */
+function sameLineage(entry: Record<string, unknown>, pinned: OxideEnvTuple): boolean {
+  return (
+    typeof entry.chainId === "string" &&
+    entry.chainId === pinned.chainId &&
+    typeof pinned.registry === "string" &&
+    typeof entry.nameRegistry === "string" &&
+    entry.nameRegistry.toLowerCase() === pinned.registry.toLowerCase()
+  )
+}
+
 /**
  * Every other rollup's entry sharing the pinned deployment's L1 chain and name registry — an
  * earlier rollup generation of the same identity lineage (what a rollup cutover leaves behind),
- * not an unrelated deployment that merely differs in rollupVersion. Skips an entry whose
+ * not an unrelated deployment that merely differs in rollupVersion. The lineage match is checked
+ * on the entry's raw fields, before parsing (like `intraRollupMigrationSources`'s own pre-filter),
+ * so an entry outside the lineage never has to be schema-valid. Skips an entry whose
  * `accountFactory`/`namePortal` aren't well-formed, non-zero addresses, rather than returning an
  * incomplete entry as if it were a complete deployment.
  */
 export function retiredRollupSources(manifest: unknown, pinned: OxideEnvTuple): OxideEnvTuple[] {
   return requireDeployments(manifest)
+    .filter((entry) => !samePortal(entry, pinned.portal) && sameLineage(entry, pinned))
     .map((entry) => parseDeployment(entry).tuple)
     .filter(
       (tuple) =>
         tuple.rollupVersion !== pinned.rollupVersion &&
-        tuple.chainId === pinned.chainId &&
-        typeof pinned.registry === "string" &&
-        typeof tuple.registry === "string" &&
-        tuple.registry.toLowerCase() === pinned.registry.toLowerCase() &&
         isWellFormedNonZeroL1Address(tuple.accountFactory) &&
         isWellFormedNonZeroL1Address(tuple.namePortal),
     )
@@ -378,37 +399,47 @@ export interface LoadOxideManifestOpts {
   fetchImpl?: typeof fetch
 }
 
-/** Fetch and validate a pinned Oxide manifest into the tuple every direct consumer shares. */
-export async function loadOxideManifestTuple(opts: LoadOxideManifestOpts): Promise<OxideEnvTuple> {
+async function fetchOxideManifest(opts: LoadOxideManifestOpts): Promise<unknown> {
   const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
   if (!response.ok) {
     throw new Error(`oxide manifest HTTP ${response.status} (${opts.manifestUrl})`)
   }
-  const { tuple } = extractPinnedOxideEnvTuple(await response.json(), opts, pinnedEntryPolicy(opts))
-  if (opts.network === Network.MAINNET) {
-    return Object.freeze({
-      ...tuple,
-      entryPoint: MAINNET_ENTRY_POINT,
-      ensDomain: MAINNET_ENS_DOMAIN,
-    })
-  }
-  return tuple
+  return response.json()
+}
+
+function withMainnetOverlay(opts: LoadOxideManifestOpts, tuple: OxideEnvTuple): OxideEnvTuple {
+  return opts.network === Network.MAINNET
+    ? Object.freeze({ ...tuple, entryPoint: MAINNET_ENTRY_POINT, ensDomain: MAINNET_ENS_DOMAIN })
+    : tuple
+}
+
+/** Fetch and validate a pinned Oxide manifest into the tuple every direct consumer shares. */
+export async function loadOxideManifestTuple(opts: LoadOxideManifestOpts): Promise<OxideEnvTuple> {
+  const { tuple } = extractPinnedOxideEnvTuple(
+    await fetchOxideManifest(opts),
+    opts,
+    pinnedEntryPolicy(opts),
+  )
+  return withMainnetOverlay(opts, tuple)
 }
 
 /**
- * Fetch and validate the oxide manifest's retired-rollup siblings of the pinned entry. A separate
- * fetch from {@link loadOxideManifestTuple} (not its cached result): callers that need both pay
- * two small requests rather than entangle this with the pinned-tuple cache every other consumer
- * shares.
+ * Fetch and validate a pinned Oxide manifest once, returning both the pinned tuple and its
+ * retired-rollup siblings — the one fetch every sign-in-admission caller needs both views of, so
+ * a manifest republish between two separate reads can never hand them inconsistent snapshots of
+ * the deployments list. A retired-sources failure never fails the pinned tuple: retired admission
+ * is a best-effort fallback, not a required read.
  */
-export async function loadRetiredRollupSources(
+export async function loadOxideManifestWithRetiredSources(
   opts: LoadOxideManifestOpts,
-): Promise<OxideEnvTuple[]> {
-  const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
-  if (!response.ok) {
-    throw new Error(`oxide manifest HTTP ${response.status} (${opts.manifestUrl})`)
-  }
-  const manifest = await response.json()
+): Promise<{ tuple: OxideEnvTuple; retired: OxideEnvTuple[] }> {
+  const manifest = await fetchOxideManifest(opts)
   const { tuple: pinned } = extractPinnedOxideEnvTuple(manifest, opts, pinnedEntryPolicy(opts))
-  return retiredRollupSources(manifest, pinned)
+  let retired: OxideEnvTuple[] = []
+  try {
+    retired = retiredRollupSources(manifest, pinned)
+  } catch {
+    retired = []
+  }
+  return { tuple: withMainnetOverlay(opts, pinned), retired }
 }
