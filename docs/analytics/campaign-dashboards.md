@@ -4,6 +4,8 @@ title: Launch-campaign metrics — dashboards, thresholds, and the facts forward
 
 # Launch-campaign metrics — dashboards, thresholds, and the facts forwarder
 
+**Retired.** The launch campaign has closed. The "Campaign — waitlist funnel" and "Campaign — queue mechanics" dashboards keep their history and receive no new events; the seed marks both retired. The API still accepts and forwards the campaign events while the campaign backend sends them. The wallet's own signups are on the Signup funnel dashboard ([dashboards.md](./dashboards.md#1c-signup-funnel)), and the Registration deposit panels no longer carry `kind`.
+
 Environment setup and release procedure: [Metrics environments](./environments.md). The existing project and all pre-release events belong to staging; production uses a separate project.
 
 Companion to [dashboards.md](./dashboards.md) (the wallet funnels). The campaign feeds the shared PostHog project through two pipes: the **identifier-free client pings** (`packages/launch-campaign-web/src/lib/metrics.ts`, ULT-774 — counts only, no ids by construction) and the **server-side facts forwarder** (`packages/launch-campaign-web/src/api/factsForward.ts`, ULT-776), which copies the campaign Postgres milestones as `campaign_*` events. Postgres stays authoritative. Forwarded facts carry day-truncated timestamps, a stable keyed event UUID, a constant `distinct_id` (`campaign`), and closed prop sets — never a handle, address, email, or invite code — so every panel below reads counts and rates, deliberately not per-user paths.
