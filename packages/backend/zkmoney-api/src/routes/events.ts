@@ -274,6 +274,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "l1-unavailable",
     "l1-rpc-no-simulate",
     "unreachable",
+    "corrupt",
     "other",
   ),
   choice: enumOf("account", "ethereum"),

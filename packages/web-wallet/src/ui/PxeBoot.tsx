@@ -15,7 +15,7 @@ import type { ChainIdentity } from "@obsidion/core/types"
 import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import type { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
+import { SqliteCorruptionError, type AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
 import type { Hex } from "viem"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig, type WebWalletConfig } from "../config/env"
@@ -34,6 +34,7 @@ export type BootErrorKind =
   | "l1-unavailable"
   | "l1-rpc-no-simulate"
   | "unreachable"
+  | "corrupt"
   | "other"
 
 /** Why the boot stopped, worded for the persistent error screen. */
@@ -198,6 +199,9 @@ function shownL1Rpc(config: WebWalletConfig): string {
   }
 }
 
+const isCorrupt = (e: unknown): boolean =>
+  e instanceof SqliteCorruptionError || (e instanceof AggregateError && e.errors.some(isCorrupt))
+
 /** Titles name the endpoint at fault — the node, or the L1 RPC — so the user knows which to change. */
 export function describeBootError(e: unknown): BootError {
   if (e instanceof NodeIdentityMismatchError) {
@@ -257,6 +261,14 @@ export function describeBootError(e: unknown): BootError {
       kind: "unreachable",
       title: `The node at ${getConfig().nodeUrl} did not answer`,
       message: "Check the URL and your connection, then retry.",
+    }
+  }
+  if (isCorrupt(e)) {
+    return {
+      kind: "corrupt",
+      title: "zk.money's data on this browser is damaged",
+      message:
+        "The wallet cannot read its database here, and retrying does not repair it. To use zk.money on this browser again, clear its wallet data.",
     }
   }
   const outOfMemory = outOfMemoryCopy(e)
