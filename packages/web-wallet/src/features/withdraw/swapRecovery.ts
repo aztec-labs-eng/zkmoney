@@ -14,9 +14,12 @@ import {
   canSelfExecuteSwap,
   createOxideL1Reader,
   deriveSkyEscrowSalts,
+  deriveStakeEscrowRecoverySalt,
   deriveSwapEscrowRecoverySalt,
   runSkyEscrow,
   runSkyEscrowRecovery,
+  runStakeEscrowExecute,
+  runStakeEscrowRecovery,
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
   signAccountDigestWithPasskey,
@@ -112,7 +115,8 @@ export async function executeSwapWithdrawal(
     "Run your zk.money swap",
     opts,
   )
-  return await runSwapEscrowExecute({ record, channel, reader, store: getWithdrawalStore() })
+  const run = record.stakeMove ? runStakeEscrowExecute : runSwapEscrowExecute
+  return await run({ record, channel, reader, store: getWithdrawalStore() })
 }
 
 /**
@@ -124,11 +128,12 @@ export async function recoverSwapWithdrawal(
   record: WithdrawalRecord,
   opts: SwapExitOptions = {},
 ): Promise<Hex> {
-  const target = opts.destination ?? record.recipient
-  if (!isAddress(target)) {
+  // A stake's recipient is the staking account, which no front spends from: its DAI needs an address named.
+  const target = opts.destination ?? (record.stakeMove ? undefined : record.recipient)
+  if (!target || !isAddress(target)) {
     throw new Error("Enter the Ethereum address that should receive the recovered funds.")
   }
-  const nonce = swapEscrowTarget(record)?.args.nonce
+  const nonce = record.stakeMove?.nonce ?? swapEscrowTarget(record)?.args.nonce
   if (!nonce) {
     throw new Error(
       "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
@@ -146,12 +151,16 @@ export async function recoverSwapWithdrawal(
     "Recover your zk.money withdrawal",
     opts,
   )
-  return await runSwapEscrowRecovery({
+  const stake = record.stakeMove !== undefined
+  return await (stake ? runStakeEscrowRecovery : runSwapEscrowRecovery)({
     record,
     channel,
     reader,
     store: getWithdrawalStore(),
-    recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, nonce) },
+    recovery: {
+      account,
+      salt: (stake ? deriveStakeEscrowRecoverySalt : deriveSwapEscrowRecoverySalt)(secret, nonce),
+    },
     signAccount,
     target,
     dai,

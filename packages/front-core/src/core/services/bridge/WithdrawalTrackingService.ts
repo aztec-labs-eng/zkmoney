@@ -218,7 +218,7 @@ export function canSelfExecuteSwap(
 ): boolean {
   return (
     record.phase === "swapping" &&
-    swapEscrowTarget(record) !== undefined &&
+    (swapEscrowTarget(record) !== undefined || record.stakeMove !== undefined) &&
     // `swapExecuteTxHash` exists means a self-run is already in flight.
     !record.swapExecuteTxHash &&
     isWithdrawalDelayed(record, now, thresholdMs)
@@ -227,7 +227,10 @@ export function canSelfExecuteSwap(
 
 /** Whether the escrow's DAI can be signed back out: parked `recoverable`, with rebuildable args. */
 export function canRecoverSwap(record: WithdrawalRecord): boolean {
-  return record.phase === "recoverable" && swapEscrowTarget(record) !== undefined
+  return (
+    record.phase === "recoverable" &&
+    (swapEscrowTarget(record) !== undefined || record.stakeMove !== undefined)
+  )
 }
 
 /**

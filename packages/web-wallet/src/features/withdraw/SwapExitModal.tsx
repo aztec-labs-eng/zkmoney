@@ -100,7 +100,9 @@ export function SwapExitModal({
   // A move's burn paid its escrow, so there is no recipient of its own to recover to.
   const moveTo = move?.direction === "in" ? "Savings" : "Main Account"
 
-  const [destination, setDestination] = useState<string>(move ? "" : record.recipient)
+  const [destination, setDestination] = useState<string>(
+    move || record.stakeMove ? "" : record.recipient,
+  )
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
   const [action, setAction] = useState<ExitAction>(canExecute ? "execute" : "recover")
   const [stage, setStage] = useState<L1ExitStage>()
