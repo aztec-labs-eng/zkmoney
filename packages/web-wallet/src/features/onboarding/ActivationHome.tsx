@@ -3,7 +3,11 @@ import { useNavigate } from "react-router-dom"
 import { depositOwed } from "@obsidion/front-core"
 import { Card, GradientHeroCard, Icon, NumberedStepRow } from "@obsidion/web-ds"
 import { activationSteps, type ActivationStep } from "./activationSteps"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { getConfig } from "../../config/env"
 import { ChooseNameSheet } from "./ChooseNameSheet"
+import { useRegistrationAsk } from "./RegistrationAskLine"
+import { formatDepositDue, formatDepositSeen } from "./steps/DepositTermsRows"
 import {
   confirmRegistrationTag,
   useOpenRegistration,
@@ -43,9 +47,11 @@ export function ActivationHome() {
   const navigate = useNavigate()
   const open = useOpenRegistration()
   const confirmed = useRegistrationTagConfirmed(open?.record ?? null)
+  const ask = useRegistrationAsk()
   const [choosing, setChoosing] = useState(false)
   if (!open || open.stage === "failed") return null
   const { record } = open
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
   const steps = activationSteps({
     tag: record.tag,
     confirmed,
@@ -75,7 +81,15 @@ export function ActivationHome() {
                   title="Deposit funds"
                   subtitle={
                     <>
-                      Make your first deposit to start making payments.
+                      {ask?.total !== undefined && ask.remaining !== undefined ? (
+                        <>
+                          {formatDepositSeen(ask.seen, decimals)} of{" "}
+                          {formatDepositDue(ask.total, decimals)} received. Deposit at least{" "}
+                          {formatDepositDue(ask.remaining, decimals)} more to activate your account.
+                        </>
+                      ) : (
+                        "Make your first deposit to start making payments."
+                      )}
                       {note && <span className="ww-activation__note">{note}</span>}
                     </>
                   }

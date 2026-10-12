@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react"
+import type { Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
 import { ticketActivation } from "../paylink/ticketContinuation"
@@ -17,12 +18,28 @@ import {
   useRegistrationTerms,
   useSweepDeductions,
 } from "./registrationTerms"
-import { signedSchedule } from "./registrationAsk"
-import { formatDepositDue } from "./steps/DepositTermsRows"
+import { formatDepositDue, formatDepositSeen } from "./steps/DepositTermsRows"
+import { useDepositWatch } from "./useDepositWatch"
 import { useRegistrationPublishStalled } from "./webRegistration"
 
-/** The registration's ask on the deposit screen, priced as the registration sheet prices it. */
-export function RegistrationAskLine() {
+export interface RegistrationAsk {
+  /** The asked total, undefined while it is read. */
+  total?: bigint
+  /** The least the registration's sweep accepts, undefined while it is read. */
+  floor?: bigint
+  /** What the sweep takes before crediting: the registration fee plus the portal's funding cut. */
+  spent?: bigint
+  /** Already at the address. */
+  seen: bigint
+  /** What is left to send, once part of the total is at the address. */
+  remaining?: bigint
+}
+
+/**
+ * The open registration's ask, priced as the registration sheet prices it, and what its address
+ * already holds. Null where the deposit surfaces send the user elsewhere.
+ */
+export function useRegistrationAsk(): RegistrationAsk | null {
   const config = getConfig()
   const record = useOpenRegistration()?.record ?? null
   const terms = useRegistrationTerms(record?.account, record?.tag)
@@ -30,8 +47,8 @@ export function RegistrationAskLine() {
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
   const [readAttempt, setReadAttempt] = useState(0)
   const retryReads = useCallback(() => setReadAttempt((n) => n + 1), [])
-  const readCut =
-    record !== null && feeWaived && (signedSchedule(terms) !== undefined || unsignedFallback)
+  // The cut prices the floor, which every registration needs to tell a full deposit from a short one.
+  const readCut = record !== null
   const readSchedule = record !== null && unsignedFallback
   const deductions = useSweepDeductions(config, record?.depositToken, readCut, readAttempt)
   const sweepFee = useDepositSkim(config, readSchedule, readAttempt)
@@ -39,6 +56,12 @@ export function RegistrationAskLine() {
   useChainReadRetry(
     (readCut && deductions === undefined) || (readSchedule && chainAmounts === undefined),
     retryReads,
+  )
+  const watch = useDepositWatch(
+    config,
+    record
+      ? { token: record.depositToken as Address, address: record.sipaAddress as Address }
+      : null,
   )
   const stalled = useRegistrationPublishStalled(record)
   if (!record || stalled || record.l1ChainId !== config.l1ChainId) return null
@@ -50,16 +73,39 @@ export function RegistrationAskLine() {
     record.fee !== undefined ? BigInt(record.fee) : undefined,
   )
   const kind = quotedRegistrationKind(feeWaived, schedule, deductions?.fpcCut)
-  const total = kind && registrationQuote(schedule, kind, deductions?.fpcCut).total
+  const quote = kind && registrationQuote(schedule, kind, deductions?.fpcCut)
+  const total = quote?.total
+  const floor = quote?.floor
+  const recorded = terms?.depositAmount ? BigInt(terms.depositAmount) : 0n
+  const seen = watch.balance > recorded ? watch.balance : recorded
+  const remaining = total !== undefined && seen > 0n && seen < total ? total - seen : undefined
+  const feeOwed = record.fee !== undefined ? BigInt(record.fee) : schedule?.fee
+  const spent =
+    feeOwed !== undefined && deductions?.fpcCut !== undefined
+      ? feeOwed + deductions.fpcCut
+      : undefined
+  return { total, floor, spent, seen, remaining }
+}
+
+/** The registration's ask on the deposit screen, less what its address already holds. */
+export function RegistrationAskLine() {
+  const ask = useRegistrationAsk()
+  if (!ask) return null
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
   return (
     <p className="ww-deposit__ask" data-testid="deposit-registration-ask">
-      {total === undefined ? (
+      {ask.total === undefined ? (
         "Checking how much to deposit…"
+      ) : ask.remaining !== undefined ? (
+        <>
+          {formatDepositSeen(ask.seen, decimals)} of {formatDepositDue(ask.total, decimals)}{" "}
+          received. Deposit at least <strong>{formatDepositDue(ask.remaining, decimals)}</strong>{" "}
+          more to register your tag and activate your account.
+        </>
       ) : (
         <>
-          Deposit at least{" "}
-          <strong>{formatDepositDue(total, tokenDecimalsForNetwork(config.network))}</strong> to
-          register your tag and activate your account.
+          Deposit at least <strong>{formatDepositDue(ask.total, decimals)}</strong> to register your
+          tag and activate your account.
         </>
       )}
     </p>

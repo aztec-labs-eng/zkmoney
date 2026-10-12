@@ -89,6 +89,7 @@ export function DepositFromWalletModal({
   deposit,
   token,
   fee,
+  registration = false,
   valuation,
   onClose,
   onSent,
@@ -104,6 +105,8 @@ export function DepositFromWalletModal({
   token: DepositTokenOption
   /** Protocol fee in display units; the modal cannot submit until it is known. */
   fee?: string
+  /** A registration address: `fee` is the registration's own, fixed by its record, not re-read. */
+  registration?: boolean
   /** Prices `token` for the published limit; nothing can be sent without it. */
   valuation?: UsdValuation
   onClose: () => void
@@ -248,7 +251,7 @@ export function DepositFromWalletModal({
             required,
             unknownCapacity: UNKNOWN_CAPACITY,
             shownFee: fee,
-            freshFee: fresh.feeDisplay,
+            freshFee: registration ? fee : fresh.feeDisplay,
           }),
         onSubmitted: (txHash) => {
           submitted = true

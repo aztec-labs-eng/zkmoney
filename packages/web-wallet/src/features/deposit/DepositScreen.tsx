@@ -35,7 +35,7 @@ import { useOwedRegistration } from "../onboarding/owedRegistration"
 import { registrationAddressPublished } from "../onboarding/webRegistration"
 import { noteRegistrationDepositSeen } from "../onboarding/registrationRailSync"
 import { OweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
-import { RegistrationAskLine } from "../onboarding/RegistrationAskLine"
+import { RegistrationAskLine, useRegistrationAsk } from "../onboarding/RegistrationAskLine"
 import { ChooseNameSheet } from "../onboarding/ChooseNameSheet"
 import { confirmRegistrationTag, useRegistrationTagConfirmed } from "../onboarding/openRegistration"
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
@@ -169,6 +169,7 @@ export function DepositScreen() {
   const registration = owedRegistration?.needsCheck === false ? owedRegistration.record : null
   const [choosingName, setChoosingName] = useState(false)
   const tagConfirmed = useRegistrationTagConfirmed(registration)
+  const registrationAsk = useRegistrationAsk()
   // The registration's funds landed: Home carries its progress, so this screen does not turn into
   // a plain deposit (and its privacy disclaimer) under the user.
   const wasOwed = useRef(owed)
@@ -611,14 +612,20 @@ export function DepositScreen() {
     },
     [token.decimals, deposit, gateway, registrationAddress],
   )
+  // A registration address short of its floor is not funded: the sweep refuses it, so it waits.
+  const registrationFloorRef = useRef<bigint | undefined>(undefined)
+  registrationFloorRef.current = registrationAsk?.floor
   const recordRead = useCallback(
     (next: bigint) => {
       setReadError(false)
       setBalance(next)
       setLastReadAt(Date.now())
-      if (next !== 0n) markFunded(next)
+      if (next === 0n) return
+      const floor = registrationFloorRef.current
+      if (registrationAddress && (floor === undefined || next < floor)) return
+      markFunded(next)
     },
-    [markFunded],
+    [markFunded, registrationAddress],
   )
 
   // A third-party send leaves no local trace, and the sync loop's own funding read drops to a
@@ -728,10 +735,17 @@ export function DepositScreen() {
       ? "capacity"
       : undefined
   // A swapped coin's credit is set by the swap rate, so no figure is promised for it.
+  // A registration's sweep takes its fee and the funding cut, not the plain deposit fee.
+  const registrationSpent = registrationAddress ? registrationAsk?.spent : undefined
+  const depositFee = registrationAddress
+    ? registrationSpent !== undefined
+      ? formatUnits(registrationSpent, token.decimals)
+      : undefined
+    : fee
   const arriving =
-    !swap && funded != null && fee != null
+    !swap && funded != null && depositFee != null
       ? usdFigureGrouped(
-          String(Math.max(0, Number(formatUnits(funded, token.decimals)) - Number(fee))),
+          String(Math.max(0, Number(formatUnits(funded, token.decimals)) - Number(depositFee))),
         )
       : undefined
   const tagLabel = handle ? `@${handle}` : "your @tag"
@@ -992,7 +1006,8 @@ export function DepositScreen() {
           l1={l1}
           deposit={shown}
           token={token}
-          fee={fee}
+          fee={depositFee}
+          registration={!!registrationAddress}
           valuation={manifestToken && depositValuation(token, manifestToken, l1ChainId)}
           onClose={() => setFundOpen(false)}
           onSent={(next) => {

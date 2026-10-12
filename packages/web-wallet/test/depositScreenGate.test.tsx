@@ -425,6 +425,21 @@ describe("DepositScreen — claiming gate", () => {
     )
   })
 
+  it("asks only for what is left once part of the deposit is at the address", async () => {
+    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
+    await saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "alice",
+      deadline: 0,
+      feeWaived: true,
+      depositAmount: (4n * 10n ** 18n).toString(),
+    })
+    await render()
+    expect(container.querySelector("[data-testid='deposit-registration-ask']")?.textContent).toBe(
+      "$4.00 of $5.00 received. Deposit at least $1.00 more to register your tag and activate your account.",
+    )
+  })
+
   it("stays shut after a boot that found no record to settle the pending identity", async () => {
     // Fail closed: a missing record is not evidence the name was won, and this screen is where
     // that difference costs a derivation and a broadcast.
@@ -510,6 +525,25 @@ describe("DepositScreen — claiming gate", () => {
     expect(qr?.innerHTML).toContain(
       `ethereum:${MANIFEST_TOKEN}@${getConfig().l1ChainId}/transfer?address=0xdeadbeef`,
     )
+  })
+
+  it("keeps a registration address short of its floor waiting instead of spotting it", async () => {
+    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
+    await saveRegistrationTerms({ account: ACCOUNT, tag: "alice", deadline: 0, feeWaived: true })
+    vi.useFakeTimers()
+    try {
+      await render()
+      await dismissDisclaimer()
+      await act(async () => coinRow()!.click())
+      readL1TokenBalance.mockResolvedValue(4n * 10n ** 18n)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(readL1TokenBalance).toHaveBeenCalled()
+      expect(container.textContent).not.toContain("spotted")
+      expect(fireEvent).not.toHaveBeenCalledWith("deposit_funded", expect.anything())
+    } finally {
+      readL1TokenBalance.mockResolvedValue(0n)
+      vi.useRealTimers()
+    }
   })
 
   it("reports the funds once the address it handed out is funded, and Close goes Home", async () => {
