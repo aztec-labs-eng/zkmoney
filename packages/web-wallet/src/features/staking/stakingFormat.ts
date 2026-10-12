@@ -1,3 +1,4 @@
+import type { StakeQuote } from "@obsidion/front-core"
 import { formatUnits } from "viem"
 
 const AZTEC_DECIMALS = 18
@@ -11,3 +12,7 @@ export function formatAztec(atomic: bigint): string {
 
 /** The least a stake may be, so the fees and the swap do not eat it: $50 in DAI. */
 export const STAKE_MIN_ATOMIC = 50n * 10n ** 18n
+
+/** The AZTEC the escrow's share floor is worth at the quote's price: the least the stake can land. */
+export const minimumAssets = (quote: Pick<StakeQuote, "assets" | "shares" | "minShares">): bigint =>
+  quote.shares === 0n ? 0n : (quote.assets * quote.minShares) / quote.shares

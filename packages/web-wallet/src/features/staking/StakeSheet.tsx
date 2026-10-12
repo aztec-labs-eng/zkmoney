@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react"
 import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { StakeFeeError, useBalance, type StakeQuote } from "@obsidion/front-core"
+import {
+  STAKE_SLIPPAGE_BPS,
+  StakeFeeError,
+  useBalance,
+  type StakeQuote,
+} from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   GradientText,
@@ -31,10 +36,12 @@ import { useUserFlowActive } from "../provingGate"
 import { FEE_UNAVAILABLE_COPY } from "../withdraw/withdrawQuote"
 import { LimitNotice, usdFigureGrouped } from "../limits/publicLimit"
 import { withdrawalLimitProblem, withdrawalMaxAtomic } from "../limits/withdrawalLimit"
-import { STAKE_MIN_ATOMIC, formatAztec } from "./stakingFormat"
+import { STAKE_MIN_ATOMIC, formatAztec, minimumAssets } from "./stakingFormat"
 import { StakeQuoteChangedError, type StakeStage, useStaking } from "./stakingState"
 
 const QUOTE_DEBOUNCE_MS = 400
+
+const slippagePercent = `${Number(STAKE_SLIPPAGE_BPS) / 100}%`
 
 export const STAKE_EXIT_TERMS =
   "Unstaking is instant when the vault has spare funds. Otherwise it takes about 10 days."
@@ -283,22 +290,16 @@ export function StakeSheet({ onClose }: { onClose: () => void }) {
               <DepositFact label="You stake">
                 <b>≈ {aztec(quoted?.assets)}</b>
               </DepositFact>
-              <DepositFact label="At least">
-                <b>
-                  {quoted
-                    ? `${((Number(quoted.minShares) / Number(quoted.shares)) * 100).toFixed(
-                        1,
-                      )}% of that`
-                    : "--"}
-                </b>
+              <DepositFact label="Minimum received">
+                <b>{aztec(quoted && minimumAssets(quoted))}</b>
               </DepositFact>
             </div>
             {current?.error && <span className="ww-pay__error">{current.error}</span>}
             {requoted && <Warning tone="warning" title={requoted} />}
             <p className="ww-sheet__note">{STAKE_EXIT_TERMS}</p>
             <p className="ww-sheet__note">
-              If the price moves too far before the stake runs, your funds stay recoverable from the
-              activity list.
+              If the price moves more than {slippagePercent} before your stake runs, it doesn't go
+              through and your funds stay recoverable.
             </p>
             <p className="ww-sheet__note">Keep this tab open until the stake is sent.</p>
           </div>
