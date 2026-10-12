@@ -946,7 +946,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
         service.createPasskey("@alice", undefined, { route: "this-device" }),
       ).rejects.toMatchObject({
         kind: "apple",
-        message: expect.not.stringContaining("26.4.1"),
+        message: expect.not.stringMatching(/15\.7\.5|26\.4\.1/),
       })
     })
 

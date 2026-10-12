@@ -1,4 +1,4 @@
-import { MAC_LAPTOP_CREATION_FLOOR, type LocalManager } from "./laptopCreation.js"
+import { MAC_FLOORS_ADMITTED, type LocalManager } from "./laptopCreation.js"
 import { WINDOWS_HELLO, localManagersClause } from "./passkeyProviders.js"
 
 /**
@@ -137,9 +137,10 @@ function laptopRefusalLead(kind: LaptopRefusalKind, appleWithdrawn: boolean): st
   if (kind === "apple") {
     return appleWithdrawn
       ? "Apple Passwords isn't available for a wallet on this browser yet."
-      : "Apple Passwords on this Mac can't be used for a wallet yet: before macOS " +
-          `${MAC_LAPTOP_CREATION_FLOOR}, an Apple bug can give a Mac the wrong secret key from a ` +
-          "synced passkey."
+      : "Apple Passwords on this Mac can't be used for a wallet yet: it was measured to read " +
+          `the right secret key only on ${MAC_FLOORS_ADMITTED}. Before those, an Apple bug can ` +
+          "give a Mac the wrong secret key from a synced passkey, and on macOS 14 or earlier it " +
+          "gives none at all."
   }
   if (kind === "unnamed") {
     return "zk.money couldn't tell which passkey manager saved this one, so it can't use it."

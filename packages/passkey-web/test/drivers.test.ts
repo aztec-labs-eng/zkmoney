@@ -156,16 +156,28 @@ describe("runPasskeyCreation on the laptop's own route", () => {
       expect.objectContaining({
         name: "LaptopPasskeyRefusedError",
         kind: "apple",
-        message: expect.stringContaining("26.4.1"),
+        message: expect.stringMatching(
+          /only on macOS 15\.7\.5 or a later macOS 15, or macOS 26\.4\.1 or later/,
+        ),
       }),
     )
+    // The row refuses an Apple answer before any key material is read.
+    const noPrf = local(
+      { manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID, prfAtCreate: false, prfAtAssert: false },
+      belowFloor,
+    )
+    await expect(noPrf.run).rejects.toThrow(expect.objectContaining({ kind: "apple" }))
+    expect(noPrf.ceremony.assertRequests).toHaveLength(0)
     const withdrawn = create(
       "laptop",
       { route: "local", aaguid: APPLE_ICLOUD_AAGUID },
       { localCreation: { managers: ["gpm"], appleWithdrawn: true } },
     )
     await expect(withdrawn.run).rejects.toThrow(
-      expect.objectContaining({ kind: "apple", message: expect.not.stringContaining("26.4.1") }),
+      expect.objectContaining({
+        kind: "apple",
+        message: expect.not.stringMatching(/15\.7\.5|26\.4\.1/),
+      }),
     )
   })
 
