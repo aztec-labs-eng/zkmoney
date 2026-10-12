@@ -59,6 +59,7 @@ vi.mock("../src/features/deposit/l1DepositTokenBalance", async (importOriginal) 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAztecContext: () => aztec,
+  useAccountContext: () => ({ obsidionAccount: {} }),
   useContractServiceContext: () => contracts,
 }))
 // One instance, like the real singleton — the screen keys effects off the gateway identity.
@@ -373,6 +374,8 @@ describe("DepositScreen — claiming gate", () => {
       "Deposit at least $10.00 to register your tag and activate your account.",
     )
     expect(tagRow()?.textContent).toBe("Your name@aliceChoose your own")
+    await act(async () => tagRow()!.querySelector("button")!.click())
+    expect(document.querySelector("dialog[aria-label='Choose your name']")).not.toBeNull()
     await act(async () => coinRow()!.click())
     expect(isActivationPromptOpen()).toBe(true)
 
