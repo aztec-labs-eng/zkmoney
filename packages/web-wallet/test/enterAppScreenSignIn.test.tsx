@@ -314,9 +314,7 @@ const submitField = async () => {
 const navigatedTo = (route: string) =>
   h.navigate.mock.calls.some((call) => (call as unknown[])[0] === route)
 const leaveAssign = vi.fn()
-/** Cancelling hands back to the campaign, which ends its own session on arrival. */
-const leftForCampaign = () =>
-  leaveAssign.mock.calls.some((call) => call[0] === "https://launch.test.invalid/?signedout=1")
+const leftForClaim = () => navigatedTo("/claim")
 const lastOptions = () => {
   const calls = h.enterWithPasskey.mock.calls
   return calls[calls.length - 1][3] as EnterOptions
@@ -908,10 +906,10 @@ describe("Show passkeys and the cancels", () => {
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
-  it("the screen's close hands back to the campaign, signed out of it", async () => {
+  it("the screen's close hands back to /claim", async () => {
     await arrive()
     await click("sign-in-close")
-    expect(leftForCampaign()).toBe(true)
+    expect(leftForClaim()).toBe(true)
   })
 
   it("cancel during a sign-in ends the attempt and the operation", async () => {
@@ -929,7 +927,7 @@ describe("Show passkeys and the cancels", () => {
     await click("spinner-cancel")
     expect(attempt?.aborted).toBe(true)
     expect(signal.aborted).toBe(true)
-    expect(leftForCampaign()).toBe(true)
+    expect(leftForClaim()).toBe(true)
   })
 })
 
@@ -945,7 +943,7 @@ describe("the endpoint editor", () => {
     expect(screen()).not.toBeNull()
     expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
     expect(h.navigate).not.toHaveBeenCalled()
-    expect(leftForCampaign()).toBe(false)
+    expect(leftForClaim()).toBe(false)
   })
 
   it("is offered under the desktop bridge too", async () => {
@@ -1471,7 +1469,7 @@ describe("the pinned sign-in", () => {
     const signal = lastOptions().signal!
     await click("confirm-tag-close")
     expect(signal.aborted).toBe(true)
-    expect(leftForCampaign()).toBe(true)
+    expect(leftForClaim()).toBe(true)
   })
 
   it("Back ends the pinned attempt behind its prompt and returns to the screen", async () => {
@@ -1549,7 +1547,7 @@ describe("the completion writes", () => {
     h.enterWithPasskey.mockReturnValueOnce(new Promise((r) => (release = r)))
     await click("sign-in-login")
     await click("spinner-cancel")
-    expect(leftForCampaign()).toBe(true)
+    expect(leftForClaim()).toBe(true)
     await act(async () => release(named()))
     await flush()
     // The account it names is committed; the identity record, the passkey hint and the move into
@@ -1661,7 +1659,7 @@ describe("the reload guard", () => {
     const signal = lastOptions().signal!
     await click("spinner-cancel")
     expect(signal.aborted).toBe(true)
-    expect(assign).toHaveBeenCalledWith("https://launch.test.invalid/?signedout=1")
+    expect(leftForClaim()).toBe(true)
     await act(async () => release({ entered: false, reason: "unknown" }))
     await flush()
     expect(refused()).toBeNull()
@@ -1677,7 +1675,7 @@ describe("the reload guard", () => {
     })
     await render("/enter?handle=bob")
     await click("spinner-cancel")
-    expect(assign).toHaveBeenCalledWith("https://launch.test.invalid/?signedout=1")
+    expect(leftForClaim()).toBe(true)
     await act(async () => release(named("bob")))
     await flush()
     expect(assign).toHaveBeenCalledWith("/enter?handle=bob")

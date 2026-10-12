@@ -266,13 +266,9 @@ const addressed = (path: string) => {
   const { origin, host, href, pathname, search, hash } = url
   return { assign: leaveAssign, origin, host, href, pathname, search, hash }
 }
-/**
- * The screen exited to where signing in starts: the campaign when this build names one, which ends
- * its own session on arrival, else the wallet's own /claim.
- */
+/** The screen exited to where signing in starts. */
 const leftForSignInStart = () =>
-  h.navigate.mock.calls.some((call) => (call as unknown[])[0] === "/claim") ||
-  leaveAssign.mock.calls.some((call) => call[0] === "https://launch.test.invalid/?signedout=1")
+  h.navigate.mock.calls.some((call) => (call as unknown[])[0] === "/claim")
 
 const L2 = `0x${"ac".repeat(32)}`
 /** A recovered account with no registered name — the state the waitlist answer decides. */
@@ -621,8 +617,8 @@ describe("EnterAppScreen refusals", () => {
     await act(async () => byTestId("spinner-cancel")!.click())
     await flush()
     // React hands the click event to a bare handler; an exit that took it as a search string
-    // would leave for the campaign with "[object Object]" on the end.
-    expect(leaveAssign).toHaveBeenCalledWith("https://launch.test.invalid/?signedout=1")
+    // would land on "/claim[object Object]".
+    expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
   })
 
   it("Cancel sign-in past the prompt ends the attempt as well as the screen", async () => {
@@ -1023,7 +1019,7 @@ describe("EnterAppScreen reservation", () => {
     await render()
     await act(async () => byTestId("spinner-cancel")!.click())
     await flush()
-    expect(leaveAssign).toHaveBeenCalledWith("https://launch.test.invalid/?signedout=1")
+    expect(leftForSignInStart()).toBe(true)
     h.navigate.mockClear()
 
     await act(async () => pending.resolve([hashOf("cris")]))
