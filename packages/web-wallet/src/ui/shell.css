@@ -1007,6 +1007,256 @@
     display: none;
   }
 }
+.ww-activation {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  container-type: inline-size;
+  margin-bottom: 32px;
+  animation: ww-activation-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes ww-activation-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.ww-activation__head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ww-activation__welcome {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.ww-activation__tag {
+  background: linear-gradient(90deg, #c77dff 0%, var(--blue-400) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.ww-activation__status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.ww-activation__progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.ww-activation__segment {
+  width: 28px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.12);
+}
+.ww-activation__segment[data-done] {
+  background: var(--gradient-brand);
+  box-shadow: 0 0 12px rgba(160, 0, 255, 0.45);
+}
+.ww-activation__count {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.ww-activation__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+/* Only the deposit card shares the checklist's row, and only where both keep room for their text. */
+@container (min-width: 720px) {
+  .ww-activation__grid:has(> .ww-activation__deposit) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.ww-activation__deposit {
+  position: relative;
+  display: flex;
+  border-radius: 20px;
+  color: #fff;
+  box-shadow: 0 18px 40px -24px rgba(160, 0, 255, 0.7);
+  transition:
+    transform 200ms ease,
+    box-shadow 200ms ease;
+}
+.ww-activation__deposit .zkm-hero-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 188px;
+  border-radius: inherit;
+  background:
+    url("../assets/home/paylink-coins.webp") right -28px bottom -18px / 172px no-repeat,
+    radial-gradient(90% 120% at 0% 0%, rgba(160, 0, 255, 0.7) 0%, rgba(160, 0, 255, 0) 70%),
+    linear-gradient(135deg, #2a0b5c 0%, #1c1a5e 55%, #0a4a8f 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+.ww-activation__deposit .zkm-hero-card__body,
+.ww-activation__deposit .zkm-hero-card__footer {
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 20px 136px 0 20px;
+  text-align: left;
+  background: none;
+}
+.ww-activation__deposit .zkm-hero-card__title {
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+.ww-activation__deposit .zkm-hero-card__subtitle {
+  color: rgba(255, 255, 255, 0.75);
+}
+.ww-activation__deposit .zkm-hero-card__footer {
+  margin-top: auto;
+  padding-bottom: 20px;
+}
+.ww-activation__eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.7);
+}
+.ww-activation__deposit .ww-activation__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: var(--radius-full);
+  background: #fff;
+  color: #120a24;
+  font-size: 13px;
+  font-weight: 700;
+}
+.ww-activation__cta::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+}
+.ww-activation__cta:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 3px;
+}
+.ww-activation__cta svg {
+  transition: transform 200ms ease;
+}
+.ww-activation__note {
+  display: block;
+  margin-top: 8px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+}
+@media (hover: hover) {
+  .ww-activation__deposit:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 24px 48px -20px rgba(160, 0, 255, 0.8);
+  }
+  .ww-activation__deposit:hover .ww-activation__cta svg {
+    transform: translateX(3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-activation__deposit,
+  .ww-activation__cta svg {
+    transition: none;
+  }
+}
+.ww-activation__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+.ww-activation__steps-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ww-activation__steps-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.ww-activation__left {
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.ww-activation__step {
+  position: relative;
+  align-items: center;
+}
+.ww-activation__step .zkm-step-row__bullet {
+  width: 26px;
+  height: 26px;
+  background: none;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.22);
+}
+.ww-activation__step .zkm-step-row__text {
+  padding-top: 0;
+  font-size: 14px;
+  color: rgba(191, 194, 215, 0.7);
+}
+.ww-activation__step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 30px;
+  left: 12px;
+  width: 2px;
+  height: 12px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.ww-activation__step--done .zkm-step-row__bullet {
+  background: var(--text-primary);
+  box-shadow: none;
+}
+.ww-activation__step--done .zkm-step-row__text {
+  color: var(--text-secondary);
+}
+.ww-activation__step--done:not(:last-child)::after {
+  background: rgba(255, 255, 255, 0.45);
+}
+.ww-activation__step--next .zkm-step-row__bullet {
+  box-shadow:
+    inset 0 0 0 2px var(--purple-400),
+    0 0 0 4px rgba(173, 51, 255, 0.18);
+}
+.ww-activation__step--next .zkm-step-row__text {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .ww-activation__welcome {
+    font-size: 24px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-activation {
+    animation: none;
+  }
+}
 .ww-shell .ww-banner--row img {
   width: 64px;
   height: 64px;
@@ -2347,16 +2597,6 @@
   color: var(--text-secondary);
   font-size: 15px;
   line-height: 1.4;
-  text-align: center;
-}
-
-/* ── Hand-off setup spinner ────────────────────────────────────────────────── */
-
-.ww-entering {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: min(467px, 100%);
   text-align: center;
 }
 
@@ -7002,6 +7242,95 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-signup-step .ww-invite-facts {
   margin-top: 0;
+}
+.ww-ticket-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.ww-ticket-head__badge {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(238, 208, 78, 0.15);
+  color: var(--accent-gold);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+.ww-ticket-head__title {
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.ww-ticket-payment {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: left;
+}
+.ww-ticket-payment__label {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+.ww-ticket-payment__amount {
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 36px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.ww-ticket-payment__symbol {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+.ww-ticket-rows {
+  margin: 16px 0;
+}
+.ww-ticket-rows .ww-deposit-terms {
+  gap: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-ticket-rows .zkm-confirm-detail-row {
+  padding: 12px 16px;
+}
+.ww-ticket-rows .zkm-confirm-detail-row + .zkm-confirm-detail-row {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.ww-ticket-step__art {
+  display: none;
+}
+@media (min-width: 960px) {
+  .ww-modal--create.ww-ticket-step {
+    width: min(960px, calc(100vw - 64px));
+  }
+  .ww-signup-step form.ww-ticket-step__layout {
+    display: grid;
+    grid-template-columns: minmax(0, 372px) minmax(0, 1fr);
+    gap: 48px;
+  }
+  .ww-ticket-step__art {
+    display: block;
+    min-height: 480px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 24px;
+    background:
+      radial-gradient(circle at 50% 40%, rgba(238, 208, 78, 0.14), transparent 65%),
+      rgba(255, 255, 255, 0.03);
+  }
 }
 .ww-claim-review {
   display: flex;
