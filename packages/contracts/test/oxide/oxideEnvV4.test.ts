@@ -171,7 +171,9 @@ describe("intraRollupMigrationSources", () => {
     const broken = clone(fixture)
     broken.deployments.find((d: { label: string }) => d.label === "v1").rollupVersion =
       "not-a-number"
-    expect(() => intraRollupMigrationSources(broken, parseDeployment(V2).tuple)).toThrow(/rollupVersion/)
+    expect(() => intraRollupMigrationSources(broken, parseDeployment(V2).tuple)).toThrow(
+      /rollupVersion/,
+    )
   })
 })
 
@@ -203,7 +205,9 @@ describe("duplicate deployments", () => {
   it("refuses two entries with one label through intraRollupMigrationSources", () => {
     const twice = clone(fixture)
     twice.deployments.push({ ...clone(V2), portal: "0x" + "7".repeat(40), label: V1.label })
-    expect(() => intraRollupMigrationSources(twice, parseDeployment(V2).tuple)).toThrow(/share label v1/)
+    expect(() => intraRollupMigrationSources(twice, parseDeployment(V2).tuple)).toThrow(
+      /share label v1/,
+    )
   })
 })
 

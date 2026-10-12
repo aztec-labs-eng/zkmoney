@@ -166,9 +166,9 @@ describe("upsertDeployment", () => {
     const b = sandboxDeployment(outputs("2"), { ...META, label: "sandbox-1" })
     const doc = upsertDeployment(sandboxManifest([a]), b)
     expect(doc.deployments.map((d) => d.portal)).toEqual([a.portal, b.portal])
-    expect(intraRollupMigrationSources(doc, sandboxTuple(doc, b.portal)).map((t) => t.portal)).toEqual([
-      a.portal,
-    ])
+    expect(
+      intraRollupMigrationSources(doc, sandboxTuple(doc, b.portal)).map((t) => t.portal),
+    ).toEqual([a.portal])
   })
 
   it("leaves every existing entry byte-identical across a roll", () => {
