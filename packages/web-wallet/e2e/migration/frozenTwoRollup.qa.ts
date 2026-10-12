@@ -1,5 +1,5 @@
 // Manual QA, not scheduled in CI: runbook §6c end to end, the operator's cutover to a second
-// rollup and then the browser flow a user goes through. Needs real refund circuits (§6b step 2)
+// rollup and then the browser flow a user goes through. Needs real refund circuits (§2b step 3)
 // and a fresh `pnpm sandbox:down --wipe && pnpm sandbox:up --no-ticker`. Run it with
 // `pnpm test:e2e:qa:two-rollup`.
 import { execSync, spawn, type ChildProcess } from "node:child_process"
@@ -48,7 +48,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ context, page }) 
   const authenticator = await addVirtualAuthenticator(context, page)
   const children: ChildProcess[] = []
   try {
-    // Runbook §6b steps 3–4: onboard, fund, and spend through a $20 link so the change is a note.
+    // Runbook §6b steps 2–3: onboard, fund, and spend through a $20 link so the change is a note.
     const address = await onboard(page, handle, 2_400_000)
     stamp(`onboarded ${address}`)
     await fundWalletBalance(page, address, FUND_AMOUNT)
