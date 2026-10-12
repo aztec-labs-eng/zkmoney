@@ -8,6 +8,7 @@ import {
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
 } from "@obsidion/front-core"
+import { loadRetiredRollupSources } from "@obsidion/core/oxide"
 import { l1Transport, type WebWalletConfig } from "./env"
 
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
@@ -39,10 +40,45 @@ export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
   return cached.tuple
 }
 
+let retiredCached: { key: string; deployments: Promise<OxideEnvTuple[]> } | undefined
+
 const portalTuples = new Map<string, Promise<OxideEnvTuple>>()
 
 /** How long one manifest tuple fetch may take before a later read fetches again. */
 export const ASSET_TUPLE_TIMEOUT_MS = 20_000
+
+/**
+ * Shorter than {@link ASSET_TUPLE_TIMEOUT_MS}: `loadOxideGenerations` awaits this fetch alongside
+ * the current-rollup catalog it actually needs, so a stall here must not hold up sign-in as long
+ * as a required fetch is allowed to.
+ */
+export const RETIRED_ROLLUP_TIMEOUT_MS = 5_000
+
+/**
+ * The pinned deployment's retired-rollup siblings — other current deployments sharing its L1
+ * chain and name registry, which is what sign-in admission needs to accept a passkey still bound
+ * to a rollup this profile has since cut over from. A separate fetch and cache from
+ * {@link getOxideTuple}'s (see {@link loadRetiredRollupSources}'s doc comment for why).
+ * Bounded by {@link RETIRED_ROLLUP_TIMEOUT_MS}: this call is best-effort from
+ * `loadOxideGenerations`'s side, and a fetch that never settles must not cache a promise that
+ * never rejects, or every later sign-in attempt would reuse that same stuck promise.
+ */
+export async function getRetiredRollupSources(
+  config: WebWalletConfig,
+): Promise<OxideEnvTuple[]> {
+  const key = cacheKey(config)
+  if (retiredCached?.key !== key) {
+    const deployments = withTimeout(
+      loadRetiredRollupSources({ ...config.oxideProfile, network: config.network }),
+      RETIRED_ROLLUP_TIMEOUT_MS,
+    )
+    retiredCached = { key, deployments }
+    deployments.catch(() => {
+      if (retiredCached?.deployments === deployments) retiredCached = undefined
+    })
+  }
+  return retiredCached.deployments
+}
 
 /**
  * The manifest tuple of `portal` in the profile's manifest, fetched once per manifest and portal.
