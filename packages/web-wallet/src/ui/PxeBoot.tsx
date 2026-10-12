@@ -15,12 +15,12 @@ import type { ChainIdentity } from "@obsidion/core/types"
 import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import type { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
+import { SqliteCorruptionError, type AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
 import type { Hex } from "viem"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig, type WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
-import { showReportableError } from "../errors/errorModal"
+import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
 import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
 import { fireEvent } from "../lib/analytics"
 import { isActiveTab } from "../platform/storage/activeTab"
@@ -34,6 +34,7 @@ export type BootErrorKind =
   | "l1-unavailable"
   | "l1-rpc-no-simulate"
   | "unreachable"
+  | "corrupt"
   | "other"
 
 /** Why the boot stopped, worded for the persistent error screen. */
@@ -198,6 +199,9 @@ function shownL1Rpc(config: WebWalletConfig): string {
   }
 }
 
+const isCorrupt = (e: unknown): boolean =>
+  e instanceof SqliteCorruptionError || (e instanceof AggregateError && e.errors.some(isCorrupt))
+
 /** Titles name the endpoint at fault — the node, or the L1 RPC — so the user knows which to change. */
 export function describeBootError(e: unknown): BootError {
   if (e instanceof NodeIdentityMismatchError) {
@@ -259,6 +263,16 @@ export function describeBootError(e: unknown): BootError {
       message: "Check the URL and your connection, then retry.",
     }
   }
+  if (isCorrupt(e)) {
+    return {
+      kind: "corrupt",
+      title: "zk.money's data on this browser is damaged",
+      message:
+        "The wallet cannot read its database here, and retrying does not repair it. To use zk.money on this browser again, clear its wallet data.",
+    }
+  }
+  const outOfMemory = outOfMemoryCopy(e)
+  if (outOfMemory) return { kind: "other", title: outOfMemory.title, message: outOfMemory.message }
   return {
     kind: "other",
     title: "zk.money failed to start",
@@ -284,7 +298,11 @@ export function reportBootFailure(
   // The inline copy names no cause; devtools keeps the transport error.
   if (e instanceof NodeUnreachableError) console.error(e.message, e.cause)
   // The identity refusals render in place with their exits.
-  if (kind === "other") showReportableError(e, "pxe:boot", { title })
+  if (kind === "other")
+    showReportableError(e, "pxe:boot", {
+      title,
+      retry: { label: "Reload page", run: () => void reloadPage() },
+    })
 }
 
 /** The store the active tab opened for the PXE, or none in demo mode, which boots no PXE. */

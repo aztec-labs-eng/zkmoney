@@ -64,6 +64,7 @@ import { ContactPayScreen, type ContactPayOutlet } from "./features/contacts/Con
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
+import { WithdrawEtherfiScreen } from "./features/withdraw/WithdrawEtherfiScreen"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
 import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
@@ -100,6 +101,7 @@ const ProfilePanel =
   import.meta.env.VITE_PROFILER === "true"
     ? lazy(() => import("./profiling/ProfilePanel").then((m) => ({ default: m.ProfilePanel })))
     : null
+import { WebSavingsProvider } from "./features/savings/SavingsProvider"
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
@@ -307,7 +309,9 @@ function WalletGate() {
       {!isDemoMode() && <TransferScannerMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
-      <Outlet />
+      <WebSavingsProvider>
+        <Outlet />
+      </WebSavingsProvider>
       {/* Funds-gated: pops "Migration detected" when a retired deployment still holds value.
           Last so it stacks above any route-level sheet (same z-index, later in DOM). */}
       <MigrationDetectionMount />
@@ -487,6 +491,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                       <Route element={<WalletGate />}>
                                         <Route index element={<HomeScreen />} />
                                         <Route path="activity" element={<ActivityScreen />} />
+                                        <Route path="savings" element={<HomeScreen />} />
                                         <Route path="settings" element={<SettingsScreen />} />
                                         <Route path="receive" element={<ReceiveScreen />} />
                                         <Route path="contacts" element={<ContactsScreen />} />
@@ -516,6 +521,10 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                                 <Route
                                                   path="existing"
                                                   element={<WithdrawScreen />}
+                                                />
+                                                <Route
+                                                  path="etherfi"
+                                                  element={<WithdrawEtherfiScreen />}
                                                 />
                                               </Route>
                                               <Route

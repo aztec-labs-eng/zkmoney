@@ -105,6 +105,31 @@ export function trackWithdrawalSubmission(
   }
 }
 
+/**
+ * The withdrawal whose burn a node still holds, named by its refusal of a later burn of the same
+ * notes. Its record can read `failed`: a node answered its receipt as dropped while another kept
+ * it. Such a record goes back to `submitting` for the tracker. Null when no withdrawal sent it.
+ */
+export async function revivePendingWithdrawal(
+  store: WithdrawalStorage,
+  txHash: string,
+): Promise<WithdrawalRecord | null> {
+  await store.load()
+  const record = store.getByL2TxHash(txHash)
+  if (!record || record.phase !== "failed") return record
+  return store.patch(record.localId, {
+    phase: "submitting",
+    error: undefined,
+    endTime: undefined,
+    droppedBurn: undefined,
+    burnDroppedAt: undefined,
+    // The tracker derives these again from the burn's receipt, which moves it on to mined.
+    withdrawalId: undefined,
+    blockNumber: undefined,
+    reorgEpoch: record.reorgEpoch,
+  })
+}
+
 const DEFAULT_POLL_INTERVAL_MS = 20_000
 
 /**

@@ -32,7 +32,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  chainEpochDay: async () => 7,
+  chainEpochDay: async () => Math.floor(Date.now() / 86_400_000),
   ContractService: { getInstance: () => ({}) },
 }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({

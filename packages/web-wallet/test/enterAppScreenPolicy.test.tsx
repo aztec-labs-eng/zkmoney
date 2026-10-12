@@ -364,6 +364,108 @@ describe("EnterAppScreen refusals", () => {
     expect(leftForSignInStart()).toBe(false)
   })
 
+  describe("a laptop refused for want of key material", () => {
+    const MAC_CHROME_UA =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+    const WINDOWS_CHROME_UA =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+    const LINUX_CHROME_UA =
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+    const IPHONE_UA =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
+    const credentials = Object.getOwnPropertyDescriptor(navigator, "credentials")
+    const install = (value: unknown) =>
+      Object.defineProperty(navigator, "credentials", { value, configurable: true })
+    let ua: { mockRestore: () => void } | undefined
+    const asBrowser = (userAgent: string) => {
+      ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
+    }
+    /** Client Hints naming the platform and its version, as Chromium answers them. */
+    const withHints = (platform: string, platformVersion: string) =>
+      Object.defineProperty(navigator, "userAgentData", {
+        value: { platform, brands: [], getHighEntropyValues: async () => ({ platformVersion }) },
+        configurable: true,
+      })
+    const advice = () => byTestId("passkey-extension-advice")
+    afterEach(() => {
+      delete (navigator as { userAgentData?: unknown }).userAgentData
+      ua?.mockRestore()
+      ua = undefined
+      if (credentials) Object.defineProperty(navigator, "credentials", credentials)
+      else delete (navigator as { credentials?: unknown }).credentials
+    })
+
+    it.each([
+      ["a Mac", MAC_CHROME_UA],
+      ["Windows", WINDOWS_CHROME_UA],
+    ])(
+      "gets the extension advice on %s when a script answers the page's sign-ins",
+      async (_n, userAgent) => {
+        const { NoPrfError, EXTENSION_ADVICE_COPY } = await policyErrors()
+        asBrowser(userAgent)
+        install({ get: async () => null })
+        h.enterWithPasskey.mockRejectedValueOnce(new NoPrfError())
+        await render()
+        expect(refused()?.dataset.reason).toBe("NoPrfError")
+        expect(advice()?.textContent).toBe(EXTENSION_ADVICE_COPY)
+        expect(retry()).not.toBeNull()
+      },
+    )
+
+    it("gets no advice where the browser's own prompt answers, or for another refusal", async () => {
+      const { NoPrfError, DeviceBoundPasskeyError } = await policyErrors()
+      asBrowser(MAC_CHROME_UA)
+      install({ get: Promise.resolve.bind(Promise) })
+      h.enterWithPasskey.mockRejectedValueOnce(new NoPrfError())
+      await render()
+      expect(refused()?.dataset.reason).toBe("NoPrfError")
+      expect(advice()).toBeNull()
+
+      install({ get: async () => null })
+      h.enterWithPasskey.mockRejectedValueOnce(new DeviceBoundPasskeyError())
+      await act(async () => retry().click())
+      await flush()
+      expect(refused()?.dataset.reason).toBe("DeviceBoundPasskeyError")
+      expect(advice()).toBeNull()
+    })
+
+    it.each([
+      ["a Mac before macOS 14", MAC_CHROME_UA, "macOS", "13.6.0", false],
+      ["macOS 14", MAC_CHROME_UA, "macOS", "14.0.0", true],
+      ["Windows 10", WINDOWS_CHROME_UA, "Windows", "10.0.0", false],
+      ["Windows 11", WINDOWS_CHROME_UA, "Windows", "15.0.0", true],
+    ])(
+      "on %s the advice follows whether the system has the setting it names",
+      async (_n, userAgent, platform, version, advised) => {
+        const { NoPrfError } = await policyErrors()
+        asBrowser(userAgent)
+        withHints(platform, version)
+        install({ get: async () => null })
+        h.enterWithPasskey.mockRejectedValueOnce(new NoPrfError())
+        await render()
+        // The hints have answered by the retry, as they have by any real prompt's end.
+        h.enterWithPasskey.mockRejectedValueOnce(new NoPrfError())
+        await act(async () => retry().click())
+        await flush()
+        expect(refused()?.dataset.reason).toBe("NoPrfError")
+        expect(advice() !== null).toBe(advised)
+      },
+    )
+
+    it.each([
+      ["a phone, whose browser runs no extension", IPHONE_UA],
+      ["Linux, where 1Password is no system passkey provider", LINUX_CHROME_UA],
+    ])("gets no advice on %s", async (_n, userAgent) => {
+      const { NoPrfError } = await policyErrors()
+      asBrowser(userAgent)
+      install({ get: async () => null })
+      h.enterWithPasskey.mockRejectedValueOnce(new NoPrfError())
+      await render()
+      expect(refused()?.dataset.reason).toBe("NoPrfError")
+      expect(advice()).toBeNull()
+    })
+  })
+
   it("a cancel while the identity is saved leaves the hint unwritten and navigates nowhere", async () => {
     h.enterWithPasskey.mockResolvedValueOnce({
       entered: true,

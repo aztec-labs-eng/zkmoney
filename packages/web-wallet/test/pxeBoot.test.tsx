@@ -11,13 +11,21 @@ const h = vi.hoisted(() => ({
   initializePXE: vi.fn(),
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
+  reloadPage: vi.fn(),
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useAztecContext: () => ({ currentNetwork: "sandbox", initializePXE: h.initializePXE }),
 }))
-vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
+vi.mock("../src/errors/errorModal", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  showReportableError: h.showReportableError,
+}))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: h.fireEvent }))
+vi.mock("../src/platform/storage/walletStorage", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  reloadPage: h.reloadPage,
+}))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ proverEnabled: false }) }))
 
 function deferred() {
@@ -68,8 +76,11 @@ async function mount(
   await resetModulesAsActiveTab()
   const { PxeBootProvider, usePxeBoot } = await import("../src/ui/PxeBoot")
   const { revokeTab } = await import("../src/platform/storage/activeTab")
+  let bootError: ReturnType<typeof usePxeBoot>["bootError"]
   function Status() {
-    return <span>{usePxeBoot().bootStatus}</span>
+    const boot = usePxeBoot()
+    bootError = boot.bootError
+    return <span>{boot.bootStatus}</span>
   }
   await act(async () => {
     root.render(
@@ -78,7 +89,7 @@ async function mount(
       </PxeBootProvider>,
     )
   })
-  return { revokeTab, status: () => container.textContent }
+  return { revokeTab, status: () => container.textContent, bootError: () => bootError }
 }
 
 describe("PxeBootProvider", () => {
@@ -103,6 +114,29 @@ describe("PxeBootProvider", () => {
       "pxe_boot_failed",
       expect.objectContaining({ code: "other" }),
     )
+  })
+
+  it("tells the person to reload when every start task ran out of memory", async () => {
+    const oom = () => new RangeError("Out of memory")
+    const error = new AggregateError([
+      new AggregateError([oom(), oom()]),
+      new AggregateError([oom()]),
+    ])
+    h.initializePXE.mockRejectedValue(error)
+    const { bootError } = await mount()
+    await flush()
+    expect(bootError()).toMatchObject({
+      kind: "other",
+      title: "Not enough memory",
+      message:
+        "The browser could not give zk.money the memory it needs. Wait a few seconds, then reload the page.",
+    })
+    expect(h.showReportableError).toHaveBeenCalledWith(error, "pxe:boot", {
+      title: "Not enough memory",
+      retry: { label: "Reload page", run: expect.any(Function) },
+    })
+    h.showReportableError.mock.calls[0][2].retry.run()
+    expect(h.reloadPage).toHaveBeenCalled()
   })
 
   it("publishes ready in demo mode without booting a PXE", async () => {

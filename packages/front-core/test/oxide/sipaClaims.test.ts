@@ -2427,3 +2427,110 @@ describe("syncSipaDeposits balance refresh", () => {
     }
   })
 })
+
+describe("syncSipaDeposits history start", () => {
+  const START = HEAD - 400_000n
+  const OLD_SWEEP = HEAD - 300_000n
+  /** A sweep reader with the real reader's finite default look-back. */
+  const lookBackSweeps =
+    (sweeps: { block: bigint; index: bigint }[]) =>
+    async (_client: unknown, _sipa: string, from: bigint | undefined, to: bigint) =>
+      sweeps
+        .filter((s) => s.block >= (from ?? to - 50_000n) && s.block <= to)
+        .map((s) => ({ index: s.index, amount: 990_000n, blockNumber: s.block, txHash: TX_HASH }))
+  const empty = {
+    balance: 0n,
+    scaledBalance: 0n,
+    fee: 100n,
+    fpcFundingCut: 40n,
+    sweepable: false,
+  }
+  const stuckReplay = () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "broadcast",
+      amount: "0",
+      replayed: true,
+      startTime: Date.now(),
+      messageSecret: SECRET_A.toString(),
+      lastScannedBlock: (HEAD - 10n).toString(),
+      lastScanAt: 0,
+    })
+    return store
+  }
+
+  it("finds a deposit swept before the default look-back on a fresh device", async () => {
+    const { deps, store, tokenService } = makeDeps()
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockImplementation(lookBackSweeps([{ block: OLD_SWEEP, index: 7n }]))
+
+    await syncSipaDeposits({ ...deps, historyStartBlock: async () => START })
+
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledTimes(1)
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "claimed",
+      amount: "0.99",
+      historyScanned: true,
+    })
+  })
+
+  it("misses that deposit without a history start", async () => {
+    const { deps, store } = makeDeps()
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockImplementation(lookBackSweeps([{ block: OLD_SWEEP, index: 7n }]))
+    mocks.readSipaFundingStatus.mockResolvedValue(empty)
+
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "broadcast", amount: "0" })
+    expect(store.records.get(SIPA_A)?.historyScanned).toBeUndefined()
+  })
+
+  it("catches up a replayed deposit a past look-back left unfunded", async () => {
+    const store = stuckReplay()
+    const { deps, tokenService } = makeDeps(store)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockImplementation(lookBackSweeps([{ block: OLD_SWEEP, index: 7n }]))
+
+    await syncSipaDeposits({ ...deps, historyStartBlock: async () => START })
+
+    expect(mocks.readSweepEvents.mock.calls[0]![2]).toBe(START)
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledTimes(1)
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "claimed", amount: "0.99" })
+  })
+
+  it("scans an unfunded replayed address from the start once, then resumes from its cursor", async () => {
+    const store = stuckReplay()
+    const { deps } = makeDeps(store)
+    const historyStartBlock = vi.fn(async () => START)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue(empty)
+
+    await syncSipaDeposits({ ...deps, historyStartBlock })
+    expect(store.records.get(SIPA_A)).toMatchObject({ historyScanned: true })
+    store.records.get(SIPA_A)!.lastScanAt = 0
+    await syncSipaDeposits({ ...deps, historyStartBlock })
+
+    expect(mocks.readSweepEvents.mock.calls.map((c) => c[2])).toEqual([START, HEAD - 128n])
+    expect(historyStartBlock).toHaveBeenCalledTimes(1)
+  })
+
+  it("falls back to the default look-back when the history start cannot be read", async () => {
+    const store = stuckReplay()
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaEvents.mockResolvedValue([sipaEvent(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue(empty)
+
+    await syncSipaDeposits({
+      ...deps,
+      historyStartBlock: async () => {
+        throw new Error("rpc down")
+      },
+    })
+
+    expect(mocks.readSweepEvents.mock.calls[0]![2]).toBe(HEAD - 10n - 128n)
+    expect(store.records.get(SIPA_A)?.historyScanned).toBeUndefined()
+  })
+})

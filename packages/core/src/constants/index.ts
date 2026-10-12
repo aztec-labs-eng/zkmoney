@@ -254,6 +254,13 @@ export const BN254_FR_MODULUS =
  */
 export const OXIDE_L1_BOOTSTRAP_KEY_LABEL = "oxide:l1-bootstrap"
 
+/**
+ * Label the self-SIPA key is derived from the master secret under. The salts of the wallet's own
+ * SIPAs hash from that key, so a different label derives different deposit addresses for the same
+ * passkey.
+ */
+export const OXIDE_SELF_SIPA_KEY_LABEL = "oxide:self-sipa"
+
 /** Header carrying the bootstrap key's request-auth signature for the claim server's `/domain/sign`. */
 export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
 

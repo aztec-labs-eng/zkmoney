@@ -375,6 +375,18 @@ describe("BootGate", () => {
     expect(h.app).not.toHaveBeenCalled()
   })
 
+  it("offers the reset page, without a retry, when the PXE store is damaged", async () => {
+    stubLocks(new FakeLocks())
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const { SqliteCorruptionError } = await import("@aztec/kv-store/sqlite-opfs")
+    h.createPxeStore.mockRejectedValue(
+      new SqliteCorruptionError("database disk image is malformed"),
+    )
+    await render()
+    await vi.waitFor(() => expect(button("Clear wallet data")).toBeDefined(), { timeout: 10_000 })
+    expect(button("Retry")).toBeUndefined()
+  }, 20_000)
+
   it("relays Google's OAuth callback without taking the active tab from its opener", async () => {
     const fake = new FakeLocks()
     stubLocks(fake)

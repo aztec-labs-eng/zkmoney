@@ -14,6 +14,18 @@ const state = vi.hoisted(() => ({
   inviteCode: "k7q2m9x" as string | undefined,
   clearClaimStash: vi.fn(),
   endpoints: {} as Record<"node" | "l1Rpc" | "enclave", { source: string; isDefault: boolean }>,
+  savings: { available: false, position: null as unknown, hydrated: false, moves: [] as unknown[] },
+  activityReads: 0,
+  savingsEntries: [] as { id: string; ts: number; node: ReactNode }[],
+  growing: false,
+  savingsLedger: undefined as
+    | {
+        basis: bigint
+        counted: number
+        shares: bigint
+        excluded: { withdrawalLocalId: string; reason: string; backfilling: boolean }[]
+      }
+    | undefined,
 }))
 vi.mock("../src/features/operations/operations", async () =>
   (await import("./support/fakeOperations")).fakeOperationsModule(),
@@ -24,15 +36,43 @@ vi.mock("react-router-dom", async (original) => ({
 }))
 vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => state.phone }))
 vi.mock("@obsidion/front-core", () => ({
-  useBalance: () => ({ walletBalance: 0, balanceKnown: true }),
+  useBalance: () => ({ walletBalance: "0", balanceKnown: true }),
+  useSavings: () => state.savings,
+  useSavingsPosition: () => ({
+    position: state.savings.position,
+    hydrated: state.savings.hydrated,
+  }),
   isPaylinkWindowRevert: () => false,
   INTERRUPTED_ERRORS: {},
+  // Flat between reads: the estimate is the last read value.
+  // A micro-dollar a millisecond while a test asks the value to grow.
+  projectValueAtomic: (value: bigint, readAt: number, now: number) =>
+    state.growing ? value + BigInt(now - readAt) * 10n ** 12n : value,
+  // As the real one: nothing once no shares are held; unknown while a counted move lacks its
+  // figure or the moves do not account for the shares held beyond dust.
+  savingsEarned: (
+    ledger: { basis: bigint; shares: bigint; excluded: unknown[] },
+    valueNow: bigint,
+    held: bigint,
+  ) =>
+    ledger.excluded.length
+      ? undefined
+      : held === 0n
+      ? 0n
+      : (ledger.shares > held ? ledger.shares - held : held - ledger.shares) > 10n ** 12n
+      ? undefined
+      : valueNow - ledger.basis,
+  savingsEarningsPending: (ledger: { excluded: { backfilling: boolean }[] }) =>
+    ledger.excluded.length > 0 && ledger.excluded.every((e) => e.backfilling),
   useAztecContext: () => ({}),
   useContractServiceContext: () => ({}),
   formatDateLabel: () => "Today",
   formatTimeLabel: () => "14:32",
 }))
 vi.mock("@obsidion/web-ds", () => ({
+  Shimmer: ({ children }: { children?: React.ReactNode }) => (
+    <span data-testid="shimmer">{children}</span>
+  ),
   Icon: () => null,
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: ReactNode }) => (
     <div>
@@ -79,6 +119,13 @@ vi.mock("../src/features/invite/useInvite", () => ({
   useInvite: () => ({ code: state.inviteCode, credited: false }),
 }))
 vi.mock("../src/features/contacts/ShareTagModal", () => ({ ShareTagModal: () => null }))
+// The Move sheet has its own suite; its import graph reads front-core constants this mock lacks.
+vi.mock("../src/features/savings/MoveFundsSheet", () => ({ MoveFundsSheet: () => null }))
+// The calculator has its own suite; here only that Home opens it.
+vi.mock("../src/features/savings/EarningsCalculator", async (original) => ({
+  ...(await original<typeof import("../src/features/savings/EarningsCalculator")>()),
+  EarningsCalculatorSheet: () => <div data-testid="calculator-sheet" />,
+}))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", nodeUrl: "http://node", endpoints: state.endpoints }),
 }))
@@ -163,12 +210,18 @@ vi.mock("../src/ui/hooks", async (original) => ({
   writeClipboard: vi.fn(),
 }))
 vi.mock("../src/ui/screens/useActivityEntries", () => ({
-  useActivityEntries: () => ({
-    entries: [
-      { id: "request", incomingRequest: true, node: (<div>Incoming request</div>) as ReactNode },
-    ],
-    hydrated: true,
-  }),
+  useActivityEntries: () => {
+    state.activityReads++
+    return {
+      entries: [
+        { id: "request", incomingRequest: true, node: (<div>Incoming request</div>) as ReactNode },
+      ],
+      savingsEntries: state.savingsEntries,
+      savingsHydrated: true,
+      savingsLedger: state.savingsLedger,
+      hydrated: true,
+    }
+  },
 }))
 import { HomeScreen } from "../src/ui/screens/HomeScreen"
 import { resetRunningClaimsForTests } from "../src/features/paylink/useClaimLinkFlow"
@@ -184,6 +237,9 @@ beforeEach(() => {
   state.inviteCode = "k7q2m9x"
   state.fresh = false
   state.endpoints = { node: DEFAULT, l1Rpc: DEFAULT, enclave: DEFAULT }
+  state.savings = { available: false, position: null, hydrated: false, moves: [] }
+  state.savingsLedger = undefined
+  state.savingsEntries = []
   claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
   resetRunningClaimsForTests()
 })
@@ -196,11 +252,11 @@ const click = (label: string) =>
   act(() => [...host.querySelectorAll("button")].find((b) => b.textContent === label)!.click())
 const labeled = (label: string) =>
   host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
-const renderHome = async (phone: boolean) => {
+const renderHome = async (phone: boolean, path = "/") => {
   state.phone = phone
   await act(async () =>
     root.render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <HomeScreen />
       </MemoryRouter>,
     ),
@@ -336,6 +392,241 @@ describe("phone Home rail alternatives", () => {
       expectNoLegacyClaim()
     },
   )
+})
+
+describe("Savings Home", () => {
+  const empty = {
+    available: true,
+    position: { shares: 0n, value: 0n, sharePrice: 10n ** 18n, readAt: 1 },
+    hydrated: true,
+    moves: [],
+  }
+  it("shows its own empty state, one coin and no deposit trio, when there are no moves", async () => {
+    state.savings = empty
+    await renderHome(true, "/savings")
+    const cta = host.querySelector(".ww-home__cta")!
+    expect(cta).not.toBeNull()
+    expect(cta.querySelector(".ww-home__deposit-art .ww-savings-art__coin img")).not.toBeNull()
+    expect(cta.querySelector(".ww-home__deposit-coins")).toBeNull()
+    expect(cta.querySelector(".ww-home__deposit-token")).toBeNull()
+    // The art carries no label: the button under it is the one "Add to Savings".
+    expect(cta.querySelector(".ww-home__deposit-art")?.textContent).toBe("")
+    expect(cta.textContent).toBe("Add to Savings")
+    expect(cta.textContent).not.toContain("From Main")
+    expect(host.textContent).not.toContain("Deposit funds")
+    expect(host.querySelector(".ww-home-txns")).toBeNull()
+  })
+
+  it("tells Main's rail to watch the balance, not the cents, tick up", async () => {
+    state.savings = { ...empty, position: { ...empty.position, apy: 0.045 } }
+    await renderHome(false)
+    const slide = host.querySelector(".ww-quick__slide--savings")!
+    expect(slide.querySelector(".ww-banner__title")?.textContent).toBe(
+      "Earn 4.5% APY on your savings",
+    )
+    expect(slide.querySelector(".ww-banner__body")?.textContent).toBe(
+      "Watch your balance tick up in real time.",
+    )
+    expect(slide.textContent).not.toContain("cents")
+  })
+
+  it.each([true, false])("has two tiles, in and out, with phone=%s", async (phone) => {
+    state.savings = empty
+    await renderHome(phone, "/savings")
+    const tiles = phone
+      ? [...host.querySelectorAll(".ww-home__phone-actions .zkm-quick-action__caption")]
+      : [...host.querySelectorAll(".ww-home__balance + div > button")]
+    expect(tiles.map((t) => t.textContent)).toEqual(["Add to Savings", "Move to Main Account"])
+    expect(host.textContent).not.toContain("Calculator")
+    expect(host.textContent).toContain("Earnings calculator")
+  })
+
+  it("opens the calculator from its own card", async () => {
+    state.savings = empty
+    await renderHome(true, "/savings")
+    const link = host.querySelector<HTMLButtonElement>(".ww-savings__calc")!
+    expect(link.textContent).toContain("Earnings calculator")
+    expect(host.querySelector('[data-testid="calculator-sheet"]')).toBeNull()
+    act(() => link.click())
+    expect(host.querySelector('[data-testid="calculator-sheet"]')).not.toBeNull()
+  })
+})
+
+describe("Savings earnings", () => {
+  const WAD = 10n ** 18n
+  const funded = {
+    available: true,
+    position: { shares: 100n * WAD, value: 1000n * WAD, sharePrice: 10n * WAD, readAt: 1 },
+    hydrated: true,
+    moves: [],
+  }
+  const ledger = (basis: bigint, counted = 1) => ({
+    basis,
+    counted,
+    shares: 100n * WAD,
+    excluded: [] as { withdrawalLocalId: string; reason: string; backfilling: boolean }[],
+  })
+  it("ticks the balance and the earnings without rebuilding the activity feed", async () => {
+    vi.useFakeTimers()
+    try {
+      state.growing = true
+      state.savings = { ...funded, position: { ...funded.position, apy: 0.05, readAt: Date.now() } }
+      state.savingsLedger = ledger(980n * WAD)
+      await renderHome(true, "/savings")
+      const digits = () => host.querySelector('[data-testid="savings-balance"] small')?.textContent
+      const earned = () => host.querySelector(".ww-home__earned small")?.textContent
+      const before = { reads: state.activityReads, digits: digits(), earned: earned() }
+      expect(before.digits).toBeTruthy()
+      await act(async () => void (await vi.advanceTimersByTimeAsync(600)))
+      expect(digits()).not.toBe(before.digits)
+      expect(earned()).not.toBe(before.earned)
+      expect(state.activityReads).toBe(before.reads)
+    } finally {
+      state.growing = false
+      vi.useRealTimers()
+    }
+  })
+
+  it("opens the Savings account's full history from its View all", async () => {
+    state.savings = funded
+    state.savingsEntries = [{ id: "m1", ts: 1, node: <div key="m1">Moved</div> }]
+    await renderHome(true, "/savings")
+    click("View all")
+    expect(state.navigate).toHaveBeenCalledWith("/activity?account=savings")
+  })
+
+  it("shows no earnings while the moves do not account for every share held", async () => {
+    state.savings = funded
+    // A restored device before its moves are rebuilt: the whole balance would read as earned.
+    state.savingsLedger = { ...ledger(0n, 0), shares: 0n }
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-home__earned")).toBeNull()
+    state.savingsLedger = { ...ledger(980n * WAD), shares: 60n * WAD }
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-home__earned")).toBeNull()
+    // Rounding dust between the moves and the shares held does not hide it.
+    state.savingsLedger = { ...ledger(980n * WAD), shares: 100n * WAD + 3n }
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$20.00 earned")
+  })
+
+  it("says what the shares held earned: their value less what they cost", async () => {
+    state.savings = funded
+    state.savingsLedger = ledger(950n * WAD, 2)
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$50.00 earned")
+    expect(host.querySelector(".ww-home__earned b")?.hasAttribute("data-positive")).toBe(true)
+  })
+
+  it("shows a tiny gain as +$0.00, and zero once everything has moved out", async () => {
+    state.savings = funded
+    state.savingsLedger = ledger(1000n * WAD - 1n)
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("+$0.00 earned")
+    state.savings = { ...funded, position: { ...funded.position, shares: 0n, value: 0n } }
+    state.savingsLedger = { ...ledger(0n, 2), shares: 0n }
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("$0.00 earned")
+  })
+
+  it("shows no figure before the moves are read, while the position loads, with a move missing its figures, or with nothing to count", async () => {
+    state.savings = funded
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-home__earned")).toBeNull()
+    // The position's value is not known yet: nothing to subtract from, so nothing shows.
+    state.savings = { ...funded, position: null, hydrated: false }
+    state.savingsLedger = ledger(752n * WAD, 1)
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-home__earned")).toBeNull()
+    // A counted move whose figures are gone for good: the total is unknown, never the full value.
+    state.savings = funded
+    state.savingsLedger = {
+      ...ledger(0n, 1),
+      excluded: [{ withdrawalLocalId: "w1", reason: "no vault event", backfilling: false }],
+    }
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-home__earned")).toBeNull()
+    state.savings = { ...funded, position: { ...funded.position, shares: 0n, value: 0n } }
+    state.savingsLedger = ledger(0n, 0)
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-home__earned")).toBeNull()
+    expect(host.textContent).not.toContain("earned")
+  })
+
+  it("says it is calculating while a move's figures are still being read from its escrow run", async () => {
+    state.savings = funded
+    state.savingsLedger = {
+      ...ledger(0n, 1),
+      excluded: [{ withdrawalLocalId: "w1", reason: "no net or burn figures", backfilling: true }],
+    }
+    await renderHome(true, "/savings")
+    expect(host.querySelector(".ww-home__earned b")?.textContent).toBe("Calculating earnings…")
+    expect(host.querySelector(".ww-home__earned b")?.hasAttribute("data-positive")).toBe(false)
+  })
+
+  it("ticks a gain's small digits like the balance, so a tiny gain visibly moves", async () => {
+    state.savings = {
+      ...funded,
+      position: {
+        ...funded.position,
+        value: 1000n * WAD + 58n * 10n ** 14n,
+        apy: 0.055,
+        readAt: Date.now(),
+      },
+    }
+    state.savingsLedger = ledger(1000n * WAD)
+    await renderHome(true, "/savings")
+    const figure = host.querySelector(".ww-home__earned b")!
+    expect(figure.textContent).toBe("+$0.005800000 earned")
+    expect(figure.querySelector("small")?.textContent).toBe("5800000")
+    expect(figure.hasAttribute("data-positive")).toBe(true)
+  })
+
+  it("names the token only: no figure, no link, no rate", async () => {
+    state.savings = { ...funded, position: { ...funded.position, apy: 0.055, readAt: Date.now() } }
+    await renderHome(true, "/savings")
+    const card = host.querySelector("section.ww-savings__card")!
+    expect(card.querySelector("h3")?.textContent).toBe("You're earning on")
+    expect(card.querySelector(".ww-savings__token b")?.textContent).toBe("USDS · Sky Savings Rate")
+    expect(card.querySelector(".ww-savings__token small")?.textContent).toBe(
+      "Dollar stablecoin issued by Sky",
+    )
+    expect(card.querySelector(".ww-savings__earning")).toBeNull()
+    expect(card.querySelector("button")).toBeNull()
+    expect(card.textContent).not.toContain("How it works")
+    expect(card.textContent).not.toContain("About")
+    expect(card.textContent).not.toContain("Rate is variable")
+    expect(card.textContent).not.toContain("APY")
+  })
+
+  it("says in the console why nothing shows, with every input, once per change", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {})
+    try {
+      state.savings = { ...funded, position: null, hydrated: false }
+      state.savingsLedger = ledger(752n * WAD, 1)
+      await renderHome(true, "/savings")
+      expect(host.querySelector(".ww-home__earned")).toBeNull()
+      const lines = info.mock.calls
+        .map((c) => String(c[0]))
+        .filter((l) => l.startsWith("[savings] earnings hidden:"))
+      expect(lines).toHaveLength(1)
+      expect(lines[0]).toContain("hydrated=false")
+      expect(lines[0]).toContain("position=none")
+      expect(lines[0]).toContain("estimate=none")
+      expect(lines[0]).toContain("counted 1")
+    } finally {
+      info.mockRestore()
+    }
+  })
+
+  it("puts the APY pill and the earned figure on one row under the balance", async () => {
+    state.savings = { ...funded, position: { ...funded.position, apy: 0.055, readAt: Date.now() } }
+    state.savingsLedger = ledger(980n * WAD)
+    await renderHome(true, "/savings")
+    const row = host.querySelector(".ww-home__balance > .ww-home__balance-meta")
+    expect(row?.querySelector(".ww-pill")?.textContent).toBe("5.5% APY")
+    expect(row?.querySelector(".ww-home__earned b")?.textContent).toContain("+$20.00")
+  })
 })
 
 describe("Home quick actions", () => {
