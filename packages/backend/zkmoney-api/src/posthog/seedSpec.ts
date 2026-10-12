@@ -631,44 +631,11 @@ export const DASHBOARDS: DashboardSpec[] = [
         }),
       },
       {
-        name: "Campaign entry to send funnel",
-        formerNames: ["Campaign-to-first-payment funnel"],
-        description:
-          "Per device, from a campaign signup entering the wallet with analytics on (entry=campaign) to a send within 30 days. The send is the first one seen after the entry, not proven to be the account's first: sends from other browsers or without consent are not seen.",
-        query: funnel(
-          [
-            ev("wallet_entered", {
-              label: "Entered from campaign",
-              filters: [where("entry", "campaign")],
-            }),
-            ev("send_submitted", { label: "Sent funds" }),
-          ],
-          { windowDays: 30 },
-        ),
-      },
-      {
         name: "Admission outcomes",
         description:
           "Admission checks by outcome and by where they ran (surface). surface=gate is the wallet gate turning a user away; it runs no check, so its outcome is unknown.",
         query: trends([ev("admission_checked", { label: "Admission checks" })], {
           breakdown: ["outcome", "surface"],
-        }),
-      },
-      {
-        name: "Completions by fee-waiver status",
-        formerNames: ["Paid vs free completions"],
-        description:
-          "Completed signups by fee_waived from the saved registration terms: true means the terms waived the fee. It does not show whether anyone paid. Unset means no terms were saved (a custody-path or tagless completion), so the status is unknown. Only browsers that had already agreed to analytics: a first signup completes before it is asked.",
-        query: trends([ev("onboarding_completed", { label: "Completed signups" })], {
-          breakdown: ["fee_waived"],
-        }),
-      },
-      {
-        name: "Handle checks",
-        description:
-          "Handle availability checks on the invite step, by result (reserved or claimed). Not a step of the main funnel: signups without a tag and campaign hand-offs skip it.",
-        query: trends([ev("onboarding_handle_checked", { label: "Handle checks" })], {
-          breakdown: ["claim_status"],
         }),
       },
       {

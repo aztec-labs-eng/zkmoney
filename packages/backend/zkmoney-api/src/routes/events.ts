@@ -435,10 +435,11 @@ const FORWARDED_INT_MAX = 1e13
  */
 export function sanitizeForwardedProps(
   props: Record<string, unknown> | undefined,
+  specs: Readonly<Record<string, ForwardedPropSpec>> = FORWARDED_PROPS,
 ): Record<string, string | number | boolean> {
   const out: Record<string, string | number | boolean> = {}
   for (const [key, value] of Object.entries(props ?? {})) {
-    const spec = FORWARDED_PROPS[key]
+    const spec = specs[key]
     if (!spec) continue
     switch (spec.kind) {
       case "bool":
@@ -727,21 +728,45 @@ export function projectPasskeyCeremony(body: z.infer<typeof PasskeyCeremonySchem
   }
 }
 
+const ENTRY = enumOf("direct", "link", "invite")
+
 /**
- * The wallet's hand-off diagnostics and their allowed values, mirroring web-wallet
- * `SIGNUP_HANDOFF_VOCABULARY` (src/lib/analytics.ts); its export contract test fails when the two
- * drift. Sent on the signup platform before any consent answer, so they are kept like a signup
- * passkey result: no identifier, no user agent, the UTC hour.
+ * The onboarding stream (docs/analytics/signup-funnel-events.md) and the wallet's hand-off
+ * diagnostics: each event's props and their domains. Sent before any consent answer, so they are
+ * kept like a signup passkey result: no identifier, no user agent, the UTC hour.
  */
-export const HANDOFF_EVENT_PROPS: ReadonlyMap<
+export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
   string,
-  ReadonlyMap<string, ReadonlySet<string>>
+  Readonly<Record<string, ForwardedPropSpec>>
 > = new Map(
-  Object.entries({
+  Object.entries<Record<string, ForwardedPropSpec>>({
+    onboarding_started: {
+      entry: ENTRY,
+      source: enumOf("email", "x-post", "x-ads", "invite", "direct"),
+    },
+    onboarding_create_attempted: { attempt: enumOf("1", "2+") },
+    onboarding_tag_drawn: {},
+    onboarding_account_created: { mode: enumOf("create", "enter"), duration_ms: INT },
+    onboarding_oxide_stage: { stage: enumOf("derive", "claim", "broadcast"), prev_stage_ms: INT },
+    onboarding_failed: { step: enumOf("draw", "account", "claim"), code: FORWARDED_PROPS.code },
+    wallet_entered: { entry: ENTRY },
+    registration_deposit_opened: {},
+    name_sheet_opened: { screen: enumOf("deposit", "settings") },
+    onboarding_handle_checked: { status: enumOf("available", "taken", "blocked") },
+    name_route_chosen: { route: enumOf("pay", "invite", "past_user") },
+    registration_deposit_shown: {
+      route: enumOf("random", "paid", "invite", "past_user", "ticket"),
+    },
+    registration_deposit_funded: { duration_ms: INT },
+    registration_deposit_swept: { duration_ms: INT },
+    onboarding_tag_custody: { duration_ms: INT },
+    onboarding_tag_claimed: { custody_to_confirmed_ms: INT, duration_ms: INT },
+    onboarding_completed: { total_duration_ms: INT, named: BOOL },
+    registration_lapsed: { phase: enumOf("awaiting_deposit", "funded", "none") },
     // One per wallet page load a hand-off reached: sealed material taken, refused, or absent.
     handoff_received: {
-      receipt: ["accepted", "rejected", "plain"],
-      rejection: [
+      receipt: enumOf("accepted", "rejected", "plain"),
+      rejection: enumOf(
         "not_from_campaign",
         "malformed",
         "no_key",
@@ -749,42 +774,34 @@ export const HANDOFF_EVENT_PROPS: ReadonlyMap<
         "unreadable",
         "invalid",
         "error",
-      ],
+      ),
     },
     // One per campaign hand-off whose account the wallet adopted: where the key came from.
     handoff_adopted: {
-      key_source: ["handoff", "cache", "ceremony"],
-      material: ["accepted", "none"],
+      key_source: enumOf("handoff", "cache", "ceremony"),
+      material: enumOf("accepted", "none"),
     },
-  }).map(([event, props]) => [
-    event,
-    new Map(Object.entries(props).map(([key, values]) => [key, new Set(values)] as const)),
-  ]),
+  }),
 )
 
-const HandoffEventSchema = EventSchema.extend({
+const OnboardingEventSchema = EventSchema.extend({
   session_id: z.unknown().optional(),
   platform: z.unknown().optional(),
   app_version: z.unknown().optional(),
 })
 
-export function projectHandoffProps(
+export function projectOnboardingProps(
   event: string,
   props: Record<string, unknown> | undefined,
-): Record<string, string> {
-  const vocabulary = HANDOFF_EVENT_PROPS.get(event)
-  const payload: Record<string, string> = {}
-  for (const [key, value] of Object.entries(props ?? {})) {
-    if (typeof value === "string" && vocabulary?.get(key)?.has(value)) payload[key] = value
-  }
-  return payload
+): Record<string, string | number | boolean> {
+  return sanitizeForwardedProps(props, ONBOARDING_EVENT_PROPS.get(event) ?? {})
 }
 
 /**
- * The only form in which a hand-off diagnostic is stored: vocabulary props, no session id and no
+ * The only form in which an onboarding event is stored: vocabulary props, no session id and no
  * user agent whatever the envelope claims, the signup platform or none, and its build version.
  */
-export function projectHandoffEvent(body: z.infer<typeof HandoffEventSchema>): StoredEvent {
+export function projectOnboardingEvent(body: z.infer<typeof OnboardingEventSchema>): StoredEvent {
   const platform = body.platform === PASSKEY_SIGNUP_PLATFORM ? PASSKEY_SIGNUP_PLATFORM : null
   const version =
     platform !== null &&
@@ -798,7 +815,7 @@ export function projectHandoffEvent(body: z.infer<typeof HandoffEventSchema>): S
     platform,
     app_version: version,
     user_agent: null,
-    payload: projectHandoffProps(body.event, body.props),
+    payload: projectOnboardingProps(body.event, body.props),
   }
 }
 
@@ -908,11 +925,11 @@ export function createEventsRouter(
         // Kept at the UTC hour; posthog/passkeyForward.ts sends it once that hour has closed.
         row.hour_of = now?.().toISOString() ?? null
       }
-    } else if (HANDOFF_EVENT_PROPS.has(req.body?.event)) {
-      // Chosen by name alone: no envelope routes a hand-off diagnostic to the generic path.
-      const parsed = HandoffEventSchema.safeParse(req.body)
+    } else if (ONBOARDING_EVENT_PROPS.has(req.body?.event)) {
+      // Chosen by name alone: no envelope routes an onboarding event to the generic path.
+      const parsed = OnboardingEventSchema.safeParse(req.body)
       if (!parsed.success) return rejectInvalid(res, parsed.error)
-      row = projectHandoffEvent(parsed.data)
+      row = projectOnboardingEvent(parsed.data)
       row.hour_of = now?.().toISOString() ?? null
     } else {
       const parsed = EventSchema.safeParse(req.body)
