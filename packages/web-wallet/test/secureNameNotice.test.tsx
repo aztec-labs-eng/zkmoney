@@ -676,8 +676,13 @@ describe("ActivationHome", () => {
     await renderHome(Date.now() + 3 * DAY)
     expect(container.textContent).toContain("Welcome, taga")
     expect(container.textContent).toContain("You're almost there")
-    expect(container.textContent).toContain("1/3")
-    expect(steps()).toEqual(["Tag chosen:true", "Deposit funds:false", "Choose your own tag:false"])
+    expect(container.textContent).toContain("2/4")
+    expect(steps()).toEqual([
+      "Tag allocated:true",
+      "Confirm your tag:true",
+      "Deposit funds:false",
+      "Claiming @taga:false",
+    ])
     expect(notice("secure-name-notice")).toBeUndefined()
     expect(container.textContent).toContain("Reserved until")
     await act(async () =>
@@ -686,17 +691,31 @@ describe("ActivationHome", () => {
     expect(h.navigate).toHaveBeenCalledWith("/deposit")
   })
 
+  it("asks to keep or choose the drawn tag before the deposit, and keeping it locks it", async () => {
+    await renderHome(Date.now() + 3 * DAY, { broadcast: false })
+    expect(container.querySelector('[data-testid="activation-deposit"]')).toBeNull()
+    expect(container.textContent).toContain("can't change while it registers")
+    expect(steps()[1]).toBe("Confirm your tag:false")
+    await act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((b) => b.textContent === "Keep @taga")!
+        .click(),
+    )
+    expect(container.querySelector('[data-testid="activation-deposit"]')).not.toBeNull()
+    expect(steps()[1]).toBe("Confirm your tag:true")
+  })
+
   it("keeps the notice for a deposit the deposit card cannot take", async () => {
     await renderHome(Date.now() - 60_000)
     expect(container.querySelector('[data-testid="activation-deposit"]')).toBeNull()
     expect(notice("secure-name-notice")).toContain("Refresh your deposit")
-    expect(steps()).toHaveLength(3)
+    expect(steps()).toHaveLength(4)
   })
 
   it("counts a deposit on its way as done and steps aside for a lost name", async () => {
     await act(() => seedRegistrationRail(record(), { phase: "sweeping" }))
     await renderHome(Date.now() + 3 * DAY)
-    expect(steps().map((step) => step.endsWith(":true"))).toEqual([true, true, false])
+    expect(steps().map((step) => step.endsWith(":true"))).toEqual([true, true, true, false])
 
     await renderHome(Date.now() + 3 * DAY, { phase: "failed_terminal" })
     expect(container.querySelector('[data-testid="activation-home"]')).toBeNull()

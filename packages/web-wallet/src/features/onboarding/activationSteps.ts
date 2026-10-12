@@ -1,4 +1,4 @@
-export type ActivationStepId = "tag" | "deposit" | "own-tag" | "claim"
+export type ActivationStepId = "tag" | "confirm" | "deposit" | "claim"
 
 export interface ActivationStep {
   id: ActivationStepId
@@ -10,22 +10,21 @@ export interface ActivationStep {
 
 /**
  * What a pending account still has to do before it is fully set up, in the order Home lists it.
- * Once funds are in the name can no longer change, so the last step becomes the claim itself.
+ * The tag is confirmed before the deposit: its address is broadcast once, so it cannot change after.
  */
 export function activationSteps({
   tag,
+  confirmed,
   deposited,
-  ownTag,
 }: {
   tag: string
+  confirmed: boolean
   deposited: boolean
-  ownTag: boolean
 }): ActivationStep[] {
   return [
-    { id: "tag", label: "Tag chosen", done: true },
+    { id: "tag", label: "Tag allocated", done: true },
+    { id: "confirm", label: "Confirm your tag", done: confirmed },
     { id: "deposit", label: "Deposit funds", done: deposited },
-    deposited
-      ? { id: "claim", label: `Claiming @${tag}`, done: false, busy: true }
-      : { id: "own-tag", label: "Choose your own tag", done: ownTag },
+    { id: "claim", label: `Claiming @${tag}`, done: false, busy: deposited },
   ]
 }

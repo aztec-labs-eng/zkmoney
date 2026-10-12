@@ -1,9 +1,14 @@
+import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { depositOwed } from "@obsidion/front-core"
 import { Card, GradientHeroCard, Icon, NumberedStepRow } from "@obsidion/web-ds"
 import { activationSteps, type ActivationStep } from "./activationSteps"
-import { useOpenRegistration } from "./openRegistration"
-import { registrationRouteFor } from "./registrationFunnel"
+import { ChooseNameSheet } from "./ChooseNameSheet"
+import {
+  confirmRegistrationTag,
+  useOpenRegistration,
+  useRegistrationTagConfirmed,
+} from "./openRegistration"
 import { SecureNameNoticeCard } from "./SecureNameNoticeCard"
 
 function StepsProgress({ steps }: { steps: ActivationStep[] }) {
@@ -37,12 +42,14 @@ function stepClass(step: ActivationStep, next: ActivationStep | undefined): stri
 export function ActivationHome() {
   const navigate = useNavigate()
   const open = useOpenRegistration()
+  const confirmed = useRegistrationTagConfirmed(open?.record ?? null)
+  const [choosing, setChoosing] = useState(false)
   if (!open || open.stage === "failed") return null
-  const route = registrationRouteFor(open.record.tag)
+  const { record } = open
   const steps = activationSteps({
-    tag: open.record.tag,
+    tag: record.tag,
+    confirmed,
     deposited: !depositOwed(open.stage),
-    ownTag: route !== undefined && route !== "random" && route !== "ticket",
   })
   const remaining = steps.filter((step) => !step.done)
 
@@ -60,31 +67,66 @@ export function ActivationHome() {
       </header>
       <div className="ww-activation__grid">
         <SecureNameNoticeCard
-          ask={(note) => (
-            <div className="ww-activation__deposit">
-              <GradientHeroCard
-                avatar={<span className="ww-activation__eyebrow">Activate your account</span>}
-                title="Deposit funds"
-                subtitle={
-                  <>
-                    Make your first deposit to start making payments.
-                    {note && <span className="ww-activation__note">{note}</span>}
-                  </>
-                }
-                footer={
-                  <button
-                    type="button"
-                    className="zkm-btn-reset ww-activation__cta"
-                    data-testid="activation-deposit"
-                    onClick={() => navigate("/deposit")}
-                  >
-                    Deposit now
-                    <Icon name="arrow-right" size={14} />
-                  </button>
-                }
-              />
-            </div>
-          )}
+          ask={(note) =>
+            confirmed ? (
+              <div className="ww-activation__deposit">
+                <GradientHeroCard
+                  avatar={<span className="ww-activation__eyebrow">Activate your account</span>}
+                  title="Deposit funds"
+                  subtitle={
+                    <>
+                      Make your first deposit to start making payments.
+                      {note && <span className="ww-activation__note">{note}</span>}
+                    </>
+                  }
+                  footer={
+                    <button
+                      type="button"
+                      className="zkm-btn-reset ww-activation__cta"
+                      data-testid="activation-deposit"
+                      onClick={() => navigate("/deposit")}
+                    >
+                      Deposit now
+                      <Icon name="arrow-right" size={14} />
+                    </button>
+                  }
+                />
+              </div>
+            ) : (
+              <div className="ww-activation__deposit" data-testid="activation-confirm-tag">
+                <GradientHeroCard
+                  avatar={<span className="ww-activation__eyebrow">Your tag</span>}
+                  title={`Keep @${record.tag}?`}
+                  subtitle={
+                    <>
+                      Keep this tag or choose your own.
+                      <span className="ww-activation__note">
+                        Once you confirm, your tag can&apos;t change while it registers.
+                      </span>
+                    </>
+                  }
+                  footer={
+                    <span className="ww-activation__choices">
+                      <button
+                        type="button"
+                        className="zkm-btn-reset ww-activation__choice"
+                        onClick={() => confirmRegistrationTag(record)}
+                      >
+                        Keep @{record.tag}
+                      </button>
+                      <button
+                        type="button"
+                        className="zkm-btn-reset ww-activation__choice ww-activation__choice--ghost"
+                        onClick={() => setChoosing(true)}
+                      >
+                        Choose your own
+                      </button>
+                    </span>
+                  }
+                />
+              </div>
+            )
+          }
         />
         <Card className="ww-activation__steps" padding={20} radius={20}>
           <div className="ww-activation__steps-head">
@@ -102,6 +144,7 @@ export function ActivationHome() {
           ))}
         </Card>
       </div>
+      {choosing && <ChooseNameSheet tag={record.tag} onClose={() => setChoosing(false)} />}
     </section>
   )
 }

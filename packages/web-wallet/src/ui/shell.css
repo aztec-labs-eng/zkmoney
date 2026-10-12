@@ -1206,6 +1206,24 @@
   font-size: 13px;
   font-weight: 700;
 }
+.ww-activation__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.zkm-btn-reset.ww-activation__choice {
+  padding: 8px 14px;
+  border-radius: var(--radius-full);
+  background: #fff;
+  color: #120a24;
+  font-size: 13px;
+  font-weight: 700;
+}
+.zkm-btn-reset.ww-activation__choice--ghost {
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
 .ww-activation__cta::after {
   content: "";
   position: absolute;
