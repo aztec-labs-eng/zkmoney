@@ -832,6 +832,81 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(store.get("w1")?.phase).toBe("finalizing_l1")
     })
   })
+  describe("stake leg", () => {
+    const STAKING_ACCOUNT = `0x${"57".repeat(20)}` as Address
+    const stakeFields = (): Partial<WithdrawalRecord> => ({
+      recipient: STAKING_ACCOUNT,
+      stakeMove: {
+        factory: FACTORY,
+        escrow: ESCROW,
+        receiver: STAKING_ACCOUNT,
+        minShares: "49000000000000000000000",
+        recoveryCommitment: `0x${"5a".repeat(32)}` as Hex,
+        relayerTip: "4000000000000000000",
+        nonce: ("0x" + "77".repeat(32)) as Hex,
+        quotedShares: "49700000000000000000000",
+        quotedAssets: "50000000000000000000000",
+      },
+    })
+
+    async function releasedStake(store: WithdrawalStorage, reader: SwapEscrowReader) {
+      await store.create({ ...submittingRecord("w1"), ...stakeFields() })
+      await store.markMined("w1", L2TX_1, 100, "1000000")
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: makeReader({ isSpent: vi.fn(async () => true) }),
+        portalContext: PORTAL_CONTEXT,
+        swapEscrowReader: reader,
+        scheduler: NOOP_SCHEDULER,
+      })
+      await tracker.watch(store.get("w1")!)
+      await tracker.syncOnce()
+      await tracker.syncOnce()
+      return tracker
+    }
+
+    it("a released stake waits on its escrow and simulates the stake run, not a swap", async () => {
+      const store = await seedStore()
+      const reader = makeEscrowReader({ stakeDeploySimulates: vi.fn(async () => true) })
+      await releasedStake(store, reader)
+
+      expect(store.get("w1")?.phase).toBe("swapping")
+      expect(reader.deploySimulates).not.toHaveBeenCalled()
+      expect(reader.stakeDeploySimulates).toHaveBeenCalledWith(
+        FACTORY,
+        expect.objectContaining({
+          route: 0,
+          receiver: STAKING_ACCOUNT,
+          minOut: 49_000n * 10n ** 18n,
+        }),
+      )
+    })
+
+    it("a stake that misses its minimum shares is recoverable", async () => {
+      const store = await seedStore()
+      await releasedStake(
+        store,
+        makeEscrowReader({ stakeDeploySimulates: vi.fn(async () => false) }),
+      )
+      expect(store.get("w1")?.phase).toBe("recoverable")
+    })
+
+    it("an emptied, deployed stake escrow means the stake ran: done", async () => {
+      const store = await seedStore()
+      const reader = makeEscrowReader({ stakeDeploySimulates: vi.fn(async () => true) })
+      const tracker = await releasedStake(store, reader)
+
+      ;(reader.daiBalance as ReturnType<typeof vi.fn>).mockResolvedValue(0n)
+      ;(reader.isDeployed as ReturnType<typeof vi.fn>).mockResolvedValue(true)
+      ;(reader.executedTxHash as ReturnType<typeof vi.fn>).mockResolvedValue(EXEC_TX)
+      await tracker.syncOnce()
+
+      expect(store.get("w1")?.phase).toBe("done")
+      expect(reader.executedTxHash).toHaveBeenCalledWith(FACTORY, ESCROW)
+    })
+  })
+
   describe("swap leg", () => {
     /** A swap record released to its escrow, tracked with `reader`; returns the tracker. */
     async function releasedSwap(

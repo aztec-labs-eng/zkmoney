@@ -159,6 +159,24 @@ export interface WithdrawalRecord {
     value?: string
   }
 
+  /**
+   * A stake-on-withdraw: the burn pays `escrow`, whose run swaps the DAI and deposits it into the staking vault for
+   * `receiver`. The values the escrow address commits to, so the tracker can run or recover it and a rescan rebuild it.
+   */
+  stakeMove?: {
+    factory: Address
+    escrow: Address
+    receiver: Address
+    /** bigint serialized as string, as every amount below. */
+    minShares: string
+    recoveryCommitment: Hex
+    relayerTip: string
+    nonce: Hex
+    /** What the quote said the stake would mint and be worth; absent on a rebuilt burn. */
+    quotedShares?: string
+    quotedAssets?: string
+  }
+
   /** L1 tx of the escrow execution that paid the recipient (set at `done` on a swap). */
   swapExecuteTxHash?: Hex
 

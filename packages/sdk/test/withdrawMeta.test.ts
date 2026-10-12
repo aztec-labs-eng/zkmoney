@@ -3,7 +3,10 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { getAddress, type Address, type Hex } from "viem"
 import { SkyRoute, predictSkyEscrowAddressLocally } from "@oxide/experiments/sky/sky_savings.js"
-import { predictStakeEscrowAddressLocally, stakeEscrowArgs } from "@oxide/experiments/stake/stake_escrow.js"
+import {
+  predictStakeEscrowAddressLocally,
+  stakeEscrowArgs,
+} from "@oxide/experiments/stake/stake_escrow.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { WITHDRAW_META_LEN, emptyWithdrawMeta } from "@obsidion/core/constants"
 import { SwapRoute } from "@oxide/l1-contracts"

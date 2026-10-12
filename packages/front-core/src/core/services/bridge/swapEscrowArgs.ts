@@ -1,5 +1,6 @@
 import type { Address } from "viem"
 import { swapRouteForOutput, type SwapEscrowCommitment } from "@obsidion/sdk"
+import { stakeEscrowArgs, type StakeEscrowArgs } from "@oxide/experiments/stake/stake_escrow.js"
 import type { WithdrawalRecord } from "./types"
 
 type SwapEscrowFields = Pick<
@@ -52,4 +53,17 @@ export function swapEscrowTarget(record: SwapEscrowFields): SwapEscrowTarget | u
       minEthForGas: BigInt(record.swapMinEthForGas ?? 0),
     },
   }
+}
+
+/** The args a stake record's escrow address commits to. */
+export function stakeEscrowArgsOf(
+  stake: NonNullable<WithdrawalRecord["stakeMove"]>,
+): StakeEscrowArgs {
+  return stakeEscrowArgs({
+    receiver: stake.receiver,
+    minShares: BigInt(stake.minShares),
+    recoveryCommitment: stake.recoveryCommitment,
+    relayerTip: BigInt(stake.relayerTip),
+    nonce: stake.nonce,
+  })
 }

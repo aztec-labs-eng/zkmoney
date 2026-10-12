@@ -39,6 +39,8 @@ export interface WithdrawalRescanSummary {
   created: WithdrawalRecord[]
   /** Created records that fund a Savings move. */
   savingsMoves: number
+  /** Created records that fund a stake. */
+  stakes: number
 }
 
 /** The records created, oldest burn first. */
@@ -75,6 +77,7 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
     unknown: missing.length,
     created,
     savingsMoves: created.filter((record) => record.skyMove).length,
+    stakes: created.filter((record) => record.stakeMove).length,
   })
   return created
 }
@@ -85,12 +88,12 @@ function rebuiltRecord(
   deps: WithdrawalRescanDeps,
   startTimeEstimated: boolean,
 ): WithdrawalRecord {
-  const { swap } = event
+  const { swap, stake } = event
   return {
     localId: newWithdrawalLocalId(),
     l2TxHash: event.txHash as Hash,
     blockNumber: event.blockNumber,
-    recipient: swap?.recipient ?? event.l1Recipient,
+    recipient: swap?.recipient ?? stake?.receiver ?? event.l1Recipient,
     recipientProvenance: "saved-recipient",
     amount: formatUnits(event.amount, DEFAULT_DECIMALS),
     rawAmount: event.amount.toString(),
@@ -122,6 +125,19 @@ function rebuiltRecord(
             recoveryCommitment: event.sky.recoveryCommitment,
             relayerTip: event.sky.relayerTip.toString(),
             nonce: event.sky.nonce,
+          },
+        }
+      : {}),
+    ...(stake
+      ? {
+          stakeMove: {
+            factory: stake.factory,
+            escrow: event.l1Recipient,
+            receiver: stake.receiver,
+            minShares: stake.minShares.toString(),
+            recoveryCommitment: stake.recoveryCommitment,
+            relayerTip: stake.relayerTip.toString(),
+            nonce: stake.nonce,
           },
         }
       : {}),

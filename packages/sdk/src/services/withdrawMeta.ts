@@ -164,7 +164,10 @@ export function buildWithdrawMeta(input: WithdrawMeta): Fr[] {
     put(TYPE_STAKE_RECEIVER, addressBytes(stake.receiver, "receiver"))
     put(TYPE_ESCROW_FACTORY, addressBytes(stake.factory, "factory"))
     put(TYPE_STAKE_MIN_SHARES, uintBytes(stake.minShares))
-    put(TYPE_RECOVERY_COMMITMENT, hexBytes(stake.recoveryCommitment, WORD_LEN, "recoveryCommitment"))
+    put(
+      TYPE_RECOVERY_COMMITMENT,
+      hexBytes(stake.recoveryCommitment, WORD_LEN, "recoveryCommitment"),
+    )
     put(TYPE_RELAYER_TIP, wordBytes(stake.relayerTip))
     put(TYPE_ESCROW_NONCE, hexBytes(stake.nonce, WORD_LEN, "nonce"))
   }

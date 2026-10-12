@@ -19,6 +19,7 @@ import {
   SwapEscrowAbi,
   SwapEscrowFactoryAbi,
 } from "@oxide/l1-contracts"
+import { StakeEscrowFactoryAbi, type StakeEscrowArgs } from "@oxide/experiments/stake/stake_escrow.js"
 import type { SwapEscrowCommitment } from "./swapOnWithdraw.js"
 
 export interface SwapEscrowReader {
@@ -31,6 +32,8 @@ export interface SwapEscrowReader {
    * miss, an ETH recipient that rejects ETH); an RPC failure throws so the caller retries.
    */
   deploySimulates(factory: Address, commitment: SwapEscrowCommitment): Promise<boolean>
+  /** `deploySimulates` for a stake escrow: false on a min-shares miss or a dry swapper. */
+  stakeDeploySimulates?(factory: Address, args: StakeEscrowArgs): Promise<boolean>
   /**
    * Tx of the factory's execution log for `escrow`. Undefined when none is in the lookback window; an
    * RPC failure throws so the caller retries rather than reading it as "no swap".
@@ -86,8 +89,8 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
   }
 
   async deploySimulates(factory: Address, commitment: SwapEscrowCommitment): Promise<boolean> {
-    try {
-      await this.client.simulateContract({
+    return this.simulates(() =>
+      this.client.simulateContract({
         address: factory,
         abi: commitment.layout === "v2" ? SwapEscrowFactoryAbi : LegacySwapEscrowFactoryAbi,
         functionName: "deployAndExecute",
@@ -95,7 +98,25 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
         // `deployAndExecute` pays its caller the tip, and an ERC20 refuses the zero address, so the simulation
         // needs a real payee. The recipient is one the escrow already commits to.
         account: commitment.args.recipient,
-      })
+      }),
+    )
+  }
+
+  async stakeDeploySimulates(factory: Address, args: StakeEscrowArgs): Promise<boolean> {
+    return this.simulates(() =>
+      this.client.simulateContract({
+        address: factory,
+        abi: StakeEscrowFactoryAbi,
+        functionName: "deployAndExecute",
+        args: [args] as never,
+        account: args.receiver,
+      }),
+    )
+  }
+
+  private async simulates(simulate: () => Promise<unknown>): Promise<boolean> {
+    try {
+      await simulate()
       return true
     } catch (err) {
       if (err instanceof BaseError && err.walk((e) => e instanceof ContractFunctionRevertedError)) {

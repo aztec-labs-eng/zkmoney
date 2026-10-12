@@ -56,7 +56,7 @@ import {
 import type { Hex } from "viem"
 
 import { WithdrawalStorage } from "./WithdrawalStorage"
-import { swapEscrowTarget } from "./swapEscrowArgs"
+import { stakeEscrowArgsOf, swapEscrowTarget } from "./swapEscrowArgs"
 import { withdrawalRecipients } from "./withdrawalRecipients"
 import type { WithdrawalDeployment, WithdrawalPhase, WithdrawalRecord } from "./types"
 import { logger } from "src/utils/logger"
@@ -628,20 +628,22 @@ export class WithdrawalTrackingService {
   private async stepSwap(record: WithdrawalRecord): Promise<void> {
     const reader = this.swapEscrowReader
     const target = swapEscrowTarget(record)
-    if (!reader || !record.swapEscrow) return
+    const stake = record.swapOutput ? undefined : record.stakeMove
+    const escrow = record.swapOutput ? record.swapEscrow : stake?.escrow
+    if (!reader || !escrow) return
     const l2TxHash = record.l2TxHash!
     const [balance, deployed] = await Promise.all([
-      reader.daiBalance(record.swapEscrow),
-      reader.isDeployed(record.swapEscrow),
+      reader.daiBalance(escrow),
+      reader.isDeployed(escrow),
     ])
 
     if (balance === 0n) {
       if (!deployed) return // release not indexed yet, or balance read raced it — defer
       // A failed log read throws and the tick retries: read as "no log" it would misreport.
-      const factory = target?.factory ?? record.swapEscrowFactory
+      const factory = stake?.factory ?? target?.factory ?? record.swapEscrowFactory
       const [executed, recovered] = await Promise.all([
-        factory ? reader.executedTxHash(factory, record.swapEscrow) : undefined,
-        reader.recoveredTxHash(record.swapEscrow),
+        factory ? reader.executedTxHash(factory, escrow) : undefined,
+        reader.recoveredTxHash(escrow),
       ])
       if (recovered && !executed) {
         await this.store.patch(l2TxHash, {
@@ -662,8 +664,14 @@ export class WithdrawalTrackingService {
     }
 
     // Funded. Without rebuildable args nothing can be simulated: the record waits on a relayer.
-    if (!target) return
-    const fillable = await reader.deploySimulates(target.factory, target)
+    let fillable: boolean
+    if (stake) {
+      if (!reader.stakeDeploySimulates) return
+      fillable = await reader.stakeDeploySimulates(stake.factory, stakeEscrowArgsOf(stake))
+    } else {
+      if (!target) return
+      fillable = await reader.deploySimulates(target.factory, target)
+    }
     if (!fillable && record.phase === "swapping") {
       await this.advancePhase(record, "recoverable")
     } else if (fillable && record.phase === "recoverable") {

@@ -138,7 +138,14 @@ export async function planPayout(
   const plainWithdrawal = { executor, ...options.portal }
 
   if (options.escrow) {
-    const { escrow, userPayload, l1Operation: run, broadcaster: runner, sky, stake } = options.escrow
+    const {
+      escrow,
+      userPayload,
+      l1Operation: run,
+      broadcaster: runner,
+      sky,
+      stake,
+    } = options.escrow
     if (!escrow.equals(burn.recipient)) {
       throw new Error("The escrow differs from the withdrawal destination")
     }
@@ -148,7 +155,12 @@ export async function planPayout(
     ) {
       throw new Error("The Sky escrow args do not derive the withdrawal destination")
     }
-    if (stake && !EthAddress.fromString(predictStakeEscrowAddressLocally(stake.factory, stakeArgsOf(stake))).equals(escrow)) {
+    if (
+      stake &&
+      !EthAddress.fromString(
+        predictStakeEscrowAddressLocally(stake.factory, stakeArgsOf(stake)),
+      ).equals(escrow)
+    ) {
       throw new Error("The stake escrow args do not derive the withdrawal destination")
     }
     const paired = !runner || runner.toLowerCase() === tuple.l2Broadcaster.toLowerCase()

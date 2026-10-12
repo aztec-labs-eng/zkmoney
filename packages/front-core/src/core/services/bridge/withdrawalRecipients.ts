@@ -18,13 +18,16 @@ export interface WithdrawalRecipients {
   viaEscrow: boolean
 }
 
-type WithdrawalRecipientFields = Pick<WithdrawalRecord, "recipient" | "swapOutput" | "swapEscrow">
+type WithdrawalRecipientFields = Pick<
+  WithdrawalRecord,
+  "recipient" | "swapOutput" | "swapEscrow" | "stakeMove"
+>
 
 export function withdrawalRecipients(record: WithdrawalRecipientFields): WithdrawalRecipients {
   // `swapOutput` and `swapEscrow` are written together before the burn signs, so a swap record
   // without an escrow is corrupt. Reading it as direct keeps the sheet renderable and names the
   // only address the record still has, rather than showing escrow copy over a recipient address.
-  const escrow = record.swapOutput ? record.swapEscrow : undefined
+  const escrow = record.swapOutput ? record.swapEscrow : record.stakeMove?.escrow
   return {
     release: escrow ?? record.recipient,
     final: record.recipient,

@@ -114,7 +114,11 @@ function fakeClient() {
 }
 
 const quote = (client: ReturnType<typeof fakeClient>, escrowFunding: bigint) =>
-  quoteStake(client as unknown as PublicClient, deployment, { escrowFunding, receiver: RECEIVER, sender: SENDER })
+  quoteStake(client as unknown as PublicClient, deployment, {
+    escrowFunding,
+    receiver: RECEIVER,
+    sender: SENDER,
+  })
 
 describe("quoteStake", () => {
   it("prices the relayer's run and measures the shares it mints to the receiver", async () => {
@@ -123,7 +127,10 @@ describe("quoteStake", () => {
 
     const result = await quote(client, funding)
 
-    const minPayout = weiToUSD((GAS_USED + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * FEES.maxFeePerGas, ETH_USD)
+    const minPayout = weiToUSD(
+      (GAS_USED + EXECUTOR_MIN_PAYOUT_CALLDATA_GAS) * FEES.maxFeePerGas,
+      ETH_USD,
+    )
     expect(result.minPayout).toBe(minPayout)
     expect(result.relayerTip).toBe((minPayout * L1_OPERATION_TIP_MARGIN_BPS + 9_999n) / 10_000n)
     expect(result.shares).toBe(SHARES_MINTED)
@@ -142,7 +149,8 @@ describe("quoteStake", () => {
     // The share measurement runs the escrow with the quoted tip, funded at the same address it predicts.
     const measured = client.call.mock.calls[0]![0]
     expect(measured.to).toBe(MULTICALL3_ADDRESS)
-    const calls = decodeFunctionData({ abi: multicall3Abi, data: measured.data }).args[0] as readonly {
+    const calls = decodeFunctionData({ abi: multicall3Abi, data: measured.data })
+      .args[0] as readonly {
       target: Address
       callData: Hex
     }[]
@@ -203,19 +211,27 @@ describe("stake escrow exits", () => {
   it("runs the escrow through the factory", () => {
     const call = buildStakeEscrowRunCall(FACTORY, args)
     expect(call.to).toBe(FACTORY)
-    expect(decodeFunctionData({ abi: StakeEscrowFactoryAbi, data: call.data }).functionName).toBe("deployAndExecute")
+    expect(decodeFunctionData({ abi: StakeEscrowFactoryAbi, data: call.data }).functionName).toBe(
+      "deployAndExecute",
+    )
   })
 
   it("recovers from a deployed escrow directly, and deploys one that never ran in the same call", () => {
-    expect(buildStakeEscrowRecoverCall({ ...params, deployed: true })).toEqual({ to: escrow, data: recoverData })
+    expect(buildStakeEscrowRecoverCall({ ...params, deployed: true })).toEqual({
+      to: escrow,
+      data: recoverData,
+    })
     const batched = buildStakeEscrowRecoverCall({ ...params, deployed: false })
     expect(batched.to).toBe(MULTICALL3_ADDRESS)
-    const calls = decodeFunctionData({ abi: multicall3Abi, data: batched.data }).args[0] as readonly {
+    const calls = decodeFunctionData({ abi: multicall3Abi, data: batched.data })
+      .args[0] as readonly {
       target: Address
       callData: Hex
     }[]
     expect(calls.map((c) => c.target.toLowerCase())).toEqual([FACTORY, escrow.toLowerCase()])
-    expect(decodeFunctionData({ abi: StakeEscrowFactoryAbi, data: calls[0]!.callData }).functionName).toBe("deploy")
+    expect(
+      decodeFunctionData({ abi: StakeEscrowFactoryAbi, data: calls[0]!.callData }).functionName,
+    ).toBe("deploy")
     expect(calls[1]!.callData).toBe(recoverData)
   })
 })

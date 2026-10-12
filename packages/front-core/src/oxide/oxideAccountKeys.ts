@@ -143,7 +143,9 @@ export function deriveSkyEscrowSalts(
  * zk.money name, so the vault position is not publicly tied to the name. One per wallet, re-derived from the secret.
  */
 export function deriveStakingBootstrapKey(masterSecret: FieldLike): PrivateKeyAccount {
-  return privateKeyToAccount(bytes32(deriveScalar(masterSecret, "oxide:staking-account-bootstrap", secp256k1.CURVE.n)))
+  return privateKeyToAccount(
+    bytes32(deriveScalar(masterSecret, "oxide:staking-account-bootstrap", secp256k1.CURVE.n)),
+  )
 }
 
 /** The salt hiding the recovery account in a stake escrow's `recoveryCommitment`, as for a swap escrow. */
@@ -151,5 +153,11 @@ export function deriveStakeEscrowRecoverySalt(masterSecret: FieldLike, nonce: He
   if (!/^0x[0-9a-fA-F]{64}$/.test(nonce)) {
     throw new Error("deriveStakeEscrowRecoverySalt: nonce must be 0x-prefixed 32-byte hex")
   }
-  return new Fr(deriveScalar(masterSecret, `oxide:stake-escrow-recovery-salt:${nonce.toLowerCase()}`, Fr.MODULUS))
+  return new Fr(
+    deriveScalar(
+      masterSecret,
+      `oxide:stake-escrow-recovery-salt:${nonce.toLowerCase()}`,
+      Fr.MODULUS,
+    ),
+  )
 }

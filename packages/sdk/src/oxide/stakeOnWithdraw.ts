@@ -29,12 +29,18 @@ import {
 import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
 import type { SwapEscrowCall, SwapRecovery } from "./swapOnWithdraw.js"
-import { findBalanceOfSlot, mappingSlot, type RelayerTipEstimate } from "./swapOnWithdrawSimulator.js"
+import {
+  findBalanceOfSlot,
+  mappingSlot,
+  type RelayerTipEstimate,
+} from "./swapOnWithdrawSimulator.js"
 
 export type { StakeEscrowArgs } from "@oxide/experiments/stake/stake_escrow.js"
 
 /** The run never opens the recovery commitment; it only has to be nonzero. */
-const SIMULATION_RECOVERY_COMMITMENT = keccak256(new TextEncoder().encode("obsidion.stake-on-withdraw.recovery"))
+const SIMULATION_RECOVERY_COMMITMENT = keccak256(
+  new TextEncoder().encode("obsidion.stake-on-withdraw.recovery"),
+)
 const SIMULATION_NONCE = keccak256(new TextEncoder().encode("obsidion.stake-on-withdraw.nonce"))
 /** Gas depends on whether the tip transfer writes a nonzero balance, not on the amount, so 1 wei prices any tip. */
 const SIMULATION_TIP = 1n
@@ -61,13 +67,16 @@ export interface StakeQuote extends RelayerTipEstimate {
 /** The escrow would hold too little to pay the tip that runs it. */
 export class StakeTipExceedsFundingError extends RangeError {
   constructor(readonly tip: RelayerTipEstimate, readonly escrowFunding: bigint) {
-    super(`stake-on-withdraw: the relayer tip ${tip.relayerTip} leaves nothing of the ${escrowFunding} escrowed`)
+    super(
+      `stake-on-withdraw: the relayer tip ${tip.relayerTip} leaves nothing of the ${escrowFunding} escrowed`,
+    )
   }
 }
 
 /** The least shares a stake accepts: the quote less `slippageBps`. */
 export function minStakeShares(shares: bigint, slippageBps: bigint): bigint {
-  if (slippageBps < 0n || slippageBps >= BPS) throw new RangeError(`slippage ${slippageBps} bps is out of range`)
+  if (slippageBps < 0n || slippageBps >= BPS)
+    throw new RangeError(`slippage ${slippageBps} bps is out of range`)
   return (shares * (BPS - slippageBps)) / BPS
 }
 
@@ -92,7 +101,11 @@ export async function quoteStake(
 ): Promise<StakeQuote> {
   const [balanceOfSlot, ethUsdFeed] = await Promise.all([
     findBalanceOfSlot(client, deployment.dai),
-    client.readContract({ address: deployment.withdrawalSubsidy, abi: WithdrawalSubsidyAbi, functionName: "PRICE_FEED" }),
+    client.readContract({
+      address: deployment.withdrawalSubsidy,
+      abi: WithdrawalSubsidyAbi,
+      functionName: "PRICE_FEED",
+    }),
   ])
   const simulated = simulationArgs(args.receiver, SIMULATION_TIP)
   const quote = await quoteL1Operation(client, {
@@ -116,10 +129,16 @@ export async function quoteStake(
     baseFee: quote.baseFeePerGas,
     priorityFee: quote.maxPriorityFeePerGas,
   }
-  if (args.escrowFunding <= tip.relayerTip) throw new StakeTipExceedsFundingError(tip, args.escrowFunding)
+  if (args.escrowFunding <= tip.relayerTip)
+    throw new StakeTipExceedsFundingError(tip, args.escrowFunding)
 
   const final = simulationArgs(args.receiver, tip.relayerTip)
-  const shares = await sharesMinted(client, deployment, final, fundingOverride(deployment, final, args.escrowFunding, balanceOfSlot))
+  const shares = await sharesMinted(
+    client,
+    deployment,
+    final,
+    fundingOverride(deployment, final, args.escrowFunding, balanceOfSlot),
+  )
   const assets = await client.readContract({
     address: deployment.stakeVault,
     abi: erc4626Abi,
@@ -149,7 +168,12 @@ function fundingOverride(
   return [
     {
       address: deployment.dai,
-      stateDiff: [{ slot: mappingSlot(escrow, balanceOfSlot), value: numberToHex(escrowFunding, { size: 32 }) }],
+      stateDiff: [
+        {
+          slot: mappingSlot(escrow, balanceOfSlot),
+          value: numberToHex(escrowFunding, { size: 32 }),
+        },
+      ],
     },
   ]
 }
@@ -164,17 +188,30 @@ async function sharesMinted(
   const balance = {
     target: deployment.stakeVault,
     allowFailure: false,
-    callData: encodeFunctionData({ abi: erc20Abi, functionName: "balanceOf", args: [args.receiver] }),
+    callData: encodeFunctionData({
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [args.receiver],
+    }),
   }
-  const run = { target: deployment.stakeEscrowFactory, allowFailure: false, callData: encodeStakeEscrowDeploy(args) }
+  const run = {
+    target: deployment.stakeEscrowFactory,
+    allowFailure: false,
+    callData: encodeStakeEscrowDeploy(args),
+  }
   const { data } = await client.call({
     to: MULTICALL3_ADDRESS,
-    data: encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [[balance, run, balance]] }),
+    data: encodeFunctionData({
+      abi: multicall3Abi,
+      functionName: "aggregate3",
+      args: [[balance, run, balance]],
+    }),
     stateOverride,
   })
   if (!data) throw new Error("stake-on-withdraw: Multicall3 aggregate3 returned no data")
   const results = decodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", data })
-  const read = (index: number) => decodeAbiParameters([{ type: "uint256" }], results[index]!.returnData)[0]
+  const read = (index: number) =>
+    decodeAbiParameters([{ type: "uint256" }], results[index]!.returnData)[0]
   return read(2) - read(0)
 }
 
@@ -210,7 +247,11 @@ export function buildStakeEscrowRecoverCall(params: {
     deadline: params.deadline,
   })
   if (params.deployed) return { to: params.escrow, data: recoverData }
-  const deploy = encodeFunctionData({ abi: StakeEscrowFactoryAbi, functionName: "deploy", args: [params.args] })
+  const deploy = encodeFunctionData({
+    abi: StakeEscrowFactoryAbi,
+    functionName: "deploy",
+    args: [params.args],
+  })
   const calls = [
     { target: params.factory, allowFailure: false, callData: deploy },
     { target: params.escrow, allowFailure: false, callData: recoverData },
