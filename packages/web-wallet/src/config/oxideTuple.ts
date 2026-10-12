@@ -1,50 +1,19 @@
 import { createPublicClient, parseAbi, type Address, type Hex, type PublicClient } from "viem"
 import { withTimeout } from "../lib/withTimeout"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { isAllZeroHex } from "@obsidion/core/oxide"
+import { isAllZeroHex, loadOxideManifestWithRetiredSources } from "@obsidion/core/oxide"
 import {
   fetchSignupResolverOperator,
   loadOxideManifestTuple,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
 } from "@obsidion/front-core"
-import { loadRetiredRollupSources } from "@obsidion/core/oxide"
 import { l1Transport, type WebWalletConfig } from "./env"
-
-let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
 
 const cacheKey = (config: WebWalletConfig) =>
   `${config.oxideProfile.manifestUrl}|${config.oxideProfile.portal}`
 
-/** Dev demo seam: satisfy the profile from a fixture so nothing dials the env registry. */
-export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): void {
-  cached = { key: cacheKey(config), tuple: Promise.resolve(tuple) }
-}
-
-/**
- * The oxide manifest tuple for the active profile, fetched once per profile —
- * `loadOxideManifestTuple` is a bare HTTP fetch, and the SIPA sync loop reads
- * the tuple every tick. A failed fetch is not sticky; the next call retries.
- */
-export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
-  const key = cacheKey(config)
-  if (cached?.key !== key) {
-    const tuple = loadOxideManifestTuple({ ...config.oxideProfile, network: config.network }).then(
-      (loaded) => withRegistryController(config, loaded),
-    )
-    cached = { key, tuple }
-    tuple.catch(() => {
-      if (cached?.tuple === tuple) cached = undefined
-    })
-  }
-  return cached.tuple
-}
-
-let retiredCached: { key: string; deployments: Promise<OxideEnvTuple[]> } | undefined
-
-const portalTuples = new Map<string, Promise<OxideEnvTuple>>()
-
-/** How long one manifest tuple fetch may take before a later read fetches again. */
+/** How long one manifest fetch may take before a later read fetches again. */
 export const ASSET_TUPLE_TIMEOUT_MS = 20_000
 
 /**
@@ -55,21 +24,79 @@ export const ASSET_TUPLE_TIMEOUT_MS = 20_000
 export const RETIRED_ROLLUP_TIMEOUT_MS = 5_000
 
 /**
+ * The profile's manifest, fetched once per profile — `getOxideTuple` and
+ * `getRetiredRollupSources` both read this same promise, so a manifest republish between the two
+ * can never hand them different snapshots of the deployments list. Bounded by
+ * {@link ASSET_TUPLE_TIMEOUT_MS} and not sticky on rejection: a stalled fetch must not cache a
+ * promise that never settles, or every later read — tuple or retired — would reuse that same
+ * stuck promise forever.
+ */
+let manifestCached:
+  | {
+      key: string
+      manifest: Promise<{ tuple: OxideEnvTuple; retired: OxideEnvTuple[] }>
+    }
+  | undefined
+
+function loadManifest(config: WebWalletConfig) {
+  const key = cacheKey(config)
+  if (manifestCached?.key !== key) {
+    const manifest = withTimeout(
+      loadOxideManifestWithRetiredSources({ ...config.oxideProfile, network: config.network }),
+      ASSET_TUPLE_TIMEOUT_MS,
+    )
+    manifestCached = { key, manifest }
+    manifest.catch(() => {
+      if (manifestCached?.manifest === manifest) manifestCached = undefined
+    })
+  }
+  return manifestCached.manifest
+}
+
+let tupleCached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
+
+/** Dev demo seam: satisfy the profile from a fixture so nothing dials the env registry. */
+export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): void {
+  const key = cacheKey(config)
+  manifestCached = { key, manifest: Promise.resolve({ tuple, retired: [] }) }
+  tupleCached = { key, tuple: Promise.resolve(tuple) }
+}
+
+/**
+ * The oxide manifest tuple for the active profile — the SIPA sync loop reads it every tick, so
+ * the registry-controller enrichment below is cached, not re-read on every call.
+ */
+export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
+  const key = cacheKey(config)
+  if (tupleCached?.key !== key) {
+    const tuple = loadManifest(config).then(({ tuple: loaded }) =>
+      withRegistryController(config, loaded),
+    )
+    tupleCached = { key, tuple }
+    tuple.catch(() => {
+      if (tupleCached?.tuple === tuple) tupleCached = undefined
+    })
+  }
+  return tupleCached.tuple
+}
+
+let retiredCached: { key: string; deployments: Promise<OxideEnvTuple[]> } | undefined
+
+const portalTuples = new Map<string, Promise<OxideEnvTuple>>()
+
+/**
  * The pinned deployment's retired-rollup siblings — other current deployments sharing its L1
  * chain and name registry, which is what sign-in admission needs to accept a passkey still bound
- * to a rollup this profile has since cut over from. A separate fetch and cache from
- * {@link getOxideTuple}'s (see {@link loadRetiredRollupSources}'s doc comment for why).
- * Bounded by {@link RETIRED_ROLLUP_TIMEOUT_MS}: this call is best-effort from
- * `loadOxideGenerations`'s side, and a fetch that never settles must not cache a promise that
- * never rejects, or every later sign-in attempt would reuse that same stuck promise.
+ * to a rollup this profile has since cut over from. Shares {@link getOxideTuple}'s manifest fetch
+ * (see {@link loadManifest}), bounded by its own, shorter {@link RETIRED_ROLLUP_TIMEOUT_MS}: this
+ * read is best-effort from `loadOxideGenerations`'s side, and must not hold up sign-in as long as
+ * the shared fetch is allowed to run.
  */
-export async function getRetiredRollupSources(
-  config: WebWalletConfig,
-): Promise<OxideEnvTuple[]> {
+export async function getRetiredRollupSources(config: WebWalletConfig): Promise<OxideEnvTuple[]> {
   const key = cacheKey(config)
   if (retiredCached?.key !== key) {
     const deployments = withTimeout(
-      loadRetiredRollupSources({ ...config.oxideProfile, network: config.network }),
+      loadManifest(config).then(({ retired }) => retired),
       RETIRED_ROLLUP_TIMEOUT_MS,
     )
     retiredCached = { key, deployments }

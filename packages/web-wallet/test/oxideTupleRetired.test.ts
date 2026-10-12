@@ -6,11 +6,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
-  loadRetiredRollupSources: vi.fn(),
+  loadOxideManifestWithRetiredSources: vi.fn(),
 }))
 vi.mock("@obsidion/core/oxide", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/core/oxide")>()),
-  loadRetiredRollupSources: h.loadRetiredRollupSources,
+  loadOxideManifestWithRetiredSources: h.loadOxideManifestWithRetiredSources,
 }))
 
 import { Network } from "@obsidion/core/constants"
@@ -21,37 +21,42 @@ import {
 } from "../src/config/oxideTuple"
 import type { WebWalletConfig } from "../src/config/env"
 
-const CONFIG = {
-  oxideProfile: { manifestUrl: "https://oxide.example/manifest.json", portal: "0xabc" },
-  network: Network.TESTNET,
-} as unknown as WebWalletConfig
+/** A fresh manifestUrl per test, so one test's cache entry never leaks into the next. */
+let configCounter = 0
+function freshConfig(): WebWalletConfig {
+  configCounter += 1
+  return {
+    oxideProfile: {
+      manifestUrl: `https://oxide.example/manifest-${configCounter}.json`,
+      portal: "0xabc",
+    },
+    network: Network.TESTNET,
+  } as unknown as WebWalletConfig
+}
 
 describe("getRetiredRollupSources", () => {
   afterEach(() => {
     vi.useRealTimers()
-    h.loadRetiredRollupSources.mockReset()
+    h.loadOxideManifestWithRetiredSources.mockReset()
   })
 
   it("rejects a stalled fetch after its own timeout, shorter than the asset tuple's", async () => {
     expect(RETIRED_ROLLUP_TIMEOUT_MS).toBeLessThan(ASSET_TUPLE_TIMEOUT_MS)
 
     vi.useFakeTimers()
-    h.loadRetiredRollupSources.mockReturnValue(new Promise(() => {}))
+    h.loadOxideManifestWithRetiredSources.mockReturnValue(new Promise(() => {}))
 
-    const settled = expect(getRetiredRollupSources(CONFIG)).rejects.toThrow(/timed out/)
+    const settled = expect(getRetiredRollupSources(freshConfig())).rejects.toThrow(/timed out/)
     await vi.advanceTimersByTimeAsync(RETIRED_ROLLUP_TIMEOUT_MS)
     await settled
   })
 
-  it("retries on the next call instead of reusing the timed-out promise", async () => {
-    vi.useFakeTimers()
-    h.loadRetiredRollupSources.mockReturnValueOnce(new Promise(() => {}))
-    const first = expect(getRetiredRollupSources(CONFIG)).rejects.toThrow(/timed out/)
-    await vi.advanceTimersByTimeAsync(RETIRED_ROLLUP_TIMEOUT_MS)
-    await first
+  it("retries on the next call once the shared manifest fetch itself settles, instead of reusing it", async () => {
+    const config = freshConfig()
+    h.loadOxideManifestWithRetiredSources.mockRejectedValueOnce(new Error("manifest fetch failed"))
+    await expect(getRetiredRollupSources(config)).rejects.toThrow("manifest fetch failed")
 
-    vi.useRealTimers()
-    h.loadRetiredRollupSources.mockResolvedValueOnce([])
-    await expect(getRetiredRollupSources(CONFIG)).resolves.toEqual([])
+    h.loadOxideManifestWithRetiredSources.mockResolvedValueOnce({ tuple: {} as never, retired: [] })
+    await expect(getRetiredRollupSources(config)).resolves.toEqual([])
   })
 })
