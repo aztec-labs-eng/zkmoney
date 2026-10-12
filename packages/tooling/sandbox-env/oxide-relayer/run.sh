@@ -178,7 +178,7 @@ echo "== state db tag: $DEPLOYMENT_TAG =="
 # still in flight. That call is a balance-gated no-op, mines successfully, and the operation is
 # marked `executed` for good — so the swap never runs once the funds land. The fix is upstream (defer
 # a zero-payout operation under every policy); until the pin carries it, complete a sandbox swap by
-# calling SwapEscrowFactory.deploy yourself. Without the flag, the relayer prices each minPayout off
+# calling SwapEscrowFactory.deploy yourself. Without the flag, the relayer prices each operation off
 # the ETH/USD stub deploySandboxOxide.ts etches at the mainnet feed address. That stub answers $1
 # while the swap escrow's own feed answers $3,000, so align the two before such a run.
 #
