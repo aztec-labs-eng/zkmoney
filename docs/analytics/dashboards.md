@@ -159,10 +159,12 @@ streams out of the denominator. A new wallet is first seen at `wallet_entered`: 
 Every passkey action in the launch campaign and the web wallet ends in at most one
 `passkey_ceremony` event: ceremony, outcome and reason, provider, whether a credential was created,
 route, request count (`prompts`), attempt number, last request duration (`elapsed`), on laptop
-creations the phone-route check (`phone_reach`), on assertions where the passkey was made as its
-user handle claims (`made_on`, sent once the fronts write that claim), device class, and OS and
-browser families with majors. The values are the closed list in
-`packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
+creations the phone-route check (`phone_reach`), on failed rows that ended on a thrown value the
+thrown value's name from a closed list (`error_name`, never its text), on phone rows what the
+browser answered about a built-in authenticator (`platform_authenticator`, read once per page load),
+on assertions where the passkey was made as its user handle claims (`made_on`, sent once the fronts
+write that claim), device class, and OS and browser families with majors. The values are the closed
+list in `packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
 
 This data comes from two collection methods, and `platform` tells them apart. A passkey step that the
 signup flow opened is identifier-free and no consent is asked for it — `campaign-web` on the
@@ -222,6 +224,14 @@ Caveats:
   `web` rows arrive in real time.
 - **Only `in_app_cancel` is certainly the user's choice.** `prompt_closed` is the browser's
   `NotAllowedError`, which covers a user dismissal, a timeout and "no eligible passkey" alike.
+- **`error_name` is the name of the value the attempt threw, kept only when listed, on failed rows
+  only.** One name can stand for several causes, and a dismissal and a timeout are both
+  `NotAllowedError`, so cancelled rows carry no name; `elapsed` gives context (a timeout sits in
+  the longer buckets) without settling it. A
+  front's own error reads `other` unless its name is listed: a `TypeError` thrown by the front's own
+  code after the request reads `TypeError`, so read that name with `reason` and the release before
+  blaming the browser. `platform_authenticator` is what the browser claimed, once per page load,
+  not what the request met; a row sent before the read settled carries none.
 - **`phone_reach` sizes laptops that cannot reach a phone; it does not explain closed QR sheets.**
   It is what the browser answered (`ok`, `no_hybrid`, `unknown`) on a laptop creation the check
   let start. A `no_hybrid` laptop is offered only a security key, so every closed QR sheet reads

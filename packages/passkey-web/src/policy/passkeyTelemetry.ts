@@ -19,6 +19,7 @@ import { providerSlugFor } from "./passkeyProviders.js"
 import {
   PASSKEY_BROWSER_FAMILIES,
   PASSKEY_CANCEL_REASONS,
+  PASSKEY_ERROR_NAMES,
   PASSKEY_FAILURE_REASONS,
   PASSKEY_MAJOR_MAX,
   PASSKEY_MAJOR_MIN,
@@ -31,6 +32,7 @@ import {
   type PasskeyCancelReason,
   type PasskeyDeviceClass,
   type PasskeyElapsed,
+  type PasskeyErrorName,
   type PasskeyFailureReason,
   type PasskeyOs,
   type PasskeyPhoneReach,
@@ -248,6 +250,12 @@ export function classifyPasskeyError(
   if (context.answered) return { outcome: "failed", reason: "after_prompt" }
   if (context.issued) return { outcome: "failed", reason: "request_failed" }
   return undefined
+}
+
+/** The thrown value's name as the vocabulary lists it; `other` for a non-object or an unlisted name. */
+export function passkeyErrorNameFor(error: unknown): PasskeyErrorName {
+  if (typeof error !== "object" || error === null) return "other"
+  return listed(PASSKEY_ERROR_NAMES, nameOf(error), "other")
 }
 
 export function elapsedBucketFor(ms: number): PasskeyElapsed {
