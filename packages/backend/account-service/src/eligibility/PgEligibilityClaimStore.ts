@@ -51,12 +51,16 @@ export class PgEligibilityClaimStore {
     }
   }
 
-  /** Records nullifiers the campaign burned, with no subject; returns how many were new. */
-  async importClaims(claims: EligibilityClaim[]): Promise<number> {
+  /** Records nullifiers the campaign burned, with the claimant when known; returns how many were new. */
+  async importClaims(claims: (EligibilityClaim & { subject?: string | null })[]): Promise<number> {
     const result = await this.pool.query(
-      `INSERT INTO eligibility_claims (category, nullifier)
-       SELECT * FROM unnest($1::int[], $2::bytea[]) ON CONFLICT DO NOTHING`,
-      [claims.map((c) => c.category), claims.map((c) => bytes32(c.nullifier))],
+      `INSERT INTO eligibility_claims (category, nullifier, subject)
+       SELECT * FROM unnest($1::int[], $2::bytea[], $3::text[]) ON CONFLICT DO NOTHING`,
+      [
+        claims.map((c) => c.category),
+        claims.map((c) => bytes32(c.nullifier)),
+        claims.map((c) => c.subject?.toLowerCase() ?? null),
+      ],
     )
     return result.rowCount ?? 0
   }
