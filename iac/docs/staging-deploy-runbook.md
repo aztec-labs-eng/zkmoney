@@ -289,11 +289,11 @@ for kv in \
 done
 
 # SignedTerms schedules — fee-token base units (18-dp DAI).
-# Standard: $4.90 fee, $9.50 minimum, the minimum matching the deployment's RegistrationController REGISTRATION_MIN.
+# Standard: $5.50 fee, $3.90 minimum.
 # Reduced (earned tags): $4.40 minimum plus default sweep-fee.
 for kv in \
-  ACCOUNT_REGISTRATION_FEE=4900000000000000000 \
-  ACCOUNT_REGISTRATION_MIN=9500000000000000000 \
+  ACCOUNT_REGISTRATION_FEE=5500000000000000000 \
+  ACCOUNT_REGISTRATION_MIN=3900000000000000000 \
   ACCOUNT_REGISTRATION_EARNED_MIN=4400000000000000000 ; do
   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
     --name "/obsidion/staging/account-service/${kv%%=*}" --value "${kv#*=}"
