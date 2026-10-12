@@ -687,7 +687,8 @@ describe("ActivationHome", () => {
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[data-testid="activation-deposit"]')!.click(),
     )
-    expect(isActivationPromptOpen()).toBe(true)
+    expect(h.navigate).toHaveBeenCalledWith("/deposit")
+    expect(isActivationPromptOpen()).toBe(false)
   })
 
   it("keeps the notice for a deposit the deposit card cannot take", async () => {
