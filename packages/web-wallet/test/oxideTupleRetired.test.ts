@@ -56,7 +56,27 @@ describe("getRetiredRollupSources", () => {
     h.loadOxideManifestWithRetiredSources.mockRejectedValueOnce(new Error("manifest fetch failed"))
     await expect(getRetiredRollupSources(config)).rejects.toThrow("manifest fetch failed")
 
-    h.loadOxideManifestWithRetiredSources.mockResolvedValueOnce({ tuple: {} as never, retired: [] })
+    h.loadOxideManifestWithRetiredSources.mockResolvedValueOnce({
+      tuple: {} as never,
+      retired: { ok: true, sources: [] },
+    })
     await expect(getRetiredRollupSources(config)).resolves.toEqual([])
+  })
+
+  it("fetches the manifest again after a retired-sources failure, instead of caching it as empty", async () => {
+    const config = freshConfig()
+    h.loadOxideManifestWithRetiredSources.mockResolvedValueOnce({
+      tuple: {} as never,
+      retired: { ok: false, error: new Error("malformed retired sibling") },
+    })
+    await expect(getRetiredRollupSources(config)).rejects.toThrow("malformed retired sibling")
+
+    const sources = [{ rollupVersion: "6" }] as never
+    h.loadOxideManifestWithRetiredSources.mockResolvedValueOnce({
+      tuple: {} as never,
+      retired: { ok: true, sources },
+    })
+    await expect(getRetiredRollupSources(config)).resolves.toBe(sources)
+    expect(h.loadOxideManifestWithRetiredSources).toHaveBeenCalledTimes(2)
   })
 })

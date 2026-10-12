@@ -1,7 +1,11 @@
 import { createPublicClient, parseAbi, type Address, type Hex, type PublicClient } from "viem"
 import { withTimeout } from "../lib/withTimeout"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { isAllZeroHex, loadOxideManifestWithRetiredSources } from "@obsidion/core/oxide"
+import {
+  isAllZeroHex,
+  loadOxideManifestWithRetiredSources,
+  type OxideManifestWithRetiredSources,
+} from "@obsidion/core/oxide"
 import {
   fetchSignupResolverOperator,
   loadOxideManifestTuple,
@@ -24,19 +28,14 @@ export const ASSET_TUPLE_TIMEOUT_MS = 20_000
 export const RETIRED_ROLLUP_TIMEOUT_MS = 5_000
 
 /**
- * The profile's manifest, fetched once per profile — `getOxideTuple` and
- * `getRetiredRollupSources` both read this same promise, so a manifest republish between the two
- * can never hand them different snapshots of the deployments list. Bounded by
- * {@link ASSET_TUPLE_TIMEOUT_MS} and not sticky on rejection: a stalled fetch must not cache a
- * promise that never settles, or every later read — tuple or retired — would reuse that same
- * stuck promise forever.
+ * The profile's manifest, fetched once per profile and read by both `getOxideTuple` and
+ * `getRetiredRollupSources`, so the tuple and its retired siblings come from one snapshot of the
+ * deployments list. Bounded by {@link ASSET_TUPLE_TIMEOUT_MS} and dropped on rejection, so a
+ * stalled fetch is never reused. A retired-sources failure drops it too, so the next retired read
+ * fetches again; that read may see a newer manifest than the cached tuple, but admission still
+ * checks each sibling's name portal against the tuple's registry on chain.
  */
-let manifestCached:
-  | {
-      key: string
-      manifest: Promise<{ tuple: OxideEnvTuple; retired: OxideEnvTuple[] }>
-    }
-  | undefined
+let manifestCached: { key: string; manifest: Promise<OxideManifestWithRetiredSources> } | undefined
 
 function loadManifest(config: WebWalletConfig) {
   const key = cacheKey(config)
@@ -58,7 +57,7 @@ let tupleCached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
 /** Dev demo seam: satisfy the profile from a fixture so nothing dials the env registry. */
 export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): void {
   const key = cacheKey(config)
-  manifestCached = { key, manifest: Promise.resolve({ tuple, retired: [] }) }
+  manifestCached = { key, manifest: Promise.resolve({ tuple, retired: { ok: true, sources: [] } }) }
   tupleCached = { key, tuple: Promise.resolve(tuple) }
 }
 
@@ -80,7 +79,10 @@ export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
   return tupleCached.tuple
 }
 
-let retiredCached: { key: string; deployments: Promise<OxideEnvTuple[]> } | undefined
+/** Keyed by the manifest promise it was read from, so it never outlives that manifest. */
+let retiredCached:
+  | { manifest: Promise<OxideManifestWithRetiredSources>; deployments: Promise<OxideEnvTuple[]> }
+  | undefined
 
 const portalTuples = new Map<string, Promise<OxideEnvTuple>>()
 
@@ -93,13 +95,17 @@ const portalTuples = new Map<string, Promise<OxideEnvTuple>>()
  * the shared fetch is allowed to run.
  */
 export async function getRetiredRollupSources(config: WebWalletConfig): Promise<OxideEnvTuple[]> {
-  const key = cacheKey(config)
-  if (retiredCached?.key !== key) {
+  const manifest = loadManifest(config)
+  if (retiredCached?.manifest !== manifest) {
     const deployments = withTimeout(
-      loadManifest(config).then(({ retired }) => retired),
+      manifest.then(({ retired }) => {
+        if (retired.ok) return retired.sources
+        if (manifestCached?.manifest === manifest) manifestCached = undefined
+        throw retired.error
+      }),
       RETIRED_ROLLUP_TIMEOUT_MS,
     )
-    retiredCached = { key, deployments }
+    retiredCached = { manifest, deployments }
     deployments.catch(() => {
       if (retiredCached?.deployments === deployments) retiredCached = undefined
     })

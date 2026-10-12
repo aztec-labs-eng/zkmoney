@@ -1,6 +1,11 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { parseDeployment, retiredRollupSources } from "../dist/oxide/index.js"
+import { Network } from "../dist/constants/index.js"
+import {
+  loadOxideManifestWithRetiredSources,
+  parseDeployment,
+  retiredRollupSources,
+} from "../dist/oxide/index.js"
 
 const REGISTRY = "0xa14905681a6d078c0bd03957df3685d4f009aacb"
 const OTHER_REGISTRY = "0xb14905681a6d078c0bd03957df3685d4f009aacb"
@@ -124,4 +129,33 @@ test("retiredRollupSources ignores a malformed entry outside the pinned lineage 
   }
   const manifest = manifestWith(unrelated)
   assert.deepEqual(retiredRollupSources(manifest, pinned), [])
+})
+
+function loadWith(manifest) {
+  return loadOxideManifestWithRetiredSources({
+    manifestUrl: "https://oxide.example/manifest.json",
+    portal: PINNED_ENTRY.portal,
+    network: Network.TESTNET,
+    fetchImpl: async () => new Response(JSON.stringify(manifest)),
+  })
+}
+
+test("loadOxideManifestWithRetiredSources returns the pinned tuple and its retired siblings from one fetch", async () => {
+  const loaded = await loadWith(
+    manifestWith(entry({ label: "retired", rollupVersion: "6", chainId: "1" })),
+  )
+  assert.equal(loaded.tuple.rollupVersion, "7")
+  assert.equal(loaded.retired.ok, true)
+  assert.deepEqual(
+    loaded.retired.sources.map((t) => t.version),
+    ["retired"],
+  )
+})
+
+test("loadOxideManifestWithRetiredSources reports a malformed retired sibling without failing the pinned tuple", async () => {
+  const broken = entry({ label: "broken", rollupVersion: "six", chainId: "1" })
+  const loaded = await loadWith(manifestWith(broken))
+  assert.equal(loaded.tuple.rollupVersion, "7")
+  assert.equal(loaded.retired.ok, false)
+  assert.match(String(loaded.retired.error), /rollupVersion/)
 })

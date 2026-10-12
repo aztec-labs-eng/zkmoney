@@ -421,23 +421,28 @@ export async function loadOxideManifestTuple(opts: LoadOxideManifestOpts): Promi
   return withMainnetOverlay(opts, tuple)
 }
 
+export interface OxideManifestWithRetiredSources {
+  tuple: OxideEnvTuple
+  retired: { ok: true; sources: OxideEnvTuple[] } | { ok: false; error: unknown }
+}
+
 /**
  * Fetch and validate a pinned Oxide manifest once, returning both the pinned tuple and its
  * retired-rollup siblings — the one fetch every sign-in-admission caller needs both views of, so
  * a manifest republish between two separate reads can never hand them inconsistent snapshots of
  * the deployments list. A retired-sources failure never fails the pinned tuple: retired admission
- * is a best-effort fallback, not a required read.
+ * is a best-effort fallback, so the failure comes back as a value for the caller to retry on.
  */
 export async function loadOxideManifestWithRetiredSources(
   opts: LoadOxideManifestOpts,
-): Promise<{ tuple: OxideEnvTuple; retired: OxideEnvTuple[] }> {
+): Promise<OxideManifestWithRetiredSources> {
   const manifest = await fetchOxideManifest(opts)
   const { tuple: pinned } = extractPinnedOxideEnvTuple(manifest, opts, pinnedEntryPolicy(opts))
-  let retired: OxideEnvTuple[] = []
+  let retired: OxideManifestWithRetiredSources["retired"]
   try {
-    retired = retiredRollupSources(manifest, pinned)
-  } catch {
-    retired = []
+    retired = { ok: true, sources: retiredRollupSources(manifest, pinned) }
+  } catch (error) {
+    retired = { ok: false, error }
   }
   return { tuple: withMainnetOverlay(opts, pinned), retired }
 }
