@@ -1701,7 +1701,7 @@ describe("the laptop help card after a closed sheet", () => {
   it("adds the Windows line and the Windows Hello answer on Windows only", async () => {
     useUserAgent(WINDOWS)
     await closeOnLaptop({ openFor: 25_000 })
-    expect(help()?.textContent).toContain('choose "iPhone, iPad or Android device" instead')
+    expect(help()?.textContent).toContain(PHONE_HELP_COPY.windows)
     expect(answerValues()).toEqual([
       "no_phone",
       "no_bluetooth",
@@ -2159,20 +2159,13 @@ describe("the laptop sheet's lines before the prompt", () => {
     for (const id of ALL) expect(line(id)).toBeNull()
   })
 
-  it("tells a browser with a password manager's extension where not to save, in one line", async () => {
+  it("says nothing about a password manager's extension on the phone sheet: its answer is refused by name", async () => {
     useExtension(true)
     await openSheet(UA.macSafari)
-    const note = line(EXTENSION)!
-    expect(note.textContent).toBe(PHONE_STEPS_COPY.extension)
-    expect(note.tagName).toBe("P")
+    for (const id of ALL) expect(line(id)).toBeNull()
     const steps = container.querySelector('[data-testid="phone-steps"]')!
-    // The one tooltip is the supported list; the warning itself is never behind a hover.
     expect(steps.querySelectorAll('[role="tooltip"]')).toHaveLength(1)
-    expect(steps.querySelector('[role="tooltip"]')?.textContent).not.toMatch(
-      /pops up|this computer/i,
-    )
-    expect(steps.textContent).not.toMatch(/Bitwarden|Windows Hello/)
-    expect(line(WINDOWS)).toBeNull()
+    expect(steps.textContent).not.toMatch(/pops up|this computer|Bitwarden|Windows Hello/i)
   })
 
   it("tells Windows which device to choose, once, under the QR button", async () => {
@@ -2190,17 +2183,6 @@ describe("the laptop sheet's lines before the prompt", () => {
   it("keeps both lines off a Linux browser that answers itself", async () => {
     await openSheet(UA.linuxChrome)
     for (const id of ALL) expect(line(id)).toBeNull()
-  })
-
-  it("shows the Windows line before the extension's where both apply", async () => {
-    useExtension(true)
-    await openSheet(UA.windowsChrome)
-    const windows = line(WINDOWS)!
-    const extension = line(EXTENSION)!
-    expect(
-      windows.compareDocumentPosition(extension) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    expect(account.select).not.toHaveBeenCalled()
   })
 
   it("keeps the extension's line on the security-key variant, which a manager can answer too", async () => {

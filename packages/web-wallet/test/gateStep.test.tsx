@@ -399,17 +399,11 @@ describe("the creation sheet's lines before the prompt", () => {
     for (const id of LINES) expect(byTestId(id)).toBeNull()
   })
 
-  it("tells a browser with a password manager's extension where not to save, in one line", async () => {
+  it("says nothing about a password manager's extension on the phone variant: its answer is refused by name", async () => {
     await open(MAC_UA, true)
-    const line = byTestId(EXTENSION)!
-    expect(line.textContent).toBe(PHONE_STEPS_COPY.extension)
-    expect(line.tagName).toBe("P")
-    // The one tip is the supported list; the warning itself is never behind a press.
+    for (const id of LINES) expect(byTestId(id)).toBeNull()
     expect(container.querySelectorAll('[role="tooltip"]')).toHaveLength(1)
-    expect(container.querySelector('[role="tooltip"]')!.textContent).not.toMatch(
-      /pops up|this computer/i,
-    )
-    expect(byTestId(WINDOWS_LINE)).toBeNull()
+    expect(container.textContent).not.toMatch(/pops up|this computer/i)
   })
 
   it("tells Windows which device to choose, once, under the QR button", async () => {
@@ -427,13 +421,6 @@ describe("the creation sheet's lines before the prompt", () => {
   it("keeps both lines off a Linux browser that answers itself", async () => {
     await open(LINUX, false)
     for (const id of LINES) expect(byTestId(id)).toBeNull()
-  })
-
-  it("shows the Windows line before the extension's where both apply", async () => {
-    await open(WINDOWS, true)
-    const windows = byTestId(WINDOWS_LINE)!
-    const extension = byTestId(EXTENSION)!
-    expect(follows(windows, extension)).toBe(true)
   })
 
   it("keeps the extension's line on the security-key variant, which a manager can answer too", async () => {
@@ -455,10 +442,10 @@ describe("the creation sheet's lines before the prompt", () => {
     expect(byTestId(EXTENSION)!.textContent).toContain("If a password manager extension pops up")
   })
 
-  it("keeps the phone variant's line where this computer could have saved the passkey", async () => {
+  it("says nothing about the extension on the phone variant even where this computer could have saved the passkey", async () => {
     await open(MAC_UA, true, { reach: "ok", creation: MAC, openOn: "phone" })
     expect(variant()).toBe("phone")
-    expect(byTestId(EXTENSION)!.textContent).toBe(PHONE_STEPS_COPY.extension)
+    expect(byTestId(EXTENSION)).toBeNull()
   })
 })
 
@@ -606,9 +593,15 @@ describe("GateStep — the local variant", () => {
     })
     await act(async () => root.render(<GateStep state={state} />))
     expect(variant()).toBe("phone")
-    const tip = byTestId("phone-steps-chrome-tip")!.textContent
-    expect(tip).toContain("macOS 15.7.5 or a later macOS 15")
-    expect(tip).toContain("macOS 26.4.1 or later")
+    // A label beside the supported passkeys; the reason is its tip.
+    const row = byTestId("phone-steps-chrome-tip")!
+    expect(row.closest(".ww-phone-steps__facts")).not.toBeNull()
+    expect(row.querySelector("button")!.textContent).toBe(PHONE_STEPS_COPY.chromeTip.label)
+    const tip = row.querySelector('[role="tooltip"]')!
+    expect(tip.querySelector("strong")!.textContent).toBe(PHONE_STEPS_COPY.chromeTip.title)
+    expect(tip.textContent).toContain("macOS 15.7.5 or a later macOS 15")
+    expect(tip.textContent).toContain("macOS 26.4.1 or later")
+    expect(container.querySelectorAll('[role="tooltip"]')).toHaveLength(2)
     expect(byTestId("phone-steps-switch-local")).toBeNull()
     // Another browser on Windows or Linux is pointed at Chrome's own manager.
     const { state: other } = holding("phone-steps", {
@@ -616,7 +609,9 @@ describe("GateStep — the local variant", () => {
       creation: { local: false, chromeTip: "gpm" },
     })
     await act(async () => root.render(<GateStep key="gpm" state={other} />))
-    expect(byTestId("phone-steps-chrome-tip")!.textContent).toBe(PHONE_STEPS_COPY.chromeTip.gpm)
+    expect(byTestId("phone-steps-chrome-tip")!.querySelector("p")!.textContent).toBe(
+      PHONE_STEPS_COPY.chromeTip.gpm,
+    )
   })
 
   it("says the setup didn't finish when the sheet re-opens after a closed prompt", async () => {

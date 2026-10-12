@@ -100,11 +100,33 @@ function SupportedPasskeys({ copy }: { copy: SupportedCopy }) {
   )
 }
 
-/** Under a variant's button: which passkeys work on it, and the docs link. */
-function Facts({ supported }: { supported: SupportedCopy }) {
+/** Where Chrome could create on this computer and this browser cannot: why to switch, behind a label. */
+function ChromeTip({ kind }: { kind: "apple" | "gpm" }) {
+  const { label, title } = PHONE_STEPS_COPY.chromeTip
+  return (
+    <TipRow
+      testId="phone-steps-chrome-tip"
+      mark={<Icon name="info-circle" size={14} />}
+      label={label}
+    >
+      <strong>{title}</strong>
+      <p>{PHONE_STEPS_COPY.chromeTip[kind]}</p>
+    </TipRow>
+  )
+}
+
+/** Under a variant's button: which passkeys work on it, the Chrome tip where one applies, and the docs link. */
+function Facts({
+  supported,
+  chromeTip,
+}: {
+  supported: SupportedCopy
+  chromeTip?: "apple" | "gpm"
+}) {
   return (
     <div className="ww-phone-steps__facts">
       <SupportedPasskeys copy={supported} />
+      {chromeTip && <ChromeTip kind={chromeTip} />}
       <a className="ww-phone-steps__docs" href={PASSKEYS_DOCS_URL} target="_blank" rel="noreferrer">
         {PHONE_STEPS_COPY.docsLink}
       </a>
@@ -454,15 +476,10 @@ export function PhoneSteps({
             </button>
           </div>
           {windows && <StepsNote testId="phone-steps-windows">{PHONE_HELP_COPY.windows}</StepsNote>}
-          {extension && (
-            <StepsNote testId="phone-steps-extension">{PHONE_STEPS_COPY.extension}</StepsNote>
-          )}
-          {!creation.local && creation.chromeTip && (
-            <StepsNote testId="phone-steps-chrome-tip">
-              {copy.chromeTip[creation.chromeTip]}
-            </StepsNote>
-          )}
-          <Facts supported={supportedFor()} />
+          <Facts
+            supported={supportedFor()}
+            chromeTip={creation.local ? undefined : creation.chromeTip || undefined}
+          />
         </div>
         {keyLink}
         {cameFrom === "local" && localOk ? (

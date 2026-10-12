@@ -166,9 +166,6 @@ export function PhoneSteps({
             </button>
           </div>
           {windows && <StepsNote testId="phone-steps-windows">{PHONE_HELP_COPY.windows}</StepsNote>}
-          {extension && (
-            <StepsNote testId="phone-steps-extension">{PHONE_STEPS_COPY.extension}</StepsNote>
-          )}
           <div className="lcw-phone-steps__facts">
             <SupportedPasskeys />
             <a

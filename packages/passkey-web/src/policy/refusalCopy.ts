@@ -174,10 +174,11 @@ export const PHONE_STEPS_COPY = {
   /** A link to the passkeys docs page; each front supplies the URL. */
   docsLink: "How passkeys work on zk.money",
   /**
-   * One sentence on the phone and key variants where a password manager's extension answers
-   * passkeys, and on the campaign's help card. A manager on the phone is accepted, so it names this
-   * computer's. Closing a manager's window can end the sign-up and managers word their way past
-   * differently, so it says what not to do and leaves the rest conditional.
+   * One sentence on the key variant where a password manager's extension answers passkeys, and on
+   * the campaign's help card. The phone variant says nothing: a manager's answer there is refused
+   * by name. A manager on the phone is accepted, so it names this computer's. Closing a manager's
+   * window can end the sign-up and managers word their way past differently, so it says what not
+   * to do and leaves the rest conditional.
    */
   extension:
     "If a password manager pops up on this computer, don't save the passkey there. Choose " +
@@ -235,11 +236,14 @@ export const PHONE_STEPS_COPY = {
     unfinished: "Setup didn't finish. Try again, or use your phone.",
   },
   /**
-   * Where another browser keeps phone creation and Chrome would not. `apple` is for Safari and
-   * Firefox on a Mac, which cannot say which macOS they run on; `gpm` for another browser on
-   * Windows or Linux, which has no Google Password Manager.
+   * Where another browser keeps phone creation and Chrome would not: a label beside the supported
+   * passkeys, whose tip says why. `apple` is for Safari and Firefox on a Mac, which cannot say
+   * which macOS they run on; `gpm` for another browser on Windows or Linux, which has no Google
+   * Password Manager.
    */
   chromeTip: {
+    label: "Chrome recommended",
+    title: "Skip the QR code",
     apple:
       `On ${MAC_FLOORS_ADMITTED}, Chrome can save the passkey in Apple Passwords ` +
       "with no QR code.",
@@ -324,9 +328,7 @@ export const PHONE_HELP_COPY = {
       "have one, open zk.money on your phone and sign up there.",
     retry: "Try again with my security key",
   },
-  windows:
-    'If Windows offers Windows Hello or "This Windows device", choose "iPhone, iPad or Android ' +
-    'device" instead.',
+  windows: 'In the next prompt, choose "iPhone, iPad or Android device", not Windows Hello.',
   /** The title where an extension answers passkeys: its window, not the phone, may have ended it. */
   extensionTitle: "That didn't finish",
   tryAgain: "Try again",

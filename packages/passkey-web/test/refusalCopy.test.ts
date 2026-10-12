@@ -235,7 +235,9 @@ describe("copy", () => {
     expect(quick.body).not.toMatch(/Nothing was saved/)
     expect(quick.body).not.toMatch(/Bluetooth/)
     expect(noPhone.body).not.toMatch(/Bluetooth|QR/)
-    expect(windows).toMatch(/Windows Hello/)
+    expect(windows).toBe(
+      'In the next prompt, choose "iPhone, iPad or Android device", not Windows Hello.',
+    )
     expect(securityKey).toBe(PHONE_STEPS_COPY.routes.find((r) => r.hint === "security-key")!.label)
     expect(link.inviteKept).toBe("Your invite is kept.")
     expect(question.answers.map((a) => a.value)).toEqual([
@@ -388,7 +390,9 @@ describe("copy", () => {
       expect(supportedFor()).toBe(PHONE_STEPS_COPY.supported)
     })
 
-    it("tips Safari and Firefox users with both ranges, bounded", () => {
+    it("tips Safari and Firefox users with both ranges, bounded, behind a label", () => {
+      expect(PHONE_STEPS_COPY.chromeTip.label).toBe("Chrome recommended")
+      expect(PHONE_STEPS_COPY.chromeTip.title).toBe("Skip the QR code")
       expect(PHONE_STEPS_COPY.chromeTip.apple).toContain("macOS 15.7.5 or a later macOS 15")
       expect(PHONE_STEPS_COPY.chromeTip.apple).toContain("macOS 26.4.1 or later")
       expect(PHONE_STEPS_COPY.chromeTip.apple).toContain("no QR code")
