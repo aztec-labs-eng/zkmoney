@@ -173,6 +173,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "deposit:self-sweep",
     "deposit:send",
     "deposit:sync",
+    // The claim server's draw of a random tag for a fresh visitor.
+    "draw_tag",
     // Returning-user passkey entry (EnterAppScreen); distinct from the onboarding hand-off's enter_passkey.
     "enter",
     // The pinned sign-in behind "Find my passkey by tag" (EnterAppScreen).
